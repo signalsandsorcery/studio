@@ -1,0 +1,280 @@
+/**
+ * The song as the player's file: a small reader of its own decodes it here and plays it from start to end.
+ * @jest-environment node
+ */
+import { createHash } from 'crypto';
+import { describe, expect, it, jest } from '@jest/globals';
+import { encodeFlac } from '../audio/flac';
+import { fitPieces, writePlayerSong, type SongPiece } from '../sasplay/player-song';
+
+jest.setTimeout(60_000);
+
+const RATE = 48_000;
+type Stereo = [number[], number[]];
+
+/** Reads what the encoder may write: constant, plain and fixed blocks, left/right or mid/side, Rice codes. */
+function decode(bytes: Uint8Array): Stereo {
+  const out: Stereo = [[], []];
+  let bit = 42 * 8;
+  const take = (count: number): number => {
+    let value = 0;
+    for (let i = 0; i < count; i += 1, bit += 1) value = value * 2 + ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1);
+    return value;
+  };
+  const signed = (count: number): number => { const value = take(count); return value >= 2 ** (count - 1) ? value - 2 ** count : value; };
+  const channel = (size: number, width: number): number[] => {
+    const kind = take(8) >> 1;
+    if (kind === 0) return Array<number>(size).fill(signed(width));
+    if (kind === 1) return Array.from({ length: size }, () => signed(width));
+    const order = kind - 8;
+    const samples = Array.from({ length: order }, () => signed(width));
+    expect(take(2)).toBe(0);
+    const parts = 1 << take(4);
+    for (let part = 0; part < parts; part += 1) {
+      const k = take(4);
+      for (let i = part ? 0 : order; i < size / parts; i += 1) {
+        let high = 0;
+        while (!take(1)) high += 1;
+        const code = high * 2 ** k + take(k);
+        const [a = 0, b = 0, c = 0, d = 0] = samples.slice(-4).reverse();
+        const guess = [0, a, 2 * a - b, 3 * a - 3 * b + c, 4 * a - 6 * b + 4 * c - d][order];
+        samples.push(guess + (code % 2 ? -(code + 1) / 2 : code / 2));
+      }
+    }
+    return samples;
+  };
+  while (bit < bytes.length * 8) {
+    expect(take(16)).toBe(0xfff8);
+    const whole = take(4) === 12;
+    take(4);
+    const joined = take(4) === 10;
+    take(4);
+    for (let first = take(8), more = first >= 0xf0 ? 3 : first >= 0xe0 ? 2 : first >= 0xc0 ? 1 : 0; more; more -= 1) take(8);
+    const size = whole ? 4096 : take(16) + 1;
+    take(8);
+    const [a, b] = [channel(size, 16), channel(size, joined ? 17 : 16)];
+    for (let i = 0; i < size; i += 1) {
+      const mid = 2 * a[i] + (b[i] & 1);
+      out[0].push(joined ? (mid + b[i]) / 2 : a[i]);
+      out[1].push(joined ? (mid - b[i]) / 2 : b[i]);
+    }
+    bit = Math.ceil(bit / 8) * 8 + 16;
+  }
+  return out;
+}
+
+const md5 = ([left, right]: readonly [ArrayLike<number>, ArrayLike<number>]): string => {
+  const pcm = Buffer.alloc(left.length * 4);
+  for (let i = 0; i < left.length; i += 1) { pcm.writeInt16LE(left[i], 4 * i); pcm.writeInt16LE(right[i], 4 * i + 2); }
+  return createHash('md5').update(pcm).digest('hex');
+};
+const sound = (frames: number, value: (i: number) => [number, number]): [Int16Array, Int16Array] => {
+  const sides: [Int16Array, Int16Array] = [new Int16Array(frames), new Int16Array(frames)];
+  for (let i = 0; i < frames; i += 1) [sides[0][i], sides[1][i]] = value(i);
+  return sides;
+};
+let seed = 1;
+const random = (): number => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+
+describe('FLAC', () => {
+  it.each<[string, number, (i: number) => [number, number]]>([
+    ['silence', 5000, () => [0, 0]],
+    ['the loudest noise', 9000, () => [Math.round((random() - 0.5) * 65535), Math.round((random() - 0.5) * 65535)]],
+    ['full scale one way and the other', 4096, (i) => (i & 1 ? [-32768, 32767] : [32767, -32768])],
+    ['a tone, nearly the same on both sides', 12_345, (i) => [Math.round(20_000 * Math.sin(i / 20)), Math.round(19_900 * Math.sin(i / 20) + 30 * random())]],
+    ['one press in silence', 4097, (i) => (i === 4096 ? [32767, -3] : [0, 1])],
+    ['a single frame', 1, () => [5, -5]],
+  ])('gives back %s', async (_, frames, value) => {
+    const [left, right] = sound(frames, value);
+    const { bytes, blocks } = await encodeFlac(left, right);
+    const [a, b] = decode(bytes);
+    expect(a).toEqual([...left]);
+    expect(b).toEqual([...right]);
+    expect(Buffer.from(bytes.subarray(26, 42)).toString('hex')).toBe(md5([left, right]));
+    expect(blocks).toHaveLength(Math.ceil(frames / 4096));
+  });
+});
+
+interface End { kind: string; sceneId?: string }
+interface Manifest {
+  requiredFeatures: string[];
+  assets: Record<string, { path: string; frames: number; sha256: string; chunks?: [string, number, number][] }>;
+  song: { scenes: Record<string, { asset: string; bpm: number; lengthTicks: number; displayName: string }>; arrangement: { instance: string; scene: string }[] };
+  edits: {
+    treatments: { from: End; to: End; overlapAsset: string; sourceTrim: [number, number]; destinationTrim: [number, number] }[];
+    artistStay: { localFrames: [number, number]; assetId: string; assetSha256: string; label: string };
+  };
+}
+
+/** The files of a ZIP without compression, in their order. */
+function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  const files = new Map<string, Uint8Array>();
+  for (let at = 0; view.getUint32(at, true) === 0x04034b50;) {
+    const [size, name] = [view.getUint32(at + 18, true), view.getUint16(at + 26, true)];
+    files.set(new TextDecoder().decode(bytes.subarray(at + 30, at + 30 + name)), bytes.subarray(at + 30 + name, at + 30 + name + size));
+    at += 30 + name + size;
+  }
+  return files;
+}
+
+const BAR = 2 * RATE;
+const beats = (i: number): [number, number] => {
+  const beat = (i % (RATE / 2)) / RATE;
+  const value = Math.round(12_000 * Math.sin(i / 25) * Math.exp(-12 * beat));
+  return [value, Math.round(value * 0.7) + (i % 3)];
+};
+const inBars = (names: string[], bars = 1): SongPiece[] => names.map((name, i) => ({ name, start: i * bars * BAR, end: (i + 1) * bars * BAR, bar: BAR }));
+
+async function written(pieces: SongPiece[], bpm = 120, tail = 5000) {
+  const frames = pieces[pieces.length - 1].end;
+  const channels = sound(frames + tail, beats);
+  const made = await writePlayerSong({ channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: frames + tail }], frames, bpm });
+  const files = unzip(made.bytes);
+  const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))) as Manifest;
+  const pcm = (asset: string): Stereo => decode(files.get(manifest.assets[asset].path)!);
+  return { ...made, files, manifest, pcm, channels, frames };
+}
+
+/** What a listener hears who presses Play and nothing else, and which sound it comes from. */
+function played({ manifest, pcm }: Awaited<ReturnType<typeof written>>): { left: number[]; order: string[]; scenes: Map<string, number> } {
+  const { song, edits } = manifest;
+  const way = (from?: string, to?: string) => edits.treatments.find((one) => one.from.sceneId === from && one.to.sceneId === to)!;
+  const route = [undefined, ...song.arrangement.map(({ scene }) => scene), undefined];
+  const left: number[] = [];
+  const order: string[] = [];
+  const scenes = new Map<string, number>();
+  const add = (asset: string, from = 0, to = Infinity): void => {
+    order.push(manifest.assets[asset].path);
+    for (const value of pcm(asset)[0].slice(from, to)) left.push(value);
+  };
+  for (let i = 1; i < route.length; i += 1) {
+    const [before, now, after] = [route[i - 1], route[i], route[i + 1]];
+    add(way(before, now).overlapAsset);
+    if (!now) break;
+    scenes.set(now, left.length - way(before, now).destinationTrim[1]);
+    add(song.scenes[now].asset, way(before, now).destinationTrim[1], way(now, after).sourceTrim[0]);
+  }
+  return { left, order, scenes };
+}
+
+describe('the song in the player', () => {
+  it('is the Arranger’s song, sample for sample, but for the two seams of the part a listener can stay on', async () => {
+    const song = await written(inBars(['Intro', 'Verse', 'Verse'], 2));
+    const { left, scenes } = played(song);
+    const { localFrames, assetId } = song.manifest.edits.artistStay;
+    const [scene] = Object.entries(song.manifest.song.scenes).find(([, { asset }]) => asset === assetId)!;
+    const seams = localFrames.map((frame, i) => scenes.get(scene)! + frame - i);
+    const different = left.flatMap((value, i) => (value === (song.channels[0][i] ?? 0) ? [] : [i]));
+    expect(left.length).toBeGreaterThanOrEqual(song.channels[0].length);
+    expect(different.length).toBeGreaterThan(0);
+    expect(different.filter((i) => seams.every((seam) => Math.abs(i - seam) >= 96))).toEqual([]);
+    expect(seams.map((seam) => left[seam])).toEqual([0, 0]);
+    expect((localFrames[1] - localFrames[0]) % BAR).toBe(0);
+  });
+
+  it('is stored in the order it is played, each sound with its checksum', async () => {
+    const song = await written(inBars(['Intro', 'Verse', 'Outro']));
+    const names = [...song.files.keys()];
+    const { order } = played(song);
+    expect(names[0]).toBe('manifest.json');
+    expect(names.slice(1, 1 + order.length)).toEqual(order);
+    expect(names).toHaveLength(16);
+    for (const { path, sha256 } of Object.values(song.manifest.assets)) expect(createHash('sha256').update(song.files.get(path)!).digest('hex')).toBe(sha256);
+    const { assetId, assetSha256, label } = song.manifest.edits.artistStay;
+    expect(assetSha256).toBe(song.manifest.assets[assetId].sha256);
+    expect(label).toMatch(/^Stay on (Intro|Verse|Outro)$/);
+  });
+
+  it('has scenes of whole ticks at a tempo that is not a whole number', async () => {
+    const { manifest } = await written(inBars(['A', 'B', 'C']), 93.7);
+    for (const { asset, bpm, lengthTicks } of Object.values(manifest.song.scenes)) {
+      expect(bpm).toBe(94);
+      expect(Math.abs(manifest.assets[asset].frames - (lengthTicks * 3000) / bpm)).toBeLessThan(1);
+    }
+  });
+
+  it('has a way from every scene to every other, from silence and to silence, each with trims at the scenes’ edges', async () => {
+    const { manifest, large } = await written(inBars(['A', 'B', 'C', 'D']));
+    expect(large).toBe(true);
+    expect(manifest.requiredFeatures).toContain('large-archive-v1');
+    expect(new Set(manifest.edits.treatments.map(({ from, to }) => `${from.sceneId}>${to.sceneId}`)).size).toBe(20);
+    for (const { from, to, overlapAsset, sourceTrim, destinationTrim } of manifest.edits.treatments) {
+      const join = manifest.assets[overlapAsset].frames;
+      if (from.sceneId) expect(sourceTrim).toEqual([manifest.assets[manifest.song.scenes[from.sceneId].asset].frames - join, manifest.assets[manifest.song.scenes[from.sceneId].asset].frames]);
+      expect(destinationTrim).toEqual([0, to.sceneId ? join : 0]);
+    }
+  });
+
+  it.each([3, 4])('of %i scenes with a transition: it stands between its two sections, which stay as they are', async (count) => {
+    const bridge = { channels: sound(BAR, (i) => [Math.round(9000 * Math.sin(i / 9)), 0]), provenance: { model: 'm', prompt: 'p', generatedAt: '2026-01-02T03:04:05Z', sourceOptionSha256: 'a'.repeat(64), approvedBridgeSha256: 'b'.repeat(64) } };
+    const pieces = inBars(['A', 'B', 'C', 'D'].slice(0, count));
+    const [plain, song] = [await written(pieces), await written(pieces.map((piece, i) => (i === 1 ? { ...piece, bridge } : piece)))];
+    const [before, after] = [played(plain).left, played(song).left];
+    expect(after).toHaveLength(before.length + BAR);
+    // The sections before and after it, but for its 2 ms edges.
+    const at = (values: ArrayLike<number>, from: number, to: number): string => Array.from(values).slice(from, to).join();
+    expect(at(after, 0, 2 * BAR) === at(before, 0, 2 * BAR)).toBe(true);
+    expect(at(after, 3 * BAR + 48, after.length) === at(before, 2 * BAR + 48, before.length)).toBe(true);
+    expect(at(after, 2 * BAR + 96, 3 * BAR - 96) === at(bridge.channels[0], 96, BAR - 96)).toBe(true);
+    // Where it is from: with its sound, or in a file of its own in a large song.
+    const own = song.files.get('provenance.json');
+    if (count === 3) {
+      expect(own).toBeUndefined();
+      expect((song.manifest.assets['scene-2-to-scene-3'] as { provenance?: object }).provenance).toEqual(bridge.provenance);
+    } else {
+      expect([...song.files.keys()].pop()).toBe('provenance.json');
+      expect(JSON.parse(new TextDecoder().decode(own))).toEqual({ version: 1, assets: { 'scene-2-to-scene-3': bridge.provenance } });
+      expect((song.manifest as unknown as { provenance: object }).provenance).toEqual({ path: 'provenance.json', bytes: own!.length, sha256: createHash('sha256').update(own!).digest('hex') });
+    }
+  });
+
+  it('a large song has checksums for chunks that together are the whole sound', async () => {
+    const [long, ...rest] = inBars(['A', 'B', 'C', 'D']).map((piece, i) => ({ ...piece, start: i ? piece.start + 5 * BAR : 0, end: piece.end + 5 * BAR }));
+    const { manifest, files } = await written([long, ...rest]);
+    for (const { path, chunks, frames } of Object.values(manifest.assets)) {
+      let at = 0;
+      for (const [sum, first, size] of chunks!) {
+        expect(createHash('sha256').update(files.get(path)!.subarray(at, at + size)).digest('hex')).toBe(sum);
+        expect(first % 4096).toBe(0);
+        at += size;
+      }
+      expect(at).toBe(files.get(path)!.length);
+      expect(chunks).toHaveLength(Math.ceil(frames / (128 * 4096)));
+    }
+  });
+});
+
+describe('the pieces of a song', () => {
+  const names = (pieces: SongPiece[]) => fitPieces(pieces).map(({ name }) => name);
+  const joined = (pieces: SongPiece[]) => { const fitted = fitPieces(pieces); return fitted.every(({ start }, i) => start === (fitted[i - 1]?.end ?? 0)) && fitted[fitted.length - 1].end === pieces[pieces.length - 1].end; };
+  it('a song of one section is cut at its bars', () => {
+    const [one] = inBars(['Loop'], 8);
+    expect(fitPieces([one]).map(({ start }) => start / BAR)).toEqual([0, 2, 4]);
+    expect(names([one])).toEqual(['Loop', 'Loop (2)', 'Loop (3)']);
+  });
+  it('more sections than the player takes: the shortest neighbours become one', () => {
+    const many = inBars(Array.from({ length: 22 }, (_, i) => `S${i + 1}`));
+    expect(fitPieces(many)).toHaveLength(15);
+    expect(joined(many)).toBe(true);
+    expect(names(many)[0]).toBe('S1, S2');
+  });
+  it('two sections with a transition between them stay apart, and a cut one keeps it at its end', () => {
+    const bridge = {} as NonNullable<SongPiece['bridge']>;
+    const many = inBars(Array.from({ length: 17 }, (_, i) => `S${i + 1}`)).map((piece, i) => (i < 5 ? { ...piece, bridge } : piece));
+    const fitted = fitPieces(many);
+    expect(fitted).toHaveLength(15);
+    expect(fitted.slice(0, 6).map(({ name, bridge: own }) => [name, Boolean(own)])).toEqual([['S1', true], ['S2', true], ['S3', true], ['S4', true], ['S5', true], ['S6, S7', false]]);
+    expect(() => fitPieces(many.map((piece) => ({ ...piece, bridge })))).toThrow('at most 14 transitions');
+    const [one, two] = inBars(['A', 'B'], 4);
+    expect(fitPieces([{ ...one, bridge }, two]).filter((piece) => piece.bridge).map(({ end }) => end)).toEqual([one.end]);
+  });
+  it('a section longer than the player takes is cut', () => {
+    const long = inBars(['Drone', 'End', 'Tail'], 70);
+    expect(fitPieces(long).every(({ start, end }) => end - start <= 5_760_000)).toBe(true);
+    expect(joined(long)).toBe(true);
+  });
+  it('names that come again are counted, and an empty name gets one', () => {
+    expect(names(inBars(['Verse', 'Verse (2)', 'Verse', ' ']))).toEqual(['Verse', 'Verse (2)', 'Verse (3)', 'Scene 4']);
+  });
+});

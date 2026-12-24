@@ -1,6 +1,6 @@
 /** Web adapter for the local pane's arrangement IPC contract. */
 import {
-  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, seedDoc, validateDoc,
+  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, planGeometry, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
 import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
@@ -11,21 +11,32 @@ import type {
   ArrangementPeaksReply, ArrangementPeaksRequest, ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementStemsStatusEvent, ArrangementUndoState, ArrangementViewState,
 } from '../../shared/types/arrangement-editor.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
+import type { KickLevelsOutcome, KickLevelsRequest } from '../../shared/types/kick-levels.types';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
-import { playArrangement, type ArrangementPlayback } from './browserArrangementPlayback';
+import { loopSpan, playArrangement, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { LanePeaksCache } from './browserLanePeaks';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
+import { matchScenes, type SceneLevelWrite } from './browserSceneMatch';
 import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
+import { BrowserSongPublish, type PublishHost } from './browserSongPublish';
 
 type Reply<T> = ArrangementIpcReply<T>;
 type Failure = Extract<Reply<never>, { ok: false }>;
 type Entry = { before: ArrangementDoc; after: ArrangementDoc; label: string };
+interface ArrangementHost {
+  songName(): string | undefined;
+  /** Sets scenes' levels as one undo step. */
+  setSceneLevels(levels: readonly SceneLevelWrite[], label: string): Promise<{ success: boolean; error?: string }>;
+  /** The account, for publishing. */
+  account: Pick<PublishHost, 'signedIn' | 'request' | 'origin'>;
+}
+type ArrangementLoop = NonNullable<ArrangementViewState['loop']>;
 interface Events {
   'arrangement:mode-changed': ArrangementModeChangedEvent;
   'arrangement:doc-changed': ArrangementDocChangedEvent;
@@ -87,6 +98,9 @@ class BrowserArrangement {
   private copied: { projectId: string; clipboard: ArrangementClipboard } | null = null;
   private projectId: string | undefined;
   private arrangeMode = false;
+  /** The loop on the ruler of each arrangement, for as long as the page is open. Playback state: never in the song or its history. */
+  private readonly loops = new Map<string, ArrangementLoop>();
+  private withoutLevels = false;
   private player: ArrangementPlayback | null = null;
   /** The one that ended last: its effects may still ring. */
   private ended: ArrangementPlayback | null = null;
@@ -98,12 +112,22 @@ class BrowserArrangement {
 
   constructor(
     private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine,
-    private readonly songName: () => string | undefined,
+    private readonly host: ArrangementHost,
   ) {
     // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
     engine.setArranger({
       plays: () => this.plays(),
       cut: () => { this.halt(false); this.cutTail(); },
+    });
+    this.publishing = new BrowserSongPublish({
+      ...host.account,
+      read: async () => {
+        await session.settled();
+        const read = this.read();
+        if (!read.ok) return read;
+        if (!read.data.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+        return ok({ project: read.data, catalog: catalogOf(read.data), bpm: safeEngineBpm(read.data.bpm, engine.getState().bpm), name: host.songName() ?? 'Song' });
+      },
     });
     // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
     session.afterEdit = () => this.emit('arrangement:stems-status', {
@@ -177,8 +201,44 @@ class BrowserArrangement {
       arrangeMode: this.arrangeMode, built: !!doc, playing: !!this.player,
       owner: this.player ? 'arrangement' : engine.playing ? 'composition' : null,
       positionSeconds: this.position(), bpm: safeEngineBpm(state.bpm, engine.bpm),
-      loopInstanceId: null, rowMuteLive: true,
+      loopInstanceId: null, rowMuteLive: true, ...(doc ? { loop: this.loopOf(state, doc) } : {}),
     });
+  }
+
+  /** The song's length in quarter notes. */
+  private lengthOf(state: BrowserProjectState, doc: ArrangementDoc): number {
+    const catalog = catalogOf(state);
+    return planGeometry(lowerLiteral(doc, catalog), catalog, { bpm: 60, sampleRate: 48_000 }).totalBeats;
+  }
+
+  /** The loop as the ruler shows it: the one that was set, else the whole song, switched off. */
+  private loopOf(state: BrowserProjectState, doc: ArrangementDoc): ArrangementLoop {
+    const whole = this.lengthOf(state, doc);
+    const set = this.loops.get(doc.id);
+    // Sections were taken away: the loop ends with the song, and one that lay behind its end is over.
+    if (set && set.startBeat < whole) return { ...set, endBeat: Math.min(set.endBeat, whole) };
+    return { startBeat: 0, endBeat: whole, enabled: false };
+  }
+
+  /** Marks, moves or switches the loop on the ruler. While the song plays, it goes on from where it is with the new loop. */
+  async setLoopRange(loop: ArrangementLoop): Promise<Reply<ArrangementViewState>> {
+    const read = this.read();
+    if (!read.ok) return read;
+    const doc = read.data.arrangement;
+    if (!doc) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    const [startBeat, endBeat] = [Math.max(0, Number(loop?.startBeat)), Number(loop?.endBeat)];
+    const enabled = loop?.enabled === true;
+    if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || !loopSpan({ startBeat, endBeat }, 60, 48_000, this.lengthOf(read.data, doc) * 48_000)) {
+      return fail('The loop must end after it starts, inside the arrangement.', 'INVALID_PARAMS');
+    }
+    const before = this.loopOf(read.data, doc);
+    this.loops.set(doc.id, { startBeat, endBeat, enabled });
+    if ((this.player || this.pending) && (enabled || before.enabled)) {
+      const played = await this.play(this.position());
+      // Another press took over while the sound was made again: that one has its own answer.
+      if (!played.ok && played.errorCode !== 'PLAY_CANCELLED') return played;
+    }
+    return this.getView();
   }
 
   private mode(arrangeMode: boolean): void {
@@ -321,18 +381,20 @@ class BrowserArrangement {
       if (!read.ok) return read;
       const state = read.data;
       const bpm = safeEngineBpm(state.bpm, this.engine.getState().bpm);
+      const loop = this.loopOf(state, state.arrangement!);
       const player = await playArrangement(this.engine, state, catalogOf(state), bpm, from, request.signal, () => {
         if (this.player !== player) return;
         this.halt(true);
         this.emit('engine:arrangementEnded', {});
       }, (message) => {
         window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { type: 'warning', title: 'The song plays without a part', message } }));
-      });
+      }, loop.enabled ? loop : null);
       if (request.signal.aborted || this.activeProject() !== state.projectId) {
         player.stop();
         return cancelled();
       }
       this.player = player;
+      if (this.withoutLevels) player.sceneLevels(true);
       this.engine.arrangerStarted();
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
@@ -425,17 +487,56 @@ class BrowserArrangement {
 
   undoRemote = unavailable('Undoing a remote edit');
   renderStale = unavailable('Preparing stems separately from playback');
-  setLoop = unavailable('Looping an arrangement section');
-  setLoopRange = unavailable('Setting a loop on the arrangement ruler');
+  /** The page marks a section by its beats, with `setLoopRange`. */
+  setLoop = unavailable('Looping a section by its name');
   acknowledgeNewLayer = unavailable('Reviewing new layers');
-  normalizeKickLevels = unavailable('Normalizing kick levels');
-  setSceneGain = unavailable('Adjusting scene gain');
-  setSceneGainsBypassed = unavailable('Bypassing scene gain');
+
+  /** "Match scene levels": the scenes are rendered to measure them, so nothing may play meanwhile. */
+  async normalizeKickLevels(req: KickLevelsRequest = {}): Promise<Reply<KickLevelsOutcome>> {
+    const stopFirst = (): Reply<never> => fail('The scenes are rendered to measure them: stop playback, then match again.', 'MEASURE_AFTER_PLAYBACK');
+    const playing = (): boolean => this.player !== null || !!this.pending || this.engine.getState().playing;
+    if (playing()) return stopFirst();
+    try {
+      await this.session.settled();
+      const read = this.read();
+      if (!read.ok) return read;
+      const { projectId, arrangement } = read.data;
+      if (!arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+      return ok(await matchScenes(read.data, catalogOf(read.data), safeEngineBpm(read.data.bpm, this.engine.getState().bpm), req, async (levels) => {
+        if (this.activeProject() !== projectId) throw Error('Another project was opened while the scenes were measured. Nothing was changed.');
+        const saved = await this.host.setSceneLevels(levels, 'Match scene levels');
+        if (!saved.success) throw Error(saved.error ?? 'The scene levels could not be set.');
+      }));
+    } catch (error) {
+      return fail(toErrorMessage(error), 'MEASURE_FAILED');
+    }
+  }
+
+  /** The level on the scene's card. Null puts it back to 0 dB. */
+  async setSceneGain(sceneId: string, gainDb: number | null): Promise<Reply<true>> {
+    const read = this.read();
+    if (!read.ok) return read;
+    if (!read.data.scenes[sceneId]) return fail('This project has no such scene.', 'NO_SCENE');
+    if (gainDb !== null && (typeof gainDb !== 'number' || !Number.isFinite(gainDb))) return fail('Invalid scene level.', 'INVALID_PARAMS');
+    try {
+      const saved = await this.host.setSceneLevels([{ sceneId, levelDb: gainDb ?? 0 }], 'Change scene level');
+      return saved.success ? ok(true) : fail(saved.error ?? 'The scene level could not be set.');
+    } catch (error) {
+      return fail(toErrorMessage(error));
+    }
+  }
+
+  /** "Hear without": the song plays without its scenes' levels until this is taken back or the page closes. Nothing is saved. */
+  async setSceneGainsBypassed(bypassed: boolean): Promise<Reply<true>> {
+    this.withoutLevels = bypassed === true;
+    this.player?.sceneLevels(this.withoutLevels);
+    return ok(true);
+  }
 
   // The Mix as a file. The dialog asks how far it is through the two job tools, as on Desktop.
   readonly songExport = new BrowserSongExport();
 
-  private bounceName(): string { return `${this.songName() ?? 'Song'} Bounce`; }
+  private bounceName(): string { return `${this.host.songName() ?? 'Song'} Bounce`; }
 
   async exportContext(): Promise<Reply<ArrangementExportContext>> {
     const read = this.read();
@@ -445,7 +546,7 @@ class BrowserArrangement {
     const catalog = catalogOf(read.data);
     const names = new Map<string, string | null | undefined>(catalog.tracks.map(track => [track.id, track.name]));
     return ok({
-      defaultFolder: '', mixDownload: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
+      defaultFolder: '', download: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
       silencedRows: (lowerLiteral(arrangement, catalog).silentStems ?? []).map(id => ({ name: names.get(id) ?? 'Track' })),
     });
   }
@@ -461,11 +562,14 @@ class BrowserArrangement {
 
   exportCancel = async (jobId?: string): Promise<SongExportAnswer> => this.songExport.cancel(jobId);
 
+  /** The song on the music site. */
+  readonly publishing: BrowserSongPublish;
+
   chooseExportFolder = unavailable('Arrangement export');
 }
 
 export function createBrowserArrangement(
-  session: BrowserProjectSession, engine: BrowserAudioEngine, songName: () => string | undefined = () => undefined,
+  session: BrowserProjectSession, engine: BrowserAudioEngine, host: ArrangementHost,
 ): BrowserArrangement {
-  return new BrowserArrangement(session, engine, songName);
+  return new BrowserArrangement(session, engine, host);
 }

@@ -27,7 +27,7 @@ import {
   fmt,
   formProblem,
   formToParams,
-  mixOnly,
+  forDownload,
   loadSavedForm,
   readExportSummary,
   saveForm,
@@ -36,6 +36,7 @@ import {
   type ExportForm,
 } from './arrangement-export-form';
 import { SYSTEM_WORDS } from '../../../shared/system-words';
+import { plainError } from '../../../shared/plain-error';
 
 /**
  * S-133: Export / Cancel go through the dialog's own IPC — arrangement_export is
@@ -91,8 +92,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
   /** S-167: the rows the export leaves out (you don't hear them). */
   const [silenced, setSilenced] = useState<Array<{ name: string }>>([]);
-  /** On Web: one Mix file, saved by the browser. */
-  const [mixDownload, setMixDownload] = useState(false);
+  /** On Web: saved by the browser. */
+  const [download, setDownload] = useState(false);
 
   // Defaults from main: the destination, and a running export to re-attach to.
   useEffect(() => {
@@ -107,7 +108,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
         name: f.name || reply.data.defaultName || '',
       }));
       setSilenced(reply.data.silencedRows ?? []);
-      setMixDownload(reply.data.mixDownload === true);
+      setDownload(reply.data.download === true);
       if (reply.data.runningJobId) setPhase({ kind: 'running', jobId: reply.data.runningJobId, percent: 0, message: 'Exporting…', cancelling: false });
     })();
   }, []);
@@ -123,7 +124,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   }, [form.destination]);
 
   const start = useCallback(async (): Promise<void> => {
-    const asked = mixDownload ? mixOnly(form) : form;
+    const asked = download ? forDownload(form) : form;
     const why = formProblem(asked);
     setProblem(why);
     if (why) return;
@@ -135,9 +136,9 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     if (result.success && typeof jobId === 'string') {
       setPhase({ kind: 'running', jobId, percent: 0, message: 'Exporting…', cancelling: false });
     } else {
-      setPhase({ kind: 'failed', error: result.message ?? result.error ?? 'The export could not start.', cancelled: false });
+      setPhase({ kind: 'failed', error: plainError(result.message ?? result.error, 'The export could not start. Try again.'), cancelled: false });
     }
-  }, [form, arrangementId, mixDownload]);
+  }, [form, arrangementId, download]);
 
   // Follow the job: progress while it runs, the report when it lands.
   const runningJobId = phase.kind === 'running' ? phase.jobId : '';
@@ -157,7 +158,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
       } else if (state === 'failed' || state === 'cancelled' || !status.success) {
         stopped = true;
         const error = c?.error ?? status.error ?? status.message ?? 'The export failed.';
-        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : error.replace(/^CANCELLED:\s*/, '');
+        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : plainError(error.replace(/^CANCELLED:\s*/, ''), 'The export failed. Try again.');
         setPhase({ kind: 'failed', error: why, cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
       } else {
         setPhase((p) =>
@@ -185,7 +186,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   const [notShown, setNotShown] = useState<{ path: string; why: string } | null>(null);
   const reveal = async (path: string): Promise<void> => {
     const result = await window.electronAPI?.appPaths?.reveal?.(path);
-    setNotShown(result?.success === false ? { path, why: result.error ?? 'The folder could not be shown.' } : null);
+    setNotShown(result?.success === false ? { path, why: plainError(result.error, 'The folder could not be shown.') } : null);
   };
 
   const running = phase.kind === 'running';
@@ -216,12 +217,6 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               />
             </label>
 
-            {mixDownload ? (
-              <p className="text-xs text-sas-text mb-3" data-testid="export-mix-download">
-                One WAV file of the whole song as you hear it here (48 kHz, 32-bit float, no processing). Your browser saves it with
-                its downloads. Mastering, stems and the Ableton hand-off are in the desktop app.
-              </p>
-            ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 mb-3">
               <label className={check}>
                 <input type="checkbox" data-testid="export-mix" checked={form.mix} onChange={(e): void => set('mix', e.target.checked)} />
@@ -235,14 +230,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-stems" checked={form.stems} onChange={(e): void => set('stems', e.target.checked)} />
                 Stems (one per panel)
               </label>
-              <label className={check} title="Each bussed layer before its panel's bus effects">
+              {!download && <label className={check} title="Each bussed layer before its panel's bus effects">
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
-              </label>
+              </label>}
             </div>
-            )}
 
-            {!mixDownload && form.master && (
+            {form.master && (
               <div className="border border-sas-border rounded-sm p-2 mb-3" data-testid="export-master-options">
                 <span className={label}>Master</span>
                 <select className={`${input} w-full mb-2`} data-testid="export-preset" aria-label="Master loudness" value={form.preset} onChange={(e): void => pick('preset', e.target.value)}>
@@ -279,9 +273,9 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                       value={form.sampleRate ?? ''}
                       onChange={(e): void => pick('sampleRate', e.target.value ? Number(e.target.value) : null)}
                     >
-                      <option value="">Device rate (no resampling)</option>
+                      <option value="">{download ? '48 kHz' : 'Device rate'} (no resampling)</option>
                       <option value={44100}>44.1 kHz</option>
-                      <option value={48000}>48 kHz</option>
+                      {!download && <option value={48000}>48 kHz</option>}
                       <option value={96000}>96 kHz</option>
                     </select>
                   </label>
@@ -289,7 +283,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </div>
             )}
 
-            {!mixDownload && (form.stems || form.editableStems) && (
+            {(form.stems || (!download && form.editableStems)) && (
               <label className="block text-[11px] text-sas-muted mb-3">
                 Stem format
                 <select className={`${input} w-full`} data-testid="export-stem-bitdepth" value={form.stemBitDepth} onChange={(e): void => pick('stemBitDepth', Number(e.target.value))}>
@@ -330,8 +324,14 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               )}
             </div>
 
-            {!mixDownload && <span className={label}>Destination</span>}
-            {!mixDownload && <div className="flex gap-2 mb-3">
+            {download && (
+              <p className="text-[11px] text-sas-muted mb-3" data-testid="export-download">
+                Your browser saves the song with its downloads: one WAV file, or a ZIP when there is more than one. Editable stems and
+                the Ableton hand-off are in the desktop app.
+              </p>
+            )}
+            {!download && <span className={label}>Destination</span>}
+            {!download && <div className="flex gap-2 mb-3">
               <input className={`${input} flex-1 min-w-0`} data-testid="export-destination" aria-label="Destination folder" value={form.destination} onChange={(e): void => set('destination', e.target.value)} />
               <button className={button} data-testid="export-choose-folder" onClick={(): void => void chooseFolder()}>
                 Choose…
@@ -384,7 +384,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
         {phase.kind === 'failed' && (
           <div data-testid="export-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`}>{phase.cancelled ? 'Export cancelled — nothing was written.' : phase.error}</p>
+            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`}>{phase.cancelled ? (download ? 'Export cancelled — nothing was written.' : 'Export cancelled. Files that were already finished stay in the folder.') : phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={button} onClick={(): void => setPhase({ kind: 'form' })}>
                 Back
@@ -396,7 +396,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
           </div>
         )}
 
-        {phase.kind === 'done' && <ExportReport summary={phase.summary} notShown={notShown} onReveal={mixDownload ? null : (path): void => void reveal(path)} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
+        {phase.kind === 'done' && <ExportReport summary={phase.summary} notShown={notShown} onReveal={download ? null : (path): void => void reveal(path)} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
       </div>
     </div>
   );

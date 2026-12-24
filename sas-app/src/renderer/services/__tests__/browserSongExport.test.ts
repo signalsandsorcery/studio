@@ -3,7 +3,8 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { parseWavHeader } from '../../../shared/audio/loop-wav';
 import { readExportSummary } from '../../components/arranger/arrangement-export-form';
 import type { BrowserProjectState } from '../browserProjectPersistence';
-import { BrowserSongExport, fadeAtLimit, measureSong, withTail, type SongSound } from '../browserSongExport';
+import { BrowserSongExport, fadeAtLimit, measureSong, wavParts, withTail, type MadeExport, type SongSound } from '../browserSongExport';
+import type { SongPlan } from '../browserSongMix';
 
 const RATE = 48_000;
 const buffer = (frames: number, set: (left: Float32Array, right: Float32Array) => void = () => undefined): AudioBuffer => {
@@ -54,41 +55,102 @@ it('the report is of the file, not of what the effects held back before it', () 
   expect(measureSong({ audio, from: 600, frames: 100 }).peakDbfs).toBeNull();
 });
 
-describe('an export', () => {
-  const open = () => {
-    let finish: (sound: SongSound) => void = () => undefined;
-    let fail: (error: Error) => void = () => undefined;
-    let signal: AbortSignal | undefined;
-    const render = jest.fn((...args: unknown[]) => {
-      signal = args[4] as AbortSignal;
-      (args[5] as (percent: () => number, message: string) => void)(() => 40, 'Mixing the song');
-      return new Promise<SongSound>((resolve, reject) => { finish = resolve; fail = reject; });
-    });
-    const give = jest.fn<(name: string, bytes: ArrayBuffer) => void>();
-    const jobs = new BrowserSongExport(render as never, give);
-    const start = (params = {}) => jobs.begin(project, catalog as never, 120, { name: 'My song Bounce', ...params });
-    const status = async (jobId: unknown) => (await jobs.run('get_job_status', { jobId })).changes;
-    return { jobs, render, give, start, status, finish: (sound: SongSound) => finish(sound), fail: (error: Error) => fail(error), aborted: () => signal?.aborted };
-  };
-  const sound = { audio: buffer(1000, (left) => { left[500] = 0.5; }), from: 100, frames: 800 };
+/** A song of two panels, 1000 frames long: what each plays, and what is heard of both. */
+const LOW = '@signalsandsorcery/bass-generator';
+const LOOPS = '@signalsandsorcery/loops';
+const FRAMES = 1000;
+const plan = {
+  frames: FRAMES, sampleRate: RATE, lowered: { silentStems: ['muted'] },
+  layers: [{ id: 'low', pluginId: LOW }, { id: 'loop', pluginId: LOOPS }, { id: 'muted', pluginId: '@signalsandsorcery/drum-generator' }].map((track) => ({ track, runs: [] })),
+} as unknown as SongPlan;
+const LEVEL: Record<string, number> = { [LOW]: 0.5, [LOOPS]: 0.25 };
+const playedBy = ({ layers }: SongPlan): SongSound => {
+  const level = layers.reduce((sum, { track }) => sum + (LEVEL[track.pluginId] ?? 0), 0);
+  return { audio: buffer(FRAMES + 10 * RATE, (left) => { left.fill(level, 500, 501); }), from: 0, frames: FRAMES };
+};
 
-  it('is followed by its job, gives one float file, and reports what is in it', async () => {
+describe('an export', () => {
+  const open = (sound: typeof playedBy = playedBy) => {
+    let finish: () => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    const asked: { panels: string[]; tail: number | null }[] = [];
+    let signal: AbortSignal | undefined;
+    const render = (played: SongPlan, tail: number | null, stop: AbortSignal, progress: (share: number, message: string) => void): Promise<SongSound> => {
+      signal = stop;
+      asked.push({ panels: played.layers.map(({ track }) => track.pluginId), tail });
+      if (asked.length > 1) return Promise.resolve(sound(played));
+      progress(0.4, 'part 1 of 2');
+      return new Promise<SongSound>((resolve, reject) => { finish = () => resolve(sound(played)); fail = reject; });
+    };
+    const give = jest.fn<(made: MadeExport) => void>();
+    const jobs = new BrowserSongExport(render, give, () => plan);
+    const start = (params = {}) => jobs.begin(project, catalog as never, 120, { name: 'My song Bounce', outputs: ['mix'], ...params });
+    const status = async (jobId: unknown) => (await jobs.run('get_job_status', { jobId })).changes;
+    const whole = async (params: object) => {
+      const jobId = start(params).changes?.jobId;
+      finish();
+      for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();
+      const { changes } = await jobs.run('wait_for_job', { jobId });
+      return { changes, summary: readExportSummary(changes?.result) };
+    };
+    return { jobs, asked, give, start, status, whole, finish: () => finish(), fail: (error: Error) => fail(error), aborted: () => signal?.aborted };
+  };
+  const bytesOf = ({ parts }: MadeExport): Uint8Array => Uint8Array.from((parts as Uint8Array[]).flatMap((part) => [...part]));
+
+  it('of the Mix is followed by its job, gives one float file, and reports what is in it', async () => {
     const { jobs, give, start, status, finish } = open();
     const { success, changes } = start();
     expect(success).toBe(true);
     expect(jobs.runningId()).toBe(changes?.jobId);
-    expect(await status(changes?.jobId)).toMatchObject({ status: 'running', progress: 40, progressMessage: 'Mixing the song' });
+    expect(await status(changes?.jobId)).toMatchObject({ status: 'running', progress: expect.closeTo(39.6), progressMessage: 'Mixing the song: part 1 of 2' });
     expect(start()).toMatchObject({ success: false, error: expect.stringContaining('running already') });
-    finish(sound);
-    await settle();
-    const [name, bytes] = give.mock.calls[0];
-    expect(name).toBe('My song Bounce.wav');
-    expect(parseWavHeader(new Uint8Array(bytes))).toMatchObject({ audioFormat: 3, channels: 2, sampleRate: RATE, bitsPerSample: 32, dataSize: 800 * 8 });
-    expect(new DataView(bytes).getFloat32(44 + 400 * 8, true)).toBe(0.5);
+    finish();
+    for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();
+    const [made] = give.mock.calls[0];
+    expect(made).toMatchObject({ name: 'My song Bounce.wav', type: 'audio/wav' });
+    const bytes = bytesOf(made);
+    expect(parseWavHeader(bytes)).toMatchObject({ audioFormat: 3, channels: 2, sampleRate: RATE, bitsPerSample: 32, dataSize: FRAMES * 8 });
+    expect(new DataView(bytes.buffer).getFloat32(44 + 500 * 8, true)).toBe(0.75);
     const done = await jobs.run('wait_for_job', { jobId: changes?.jobId });
     expect(done.changes).toMatchObject({ status: 'completed', progress: 100 });
-    expect(readExportSummary(done.changes?.result)).toMatchObject({ files: [{ kind: 'mix', label: name, bitDepth: 32 }], lengthSeconds: 800 / RATE, monoContent: false });
+    expect(readExportSummary(done.changes?.result)).toMatchObject({ files: [{ kind: 'mix', label: made.name, bitDepth: 32 }], lengthSeconds: FRAMES / RATE, monoContent: false });
     expect(jobs.runningId()).toBeNull();
+  });
+
+  it('of the stems has one for each panel that is heard, as long as the Mix, and they add up to it', async () => {
+    const { whole, asked, give } = open();
+    const { summary } = await whole({ outputs: ['mix', 'stems'], stemBitDepth: 24 });
+    expect(asked).toEqual([
+      { panels: [LOW, LOOPS, '@signalsandsorcery/drum-generator'], tail: null },
+      { panels: [LOW], tail: 10 }, { panels: [LOOPS], tail: 10 },
+    ]);
+    expect(give.mock.calls[0][0]).toMatchObject({ name: 'My song Bounce.zip', type: 'application/zip' });
+    expect(summary?.files.map(({ path, kind, bitDepth }) => [path, kind, bitDepth])).toEqual([
+      ['My song Bounce Mix.wav', 'mix', 32], ['My song Bounce Bass.wav', 'stem', 24], ['My song Bounce Loops.wav', 'stem', 24],
+    ]);
+    expect(summary?.nullTest).toMatchObject({ pass: true, residualPeakDbfs: null });
+    expect(summary?.warnings).toEqual([]);
+  });
+
+  it('says when the stems do not add up to the Mix, and when one is too loud for its file', async () => {
+    const { whole } = open((played) => {
+      const made = playedBy(played);
+      if (played.layers.length === 1) made.audio.getChannelData(1)[7] = -1.5;
+      return made;
+    });
+    const { summary } = await whole({ outputs: ['mix', 'stems'], stemBitDepth: 24 });
+    expect(summary?.nullTest).toMatchObject({ pass: false, residualPeakDbfs: expect.closeTo(20 * Math.log10(3), 3) });
+    expect(summary?.warnings).toEqual([
+      expect.stringMatching(/^STEM_CLIPPED: Bass goes 3\.5 dB over/), expect.stringMatching(/^STEM_CLIPPED: Loops/), expect.stringMatching(/^NULL_TEST_FAILED/),
+    ]);
+  });
+
+  it('whose master cannot be made gives nothing at all', async () => {
+    const { whole, give } = open();
+    const { changes } = await whole({ outputs: ['mix', 'master'] });
+    // Two hundredths of a second are too short to have a loudness.
+    expect(changes).toMatchObject({ status: 'failed', error: expect.stringContaining('nothing to master') });
+    expect(give).not.toHaveBeenCalled();
   });
 
   it('that is cancelled writes nothing, even when its sound comes later', async () => {
@@ -97,7 +159,7 @@ describe('an export', () => {
     expect(jobs.cancel('another').success).toBe(false);
     expect(jobs.cancel().success).toBe(true);
     expect(aborted()).toBe(true);
-    finish(sound);
+    finish();
     await settle();
     expect(give).not.toHaveBeenCalled();
     expect(await status(jobId)).toMatchObject({ status: 'cancelled', error: expect.stringMatching(/^CANCELLED/) });
@@ -112,14 +174,25 @@ describe('an export', () => {
     expect((await status('none'))).toBeUndefined();
   });
 
-  it('is the Mix, with a tail of the asked length', () => {
-    const { render, start, jobs } = open();
-    expect(start({ outputs: ['mix', 'master'] })).toMatchObject({ success: false, error: expect.stringContaining('desktop app') });
-    expect(start({ tail: 31 }).success).toBe(false);
-    start({ outputs: ['mix'], tail: 2 });
-    expect(render.mock.calls[0][3]).toBe(2);
+  it('refuses what it cannot make, with the reason', () => {
+    const { asked, start, jobs } = open();
+    const why = (params: object) => start(params).error;
+    expect(why({ outputs: ['mix', 'editableStems'] })).toContain('desktop app');
+    expect(why({ outputs: [] })).toContain('at least one');
+    expect(why({ tail: 31 })).toContain('tail');
+    expect(why({ outputs: ['master'], preset: 'custom', targetLufs: 0 })).toContain('LUFS');
+    expect(why({ outputs: ['master'], preset: 'loud', targetLufs: -8 })).toContain('custom');
+    expect(why({ sampleRate: 44100 })).toContain('master');
+    expect(asked).toEqual([]);
+    start({ tail: 2 });
+    expect(asked[0].tail).toBe(2);
     jobs.cancel();
-    start();
-    expect(render.mock.calls[1][3]).toBeNull();
   });
+});
+
+it('a file of 16 or 24 bits holds nothing over full scale', () => {
+  const [head, data] = wavParts([Float32Array.of(1.5, -1.5, 0.5), Float32Array.of(0, -0.5, 1)], 24, 44100);
+  expect(parseWavHeader(Uint8Array.from([...head, ...data]))).toMatchObject({ audioFormat: 1, sampleRate: 44100, bitsPerSample: 24, dataSize: 18 });
+  expect([...data]).toEqual([255, 255, 127, 0, 0, 0, 0, 0, 128, 0, 0, 192, 0, 0, 64, 255, 255, 127]);
+  expect(() => wavParts([Float32Array.of(NaN), Float32Array.of(0)], 32, RATE)).toThrow('cannot be written');
 });

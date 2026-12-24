@@ -227,8 +227,8 @@ export function GroupFadeTrackRow({
         title="Delete group fade?"
         message={
           <>
-            All {members.length} member tracks of this fade will be permanently removed from this
-            scene. This cannot be undone.
+            All {members.length} member tracks of this fade will be deleted from this
+            scene. Undo brings them back.
           </>
         }
         confirmLabel="Delete"

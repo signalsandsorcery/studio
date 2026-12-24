@@ -62,6 +62,12 @@ export interface RemovedTrack {
   entries: [string, unknown][];
 }
 
+/** The tracks of one scene with their places in the list, and everything the panels keep for it. */
+export interface HeldSceneTracks {
+  tracks: { track: BrowserPluginTrack; index: number }[];
+  entries: [string, unknown][];
+}
+
 interface PersistedPluginState extends PluginSnapshot {
   projectId?: string;
   settings?: Record<string, Record<string, unknown>>;
@@ -306,7 +312,26 @@ export class BrowserPluginStateStore {
     }
   }
 
+  private held = false;
+  /** An edit that changes several things is stored once: a page that dies meanwhile has stored all of it or nothing. */
+  private storedOnce<T>(apply: () => T): T {
+    if (this.held) return apply();
+    this.held = true;
+    let result: T;
+    try {
+      result = apply();
+    } catch (err) {
+      this.reload();
+      throw err;
+    } finally {
+      this.held = false;
+    }
+    this.persist();
+    return result;
+  }
+
   private persist(): void {
+    if (this.held) return;
     if (this.stepping && this.saveSteps) {
       if (this.waiting !== null) return;
       const due = this.lastStepSaveAt + BrowserPluginStateStore.STEP_SAVE_MS - performance.now();
@@ -499,7 +524,32 @@ export class BrowserPluginStateStore {
     return { success: true, removedCount: removedIds.length, removedIds };
   }
 
+  captureSceneTracks(sceneId: string): HeldSceneTracks {
+    const tracks = this.tracks.flatMap((track, index) => (track.sceneId === sceneId ? [{ track, index }] : []));
+    const entries = Array.from(this.kv).filter(([key]) => key.includes(`::${sceneId}::`));
+    return JSON.parse(JSON.stringify({ tracks, entries })) as HeldSceneTracks;
+  }
+
+  /** Put a removed scene's tracks back as `captureSceneTracks` held them. */
+  restoreSceneTracks(held: HeldSceneTracks): boolean {
+    const next = this.snapshot();
+    for (const { track, index } of held.tracks) {
+      if (next.tracks.some(({ id }) => id === track.id)) return false;
+      next.tracks.splice(index, 0, track);
+    }
+    for (const [key, value] of held.entries) next.kv[key] = value;
+    return this.replaceSnapshot(JSON.parse(JSON.stringify(next)) as PluginSnapshot).success;
+  }
+
   cloneSceneTracks(fromSceneId: string, toSceneId: string): BrowserPluginTrack[] {
+    return this.storedOnce(() => {
+      // The scene is stored after its tracks. When the page ended between the two, the same copy is made again.
+      if (toSceneId !== fromSceneId) this.removeSceneTracks(toSceneId);
+      return this.cloneInto(fromSceneId, toSceneId);
+    });
+  }
+
+  private cloneInto(fromSceneId: string, toSceneId: string): BrowserPluginTrack[] {
     const srcKey = this.sceneKey(fromSceneId);
     const dstKey = this.sceneKey(toSceneId);
     if (!srcKey || !dstKey || srcKey === dstKey) return [];
@@ -529,7 +579,6 @@ export class BrowserPluginStateStore {
         this.kv.set(this.kvKey(pluginId, dstKey, PANEL_TRACK_ORDER_KEY), order.flatMap((id) => copyOf.get(id) ?? []));
       }
     }
-    this.persist();
     return cloned;
   }
 
@@ -537,11 +586,12 @@ export class BrowserPluginStateStore {
   copyTrackInto(source: BrowserPluginTrack, sceneId: string, name: string, meta: Record<string, unknown>, clip?: unknown): BrowserPluginTrack {
     this.assertRoom(source.pluginId, sceneId);
     const { name: _name, id: _id, dbId: _dbId, sceneId: _scene, meta: own, ...rest } = source;
-    const copy = this.addTrack(source.pluginId, { ...rest, name, sceneId, meta: { ...own, ...meta } });
-    this.copyTrackValues(source.pluginId, source.sceneId, source.id, sceneId, copy.id);
-    if (clip !== undefined) this.kv.set(this.kvKey(source.pluginId, sceneId, `track:${copy.id}:midi`), clip);
-    this.persist();
-    return copy;
+    return this.storedOnce(() => {
+      const copy = this.addTrack(source.pluginId, { ...rest, name, sceneId, meta: { ...own, ...meta } });
+      this.copyTrackValues(source.pluginId, source.sceneId, source.id, sceneId, copy.id);
+      if (clip !== undefined) this.kv.set(this.kvKey(source.pluginId, sceneId, `track:${copy.id}:midi`), clip);
+      return copy;
+    });
   }
 
   /** The row order a panel saved for a scene (track dbIds, top to bottom), or null when it saved none. */
@@ -964,28 +1014,30 @@ export class BrowserPluginStateStore {
           return { handled: true, result: null };
         }
         this.assertRoom(pluginId, orig.sceneId);
-        const copy = this.addTrack(
-          pluginId,
-          {
-            name: `${orig.name} Copy`,
-            role: orig.role,
-            contentType: orig.contentType,
-            volume: orig.volume,
-            pan: orig.pan,
-            sceneId: orig.sceneId,
-            ...(orig.meta ? { meta: { ...orig.meta } } : {}),
-          },
-          activeSceneId,
-        );
-        const copied = this.copyTrackValues(pluginId, orig.sceneId, trackId, copy.sceneId, copy.id);
-        // In a panel with a saved row order, the copy is the row right after its source.
-        const order = this.trackOrder(pluginId, orig.sceneId);
-        const at = order ? order.indexOf(orig.dbId) : -1;
-        if (order && at !== -1) {
-          order.splice(at + 1, 0, copy.dbId ?? copy.id);
-          this.kv.set(this.kvKey(pluginId, orig.sceneId, PANEL_TRACK_ORDER_KEY), order);
-        }
-        if (copied || at !== -1) this.persist();
+        const copy = this.storedOnce(() => {
+          const added = this.addTrack(
+            pluginId,
+            {
+              name: `${orig.name} Copy`,
+              role: orig.role,
+              contentType: orig.contentType,
+              volume: orig.volume,
+              pan: orig.pan,
+              sceneId: orig.sceneId,
+              ...(orig.meta ? { meta: { ...orig.meta } } : {}),
+            },
+            activeSceneId,
+          );
+          this.copyTrackValues(pluginId, orig.sceneId, trackId, added.sceneId, added.id);
+          // In a panel with a saved row order, the copy is the row right after its source.
+          const order = this.trackOrder(pluginId, orig.sceneId);
+          const at = order ? order.indexOf(orig.dbId) : -1;
+          if (order && at !== -1) {
+            order.splice(at + 1, 0, added.dbId ?? added.id);
+            this.kv.set(this.kvKey(pluginId, orig.sceneId, PANEL_TRACK_ORDER_KEY), order);
+          }
+          return added;
+        });
         return { handled: true, result: copy };
       }
       case 'reorderTracks':

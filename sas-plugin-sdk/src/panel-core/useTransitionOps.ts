@@ -520,11 +520,12 @@ export function useTransitionOps({
 
   const handleCrossfadeDelete = useCallback(
     async (pair: ResolvedCrossfadePair): Promise<void> => {
+      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       try {
         for (const member of [pair.origin, pair.target]) {
-          await host.deleteTrack(member.handle.id);
+          await edit.deleteTrack(member.handle.id);
           if (activeSceneId) {
-            await host.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
+            await edit.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
           }
         }
         setCrossfadePairsMeta((prev) => prev.filter((p) => p.groupId !== pair.groupId));
@@ -591,10 +592,11 @@ export function useTransitionOps({
   // --- Fade controls ----------------------------------------------------
   const handleFadeDelete = useCallback(
     async (fade: ResolvedFade): Promise<void> => {
+      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       try {
-        await host.deleteTrack(fade.track.handle.id);
+        await edit.deleteTrack(fade.track.handle.id);
         if (activeSceneId) {
-          await host.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
+          await edit.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
         }
         setFadesMeta((prev) => prev.filter((f) => f.dbId !== fade.dbId));
         setTracks((prev) => prev.filter((t) => t.handle.id !== fade.track.handle.id));
@@ -848,13 +850,14 @@ export function useTransitionOps({
 
   const handleGroupFadeDelete = useCallback(
     async (group: ResolvedGroupFade): Promise<void> => {
+      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       const suffixes = ['fade', ...(adapter.transitionGroup?.cleanupKeySuffixes ?? [])];
       try {
         for (const member of group.members) {
-          await host.deleteTrack(member.track.handle.id);
+          await edit.deleteTrack(member.track.handle.id);
           if (activeSceneId) {
             for (const suffix of suffixes) {
-              await host
+              await edit
                 .deleteSceneData(activeSceneId, `track:${member.dbId}:${suffix}`)
                 .catch(() => {});
             }

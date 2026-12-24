@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
 const originalPlatform = Object.getOwnPropertyDescriptor(navigator, 'platform');
@@ -33,4 +33,18 @@ it('shows an installed wrapper with unchecked version and the existing user-loca
   expect(await screen.findByText('installed')).toBeTruthy();
   expect(screen.getByText(/isn.t on PATH by default/)).toBeTruthy();
   expect(screen.queryByText(/Status: stale/)).toBeNull();
+});
+
+it('says in plain words that installing did not work', async () => {
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    value: { cli: {
+      getStatus: jest.fn().mockResolvedValue({ state: 'stale', location: 'user', reason: 'cli-entry-unavailable' }),
+      install: jest.fn().mockResolvedValue({ ok: false, code: 'error', error: "EACCES: permission denied, open '/usr/local/bin/sas'" }),
+    } },
+  });
+  render(<CliIntegrationSection />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reinstall' }));
+  expect(await screen.findByText(/did not work\. That folder or file may not be written/)).toBeTruthy();
+  expect(screen.queryByText(/EACCES|permission denied/)).toBeNull();
 });

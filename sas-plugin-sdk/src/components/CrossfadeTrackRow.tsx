@@ -180,8 +180,7 @@ export function CrossfadeTrackRow({
         title="Delete crossfade?"
         message={
           <>
-            This crossfade pair (both layers) will be permanently removed from this scene. This cannot
-            be undone.
+            This crossfade (both layers) will be deleted from this scene. Undo brings it back.
           </>
         }
         confirmLabel="Delete"

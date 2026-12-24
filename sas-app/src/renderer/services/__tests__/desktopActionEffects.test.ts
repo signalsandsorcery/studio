@@ -133,6 +133,27 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['scene-tools', 'Play the marked scene, the panel', [
     'pluginHost:deckPlay',
   ]],
+  ['by-hand', 'a scene named and deleted, a track copied, a transition scene made: heard, or there after a reopen', [
+    'loopProject.updateSceneDisplayName', 'pluginHost:duplicateTrack',
+    'projectBinding.createTransitionScene', 'projectBinding.deleteScene',
+  ]],
+  ['cli-ui-parity/track-import', 'a part of another scene is imported, repeated, saved and exported as MIDI', [
+    'pluginHost:exportTracksAsMidiBundle', 'pluginHost:importTrack',
+  ]],
+  ['edit-history', 'one press of a fade, a crossfade or an Animate slider is one Undo and one Redo', [
+    'pluginHost:asOneUndoStep',
+  ]],
+  ['export-dialog', 'every kind of file, then at once another export', [
+    'arrangement.export',
+  ]],
+  ['sound-by-hand', 'alternatives, an anchored mix, an animation taken away, a section pasted after a reload, an export stopped', [
+    'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.exportCancel', 'pluginHost:groupTrackAlternatives',
+    'pluginHost:removeAnimation', 'pluginHost:removeTrackAlternative', 'pluginHost:setAltGroupPinned',
+    'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan',
+  ]],
+  ['without-play', 'words, a note, levels, mute and tempo changed by hand are saved', [
+    'pluginHost:setPanelBusMotion',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */
@@ -147,23 +168,22 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'deckAssignment.markLoaded', 'loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset',
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'masterMonitor.loadFx', 'masterMonitor.moveFx',
     'masterMonitor.removeFx', 'masterMonitor.rescanAvailableFx', 'masterMonitor.setFxEnabled',
-    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
+    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:previewSample', 'pluginHost:stopPreview', 'pluginHost:applyManagedFxPreset',
     'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
     'pluginHost:copyTrackFxFrom', 'pluginHost:deckStop',
-    'pluginHost:disengagePanelBus', 'pluginHost:groupTrackAlternatives',
+    'pluginHost:disengagePanelBus',
     'pluginHost:loadPanelBusFx', 'pluginHost:loadSynthPlugin', 'pluginHost:loadTrackExternalFx',
     'pluginHost:movePanelBusFx', 'pluginHost:moveTrackExternalFx', 'pluginHost:persistTrackPresetState',
-    'pluginHost:previewSample', 'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
-    'pluginHost:removeAnimation', 'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
-    'pluginHost:removeTrackAlternative', 'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
-    'pluginHost:setAltGroupPinned',
-    'pluginHost:setPanelBusFxEnabled', 'pluginHost:setPanelBusMotion',
+    'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
+    'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
+    'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
+    'pluginHost:setPanelBusFxEnabled',
     'pluginHost:setPluginState',
     'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackExternalFxEnabled',
     'pluginHost:setTrackInstrument',
     'pluginHost:showPanelBusFxEditor', 'pluginHost:showTrackExternalFxEditor', 'pluginHost:shufflePreset',
-    'pluginHost:stopPreview', 'pluginHost:timeStretchSample',
-    'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan', 'projectBinding.beginFreezeOperation',
+    'pluginHost:timeStretchSample',
+    'projectBinding.beginFreezeOperation',
     'projectBinding.endFreezeOperation', 'scene.acquireLevelStream',
     'scene.releaseLevelStream', 'synthTrack.invalidateEngineMap',
     'synthTrack.loadToEngine', 'synthTrack.syncBulkTracks', 'trackControl.setMute', 'trackControl.setPan',
@@ -177,23 +197,23 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:markRecordingChunkBoundary', 'pluginHost:startTrackRecording', 'pluginHost:stopTrackRecording',
   ],
   'a file, an import or an export, and no test opens it': [
-    'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder', 'arrangement.export',
-    'arrangement.exportCancel', 'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
+    'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder',
+    'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
     'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton', 'binding.importProject',
     'binding.launchProject', 'binding.openProjectFile', 'binding.saveProject', 'bridge.install',
     'bridge.openScriptsFolder', 'bridge.uninstall', 'convertCopy.cancel', 'convertCopy.dryRun', 'convertCopy.make',
     'pluginHost:downloadFile', 'pluginHost:exportTrackAudio',
-    'pluginHost:exportTracksAsMidiBundle', 'pluginHost:importFile', 'pluginHost:importTrack',
+    'pluginHost:importFile',
     'pluginHost:openSampleImportWizard', 'pluginHost:processAudio', 'pluginHost:replaceTrackAudio',
     'pluginHost:showSaveDialog', 'pluginHost:splitStems', 'pluginHost:writePluginFile',
   ],
   'the saved project, and no test opens it again': [
-    'arrangement.assignTakes', 'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.undoRemote',
-    'connection.syncProject', 'loopProject.updateSceneDisplayName', 'pluginHost:adoptSceneTracks',
-    'pluginHost:asOneUndoStep', 'pluginHost:composeScene', 'pluginHost:deleteSceneData', 'pluginHost:duplicateTrack',
+    'arrangement.assignTakes', 'arrangement.undoRemote',
+    'connection.syncProject', 'pluginHost:adoptSceneTracks',
+    'pluginHost:composeScene', 'pluginHost:deleteSceneData',
     'pluginHost:postProcessMidi', 'pluginHost:setProjectData', 'pluginHost:setSectionLyrics',
     'pluginHost:setSongDescription', 'pluginHost:setTrackRole', 'pluginHost:settings.set',
-    'projectBinding.createTransitionScene', 'projectBinding.deleteScene', 'projectBinding.saveSceneExtractionAudit',
+    'projectBinding.saveSceneExtractionAudit',
     'projectBinding.saveTargetScene', 'projectBinding.updateSceneGenerationStatus', 'reconcile.scan',
     'reconcile.setAutoHeal', 'reconcile.surface', 'store.clear', 'store.delete', 'store.set',
   ],
@@ -234,7 +254,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 242;
+const UNSEEN_COUNT = 224;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

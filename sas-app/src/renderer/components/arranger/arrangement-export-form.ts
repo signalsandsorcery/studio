@@ -59,9 +59,9 @@ export const DEFAULT_FORM: ExportForm = {
   tailSeconds: 1,
 };
 
-/** The form where only the Mix can be made and the browser chooses the place (Web). */
-export function mixOnly(form: ExportForm): ExportForm {
-  return { ...form, mix: true, master: false, stems: false, editableStems: false, destination: 'downloads' };
+/** The form where the browser chooses the place and there are no editable stems (Web). */
+export function forDownload(form: ExportForm): ExportForm {
+  return { ...form, editableStems: false, destination: 'downloads' };
 }
 
 /** Why the form can't be exported yet, or null. */

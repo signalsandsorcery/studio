@@ -126,11 +126,11 @@ describe('Web: a scene\'s animations', () => {
 });
 
 it('keeps every one of the edits made in one moment', async () => {
-  // As in a browser, an edit waits for its turn: the shared stand-in runs it at once.
-  let turn: Promise<unknown> = Promise.resolve();
-  const request = jest.spyOn(navigator.locks, 'request').mockImplementation(((_: string, apply: () => unknown) => {
-    const mine = turn.then(apply);
-    turn = mine.catch(() => undefined);
+  // As in a browser, an edit waits for its turn, and each name has its own: the shared stand-in runs it at once.
+  const turns = new Map<string, Promise<unknown>>();
+  const request = jest.spyOn(navigator.locks, 'request').mockImplementation(((name: string, ...rest: unknown[]) => {
+    const mine = (turns.get(name) ?? Promise.resolve()).then(rest.at(-1) as () => unknown);
+    turns.set(name, mine.catch(() => undefined));
     return mine;
   }) as never);
   const { api, pad, sceneId, set, get, call } = await open();

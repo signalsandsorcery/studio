@@ -13,6 +13,8 @@ import React, { createContext, useContext, useState, useCallback, ReactNode, use
 import type { DeckId, UIDeckId, LoopBars, QuantizeMode } from '../../shared/types/deck.types';
 import { uiDeckIdToEngineId } from '../../shared/types/deck.types';
 import type { IntentTrigger } from '../../shared/ui-commands/protocol';
+import { plainError } from '../../shared/plain-error';
+import { CHOOSE_A_SCENE } from '../hooks/useChosenScene';
 import { SceneSelectionSupersededError } from '../../music-engine/services/loop-project-mixins/scene-chord';
 
 // Re-export DeckId types for backwards compatibility
@@ -413,23 +415,18 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
         } else if (result.code === 'ENGINE_BUSY_PLUGIN_LOADING') {
           // S-333: a plugin holds the engine; its own "a plugin is loading" notice already shows — no red toast.
           console.log(`[DeckContext] Play refused while a plugin loads: ${result.error}`);
+        } else if (result.code === 'SCENE_GONE') {
+          // Deleted by an agent or the chat; the page has not read the song again yet.
+          window.toast?.warning(CHOOSE_A_SCENE, 'The scene shown here was deleted.', 5000);
         } else {
           console.error(`[DeckContext] Failed to play deck:`, result.error);
-
-          // Show toast notification for user-friendly error messages
-          if (result.error && window.toast) {
-            window.toast.error('Playback Failed', result.error, 5000);
-          }
+          window.toast?.error('Playback Failed', plainError(result.error), 5000);
         }
       } catch (error) {
         if (!current()) return;
         console.error(`[DeckContext] Failed to play deck:`, error);
 
-        // Show toast for unexpected errors
-        if (window.toast) {
-          const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-          window.toast.error('Playback Failed', errorMessage, 5000);
-        }
+        window.toast?.error('Playback Failed', plainError(error), 5000);
       } finally {
         clearTimeout(safetyTimeout);
         if (current()) setter(prev => ({ ...prev, isPlayLoading: false }));

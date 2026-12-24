@@ -4,7 +4,8 @@
  *
  *   - Measured: each scene rendered by the engine with its mix, buses and effects; no normalizing, no limiter. A scene's
  *     render never holds the scene's own level (ADR 0003), so a second run replaces the first and never adds to it. It
- *     plays muted tracks too, so those that are silent in the song are left out by name.
+ *     plays muted tracks too, and so does the song: Mute in a scene is for playing the scene. Only the rows that the
+ *     arrangement silences are left out, by name.
  *   - Solved: `solveKickMatch` of the arrangement contract.
  *   - Written: one `mix.setLevel` batch on the scenes' strips (one undo step, all or nothing).
  *
@@ -94,12 +95,6 @@ export function _setSceneMatchDepsForTests(next: Partial<SceneMatchDeps> | null)
 
 const refuse = (errorCode: string, userMessage: string, error = userMessage): KickLevelsReply => ({ ok: false, errorCode, error, userMessage });
 
-/** The tracks of a scene that are not heard in the song: muted, on a muted bus, or silenced in the arrangement. */
-function silentIn(scene: CoreScene, silentInSong: ReadonlySet<string>): Set<string> {
-  const mutedBuses = new Set(scene.buses.filter((b) => b.muted).map((b) => b.id));
-  return new Set(scene.tracks.filter((t) => t.muted || (t.busId !== null && mutedBuses.has(t.busId)) || silentInSong.has(t.id)).map((t) => t.id));
-}
-
 const isKick = (t: CoreTrack): boolean => isKickRole(normalizePluginRole(t.role));
 
 /** Fewer hits than this say little about how loud the kick is. */
@@ -124,6 +119,14 @@ async function render(scene: CoreScene, bpm: number, sampleRate: number, strips?
   return { path: r.outputPath, undoDb: -r.appliedTrimDb };
 }
 
+/** When the kicks hit, in seconds: from their notes, or by listening where there are none (audio). Listening takes the hats and snares of a kit for kicks. */
+async function kickTimes(kicks: readonly CoreTrack[], bpm: number, path: string): Promise<number[]> {
+  const { kickOnsetsOfTracks } = await import('./core-plugin-hosting');
+  const { onsetsQn } = await kickOnsetsOfTracks(kicks);
+  if (onsetsQn.length > 0) return onsetsQn.map((qn) => (qn * 60) / bpm);
+  return (await deps.onsets(path)).detection?.onsets ?? [];
+}
+
 const unmeasured = (scene: CoreScene): KickProfileScene => ({
   version: SCENE_MATCH_ANALYSIS,
   scene_id: scene.id,
@@ -137,7 +140,7 @@ const unmeasured = (scene: CoreScene): KickProfileScene => ({
 
 async function profileOf(scene: CoreScene, bpm: number, sampleRate: number, silentInSong: ReadonlySet<string>, withKick: boolean): Promise<KickProfileScene> {
   const none = unmeasured(scene);
-  const silent = silentIn(scene, silentInSong);
+  const silent = new Set(scene.tracks.filter((t) => silentInSong.has(t.id)).map((t) => t.id));
   if (scene.tracks.every((t) => silent.has(t.id))) return none;
   // The strips a render of the scene plays, without the silent ones: one unit of each group of alternatives.
   let strips: string[];
@@ -161,8 +164,7 @@ async function profileOf(scene: CoreScene, bpm: number, sampleRate: number, sile
   // A track named with its bus plays through that bus; named alone it would play without the bus's level and effects.
   const buses = kicks.map((t) => t.busId).filter((b): b is string => typeof b === 'string' && b !== '');
   const kick = await render(scene, bpm, sampleRate, [...new Set([...kicks.map((t) => t.id), ...buses])]);
-  const found = kick ? await deps.onsets(kick.path) : null;
-  const onsets = found?.detection?.onsets ?? [];
+  const onsets = kick ? await kickTimes(kicks, bpm, kick.path) : [];
   const level = kick && onsets.length > 0 ? deps.kickLoudness(kick.path, onsets) : null;
   if (!kick || level === null) return profile;
   return {

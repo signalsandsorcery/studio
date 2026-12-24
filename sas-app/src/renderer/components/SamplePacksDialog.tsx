@@ -44,7 +44,7 @@ function SamplePackRow({
     const applyProgress = (value: PackProgress): void => {
       setStatus(value.status);
       setProgress(value);
-      setError(value.status === 'error' ? value.error ?? value.message : null);
+      setError(value.status === 'error' ? plainError(value.error ?? value.message, 'The download did not work. Try again.') : null);
     };
     const unsubscribe = api.onProgress(packId, (value) => {
       revision += 1;
@@ -86,7 +86,7 @@ function SamplePackRow({
       const result = await (downloading ? api.cancelDownload(packId) : api.startDownload(packId));
       if (!result.success) {
         if (downloading || !cancelRequested.current) {
-          setError(result.error ?? (downloading ? 'Cancellation failed.' : 'Download failed.'));
+          setError(plainError(result.error, downloading ? 'The download was not cancelled. Try again.' : 'The download did not work. Try again.'));
         }
       } else if (downloading) {
         setStatus('idle');

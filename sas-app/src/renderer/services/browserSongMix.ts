@@ -136,7 +136,7 @@ export function songParts({ layers, sampleRate }: Pick<SongPlan, 'layers' | 'sam
  * Lets the page draw and hear a press: the layers are made on its own thread. By a message, not a timer: a hidden page's
  * timers wait up to a second each, and a scene of many tracks would come after its turn.
  */
-const breathe = (): Promise<void> => new Promise((resolve) => {
+export const breathe = (): Promise<void> => new Promise((resolve) => {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => { port1.close(); resolve(); };
   port2.postMessage(null);
@@ -164,11 +164,12 @@ export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSign
 // browser loops a dry Grimoire render between those edges, even with a busy UI.
 function scheduleRun(
   ctx: BaseAudioContext, buffer: AudioBuffer, row: AudioNode, run: GeometryRun,
-  originFrame: number, fromFrame: number, sources: AudioBufferSourceNode[],
+  originFrame: number, fromFrame: number, toFrame: number, sources: AudioBufferSourceNode[],
 ): void {
-  const { startFrame, endFrame, sourceOffsetFrames, loopFrames } = run;
-  if (startFrame === undefined || endFrame === undefined || sourceOffsetFrames === undefined ||
+  const { startFrame, sourceOffsetFrames, loopFrames } = run;
+  if (startFrame === undefined || run.endFrame === undefined || sourceOffsetFrames === undefined ||
       !loopFrames || buffer.length !== loopFrames) throw Error('Invalid arrangement stem timing.');
+  const endFrame = Math.min(run.endFrame, toFrame);
   const begin = Math.max(startFrame, fromFrame);
   if (begin >= endFrame) return;
   const time = (frame: number): number => (originFrame + frame) / ctx.sampleRate;
@@ -195,6 +196,11 @@ function scheduleRun(
   const offset = (sourceOffsetFrames + begin - startFrame) % loopFrames;
   source.start(time(begin), offset / ctx.sampleRate);
   sources.push(source);
+  source.onended = () => {
+    const at = sources.indexOf(source);
+    if (at >= 0) sources.splice(at, 1);
+    amp.disconnect();
+  };
   source.stop(time(endFrame));
 }
 
@@ -210,10 +216,15 @@ export interface SongMix {
   /** How long the effects hold the sound back, in seconds. */
   latency: number;
   mix(silent: ReadonlySet<string>): void;
+  /** Without: every scene at 0 dB, whatever its own level is. */
+  sceneLevels(without: boolean): void;
   /** False when the ducking and curves could not be loaded. */
   ready(): Promise<boolean>;
-  /** Start every span: frame 0 of the song is `origin` on the context's clock, and nothing before `from` is played. */
-  start(origin: number, from: number): void;
+  /**
+   * Start every span: frame 0 of the song is `origin` on the context's clock, and nothing before `from` or from `to` on is
+   * played. Another call, with a later `origin`, is another pass of a loop.
+   */
+  start(origin: number, from: number, to?: number): void;
   /** End the notes now, without a click. What the effects still hold rings on. */
   endNotes(): void;
   close(): void;
@@ -242,8 +253,12 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
     for (const cut of cuts.splice(0)) cut.stop();
     rows.clear();
   };
-  const clock = (frame: number): void => {
-    for (const mixer of mixers.values()) mixer.setClock({ parts: [{ frame, qn: 0, bpm }], window: null });
+  /** Where the song is from each frame on: one place for each pass that is still to come, and the one that sounds. */
+  let passes: { frame: number; qn: number; bpm: number }[] = [];
+  const clock = (frame: number, qn?: number): void => {
+    const over = passes.filter((pass) => pass.frame <= (ctx.currentTime - MOST_LATENCY_SECONDS) * ctx.sampleRate).length;
+    passes = [...(qn === undefined ? [] : passes.slice(Math.max(0, over - 1))), { frame, qn: qn ?? 0, bpm }];
+    for (const mixer of mixers.values()) mixer.setClock({ parts: passes, window: null });
   };
   const mix = (silent: ReadonlySet<string>): void => {
     for (const [id, row] of rows) setCoreFader(ctx, row.fader, row.volume, row.pan, !silent.has(id), true);
@@ -300,11 +315,15 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
   return {
     rows, mixers, mix, endNotes, close, latency: Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency())),
     ready: async () => (await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()))).every(Boolean),
-    start(at, from) {
+    sceneLevels(without) {
+      for (const [sceneId, mixer] of mixers) mixer.setSceneLevel(without ? 0 : project.scenes[sceneId].levelDb);
+    },
+    start(at, from, to = Infinity) {
       layers.forEach(({ runs, buffer }, i) => {
-        for (const run of runs) scheduleRun(ctx, buffer, gates[i], run, at, from, sources);
+        for (const run of runs) scheduleRun(ctx, buffer, gates[i], run, at, from, to, sources);
       });
-      clock(at);
+      if (to === Infinity) clock(at);
+      else clock(at + from, (from / ctx.sampleRate) * (bpm / 60));
     },
   };
 }

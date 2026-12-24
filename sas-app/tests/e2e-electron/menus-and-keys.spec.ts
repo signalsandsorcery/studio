@@ -4,7 +4,7 @@ import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studi
 import { arrangement, arrangeSong, box } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, heard, master, panel, PARTS, silent, tool } from './tones';
+import { choose, compose, heard, master, panel, PARTS, silent, tool } from './tones';
 
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
@@ -14,14 +14,6 @@ const BY_THE_SYSTEM = ['About Signals & Sorcery Studio', 'Services', 'Hide Signa
 const HERE = ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
   'Stop Recording', // recorder.spec.ts presses it
   'Reload', 'Force Reload', 'Toggle Developer Tools', 'Actual Size', 'Zoom In', 'Zoom Out'];
-
-/** Chosen with the mouse: the page sees no key. */
-const choose = (app: ElectronApplication, label: string): Promise<void> => app.evaluate(({ BrowserWindow, Menu }, label) => {
-  const item = Menu.getApplicationMenu()!.items.flatMap(menu => menu.submenu?.items ?? []).find(item => item.label === label);
-  if (!item?.enabled) throw Error(`${label}: ${item ? 'cannot be chosen' : 'is not in the menu'}`);
-  const window = BrowserWindow.getAllWindows()[0]!;
-  item.click({}, window, window.webContents);
-}, label);
 
 const windowIs = (app: ElectronApplication, what: 'isVisible' | 'isMinimized' | 'isFullScreen'): Promise<boolean> =>
   app.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what);

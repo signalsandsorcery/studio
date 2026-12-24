@@ -44,6 +44,15 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['arranger-flow', 'seeking across a section boundary changes the audible layer without switching Compose', [
     'arrangement.seek', 'arrangement.setLevelStreaming', 'projectBinding.createScene',
   ]],
+  ['arranger-loop', 'arranger-loop: the marked bars repeat, every pass the same to the sample @web', [
+    'arrangement.setLoopRange',
+  ]],
+  ['scene-match', 'scene-match: the button makes two scenes equally loud in the song, Undo takes it back, and it is saved @web', [
+    'arrangement.normalizeKickLevels', 'arrangement.setSceneGainsBypassed',
+  ]],
+  ['scene-match', 'scene-match: the level of one scene is heard and goes back to 0 dB, and nothing is measured while it plays @web', [
+    'arrangement.setSceneGain',
+  ]],
   ['deck-controls', 'deck: mute is silence, unmute brings the sound back, and Stop all stops the playhead @web', [
     'deck.mute', 'deck.stopAll', 'deck.unmute',
   ]],

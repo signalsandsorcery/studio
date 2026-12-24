@@ -10,6 +10,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import type { SamplePackProgress } from '../../shared/types/sample-pack.types';
 import { SAMPLE_PACK_ID } from '../../shared/constants/sample-pack';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { plainError } from '../../shared/plain-error';
 
 export interface DownloadSampleLibraryButtonProps {
   /** Called after successful download and import */
@@ -58,7 +59,7 @@ export const DownloadSampleLibraryButton: React.FC<DownloadSampleLibraryButtonPr
           break;
         case 'error':
           setState('error');
-          setErrorMessage(progressUpdate.error || 'Download failed');
+          setErrorMessage(plainError(progressUpdate.error, 'The download did not work. Try again.'));
           break;
         default:
           // 'idle' - do nothing
@@ -83,13 +84,13 @@ export const DownloadSampleLibraryButton: React.FC<DownloadSampleLibraryButtonPr
 
       if (!result.success) {
         setState('error');
-        setErrorMessage(result.error || 'Download failed');
+        setErrorMessage(plainError(result.error, 'The download did not work. Try again.'));
       }
       // Success state is handled by progress updates
     } catch (error) {
       console.error('[DownloadSampleLibraryButton] Download error:', error);
       setState('error');
-      setErrorMessage(error instanceof Error ? error.message : 'Download failed');
+      setErrorMessage(plainError(error, 'The download did not work. Try again.'));
     }
   }, [state]);
 

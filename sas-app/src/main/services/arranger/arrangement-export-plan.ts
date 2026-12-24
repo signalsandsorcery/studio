@@ -17,7 +17,10 @@ import * as path from 'path';
 import type { SceneCatalog } from '@signalsandsorcery/arranger-contract';
 
 import type { ArrangementRenderOutput, EngineTimelinePlan } from '../../../audio-engine/arrangement-types';
+import { panelLabel } from '../../../shared/utils/panel-label';
 import { layerTrackKey } from './arrangement-planner-keys';
+
+export { panelLabel, panelLabelFromId } from '../../../shared/utils/panel-label';
 
 export type MasterPreset = 'streaming' | 'loud' | 'custom';
 
@@ -155,36 +158,6 @@ export function stamp(date: Date): string {
   const p = (n: number): string => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())} ${p(date.getHours())}${p(date.getMinutes())}`;
 }
-
-/** `@signalsandsorcery/drum-generator` → "Drum Generator" (the fallback panel label). */
-export function panelLabelFromId(pluginId: string): string {
-  const base = pluginId.split('/').pop() ?? pluginId;
-  return base
-    .replace(/[-_]+/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .trim();
-}
-
-/** The S&S panels' display names (stems are named after their panel). */
-const KNOWN_PANELS: Record<string, string> = {
-  '@signalsandsorcery/drum-generator': 'Drums',
-  '@signalsandsorcery/bass-generator': 'Bass',
-  '@signalsandsorcery/pad-generator': 'Pads',
-  '@signalsandsorcery/synth-generator': 'Synths',
-  '@signalsandsorcery/arp-generator': 'Arps',
-  '@signalsandsorcery/ensemble-generator': 'Ensemble',
-  '@signalsandsorcery/instrument-generator': 'Instruments',
-  '@signalsandsorcery/loops': 'Loops',
-  '@signalsandsorcery/stems': 'Stems',
-  '@signalsandsorcery/mix-assets': 'Mix Assets',
-  '@signalsandsorcery/recorder': 'Recordings',
-  '@signalsandsorcery/text2voice-generator': 'Voice',
-  '@signalsandsorcery/synthv-generator': 'Vocals',
-  '@signalsandsorcery/freesound': 'Freesound',
-};
-
-/** A panel's name as the musician knows it. */
-export const panelLabel = (pluginId: string): string => KNOWN_PANELS[pluginId] ?? panelLabelFromId(pluginId);
 
 /** Labels from the scene catalog: "Kick (Verse)" per layer, the panel name per bus stem. */
 export function catalogLabels(catalog: SceneCatalog, arrangementName: string): ExportLabels {

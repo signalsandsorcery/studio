@@ -137,7 +137,7 @@ export const SamplePackDownloader: React.FC = () => {
             status: 'error',
             progress: 0,
             message: 'Download failed',
-            error: err instanceof Error ? err.message : 'Unknown error',
+            error: plainError(err, 'The download did not work. Try again.'),
           },
         },
       }));
@@ -300,7 +300,7 @@ export const SamplePackDownloader: React.FC = () => {
                   <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                  <span className="text-xs text-red-400">{state.progress.error || 'Download failed'}</span>
+                  <span className="text-xs text-red-400">{plainError(state.progress.error, 'The download did not work. Try again.')}</span>
                 </div>
                 <button
                   onClick={() => handleRetry(pack.id)}

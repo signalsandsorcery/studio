@@ -16,6 +16,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import type { PluginInfo } from '../../main/ipc-plugin-management';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { isComposingKey } from '../services/edit-command-router';
+import { plainError } from '../../shared/plain-error';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'text-green-400',
@@ -142,7 +143,7 @@ export function PluginManagerPanel(): React.ReactElement {
         setRestartError(result.message);
       }
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Restart failed';
+      const msg = plainError(error, 'Studio did not restart. Quit it and open it again.');
       console.error('[PluginManager] Failed to relaunch:', error);
       setRestartError(msg);
     }
@@ -207,11 +208,11 @@ export function PluginManagerPanel(): React.ReactElement {
       } else {
         setInstallResult({
           type: 'error',
-          message: result.error || 'Installation failed',
+          message: plainError(result.error, 'The plug-in was not installed. Try again.'),
         });
       }
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = plainError(error, 'The plug-in was not installed. Try again.');
       setInstallResult({ type: 'error', message: msg });
     } finally {
       setInstalling(false);

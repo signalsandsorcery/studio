@@ -928,8 +928,7 @@ export function VerticalSceneNavigator({
         message={
           <>
             <span className="text-sas-text">{scenePendingDelete?.name?.trim() || 'This scene'}</span>{' '}
-            and its chord progression will be permanently removed, and its tracks will be orphaned.
-            This cannot be undone.
+            will be deleted, with its chords and its tracks. Undo brings it back.
           </>
         }
         confirmLabel="Delete"

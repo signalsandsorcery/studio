@@ -6,6 +6,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { listen, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { project } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 const RATE = 48_000;
 const BASS = '@signalsandsorcery/bass-generator';
@@ -28,7 +29,8 @@ const invoke = (page: Page, plugin: string, method: string, args: unknown[], sce
 
 async function exportSong(page: Page, tail?: number) {
   await page.getByRole('button', { name: 'Export…' }).click();
-  await expect(page.getByTestId('export-mix-download')).toBeVisible();
+  await expect(page.getByTestId('export-download')).toBeVisible();
+  await page.getByTestId('export-master').uncheck();
   await expect(page.getByTestId('export-name')).toHaveValue('Two scenes Bounce');
   await page.getByTestId('export-tail-mode').selectOption(tail === undefined ? 'auto' : 'fixed');
   if (tail !== undefined) await page.getByTestId('export-tail-seconds').fill(String(tail));
@@ -65,8 +67,7 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   const { id: bass } = await invoke(page, BASS, 'createTrack', [{ name: 'Low' }], second) as { id: string };
   await invoke(page, BASS, 'writeMidiClip', [bass, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
 
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   const drawn = await page.evaluate(async () => {
     const { data } = await (window as unknown as Lab).electronAPI.arrangement.getPeaks();
@@ -129,13 +130,13 @@ test('song-export: a cancelled export gives no file, and the next one does @web'
   const status = await page.evaluate(async () => {
     const { arrangement, projectBinding, tools } = (window as unknown as Lab).electronAPI;
     await arrangement.enterMode((await projectBinding.getCurrentProject()).project.id);
-    const { changes } = await arrangement.export({ name: 'Never' });
+    const { changes } = await arrangement.export({ name: 'Never', outputs: ['mix'] });
     if (!(await arrangement.exportCancel(changes?.jobId)).success) throw Error('not cancelled');
     return (await tools.execute('get_job_status', { jobId: changes?.jobId })).changes?.status;
   });
   expect(status).toBe('cancelled');
   await page.waitForTimeout(3000);
   expect(files).toEqual([]);
-  await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.export({ name: 'Wanted' }));
+  await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.export({ name: 'Wanted', outputs: ['mix'] }));
   await expect.poll(() => files).toEqual(['Wanted.wav']);
 });

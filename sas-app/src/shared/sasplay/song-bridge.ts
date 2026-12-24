@@ -1,0 +1,221 @@
+/**
+ * A generated transition between two sections of a finished song. The service hears the end of the first section, whole bars
+ * of silence, and the start of the next, and fills the silence. What it made is as long as those bars and stands between the two:
+ * the song gets longer by it, and both sections stay as they are.
+ */
+import { kWeightedPower } from '../audio/loudness';
+import { buildWav, parseWavHeader } from '../audio/loop-wav';
+
+const RATE = 48_000;
+type Stereo = readonly [Int16Array, Int16Array];
+
+export const TRANSITION_TYPES = ['drum-fill', 'riser', 'filter-sweep', 'breakdown'] as const;
+export type TransitionType = (typeof TRANSITION_TYPES)[number];
+
+/** How a generated sound was made: it goes with the published song. */
+export interface BridgeProvenance {
+  model: string;
+  prompt: string;
+  /** UTC, in whole seconds. */
+  generatedAt: string;
+  sourceOptionSha256: string;
+  approvedBridgeSha256: string;
+  approveGainDb?: number;
+}
+export interface SongBridge { channels: Stereo; provenance: BridgeProvenance }
+
+/** The service's limits, and the player's for one join. */
+const MOST_SIDE_BARS = 4;
+const MOST_CONTEXT = 50 * RATE;
+const MOST_BRIDGE = 490_000;
+export const BRIDGE_BARS = [1, 2, 4];
+
+export const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** Over 2 ms the sound before ends and the transition begins, and at its end the next section begins at once. */
+export const EDGE = 96;
+const HEAD_IN = 48;
+const clip = (value: number): number => Math.max(-32768, Math.min(32767, Math.round(value)));
+
+/** The transition with its edges, then `head`. `tail` is what would have followed the section before it. */
+export function withEdges(tail: Stereo, bridge: Stereo, head: Stereo): [Int16Array, Int16Array] {
+  const length = bridge[0].length;
+  return [0, 1].map((c) => {
+    const out = new Int16Array(length + head[c].length);
+    out.set(bridge[c]);
+    out.set(head[c], length);
+    for (let i = 0; i < EDGE; i += 1) {
+      const gain = Math.sin((Math.PI / 2) * ((i + 0.5) / EDGE));
+      out[i] = clip(out[i] * gain + (tail[c][i] ?? 0) * Math.cos((Math.PI / 2) * ((i + 0.5) / EDGE)));
+      out[length - 1 - i] = clip(out[length - 1 - i] * gain);
+    }
+    for (let i = 0; i < Math.min(HEAD_IN, head[c].length); i += 1) out[length + i] = clip((head[c][i] * (i + 1)) / HEAD_IN);
+    return out;
+  }) as [Int16Array, Int16Array];
+}
+
+export function stereoWav([left, right]: Stereo): Uint8Array<ArrayBuffer> {
+  const pcm = new DataView(new ArrayBuffer(left.length * 4));
+  for (let i = 0; i < left.length; i += 1) {
+    pcm.setInt16(4 * i, left[i], true);
+    pcm.setInt16(4 * i + 2, right[i], true);
+  }
+  const format = { audioFormat: 1, channels: 2, sampleRate: RATE, byteRate: RATE * 4, blockAlign: 4, bitsPerSample: 16, fmtChunkSize: 16, dataStart: 44, dataSize: pcm.byteLength };
+  return new Uint8Array(buildWav(format, new Uint8Array(pcm.buffer)));
+}
+
+/** The place between two sections, in frames of the song. */
+export interface SongPlace {
+  /** Where the first section starts, where it ends and the next one starts, and where that one ends. */
+  start: number;
+  at: number;
+  end: number;
+  /** One bar in frames: the same on both sides. */
+  bar: number;
+}
+
+/** The numbers of bars a transition can have here. */
+export const bridgeBars = (bar: number): number[] => BRIDGE_BARS.filter((bars) => bars * bar <= MOST_BRIDGE && (bars + 2) * bar <= MOST_CONTEXT);
+
+export interface BridgeContext {
+  bars: { before: number; gap: number; after: number };
+  /** Where the silence is, in frames of the context. */
+  gap: [number, number];
+  channels: Stereo;
+}
+
+/** What the service hears: up to four bars of each side, and the silence. */
+export function bridgeContext(song: Stereo, { start, at, end, bar }: SongPlace, gapBars: number): BridgeContext {
+  const whole = (frames: number): number => Math.min(MOST_SIDE_BARS, Math.floor(frames / bar + 1e-3));
+  let [before, after] = [whole(at - start), whole(end - at)];
+  if (before < 1 || after < 1) throw Error('A transition needs a whole bar on each side.');
+  while ((before + gapBars + after) * bar > MOST_CONTEXT && before + after > 2) {
+    if (before >= after) before -= 1;
+    else after -= 1;
+  }
+  const line = (bars: number): number => Math.round(bars * bar);
+  const gap: [number, number] = [line(before), line(before + gapBars)];
+  const total = line(before + gapBars + after);
+  const channels = song.map((side) => {
+    const out = new Int16Array(total);
+    out.set(side.subarray(Math.max(0, at - gap[0]), at), Math.max(0, gap[0] - at));
+    out.set(side.subarray(at, at + total - gap[1]), gap[1]);
+    return out;
+  }) as [Int16Array, Int16Array];
+  return { bars: { before, gap: gapBars, after }, gap, channels };
+}
+
+/** "A:min7" as the service reads it: "Am7". What it would not know is the plain triad, and no chord is null. */
+export function chordForService(chord: string): string | null {
+  const [, root, quality] = /^([A-G][#b]?):?([^/]*)/.exec(chord.trim()) ?? [];
+  if (!root) return null;
+  const short = quality.replace(/^maj(?!\d)/, '').replace(/^min/, 'm');
+  return /^[A-Za-z0-9#b+]{0,8}$/.test(short) ? root + short : root;
+}
+
+export interface BridgeWish {
+  type: TransitionType;
+  bpm: number;
+  meter: string;
+  keys: { from: string; to: string };
+  /** One for each bar of the transition. */
+  chords: string[];
+}
+
+/** The request's body: the context as a WAV file, and what is wished for. */
+export async function bridgeRequest(context: BridgeContext, wish: BridgeWish): Promise<{ contentType: string; body: Uint8Array<ArrayBuffer>; contextSha256: string }> {
+  const wav = stereoWav(context.channels);
+  const contextSha256 = await sha256Hex(wav);
+  const boundary = `sas-${contextSha256.slice(0, 40)}`;
+  const request = {
+    type: wish.type, bpm: wish.bpm, meter: wish.meter, key: wish.keys, chords: wish.chords, bars: context.bars,
+    gapFrames: context.gap, contextSha256, edge: { from: 'scene', to: 'scene' },
+  };
+  const text = new TextEncoder();
+  const parts = [
+    text.encode(`--${boundary}\r\nContent-Disposition: form-data; name="context"; filename="context.wav"\r\nContent-Type: audio/wav\r\n\r\n`), wav,
+    text.encode(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(request)}\r\n--${boundary}--\r\n`),
+  ];
+  const body = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    body.set(part, at);
+    at += part.length;
+  }
+  return { contentType: `multipart/form-data; boundary=${boundary}`, body, contextSha256 };
+}
+
+const WINDOW = 3 * RATE;
+/** The loudness of a stretch as one number, in LUFS. */
+function loudness(channels: Stereo, from: number, to: number): number | null {
+  const power = kWeightedPower(channels.map((side) => Float64Array.from(side.subarray(from, to), (value) => value / 32768)), RATE);
+  const mean = power.reduce((sum, value) => sum + value, 0) / power.length;
+  const level = -0.691 + 10 * Math.log10(mean);
+  return level > -70 ? level : null;
+}
+
+/** A transition louder than both its neighbours is lowered to them. One that rises or falls keeps its way, and nothing is made louder. */
+function levelled(context: BridgeContext, bridge: Stereo): { channels: Stereo; gainDb: number; quiet: boolean } {
+  const frames = bridge[0].length;
+  const total = context.channels[0].length;
+  const size = Math.min(WINDOW, frames, context.gap[0], total - context.gap[1]);
+  const levels = [
+    loudness(bridge, 0, size), loudness(context.channels, context.gap[0] - size, context.gap[0]),
+    loudness(bridge, frames - size, frames), loudness(context.channels, context.gap[1], context.gap[1] + size),
+  ];
+  if (levels.some((level) => level === null)) return { channels: bridge, gainDb: 0, quiet: false };
+  const [first, before, last, after] = levels as number[];
+  const [a, b] = [first - before, last - after];
+  if (Math.min(a, b) <= 1) return { channels: bridge, gainDb: 0, quiet: a < 0 && b < 0 && (a + b) / 2 < -6 };
+  const gainDb = Math.max(-24, Math.round(-50 * (a + b)) / 100);
+  const gain = 10 ** (gainDb / 20);
+  return { channels: bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array], gainDb, quiet: false };
+}
+
+const UNREADABLE = 'The transition that came back cannot be used. Make another one.';
+
+/** Take the transition out of the service's answer, which has a bar of each side around it. */
+export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, now: Date): Promise<{ bridge: SongBridge; quiet: boolean }> {
+  const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source } = answer;
+  if (typeof audio !== 'string' || !Array.isArray(place) || !place.every(Number.isInteger) || typeof model !== 'string' || typeof prompt !== 'string' || !/^[0-9a-f]{64}$/.test(String(source))) throw Error(UNREADABLE);
+  let wav: Uint8Array;
+  let format: ReturnType<typeof parseWavHeader>;
+  try {
+    wav = Uint8Array.from(atob(audio), (letter) => letter.charCodeAt(0));
+    format = parseWavHeader(wav);
+  } catch {
+    throw Error(UNREADABLE);
+  }
+  const from = context.gap[0] - Number(place[0]);
+  const frames = context.gap[1] - context.gap[0];
+  const have = Math.floor(Math.min(format.dataSize, wav.length - format.dataStart) / 4);
+  if (format.audioFormat !== 1 || format.channels !== 2 || format.sampleRate !== RATE || format.bitsPerSample !== 16 || from < 0 || from + frames > have) throw Error(UNREADABLE);
+  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart + from * 4, frames * 4);
+  const cut = [0, 2].map((offset) => Int16Array.from({ length: frames }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  const { channels, gainDb, quiet } = levelled(context, cut);
+  return {
+    quiet,
+    bridge: {
+      channels,
+      provenance: {
+        model: model.slice(0, 64) || 'unknown', prompt: prompt.slice(0, 4096) || 'unknown', generatedAt: `${now.toISOString().slice(0, 19)}Z`,
+        sourceOptionSha256: String(source), approvedBridgeSha256: await sha256Hex(stereoWav(channels)), ...(gainDb < 0 ? { approveGainDb: gainDb } : {}),
+      },
+    },
+  };
+}
+
+/** What the musician listens to: up to two bars before, the transition, and two bars after, as in the published song. */
+export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, tail: Stereo, bar: number): Uint8Array<ArrayBuffer> {
+  const around = Math.round(2 * bar);
+  const head = context.channels.map((side) => side.subarray(context.gap[1], context.gap[1] + around)) as [Int16Array, Int16Array];
+  const joined = withEdges(tail, channels, head);
+  return stereoWav(joined.map((side, c) => {
+    const before = context.channels[c].subarray(Math.max(0, context.gap[0] - around), context.gap[0]);
+    const out = new Int16Array(before.length + side.length);
+    out.set(before);
+    out.set(side, before.length);
+    return out;
+  }) as [Int16Array, Int16Array]);
+}

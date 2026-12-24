@@ -1,5 +1,6 @@
 import { browserStorageKey } from './browserClerkLoader';
-import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
+import { currentEditIds, withEditIds } from './browserIds';
+import { STORAGE_FULL, storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 
 export const activeProjectKey = browserStorageKey('sas-browser-active-project');
 const revisionKey = browserStorageKey('sas-browser-writer-revision');
@@ -43,7 +44,8 @@ function exclusive<T>(apply: () => T): Promise<T> {
   });
 }
 
-function rejected(result: unknown): boolean {
+/** A call that was answered with a refusal. */
+export function rejected(result: unknown): boolean {
   return result === false || (!!result && typeof result === 'object' &&
     (('success' in result && result.success === false) || ('ok' in result && result.ok === false)));
 }
@@ -65,6 +67,9 @@ export class BrowserProjectSession {
 
   /** Runs after every edit that was saved, but a drag's own steps. */
   afterEdit?: () => void;
+
+  /** The storage is full: gives back what is not the song's, and says whether that was anything. */
+  makeRoom?: () => boolean;
 
   id = (): string => this.bound;
 
@@ -95,8 +100,12 @@ export class BrowserProjectSession {
 
   /** Every edit comes through here, so here a full or unreadable storage is told to the user. */
   async write<T>(apply: () => T, generation = this.generation, step = false): Promise<T> {
+    const ids = currentEditIds(); // those of the call that asks: when its turn comes, others have asked since
     try {
-      const result = await this.apply(apply, generation, step);
+      const run = () => this.apply(() => withEditIds(ids, apply), generation, step);
+      const full = (reason: unknown): boolean => storageErrorWords(reason) === STORAGE_FULL && !!this.makeRoom?.();
+      const first = await run().catch((error: unknown) => { if (full(error)) return run(); throw error; });
+      const result = rejected(first) && full((first as { error?: unknown }).error) ? await run() : first;
       if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
       else if (!step) this.afterEdit?.();
       return result;

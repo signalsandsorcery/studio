@@ -56,6 +56,14 @@ export const recordTheEngine = async (page: Page): Promise<void> => {
   for (const answer of answers) expect(answer, JSON.stringify(answers)).toMatchObject({ success: true });
 };
 
+/** An entry of the menu bar, chosen with the mouse: the page sees no key. */
+export const choose = (app: ElectronApplication, label: string): Promise<void> => app.evaluate(({ BrowserWindow, Menu }, label) => {
+  const item = Menu.getApplicationMenu()!.items.flatMap(menu => menu.submenu?.items ?? []).find(item => item.label === label);
+  if (!item?.enabled) throw Error(`${label}: ${item ? 'cannot be chosen' : 'is not in the menu'}`);
+  const window = BrowserWindow.getAllWindows()[0]!;
+  item.click({}, window, window.webContents);
+}, label);
+
 /** Deleting, and writing outside the project, ask first, in a native sheet that no test can press: only that call is answered here. */
 export const allow = (app: ElectronApplication): Promise<void> => app.evaluate(({ dialog }) => {
   dialog.showMessageBox = (async (...args: unknown[]) => {

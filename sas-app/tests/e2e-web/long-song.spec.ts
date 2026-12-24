@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -28,8 +29,7 @@ async function longSong(page: Page, scenes: number): Promise<void> {
       await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] }], scene);
     }
   }, [BASS, scenes] as const);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
@@ -107,7 +107,7 @@ test('long-song: the export shows how far it is, and Cancel works at once @web',
     }, 50);
   });
   await page.getByTestId('export-start').click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((text) => text.includes('Mixing part')).length), { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((text) => /^.*Mixing the song: part \d+ of/.test(text)).length), { timeout: 30_000 }).toBeGreaterThan(1);
   await page.getByTestId('export-cancel').click();
   await expect(page.getByTestId('export-failed')).toContainText('Export cancelled — nothing was written.', { timeout: 3000 });
 });

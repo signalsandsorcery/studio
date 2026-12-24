@@ -2421,9 +2421,12 @@ const disengagePanelBus: CoreHostingHandler = async (call, args) => {
 };
 
 /** The scene's kick triggers for the Duck (kick-onset-service.ts `deriveKickOnsets`, on the document's tracks). */
-async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number; read: boolean }> {
+const coreKickOnsets = (scene: CoreScene, excludePluginId: string) => kickOnsetsOfTracks(scene.tracks.filter((t) => ownerOf(t) !== excludePluginId));
+
+/** The kicks in the notes of `tracks`; of a whole kit only its kick drum. `read` is false when the notes could not be read. */
+export async function kickOnsetsOfTracks(tracks: readonly CoreTrack[]): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number; read: boolean }> {
   const { isKickRole, normalizePluginRole } = await import('../../music-engine/constants/instrument-classification');
-  const triggers = scene.tracks.filter((t) => ownerOf(t) !== excludePluginId && isKickRole(normalizePluginRole(coreTrackRole(t))));
+  const triggers = tracks.filter((t) => isKickRole(normalizePluginRole(coreTrackRole(t))));
   const store = peekCoreDocumentStore();
   const clips = triggers.length > 0 && store ? await store.getClips(triggers.map((t) => t.clipId)) : null;
   const byId = new Map((clips?.ok ? clips.data : []).map((c) => [c.id, c.notes]));
