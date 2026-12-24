@@ -5,6 +5,7 @@
  * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
  */
 import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent } from '../../shared/types/plugin-sdk.types';
+import { outputDelay } from './browserFade';
 import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
 
 const INPUT_KEY = 'sas-web-audio-input';
@@ -199,7 +200,7 @@ export class BrowserRecorder {
     if (Number.isFinite(set)) return set;
     const ctx = this.host.contextNow();
     if (!ctx) return 0;
-    return Math.round(((ctx.outputLatency || ctx.baseLatency || 0) + this.inputLatency) * ctx.sampleRate);
+    return Math.round((outputDelay(ctx) + this.inputLatency) * ctx.sampleRate);
   }
 
   setLatencySamples(samples: number): void {

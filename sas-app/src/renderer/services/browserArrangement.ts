@@ -18,6 +18,7 @@ import { toErrorMessage } from '../../shared/utils/error-message';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { loopSpan, OtherTimeline, playArrangement, RanLate, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
+import { outputDelay } from './browserFade';
 import { LanePeaksCache } from './browserLanePeaks';
 import { layerSource } from './browserLayerSound';
 import { getBrowserPluginStateStore } from './browserPluginState';
@@ -131,6 +132,8 @@ class BrowserArrangement {
   private streaming = false;
   private readonly lanes = new LanePeaksCache(undefined, () => this.engine.soundRate());
   private meterTimer?: ReturnType<typeof setInterval>;
+  /** The delay that the line was told last. */
+  private delay = 0;
 
   constructor(
     private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine,
@@ -226,7 +229,7 @@ class BrowserArrangement {
       stems: {}, stemCounts: { total: 0, stale: 0, rendering: 0, busy: false, upToDate: false },
       arrangeMode: this.arrangeMode, built: !!doc, playing: !!this.player,
       owner: this.player ? 'arrangement' : engine.playing ? 'composition' : null,
-      positionSeconds: this.position(), bpm: safeEngineBpm(state.bpm, engine.bpm),
+      positionSeconds: this.position(), latencySeconds: outputDelay(this.engine.contextNow()), bpm: safeEngineBpm(state.bpm, engine.bpm),
       loopInstanceId: null, rowMuteLive: true, ...(doc ? { loop: this.loopOf(state, doc) } : {}),
     });
   }
@@ -419,6 +422,7 @@ class BrowserArrangement {
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
+      this.tellDelay(0);
       this.updateMeters();
       return player.notice ? { ok: true, data: true, userMessage: player.notice } : ok(true);
     } catch (error) {
@@ -551,11 +555,21 @@ class BrowserArrangement {
     return ok(true);
   }
 
+  /** The line stands where the song is heard. The browser knows the delay only once sound runs, and measures it on. */
+  private tellDelay(atLeast = 0.005): void {
+    const latencySeconds = outputDelay(this.engine.contextNow());
+    if (Math.abs(latencySeconds - this.delay) < atLeast) return;
+    this.delay = latencySeconds;
+    this.emit('arrangement:playback-event', { type: 'latency', latencySeconds });
+  }
+
   private updateMeters(): void {
     clearInterval(this.meterTimer);
     // UI telemetry only. The audio graph runs independently of this poll.
     if (this.player && this.streaming) this.meterTimer = setInterval((): void => {
-      if (this.player) this.emit('engine:arrangementLevels', this.player.levels());
+      if (!this.player) return;
+      this.tellDelay();
+      this.emit('engine:arrangementLevels', this.player.levels());
     }, 60);
   }
 

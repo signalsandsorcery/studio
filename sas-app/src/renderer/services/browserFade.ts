@@ -11,6 +11,9 @@ export const clockLag = (ctx: BaseAudioContext): number => {
   return 'cancelAndHoldAtTime' in AudioParam.prototype ? 0.01 : 0.05;
 };
 
+/** How long after the page's clock the sound leaves the speaker: little with a cable, a quarter of a second with some wireless ones. */
+export const outputDelay = (ctx: AudioContext | null): number => ctx?.outputLatency || ctx?.baseLatency || 0;
+
 /** Sound that is cut fades out first, as long as the Core's fade at 48 kHz. */
 export const CUT_SECONDS = 0.003;
 /** By then a cut has been heard to its end, also in the browser whose clock is furthest behind. */
