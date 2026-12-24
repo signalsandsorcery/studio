@@ -13,6 +13,9 @@ import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 
 const prefix = `${browserStorageKey('sas-browser-late-write')}:`;
+/** How often a page that is behind at its start loads itself again, one time after the other. */
+const STARTS = 3;
+const startsKey = `${prefix}starts`;
 /** A note whose edit fails at this many starts is given up. */
 const TRIES = 3;
 
@@ -20,6 +23,12 @@ export interface SongNow {
   projectId(): string;
   state(): BrowserProjectState;
   plugins: BrowserPluginStateStore;
+}
+/** What a page does whose song was saved elsewhere since it read it. */
+export interface Behind {
+  isBehind(): boolean;
+  /** Load the page again. */
+  startAgain(): void;
 }
 type Args = readonly unknown[];
 type About = (song: SongNow, args: Args) => unknown;
@@ -168,8 +177,9 @@ function parse(at: string): Note | null {
   }
 }
 
-/** Makes again what a closed page noted for the open song, in its order. */
-export async function redoLateEdits(song: SongNow, run: (path: string, args: unknown[]) => Promise<unknown>): Promise<void> {
+/** Makes again what a closed page noted for the open song, in its order. When the page is behind, the notes stay as they are for the next start. */
+export async function redoLateEdits(song: SongNow, run: (path: string, args: unknown[]) => Promise<unknown>, isBehind = (): boolean => false): Promise<void> {
+  if (isBehind()) return;
   const open: Array<{ key: string; note: Note }> = [];
   for (const key of Object.keys(localStorage).filter((name) => name.startsWith(prefix))) {
     const note = parse(key);
@@ -188,6 +198,8 @@ export async function redoLateEdits(song: SongNow, run: (path: string, args: unk
       await run(note.path, note.args);
       localStorage.removeItem(key);
     } catch {
+      // Refused for that alone: what it was compared with is old as well.
+      if (isBehind()) return;
       const tries = (note.tries ?? 0) + 1;
       if (tries >= TRIES) localStorage.removeItem(key);
       else keepForLater([{ key, note: { ...note, tries } }]);
@@ -208,7 +220,7 @@ type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unkno
 const READS = ['projectBinding.getCurrentProject', 'engineState.getState', 'arrangement.getView', 'arrangement.enterMode'] as const;
 
 /** Puts the notes to work on the page's API: edits are held, late ones made again, and the song is read after that. */
-export function keepLateEdits(api: object, song: SongNow): void {
+export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void {
   const root = api as Calls;
   const call = (path: string) => {
     const [area, name] = path.split('.');
@@ -221,7 +233,18 @@ export function keepLateEdits(api: object, song: SongNow): void {
   }
   let ready: Promise<void> | null = null;
   if (Object.keys(localStorage).some((name) => name.startsWith(prefix))) {
-    ready = redoLateEdits(song, async (path, args) => raw.get(path)?.(...args)).catch(() => undefined).then(() => { ready = null; });
+    ready = redoLateEdits(song, async (path, args) => raw.get(path)?.(...args), behind?.isBehind).catch(() => undefined).then(() => {
+      // The last write of the page that closed can arrive after this one has read the song. Nothing is shown yet, so it reads it again.
+      const starts = Number(sessionStorage.getItem(startsKey) ?? 0);
+      if (behind?.isBehind() && starts < STARTS) {
+        sessionStorage.setItem(startsKey, String(starts + 1));
+        behind.startAgain();
+        return new Promise<void>(() => undefined);
+      }
+      sessionStorage.removeItem(startsKey);
+      ready = null;
+      return undefined;
+    });
   }
   for (const [path, run] of raw) {
     const { area, name } = call(path);

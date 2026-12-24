@@ -99,6 +99,33 @@ test('leaving at once: they are there after the tab was closed, also beside a se
   await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
 });
 
+test('leaving at once: they are there when the last write of the closed page arrives after the next one has read the song @web', async ({ page }) => {
+  // Between two processes that is a matter of luck. Here the project's mark changes at the moment of the next page's first own write.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('arrives-late')) return;
+    sessionStorage.removeItem('arrives-late');
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (this: IDBFactory, ...args: Parameters<typeof open>) {
+      const mark = Object.keys(localStorage).find((key) => key.includes('writer-revision'));
+      if (args[0] === 'sas-studio-writers' && mark) {
+        IDBFactory.prototype.open = open;
+        localStorage.setItem(mark, crypto.randomUUID());
+        sessionStorage.setItem('arrived-late', 'yes');
+      }
+      return open.apply(this, args);
+    };
+  });
+  await song(page);
+  await synths(page);
+  await prompt(page).pressSequentially('warm');
+  await page.evaluate(() => sessionStorage.setItem('arrives-late', 'yes'));
+  await again(page);
+  await synths(page);
+  await expect(prompt(page)).toHaveValue('warm');
+  expect(await page.evaluate(() => sessionStorage.getItem('arrived-late')), 'it did arrive late').toBe('yes');
+  await expect(page.getByTestId('other-tab-notice')).toHaveCount(0);
+});
+
 type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
 /** Asks for the edits in one moment, waits for none, and loads the page again in the same moment. */
 const askAndGo = async (page: Page, edits: Array<[path: string, ...args: unknown[]]>): Promise<void> => {
