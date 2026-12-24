@@ -71,7 +71,7 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
     return { success: true };
   }
   const held = typeof index === 'number' ? chain[index] : undefined;
-  if (edit === 'params') return held ? { name: webFxSpec(held.pluginId)?.name ?? held.pluginId, params: panelFxParams(held) } : noFx;
+  if (edit === 'params') return held ? { name: panelFxEntries([held])[0].name, params: panelFxParams(held) } : noFx;
   if (edit === 'set') {
     const [, knob, value] = args;
     if (typeof index !== 'number' || !held) return noFx;

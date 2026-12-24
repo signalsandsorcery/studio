@@ -1,10 +1,12 @@
 /** Web: the controls of one built-in effect, opened by its name in a panel's strip. */
 import React, { useEffect, useRef, useState } from 'react';
 import { onFxEditor, openFxEditor, showFxEditor, type FxEditorTarget } from '../services/browserFxEditor';
-import { webFxSpec, type PanelFx } from '../services/browserPanelFx';
+import { FX_NOT_AVAILABLE, webFxSpec, type PanelFx } from '../services/browserPanelFx';
 import { sliderStep } from '../services/slider-press';
 
 const close = (): void => showFxEditor(null);
+
+const BOX = 'fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-72 z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs outline-none';
 
 const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
   const [fx, setFx] = useState<PanelFx | null>(target.read);
@@ -22,16 +24,29 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
     return () => { for (const event of events) window.removeEventListener(event, again); };
   }, [target]);
   const spec = webFxSpec(fx?.pluginId);
-  if (!fx || !spec) return null;
+  const onKeyDown = (e: React.KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  if (!fx) return null;
+  if (!spec) {
+    // An effect of a newer version: it has no knobs here, and the song keeps it.
+    return (
+      <div ref={box} role="dialog" aria-label={fx.pluginId} tabIndex={-1} data-testid="web-fx-editor" onKeyDown={onKeyDown} className={BOX}>
+        <div className="flex items-center justify-between">
+          <span className="font-semibold">{fx.pluginId}</span>
+          <button type="button" onClick={close} aria-label="Close" className="min-h-[36px] sm:min-h-0 px-2 py-1 text-sas-muted">✕</button>
+        </div>
+        <p className="mt-1 text-sas-muted" data-testid="web-fx-not-available">
+          This effect is {FX_NOT_AVAILABLE}. It is not heard here. It stays in the song with its settings.
+        </p>
+      </div>
+    );
+  }
 
   const change = async (key: string, value: number): Promise<void> => {
     setFx({ ...fx, params: { ...fx.params, [key]: value } });
     if (!(await target.set(key, value, sliderStep(`fx\u0000${key}`)))) setFx(target.read());
   };
   return (
-    <div ref={box} role="dialog" aria-label={spec.name} tabIndex={-1} data-testid="web-fx-editor"
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
-      className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-72 z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs outline-none">
+    <div ref={box} role="dialog" aria-label={spec.name} tabIndex={-1} data-testid="web-fx-editor" onKeyDown={onKeyDown} className={BOX}>
       <div className="flex items-center justify-between">
         <span className="font-semibold">{spec.name}</span>
         <button type="button" onClick={close} aria-label="Close" className="min-h-[36px] sm:min-h-0 px-2 py-1 text-sas-muted">✕</button>
