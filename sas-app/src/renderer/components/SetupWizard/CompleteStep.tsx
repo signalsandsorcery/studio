@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle, PartyPopper, ChevronRight, Music2, Music, Zap, Terminal } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { plainError } from '../../../shared/plain-error';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
 
@@ -46,7 +47,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
               await new Promise((r) => setTimeout(r, 3500));
             } else {
               setInstallMessage(
-                `User-local install failed: ${fallback.error ?? 'unknown error'}. ` +
+                `It was not installed for your account. ${plainError(fallback.error)} ` +
                   `You can retry later from Settings → Developer Tools.`
               );
               setBusy(false);
@@ -54,7 +55,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
             }
           } else if (!result.ok) {
             setInstallMessage(
-              `Install failed: ${result.error ?? 'unknown error'}. You can retry later from Settings → Developer Tools.`
+              `It was not installed. ${plainError(result.error)} You can retry later from Settings → Developer Tools.`
             );
             setBusy(false);
             return;

@@ -385,7 +385,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
         {phase.kind === 'failed' && (
           <div data-testid="export-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`}>{phase.cancelled ? 'Export cancelled — nothing was written.' : phase.error}</p>
+            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`}>{phase.cancelled ? 'Export cancelled. Files that were already finished stay in the folder.' : phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={button} onClick={(): void => setPhase({ kind: 'form' })}>
                 Back

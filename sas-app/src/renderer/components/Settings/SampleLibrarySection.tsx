@@ -20,6 +20,7 @@ import type {
 } from '../../../shared/types/user-samples.types';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { StockLibrariesSection } from './StockLibrariesSection';
+import { plainError } from '../../../shared/plain-error';
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -89,7 +90,7 @@ export const SampleLibrarySection: React.FC = () => {
         success: boolean;
         error?: string;
       };
-      setStatus(res.success ? `Removed ${confirm.pack.displayName}.` : `Remove failed: ${res.error ?? 'unknown'}`);
+      setStatus(res.success ? `Removed ${confirm.pack.displayName}.` : `It was not removed. ${plainError(res.error)}`);
       setConfirm(null);
       await reload();
     } finally {
@@ -109,7 +110,7 @@ export const SampleLibrarySection: React.FC = () => {
         error?: string;
       };
       if (res.canceled) return;
-      setStatus(res.success ? `Backed up to ${res.path} (${formatBytes(res.bytes ?? 0)}).` : `Backup failed: ${res.error ?? 'unknown'}`);
+      setStatus(res.success ? `Backed up to ${res.path} (${formatBytes(res.bytes ?? 0)}).` : `The backup was not made. ${plainError(res.error)}`);
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ export const SampleLibrarySection: React.FC = () => {
       setStatus(
         res.success
           ? `Restored ${res.imported ?? 0} pack(s)${res.skipped ? `, skipped ${res.skipped} already present` : ''}.`
-          : `Restore failed: ${res.error ?? 'unknown'}`,
+          : `The backup was not brought back. ${plainError(res.error)}`,
       );
       await reload();
     } finally {

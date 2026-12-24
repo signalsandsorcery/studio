@@ -187,7 +187,7 @@ describe('ArrangementExportDialog', () => {
     await act(async () => {
       jobStatus = { status: 'failed', error: 'CANCELLED: The export was cancelled.' };
     });
-    await waitFor(() => expect(screen.getByTestId('export-failed').textContent).toMatch(/Export cancelled — nothing was written/), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByTestId('export-failed').textContent).toMatch(/Export cancelled\. Files that were already finished stay/), { timeout: 10_000 });
   }, 15_000);
 
   it('re-attaches to an export that is already running', async () => {

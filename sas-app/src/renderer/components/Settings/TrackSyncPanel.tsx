@@ -90,7 +90,7 @@ export function TrackSyncPanel(): JSX.Element {
       try {
         const res = await api.surface(ghost.engineId);
         if (!res.surfaced) {
-          setError(`Could not recover "${ghost.name}": ${res.reason || res.error || 'unknown reason'}.`);
+          setError(`"${ghost.name}" was not brought back. ${plainError(res.reason || res.error)}`);
         }
       } catch (e) {
         setError(plainError(e));
