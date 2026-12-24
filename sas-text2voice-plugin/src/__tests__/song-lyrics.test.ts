@@ -147,6 +147,15 @@ describe('anchors (S-431): skipped with the reason, or free', () => {
     expect(sheet.ok && sheet.rows.find((x) => x.instanceId === 'i6')).toEqual(expect.objectContaining({ status: 'no-reading', reason: NO_READING_REASON }));
   });
 
+  it("another plugin's track in a scene that is not open is seen before a word is written for it", async () => {
+    const fake = song({ others: { 'synthv-2': SYNTHV }, foreignByScene: { C: ['synthv-2'] } });
+    fake.song.hostWrite('i3', { lines: ['theirs'], voiceTrackDbId: 'synthv-2' });
+    expect(await anchorStatus(fake.host, 'C', 'synthv-2', ['r-c'])).toBe('foreign');
+    expect(await anchorStatus(fake.host, 'C', 'nowhere', ['r-c'])).toBe('gone');
+    const sheet = await loadSongSheet(fake.host, { activeSceneId: 'B' });
+    expect(sheet.ok && sheet.rows.find((x) => x.instanceId === 'i3')).toEqual(expect.objectContaining({ status: 'foreign', reason: FOREIGN_TRACK_REASON }));
+  });
+
   it('in another scene the host has the last word: its refusal is reported, not thrown', async () => {
     const fake = song({ others: { 'synthv-2': SYNTHV } });
     fake.song.hostWrite('i3', { lines: ['theirs'], voiceTrackDbId: 'synthv-2' });

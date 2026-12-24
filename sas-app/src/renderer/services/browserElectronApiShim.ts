@@ -2920,7 +2920,8 @@ function createBrowserElectronAPI() {
           }
           if (method === 'scanInstrumentLibrary' && isOwnSoundPath(args?.[0])) return ownSamples.library(args[0]);
           if (method === 'listSceneAudioTracks') {
-            const audio = activeSceneId ? plugins.listSceneTracks(activeSceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
+            const sceneId = typeof args?.[0] === 'string' ? args[0] : activeSceneId;
+            const audio = sceneId ? plugins.listSceneTracks(sceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
             return audio.sort((a, b) => Number(a.contentType === 'audio') - Number(b.contentType === 'audio'))
               .map(({ id, name, contentType, pluginId: owner }) => ({ dbId: id, name, kind: contentType, pluginId: owner }));
           }

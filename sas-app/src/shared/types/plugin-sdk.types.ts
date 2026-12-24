@@ -7,6 +7,7 @@
  */
 
 import type { ComponentType, ReactNode } from 'react';
+import type { AgentSkillManifest, AgentSkillMetadata, LLMModelRole, PluginAgentSkill } from '@signalsandsorcery/plugin-sdk';
 
 // ============================================================================
 // Core Plugin Interface
@@ -651,7 +652,7 @@ export interface GeneratorPlugin {
   getSkills?(): PluginSkill[];
 
   /** Know-how for agents that this plugin brings (SDK 3.20.0): listed and loaded beside the built-in skills. */
-  getAgentSkills?(): import('@signalsandsorcery/plugin-sdk').PluginAgentSkill[];
+  getAgentSkills?(): PluginAgentSkill[];
 }
 
 // ============================================================================
@@ -1504,8 +1505,12 @@ export interface PluginHost {
    * Lists the scene's MIDI/instrument tracks (the `tracks` table) only. For
    * its sample and audio tracks (loops, imported or recorded audio), see
    * `listSceneAudioTracks`.
+   *
+   * `sceneId` (@since SDK 3.25.0): the tracks of that scene instead, active or
+   * not; [] for a scene that is not there. An older host ignores it and lists
+   * the active scene, so a plugin that relies on it asks for 3.25.0.
    */
-  listSceneTracks?(): Promise<SceneTrackSummary[]>;
+  listSceneTracks?(sceneId?: string): Promise<SceneTrackSummary[]>;
 
   /**
    * The ACTIVE scene's sample and audio tracks: loops from the sample
@@ -1519,10 +1524,11 @@ export interface PluginHost {
    * MIDI to read: `readImportableTrackMidi` doesn't apply to these tracks.
    *
    * Returns [] when no project or scene is bound. Optional: feature-check
-   * with `hasSceneAudioTracks`.
+   * with `hasSceneAudioTracks`. `sceneId` (@since SDK 3.25.0): as in
+   * `listSceneTracks`.
    * @since SDK 3.24.0
    */
-  listSceneAudioTracks?(): Promise<SceneAudioTrackSummary[]>;
+  listSceneAudioTracks?(sceneId?: string): Promise<SceneAudioTrackSummary[]>;
 
   /**
    * Read a specific scene's musical key (tonic + mode) by db id. Labels the
@@ -3891,7 +3897,7 @@ export interface LLMToolUseRequest {
    * Model ROLE (`best` / `lightweight`, SDK 3.17.0 `LLM_MODEL`) or a raw
    * Gemini id; resolved by `LLMService` via `resolveModelId`.
    */
-  model: string;
+  model: LLMModelRole | string;
   /** Conversation so far, including any tool-result turns. */
   contents: LLMContent[];
   /** System prompt as Gemini-native systemInstruction. */
@@ -4862,24 +4868,7 @@ export interface PluginAppToolResult {
 // `fs_read_file` / `shell_exec` (Level 3).
 // ============================================================================
 
-export interface AgentSkillMetadata {
-  /** kebab-case identifier; must match the skill's directory name. */
-  name: string;
-  /** One-line description the agent uses to decide when to load the skill. */
-  description: string;
-  /** Any additional frontmatter keys author included. */
-  [key: string]: unknown;
-}
-
-export interface AgentSkillManifest {
-  metadata: AgentSkillMetadata;
-  /** Markdown body of SKILL.md (everything after the closing `---`). */
-  body: string;
-  /** Absolute path to a built-in skill's directory (Level-3 files). Absent for plugin skills (SDK 3.20.0). */
-  rootDir?: string;
-  /** Absolute path to a built-in skill's SKILL.md. Absent for plugin skills (SDK 3.20.0). */
-  skillMdPath?: string;
-}
+export type { AgentSkillCategory, AgentSkillManifest, AgentSkillMetadata, PluginAction, PluginAgentSkill, SoundHistoryEntry } from '@signalsandsorcery/plugin-sdk';
 
 // ============================================================================
 // Plugin Registry Types (used by host internals)

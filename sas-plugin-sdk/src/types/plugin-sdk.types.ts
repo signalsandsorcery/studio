@@ -230,6 +230,8 @@ export interface InstrumentDescriptor {
   type: 'vst3' | 'au' | 'vst' | 'internal';
   /** Plugin category (from scan) */
   category: string;
+  /** Plugin version (from scan); absent when it is not known */
+  version?: string;
   /** Whether this plugin is currently installed/available */
   missing?: boolean;
   /** What a track plays when no instrument is chosen for it. When no instrument says so, that is Surge XT. */
@@ -602,6 +604,11 @@ export interface GeneratorPlugin {
   readonly generatorType: GeneratorType;
   /** Minimum host SDK version this plugin requires */
   readonly minHostVersion?: string;
+  /**
+   * True: this plugin's tracks make no sound without it, because nothing of them is stored as audio or notes. When it is
+   * missing, the host mutes them on opening the project and says which plugin they need. Default: false.
+   */
+  readonly requiresRuntime?: boolean;
 
   /**
    * Called once when plugin is loaded. Receives the PluginHost API.
@@ -1660,8 +1667,12 @@ export interface PluginHost {
    * Lists the scene's MIDI/instrument tracks (the `tracks` table) only. For
    * its sample and audio tracks (loops, imported or recorded audio), see
    * `listSceneAudioTracks`.
+   *
+   * `sceneId` (@since SDK 3.25.0): the tracks of that scene instead, active or
+   * not; [] for a scene that is not there. An older host ignores it and lists
+   * the active scene, so a plugin that relies on it asks for 3.25.0.
    */
-  listSceneTracks?(): Promise<SceneTrackSummary[]>;
+  listSceneTracks?(sceneId?: string): Promise<SceneTrackSummary[]>;
 
   /**
    * The ACTIVE scene's sample and audio tracks: loops from the sample
@@ -1675,10 +1686,11 @@ export interface PluginHost {
    * MIDI to read: `readImportableTrackMidi` doesn't apply to these tracks.
    *
    * Returns [] when no project or scene is bound. Optional: feature-check
-   * with `hasSceneAudioTracks`.
+   * with `hasSceneAudioTracks`. `sceneId` (@since SDK 3.25.0): as in
+   * `listSceneTracks`.
    * @since SDK 3.24.0
    */
-  listSceneAudioTracks?(): Promise<SceneAudioTrackSummary[]>;
+  listSceneAudioTracks?(sceneId?: string): Promise<SceneAudioTrackSummary[]>;
 
   /**
    * Read a specific scene's musical key (tonic + mode) by db id. Labels the
@@ -2412,6 +2424,12 @@ export interface PluginHost {
    * `GenerationServices.reportStep` (per-row step labels) or `showToast`.
    */
   setStatusMessage(message: string | null): void;
+
+  /**
+   * Progress, 0 to 100, of the agent's job this call is part of, with one line of text. Called for a person at the panel
+   * it does nothing, so it needs no check.
+   */
+  reportProgress?(percent: number, message?: string): void;
 
   /** Request user confirmation via a modal dialog. */
   confirmAction(title: string, message: string): Promise<boolean>;
@@ -3655,7 +3673,7 @@ export type AudioProcessingOp =
   | { tool: 'eq'; params?: { low_gain?: number; mid_gain?: number; high_gain?: number } }
   | { tool: 'reverb'; params?: { room_size?: number; dry_wet?: number } }
   | { tool: 'pitch-shift'; params: { semitones: number } }
-  | { tool: 'time-stretch'; params: { target_bpm: number } }
+  | { tool: 'time-stretch'; params: { target_bpm: number; source_bpm?: number } }
   | { tool: 'filter'; params: { type: 'lowpass' | 'highpass'; cutoff: number } }
   | { tool: 'gain'; params: { db: number } }
   | { tool: 'limit' }
@@ -4226,6 +4244,7 @@ export type PluginErrorCode =
   | 'FILE_NOT_FOUND'         // Audio file doesn't exist
   | 'INVALID_FORMAT'         // Unsupported audio format
   | 'PLUGIN_NOT_FOUND'       // VST/AU plugin not installed
+  | 'PLUGIN_NOT_INSTALLED'   // The Studio plugin that owns a track is not installed here
   | 'LLM_BUDGET_EXCEEDED'    // Over token limit
   | 'LLM_UNAVAILABLE'        // Gateway unreachable
   | 'NOT_AUTHENTICATED'      // User not logged in
@@ -4234,8 +4253,10 @@ export type PluginErrorCode =
   | 'INCOMPATIBLE'           // Plugin requires newer SDK version
   | 'CAPABILITY_DENIED'      // Plugin lacks required capability
   | 'SECRET_NOT_FOUND'       // Secret key doesn't exist
+  | 'NO_PROJECT'             // No project is open
   | 'VALIDATION_ERROR'       // Inputs failed schema/format validation
   | 'AUDIO_CAPTURE_DENIED'   // OS-level mic permission denied or input device unavailable
+  | 'NOT_IMPLEMENTED'        // This host, or the open project, cannot do it
   | 'TIME_SIGNATURE_UNSUPPORTED'; // Scene meter outside the plugin's supportedTimeSignatures (since SDK 2.50.0)
 
 export class PluginError extends Error {
@@ -4270,6 +4291,8 @@ export interface PluginManifest {
   author?: string;
   license?: string;
   minHostVersion?: string;
+  /** As `GeneratorPlugin.requiresRuntime`, for the host to read when the plugin itself cannot be loaded. */
+  requiresRuntime?: boolean;
   capabilities?: PluginCapabilities;
   settings?: Record<string, SettingDefinition>;
   builtIn?: boolean;

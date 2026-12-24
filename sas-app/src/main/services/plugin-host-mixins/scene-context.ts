@@ -237,9 +237,8 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
    * so panels can offer "write in counterpoint against these" reference
    * pickers. @since SDK 2.42.0
    */
-  async listSceneTracks(): Promise<SceneTrackSummary[]> {
+  async listSceneTracks(sceneId: string | null = this.activeSceneId): Promise<SceneTrackSummary[]> {
     const projectId = this.projectId;
-    const sceneId = this.activeSceneId;
     if (!projectId || !sceneId) return [];
     // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
     throw new LegacyDatabaseRetiredError('scene-context: the music DB rows');
@@ -253,9 +252,8 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
    * `created_at`: the table has no `track_index`), then audio tracks (`track_index`, then `created_at`). Each `dbId`
    * resolves in `readTrackOnsets`.
    */
-  async listSceneAudioTracks(): Promise<SceneAudioTrackSummary[]> {
+  async listSceneAudioTracks(sceneId: string | null = this.activeSceneId): Promise<SceneAudioTrackSummary[]> {
     const projectId = this.projectId;
-    const sceneId = this.activeSceneId;
     if (!projectId || !sceneId) return [];
     // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
     throw new LegacyDatabaseRetiredError('scene-context: the music DB rows');

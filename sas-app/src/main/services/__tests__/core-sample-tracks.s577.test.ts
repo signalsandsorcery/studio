@@ -231,6 +231,9 @@ describe('createSampleTrack', () => {
     expect(await run(LOOPS, 'getSampleTrackInfo', ['no-such-track'])).toBeNull();
     const audio = (await run('sas-synth', 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[];
     expect(audio).toEqual([{ dbId: h.id, name: 'Break', kind: 'sample', pluginId: LOOPS, category: 'drums', tags: ['break'] }]);
+    // By the scene's id: this one, and one that has none.
+    expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.verse])).toEqual(audio);
+    expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.chorus])).toEqual([]);
   });
 
   it('a sample the library no longer holds stays listed by what the document knows', async () => {

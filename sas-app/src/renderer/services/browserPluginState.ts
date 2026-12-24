@@ -960,7 +960,7 @@ export class BrowserPluginStateStore {
         return { handled: true, result: this.removeTrack(pluginId, trackId, activeSceneId) };
       }
       case 'listSceneTracks':
-        return { handled: true, result: this.listSceneTracks(activeSceneId) };
+        return { handled: true, result: this.listSceneTracks(typeof args[0] === 'string' ? args[0] : activeSceneId) };
       case 'getSceneTracks':
       case 'getPluginTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };

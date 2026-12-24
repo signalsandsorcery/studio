@@ -659,13 +659,14 @@ const refreshAnimations: CoreAnimateHandler = async (call, args) => {
 
 /**
  * The legacy `listSceneTracks` (the Animate panel's target picker, and every panel's reference list): the ACTIVE
- * scene's MIDI tracks from the document (sample and audio tracks are `listSceneAudioTracks`'), any panel's,
+ * scene's MIDI tracks, or those of the scene that is named, from the document (sample and audio tracks are `listSceneAudioTracks`'), any panel's,
  * read-only; `hasMidi` from the tracks' clips (one read).
  */
-const listSceneTracks: CoreAnimateHandler = async (call): Promise<SceneTrackSummary[]> => {
+const listSceneTracks: CoreAnimateHandler = async (call, [named]): Promise<SceneTrackSummary[]> => {
   const doc = activeCoreDocument()?.doc;
-  if (!doc || !call.activeSceneId) return [];
-  const scene = findCoreScene(doc.project, call.activeSceneId)?.scene;
+  const sceneId = typeof named === 'string' ? named : call.activeSceneId;
+  if (!doc || !sceneId) return [];
+  const scene = findCoreScene(doc.project, sceneId)?.scene;
   if (!scene) return [];
   const tracks = scene.tracks.filter((t) => !isCoreAudioTrack(t));
   const store = peekCoreDocumentStore();

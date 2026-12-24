@@ -601,12 +601,12 @@ export class RendererPluginHost implements PluginHost {
   async listSceneFamilyTracks(sceneDbId: string): Promise<SceneFamilyTrack[]> {
     return this.invoke<SceneFamilyTrack[]>('listSceneFamilyTracks', sceneDbId);
   }
-  async listSceneTracks(): Promise<SceneTrackSummary[]> {
-    return this.invoke<SceneTrackSummary[]>('listSceneTracks');
+  async listSceneTracks(...scene: [sceneId?: string]): Promise<SceneTrackSummary[]> {
+    return this.invoke<SceneTrackSummary[]>('listSceneTracks', ...scene);
   }
   /** The scene's sample + audio tracks (@since SDK 3.24.0). */
-  async listSceneAudioTracks(): Promise<SceneAudioTrackSummary[]> {
-    return this.invoke<SceneAudioTrackSummary[]>('listSceneAudioTracks');
+  async listSceneAudioTracks(...scene: [sceneId?: string]): Promise<SceneAudioTrackSummary[]> {
+    return this.invoke<SceneAudioTrackSummary[]>('listSceneAudioTracks', ...scene);
   }
   async getSceneKey(sceneDbId: string): Promise<{ key: string; mode: string } | null> {
     return this.invoke<{ key: string; mode: string } | null>('getSceneKey', sceneDbId);
