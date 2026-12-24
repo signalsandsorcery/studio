@@ -76,6 +76,17 @@ describe('GET /api/v1/status (S-135)', () => {
     try { expect(await asked(own, 'GET', '/api/v1/health')).toBe(200); } finally { delete process.env.SAS_API_BIND_HOST; }
   });
 
+  it('quits when it is asked to by POST, after it has answered; a page from elsewhere can not', async () => {
+    const quit = jest.fn();
+    expect(await asked(`127.0.0.1:${PORT}`, 'POST', '/api/v1/quit')).toBe(503);
+    server.setQuit(quit);
+    expect(await asked(`127.0.0.1:${PORT}`, 'POST', '/api/v1/quit', { origin: 'https://evil.example' })).toBe(403);
+    expect(await asked(`127.0.0.1:${PORT}`, 'GET', '/api/v1/quit')).toBe(404);
+    expect(quit).not.toHaveBeenCalled();
+    expect(await asked(`127.0.0.1:${PORT}`, 'POST', '/api/v1/quit')).toBe(202);
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
   it('answers 200 with one ok-line per service (not a 404)', async () => {
     const res = await httpGet(PORT, '/api/v1/status');
     expect(res.status).toBe(200);

@@ -575,7 +575,12 @@ export class ToolRegistry {
     // throw escapes to the caller (tests) instead of being converted into a
     // failed OperationResult.
     const checkedExecuteHandler = async (): Promise<OperationResult> => {
-      const result = await executeHandler();
+      const answer = await executeHandler();
+      // The handler only knows that it was not allowed. Nobody said no: there was no window to ask in.
+      const result = !answer.success && answer.error === 'consent_denied' && consentScope.nobodyAsked
+        ? { ...answer, message: `'${name}' needs approval, but no one could be asked (Studio has no window open). Nothing was run.`,
+          remediation: mkRemediation('approval_required', { reason: 'Studio has no window open to ask in.', retryable: false }) }
+        : answer;
       // Async-job tools (startAsyncJob contract) return `{ changes: { jobId } }`
       // immediately; their declared events are emitted onto the bus at job
       // completion, not on this response — exempt them from the check.

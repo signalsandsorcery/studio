@@ -132,6 +132,8 @@ export interface ConsentScope {
   consentClass?: ConsentClass;
   /** The gate's answer for this call (set with `consentClass`). */
   gate?: ConsentGateDecision;
+  /** Set when this call needed a person's answer and there was no window to ask in. */
+  nobodyAsked?: boolean;
 }
 
 const consentScopeStorage = new AsyncLocalStorage<ConsentScope>();

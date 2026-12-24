@@ -105,6 +105,13 @@ export class ApiClient {
     return (await this.request<ApiEnvelope<Record<string, { ok: boolean }>>>('/api/v1/status')).data ?? {};
   }
 
+  /** Asks Studio to quit; it answers before it does. */
+  async quit(): Promise<{ pid: number }> {
+    const { data } = await this.request<ApiEnvelope<{ pid: number }>>('/api/v1/quit', { method: 'POST' });
+    if (!data) throw new Error('Studio did not say that it quits.');
+    return data;
+  }
+
   async listActions(options: { includeDeferred?: boolean } = {}): Promise<ToolInfo[]> {
     const q = options.includeDeferred ? '?include_deferred=true' : '';
     const env = await this.request<ApiEnvelope<ToolInfo[]>>(`/api/v1/actions${q}`);

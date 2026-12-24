@@ -39,7 +39,7 @@ import { installIpcProjectWriteGate } from './services/project-write-gate';
 import { userIntentHandler } from './services/user-intent';
 import { requestSingleInstanceLockAfterPathOverrides } from './startup-single-instance';
 import { userDataDisagreement } from './user-data-agreement';
-import { isServerMode } from './server-mode';
+import { isServerMode, serverModeRequested } from './server-mode';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 
 // S-242 (10-04): installed before ANY handler registers — a project-writing IPC handler waits out an in-flight
@@ -277,7 +277,7 @@ async function createWindow() {
     : path.join(__dirname, '../../build/icon.icns');
 
   // Set dock icon on macOS (must be done before creating window)
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && !isServerMode()) {
     try {
       const icon = nativeImage.createFromPath(iconPath);
       if (!icon.isEmpty()) {
@@ -296,13 +296,14 @@ async function createWindow() {
     height: 960,
     resizable: true,
     center: true,
-    show: true, // Show immediately for debugging
+    show: !isServerMode(),
     icon: iconPath, // For Windows/Linux
     webPreferences: {
       // From dist/main, go up one level to dist, then into preload
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      ...(isServerMode() ? { backgroundThrottling: false } : {}), // its panels work on though nobody sees them
       // Linux: the real discovery folder (getRuntimeDir) for the UI's text; the sandboxed preload reads its argv.
       ...(process.platform === 'linux' ? { additionalArguments: [`${DISCOVERY_DIR_ARG}${getRuntimeDir()}`] } : {}),
     },
@@ -948,6 +949,7 @@ async function createWindow() {
           mainWindow.webContents.send('domain:event', event);
         }
       });
+      apiServer.setQuit(() => app.quit());
       // Engine event subscription happens later in initializeEngineStateManager
       // Store reference so engine events can be wired up
       (globalThis as Record<string, unknown>).__sasApiServer = apiServer;
@@ -1156,11 +1158,18 @@ function openSongFromCommandLine(argv: readonly string[], cwd: string): void {
 }
 openSongFromCommandLine(process.argv, process.cwd()); // queued until the boot marks the opener ready
 
+/** A person opens Studio while it runs without a window: from then on it is in the Dock like any other. */
+function leaveServerMode(): void {
+  if (isServerMode() && process.platform === 'darwin') app.setActivationPolicy('regular');
+}
+
 // Handle second instance attempts (focus existing window)
 app.on('second-instance', (_event, commandLine, workingDirectory) => {
+  if (serverModeRequested(commandLine, {})) return; // it runs already, and nobody asked for its window
   console.log('Second instance detected, focusing existing window...');
 
   if (mainWindow) {
+    leaveServerMode();
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
     }
@@ -1577,6 +1586,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
       // registration) and must not run a second time. Only create a fresh window
       // if none exists (e.g. it was genuinely destroyed on a non-macOS platform).
       if (shouldReuseExistingWindow(mainWindow)) {
+        leaveServerMode();
         mainWindow!.show();
         mainWindow!.focus();
       } else if (BrowserWindow.getAllWindows().length === 0) {

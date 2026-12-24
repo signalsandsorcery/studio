@@ -16,8 +16,9 @@
  * See Section 23.2 of docs-ai-planning/ai-orchestration-design.md for design.
  */
 
+import { quitApp, startApp } from './app-process';
 import { ApiClient, type ToolInfo } from './api-client';
-import { readDoorToken } from './door';
+import { readDoorToken, readDoorUrl } from './door';
 import { parseArgv, type InputSchema } from './argv';
 
 const PROGRAM = 'sas';
@@ -64,6 +65,8 @@ USAGE
   ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
   ${PROGRAM} help [action]                    Show usage for a specific action
   ${PROGRAM} health                           Check that the API is reachable
+  ${PROGRAM} start [--no-window]              Start Studio and wait until it can work; without a window nothing is shown or asked
+  ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
   ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
   ${PROGRAM} events stream                    Stream typed domain events (SSE)
   ${PROGRAM} jobs list [--status <s>]         List background jobs
@@ -77,7 +80,7 @@ ON EVERY ACTION
 GLOBAL FLAGS
   --pretty            Indent JSON output (default: compact, pipe-friendly)
   --quiet             Suppress error messages on stderr
-  --api <url>         Override API base URL (default $SAS_API_URL or http://localhost:7655)
+  --api <url>         Override API base URL (default $SAS_API_URL, or where Studio listens)
   -h, --help          Show this help
 
 DISCOVERY
@@ -361,7 +364,8 @@ async function cmdAction(
 
 export async function main(argv: readonly string[]): Promise<number> {
   const { flags, rest } = extractTopFlags([...argv]);
-  const client = new ApiClient(flags.baseUrl, readDoorToken());
+  const connect = (): ApiClient => new ApiClient(flags.baseUrl ?? process.env.SAS_API_URL ?? readDoorUrl(), readDoorToken());
+  const client = connect();
 
   if (rest.length === 0 || flags.help) {
     if (rest.length === 0 || (flags.help && rest.length === 0)) {
@@ -375,6 +379,8 @@ export async function main(argv: readonly string[]): Promise<number> {
 
   try {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
+    if (cmd === 'start') { printJson(await startApp(tail, connect), flags.pretty); return 0; }
+    if (cmd === 'quit' && tail.length === 0) { printJson(await quitApp(client), flags.pretty); return 0; }
     if (cmd === 'health') return await cmdHealth(client, flags.pretty);
     if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags.pretty);
     if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);

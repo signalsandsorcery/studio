@@ -132,6 +132,7 @@ export class SASApiServer {
   private domainEventUnsubscribe: (() => void) | null = null;
   /** S-390: the visible command layer's uiEvents (presence) on the SSE channel `uiEvent`. */
   private uiEventUnsubscribe: (() => void) | null = null;
+  private quit: (() => void) | null = null;
   private mutationBroadcaster: ((event: string, data: unknown) => void) | null = null;
   private domainEventBroadcaster: ((event: DomainEvent) => void) | null = null;
   /** S-387: write the door's `api.json` (shared/paths `getRuntimeDir`) once listening (the app enables it; tests never do). */
@@ -185,6 +186,11 @@ export class SASApiServer {
     this.engineUnsubscribe = engine.onEvent((event: EngineEvent) => {
       this.broadcastSSE(event.eventName, event.params);
     });
+  }
+
+  /** What `POST /quit` does: the same quit as the menu's. */
+  setQuit(quit: () => void): void {
+    this.quit = quit;
   }
 
   /**
@@ -370,6 +376,14 @@ export class SASApiServer {
     v1.get('/status', async (_req: Request, res: Response) => {
       const { collectSystemStatus, systemStatusDeps } = await import('./services/system-status');
       res.json(this.ok(collectSystemStatus(systemStatusDeps())));
+    });
+
+    // Quit, as from the menu: the open song is kept. Answered before it begins, because the answer can't come after it.
+    v1.post('/quit', (_req: Request, res: Response) => {
+      const { quit } = this;
+      if (!quit) { res.status(503).json(this.fail('This app can not be quit from here.')); return; }
+      res.on('finish', () => quit());
+      res.status(202).json(this.ok({ quitting: true, pid: process.pid }));
     });
 
     // Actions — list registered tools with schemas.

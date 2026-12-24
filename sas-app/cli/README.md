@@ -10,6 +10,18 @@
 
 The linked `sas` CLI is an HTTP client for a **running Signals & Sorcery Electron app** API server (default `http://127.0.0.1:7655`; it does not run standalone offline against the engine).
 
+### Start and quit
+
+```bash
+sas start --no-window   # macOS, Windows, Linux: no window, no Dock icon, no dialog; returns when the engine answers
+sas start               # Studio as from its icon
+sas quit                # the same as Quit in the menu; returns when it is gone
+```
+
+Without a window, what needs a person's approval is refused at once and says so. The sound goes to the output device on
+macOS and Windows and nowhere on Linux; `SAS_SERVER_AUDIO=device` or `=none` says otherwise. The installed `sas` knows
+its Studio; from a source tree name the program with `--app` or `SAS_APP`.
+
 ### Global flags & `--api` override
 
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
