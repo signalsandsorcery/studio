@@ -10,10 +10,11 @@ const __dirname = dirname(__filename);
 // path that names no file). A CommonJS script, so Jest can load it too: scripts/__tests__/studio-gateway-mirror.test.ts.
 const { studioGatewayMirrorPlugin } = createRequire(import.meta.url)('./scripts/studio-gateway-mirror.js');
 const { loopEnginePlugin, loopEngineSha256 } = createRequire(import.meta.url)('./scripts/check-loop-web.js');
+const { fxRackPlugin, fxRackSha256 } = createRequire(import.meta.url)('./scripts/check-fx-rack.js');
 const { webPanelsPlugin } = createRequire(import.meta.url)('./scripts/web-panels.js');
 
 export default defineConfig({
-  plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
+  plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), fxRackPlugin(), {
     name: 'studio-browser-entry',
     configurePreviewServer(server) {
       // The gateway serves the app at its base with or without the last slash,
@@ -90,6 +91,7 @@ export default defineConfig({
   },
   define: {
     'process.env.LOOP_ENGINE_SHA256': JSON.stringify(loopEngineSha256()),
+    'process.env.FX_RACK_SHA256': JSON.stringify(fxRackSha256()),
     'process.env.VITE_ENABLE_LOOP_WORKSTATION': JSON.stringify('false'),
     'process.env.VITE_ENABLE_TEST_SERVER': JSON.stringify('false'),
     'process.env': {},
