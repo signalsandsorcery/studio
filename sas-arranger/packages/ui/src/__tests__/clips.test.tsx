@@ -226,6 +226,55 @@ describe('sections always split clips (S-120, D-055)', () => {
     expect(utils.edits.at(-1)).toMatchObject({ label: 'Fade out kick1: 1 bar', ops: [{ op: 'set_clip_fade', variantId: 'arr:v2', trackId: 't_a_kick', fadeOutBeats: 4 }] });
   });
 
+  it('the menu key opens the chosen clip’s menu; → goes into a submenu and ← out of it; its items work by Enter', () => {
+    const utils = setup(through());
+    const root = utils.lanes.closest<HTMLElement>('[data-sas-part="arranger"]')!;
+    const key = (k: string, more: object = {}): void => void fireEvent.keyDown(document.activeElement!, { key: k, ...more });
+    const p = cellIn(utils, 1, 4);
+    fireEvent.pointerDown(utils.lanes, { clientX: p.x, clientY: p.y, button: 0 });
+    fireEvent.pointerUp(utils.lanes, { clientX: p.x, clientY: p.y, button: 0 });
+    root.focus();
+    const region = utils.lastRegion();
+    key('ContextMenu');
+    const menu = utils.container.querySelector<HTMLElement>('[data-sas-part="run-menu"]')!;
+    expect(menu.contains(document.activeElement)).toBe(true);
+    expect(utils.lastRegion()).toEqual(region);
+    const names = [...menu.querySelectorAll('button')].map((x) => x.textContent);
+    for (let i = 0; i < names.findIndex((x) => x!.startsWith('Fade out')); i += 1) key('ArrowDown');
+    const fade = document.activeElement!;
+    expect(fade.textContent).toMatch(/^Fade out/);
+    key('ArrowRight');
+    expect(document.activeElement!.textContent).toBe('1 beat');
+    key('ArrowLeft');
+    expect(document.activeElement).toBe(fade);
+    key('ArrowRight');
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(document.activeElement!.textContent).toBe('1 bar');
+    fireEvent.click(document.activeElement!);
+    expect(utils.edits.at(-1)).toMatchObject({ label: 'Fade out kick1: 1 bar' });
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('a menu opened by key from a row’s button has the keys, and gives them back to that button; one opened by mouse takes none', () => {
+    const utils = setup(through());
+    const row = utils.container.querySelector<HTMLElement>('[data-sas-part="track"]')!;
+    const button = row.querySelector('button')!;
+    button.focus();
+    fireEvent.contextMenu(button, { clientX: 5, clientY: 5, button: 2 });
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    for (const [on, part] of [[button, 'track-menu'], [utils.container.querySelector<HTMLElement>('[data-sas-part="group-header"]')!, 'group-menu']] as const) {
+      on.focus();
+      fireEvent.contextMenu(on, { clientX: 5, clientY: 5, button: 0 }); // what the browser sends for the menu key
+      const menu = utils.container.querySelector<HTMLElement>(`[data-sas-part="${part}"]`)!;
+      expect(menu.querySelector('button:not(:disabled)')).toBe(document.activeElement);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(utils.container.querySelector(`[data-sas-part="${part}"]`)).toBeNull();
+      expect(document.activeElement).toBe(on);
+    }
+  });
+
   it('the wave editor opens on the clip you double-click (the chorus piece)', () => {
     const utils = setup(through());
     const p = cellIn(utils, 1, 4);
