@@ -256,6 +256,7 @@ export async function playArrangement(
   }
 
   let busy = false;
+  let toldLate = false;
   const follow = async (): Promise<void> => {
     clear(false);
     if (aborted() || origin === null) return;
@@ -265,7 +266,16 @@ export async function playArrangement(
     try {
       const until = ctx.currentTime * sampleRate - origin + ahead;
       lineUp(until);
-      while (waiting.length > 0 && waiting[0].at < until) for (const start of await make(waiting[0].at + 1)) start();
+      while (waiting.length > 0 && waiting[0].at < until) {
+        const { at } = waiting[0];
+        const starts = await make(at + 1);
+        // Silence without a word looks like a fault of the song.
+        if (!toldLate && starts.length > 0 && ctx.currentTime * sampleRate > origin + at) {
+          toldLate = true;
+          lacking('This computer makes the sound of the next scene more slowly than the song plays, so its beginning is silent. Fewer tracks in a scene help. An exported file has all of the song.');
+        }
+        for (const start of starts) start();
+      }
       if (missing.size > told) {
         lacking([...missing.values()].slice(told).map((one) => one.message).join(' '));
         told = missing.size;
