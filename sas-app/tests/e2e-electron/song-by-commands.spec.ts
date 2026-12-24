@@ -173,11 +173,13 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
     expect(page.url(), 'no step brought the page back').toBe('about:blank');
   });
 
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   test('Studio started and quit by command, without a window: the same song; what needs an approval is refused at once', async ({}, info) => {
     const data = process.env.LAB_DATA_DIR!;
     await resetDisposableDir(data);
     const own = { ELECTRON_USER_DATA_PATH: data, NODE_ENV: 'production', ELECTRON_DISABLE_SINGLE_INSTANCE: 'true' };
     Object.assign(process.env, own); // `sas start` hands its own environment on
+    // eslint-disable-next-line @typescript-eslint/no-var-requires -- outside Electron the module is the path of the program
     const started = JSON.parse((await run(['start', '--no-window', '--app', String(require('electron'))])).out || '{}') as { started?: boolean; window?: boolean; pid?: number };
     expect(started).toMatchObject({ started: true, window: false });
     let song: { path: string; order: string[]; blank: string[] };

@@ -5,7 +5,7 @@
  *
  * The one difference is the dither's random numbers: the noise is of the same kind, but not the same bits.
  */
-import { BETWEEN, gatedLoudness, kWeighting, loudnessRange, PEAK_REACH as HALF } from './loudness';
+import { BETWEEN, FURTHEST, gatedLoudness, kWeighting, loudnessRange, PEAK_REACH as HALF, STRETCH } from './loudness';
 
 /** Called between two short stretches of work with how far it is, 0 to 1. It may wait, and it may throw to stop the work. */
 export type Pace = (done: number) => Promise<void> | void;
@@ -30,6 +30,8 @@ const MOST_TRIES = 10;
 const MOST_LOWERINGS = 3;
 const MOST_EXTRA_GAIN_DB = 24;
 const FIRST_MARGIN_DB = 0.02;
+/** The search seldom ends further than this over its first gain. */
+const ROOM_DB = 3;
 const HEAVY_LIMITING_DB = 6;
 const TARGET_MISSED_LU = 0.2;
 const SLICE = 1 << 13;
@@ -37,8 +39,12 @@ const SLICE = 1 << 13;
 const linear = (db: number): number => 10 ** (db / 20);
 const decibels = (x: number): number | null => (x > 0 ? 20 * Math.log10(x) : null);
 
-/** The highest value at each frame and up to the next one, of all channels. It goes on a little after the end: a sinc rings. */
-async function framePeaks(channels: readonly Float32Array[], pace: Pace): Promise<{ peaks: Float32Array; most: number }> {
+/**
+ * The highest value at each frame and up to the next one, of all channels. It goes on a little after the end: a sinc rings.
+ * Most of a song is too quiet to matter, and the sums are the slow part: a stretch that is surely not over `limit`, nor over
+ * the highest value so far, is left at 0.
+ */
+async function framePeaks(channels: readonly Float32Array[], limit: number, pace: Pace): Promise<{ peaks: Float32Array; most: number }> {
   const length = channels[0].length;
   const peaks = new Float32Array(length + HALF);
   const [a, b, c] = BETWEEN;
@@ -48,6 +54,15 @@ async function framePeaks(channels: readonly Float32Array[], pace: Pace): Promis
     const end = Math.min(peaks.length, at + SLICE);
     for (const x of channels) {
       for (let n = at; n < end; n++) {
+        if (n % STRETCH === 0) {
+          let largest = 0;
+          const until = Math.min(length, n + STRETCH + HALF);
+          for (let i = Math.max(0, n - HALF); i < until; i++) largest = Math.max(largest, Math.abs(x[i]));
+          if (largest * FURTHEST <= Math.min(limit, most)) {
+            n += STRETCH - 1;
+            continue;
+          }
+        }
         let [p, q, r] = [0, 0, 0];
         const last = Math.min(2 * HALF, n + HALF + 1);
         for (let t = Math.max(0, n + HALF + 1 - length); t < last; t++) {
@@ -201,21 +216,30 @@ function randomNumbers(): () => number {
 export async function makeMaster(input: readonly Float32Array[], rate: number, settings: MasterSettings, pace: Pace): Promise<MasterResult> {
   const { targetLufs, ceilingDbtp, bitDepth } = settings;
   const length = input[0].length;
-  const { peaks, most } = await framePeaks(input, (done) => pace(done * 0.15));
   const before = new LoudnessMeter(rate, input.length);
   for (let at = 0; at < length; at += SLICE) {
     before.add(input, at, Math.min(length, at + SLICE));
-    await pace(0.15);
+    await pace(0);
   }
   const inLoudness = before.loudness();
   if (inLoudness === null) throw Error('There is nothing to master: the song is silent.');
 
   const firstGain = targetLufs - inLoudness;
+  // The peaks that need the limiter at up to this gain, its margin included. Where more is asked for, they are looked for again.
+  let upTo = firstGain + ROOM_DB;
+  const look = (paced: Pace): ReturnType<typeof framePeaks> => framePeaks(input, linear(ceilingDbtp - upTo), paced);
+  let { peaks, most } = await look((done) => pace(done * 0.15));
+  const reach = async (asked: number, from: number): Promise<void> => {
+    if (asked <= upTo) return;
+    upTo = asked + ROOM_DB;
+    ({ peaks, most } = await look(() => pace(from)));
+  };
   const tries: { gain: number; loudness: number }[] = [];
   let gain = firstGain;
   while (tries.length < MOST_TRIES) {
     const meter = new LoudnessMeter(rate, input.length);
     const from = 0.15 + 0.06 * tries.length;
+    await reach(gain + FIRST_MARGIN_DB, from);
     await limit(input, peaks, rate, gain, ceilingDbtp - FIRST_MARGIN_DB, (block, _, frames) => meter.add(block, 0, frames), (done) => pace(from + 0.06 * done));
     const loudness = meter.loudness();
     if (loudness === null) throw Error('There is nothing to master: the limited song is silent.');
@@ -240,6 +264,7 @@ export async function makeMaster(input: readonly Float32Array[], rate: number, s
   for (let lowered = 0; ; lowered++) {
     const meter = new LoudnessMeter(rate, input.length);
     const random = randomNumbers();
+    await reach(gain + margin, 0.75);
     const limited = await limit(input, peaks, rate, gain, ceilingDbtp - margin, (block, at, frames) => {
       for (let c = 0; c < channels.length; c++) {
         const [x, y] = [block[c], channels[c]];
@@ -249,7 +274,7 @@ export async function makeMaster(input: readonly Float32Array[], rate: number, s
       }
       meter.add(channels, at, at + frames);
     }, (done) => pace(0.75 + 0.1 * done));
-    const output = meter.side((await framePeaks(channels, (done) => pace(0.85 + 0.15 * done))).most);
+    const output = meter.side((await framePeaks(channels, Infinity, (done) => pace(0.85 + 0.15 * done))).most);
     const over = (output.truePeakDbtp ?? -Infinity) - ceilingDbtp;
     if (over > 0) {
       if (lowered === MOST_LOWERINGS) throw Error(`The true peak stayed ${over.toFixed(2)} dB over the ceiling of ${ceilingDbtp} dBTP.`);

@@ -53,6 +53,7 @@ export interface ArrangementPaneProps {
 /** The app palette (tailwind sas-* tokens) over the editor's default theme. */
 /** The editor's corner Select / Draw button and its notice line, in the app's look. */
 const ARRANGER_CLASSNAMES = {
+  root: 'arranger-timeline',
   toolToggle: 'text-[11px] uppercase tracking-wider',
   notice: 'text-[11px]',
 };

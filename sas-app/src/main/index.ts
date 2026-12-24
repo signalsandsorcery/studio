@@ -296,6 +296,7 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1525,
     height: 960,
+    minWidth: 420, // narrower, buttons are too small to press
     resizable: true,
     center: true,
     show: !isServerMode(),

@@ -4060,7 +4060,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         {storeRecordingLabInRenderer() && <RecordedClipsFreezeConfirm />}
 
         {/* Wrapper for non-Scenes sections. */}
-        <div className="flex-1 min-h-0 flex flex-col relative">
+        <div className="flex-1 min-h-[var(--sas-panel-rail-min-h)] flex flex-col relative">
           {/* Panel rail — THE scroller for every non-Scenes section.
               13 builtin panels + Contract can stack taller than the column;
               before this existed their headers overflowed `.accordion-container`
@@ -4443,8 +4443,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         <DesktopMetronomeToggle />
         {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
             editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
-        {/* Center: Play button (absolutely positioned for true centering) */}
-        <div className="absolute left-1/2 -translate-x-1/2">
+        {/* Center: Play button (absolutely positioned for true centering; on a phone between its neighbours, which leave no room for that) */}
+        <div className="relative mx-auto sm:mx-0 sm:absolute sm:left-1/2 sm:-translate-x-1/2">
           {(() => {
             // Use deck state if available, otherwise fall back to local state
             const isDeckPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
@@ -4463,7 +4463,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 data-testid="deck-play-button"
                 onClick={handlePlayPause}
                 disabled={isDeckLoading || renderLockState.blocksPlayback || freezeBlocksPlay}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors ${
                   isDeckLoading || renderLockState.blocksPlayback || freezeBlocksPlay
                     ? 'bg-sas-accent/60 text-sas-bg cursor-wait'
                     : isVisuallyDisabled

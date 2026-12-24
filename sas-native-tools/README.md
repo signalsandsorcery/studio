@@ -20,6 +20,7 @@ Native Rust command-line audio tool (`sas-audio-tool`) spawned by Signals & Sorc
 | `onset --input <wav>` (spectral-flux onsets) | done |
 | `time-stretch --source-bpm --target-bpm` (WSOLA: tempo times target/source, pitch kept, stereo phase-coherent, streamed) | done |
 | `convert --sample-rate <n> [--bit-depth 32] [--quality best]` (Kaiser-windowed sinc, 140 dB stopband, flat to 0.93 of the lower Nyquist, float32 out, streamed) | done |
+| `decode --input <flac> --output <wav>` (the same samples as a 16 or 24-bit WAV; 1 to 8 channels, 4 to 24 bits, files up to 512 MB) | done |
 | `master`, `vox` | done (#104, #105) |
 | `process_audio` ops: `normalize` (-14 LUFS integrated, plain gain, overs kept), `gain --db`, `eq --freq 120\|1000\|8000 --gain-db` (RBJ shelf / peak), `filter --type lowpass\|highpass --cutoff-hz` (4th-order Butterworth), `limit` (-1 dBTP true-peak limiter), `reverb [--room-size] [--wet-level]` (8-line FDN, tail added), `pitch-shift --semitones` (WSOLA + resampler, length kept); all streamed | done |
 | `process_audio` `compress` | not here: the app runs a pinned ffmpeg `acompressor` (D-868) |
@@ -29,7 +30,7 @@ Each success is one JSON line on stdout (exit 0). Each failure is one line
 `{"type":"error","code","message","severity"}` on stderr (exit 1), except `echo`, whose whole stderr is
 `{"error":{"message"}}` (the app parses it that way). Flags no live caller passes are refused with
 `UNKNOWN_FLAG`. The chop family, `time-stretch`, `convert` and the `process_audio` ops write 32-bit float WAV at the input's rate (`convert`: the requested rate) and channel count. Input is WAV (integer PCM or 32-bit float) or AIFF /
-AIFF-C (integer, `sowt`, `fl32`/`fl64`); other containers are refused with `AUDIO_FILE_ERROR`. The algorithm and its published source are documented at the top
+AIFF-C (integer, `sowt`, `fl32`/`fl64`); other containers are refused with `AUDIO_FILE_ERROR`. `decode` alone reads FLAC. The algorithm and its published source are documented at the top
 of each module in `audio-tool/src/`.
 
 ## Clean-room rule

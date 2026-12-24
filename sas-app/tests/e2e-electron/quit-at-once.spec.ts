@@ -23,6 +23,7 @@ test.describe('Quit at once, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(170_000);
 
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   test('the last words, note and name are kept, however soon Quit comes', async ({}, info) => {
     let { app, page } = await start();
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);

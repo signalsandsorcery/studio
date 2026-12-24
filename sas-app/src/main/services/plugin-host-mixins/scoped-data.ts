@@ -10,6 +10,7 @@ import {
   type PluginWriteFileOptions,
 } from '../../../shared/types/plugin-sdk.types';
 import { toPosixPath } from '../../../shared/paths';
+import { ENGINE_SOUND_EXTENSIONS } from '../sound-file-for-engine';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -110,10 +111,13 @@ export function ScopedDataMethods<TBase extends GConstructor<PluginHostImplCore>
     try {
       const { dialog, BrowserWindow } = require('electron') as typeof import('electron');
       const mainWindow = BrowserWindow.getAllWindows()[0];
+      // A panel's list of sound files also holds what a browser can read; here only what can be used is offered.
+      const filters = options.filters?.map((filter) => (filter.extensions.includes('wav')
+        ? { ...filter, extensions: filter.extensions.filter((ext) => ENGINE_SOUND_EXTENSIONS.includes(`.${ext}`)) } : filter));
       const dialogOptions: Electron.OpenDialogOptions = {
         title: options.title,
         defaultPath: options.defaultPath,
-        filters: options.filters,
+        filters,
         properties: [
           'openFile',
           ...(options.multiSelections ? ['multiSelections' as const] : []),

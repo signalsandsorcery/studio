@@ -22,7 +22,7 @@ export const track_place_audio_clip: ToolDefinition = {
 
 WHEN TO USE: "put this take on the vocal track", "use break.wav as that track's audio". The track must belong to a panel (panel_create_track, add_sample_track).
 WHEN NOT TO USE: To add a library loop as a new track, use add_sample_track. To audition a file without adding it, use sample_preview.
-INPUTS: trackId (required): the track (id or name). filePath (required): wav, aiff, flac, mp3 or ogg (~ expands). position (optional): where the clip starts, in seconds from the scene's start (default 0).
+INPUTS: trackId (required): the track (id or name). filePath (required): wav, aiff or flac (~ expands). position (optional): where the clip starts, in seconds from the scene's start (default 0).
 OUTPUTS: success → { changes: { trackId, filePath, position, clips: [{ id, source, startFrames, lengthFrames, rate }] } }. One undo step reverts it (the old audio comes back).`,
   inputSchema: {
     type: 'object',

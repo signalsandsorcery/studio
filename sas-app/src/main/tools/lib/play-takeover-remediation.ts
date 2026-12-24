@@ -6,7 +6,7 @@
  */
 import type { Remediation } from '../../../shared/types/tool-result';
 import { mkRemediation } from '../../services/next-steps-engine';
-import { ENGINE_BUSY_HANDOFF } from '../../../audio-engine/engine-busy';
+import { START_WAITS, type StartWait } from '../../../audio-engine/engine-busy';
 
 export function playTakeoverRemediation(code: string | undefined): Remediation | undefined {
   if (code === 'ARRANGEMENT_TOOK_OUTPUT') {
@@ -53,18 +53,14 @@ export function playRefusalRemediation(code: string | undefined): Remediation | 
       retryable: true,
     });
   }
-  if (code === ENGINE_BUSY_HANDOFF) return handoffBusyRemediation();
-  return undefined;
+  const wait = START_WAITS.find((one) => one.code === code);
+  return wait && startWaitRemediation(wait);
 }
 
-/**
- * S-675 (core S-672 / S-673, KI-75): a start the engine core refused while playback was being handed between the
- * arrangement and the scenes (`ENGINE_BUSY`, `details.why: "handoff"`): nothing started, nothing changed, the same
- * call works once the handoff settles (it is bounded: about 2 s on a stalled audio device).
- */
-export function handoffBusyRemediation(): Remediation {
+/** A start the engine core refused for a moment: nothing started, nothing changed, the same call works a little later. */
+export function startWaitRemediation(wait: StartWait): Remediation {
   return mkRemediation('unknown', {
-    reason: 'Playback was being handed between the arrangement and the scenes at that moment, so nothing started. Nothing was changed.',
+    reason: wait.reason,
     fix: 'Wait a moment (about 2 seconds), then make the same call again.',
     retryable: true,
   });

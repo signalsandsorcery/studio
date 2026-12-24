@@ -250,7 +250,11 @@ function keepCarried(
 
 export function planWebSongImport(song: WebSong, newId: () => string = randomUUID): WebSongPlanResult {
   const left = new Map<WebSongLeftKind, string[]>();
-  const leave = (kind: WebSongLeftKind, name: string): void => { left.set(kind, [...(left.get(kind) ?? []), name]); };
+  const leave = (kind: WebSongLeftKind, name: string): void => {
+    const names = left.get(kind);
+    if (names) names.push(name);
+    else left.set(kind, [name]);
+  };
 
   const sceneIds = new Map(song.scenes.map((scene) => [scene.id, newId()]));
   if (sceneIds.size === 0) return { ok: false, error: 'This song file holds no scenes, so there is nothing to open.' };

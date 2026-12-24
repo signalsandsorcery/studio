@@ -44,3 +44,14 @@ describe.each([8, 16, 24])('%i-bit samples', (bits) => {
     expect(high).toBe(1 - 2 ** (1 - bits));
   });
 });
+
+it('a WAV whose chunk sizes lie is searched for its sound, and 20 MB without any is refused quickly', () => {
+  const wav = buildWav(format(16), new Uint8Array(400));
+  new DataView(wav.buffer).setUint32(16, 0xffffff00, true);
+  expect(parseWavHeader(wav)).toMatchObject({ sampleRate: 100, dataStart: 44, dataSize: 400 });
+  const none = new Uint8Array(20 * 1024 * 1024);
+  none.set(wav.subarray(0, 36));
+  const from = performance.now();
+  expect(() => parseWavHeader(none)).toThrow('missing data chunk');
+  expect(performance.now() - from).toBeLessThan(1000);
+});

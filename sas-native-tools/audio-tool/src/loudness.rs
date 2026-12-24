@@ -157,7 +157,7 @@ pub(crate) const TP_FACTOR: usize = 4;
 
 /// Polyphase branches of the 4x interpolating filter: `phases[p][t]` weights input sample
 /// `n - t + TP_TAPS_PER_PHASE / 2` for output position `n + p / 4`.
-pub(crate) fn true_peak_phases() -> Vec<Vec<f64>> {
+fn true_peak_phases() -> Vec<Vec<f64>> {
     let total = TP_TAPS_PER_PHASE * TP_FACTOR;
     let centre = total as f64 / 2.0;
     let mut phases = vec![vec![0.0; TP_TAPS_PER_PHASE]; TP_FACTOR];
@@ -181,6 +181,85 @@ pub(crate) fn true_peak_phases() -> Vec<Vec<f64>> {
     phases
 }
 
+/// What the last samples of a channel reach between each other: the interpolator with its history.
+///
+/// The four phases are worked out side by side, tap by tap, which a processor does in as many steps as one of them. Each adds
+/// its taps in the order of [`true_peak_phases`], so the values are the same to the last bit.
+#[derive(Clone)]
+pub(crate) struct TruePeak {
+    /// By tap: what each phase weights the sample by.
+    taps: [[f64; TP_FACTOR]; TP_TAPS_PER_PHASE],
+    /// The last samples, each kept twice, so that the last `TP_TAPS_PER_PHASE` always lie in one piece.
+    hist: [f32; 2 * TP_TAPS_PER_PHASE],
+    /// Samples pushed.
+    n: usize,
+    /// The largest magnitude of the last whole 16 samples, and of those since.
+    most: [f32; 2],
+    /// No value is further from the largest sample around it than this factor.
+    reach: f64,
+}
+
+impl TruePeak {
+    pub(crate) fn new() -> Self {
+        let phases = true_peak_phases();
+        let sums = phases.iter().map(|taps| taps.iter().map(|c| c.abs()).sum());
+        Self {
+            most: [0.0; 2],
+            // A little more, for the rounding of the sums.
+            reach: 1.001 * sums.fold(0.0, f64::max),
+            taps: std::array::from_fn(|t| std::array::from_fn(|p| phases[p][t])),
+            hist: [0.0; 2 * TP_TAPS_PER_PHASE],
+            n: 0,
+        }
+    }
+
+    pub(crate) fn push(&mut self, x: f32) {
+        let slot = self.n % TP_TAPS_PER_PHASE;
+        if slot == 0 {
+            self.most = [self.most[1], 0.0];
+        }
+        self.most[1] = self.most[1].max(x.abs());
+        self.hist[slot] = x;
+        self.hist[slot + TP_TAPS_PER_PHASE] = x;
+        self.n += 1;
+    }
+
+    /// [`TruePeak::at`] if it is over `limit`, or else 0 or that value: most of a sound is too quiet to be worth the sums.
+    pub(crate) fn over(&self, i: usize, limit: f64) -> f64 {
+        if f64::from(self.most[0].max(self.most[1])) * self.reach <= limit {
+            return 0.0;
+        }
+        self.at(i)
+    }
+
+    /// The largest interpolated magnitude at position `i` (its four phases). Samples that are not pushed, and those before
+    /// the first, are skipped, as outside the signal.
+    pub(crate) fn at(&self, i: usize) -> f64 {
+        let newest = i + TP_TAPS_PER_PHASE / 2;
+        let mut sums = [0.0f64; TP_FACTOR];
+        let mut add = |taps: &[f64; TP_FACTOR], x: f32| {
+            let x = f64::from(x);
+            for (sum, c) in sums.iter_mut().zip(taps) {
+                *sum += c * x;
+            }
+        };
+        if newest + 1 == self.n && self.n >= TP_TAPS_PER_PHASE {
+            let from = self.n % TP_TAPS_PER_PHASE;
+            let window = &self.hist[from..from + TP_TAPS_PER_PHASE];
+            for (taps, &x) in self.taps.iter().zip(window.iter().rev()) {
+                add(taps, x);
+            }
+        } else {
+            for (t, taps) in self.taps.iter().enumerate() {
+                if let Some(idx) = newest.checked_sub(t).filter(|&idx| idx < self.n) {
+                    add(taps, self.hist[idx % TP_TAPS_PER_PHASE]);
+                }
+            }
+        }
+        sums.iter().fold(0.0, |peak: f64, sum| peak.max(sum.abs()))
+    }
+}
+
 fn db(linear: f64) -> Option<f64> {
     (linear > 0.0).then(|| 20.0 * linear.log10())
 }
@@ -190,11 +269,6 @@ struct Windows {
     len: usize,
     /// Per window, the per-channel running sums at its end (`start + len`).
     ends: Vec<f64>,
-}
-
-/// Streaming state of one channel's true-peak interpolator: the last taps' worth of input.
-struct TpChannel {
-    hist: [f32; TP_TAPS_PER_PHASE],
 }
 
 /// A streaming loudness meter: frames go in one at a time ([`Meter::push`]), the results come out
@@ -215,8 +289,8 @@ pub struct Meter {
     block: Windows,
     short: Windows,
     peak: f64,
-    phases: Vec<Vec<f64>>,
-    tp: Vec<TpChannel>,
+    /// Per channel.
+    tp: Vec<TruePeak>,
     true_peak: f64,
     /// False for [`Meter::loudness_only`]: no true peak (the true peak is then 0).
     true_peak_on: bool,
@@ -245,12 +319,7 @@ impl Meter {
                 ends: Vec::new(),
             },
             peak: 0.0,
-            phases: true_peak_phases(),
-            tp: (0..channels)
-                .map(|_| TpChannel {
-                    hist: [0.0; TP_TAPS_PER_PHASE],
-                })
-                .collect(),
+            tp: vec![TruePeak::new(); channels],
             true_peak: 0.0,
             true_peak_on: true,
         }
@@ -280,25 +349,6 @@ impl Meter {
         }
     }
 
-    /// The largest interpolated magnitude at output position `i` (its four phases), from the
-    /// channel's history ring; input indexes at or past `n` (not yet seen, or past the end) and
-    /// below 0 are skipped, as outside the signal.
-    fn tp_at(phases: &[Vec<f64>], hist: &[f32; TP_TAPS_PER_PHASE], i: usize, n: usize) -> f64 {
-        let half = TP_TAPS_PER_PHASE / 2;
-        let mut peak = 0.0f64;
-        for ph in phases {
-            let mut acc = 0.0f64;
-            for (t, c) in ph.iter().enumerate() {
-                let idx = i as isize + half as isize - t as isize;
-                if (0..n as isize).contains(&idx) {
-                    acc += c * f64::from(hist[idx as usize % TP_TAPS_PER_PHASE]);
-                }
-            }
-            peak = peak.max(acc.abs());
-        }
-        peak
-    }
-
     /// Add one frame (one sample per channel).
     pub fn push(&mut self, frame: &[f32]) {
         let j = self.frames;
@@ -319,11 +369,10 @@ impl Meter {
                 continue;
             }
             let tp = &mut self.tp[c];
-            tp.hist[j % TP_TAPS_PER_PHASE] = x;
+            tp.push(x);
             if j >= half {
                 // Output position j - half needs input up to j: all seen.
-                let p = Self::tp_at(&self.phases, &tp.hist, j - half, j + 1);
-                self.true_peak = self.true_peak.max(p);
+                self.true_peak = self.true_peak.max(tp.over(j - half, self.true_peak));
             }
         }
         self.frames += 1;
@@ -353,8 +402,7 @@ impl Meter {
         let channels = if self.true_peak_on { self.nch } else { 0 };
         for c in 0..channels {
             for i in n.saturating_sub(half)..n {
-                let p = Self::tp_at(&self.phases, &self.tp[c].hist, i, n);
-                self.true_peak = self.true_peak.max(p);
+                self.true_peak = self.true_peak.max(self.tp[c].at(i));
             }
         }
     }
@@ -450,6 +498,57 @@ mod tests {
         let l = run(48_000, &[x]).finish();
         assert_eq!(l.peak_linear, 0.5);
         assert!(l.true_peak_linear > 0.55, "{}", l.true_peak_linear);
+    }
+
+    /// The sums as the filter is defined, one phase after the other.
+    fn plain_peak(x: &[f32], i: usize) -> f64 {
+        let peak = |taps: &Vec<f64>| {
+            let mut sum = 0.0;
+            for (t, c) in taps.iter().enumerate() {
+                if let Some(x) = (i + TP_TAPS_PER_PHASE / 2)
+                    .checked_sub(t)
+                    .and_then(|at| x.get(at))
+                {
+                    sum += c * f64::from(*x);
+                }
+            }
+            sum.abs()
+        };
+        true_peak_phases().iter().map(peak).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn a_true_peak_is_the_plain_sum_to_the_last_bit_and_none_over_the_limit_is_left_out() {
+        let half = TP_TAPS_PER_PHASE / 2;
+        // Quiet, with loud stretches that begin and end anywhere, and signs that make the peaks high.
+        let x: Vec<f32> = (0..3000i32)
+            .map(|i| {
+                let loud = if (i * 7 / 100) % 5 == 0 { 0.9 } else { 0.05 };
+                loud * ((i * i * 31 % 201) - 100) as f32 / 100.0
+            })
+            .collect();
+        let mut one = TruePeak::new();
+        let mut left_out = 0;
+        for (j, &v) in x.iter().enumerate() {
+            one.push(v);
+            let Some(i) = j.checked_sub(half) else {
+                continue;
+            };
+            let plain = plain_peak(&x[..=j], i);
+            assert_eq!(one.at(i), plain, "position {i}");
+            for limit in [0.02, 0.3, 0.8, 1.1] {
+                let over = one.over(i, limit);
+                assert!(
+                    over == plain || (over == 0.0 && plain <= limit),
+                    "position {i}, limit {limit}"
+                );
+                left_out += usize::from(over != plain);
+            }
+        }
+        assert!(left_out > 1000, "only {left_out} were left out");
+        for i in x.len() - half..x.len() {
+            assert_eq!(one.at(i), plain_peak(&x, i), "position {i}, after the end");
+        }
     }
 
     #[test]

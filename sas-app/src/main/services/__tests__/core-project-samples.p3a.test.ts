@@ -53,6 +53,17 @@ jest.mock('../plugin-scan-cache', () => ({
     getFxByPluginId: jest.fn(async () => undefined),
   },
 }));
+/** A FLAC is a WAV beside it, or damaged. */
+jest.mock('../sound-file-for-engine', () => {
+  const actual = jest.requireActual('../sound-file-for-engine') as typeof import('../sound-file-for-engine');
+  const soundFileForEngine = async (file: string): Promise<string> => {
+    if (!actual.isFlac(file)) return file;
+    if (require('fs').readFileSync(file, 'utf8') === 'broken') throw new Error(`"${require('path').basename(file)}" is damaged at 1.5 seconds.`);
+    require('fs').writeFileSync(`${file}.wav`, 'RIFF of the FLAC');
+    return `${file}.wav`;
+  };
+  return { ...actual, soundFileForEngine };
+});
 jest.mock('../core-first-scan', () => ({ coreFirstScanPhase: () => 'settled', coreFirstScanInFlight: () => null }));
 jest.mock('../../toast-helper', () => ({ showToast: jest.fn() }));
 /** The tools reach the panels through the host door: dispatched to the core handlers here. */
@@ -253,10 +264,24 @@ describe('importSamples (the loops panel\'s Add from disk)', () => {
     expect(r.samples?.map((s) => s.sourcePath)).toEqual([kick]);
     expect(r.errors).toEqual([
       `${gone}: Audio file not found`,
-      expect.stringMatching(new RegExp(`^${txt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: Unsupported audio format: \\.txt`)),
+      expect.stringMatching(new RegExp(`^${txt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: This kind of file cannot be read\\. WAV, AIFF and FLAC files can be used\\.$`)),
       expect.stringMatching(/library\.wav: the new engine could not import library\.wav: .*database, not audio/),
     ]);
     expect(fake.imports.map((i) => i.filePath)).toEqual([db, kick]);
+  });
+
+  it('a FLAC is measured and imported as the WAV the app makes of it, under its own name; a damaged one is an error of its own', async () => {
+    const hat = path.join(dir, 'hat.flac');
+    fs.writeFileSync(hat, 'fLaC');
+    const bad = path.join(dir, 'bad.flac');
+    fs.writeFileSync(bad, 'broken');
+    readings.set(`${hat}.wav`, 97.2);
+    const r = (await run(LOOPS, 'importSamples', [[bad, hat]])) as PluginSampleImportResult;
+    expect(r.errors).toEqual([`${bad}: "bad.flac" is damaged at 1.5 seconds.`]);
+    expect(r.samples?.map((s) => s.sourcePath)).toEqual([hat]);
+    expect(fake.imports.map((i) => i.filePath)).toEqual([`${hat}.wav`]);
+    expect(analysed).toEqual([`${hat}.wav`]);
+    expect(parseProjectSamples(index())).toEqual([expect.objectContaining({ filename: 'hat.flac', bpm: 97 })]);
   });
 
   it('nothing importable: nothing sent, nothing written', async () => {
@@ -483,7 +508,7 @@ describe('the tools (D-499: the same path headless)', () => {
     const r = await tool('import_samples', { paths: [kick, sub] });
     expect(r).toMatchObject({ success: true, changes: { imported: 2, duplicates: 0, destination: 'project', failed: [] } });
     expect(r.message).toMatch(/^Imported 2 samples into this project/);
-    expect(fake.imports.map((i) => i.filePath)).toEqual([kick, hat]);
+    expect(fake.imports.map((i) => i.filePath)).toEqual([kick, `${hat}.wav`]);
     const ids = (r.changes as { sampleIds: string[] }).sampleIds;
     expect(ids.length).toBe(2);
     expect(r.events).toEqual([expect.objectContaining({ type: 'sample:imported' })]);

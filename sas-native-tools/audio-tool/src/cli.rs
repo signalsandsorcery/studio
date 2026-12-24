@@ -29,6 +29,11 @@
 //!   "bit_depth","quality","duration_seconds"}` (census §3.14: the app reads only the exit
 //!   code and, on failure, `code`). An unknown `--quality` is `INVALID_QUALITY`. See
 //!   [`crate::resample`].
+//! - `sas-audio-tool decode --input <flac> --output <wav>` -> the same samples as a 16 or 24-bit
+//!   WAV at the file's own rate, and stdout `{"type":"decode","success":true,"output",
+//!   "sample_rate","channels","bit_depth","frames","duration_seconds"}`. On failure `message` is a
+//!   sentence for the person who chose the file, and the output is not touched. See
+//!   [`crate::decode`].
 //!
 //! - `sas-audio-tool master --in --out [--target-lufs -14] [--ceiling-dbtp -1]
 //!   [--bit-depth 24|16|32f] [--dither tpdf|none] [--seed 0]` -> the mastered WAV and one stdout
@@ -57,7 +62,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::{
-    audio, chop, key, loudness, master, onset, process, resample, stretch, tempo, vox, wavout,
+    audio, chop, decode, key, loudness, master, onset, process, resample, stretch, tempo, vox,
+    wavout,
 };
 
 /// A failure reported on stderr.
@@ -244,7 +250,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const COMMANDS: &str =
     "ping, cpu, analyze, detect-key, loudness, onset, trim, trim-range, filter-sweep, tape-stop, echo, \
-     time-stretch, convert, master, vox, normalize, eq, reverb, pitch-shift, filter, gain, limit";
+     time-stretch, convert, decode, master, vox, normalize, eq, reverb, pitch-shift, filter, gain, limit";
 
 fn round_to(v: f64, places: i32) -> f64 {
     let m = 10f64.powi(places);
@@ -418,6 +424,7 @@ pub fn run(args: &[String]) -> Result<String, ToolError> {
         "echo" => chop_cli::echo(rest).map_err(ToolError::into_nested),
         "time-stretch" => chop_cli::time_stretch(rest),
         "convert" => chop_cli::convert(rest),
+        "decode" => chop_cli::decode(rest),
         "master" => chop_cli::master(rest),
         "vox" => chop_cli::vox(rest).map_err(ToolError::into_stdout),
         "normalize" | "eq" | "reverb" | "pitch-shift" | "filter" | "gain" | "limit" => {
@@ -439,7 +446,8 @@ mod chop_cli {
     use serde::Serialize;
 
     use super::{
-        audio, chop, master, process, resample, round_to, stretch, to_line, vox, wavout, ToolError,
+        audio, chop, decode, master, process, resample, round_to, stretch, to_line, vox, wavout,
+        ToolError,
     };
 
     /// Parsed `--flag value` / `--switch` arguments.
@@ -882,6 +890,40 @@ mod chop_cli {
         bit_depth: u32,
         quality: &'static str,
         duration_seconds: f64,
+    }
+
+    #[derive(Serialize)]
+    struct DecodeReply {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        success: bool,
+        output: String,
+        sample_rate: u32,
+        channels: usize,
+        bit_depth: u16,
+        frames: u64,
+        duration_seconds: f64,
+    }
+
+    /// `decode --input --output`: a FLAC file as WAV, the same samples at the same rate.
+    pub fn decode(args: &[String]) -> Result<String, ToolError> {
+        let f = Flags::parse(args, &["--input", "--output"], &[])?;
+        let (input, output) = (f.str("--input")?, f.str("--output")?);
+        distinct_output(input, output)?;
+        let d = decode::flac_to_wav(Path::new(input), Path::new(output)).map_err(|e| match e {
+            decode::Failure::Input(m) => ToolError::new("AUDIO_FILE_ERROR", m),
+            decode::Failure::Output(m) => ToolError::new("OUTPUT_WRITE_ERROR", m),
+        })?;
+        Ok(to_line(&DecodeReply {
+            kind: "decode",
+            success: true,
+            output: output.to_string(),
+            sample_rate: d.sample_rate,
+            channels: d.channels,
+            bit_depth: d.bit_depth,
+            frames: d.frames,
+            duration_seconds: round_to(d.frames as f64 / f64::from(d.sample_rate), 6),
+        }))
     }
 
     /// Lowest and highest accepted `--sample-rate`.

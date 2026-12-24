@@ -37,6 +37,7 @@ import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeeding
 import { refreshArrangedLayers, renderTheRest, stopRefreshingLayers, type RefreshHost } from './core-arrangement-refresh';
 import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
 import { heardDelaySeconds } from './heard-delay';
+import { toEveryPage, type Broadcast } from './arrangement-page-events';
 
 type Reply<T> = ArrangementIpcReply<T>;
 
@@ -107,7 +108,7 @@ export function _resetCorePaneForTests(): void {
   sessionGen += 1;
   toolRunner = runCoreTool;
   playbackOwner = rulesPlaybackOwner;
-  broadcaster = defaultBroadcast;
+  broadcaster = toEveryPage;
   stopListening?.();
   stopListening = null;
   stopRefreshingLayers();
@@ -125,22 +126,10 @@ export function noteCorePaneSessionChanged(): void {
 // Pushes
 // ---------------------------------------------------------------------------------------------------------------
 
-type Broadcast = (channel: string, payload: unknown) => void;
-
-function defaultBroadcast(channel: string, payload: unknown): void {
-  void import('electron')
-    .then(({ BrowserWindow }) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send(channel, payload);
-      }
-    })
-    .catch(() => undefined);
-}
-
-let broadcaster: Broadcast = defaultBroadcast;
+let broadcaster: Broadcast = toEveryPage;
 
 export function _setCorePaneBroadcastForTests(next: Broadcast | null): void {
-  broadcaster = next ?? defaultBroadcast;
+  broadcaster = next ?? toEveryPage;
 }
 
 function undoView(arrangementId: string, top: { label?: string | null } | null): ArrangementViewState['undo'] {

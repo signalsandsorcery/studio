@@ -7,7 +7,7 @@ function webPanelsPlugin() {
     name: 'studio-web-panels',
     enforce: 'pre',
     transform(code, id) {
-      if (!/\/sas-[\w-]+\/index\.ts$/.test(id)) return null;
+      if (!/[\\/]sas-[\w-]+[\\/]index\.ts$/.test(id)) return null;
       const asked = /\brequire\('(\.\/\w+)'\)/.exec(code);
       return asked && { code: `import * as itsDrawing from '${asked[1]}';${code.replace(asked[0], 'itsDrawing')}`, map: null };
     },

@@ -32,7 +32,7 @@ const deckPlay: Handler = async (params) => {
   const { runDeckPlay } = await import('../../ipc-handlers/deck');
   const r = await runDeckPlay({ deckId: id.deckId });
   if (!r.success) {
-    // S-675: the legacy tool's remediation (S-264c, S-333), and the core's playback handoff (ENGINE_BUSY_HANDOFF).
+    // The remediation for each refused Play, and what a start of the core waits for (startWait).
     const remediation = playRefusalRemediation(r.code);
     return { success: false, action, message: `Failed to play deck '${id.deckId}'${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'Unknown engine error', ...(remediation ? { remediation } : {}) };
   }

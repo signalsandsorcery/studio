@@ -182,6 +182,8 @@ export type ArrangementPlaybackEventPayload =
   | { type: 'play-cancelled'; message?: string }
   /** The audio really started moving: it began at `startSeconds` and is at `positionSeconds`; `latencySeconds` — the heard delay (output latency + half a buffer). */
   | { type: 'advancing'; startSeconds: number; positionSeconds: number; latencySeconds: number }
+  /** The position was set, by the ruler, an agent or the command line: the line stands there. */
+  | { type: 'moved'; positionSeconds: number }
   /** That delay is another now: measured only after Play, or the device changed. */
   | { type: 'latency'; latencySeconds: number };
 

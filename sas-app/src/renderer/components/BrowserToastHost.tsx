@@ -100,7 +100,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
   return (
     <div
       data-testid="browser-toast-host"
-      className="fixed bottom-14 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col gap-2 pointer-events-none"
+      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col gap-2 pointer-events-none"
     >
       {toasts.map((toast) => (
         <div

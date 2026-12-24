@@ -59,6 +59,6 @@ it.each([
 
 it('is part of the page\'s build', () => {
   const config = fs.readFileSync(path.resolve(__dirname, '../../vite.browser.config.mts'), 'utf8');
-  expect(config).toMatch(/plugins: \[react\(\), studioGatewayMirrorPlugin\(\), loopEnginePlugin\(\),/);
+  expect(config).toMatch(/plugins: \[webPanelsPlugin\(\), react\(\), studioGatewayMirrorPlugin\(\), loopEnginePlugin\(\),/);
   expect(config).toContain("'process.env.LOOP_ENGINE_SHA256': JSON.stringify(loopEngineSha256())");
 });

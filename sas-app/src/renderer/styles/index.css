@@ -649,14 +649,17 @@ button:not(:disabled):active {
  */
 :root {
   --sas-panel-focus-min-h: min(max(320px, 50%), 100%);
+  /* What the panels keep beside an open list of scenes, however little room there is. */
+  --sas-panel-rail-min-h: 200px;
 }
 
 /* Accordion container - flex column that fills available space.
-   NOT the scroller: it pins the Scenes section at the top and hands the rest
-   of the column to `accordion-panel-rail`, which scrolls (see
-   LoopWorkstation). Keep `overflow-hidden` here. */
+   It pins the Scenes section at the top and hands the rest of the column to
+   `accordion-panel-rail`, which scrolls (see LoopWorkstation). Only where the
+   column is too short for the open Scenes and the panels' least height, as
+   beside an open arranger, does it scroll itself. */
 .accordion-container {
-  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-hidden;
+  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-x-hidden overflow-y-auto;
 }
 
 /* =================================
@@ -805,17 +808,206 @@ button:not(:disabled):active {
 /* S-216 (D-091) / S-236 (D-099): the track in focus in Compose is marked by
    services/track-focus.ts (one host style rule keyed on the row's data-track-db-id). */
 
-/* Mobile comfortable touch targets for TrackRow M / S / Copy / Del buttons (<sm) */
+/* Phones (<sm) */
 @media (max-width: 639px) {
-  [data-testid="sdk-mute-button"],
-  [data-testid="sdk-solo-button"],
-  [data-testid="sdk-copy-button"],
-  [data-testid="sdk-delete-button"] {
+  /* Whatever has no size of its own below is big enough for a finger. The timeline has rows of its own height. */
+  :where(:is(button, select, summary, a[role="button"]):not(.arranger-timeline *)) {
     min-width: 36px;
     min-height: 36px;
+  }
+
+  :where(button:not(.arranger-timeline *):has(> svg:only-child)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /* An iPhone zooms the page into a field with smaller letters than these, and stays there. */
+  input:is([type="text"], [type="search"], [type="number"], [type="email"], :not([type])),
+  textarea {
+    font-size: 16px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 12px;
+  }
+
+  /*
+   * A track on a phone (TrackRow, so every panel has it): four columns of one width. The description with Create at its
+   * end, then name, volume and pan, then the other buttons, all of one height and wide enough for a finger.
+   */
+  [data-testid="sdk-track-row"] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: center;
+    gap: 6px;
+  }
+
+  [data-testid="sdk-track-row"][data-grip] {
+    padding-left: 24px;
+  }
+
+  [data-testid="sdk-drag-handle"] {
+    position: absolute;
+    inset: 0 auto 0 2px;
+    width: 20px;
+    justify-content: center;
+  }
+
+  [data-testid="sdk-track-content"],
+  [data-testid="sdk-track-buttons"],
+  [data-testid="sdk-track-buttons"] > div {
+    display: contents;
+  }
+
+  /* Without a box of its own, the content passes on that another track's solo silences it */
+  [data-testid="sdk-track-content"].opacity-40 > * {
+    opacity: 0.4;
+  }
+
+  [data-testid="sdk-track-content"] > * {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  /* Name, volume and pan; while notes are made the bar lies over exactly this line */
+  [data-testid="sdk-track-content"] > * + *,
+  [data-testid="sdk-generating-overlay"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  [data-testid="sdk-track-row"]:has(> [data-testid="sdk-track-content"] > :only-child) > [data-testid="sdk-generating-overlay"] {
+    grid-row: 1;
+  }
+
+  [data-testid="sdk-generating-overlay"] {
+    position: relative;
+    height: 28px;
+    white-space: nowrap;
+  }
+
+  [data-testid="sdk-track-mix"] {
+    flex-wrap: nowrap;
+    min-height: 28px;
+  }
+
+  [data-testid="sdk-track-mix"] > :first-child {
+    padding-left: 0;
+  }
+
+  [data-testid="sdk-track-content"][data-create] > [data-testid="sdk-prompt-input"] {
+    grid-column: 1 / span 3;
+    height: 40px;
+  }
+
+  [data-testid="sdk-track-content"][data-create] ~ [data-testid="sdk-track-buttons"] :is([data-testid="sdk-generate-button"], [data-testid="sdk-stop-generating"]) {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  /* A finger has no tooltip: the reason why Create is grey stands below it */
+  [data-testid="sdk-track-row"]:has(> [data-create] > [data-testid="sdk-prompt-input"]:placeholder-shown)::after {
+    content: "First write what you want to hear.";
+    position: static;
+    background: none;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    font-size: 11px;
+    color: #AAB8C7;
+  }
+
+  [data-testid="sdk-track-buttons"] button {
+    width: 100%;
+    height: 40px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    border-width: 1px;
+    border-radius: 2px;
+  }
+
+  [data-testid="sdk-track-buttons"] [data-testid="sdk-delete-button"] {
+    grid-column: 4;
+  }
+
+  [data-testid="sdk-track-buttons"] button:not([class*="border-"]) {
+    border-color: #1F2A3A;
+  }
+
+  /*
+   * The head of a group (Bass, Ensemble, Arpeggiator, Pads) in the same order: its name with M, S and delete, the
+   * description with Generate at its end, then the choices.
+   */
+  [data-group-head] {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  [data-group-head] > * {
+    order: 5;
+    height: 40px;
+    min-width: 40px;
+  }
+
+  [data-group-head] > select {
+    flex: 1 1 28%;
+  }
+
+  [data-group-head] > [data-testid="sdk-group-collapse"] {
+    order: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  [data-group-head] > span {
+    order: 1;
+    flex: 1;
+    line-height: 40px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [data-group-head] > [data-group-tool] {
+    order: 2;
+  }
+
+  [data-group-head] > [data-group-prompt] {
+    order: 3;
+    flex: 1 1 calc(100% - 90px);
+  }
+
+  [data-group-head] > :is([data-group-make], [data-testid="sdk-stop-generating"]) {
+    order: 4;
+    width: 84px;
+    font-size: 12px;
+  }
+
+  [data-group-head]:has(> [data-group-prompt]:placeholder-shown)::after {
+    content: "First write what you want to hear.";
+    position: static;
+    background: none;
+    order: 4;
+    flex: 1 0 100%;
+    font-size: 11px;
+    color: #AAB8C7;
+  }
+
+  /* An open panel is as high as what is in it. Only the list of panels scrolls, not a small window inside it. */
+  [data-testid="accordion-panel-rail"] [data-testid^="accordion-section-"] {
+    flex: none;
+    min-height: 0;
+  }
+
+  [data-testid="accordion-panel-rail"] [data-testid^="accordion-content-"]:not(.invisible) > div {
+    height: auto;
+    overflow: visible;
   }
 
   /* PanelMasterStrip: wrap bus controls cleanly on <sm so 'FX +' never clips past 390px */
@@ -832,8 +1024,40 @@ button:not(:disabled):active {
     white-space: normal;
   }
 
-  [data-testid="bus-fx-add-button"] {
-    min-height: 32px;
+  /* The amount over the whole width, and the choices side by side under it */
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > input {
+    flex: 1 1 calc(100% - 100px);
+  }
+
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > select {
+    flex: 1 1 28%;
+    min-width: 0;
+    height: 40px;
+  }
+
+  [data-testid="panel-master-strip"] button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  /* A long scene name does not push the buttons beside it into a second line. */
+  [data-testid="accordion-header-scenes"],
+  [data-testid="accordion-header-scenes"] span {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The buttons in the title of a panel */
+  [data-testid="accordion-panel-rail"] [data-testid^="accordion-header-"] {
+    min-height: 40px;
+  }
+
+  [data-testid="accordion-panel-rail"] [data-testid^="accordion-header-"] + div button {
+    min-height: 40px;
+    margin-block: 3px;
   }
 
   /* The Arranger's bar goes on in a second line: Undo, Redo, Export and the button that closes it stay on the screen */

@@ -73,6 +73,48 @@ export function isHandoffBusy(result: { ok: boolean; errorCode?: string; details
   return !result.ok && (result.errorCode?.startsWith('ENGINE_BUSY') ?? false) && isHandoffBusyDetails(result.details);
 }
 
+/** What a start waits for that the engine refused for a moment: the app's code for it, and what is told. */
+export interface StartWait {
+  why: 'handoff' | 'soundsLoading' | 'notReady';
+  code: string;
+  /** To the person who pressed Play. */
+  words: string;
+  /** To an agent: what was in the way. */
+  reason: string;
+}
+
+const HANDOFF: StartWait = {
+  why: 'handoff',
+  code: ENGINE_BUSY_HANDOFF,
+  words: HANDOFF_BUSY_REFUSED_MESSAGE,
+  reason: 'Playback was being handed between the arrangement and the scenes at that moment, so nothing started. Nothing was changed.',
+};
+const SOUNDS: StartWait = {
+  why: 'soundsLoading',
+  code: 'ENGINE_BUSY_SOUNDS_LOADING',
+  words: 'The sounds of this song are still loading. Try again in a moment.',
+  reason: 'The sounds of this song were still loading, so nothing started. Nothing was changed.',
+};
+export const NOT_READY: StartWait = {
+  why: 'notReady',
+  code: 'ENGINE_BUSY_NOT_READY',
+  words: 'The song is not ready to play yet. Try again in a moment.',
+  reason: 'The engine was not ready to play yet, so nothing started. Nothing was changed.',
+};
+export const START_WAITS: readonly StartWait[] = [HANDOFF, SOUNDS, NOT_READY];
+
+/** What the engine core says a refused start waits for. Null: it names nothing, or it is no refusal of that kind. */
+export function startWait(result: { ok: boolean; errorCode?: string; details?: unknown }): StartWait | null {
+  if (isHandoffBusy(result)) return HANDOFF;
+  if (result.ok || !result.errorCode?.startsWith('ENGINE_BUSY')) return null;
+  // The engine puts `cause` beside its inner details, and `why` in them; each is read at either level.
+  const outer = (result.details ?? {}) as { why?: unknown; cause?: unknown; details?: unknown };
+  const inner = (outer.details ?? {}) as { why?: unknown; cause?: unknown };
+  const why = outer.why ?? inner.why, cause = outer.cause ?? inner.cause;
+  if (why === 'loading' && cause === 'soundsLoading') return SOUNDS;
+  return why === 'loading' || why === 'notReady' ? NOT_READY : null;
+}
+
 /** S-333: the engine refused a START because a scene render runs (RENDER_IN_PROGRESS) — nothing started. */
 export function isRenderRefusal(result: BridgeResult<unknown>): boolean {
   return !result.ok && result.errorCode === RENDER_IN_PROGRESS;
