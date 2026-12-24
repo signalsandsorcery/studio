@@ -2422,7 +2422,10 @@ export interface PluginHost {
     },
   ): Promise<PluginSampleInfo>;
 
-  /** Time-stretch a sample to a target BPM. Returns the new sample info. */
+  /**
+   * @deprecated Retired. The host refuses every call with a `PluginError` (`NOT_IMPLEMENTED`) and changes nothing. Use
+   * {@link PluginHost.fitSampleToScene}: it stretches a sample to the scene's tempo and length.
+   */
   timeStretchSample(sampleId: string, targetBpm: number): Promise<PluginSampleInfo>;
 
   /**
