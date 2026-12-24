@@ -280,6 +280,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['account-create', 'account-create: the model hears what kind of sound a synth part asks for, and the page API gets its answer @web', [
     'gateway.geminiChatCompletion', 'pluginHost:classifyPresetCategory',
   ]],
+  ['account-create', 'account-create: Stop cuts the request to the model off, and the track keeps its notes @web', ['pluginHost.stopGeneration']],
   ['web-actions', 'master effects: Refresh in the drawer lists the effects again, and one of them can be added @web', [
     'masterMonitor.rescanAvailableFx',
   ]],
