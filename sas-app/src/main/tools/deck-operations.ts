@@ -374,14 +374,14 @@ export const deck_set_global_bpm: ToolDefinition = {
 
 WHEN TO USE: User asks to retempo the deck output ("sync everything to 120", "match the deck at 128"). Most users want dsl_set_tempo instead — use this only when explicitly asked about deck-level sync.
 WHEN NOT TO USE: For the project tempo, use dsl_set_tempo. For per-scene tempo overrides (which don't exist; tempo is project-global), set the project tempo instead.
-INPUTS: bpm=<number> (20–960, required).
+INPUTS: bpm=<number> (${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM}, required).
 OUTPUTS: success → { changes: { bpm } }.
 PREREQUISITES: project_bound, transition_not_rendering.`,
   scope: 'project',
   inputSchema: {
     type: 'object',
     properties: {
-      bpm: { type: 'number', description: 'BPM (20–960)' },
+      bpm: { type: 'number', description: `BPM (${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM})` },
     },
     required: ['bpm'],
   },
