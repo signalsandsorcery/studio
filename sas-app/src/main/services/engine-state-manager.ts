@@ -193,6 +193,10 @@ export class EngineStateManager {
       this.heardDelay.advancing(event.params);
       return;
     }
+    if (event.eventName === 'outputLatencyChanged') {
+      this.heardDelay.changed(event.params);
+      return;
+    }
     if (ARRANGEMENT_UI_EVENTS.has(event.eventName)) {
       this.broadcastToRenderer(`engine:${event.eventName}`, event.params);
       return;
