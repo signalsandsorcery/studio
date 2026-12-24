@@ -112,7 +112,7 @@ import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, silentTracksNotice, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
-import { offerCursor } from '../utils/offer-cursor';
+import { offerCursor, showField } from '../utils/offer-cursor';
 
 /** A scene was chosen while the project changed underneath, as when it was still opening. */
 const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
@@ -541,8 +541,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (!isExpanded('chords')) toggleSection('chords');
     setTimeout(() => {
       const input = contractInputRef.current;
-      input?.scrollIntoView?.({ block: 'nearest' });
-      input?.focus({ preventScroll: true });
+      if (input) showField(input);
     }, 350);
   }, [isExpanded, toggleSection]);
 

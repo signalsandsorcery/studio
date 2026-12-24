@@ -1,4 +1,4 @@
-import { offerCursor } from '../offer-cursor';
+import { offerCursor, showField } from '../offer-cursor';
 
 const at = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -21,4 +21,25 @@ it.each([
   if (since) at(since).focus();
   jest.advanceTimersByTime(400);
   expect(document.activeElement?.id).toBe(holds);
+});
+
+describe('a field that another scroll carries off again', () => {
+  /** The field moves for half a second. Returns how often it was brought into sight. */
+  const shown = (since?: () => void): number => {
+    const field = at('field'), began = Date.now();
+    field.getBoundingClientRect = () => ({ top: Math.min(Date.now() - began, 500) }) as DOMRect;
+    const into = field.scrollIntoView = jest.fn();
+    showField(field);
+    jest.advanceTimersByTime(300);
+    expect(into).toHaveBeenCalledTimes(1);
+    since?.();
+    jest.advanceTimersByTime(5_000);
+    return into.mock.calls.length;
+  };
+
+  it('is brought into sight once more when nothing moves any more', () => expect(shown()).toBe(2));
+  it.each(['wheel', 'touchmove', 'pointerdown', 'keydown'])('not after somebody has touched the page: %s', (hand) => {
+    expect(shown(() => window.dispatchEvent(new Event(hand)))).toBe(1);
+  });
+  it('not when the cursor is elsewhere by then', () => expect(shown(() => at('other').focus())).toBe(1));
 });
