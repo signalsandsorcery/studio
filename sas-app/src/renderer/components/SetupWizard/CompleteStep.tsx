@@ -5,6 +5,7 @@ import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import { plainError } from '../../../shared/plain-error';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
+const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().startsWith('WIN');
 
 export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStatus }) => {
   // Default on — the `sas` CLI is the official way to drive the app
@@ -14,9 +15,9 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
   const [installMessage, setInstallMessage] = useState<string | null>(null);
 
   const handleFinish = async (): Promise<void> => {
-    if (IS_MAC && installCli) {
+    if ((IS_MAC || IS_WINDOWS) && installCli) {
       setBusy(true);
-      setInstallMessage('Installing sas CLI — approve the admin prompt…');
+      setInstallMessage(IS_MAC ? 'Installing sas CLI — approve the admin prompt…' : 'Installing sas CLI…');
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const cli = (window.electronAPI as any)?.cli as
@@ -128,8 +129,8 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
         </div>
       </div>
 
-      {/* Optional: install the `sas` CLI on PATH (macOS only) */}
-      {IS_MAC && (
+      {/* Optional: install the `sas` CLI on PATH */}
+      {(IS_MAC || IS_WINDOWS) && (
         <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full mb-6 text-left">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
@@ -148,7 +149,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
               </div>
               <p className="text-xs text-sas-muted">
                 Drives {APP_DISPLAY_NAME} from any terminal — no Node.js required.
-                You&apos;ll see one admin prompt. You can change this later in
+                {IS_MAC && <>You&apos;ll see one admin prompt. </>}You can change this later in
                 Settings → Developer Tools.
               </p>
             </div>
