@@ -1,15 +1,18 @@
+import { BrowserFxInsert } from '../browserFxInsert';
 import { BrowserMixer } from '../browserMixer';
 import { addPanelFx, type PanelFx } from '../browserPanelFx';
 
 /** Just enough of an audio graph to follow a path and add up its delays. */
 class Node {
+  /** Told after each step of a change: the sound's own thread can play between any two. */
+  static changed = (): void => undefined;
   outs: Node[] = [];
   gain = { value: 1, setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, cancelScheduledValues: () => undefined };
   delayTime = { value: 0 };
   threshold = { value: 0 }; knee = { value: 0 }; ratio = { value: 0 }; attack = { value: 0 }; release = { value: 0 };
   constructor(readonly lookahead = 0) {}
-  connect(to: Node): Node { this.outs.push(to); return to; }
-  disconnect(to?: Node): void { this.outs = to ? this.outs.filter((one) => one !== to) : []; }
+  connect(to: Node): Node { this.outs.push(to); Node.changed(); return to; }
+  disconnect(to?: Node): void { this.outs = to ? this.outs.filter((one) => one !== to) : []; Node.changed(); }
 }
 const RATE = 48000;
 const context = () => ({
@@ -62,5 +65,28 @@ describe('tracks beside a compressor', () => {
     expect(arrivals()).toEqual({ a: [288], c: [288] });
     mix.setBuses({ p: { fx: [{ ...compressor[0], enabled: false }] } });
     expect(arrivals()).toEqual({ a: [0], c: [0] });
+  });
+});
+
+describe('an effect that comes or goes while the track sounds', () => {
+  afterEach(() => { Node.changed = () => undefined; jest.useRealTimers(); });
+
+  /** How often the sound gets from `from` to `to`, each way at the level it has now. */
+  const level = (from: Node, to: Node): number => (from === to ? 1 : from.gain.value * from.outs.reduce((sum, next) => sum + level(next, to), 0));
+
+  it.each<[string, PanelFx[], PanelFx[], number]>([
+    ['the first effect', [], compressor, 0], ['the last effect', compressor, [], 0], ['a wait for a slower track', [], [], 0.01],
+  ])('%s: at each step of the change the sound is heard once, as loud as before', (_, before, after, wait) => {
+    jest.useFakeTimers();
+    const insert = new BrowserFxInsert(context() as unknown as AudioContext);
+    const [input, out] = [insert.input as unknown as Node, new Node()];
+    insert.set(before, 0);
+    insert.routeTo(out as unknown as AudioNode);
+    jest.advanceTimersByTime(1000);
+    const heard: number[] = [];
+    Node.changed = () => { heard.push(level(input, out)); };
+    insert.set(after, wait);
+    expect(heard.length).toBeGreaterThan(1);
+    expect(new Set(heard)).toEqual(new Set([1]));
   });
 });
