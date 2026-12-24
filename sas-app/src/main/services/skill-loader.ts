@@ -30,16 +30,21 @@ const FRONTMATTER_DELIMITER = '---';
 const brought = new Map<string, { skills: SkillManifest[]; issues: SkillLoadIssue[] }>();
 const fromPlugins = (): SkillManifest[] => [...brought.values()].flatMap(({ skills }) => skills);
 
-/** Takes a plugin's getAgentSkills(). One that breaks the SDK's rules is left out, and `skill_search` names it among its issues. */
-export async function contributeAgentSkills(pluginId: string, plugin: Pick<GeneratorPlugin, 'getAgentSkills' | 'getSkills'>): Promise<void> {
-  if (!plugin.getAgentSkills) return;
+/**
+ * Takes a plugin's getAgentSkills(). `tools`: the names of its own actions that agents can call; an action of getSkills()
+ * without one is named too, and no skill may point at it. One that breaks the SDK's rules is left out, and `skill_search` names it among its issues.
+ */
+export async function contributeAgentSkills(pluginId: string, plugin: Pick<GeneratorPlugin, 'getAgentSkills' | 'getSkills'>, tools: readonly string[]): Promise<void> {
   const skills: SkillManifest[] = [];
   const issues: SkillLoadIssue[] = [];
   const refuse = (reason: string): void => { issues.push({ skillDir: pluginId, reason: `${pluginId}: ${reason}` }); };
   try {
+    if (!plugin.getAgentSkills && !plugin.getSkills) return;
     const { AGENT_SKILL_LIMITS, resolveAgentSkillActionTokens, validatePluginAgentSkill } = await import('@signalsandsorcery/plugin-sdk');
-    const actionIds = plugin.getSkills?.().map(({ id }) => id) ?? [];
-    for (const skill of plugin.getAgentSkills()) {
+    const actions = plugin.getSkills?.().map(({ id }) => id) ?? [];
+    const actionIds = actions.filter((id) => tools.includes(`plugin:${pluginId}:${id}`));
+    for (const id of actions) if (!actionIds.includes(id)) refuse(`the action '${id}' of getSkills() can't be called: Studio has no way yet to run an action that a plugin brings`);
+    for (const skill of plugin.getAgentSkills?.() ?? []) {
       const problems = validatePluginAgentSkill(skill, { actionIds });
       if (skills.length >= AGENT_SKILL_LIMITS.maxSkillsPerPlugin) problems.push(`'${skill.name}': more than ${AGENT_SKILL_LIMITS.maxSkillsPerPlugin} skills`);
       if ([...fromPlugins(), ...skills].some(({ metadata }) => metadata.name === skill.name)) problems.push(`'${skill.name}': the name is taken`);

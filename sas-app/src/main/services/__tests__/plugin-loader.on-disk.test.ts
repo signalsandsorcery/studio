@@ -19,7 +19,7 @@ import { applyPluginEnabled } from '../plugin-enable-service';
 import { loadAllPlugins, removePlugin } from '../plugin-loader';
 import { registerPluginProtocol } from '../plugin-protocol';
 import { PluginRegistry } from '../plugin-registry';
-import { SkillLoader } from '../skill-loader';
+import { contributeAgentSkills, SkillLoader, withdrawAgentSkills } from '../skill-loader';
 import { panelUrl } from '../../../shared/plugin-panel-url';
 
 const registry = PluginRegistry.getInstance();
@@ -124,10 +124,18 @@ it('serves the panel of a scoped id with capitals, as its bundle or as its main 
   expect(bundle).toMatch(/^file file:.*@My-Org\/hello\/dist\/index\.js$/);
 });
 
+it('serves a plugin whose folder has another name than its id, and still nothing outside the folder', async () => {
+  put('@my-org/my-plugin', manifest('@my-org/hello-world', { renderer: 'dist/index.js' }), template('@my-org/hello-world'));
+  await loadAllPlugins();
+  registerPluginProtocol();
+  expect(await (await mockServe({ url: panelUrl({ id: '@my-org/hello-world', main: 'x.js', renderer: 'dist/index.js' }) })).text()).toMatch(/@my-org\/my-plugin\/dist\/index\.js$/);
+  expect((await mockServe({ url: 'sas-plugin://plugins/@my-org/hello-world/%2e%2e/%2e%2e/%2e%2e/outside.js' })).status).toBe(403);
+});
+
 it('lists and loads the agent skills of an active plugin, refuses bad ones aloud, and takes them away with it', async () => {
   const skill = (name: string, text: string): string => `{ name: '${name}', description: 'About ${name}', body: ${JSON.stringify(text)} }`;
   put('knows', manifest('knows'), template('knows', `getSkills() { return [{ id: 'hum', description: 'x', inputSchema: { type: 'object' } }]; }
-    getAgentSkills() { return [${skill('humming', 'Call {{action:hum}}.')}, ${skill('Bad Name', 'x')}, ${skill('built-in-one', 'mine')}, ${skill('lost', '{{action:nowhere}}')}]; }`));
+    getAgentSkills() { return [${skill('humming', 'Hum first.')}, ${skill('acting', 'Call {{action:hum}}.')}, ${skill('Bad Name', 'x')}, ${skill('built-in-one', 'mine')}, ${skill('lost', '{{action:nowhere}}')}]; }`));
   const skills = path.join(mockFolder, 'skills-of-the-app');
   fs.mkdirSync(path.join(skills, 'built-in-one'), { recursive: true });
   fs.writeFileSync(path.join(skills, 'built-in-one', 'SKILL.md'), '---\nname: built-in-one\ndescription: The app\'s\n---\nours\n');
@@ -135,9 +143,15 @@ it('lists and loads the agent skills of an active plugin, refuses bad ones aloud
   await loader.load();
   await loadAllPlugins();
   expect(loader.listSkills().map(({ name, pluginId }) => [name, pluginId]).sort()).toEqual([['built-in-one', undefined], ['humming', 'knows']]);
-  expect(loader.readSkill('humming')?.body).toBe('Call plugin:knows:hum.');
+  expect(loader.readSkill('humming')?.body).toBe('Hum first.');
   expect(loader.readSkill('built-in-one')?.body.trim()).toBe('ours');
-  expect(loader.getIssues().map(({ reason }) => reason)).toEqual([expect.stringMatching(/^knows: 'Bad Name'/), expect.stringMatching(/^knows: 'lost'.*nowhere/)]);
+  expect(loader.getIssues().map(({ reason }) => reason)).toEqual([
+    "knows: the action 'hum' of getSkills() can't be called: Studio has no way yet to run an action that a plugin brings",
+    expect.stringMatching(/^knows: 'acting'.*hum/), expect.stringMatching(/^knows: 'Bad Name'/), expect.stringMatching(/^knows: 'lost'.*nowhere/),
+  ]);
+  await contributeAgentSkills('other', { getSkills: () => [{ id: 'go', description: 'x', inputSchema: { type: 'object' } }], getAgentSkills: () => [{ name: 'going', description: 'x', body: 'Call {{action:go}}.' }] }, ['plugin:other:go']);
+  expect(loader.readSkill('going')?.body).toBe('Call plugin:other:go.');
+  withdrawAgentSkills('other');
   await registry.deactivate('knows');
   expect(loader.listSkills().map(({ name }) => name)).toEqual(['built-in-one']);
 });

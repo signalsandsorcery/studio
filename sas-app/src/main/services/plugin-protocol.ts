@@ -19,7 +19,7 @@
 import { protocol, net } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { getPluginsDirectory, ALLOWED_EXTENSIONS } from './plugin-loader';
+import { getPluginsDirectory, pluginFile, ALLOWED_EXTENSIONS } from './plugin-loader';
 import { pathToFileUrl } from '../../shared/file-url';
 import { PANEL_HOST, PANEL_OF } from '../../shared/plugin-panel-url';
 
@@ -68,7 +68,7 @@ export function registerPluginProtocol(): void {
       }
 
       const pluginsDir = getPluginsDirectory();
-      const fullPath = path.join(pluginsDir, relativePath);
+      const fullPath = pluginFile(relativePath);
 
       // Security: resolve to absolute and verify it's inside plugins directory
       const resolvedPluginsDir = path.resolve(pluginsDir);

@@ -228,7 +228,7 @@ export function MyPanel({ host, activeSceneId, isAuthenticated, isConnected }: P
 Export the class (or an instance of it) as the default export or as `plugin`. Build it to one CommonJS file, the `main`
 of `plugin.json`, with `react`, `react-dom` and `@signalsandsorcery/plugin-sdk` left out of the bundle: Studio gives the
 plugin its own. Everything else has to be in the file. The same file runs in Studio's main process, for `activate()`, and
-in its page, for the panel.
+in its page, for the panel, so whatever stands at its top runs twice.
 
 Copy the folder with `plugin.json` and the built files into Studio's plugins folder (Settings, Manage Plugins, Open Folder):
 
@@ -240,6 +240,9 @@ Copy the folder with `plugin.json` and the built files into Studio's plugins fol
 
 A link to a folder elsewhere is not followed. Restart Studio. The plugin appears in the workstation accordion; one that
 can't be loaded is in the list under Manage Plugins with the reason.
+
+Studio can't call the actions of `getSkills()` of an installed plugin yet, and does not draw a form from
+`getSettingsSchema()`. The written know-how of `getAgentSkills()` is there for agents.
 
 ## PluginHost API Overview
 
