@@ -9,7 +9,8 @@ tried in a finished build, and no real request has been made. Your first request
 ## Opening the test build
 
 - **In a browser:** `/studio/try/index.html` on the site, once that page has been put there. It is linked from nowhere, but
-  anybody who knows the address can open it. The normal page stays as it is.
+  anybody who knows the address can open it. The normal page stays as it is: the test page has its own songs, kept in that
+  browser only and never in your account, and neither page shows the other's.
 - **On the Mac:** a test app that you get as a file. Its window is called "TEST BUILD", and it has its own projects
   (`Music/Signals and Sorcery Test`), settings, library and sign-in, so it can be open beside your normal Studio. Neither
   sees the other's songs, and the test app opens or saves nothing in the normal projects folder. If you keep projects

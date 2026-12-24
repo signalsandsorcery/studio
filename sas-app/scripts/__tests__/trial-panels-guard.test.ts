@@ -10,13 +10,15 @@ import { TRIAL_PANELS } from '../../src/renderer/trial-panels';
 type Host = 'web' | 'desktop';
 interface Built { type: 'chunk' | 'asset'; fileName: string; code?: string; source?: string | Uint8Array; modules?: Record<string, object> }
 interface Plugin { resolveId(source: string): string | null; generateBundle(this: { error(words: string): never }, options: object, bundle: Record<string, Built>): void }
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { TRIALS, trialOf, trialPanelsPlugin, trialFilesIn, assertNoTrial } = require('../trial-panels') as {
-  TRIALS: Record<string, { web: string; desktop: string; main: Record<string, string>; folders: string[]; marks: string[] }>;
+  TRIALS: Record<string, { web: string; desktop: string; pageStart: string; main: Record<string, string>; folders: string[]; marks: string[] }>;
   trialOf(host: Host, env: Record<string, string>): object | null;
   trialPanelsPlugin(host: Host, env: Record<string, string>): Plugin;
   trialFilesIn(folder: string): string[];
   assertNoTrial(folder: string): void;
 };
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { clearTrial, putTrial } = require('../build-main') as { clearTrial(dist: string): void; putTrial(dist: string, trial: object): void };
 const SRC = path.resolve(__dirname, '../../src');
 const TRYING = { STUDIO_TRY: 'loops-from-words', STUDIO_BASE: '/studio/try/' };
@@ -50,9 +52,9 @@ it('a published page is refused when its finished files contain any of the panel
 });
 
 it('the marks that are searched for are in the panel\'s own files', () => {
-  for (const { web, desktop, main, marks } of Object.values(TRIALS)) {
+  for (const { web, desktop, pageStart, main, marks } of Object.values(TRIALS)) {
     const replaced = Object.entries(main).flatMap(([file, its]) => [file.replace(/js$/, 'ts'), `${path.join(path.dirname(file), its)}.ts`]).map((file) => path.join(SRC, file));
-    expect([web, desktop, ...replaced].filter((file) => !fs.existsSync(file))).toEqual([]);
+    expect([web, desktop, pageStart, ...replaced].filter((file) => !fs.existsSync(file))).toEqual([]);
     const own = ['renderer/components/loops-from-words', 'shared/audio/loops-from-words', 'main/trial'].flatMap((folder) => [...sources(path.join(SRC, folder))])
       .map((name) => fs.readFileSync(name, 'utf8')).join('\n');
     expect(marks.filter((mark) => !own.includes(mark))).toEqual([]);
@@ -89,6 +91,9 @@ it('a page for trying has another address, holds the panel, and is asked for by 
   expect(trialPanelsPlugin('web', TRYING).resolveId('../panels')).toBeNull();
   // The window of a test build says so too. A page has its own address, and the names of the normal one.
   expect(trialPanelsPlugin('desktop', { STUDIO_TRY: 'loops-from-words' }).resolveId('../../shared/app-identity')).toBe(path.join(SRC, 'main/trial/identity.ts'));
+  // A page gets a store of its own before anything is read from it.
+  expect([trialPanelsPlugin('web', TRYING), trialPanelsPlugin('web', {})].map((one) => one.resolveId('./page-start'))).toEqual([TRIALS['loops-from-words'].pageStart, null]);
+  expect(fs.readFileSync(path.join(SRC, 'renderer/browserMain.ts'), 'utf8')).toMatch(/^import '\.\/page-start';/);
   expect([trialPanelsPlugin('desktop', {}), trialPanelsPlugin('web', TRYING)].map((one) => one.resolveId('../../shared/app-identity'))).toEqual([null, null]);
   expect(() => build(TRYING, page)).toThrow('does not contain it');
 });
@@ -131,6 +136,7 @@ describe('the finished Desktop app', () => {
       'main/trial/loops.js': 'exports.is = "loops"', 'main/trial/start.js': 'exports.is = "start"', 'main/trial/identity.js': 'exports.is = "signals-and-sorcery-test"',
     })) put(file, text);
     putTrial(dist, TRIALS['loops-from-words']);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const is = (file: string): string => (require(path.join(dist, file)) as { is: string }).is;
     expect([is('main/trial-panels.js'), is('main/app-start.js'), is('shared/app-identity.js')]).toEqual(['loops', 'start', 'signals-and-sorcery-test']);
     expect(() => assertNoTrial(dist)).toThrow('only for trying is in this app');

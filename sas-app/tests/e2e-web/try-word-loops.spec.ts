@@ -129,3 +129,54 @@ test('try-word-loops: on a phone everything is in one column and large enough fo
     expect((await section.getByTestId(id).first().boundingBox())!.height, id).toBeGreaterThanOrEqual(44);
   }
 });
+
+test('try-word-loops: this page and the normal one, in one browser, leave each other\'s songs and sounds alone @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(180_000);
+  const normal = new URL('..', webLabUrl).href;
+  const other = await page.request.get(normal).then(async (answer) => (answer.ok() ? answer.text() : ''));
+  test.skip(!other.includes('/studio/assets/') || other.includes('/studio/try/'), 'The normal page is not on this address.');
+  const songsAsked: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/v1/studio/projects')) songsAsked.push(page.url()); });
+  /** What a page lists, and the names of the sounds it keeps. The test page's own folder is not the normal page's. */
+  const held = () => page.evaluate(async () => {
+    const { binding } = (window as unknown as { electronAPI: { binding: { listProjects(): Promise<{ projects: { id: string; name: string }[] }> } } }).electronAPI;
+    const files: string[] = [];
+    const look = async (folder: FileSystemDirectoryHandle, path: string): Promise<void> => {
+      for await (const [name, entry] of (folder as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+        if (entry.kind === 'directory' && name === 'try') continue;
+        if (entry.kind === 'directory') await look(entry as FileSystemDirectoryHandle, `${path}${name}/`);
+        else files.push(path + name);
+      }
+    };
+    await look(await navigator.storage.getDirectory(), '');
+    return { songs: (await binding.listProjects()).projects.map(({ id, name }) => `${name} ${id}`).sort(), files: files.sort() };
+  });
+  const make = (name: string) => page.evaluate((name) => (window as unknown as { electronAPI: { binding: { newProject(as: { name: string }): Promise<unknown> } } }).electronAPI.binding.newProject({ name }), name);
+
+  await service(page, [{ chords: CHORDS, passes: 6, bpm: 120 }]);
+  await launchStudio(page, { url: normal, e2eTestMode: true });
+  await make('Song of the normal page');
+  const before = await held();
+  expect(before.songs.join()).toContain('Song of the normal page');
+
+  const { section } = await openPanel(page, webLabUrl);
+  expect((await held()).songs.join()).not.toContain('Song of the normal page');
+  await create(page);
+  await section.getByTestId('word-loop-use').first().click({ timeout: 60_000 });
+  await expect(section.getByTestId('word-loop-track')).toHaveCount(1);
+  const tried = await held();
+  expect(tried.files.length, 'the placed loop is a stored sound').toBeGreaterThan(0);
+
+  await launchStudio(page, { url: normal, e2eTestMode: true, dismissModal: false });
+  expect(await held()).toEqual(before);
+
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true, dismissModal: false });
+  await expect(section.getByTestId('word-loop-track')).toHaveCount(1, { timeout: 20_000 });
+  expect(await held()).toEqual(tried);
+  await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.setMuted(false));
+  await page.evaluate(() => (window as unknown as { __SAS_BROWSER_AUDIO__: { play(): Promise<unknown> } }).__SAS_BROWSER_AUDIO__.play());
+  await expect.poll(async () => (await listen(page, 'master', 700)).peakDb, { timeout: 8_000 }).toBeGreaterThan(-40);
+  // Signed in, the normal page asks for the songs of the account. This page never does.
+  expect(songsAsked.length).toBeGreaterThan(0);
+  expect(songsAsked.filter((url) => url.startsWith(webLabUrl))).toEqual([]);
+});

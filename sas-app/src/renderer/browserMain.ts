@@ -1,3 +1,4 @@
+import './page-start'; // before every other: see there
 import './styles/index.css';
 import { initBrowserClerk } from './services/browserClerkLoader';
 import { grimoireLoadError, initGrimoire } from './services/browserGrimoireControl';

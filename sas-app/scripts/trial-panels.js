@@ -14,6 +14,8 @@ const TRIALS = {
   'loops-from-words': {
     web: path.join(SRC, 'renderer/components/loops-from-words/trial-web.ts'),
     desktop: path.join(SRC, 'renderer/components/loops-from-words/trial-desktop.ts'),
+    /** On Web: what the page does first, so that it has a store of its own. */
+    pageStart: path.join(SRC, 'renderer/components/loops-from-words/page-start.ts'),
     /** In dist, the files that others take the place of: the panel's part of the main process, and a name and folder of its own. */
     main: { 'main/trial-panels.js': './trial/loops', 'main/app-start.js': './trial/start', 'shared/app-identity.js': '../main/trial/identity' },
     folders: ['/components/loops-from-words/', '/audio/loops-from-words/', '/main/trial/'],
@@ -75,6 +77,7 @@ function trialPanelsPlugin(host, env = process.env) {
     enforce: 'pre',
     resolveId(source) {
       if (trial && host === 'desktop' && /(^|\/)app-identity$/.test(source)) return DESKTOP_IDENTITY;
+      if (trial && host === 'web' && /(^|\/)page-start$/.test(source)) return trial.pageStart;
       return trial && /(^|\/)trial-panels$/.test(source) ? trial[host] : null;
     },
     generateBundle(_options, bundle) {
