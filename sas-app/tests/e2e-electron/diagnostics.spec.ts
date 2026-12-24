@@ -94,10 +94,11 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
     await calibrate.click();
     await expect(page.getByText(/^This recording control is not available yet: .*latency calibration/)).toBeVisible();
     await expect(page.getByTestId('audio-routing-latency-display')).toHaveText('Latency: uncalibrated');
-    const before = await size.inputValue();
-    await size.selectOption('256');
-    await expect(page.getByText('The buffer size cannot be changed in this preview yet.')).toBeVisible();
-    await expect(size, 'it shows what is in use').toHaveValue(before);
+    await expect(size, 'it is shown, not chosen').toBeDisabled();
+    const { audio } = await tool(page, 'system_get_health', {}) as unknown as { audio: { bufferSizeSamples: number } };
+    expect(audio.bufferSizeSamples).toBeGreaterThan(0);
+    await expect(size, 'the size the engine plays with').toHaveText(`${audio.bufferSizeSamples} samples`);
+    await expect(page.getByTestId('audio-routing-buffer-section')).toContainText('The buffer size cannot be changed in this preview yet.');
     expect(await standIn(electronApp)).toMatchObject({ calls: [], sessions: [] });
   });
 });
