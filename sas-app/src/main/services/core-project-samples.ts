@@ -52,15 +52,15 @@ import { getCurrentCoreProject } from './core-project-state';
 export const PROJECT_SAMPLES_OWNER = 'sas-app';
 /** The data name of the project's imported-sample index (`sas-app/projectSamples`). */
 export const PROJECT_SAMPLES_NAME = 'projectSamples';
-import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+import { ENGINE_SOUND_EXTENSIONS, READABLE_SOUNDS, soundFileForEngine } from './sound-file-for-engine';
 
 export const PROJECT_SAMPLE_PREFIX = 'core-sample:';
 /** One record is ~250 bytes: 2000 keep the value well under D27's 1 MiB. */
 export const PROJECT_SAMPLES_MAX = 2000;
 /** One import call takes at most this many files (a folder walk stops there and says so). */
 export const IMPORT_FILES_MAX = 256;
-/** The formats the core's decoder reads (ADR 0007), the legacy import's list. */
-export const PROJECT_SAMPLE_FORMATS: readonly string[] = AUDIO_FILE_EXTENSIONS;
+/** What the core's decoder reads, and FLAC, which the app writes as a WAV for it. */
+export const PROJECT_SAMPLE_FORMATS = ENGINE_SOUND_EXTENSIONS;
 const FILENAME_MAX = 240;
 
 export interface CoreProjectSample {
@@ -403,7 +403,7 @@ export async function importIntoCoreProject(call: CoreHostingCall, method: strin
       continue;
     }
     if (!isFile) failOne(given, 'not a file', 'NOT_A_FILE');
-    else if (!formatOk(file)) failOne(given, `Unsupported audio format: ${path.extname(file) || '(none)'}. Supported: ${PROJECT_SAMPLE_FORMATS.join(', ')}`, 'INVALID_FORMAT');
+    else if (!formatOk(file)) failOne(given, `This kind of file cannot be read. ${READABLE_SOUNDS}.`, 'INVALID_FORMAT');
     else wanted.push({ given, file });
   }
   if (wanted.length === 0) return out;
@@ -413,14 +413,24 @@ export async function importIntoCoreProject(call: CoreHostingCall, method: strin
   // S-871 P3a fit: the v1 import's tempo of each file, read from the SOURCE (its path labels, else the audio tool),
   // before the write lane (an analysis never holds it).
   const tempos = new Map<string, { folderBpm: number | null; bpm: number | null }>();
-  for (const { file } of wanted) {
-    if (!tempos.has(file)) tempos.set(file, await projectSampleTempo(file, file));
+  const readable: Array<{ given: string; file: string; sound: string }> = [];
+  for (const one of wanted) {
+    let sound: string;
+    try {
+      sound = await soundFileForEngine(one.file);
+    } catch (err: unknown) {
+      failOne(one.given, errText(err), 'AUDIO_FILE_UNREADABLE', false);
+      continue;
+    }
+    readable.push({ ...one, sound });
+    if (!tempos.has(one.file)) tempos.set(one.file, await projectSampleTempo(one.file, sound));
   }
+  if (readable.length === 0) return out;
   return kit.hostingWrite(call, method, [filePaths.length], async (): Promise<CoreProjectImportResult> => {
     const got: Array<{ given: string; rec: CoreProjectSample }> = [];
     const at = new Date().toISOString();
-    for (const { given, file } of wanted) {
-      const r = await kit.facade(call, 'audio.import', { filePath: file }, false);
+    for (const { given, file, sound } of readable) {
+      const r = await kit.facade(call, 'audio.import', { filePath: sound }, false);
       if (!r.ok) {
         const e = kit.coreFailure(`the new engine could not import ${path.basename(file)}`, r);
         failOne(given, e.message, r.errorCode, r.retryable);

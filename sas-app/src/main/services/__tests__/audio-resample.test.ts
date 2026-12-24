@@ -240,7 +240,7 @@ describe('preview chokepoint wiring (source shape)', () => {
   it('previewLoadFile resamples to the device rate before the RPC', () => {
     const start = perfSrc.indexOf('async previewLoadFile(');
     expect(start).toBeGreaterThan(-1);
-    const body = perfSrc.substring(start, start + 500);
+    const body = perfSrc.substring(start, start + 900);
     // Distinct name from audio.ts's resampleToDeviceRate: two private members of
     // the same name across the composed EngineClient hierarchy is a TS
     // extension conflict that collapses the whole engine type.
