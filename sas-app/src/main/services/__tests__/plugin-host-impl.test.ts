@@ -257,6 +257,7 @@ import type { PluginMidiNote } from '../../../shared/types/plugin-sdk.types';
 import { MidiProcessor } from '../../../services/midi/post-processing/midi-processor';
 import { showToast as mainProcessShowToast } from '../../toast-helper';
 import { logMetricsEvent } from '../metrics-logger';
+import { generationSignal } from '../generations';
 
 // Plugin data lived in the retired music DB (D-672): the host logic under test binds an in-memory stand-in.
 jest.mock('../plugin-data-service', () => require('../../../test/helpers/in-memory-plugin-data-service'));
@@ -594,6 +595,21 @@ describe('PluginHostImpl', () => {
     expect(calledWith.contents).toHaveLength(1);
     // Returns the SDK's normalized shape
     expect(result.candidates[0].content.parts[0].text).toBe('mock tool-use response');
+  });
+
+  it('generateWithLLMTools() runs under the signal it is given: the request that it sends can be cut off', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { LLMService } = require('../llm-service') as { LLMService: { getInstance: () => { generateWithTools: MockFn } } };
+    const stop = new AbortController();
+    const seen: unknown[] = [];
+    (LLMService.getInstance().generateWithTools as MockFn).mockImplementationOnce(async () => {
+      seen.push(generationSignal()?.aborted);
+      stop.abort();
+      seen.push(generationSignal()?.aborted);
+      return { candidates: [] };
+    });
+    await host.generateWithLLMTools({ model: 'm', contents: [] }, { signal: stop.signal });
+    expect(seen).toEqual([false, true]);
   });
 
   it('generateWithLLMTools() wraps LLM_BUDGET_EXCEEDED for daily quota', async () => {

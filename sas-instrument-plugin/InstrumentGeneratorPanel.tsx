@@ -33,7 +33,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -830,7 +830,7 @@ export function InstrumentGeneratorPanel({
   // → write same MIDI → copy samplers → equal-power volumes → persist. LIFO
   // rollback. Throws on failure so the modal surfaces it.
   const handleCreateCrossfade = useCallback(
-    async (origin: CrossfadeSelection, target: CrossfadeSelection): Promise<void> => {
+    async (origin: CrossfadeSelection, target: CrossfadeSelection, runHost: PluginHost = host): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
       const toSceneId = sceneContext?.transitionToSceneId ?? '';
@@ -867,7 +867,7 @@ export function InstrumentGeneratorPanel({
           originNotes: originMidi.clips[0]?.notes ?? [],
           targetNotes: targetMidi.clips[0]?.notes ?? [],
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: buildInstrumentSystemPrompt(availableCategories, panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -886,9 +886,9 @@ export function InstrumentGeneratorPanel({
         };
 
         // 2. Create the two layer tracks (sampler loaded from the source below).
-        const top = await host.createTrack({ name: `instrument-${Date.now()}-xf-o` });
+        const top = await runHost.createTrack({ name: `instrument-${Date.now()}-xf-o` });
         created.push(top);
-        const bottom = await host.createTrack({ name: `instrument-${Date.now()}-xf-t` });
+        const bottom = await runHost.createTrack({ name: `instrument-${Date.now()}-xf-t` });
         created.push(bottom);
         if (role) {
           await host.setTrackRole(top.id, role).catch(() => {});
@@ -896,8 +896,8 @@ export function InstrumentGeneratorPanel({
         }
 
         // 3. SAME MIDI on both layers.
-        await host.writeMidiClip(top.id, clip);
-        await host.writeMidiClip(bottom.id, clip);
+        await runHost.writeMidiClip(top.id, clip);
+        await runHost.writeMidiClip(bottom.id, clip);
 
         // 4. Copy each source sampler (zones) onto its layer (exact sound).
         // Record the copy into the layer's sound history: the persisted history
@@ -956,7 +956,7 @@ export function InstrumentGeneratorPanel({
   // inpainted with the source on the populated endpoint and ∅ on the other; the
   // sampler is copied from the source; the gesture sets the volume-curve depth.
   const handleCreateFade = useCallback(
-    async (selection: FadeSelection, direction: FadeDirection, gesture: FadeGesture): Promise<void> => {
+    async (selection: FadeSelection, direction: FadeDirection, gesture: FadeGesture, runHost: PluginHost = host): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
       const toSceneId = sceneContext?.transitionToSceneId ?? '';
@@ -990,7 +990,7 @@ export function InstrumentGeneratorPanel({
           originNotes: direction === 'out' ? srcNotes : [],
           targetNotes: direction === 'in' ? srcNotes : [],
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: buildInstrumentSystemPrompt(availableCategories, panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -1004,12 +1004,12 @@ export function InstrumentGeneratorPanel({
         const clip: MidiClipData = { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes };
 
         // 2. Create ONE track (sampler loaded from the source below).
-        const track = await host.createTrack({ name: `instrument-${Date.now()}-fade-${direction}` });
+        const track = await runHost.createTrack({ name: `instrument-${Date.now()}-fade-${direction}` });
         created.push(track);
         if (role) await host.setTrackRole(track.id, role).catch(() => {});
 
         // 3. MIDI.
-        await host.writeMidiClip(track.id, clip);
+        await runHost.writeMidiClip(track.id, clip);
 
         // 4. Copy the source sampler (zones). Record it as the layer's history
         // entry — the persisted history is the layer's durable identity, and the
@@ -1821,6 +1821,7 @@ export function InstrumentGeneratorPanel({
             ]}
             onCreateCrossfade={handleCreateCrossfade}
             onCreateFade={handleCreateFade}
+            canStop
             familyLabel="Instruments"
             testIdPrefix="instruments-transition-designer"
           />
@@ -1828,6 +1829,7 @@ export function InstrumentGeneratorPanel({
       )}
       {!(designerView && canCrossfade) && (
         <>
+          {panelBus.supported && activeSceneId && !panelBus.bus && <PanelMasterStripPlace />}
           {panelBus.supported && panelBus.bus && (
             <PanelMasterStrip
               bus={panelBus.bus}

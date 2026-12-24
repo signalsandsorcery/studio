@@ -85,6 +85,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => {
     },
     TrackRow: row,
     PanelMasterStrip: nothing,
+    PanelMasterStripPlace: nothing,
     SorceryProgressBar: nothing,
     ImportTrackModal: nothing,
     CrossfadeTrackRow: nothing,

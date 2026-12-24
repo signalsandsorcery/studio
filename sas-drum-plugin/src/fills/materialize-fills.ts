@@ -238,13 +238,14 @@ export async function deleteFill(
  * member's clip (no track churn, unit untouched) and refresh the meta.
  * Different set → delete the old members and materialize a replacement
  * (its unit re-enters the rotation at the end — see header note).
- * Returns the fill as it now stands.
+ * Returns the fill as it now stands. `commit` is called before the old one is taken out first: it throws when this was stopped.
  */
 export async function regenerateFill(
   host: PluginHost,
   ctx: MaterializeFillContext,
   fill: ParsedFill,
-  fillEngineIdByDbId: ReadonlyMap<string, string>
+  fillEngineIdByDbId: ReadonlyMap<string, string>,
+  commit: () => void = () => undefined
 ): Promise<MaterializedFill> {
   const grooveRoles = uniqueRoles(ctx.grooveTracks);
   if (grooveRoles.length === 0) {
@@ -315,6 +316,7 @@ export async function regenerateFill(
     currentTrackCount: ctx.currentTrackCount - fill.members.length,
   };
   if (ctx.currentTrackCount + response.parts.length > ctx.maxTracks && without.currentTrackCount + response.parts.length <= ctx.maxTracks) {
+    commit();
     await deleteFill(host, ctx.sceneId, oldMembers);
     return materializeFromResponse(host, without, response);
   }

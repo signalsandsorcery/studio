@@ -61,8 +61,9 @@ describe('GeminiBackend', () => {
     const gen = jest.fn().mockResolvedValue(response);
     const backend = new GeminiBackend(makeHost(gen));
     const req = { model: backend.defaultModel, contents: [] };
-    await expect(backend.complete(req)).resolves.toBe(response);
-    expect(gen).toHaveBeenCalledWith(req);
+    const { signal } = new AbortController();
+    await expect(backend.complete(req, signal)).resolves.toBe(response);
+    expect(gen).toHaveBeenCalledWith(req, { signal });
   });
 
   it('wraps host errors in BackendError with a classified kind', async () => {

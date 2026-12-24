@@ -324,7 +324,7 @@ export {
   pitchToName,
 } from './components/PianoRollEditor';
 export { VolumeSlider } from './components/VolumeSlider';
-export { PanelMasterStrip, type PanelMasterStripProps } from './components/PanelMasterStrip';
+export { PanelMasterStrip, PanelMasterStripPlace, type PanelMasterStripProps } from './components/PanelMasterStrip';
 export { usePanelBus, type PanelBusMeterHandle, type UsePanelBusOptions, type UsePanelBusResult } from './hooks/usePanelBus';
 export { TrackExternalFxSection, type TrackExternalFxSectionProps } from './components/TrackExternalFxSection';
 export {
