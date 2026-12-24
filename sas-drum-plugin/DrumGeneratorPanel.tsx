@@ -451,9 +451,16 @@ export function DrumGeneratorPanel({
     }),
   );
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
+  const leftRowsRef = useRef<{ sceneId: string; rows: DrumTrackState[] } | null>(null);
+  const rowsNowRef = useRef(tracks);
+  rowsNowRef.current = tracks;
   const loadTracks = useCallback(async (incremental = false): Promise<void> => {
     const sceneAtStart = activeSceneId;
     if (!sceneAtStart) {
+      if (tracksLoadedForSceneRef.current && rowsNowRef.current.length > 0) {
+        leftRowsRef.current = { sceneId: tracksLoadedForSceneRef.current, rows: rowsNowRef.current };
+      }
       setTracks([]);
       setCrossfadePairsMeta([]);
       setFadesMeta([]);
@@ -467,11 +474,13 @@ export function DrumGeneratorPanel({
       return;
     }
 
+    if (leftRowsRef.current?.sceneId !== sceneAtStart) leftRowsRef.current = null;
+    const left = leftRowsRef.current?.rows ?? [];
     if (!incremental && tracksLoadedForSceneRef.current !== sceneAtStart) {
       setTracks([]);
       // A reload of this scene keeps the histories: a Shuffle pressed while it runs would else save a history that
       // holds only the new sound.
-      soundHistory.reset();
+      if (left.length === 0) soundHistory.reset();
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
@@ -649,7 +658,7 @@ export function DrumGeneratorPanel({
       // not slam every drawer shut.
       for (const ts of grooveStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
       setTracks(prev => {
-        const prevByDbId = new Map(prev.map(p => [p.handle.dbId, p]));
+        const prevByDbId = new Map([...left, ...prev].map(p => [p.handle.dbId, p]));
         return grooveStates.map(ts => {
           const carry = prevByDbId.get(ts.handle.dbId);
           return carry
@@ -669,6 +678,7 @@ export function DrumGeneratorPanel({
             : ts;
         });
       });
+      leftRowsRef.current = null;
       // Restore persisted history (survives reopen); else seed the loaded sample
       // so the first shuffle's "previous" sound + the History tab have a baseline.
       for (const ts of grooveStates) {

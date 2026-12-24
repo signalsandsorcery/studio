@@ -27,7 +27,7 @@ import {
   useGeneratorPanelCore,
   type GeneratorPanelAdapter,
 } from '@signalsandsorcery/plugin-sdk';
-import { resetSdkStubRecorders } from './helpers/sdk-component-stubs';
+import { resetSdkStubRecorders, trackRowRenders } from './helpers/sdk-component-stubs';
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -110,7 +110,7 @@ function renderPanel(handles: MockTrackHandle[]) {
     await act(async () => { fireEvent.click(getByTestId('add-rowtest-track-button')); });
     unmount();
   };
-  return { mock, view, loadHeld, pressAdd };
+  return { mock, view, ui, adapter, loadHeld, pressAdd };
 }
 
 beforeEach(() => {
@@ -158,5 +158,40 @@ describe('a panel that loads while a row is added or deleted', () => {
     await waitFor(() => expect(view.getAllByTestId('stub-trackrow-eng-new-1')).toHaveLength(1));
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
     expect(view.getAllByTestId('stub-trackrow-eng-new-1')).toHaveLength(1);
+  });
+});
+
+describe('a panel whose scene is gone for a moment', () => {
+  const sceneIs = (view: ReturnType<typeof render>, ui: any, adapter: GeneratorPanelAdapter, scene: string | null): Promise<void> =>
+    act(async () => { view.rerender(<TestPanel ui={{ ...ui, activeSceneId: scene }} adapter={adapter} />); });
+  const drawerOpen = (id: string): boolean => trackRowRenders.filter((row) => row.track.id === id).at(-1)!.drawerOpen;
+
+  it('opens the same scene again as it was: the drawer, its tab and the notes in the editor', async () => {
+    const { view, ui, adapter } = renderPanel([H1, H2]);
+    await waitFor(() => expect(view.getByTestId('stub-trackrow-eng-1')).toBeTruthy());
+    const row = () => trackRowRenders.filter((one) => one.track.id === 'eng-1').at(-1)!;
+    await act(async () => { row().onToggleFxDrawer(); });
+    await act(async () => { row().onTabChange('edit'); });
+    const notes = [{ pitch: 60, velocity: 90, startBeat: 0, durationBeats: 1 }];
+    await act(async () => { row().onNotesChange(notes); });
+    await sceneIs(view, ui, adapter, null);
+    expect(view.queryByTestId('stub-trackrow-eng-1')).toBeNull();
+    await sceneIs(view, ui, adapter, 'scene-1');
+    await waitFor(() => expect(view.getByTestId('stub-trackrow-eng-1')).toBeTruthy());
+    expect(row()).toMatchObject({ drawerOpen: true, drawerTab: 'edit', editNotes: notes });
+    expect(drawerOpen('eng-2')).toBe(false);
+  });
+
+  it('opens another scene with its drawers closed, and the first one too when it comes back after that', async () => {
+    const { view, ui, adapter } = renderPanel([H1]);
+    await waitFor(() => expect(view.getByTestId('stub-trackrow-eng-1')).toBeTruthy());
+    await act(async () => { trackRowRenders.at(-1)!.onToggleFxDrawer(); });
+    expect(drawerOpen('eng-1')).toBe(true);
+    for (const scene of [null, 'scene-2', 'scene-1']) {
+      await sceneIs(view, ui, adapter, scene);
+      if (!scene) continue;
+      await waitFor(() => expect(view.getByTestId('stub-trackrow-eng-1')).toBeTruthy());
+      expect(drawerOpen('eng-1')).toBe(false);
+    }
   });
 });

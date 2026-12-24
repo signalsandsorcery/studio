@@ -18,10 +18,30 @@ type Busy = {
 
 /** The start screen, as somebody sees it who was never here before. */
 async function firstVisit(page: Page): Promise<void> {
-  await page.addInitScript(() => { (window as unknown as { __E2E_TEST_MODE__: boolean }).__E2E_TEST_MODE__ = true; });
+  await page.addInitScript(() => {
+    (window as unknown as { __E2E_TEST_MODE__: boolean }).__E2E_TEST_MODE__ = true;
+    // Each change in how many rows, open drawers and note grids the page shows, and when.
+    const shown: string[] = [];
+    Object.assign(window, { shown });
+    let last = '';
+    new MutationObserver(() => {
+      const count = (id: string): number => document.querySelectorAll(`[data-testid="${id}"]`).length;
+      const now = `rows ${count('sdk-track-row-wrapper')}, drawers ${count('sdk-track-drawer')}, grids ${count('sdk-pr-grid')}`;
+      if (now !== last) shown.push(`${Math.round(performance.now())} ms: ${last = now}`);
+    }).observe(document, { childList: true, subtree: true });
+  });
   await listenAtSpeakers(page);
   await page.reload();
   await apiReady(page);
+}
+
+/** Waits for a part of the drawer. When it is not there: was the drawer never open, or did it close by itself? */
+async function inDrawer(page: Page, part: Locator): Promise<Locator> {
+  await expect(part).toBeVisible({ timeout: 15_000 }).catch(async (error: Error) => {
+    const shown = await page.evaluate(() => (window as unknown as { shown: string[] }).shown);
+    throw new Error(`The page showed: ${shown.join(' | ')}.\n${error.message}`);
+  });
+  return part;
 }
 
 /** The steps of a first song. `press` is how this musician uses a control. */
@@ -45,9 +65,9 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   });
   await look('track');
   await press(row.getByRole('button', { name: /^Sound of/ }));
-  await press(row.getByTestId('sdk-drawer-tab-edit'));
+  await press(await inDrawer(page, row.getByTestId('sdk-drawer-tab-edit')));
   await look('editor');
-  await draw(row.getByTestId('sdk-pr-grid'));
+  await draw(await inDrawer(page, row.getByTestId('sdk-pr-grid')));
   await expect(row.getByTestId('sdk-pr-note-count')).toHaveText('1 note');
   await expect.poll(async () => (await tracks(page)).length).toBe(1);
 

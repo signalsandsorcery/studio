@@ -44,9 +44,14 @@ const mockStripRenders: Array<Record<string, any>> = [];
 // The latest ImportTrackModal props ("From scene").
 const mockImportModal: { props: Record<string, any> | null } = { props: null };
 let mockAnySolo = false;
+// The latest row's props.
+let mockRow: { drawerOpen: boolean; onToggleFxDrawer: () => void } | null = null;
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
-  TrackRow: () => <div data-testid="track-row" />,
+  TrackRow: (props: typeof mockRow) => {
+    mockRow = props;
+    return <div data-testid="track-row" />;
+  },
   ImportTrackModal: (props: Record<string, any>) => {
     mockImportModal.props = props;
     return null;
@@ -611,5 +616,30 @@ describe('no contract', () => {
     const host = makeHost();
     await mount(host);
     expect(screen.queryByTestId('no-contract-notice-sample')).toBeNull();
+  });
+});
+
+describe('LoopsPanel rows: an open drawer', () => {
+  it('stays open when the loops are read again, or when the scene is gone for a moment', async () => {
+    let engineReady = (): void => {};
+    const host = makeHost({ onEngineReady: (cb: () => void) => { engineReady = cb; return () => {}; } });
+    const view = await mount(host);
+    act(() => { mockRow!.onToggleFxDrawer(); });
+    expect(mockRow!.drawerOpen).toBe(true);
+    const loads = notifyCount();
+    await act(async () => { engineReady(); });
+    await waitFor(() => expect(notifyCount()).toBeGreaterThan(loads));
+    expect(mockRow!.drawerOpen).toBe(true);
+    const scene = async (activeSceneId: string | null): Promise<void> => {
+      const before = notifyCount();
+      await act(async () => { view.rerender(<Harness host={host} activeSceneId={activeSceneId} />); });
+      if (activeSceneId) await waitFor(() => expect(notifyCount()).toBeGreaterThan(before));
+    };
+    await scene(null);
+    expect(screen.queryByTestId('track-row')).toBeNull();
+    await scene('scene-1');
+    expect(mockRow!.drawerOpen).toBe(true);
+    await scene('scene-2');
+    expect(mockRow!.drawerOpen).toBe(false);
   });
 });

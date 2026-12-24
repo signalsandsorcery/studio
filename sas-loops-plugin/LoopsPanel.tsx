@@ -283,6 +283,10 @@ export function LoopsPanel({
   // the new scene's panel renders the OLD scene's sample rows. Clear on
   // real scene transitions so the gap is empty, not stale.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
+  const leftRowsRef = useRef<{ sceneId: string; rows: SampleTrackState[] } | null>(null);
+  const rowsNowRef = useRef(tracks);
+  rowsNowRef.current = tracks;
   const loadTracks = useCallback(async (): Promise<void> => {
     // Snapshot the scene this load is for. If activeSceneId changes (or a
     // newer loadTracks starts) before the awaits finish, this load must
@@ -290,6 +294,9 @@ export function LoopsPanel({
     // new scene's panel state.
     const sceneAtStart = activeSceneId;
     if (!sceneAtStart) {
+      if (tracksLoadedForSceneRef.current && rowsNowRef.current.length > 0) {
+        leftRowsRef.current = { sceneId: tracksLoadedForSceneRef.current, rows: rowsNowRef.current };
+      }
       setTracks([]);
       tracksLoadedForSceneRef.current = null;
       // No scene → not loading. Without this, a load that already set
@@ -301,6 +308,8 @@ export function LoopsPanel({
       return;
     }
 
+    if (leftRowsRef.current?.sceneId !== sceneAtStart) leftRowsRef.current = null;
+    const left = leftRowsRef.current?.rows ?? [];
     // Scene changed since the last load → clear immediately so the user
     // sees the new (empty) state, not the prior scene's tracks. Same-scene
     // refetches (onAfterAgentMutation, onEngineReady) leave the existing
@@ -350,7 +359,15 @@ export function LoopsPanel({
         });
       }
       if (isStale()) return;
-      setTracks(trackStates);
+      // A reload is new data, not a new view: a drawer that is open stays open.
+      setTracks((prev: SampleTrackState[]) => {
+        const shown = new Map([...left, ...prev].map((row) => [row.handle.dbId, row]));
+        return trackStates.map((row) => {
+          const { drawerOpen, drawerTab } = shown.get(row.handle.dbId) ?? row;
+          return { ...row, drawerOpen, drawerTab };
+        });
+      });
+      leftRowsRef.current = null;
       // The loop set is settled for this scene: let the bus route it (and
       // auto-engage on the scene's first loop). This covers every reload:
       // scene change, engine ready, agent mutations, "From scene" imports,
