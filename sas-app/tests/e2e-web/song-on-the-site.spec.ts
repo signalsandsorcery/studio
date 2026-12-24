@@ -86,7 +86,7 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
     });
     await arrange(page, webLabUrl);
     await page.getByTestId('arrangement-tab-transitions').click();
-    await page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ }).getByTestId('transition-make').click();
+    await page.getByTestId('transition-pair').filter({ hasText: /Scene 1 → Drop/ }).getByTestId('transition-make').click();
     await expect(page.getByTestId('transition-made').getByRole('radio')).toBeChecked({ timeout: 60_000 });
     await page.getByTestId('arrangement-tab-arrangement').click();
     await page.getByTestId('arrangement-publish').click();
@@ -115,10 +115,9 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
       expect((await page.request.get(url)).headers()['content-security-policy'], url).toMatch(/^default-src 'none'; script-src 'self'[ ;]/);
     }
     const parts = partsHeard(heard, PITCHES);
-    // Before the first sound and after the last one it is silent.
     if (parts[0]?.name === 'silence') parts.shift();
-    if (parts.at(-1)?.name === 'silence') parts.pop();
-    expect(parts.map(({ name }) => name)).toEqual(['Low', 'transition', 'Drop', 'Rise']);
+    // The player goes on with the first scene after the last one.
+    expect(parts.map(({ name }) => name)).toEqual(['Low', 'transition', 'Drop', 'Rise', 'Low']);
     for (const { name, seconds } of parts.slice(1, 3)) expect(Math.abs(seconds - (name === 'transition' ? TRANSITION_SECONDS : SCENE_SECONDS)), `${name} is ${seconds} s long`).toBeLessThan(0.3);
     expect(longestHole(heard)).toBeLessThan(10);
 
