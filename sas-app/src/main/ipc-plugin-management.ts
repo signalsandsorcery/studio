@@ -24,19 +24,13 @@ import type {
 import type { SasProjPluginDependency } from '../shared/types/sasproj.types';
 import type { PluginInstallResult } from './services/plugin-installer';
 import { userEventOptions, userIntentHandler } from './services/user-intent';
+import { panelUrl } from '../shared/plugin-panel-url';
 
 /** Serializable plugin info sent to renderer */
 export type { PluginInfo };
 
 function registrationToInfo(reg: PluginRegistration): PluginInfo {
-  // Build renderer URL for external plugins with a renderer field
-  let rendererUrl: string | null = null;
-  if (reg.manifest.renderer && !reg.manifest.builtIn) {
-    // Construct sas-plugin:// URL from the plugin ID and renderer path
-    // Plugin ID "@user/my-plugin" + renderer "dist/ui.bundle.js"
-    // → sas-plugin://@user/my-plugin/dist/ui.bundle.js
-    rendererUrl = `sas-plugin://${reg.manifest.id}/${reg.manifest.renderer}`;
-  }
+  const rendererUrl = reg.manifest.builtIn ? null : panelUrl(reg.manifest);
 
   // Source URL and install method: the manifest's repository, and builtin / manual. S-591C: a lookup in the retired
   // music DB's plugins table used to sit here; its require named a path outside src (always MODULE_NOT_FOUND, caught),

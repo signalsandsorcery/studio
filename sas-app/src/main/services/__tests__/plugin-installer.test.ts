@@ -240,6 +240,8 @@ describe('Plugin Installer', () => {
       const destDir = args[args.length - 1] as string;
       fs.mkdirSync(destDir, { recursive: true });
       fs.writeFileSync(path.join(destDir, 'plugin.json'), JSON.stringify(manifest));
+      fs.mkdirSync(path.join(destDir, 'dist'));
+      fs.writeFileSync(path.join(destDir, 'dist', 'index.js'), '// entry');
       return { stdout: '', stderr: '' };
     });
 
@@ -250,6 +252,19 @@ describe('Plugin Installer', () => {
     // Verify it was placed in the scoped directory
     const expectedDir = path.join(os.tmpdir(), 'sas-test-plugins', '@myorg', 'my-plugin');
     expect(fs.existsSync(expectedDir)).toBe(true);
+  });
+
+  it('refuses a repository that has only the source, and leaves nothing behind', async () => {
+    mockExecFile.mockResolvedValueOnce({ stdout: 'git version 2.40.0', stderr: '' });
+    mockExecFile.mockImplementationOnce(async (_cmd: string, args: string[]) => {
+      const destDir = args[args.length - 1] as string;
+      fs.mkdirSync(destDir, { recursive: true });
+      fs.writeFileSync(path.join(destDir, 'plugin.json'), JSON.stringify({ id: 'only-source', displayName: 'X', version: '1.0.0', description: 'x', generatorType: 'midi', main: 'dist/index.js' }));
+      return { stdout: '', stderr: '' };
+    });
+    const result = await installFromGitHub('https://github.com/user/only-source');
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('no built plugin: "dist/index.js" is missing') });
+    expect(fs.existsSync(path.join(os.tmpdir(), 'sas-test-plugins', 'only-source'))).toBe(false);
   });
 
   // ─── Result Structure ──────────────────────────────────────

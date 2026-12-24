@@ -15,6 +15,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import * as SDK from '@signalsandsorcery/plugin-sdk';
+import { panelFromMain } from './services/panel-from-main';
 
 // Use globalThis to avoid TypeScript window type issues
 const g = globalThis as unknown as Record<string, unknown>;
@@ -22,6 +23,9 @@ const g = globalThis as unknown as Record<string, unknown>;
 // Expose React and ReactDOM as globals (required for UMD externals)
 g.React = React;
 g.ReactDOM = ReactDOM;
+
+// A plugin without a renderer bundle: its main file calls this (services/panel-from-main.ts).
+g.__SAS_PANEL_FROM_MAIN__ = panelFromMain;
 
 // Expose shared SDK components and utilities under __SAS_SDK__
 g.__SAS_SDK__ = {

@@ -477,7 +477,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             {plugin.status}
           </span>
           {plugin.error && (
-            <span className="text-[10px] text-red-400 truncate" title={plugin.error}>
+            <span className="text-[10px] text-red-400 break-words min-w-0" data-testid={`plugin-error-${plugin.id}`}>
               {plugin.error}
             </span>
           )}
@@ -531,6 +531,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
           <input
             type="checkbox"
             checked={plugin.enabled}
+            disabled={plugin.status === 'failed' && !plugin.enabled}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               void onToggle(plugin.id, e.target.checked)
             }

@@ -5,8 +5,9 @@
  * directory. This allows renderer-side code to load plugin UMD bundles
  * while respecting contextIsolation:true.
  *
- * URL format: sas-plugin://<plugin-id-path>/<file-path>
- * Example:    sas-plugin://@user/my-plugin/dist/ui.bundle.js
+ * URL format: sas-plugin://plugins/<plugin-id-path>/<file-path> (shared/plugin-panel-url.ts)
+ * Example:    sas-plugin://plugins/@user/my-plugin/dist/ui.bundle.js
+ * With ?panelOf=<id> the file is the plugin's `main`, wrapped for the page (renderer/services/panel-from-main.ts).
  *
  * Security:
  * - Path traversal prevention (resolved path must be inside plugins dir)
@@ -20,6 +21,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { getPluginsDirectory, ALLOWED_EXTENSIONS } from './plugin-loader';
 import { pathToFileUrl } from '../../shared/file-url';
+import { PANEL_HOST, PANEL_OF } from '../../shared/plugin-panel-url';
 
 /** Maximum file size served via the protocol (10MB) */
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
@@ -52,13 +54,14 @@ export function registerPluginProtocol(): void {
     try {
       // Extract path directly from the raw URL to avoid URL parsing issues
       // (standard URL parsing treats parts before first / as hostname, losing plugin ID)
-      // sas-plugin://plugin-name/dist/ui.bundle.js → plugin-name/dist/ui.bundle.js
-      // sas-plugin://@scope/name/dist/ui.bundle.js → @scope/name/dist/ui.bundle.js
+      // sas-plugin://plugins/plugin-name/dist/ui.bundle.js → plugin-name/dist/ui.bundle.js
+      // sas-plugin://plugins/@scope/name/dist/ui.bundle.js → @scope/name/dist/ui.bundle.js
       const SCHEME_PREFIX = 'sas-plugin://';
       const rawPath = request.url.startsWith(SCHEME_PREFIX)
         ? request.url.substring(SCHEME_PREFIX.length)
         : '';
-      const relativePath = decodeURIComponent(rawPath).replace(/^\/+/, '');
+      const [address, panelOf] = rawPath.replace(/^\/+/, '').split(PANEL_OF);
+      const relativePath = decodeURIComponent(address.startsWith(PANEL_HOST) ? address.slice(PANEL_HOST.length) : address);
 
       if (!relativePath) {
         return new Response('Bad Request: empty path', { status: 400 });
@@ -106,6 +109,11 @@ export function registerPluginProtocol(): void {
       if (stats.size > MAX_FILE_SIZE_BYTES) {
         console.warn(`[PluginProtocol] File too large: ${stats.size} bytes (max ${MAX_FILE_SIZE_BYTES})`);
         return new Response('File too large', { status: 413 });
+      }
+
+      if (panelOf !== undefined) {
+        const code = fs.readFileSync(resolvedPath, 'utf8');
+        return new Response(`__SAS_PANEL_FROM_MAIN__(${JSON.stringify(decodeURIComponent(panelOf))}, function (module, exports, require) {${code}\n});`, { headers: { 'Content-Type': 'text/javascript' } });
       }
 
       // Serve using Electron's net module for proper MIME type handling.
