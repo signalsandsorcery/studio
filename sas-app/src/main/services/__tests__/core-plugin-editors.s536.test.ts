@@ -461,7 +461,7 @@ describe('the editor events and S-541 notices, in words naming the plugin and th
     expect(bare.kind === 'toast' && bare.banner.message).toBe('A plugin couldn\'t open its window.');
     // a bus slot is named by its bus
     const bus = editorEventStep('pluginEditorUnavailable', ev({ trackId: IDS.drumBus, pluginId: SLOT_BUS_COMP, name: 'TDR Kotelnikov' }), names);
-    expect(bus.kind === 'toast' && bus.banner.message).toBe('"TDR Kotelnikov" on the drum bus in "Verse" couldn\'t open its window.');
+    expect(bus.kind === 'toast' && bus.banner.message).toBe('"TDR Kotelnikov" on the Sas bass bus in "Verse" couldn\'t open its window.');
   });
 
   it('pluginEditorClosed: only childDied is told ("the plugin host restarted; reopen the window"), gathered per restart', () => {

@@ -73,6 +73,7 @@ import {
 } from './core-project-notices';
 import {
   applyPlaybackNotice,
+  busPhrase,
   playbackNoticeForCapabilities,
   ENGINE_NOTICE_COOLDOWN_MS,
   engineNoticeBanner,
@@ -375,7 +376,7 @@ function slotLabelIn(slotId: string): string | null {
       }
       for (const b of scene.buses) {
         const i = b.chain.findIndex((x) => x.id === slotId);
-        if (i >= 0) return `plugin ${i + 1} on the ${b.generatorType} bus of scene "${scene.name}"`;
+        if (i >= 0) return `plugin ${i + 1} on ${busPhrase(scene, b)} of scene "${scene.name}"`;
       }
     }
   }
