@@ -592,7 +592,7 @@ export function describeOpenFailure(code: string, error: string): string {
     case 'PROJECT_LOCKED':
       return `This project is open somewhere else (another ${APP_DISPLAY_NAME} window or machine).`;
     case 'PROJECT_CLOUD_SYNCED':
-      return `This project is in a cloud-synced folder (${process.platform === 'win32' ? 'OneDrive' : 'iCloud Drive'}, Dropbox). Move it to a local folder to work on it.`;
+      return `This project is in a cloud-synced folder (${process.platform === 'win32' ? 'OneDrive' : 'iCloud Drive'}, Dropbox). Move it to a folder that is only on this computer to work on it, for example ${defaultCoreProjectsFolder()}.`;
     case 'NOT_A_PACKAGE':
       return `That is not a .${SASPROJECT_EXTENSION} project folder.`;
     case 'PATH_REFUSED':
@@ -687,11 +687,16 @@ export function preflightOpenTarget(packagePath: string, home: string): Prefligh
   return { ok: true };
 }
 
+/** Names a folder that works: where OneDrive holds Music and Documents, every folder that Explorer calls so is a synced one. */
+function cloudCreateRefusal(cloud: string): string {
+  return `New projects can't be made in a cloud-synced folder (${cloud}). Choose a folder that is only on this computer, for example ${defaultCoreProjectsFolder()}.`;
+}
+
 /** The target of a New: a free `.sasproject` name in a folder that exists, not cloud-synced. */
 export function preflightCreateTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
-  if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `New projects can't be made in a cloud-synced folder (${cloud}).` };
+  if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
   if (fs.existsSync(packagePath)) return { ok: false, errorCode: 'PROJECT_EXISTS', error: 'A project with that name already exists there.' };
   if (!fs.existsSync(path.dirname(packagePath))) return { ok: false, errorCode: 'PROJECT_FOLDER', error: `The folder ${path.dirname(packagePath)} does not exist.` };
   return { ok: true };
@@ -1897,7 +1902,7 @@ async function newAdmitted(d: CoreProjectSessionDeps, opts?: NewCoreProjectOptio
   const name = opts?.name?.trim() || 'Untitled';
   const folder = opts?.folder ?? d.defaultProjectsFolder();
   const cloud = cloudSyncedReason(folder, d.homeDir());
-  if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `New projects can't be made in a cloud-synced folder (${cloud}).` };
+  if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
   // The folder is created by establish.
   return track(
     establish(d, uniquePackagePath(folder, name), { create: true, name, ...(d.firstScene && !opts?.empty ? { scene: d.firstScene() } : {}) }, hooks).then(async (created) => {

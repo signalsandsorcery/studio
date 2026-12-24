@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { cloudSyncedReason, describeOpenFailure, preflightCreateTarget, preflightOpenTarget } from '../core-project-session';
+import { cloudSyncedReason, defaultCoreProjectsFolder, describeOpenFailure, preflightCreateTarget, preflightOpenTarget } from '../core-project-session';
 
 const KEYS = ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'];
 const saved = KEYS.map((k) => [k, process.env[k]] as const);
@@ -55,4 +55,17 @@ test('the words name the system\'s own cloud folder', () => {
   process.env.OneDrive = drive;
   expect(describeOpenFailure('PROJECT_CLOUD_SYNCED', '')).toContain('iCloud Drive');
   expect(cloudSyncedReason(path.join(drive, 'Lied.sasproject'), home)).toBeNull();
+});
+
+test('a PC on which OneDrive holds Music, Documents and Desktop: a new song has its place, and each refusal names it', () => {
+  process.env.OneDrive = path.join(os.homedir(), 'OneDrive');
+  const place = defaultCoreProjectsFolder();
+  expect(cloudSyncedReason(place, os.homedir())).toBeNull();
+  for (const name of ['Music', 'Documents', 'Desktop']) {
+    const song = path.join(os.homedir(), 'OneDrive', name, 'Lied.sasproject');
+    for (const r of [preflightCreateTarget(song, os.homedir()), preflightOpenTarget(song, os.homedir())]) {
+      expect(r).toMatchObject({ ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: expect.stringContaining(`only on this computer`) });
+      expect((r as { error: string }).error).toContain(place);
+    }
+  }
 });
