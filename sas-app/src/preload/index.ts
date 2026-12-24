@@ -1732,9 +1732,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openProject: (projectId: string) => ipcRenderer.invoke('binding:openProject', projectId),
     removeProject: (projectId: string) => ipcRenderer.invoke('binding:removeProject', projectId),
     newProject: (options?: { name?: string }) => ipcRenderer.invoke('binding:newProject', options),
-    importProject: () => ipcRenderer.invoke('project:import') as Promise<{
-      success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
-    }>,
     // Export to Ableton: scene/project → WAV + MIDI + scene.json bundle folder
     // for the sas-ableton-extension. Folder destination is chosen via dialog.
     exportSceneToAbleton: (projectId: string, sceneId: string) =>
@@ -3110,9 +3107,6 @@ export interface ElectronAPI {
     removeProject: (projectId: string) => Promise<any>;
     // S-483: a core (.sasproject) project is created and opened in one step (kind 'core').
     newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
-    importProject: () => Promise<{
-      success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
-    }>;
     // Export to Ableton (scene/project → WAV + MIDI + scene.json bundle folder)
     exportSceneToAbleton: (projectId: string, sceneId: string) => Promise<{
       success: boolean; outputDir?: string; sceneCount?: number; trackCount?: number; warnings: string[]; error?: string; canceled?: boolean;

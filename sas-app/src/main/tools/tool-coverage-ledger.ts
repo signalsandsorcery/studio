@@ -190,7 +190,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     note: 'renames the stock drums/ pack dir → drums-backup so only user packs resolve',
   },
   // Tier-B flip (2026-07-26): the save/open dialogs stay in the IPC handlers;
-  // the explicit-path capability is the tool (same pattern as project:import).
+  // the explicit-path capability is the tool (same pattern as project:open).
   'user-samples:backup': {
     tools: ['user_sample_backup'],
     // kind 'read' deliberately: it only WRITES an external zip — no
@@ -303,11 +303,6 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     note: 'delegates to switchToProjectById — the Phase 4.1 service extraction',
   },
   'binding:removeProject': { tools: ['project_delete'], kind: 'mutating' },
-  'project:import': {
-    tools: ['project_open'],
-    kind: 'mutating',
-    note: 'dialog stays in the IPC handler; post-dialog import logic is the tool',
-  },
   'project:saveAs': { tools: ['project_save_as'], kind: 'mutating' },
   'project:save': { tools: ['project_save'], kind: 'mutating' },
   'project:open': { tools: ['project_open'], kind: 'mutating' },

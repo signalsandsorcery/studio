@@ -353,7 +353,7 @@ export const project_open: ToolDefinition = {
   name: 'project_open',
   scope: 'project',
   deferLoading: true,
-  emits: ['project:created', 'project:imported', 'project:switched'],
+  emits: ['project:created', 'project:switched'],
   cli: {
     command: 'project open',
     examples: ['sas run project_open -p path="~/Music/Signals and Sorcery/New engine/MySet.sasproject"'],

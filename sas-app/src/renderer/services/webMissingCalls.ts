@@ -8,7 +8,6 @@ import { unsupportedOnWeb } from './unsupportedOnWeb';
 export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
   'Transition scenes': ['projectBinding.createTransitionScene', 'projectBinding.saveTargetScene'],
   'Scene generation status': ['projectBinding.updateSceneGenerationStatus'],
-  'Importing a desktop project': ['binding.importProject'],
   'Desktop sound presets': ['loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset'],
   'The master monitor of the desktop engine': ['masterMonitor.syncChannels'],
   'The list of all audio tracks': ['audioTrack.getByProject'],
@@ -38,14 +37,15 @@ export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Left out on purpose. The page asks whether the first six are there before it shows their controls. The others would
- * only tell of work that never happens on Web.
+ * Left out on purpose. The page asks whether the first six are there before it shows their controls, and for the last one
+ * before it calls it: on Web a panel that is stopped stops waiting, and the answer that still comes is dropped. The others
+ * would only tell of work that never happens on Web.
  */
 export const WEB_ABSENT_CALLS: readonly string[] = [
   'getLogPath', 'openLogFolder', 'pluginScan.cancel', 'mcp.getToolMismatches', 'mcp.getToolValidationReport', 'mcp.exportToolMappings',
   'pluginScan.onProgress', 'bulkAdd.onProgress', 'bulkAdd.onTracksPlanned', 'bulkAdd.onTrackUpdate', 'chatPlugin.onEvent',
   'synthTrack.onSynthTracksLoaded', 'engine.onTrackAssignedToDeck', 'engine.removeAllListeners', 'scanner.removeListeners',
-  'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus',
+  'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus', 'pluginHost.stopGeneration',
 ];
 
 /** Gives `api` a refusal for each missing call. One that it has is never replaced. */

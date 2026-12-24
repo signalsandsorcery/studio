@@ -61,12 +61,6 @@ export const handleProjectExported: Handler<'project:exported'> = (event, ctx) =
   });
 };
 
-export const handleProjectImported: Handler<'project:imported'> = (event, ctx) => {
-  if (event.provenance === 'user') return;
-  ctx.toast({ type: 'success', title: 'Project imported' });
-  void event;
-};
-
 /** S-704: an agent's project_close (the binding itself is cleared by the close's own binding broadcast). */
 export const handleProjectClosed: Handler<'project:closed'> = (event, ctx) => {
   if (event.provenance === 'user') return;

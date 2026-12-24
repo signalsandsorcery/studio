@@ -301,18 +301,6 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
   }));
   // ============================================================
-  // Project Export/Import
-  // ============================================================
-
-
-  ipcMain.handle('project:import', userIntentHandler('project:import', async () => {
-    // S-483 (doc 12 §1.1) / D-672: a .sas zip is always legacy, and no converter ships; refused, nothing is read.
-    console.log('[IPC] project:import');
-    const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
-    return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
-  }));
-
-  // ============================================================
   // Project Document model — Save / Save As / Open over the portable `.sas`
   // bundle (migration 067). ⚠️ Extension inversion: the user-facing portable
   // document is `.sas` (a ZIP built by exportProject); the engine's native

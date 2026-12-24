@@ -421,11 +421,6 @@ export type ProjectExportedEvent = BaseDomainEvent<
   { projectId: string; outputPath: string }
 >;
 
-export type ProjectImportedEvent = BaseDomainEvent<
-  'project:imported',
-  { projectId: string; sourcePath: string }
->;
-
 /** S-704 (D-499 headless): `project_close` closed the open core project (`unsaved`: its commit did not land). */
 export type ProjectClosedEvent = BaseDomainEvent<
   'project:closed',
@@ -829,7 +824,6 @@ export type DomainEvent =
   | ProjectDeletedEvent
   | ProjectSavedEvent
   | ProjectExportedEvent
-  | ProjectImportedEvent
   | ProjectClosedEvent
   | CoreDocumentChangedEvent
   | AudioRoutingAppliedEvent

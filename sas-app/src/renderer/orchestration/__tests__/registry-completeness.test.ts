@@ -54,7 +54,6 @@ const ALL_EVENT_TYPES: DomainEventType[] = [
   'project:deleted',
   'project:saved',
   'project:exported',
-  'project:imported',
   'project:closed', // S-704
   'audio-routing:applied',
   'plugin:enabled',
