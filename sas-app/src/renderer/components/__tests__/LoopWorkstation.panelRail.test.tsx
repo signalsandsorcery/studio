@@ -4,7 +4,7 @@
  * The workstation column is deliberately TWO-level, and both levels are
  * load-bearing:
  *
- *   .accordion-container            (overflow-hidden — NOT the scroller)
+ *   .accordion-container            (scrolls only where Scenes and the rail's least height do not fit)
  *   ├── accordion-section-scenes    (pinned; outside the solo-mode overlay)
  *   └── div.relative                (SoloModeOverlay anchor — `absolute inset-0`)
  *       └── accordion-panel-rail    (overflow-y-auto — THE scroller)
@@ -26,6 +26,8 @@
  * Mock preamble mirrors LoopWorkstation.accordionExclusivity.test.tsx.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { LoopWorkstation } from '../LoopWorkstation';
@@ -271,12 +273,13 @@ describe('LoopWorkstation panel rail', () => {
     expect(anchor?.className).not.toContain('overflow-y-auto');
   });
 
-  it('does not turn the outer accordion container into a second scroller', async () => {
-    // Nested scrollers on the same axis fight each other; the container's job
-    // is to pin Scenes and hand the rest of the column to the rail.
+  it('keeps a least height for the panels, and lets the column scroll where that does not fit', async () => {
+    // Beside an open arranger the open Scenes took the whole column, and no panel could be reached.
     await renderWorkstation();
 
-    const container = screen.getByTestId('accordion-container');
-    expect(container.className).not.toContain('overflow-y-auto');
+    expect(screen.getByTestId('accordion-panel-rail').parentElement?.className).toContain('min-h-[var(--sas-panel-rail-min-h)]');
+    const css = readFileSync(join(__dirname, '../../styles/index.css'), 'utf8');
+    expect(css).toMatch(/--sas-panel-rail-min-h: 200px;/);
+    expect(/\.accordion-container \{([^}]*)\}/.exec(css)?.[1]).toContain('overflow-y-auto');
   });
 });

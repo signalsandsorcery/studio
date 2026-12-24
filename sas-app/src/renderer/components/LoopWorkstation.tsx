@@ -4052,7 +4052,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         {storeRecordingLabInRenderer() && <RecordedClipsFreezeConfirm />}
 
         {/* Wrapper for non-Scenes sections. */}
-        <div className="flex-1 min-h-0 flex flex-col relative">
+        <div className="flex-1 min-h-[var(--sas-panel-rail-min-h)] flex flex-col relative">
           {/* Panel rail — THE scroller for every non-Scenes section.
               13 builtin panels + Contract can stack taller than the column;
               before this existed their headers overflowed `.accordion-container`

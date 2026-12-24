@@ -649,14 +649,17 @@ button:not(:disabled):active {
  */
 :root {
   --sas-panel-focus-min-h: min(max(320px, 50%), 100%);
+  /* What the panels keep beside an open list of scenes, however little room there is. */
+  --sas-panel-rail-min-h: 200px;
 }
 
 /* Accordion container - flex column that fills available space.
-   NOT the scroller: it pins the Scenes section at the top and hands the rest
-   of the column to `accordion-panel-rail`, which scrolls (see
-   LoopWorkstation). Keep `overflow-hidden` here. */
+   It pins the Scenes section at the top and hands the rest of the column to
+   `accordion-panel-rail`, which scrolls (see LoopWorkstation). Only where the
+   column is too short for the open Scenes and the panels' least height, as
+   beside an open arranger, does it scroll itself. */
 .accordion-container {
-  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-hidden;
+  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-x-hidden overflow-y-auto;
 }
 
 /* =================================
