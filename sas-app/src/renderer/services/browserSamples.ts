@@ -9,7 +9,7 @@ import { fitLoop } from '../../shared/audio/loop-fit';
 import { parseFilenameBpm } from '../../shared/audio/loop-bpm-label';
 import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
 import { isTrackAudio, openedAudio, type KeptAudio, type TrackAudio } from '../../shared/sasplay/track-audio';
-import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+import { AUDIO_FILE_EXTENSIONS, extractAudioExtension } from '../../shared/utils/audio-extensions';
 import type {
   PluginFileDialogOptions, PluginSampleFilter, PluginSampleImportResult, PluginSampleInfo, PluginSampleTrackInfo,
 } from '../../shared/types/plugin-sdk.types';
@@ -19,6 +19,7 @@ import { CLIP_READS, editClip, readClip, type ClipEdit, type ClipFiles } from '.
 import { browserLoopEngine, type LoopEngine } from './browserLoopEngine';
 import type { BrowserPluginTrack } from './browserPluginState';
 import { sha256Hex } from './browserWavImport';
+import { filesInZip, isZip, type PickedFile } from './browserZip';
 
 export { openedAudio };
 export type { TrackAudio };
@@ -214,6 +215,7 @@ function pickFiles(options: PluginFileDialogOptions | undefined): Promise<File[]
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = wanted.length ? wanted.map(e => '.' + e.replace(/^\./, '')).join(',') : AUDIO_FILE_EXTENSIONS.join(',');
+    if (options?.multiSelections) input.accept += ',.zip';
     input.multiple = options?.multiSelections === true;
     input.style.display = 'none';
     const done = (files: File[] | null): void => {
@@ -243,7 +245,7 @@ export interface SampleHost {
 
 export class BrowserSamples {
   /** The picked files, by the path the page was given for them. */
-  private files = new Map<string, File>();
+  private files = new Map<string, PickedFile>();
   private fitted = new Map<string, FittedSample>();
   private preview?: AudioBufferSourceNode;
   private previewRequest = 0;
@@ -350,8 +352,15 @@ export class BrowserSamples {
   }
 
   private async open(options?: PluginFileDialogOptions): Promise<string[] | null> {
-    const files = await pickFiles(options);
-    return files && files.map(file => {
+    const chosen = await pickFiles(options);
+    if (!chosen) return null;
+    const files: PickedFile[] = [];
+    for (const one of chosen) {
+      if (options?.multiSelections && isZip(one)) files.push(...(await filesInZip(one)).filter(f => AUDIO_FILE_EXTENSIONS.includes(extractAudioExtension(f.name))));
+      else files.push(one);
+    }
+    if (chosen.length && !files.length) throw Error('There is no sound in that ZIP. Choose sound files, or another ZIP.');
+    return files.map(file => {
       const path = `${FILES}${crypto.randomUUID()}/${file.name}`;
       this.files.set(path, file);
       return path;
@@ -377,7 +386,7 @@ export class BrowserSamples {
     return result;
   }
 
-  private async importFile(file: File): Promise<{ id: string; duplicate: boolean }> {
+  private async importFile(file: PickedFile): Promise<{ id: string; duplicate: boolean }> {
     await ready;
     if (file.size > MAX_SAMPLE_BYTES) throw Error(`the file is larger than ${MAX_SAMPLE_BYTES / 1024 / 1024} MB`);
     const bytes = new Uint8Array(await file.arrayBuffer());

@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import * as path from 'path';
 import { DEFAULT_BUFFER_SIZE } from '../../../shared/constants/audio-buffer';
 import type { EventEmitter } from 'events';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 // Mock configuration
 let mockIsPackaged = false;
@@ -789,7 +790,8 @@ describe('AudioEngineManager', () => {
       } finally { jest.useRealTimers(); }
     };
 
-    it('has no fixed wait when no engine was left over, and hears the new one soon after it is there', async () => {
+    const itWherePortsAreAsked = notOnWindows('there the engine belongs to a job, and no port is asked');
+    itWherePortsAreAsked('has no fixed wait when no engine was left over, and hears the new one soon after it is there', async () => {
       const { launched, ready } = await start('');
       expect(launched).toBeLessThan(50);
       expect(ready - launched).toBeLessThan(100);

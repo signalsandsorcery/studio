@@ -158,12 +158,14 @@ function EnsembleVoiceGroupRow({
       className="rounded-sm border border-sas-border bg-sas-panel-alt overflow-hidden"
       style={{ borderLeftColor: '#8B5CF6', borderLeftWidth: '3px' }}
     >
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
+      <div data-group-head className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
         <GroupCollapseChevron collapsed={ctx.collapsed} onToggle={ctx.onToggleCollapse} what="ensemble" />
         <span className="text-[9px] uppercase tracking-wide text-sas-muted whitespace-nowrap">
           Ensemble · {group.members.length} {group.members.length === 1 ? 'voice' : 'voices'}
         </span>
         <input
+          data-group-prompt
+          enterKeyHint="go"
           type="text"
           value={anchorTrack.prompt}
           placeholder="Describe the ensemble…"
@@ -241,6 +243,7 @@ function EnsembleVoiceGroupRow({
           <StopGeneratingButton onStop={() => ctx.handlers.stopGenerating(anchorTrack.handle.id)} />
         ) : (
           <button
+            data-group-make
             onClick={regenerate.request}
             disabled={generateDisabled}
             title={
@@ -259,6 +262,7 @@ function EnsembleVoiceGroupRow({
           </button>
         )}
         <button
+          data-group-tool
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
@@ -270,6 +274,7 @@ function EnsembleVoiceGroupRow({
           M
         </button>
         <button
+          data-group-tool
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySolo)}
           title="Solo group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
@@ -281,6 +286,7 @@ function EnsembleVoiceGroupRow({
           S
         </button>
         <button
+          data-group-tool
           onClick={() => setConfirmDelete(true)}
           title="Delete ensemble"
           className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:border-red-500/60 hover:text-red-400 transition-colors"

@@ -155,12 +155,14 @@ function PadVoiceGroupRow({
       className="rounded-sm border border-sas-border bg-sas-panel-alt overflow-hidden"
       style={{ borderLeftColor: '#14B8A6', borderLeftWidth: '3px' }}
     >
-      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-sas-border flex-wrap">
+      <div data-group-head className="flex items-center gap-1.5 px-2 py-1.5 border-b border-sas-border flex-wrap">
         <GroupCollapseChevron collapsed={ctx.collapsed} onToggle={ctx.onToggleCollapse} what="pads" />
         <span className="text-[9px] uppercase tracking-wide text-sas-muted whitespace-nowrap">
           Pads · {group.members.length} {group.members.length === 1 ? 'patch' : 'patches'}
         </span>
         <input
+          data-group-prompt
+          enterKeyHint="go"
           type="text"
           value={anchorTrack.prompt}
           placeholder="Describe the pads…"
@@ -248,6 +250,7 @@ function PadVoiceGroupRow({
           <StopGeneratingButton onStop={() => ctx.handlers.stopGenerating(anchorTrack.handle.id)} />
         ) : (
           <button
+            data-group-make
             onClick={regenerate.request}
             disabled={generateDisabled}
             title={
@@ -266,6 +269,7 @@ function PadVoiceGroupRow({
           </button>
         )}
         <button
+          data-group-tool
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
@@ -277,6 +281,7 @@ function PadVoiceGroupRow({
           M
         </button>
         <button
+          data-group-tool
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySolo)}
           title="Solo group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
@@ -288,6 +293,7 @@ function PadVoiceGroupRow({
           S
         </button>
         <button
+          data-group-tool
           onClick={() => setConfirmDelete(true)}
           title="Delete pads"
           className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:border-red-500/60 hover:text-red-400 transition-colors"

@@ -22,6 +22,6 @@ describe('PanelMasterStrip mobile (<640px) wrap & FX + clip fix', () => {
     expect(mobileBlock).toContain('flex-wrap: wrap;');
     expect(mobileBlock).toContain('[data-testid="bus-sidechain"]');
     expect(mobileBlock).toContain('[data-testid="bus-motion"]');
-    expect(mobileBlock).toContain('[data-testid="bus-fx-add-button"]');
+    expect(mobileBlock).toContain('[data-testid="panel-master-strip"] button');
   });
 });

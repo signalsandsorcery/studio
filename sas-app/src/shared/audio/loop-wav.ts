@@ -65,7 +65,8 @@ const ascii = (b: Uint8Array, from: number, to: number): string => String.fromCh
 const audioOf = (b: Uint8Array, fmt: WavFmt): Uint8Array => b.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize);
 
 function indexOfTag(b: Uint8Array, tag: string, from: number): number {
-  for (let i = from; i + tag.length <= b.length; i++) if (ascii(b, i, i + tag.length) === tag) return i;
+  const wanted = Array.from(tag, (letter) => letter.charCodeAt(0));
+  for (let i = b.indexOf(wanted[0], from); i >= 0; i = b.indexOf(wanted[0], i + 1)) if (wanted.every((byte, k) => b[i + k] === byte)) return i;
   return -1;
 }
 

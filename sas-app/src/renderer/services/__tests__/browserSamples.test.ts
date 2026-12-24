@@ -68,7 +68,7 @@ function setup(scene: { bars: number; bpm: number; timeSignature?: string } = { 
     const picking = call<string[]>('showOpenDialog', { multiSelections: true, filters: [{ name: 'Audio', extensions: ['wav'] }] });
     const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
     expect(input.multiple).toBe(true);
-    expect(input.accept).toBe('.wav');
+    expect(input.accept).toBe('.wav,.zip');
     Object.defineProperty(input, 'files', { value: files });
     input.dispatchEvent(new Event('change'));
     return call<{ imported: number; skipped: number; errors: string[]; samples: { id: string; duplicate: boolean }[] }>('importSamples', await picking);
