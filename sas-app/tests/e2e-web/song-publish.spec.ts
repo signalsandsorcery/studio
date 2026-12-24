@@ -1,7 +1,7 @@
 /** Publish… in the Arranger: what is sent to the music site, the link, the list of the project's songs, and Take down. The site is this test's own. */
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { test, expect, type WebLabDiagnostics } from '../e2e-electron/fixtures/web-fixture';
 import { launchStudio } from './helpers/studio-harness';
 
 const BASS = '@signalsandsorcery/bass-generator';
@@ -43,6 +43,16 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
   return seen;
 }
 
+/** The test's own site refused these requests on purpose. Takes exactly them back; any other refusal still fails the test. */
+function asked(diagnostics: WebLabDiagnostics, path: string, status: number): void {
+  const mine = diagnostics.httpErrors.filter((error) => new URL(error.url).pathname === path && error.status === status);
+  expect(mine).toHaveLength(1);
+  diagnostics.httpErrors.splice(diagnostics.httpErrors.indexOf(mine[0]), 1);
+  // Both browsers log the refused request once as well.
+  const logged = diagnostics.consoleErrors.findIndex((text) => text.startsWith('Failed to load resource') && text.includes(String(status)));
+  if (logged >= 0) diagnostics.consoleErrors.splice(logged, 1);
+}
+
 /** Two scenes with a bass, arranged one after the other, and the dialog open. */
 async function open(page: Page, url: string, signedIn = true): Promise<void> {
   if (signedIn) await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
@@ -71,7 +81,7 @@ function read({ bytes }: Sent): { manifest: Manifest; files: Map<string, Buffer>
   return { files, manifest: JSON.parse(files.get('manifest.json')!.toString()) as Manifest };
 }
 
-test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl }) => {
+test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);
   await open(page, webLabUrl);
@@ -102,9 +112,10 @@ test('song-publish: the song goes to the music site for people with the link, an
   await page.getByTestId('publish-take-down-yes').click();
   await expect(page.getByTestId('publish-songs')).toHaveCount(0);
   expect(seen.takenDown).toBe(1);
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
 });
 
-test('song-publish: a title in other letters, and a song for everybody @web', async ({ page, webLabUrl }) => {
+test('song-publish: a title in other letters, and a song for everybody @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);
   await open(page, webLabUrl);
@@ -115,9 +126,10 @@ test('song-publish: a title in other letters, and a song for everybody @web', as
   // It is not shown to everybody before it has its title.
   expect(seen.songs[0].headers['x-song-visibility']).toBe('unlisted');
   expect(seen.changes).toEqual([{ title: '夜のドライブ', visibility: 'public' }]);
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
 });
 
-test('song-publish: a cancelled song is not sent, and a full account is told so @web', async ({ page, webLabUrl }) => {
+test('song-publish: a cancelled song is not sent, and a full account is told so @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page, { status: 409, error: 'song_limit_reached' });
   await open(page, webLabUrl);
@@ -128,6 +140,7 @@ test('song-publish: a cancelled song is not sent, and a full account is told so 
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-failed')).toContainText('Take one down first.', { timeout: 120_000 });
   expect(seen.songs).toHaveLength(0);
+  asked(diagnostics, '/v1/songs', 409);
 });
 
 test('song-publish: without an account the dialog says what to do @web', async ({ page, webLabUrl }) => {
