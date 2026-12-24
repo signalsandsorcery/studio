@@ -63,6 +63,54 @@ test("a tap on a track's name opens its menu and presses nothing in it @web @mob
   await expect(page.getByTestId('arrangement-undo')).toBeEnabled();
 });
 
+test('a finger pulls a scene out of the sheet to the place it shall have @web @mobile', async ({ page, browserName }) => {
+  test.skip(browserName !== undefined && browserName !== 'chromium', 'the touch is made with Chromium\'s own tools');
+  await openWithTracks(page, 360, 800);
+  const pane = page.getByTestId('arrangement-pane');
+  const sheet = pane.getByRole('dialog', { name: 'Add to the arrangement' });
+  await page.getByTestId('arrangement-finger-tools').getByRole('button', { name: 'Add' }).click();
+  const chip = (await sheet.getByRole('button').nth(1).boundingBox())!;
+  const lanes = (await pane.locator('[data-sas-part="lanes"]').boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const from = { x: chip.x + chip.width / 2, y: chip.y + chip.height / 2 };
+  const pull = async (to: { x: number; y: number }): Promise<void> => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let i = 1; i <= 12; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * i) / 12, y: from.y + ((to.y - from.y) * i) / 12 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await pull({ x: from.x, y: from.y + 80 });
+  await expect(sheet, 'up and down is for the sheet').toBeVisible();
+  await expect(page.getByTestId('arrangement-undo')).toBeDisabled();
+
+  await pull({ x: lanes.x + 4, y: lanes.y + 60 });
+  await expect(pane.getByText('A2', { exact: true }), 'the scene is in the song once more').toBeVisible();
+  await expect(sheet).toHaveCount(0);
+});
+
+test('on a narrow page Match, Export and Publish are behind one button @web @mobile', async ({ page }) => {
+  await openWithTracks(page, 360, 800);
+  const more = page.getByTestId('arrangement-more');
+  const items = page.getByTestId('arrangement-more-items');
+  await expect(items).toBeHidden();
+  expect((await page.getByTestId('arrangement-header').boundingBox())!.height).toBeLessThanOrEqual(110);
+  await more.click();
+  for (const id of ['kick-levels-run', 'arrangement-export']) {
+    const box = (await items.getByTestId(id).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(40);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+  }
+  await page.getByTestId('arrangement-tab-arrangement').click();
+  await expect(items).toBeHidden();
+  await more.click();
+  await items.getByTestId('arrangement-export').click();
+  await expect(page.getByRole('dialog', { name: 'Export the arrangement' })).toBeVisible();
+});
+
 test('with a mouse on a wide page the Arranger is as it was @web', async ({ page }) => {
   await bootstrapWorkstation(page);
   await page.getByTestId('deck-collapse-arranger').first().click();

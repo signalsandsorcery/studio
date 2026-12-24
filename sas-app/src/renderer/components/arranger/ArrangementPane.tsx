@@ -26,10 +26,11 @@ import { useArrangementEditor } from './useArrangementEditor';
 import { KickLevelsControl } from './KickLevels';
 import { AssignTakesControl } from './AssignTakes';
 import { FingerTools } from './FingerTools';
+import { MoreMenu } from './MoreMenu';
 import { TransitionsTab } from './TransitionsTab';
 import { LyricsTab } from './lyrics/LyricsTab';
 import { useSongHasWords } from './lyrics/useSongHasWords';
-import { useFingerPage } from '../../utils/fingerPage';
+import { useFingerPage, useNarrowPage } from '../../utils/fingerPage';
 import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../../shared/types/freeze-operation.types';
 import { useLanePeaks } from './useLanePeaks';
@@ -113,6 +114,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const [clipboard, setClipboard] = useArrangementClipboard(boundProjectId, (label: string) => setClipNotice(`Copied by an agent: ${label}`));
   const [tool, setTool] = useSessionTool();
   const finger = useFingerPage();
+  const narrow = useNarrowPage();
   const timeline = useRef<ArrangerTimelineHandle>(null);
   const [edit, setEdit] = useState<ArrangerEditState | null>(null);
   const [adding, setAdding] = useState(false);
@@ -247,6 +249,34 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const total = doc ? orderedInstances(doc).length : 0;
 
   const btn = 'px-2 py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 disabled:hover:border-sas-border';
+
+  const matchLevels = <KickLevelsControl disabled={!doc} onApplied={(): void => void editor.reload()} />;
+  const songOut = (
+    <>
+      {arrangeMode && (
+        <button
+          className={btn}
+          data-testid="arrangement-export"
+          disabled={!doc || total === 0}
+          title="Export the Mix, a master or stems (rendered offline)"
+          onClick={(): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0 })}
+        >
+          Export…
+        </button>
+      )}
+      {arrangeMode && songPublishing && (
+        <button
+          className={btn}
+          data-testid="arrangement-publish"
+          disabled={!doc || total === 0}
+          title="Put the song on the music site and get its link"
+          onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+        >
+          Publish…
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -384,7 +414,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             )}
 
             {/* S-270 / S-321 (D-129): one button — every scene equally loud (overall, or on the kick); Details (D-167: it sets the scene levels — not undoable). */}
-            <KickLevelsControl disabled={!doc} onApplied={(): void => void editor.reload()} />
+            {!narrow && matchLevels}
 
             {/* S-318 / S-320 (lyrics per verse): takes play in order by themselves; this clears pinned takes — shown only when one is pinned. */}
             <AssignTakesControl doc={doc} songHasWords={songHasWords} onUndo={(): void => void editor.undo()} onApplied={(): void => void editor.reload()} />
@@ -423,28 +453,12 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               <button className={btn} data-testid="arrangement-redo" disabled={!view.undo.canRedo} title={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} aria-label={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} onClick={(): void => void editor.redo()}>
                 ↷
               </button>
-              {arrangeMode && (
-                <button
-                  className={btn}
-                  data-testid="arrangement-export"
-                  disabled={!doc || total === 0}
-                  title="Export the Mix, a master or stems (rendered offline)"
-                  onClick={(): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0 })}
-                >
-                  Export…
-                </button>
-              )}
-              {arrangeMode && songPublishing && (
-                <button
-                  className={btn}
-                  data-testid="arrangement-publish"
-                  disabled={!doc || total === 0}
-                  title="Put the song on the music site and get its link"
-                  onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
-                >
-                  Publish…
-                </button>
-              )}
+              {narrow ? (
+                <MoreMenu className={btn}>
+                  {matchLevels}
+                  {songOut}
+                </MoreMenu>
+              ) : songOut}
               {expandButton}
             </div>
           </>
