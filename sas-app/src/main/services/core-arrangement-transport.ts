@@ -32,7 +32,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { getKnownEngineSampleRate } from './engine-sample-rate';
 import { findCoreScene, type CoreDocument } from './core-document';
 import { noteLayerSeconds } from './core-arrangement-ahead';
-import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, type CoreArrangementAbsence } from './core-arrangement-doc';
+import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, readCoreArrangement, songEndQn, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { layerTrackKey } from './arranger/arrangement-planner-keys';
@@ -168,6 +168,7 @@ export interface CoreArrangementState {
   playing: boolean;
   owner: string;
   positionSeconds: number;
+  /** The length the engine plays: to the end of the last ring. Where the song ends is {@link coreSongEndFrames}. */
   lengthSeconds: number;
   lengthFrames: number;
   sampleRate: number;
@@ -286,6 +287,24 @@ export function parseCoreArrangementPosition(v: unknown): CoreArrangementPositio
     instanceId: strOrNull(o.instanceId),
     looping: o.looping === true,
   };
+}
+
+/** Frames per quarter note at the project tempo (the core's one bpm) and the plan's rate. */
+export function framesPerBeat(doc: CoreDocument, s: Pick<CoreArrangementState, 'sampleRate'>): number {
+  return (s.sampleRate * 60) / Math.max(1e-9, doc.project.tempo);
+}
+
+/**
+ * The frame where the song of the cued state ends: the end of its last section. The engine's own length goes on to the
+ * end of the last ring, so a loop of the whole song, a fixed tail and every length that is told count from here.
+ */
+export async function coreSongEndFrames(t: CoreArrangementTarget, s: CoreArrangementState): Promise<CoreTransportResult<number>> {
+  return guarded(async () => {
+    const read = await readCoreArrangement();
+    if (!read.ok) return { ok: false, errorCode: read.errorCode, error: read.error, retryable: false };
+    if (read.data.arrangementId !== t.arrangementId) return { ok: false, errorCode: 'NO_ARRANGEMENT', error: 'The open arrangement changed meanwhile.', retryable: true };
+    return { ok: true, data: Math.min(s.lengthFrames, Math.round(songEndQn(read.data.summary) * framesPerBeat(t.doc, s))) };
+  });
 }
 
 /** The layers a cued state says need a stem: missing ones first, then the planned ones whose stem is stale. */

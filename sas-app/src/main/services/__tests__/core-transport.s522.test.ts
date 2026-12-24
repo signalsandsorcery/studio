@@ -31,11 +31,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
-import { FakeCoreTransport, PAIR } from './fixtures/core-s522-fake-transport';
+import { everySceneOnce, FakeCoreTransport, PAIR } from './fixtures/core-s522-fake-transport';
 import { IDS } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../core-document-runtime';
 import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
-import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import {
   _setCoreTransportEngineForTests,
   CORE_STEM_RECIPE,
@@ -123,6 +123,7 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   core = installFakeCore(new FakeCore());
   _setCoreArrangementListingForTests(() => [arrangementListing(ARR)]);
+  _setCoreArrangementClientForTests(everySceneOnce);
   fake = new FakeCoreTransport(() => docNow()?.doc ?? null);
   fake.arrangements.add(ARR);
   _setCoreTransportEngineForTests(fake);
@@ -133,6 +134,7 @@ afterEach(() => {
   _setCoreExportMasteringForTests(null);
   _setCoreTransportEngineForTests(null);
   _setCoreArrangementListingForTests(null);
+  _setCoreArrangementClientForTests(null);
   uninstallFakeCore();
   jest.restoreAllMocks();
 });
@@ -391,6 +393,7 @@ describe('the transport tools', () => {
   it('status: not cued, then cued with its stems and position', async () => {
     const before = await H.arrangement_status({});
     expect(before.changes).toMatchObject({ arrangeMode: false, playing: false, position: null, arrangement: { arrangementId: ARR } });
+    await startCoreArrangementStems(ARR, false, 3, () => undefined);
     await H.arrangement_play({});
     const after = await H.arrangement_status({});
     expect(after.changes).toMatchObject({ arrangeMode: true, playing: true, stems: { total: layerCount(), missing: 0, upToDate: true } });
@@ -529,6 +532,52 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(await lengthOf({ tail: 'auto' }, 0.5)).toEqual({ seconds: song, frames: [Math.round(song * 48_000)], asked: 10 });
     expect(await lengthOf({ tail: '3' }, song)).toMatchObject({ seconds: song + 3, asked: 3 });
   }, 30_000);
+
+  describe.each([['dry', 0], ['ringing', 4_895]])('a %s last layer', (_name, ring) => {
+    /** One export, each file as long as the engine would write it. */
+    const framesOf = async (params: Record<string, unknown>, heardSeconds?: number): Promise<{ frames: number[]; seconds: number; kinds: string[] }> => {
+      fake.ringFrames = ring;
+      fake.onOutputWritten = (outputPath: string): void => {
+        const starts = fake.calls.filter((c) => c.method === 'arrangement.renderStart');
+        const { endSeconds, tailSeconds } = starts[starts.length - 1]!.params as { endSeconds?: number; tailSeconds: number };
+        const long = fake.lengthFrames() / 48_000;
+        const samples = new Float32Array(2 * Math.round((Math.min(endSeconds ?? long, long) + tailSeconds) * 48_000));
+        samples.fill(0.1, 0, 2 * Math.round(48_000 * (heardSeconds ?? long)));
+        writeFloatWavSync(outputPath, samples, 2, 48_000);
+      };
+      const r = await H.arrangement_export({ path: dir, name: 'End', outputs: ['mix', 'stems', 'editableStems'], ...params });
+      const ch = ((await job((r.changes as { jobId?: string }).jobId)).result as { changes: { lengthSeconds: number; files: { path: string; kind: string }[] } }).changes;
+      return { frames: [...new Set(ch.files.map((f) => openWav(f.path).frames))], seconds: ch.lengthSeconds, kinds: [...new Set(ch.files.map((f) => f.kind))] };
+    };
+
+    it('a fixed tail counts from the end of the last section, in every file', async () => {
+      const song = fake.songFrames();
+      expect(await framesOf({ tail: '0' })).toEqual({ frames: [song], seconds: song / 48_000, kinds: ['mix', 'stem', 'editable'] });
+      expect(await framesOf({ tail: '1.0' })).toMatchObject({ frames: [song + 48_000], seconds: song / 48_000 + 1 });
+    }, 20_000);
+
+    it('the automatic tail keeps the ring for as long as it is heard, and no less than the song', async () => {
+      const song = fake.songFrames();
+      expect(await framesOf({ tail: 'auto' })).toMatchObject({ frames: [song + ring] });
+      expect(await framesOf({}, 0.5)).toMatchObject({ frames: [song], seconds: song / 48_000 });
+    }, 20_000);
+
+    it('the whole song loops to the end of its last section, and that is the length that is told', async () => {
+      fake.ringFrames = ring;
+      const song = fake.songFrames();
+      const whole = await H.arrangement_set_loop({ whole: true });
+      const beats = (whole.changes as { totalBeats: number }).totalBeats;
+      expect(whole.changes).toMatchObject({ looping: true, wholeArrangement: true, loop: { startBeat: 0, endBeat: beats } });
+      expect((await H.arrangement_get_loop({})).changes).toMatchObject({ wholeArrangement: true, totalBeats: beats });
+      const last = (): unknown => fake.calls.filter((c) => c.method === 'arrangement.setLoopRange').slice(-1)[0]!.params;
+      expect(last()).toMatchObject({ startFrame: 0, endFrame: song });
+      await H.arrangement_set_loop({ startBeat: 0, endBeat: beats + 100 });
+      expect(last()).toMatchObject({ startFrame: 0, endFrame: song });
+      expect((await H.arrangement_status({})).changes).toMatchObject({ position: { lengthSeconds: song / 48_000 } });
+      const started = await startCoreArrangementStems(ARR, false, 3, () => undefined);
+      expect(started.ok && started.data.changes.lengthSeconds).toBe(song / 48_000);
+    });
+  });
 
   it('a sound that never ends fades at the limit of the automatic tail, all files alike; one that ends by itself is left alone', async () => {
     const lastHalfSecond = async (heardFor: (total: number) => number): Promise<Float32Array[]> => {

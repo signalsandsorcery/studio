@@ -23,10 +23,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
-import { FakeCoreTransport } from './fixtures/core-s522-fake-transport';
+import { everySceneOnce, FakeCoreTransport } from './fixtures/core-s522-fake-transport';
 import { activeCoreDocument } from '../core-document-runtime';
 import { coreScenes } from '../core-document';
-import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import { _setCoreTransportEngineForTests } from '../core-arrangement-transport';
 import { CORE_TRANSPORT_TOOL_HANDLERS, _setCoreExportMasteringForTests, _setCoreExportTimingForTests, _setCoreStempackSourceForTests, type CoreExportMastering } from '../../tools/core/core-transport-handlers';
 import { readSong, spoiled } from '../../../../tests/e2e-electron/player-file';
@@ -99,6 +99,7 @@ beforeEach(() => {
   // a fast tempo keeps the renders short (3 s): the fake render and the package follow the document's tempo
   (activeCoreDocument()?.doc.project as { tempo: number }).tempo = 960;
   _setCoreArrangementListingForTests(() => [arrangementListing(ARR)]);
+  _setCoreArrangementClientForTests(everySceneOnce);
   fake = new FakeCoreTransport(() => activeCoreDocument()?.doc ?? null);
   fake.arrangements.add(ARR);
   _setCoreTransportEngineForTests(fake);
@@ -152,6 +153,7 @@ afterEach(() => {
   _setCoreExportTimingForTests(null);
   _setCoreTransportEngineForTests(null);
   _setCoreArrangementListingForTests(null);
+  _setCoreArrangementClientForTests(null);
   uninstallFakeCore();
   jest.restoreAllMocks();
 });

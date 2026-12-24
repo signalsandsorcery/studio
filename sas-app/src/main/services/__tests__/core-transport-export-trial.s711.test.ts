@@ -30,9 +30,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
-import { FakeCoreTransport } from './fixtures/core-s522-fake-transport';
+import { everySceneOnce, FakeCoreTransport } from './fixtures/core-s522-fake-transport';
 import { activeCoreDocument } from '../core-document-runtime';
-import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import { _setCoreTransportEngineForTests } from '../core-arrangement-transport';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from '../../tools/core/core-transport-handlers';
 import { JobManager } from '../job-manager';
@@ -94,6 +94,7 @@ beforeEach(() => {
   for (const d of [OUT, PKG, ELSEWHERE]) fs.mkdirSync(d);
   installFakeCore(new FakeCore());
   _setCoreArrangementListingForTests(() => [arrangementListing(ARR)]);
+  _setCoreArrangementClientForTests(everySceneOnce);
   fake = new FakeCoreTransport(() => activeCoreDocument()?.doc ?? null);
   fake.arrangements.add(ARR);
   fake.onOutputWritten = (outputPath): void => {
@@ -108,6 +109,7 @@ afterEach(() => {
   _resetTrialCoreGuardsForTests();
   _setCoreTransportEngineForTests(null);
   _setCoreArrangementListingForTests(null);
+  _setCoreArrangementClientForTests(null);
   uninstallFakeCore();
   jest.restoreAllMocks();
   fs.rmSync(T, { recursive: true, force: true });

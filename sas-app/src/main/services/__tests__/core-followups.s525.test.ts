@@ -30,11 +30,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
-import { FakeCoreTransport } from './fixtures/core-s522-fake-transport';
+import { everySceneOnce, FakeCoreTransport } from './fixtures/core-s522-fake-transport';
 import { IDS } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../core-document-runtime';
 import { findCoreTrack } from '../core-document';
-import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import { _setCoreTransportEngineForTests, cueCoreArrangement, runCoreRender, runningCoreRenderJobId } from '../core-arrangement-transport';
 import {
   CORE_TRANSPORT_TOOL_HANDLERS,
@@ -96,6 +96,7 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   installFakeCore(new FakeCore());
   _setCoreArrangementListingForTests(() => [arrangementListing(ARR)]);
+  _setCoreArrangementClientForTests(everySceneOnce);
   fake = new FakeCoreTransport(() => activeCoreDocument()?.doc ?? null);
   fake.arrangements.add(ARR);
   // S-844: an export reports only outputs whose completion receipt names a real file it planned; the fake core writes
@@ -111,6 +112,7 @@ afterEach(() => {
   _setCoreExportTimingForTests(null);
   _setCoreTransportEngineForTests(null);
   _setCoreArrangementListingForTests(null);
+  _setCoreArrangementClientForTests(null);
   uninstallFakeCore();
   fs.rmSync(outDir, { recursive: true, force: true });
   jest.restoreAllMocks();
