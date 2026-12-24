@@ -451,7 +451,12 @@ function inLoopTurn<T>(work: () => Promise<T>): Promise<T> {
 
 /** `setLoopRange` for the project's arrangement (it cues it first); `null` clears. */
 export function coreArrangementSetLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {
-  return inLoopTurn(() => setLoop(arrangementId, range));
+  return inLoopTurn(async () => {
+    const set = await setLoop(arrangementId, range);
+    // Whoever set it, the ruler on the page shows it; the engine tells nobody.
+    if (set.ok) broadcaster('arrangement:playback-event', { type: 'loop-changed' });
+    return set;
+  });
 }
 
 async function setLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {

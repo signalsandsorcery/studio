@@ -391,6 +391,23 @@ describe('the transport tools', () => {
     expect((await H.arrangement_seek({ seconds: -2 })).success).toBe(false);
   });
 
+  it('the page is told of each loop that is set or cleared, by an agent too, and not of one that Play sets again or that is refused', async () => {
+    const told: unknown[] = [];
+    _setCoreTransportBroadcastForTests((channel, payload) => told.push([channel, payload]));
+    try {
+      const once = ['arrangement:playback-event', { type: 'loop-changed' }];
+      expect((await H.arrangement_set_loop({ startBeat: 0, endBeat: 8 })).success).toBe(true);
+      expect(told).toEqual([once]);
+      await H.arrangement_play({});
+      expect((await H.arrangement_set_loop({})).success).toBe(false);
+      expect(told.filter((one) => JSON.stringify(one) === JSON.stringify(once))).toHaveLength(1);
+      expect((await H.arrangement_set_loop({ enabled: false })).success).toBe(true);
+      expect(told.filter((one) => JSON.stringify(one) === JSON.stringify(once))).toHaveLength(2);
+    } finally {
+      _setCoreTransportBroadcastForTests(null);
+    }
+  });
+
   it('the page is told once of each move: by an agent, by the page itself, and of a Stop that returns to the start; not of a refused one', async () => {
     const told: unknown[] = [];
     _setCoreTransportBroadcastForTests((channel, payload) => told.push([channel, payload]));
