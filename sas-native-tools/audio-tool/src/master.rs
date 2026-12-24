@@ -37,7 +37,7 @@ use std::time::Instant;
 use serde::Serialize;
 
 use crate::audio::{self, DecodeError};
-use crate::loudness::{self, Loudness, Meter, TP_FACTOR, TP_TAPS_PER_PHASE};
+use crate::loudness::{Loudness, Meter, TruePeak, TP_FACTOR, TP_TAPS_PER_PHASE};
 use crate::wavout::{self, FloatWavSink, WavSink};
 
 /// Limiter look-ahead, ms.
@@ -191,9 +191,8 @@ const HALF: usize = TP_TAPS_PER_PHASE / 2;
 pub struct Limiter {
     nch: usize,
     threshold: f64,
-    phases: Vec<Vec<f64>>,
-    /// Per channel, the last `TP_TAPS_PER_PHASE` input samples (ring).
-    hist: Vec<[f32; TP_TAPS_PER_PHASE]>,
+    /// Per channel.
+    peaks: Vec<TruePeak>,
     /// Frames pushed (including the end-of-input zeros).
     pushed: usize,
     /// Real input frames; output stops there.
@@ -223,8 +222,7 @@ impl Limiter {
         Self {
             nch: channels,
             threshold,
-            phases: loudness::true_peak_phases(),
-            hist: vec![[0.0; TP_TAPS_PER_PHASE]; channels],
+            peaks: vec![TruePeak::new(); channels],
             pushed: 0,
             real: 0,
             emitted: 0,
@@ -246,31 +244,12 @@ impl Limiter {
         }
     }
 
-    /// The largest 4x-interpolated magnitude over all channels at position `i` (its phases),
-    /// with every input past `pushed` or below 0 taken as silent.
-    fn detect(&self, i: usize) -> f64 {
-        let mut peak = 0.0f64;
-        for hist in &self.hist {
-            for ph in &self.phases {
-                let mut acc = 0.0f64;
-                for (t, c) in ph.iter().enumerate() {
-                    let idx = i as isize + HALF as isize - t as isize;
-                    if (0..self.pushed as isize).contains(&idx) {
-                        acc += c * f64::from(hist[idx as usize % TP_TAPS_PER_PHASE]);
-                    }
-                }
-                peak = peak.max(acc.abs());
-            }
-        }
-        peak
-    }
-
     fn feed(&mut self, frame: &[f32], out: &mut impl FnMut(&[f32])) {
         let j = self.pushed;
         let slot = j % self.delay_frames;
         for c in 0..self.nch {
             let x = frame.get(c).copied().unwrap_or(0.0);
-            self.hist[c][j % TP_TAPS_PER_PHASE] = x;
+            self.peaks[c].push(x);
             self.delay[slot * self.nch + c] = x;
         }
         self.pushed += 1;
@@ -278,7 +257,10 @@ impl Limiter {
             return;
         }
         let p = j - HALF;
-        let peak = self.detect(p);
+        let peak = self
+            .peaks
+            .iter()
+            .fold(0.0, |most: f64, one| most.max(one.over(p, self.threshold)));
         let r = if peak > self.threshold {
             self.threshold / peak
         } else {
@@ -309,10 +291,13 @@ impl Limiter {
         let s = &mut self.stats;
         s.frames += 1;
         s.min_gain = s.min_gain.min(self.env);
-        let red = -20.0 * self.env.log10();
-        if red > 0.01 {
-            s.limited_frames += 1;
-            s.sum_reduction_db += red;
+        // Most frames are not turned down at all.
+        if self.env < 1.0 {
+            let red = -20.0 * self.env.log10();
+            if red > 0.01 {
+                s.limited_frames += 1;
+                s.sum_reduction_db += red;
+            }
         }
         self.emitted += 1;
         out(&self.out);
