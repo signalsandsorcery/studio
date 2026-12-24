@@ -126,4 +126,22 @@ describe('EngineStateManager — arrangement events (D-039 mirror)', () => {
       jest.useRealTimers();
     }
   });
+
+  it('moves the line by the measured delay at once, and tells nothing again when the monitor reads the same', async () => {
+    jest.useFakeTimers();
+    const monitor = getEngineHealthMonitor();
+    try {
+      emit('transportAdvancing', { owner: 'arrangement', positionSeconds: 1, atSample: 48_000, blockFrames: 512, outputLatencySamples: 512 });
+      send.mockClear();
+      emit('outputLatencyChanged', { outputLatencySamples: 1650, blockFrames: 512, sampleRate: 48_000 });
+      const told = [['arrangement:playback-event', { type: 'latency', latencySeconds: (1650 + 256) / 48_000 }]];
+      expect(send.mock.calls).toEqual(told);
+      monitor.startPolling();
+      await jest.advanceTimersByTimeAsync(4100);
+      expect(send.mock.calls).toEqual(told);
+    } finally {
+      monitor.stopPolling();
+      jest.useRealTimers();
+    }
+  });
 });
