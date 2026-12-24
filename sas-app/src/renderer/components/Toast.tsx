@@ -97,7 +97,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
     <div
       className={`
         ${colors.bg} ${colors.border} border rounded-sm shadow-2xl
-        p-4 mb-3 min-w-[320px] max-w-md backdrop-blur-sm
+        p-2 mb-1 sm:p-4 sm:mb-3 min-w-0 sm:min-w-[320px] max-w-md backdrop-blur-sm
         transform transition-all duration-300 ease-out font-mono
         ${isExiting ? 'translate-x-full opacity-0' : 'translate-x-0 opacity-100'}
       `}
@@ -110,7 +110,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
 
         {/* Content */}
         <div className="flex-1 min-w-0" role={toast.type === 'error' ? 'alert' : 'status'}>
-          <h4 className="text-sas-text font-semibold text-xs mb-1 uppercase tracking-wider">
+          <h4 className="text-sas-text font-semibold text-xs sm:mb-1 uppercase tracking-wider">
             {toast.title}
           </h4>
           {toast.message && (
@@ -123,7 +123,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
               {toast.action && (
                 <button
                   onClick={toast.action.onClick}
-                  className="text-xs font-medium text-sas-accent hover:text-sas-accent-soft transition-colors uppercase tracking-wide"
+                  className="pointer-events-auto text-xs font-medium text-sas-accent hover:text-sas-accent-soft transition-colors uppercase tracking-wide"
                 >
                   {toast.action.label}
                 </button>
@@ -132,7 +132,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
                 <button
                   onClick={toast.secondaryAction.onClick}
                   data-testid="toast-secondary-action"
-                  className="text-xs font-medium text-sas-muted hover:text-sas-text transition-colors uppercase tracking-wide"
+                  className="pointer-events-auto text-xs font-medium text-sas-muted hover:text-sas-text transition-colors uppercase tracking-wide"
                 >
                   {toast.secondaryAction.label}
                 </button>
@@ -145,7 +145,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
         <button
           onClick={handleClose}
           aria-label="Close"
-          className="flex-shrink-0 text-sas-muted hover:text-sas-text transition-colors"
+          className="pointer-events-auto flex-shrink-0 text-sas-muted hover:text-sas-text transition-colors"
         >
           <svg
             className="w-4 h-4"
@@ -163,7 +163,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
 
       {/* Progress bar */}
       {toast.duration !== undefined && toast.duration > 0 && (
-        <div className="mt-3 h-0.5 bg-sas-border rounded-full overflow-hidden">
+        <div className="mt-1 sm:mt-3 h-0.5 bg-sas-border rounded-full overflow-hidden">
           <div
             className={`h-full ${colors.accent} transition-all duration-100 ease-linear`}
             style={{ width: `${progress}%` }}

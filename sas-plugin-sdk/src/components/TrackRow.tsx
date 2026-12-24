@@ -372,6 +372,7 @@ export function TrackRow({
     >
       <div
         data-testid="sdk-track-row"
+        data-grip={drag ? '' : undefined}
         ref={rowRef}
         className={`relative flex flex-wrap sm:flex-nowrap items-stretch gap-1 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
         style={{
@@ -400,6 +401,7 @@ export function TrackRow({
             which buttons this panel renders */}
         {isGenerating && (
           <div
+            data-testid="sdk-generating-overlay"
             className={`absolute left-0 top-0 bottom-0 z-20 ${controlsLeft === null ? 'right-44' : ''}`}
             style={controlsLeft === null ? undefined : { width: controlsLeft }}
           >
@@ -420,6 +422,7 @@ export function TrackRow({
             buttons below stay full-opacity and interactive so the user can un-solo. */}
         <div
           data-testid="sdk-track-content"
+          data-create={onGenerate && !contentSlot && onPromptChange ? '' : undefined}
           className={`flex flex-col flex-1 min-w-[200px] sm:min-w-0 relative z-10 transition-opacity ${soloedOut ? 'opacity-40' : ''}`}
           title={soloedOut ? 'Silenced — another track is soloed' : undefined}
         >
@@ -431,6 +434,7 @@ export function TrackRow({
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onPromptChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Describe your part..."
+              enterKeyHint="go"
               aria-label={`Describe ${spokenName}`}
               disabled={isGenerating}
               className="sas-input w-full px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
@@ -441,9 +445,9 @@ export function TrackRow({
             </div>
           ) : null}
           {/* Track name, volume slider, and pan slider in horizontal row */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
+          <div data-testid="sdk-track-mix" className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
             {track.name && (
-              <span className="text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px]" title={track.name}>
+              <span className={`text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px] ${/^[a-z]+-\d{10,}/.test(track.name) ? 'hidden sm:inline' : ''}`} title={track.name}>
                 {track.name}
               </span>
             )}
@@ -487,7 +491,7 @@ export function TrackRow({
         )}
 
         {/* Right: Button grid (2 rows) - z-30 to stay above generating overlay */}
-        <div ref={controlsRef} className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
+        <div ref={controlsRef} data-testid="sdk-track-buttons" className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
           {/* Top row: [Create] [Copy] M x — Create/Copy only shown when handlers provided */}
           <div className="flex gap-1 items-center">
             {onGenerate && isGenerating && onStopGenerating ? (
