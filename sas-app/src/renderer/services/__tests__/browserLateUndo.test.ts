@@ -66,3 +66,26 @@ it('notes while something is typed or drawn add no Undo step: the call at the en
   expect(await now(api, id)).toEqual(BEFORE);
   expect(Object.keys(localStorage).filter((key) => key.includes('late-write'))).toEqual([]);
 });
+
+it('the last step of a fader that is not stored yet is there at the next opening, as one step from what was stored', async () => {
+  const { api, id } = await song();
+  const late = () => Object.keys(localStorage).filter((key) => key.includes('late-write')).length;
+  const pull = (to: number) => api.pluginHost.invoke(BASS, 'setTrackVolume', [id, to], SCENE);
+  await new Promise((next) => { setTimeout(next, 600); }); // a new pull: its first step is stored at once
+  await pull(0.4);
+  expect(late()).toBe(0); // stored, so not noted
+  const first = stored();
+  await Promise.all([pull(0.3), pull(0.25)]);
+  await pull(0.2);
+  expect(late()).toBe(1); // however many steps there were
+  const ended = stored();
+  await new Promise((next) => { setTimeout(next, 600); });
+  expect(late()).toBe(0); // stored by now
+
+  expect((await now(openPage(first), id)).volume).toBe(0.4);
+  const next = openPage(ended);
+  expect(await now(next, id)).toEqual({ ...BEFORE, volume: 0.2 });
+  expect(await next.undo.undo()).toMatchObject({ ok: true });
+  expect(await now(next, id)).toEqual({ ...BEFORE, volume: 0.4 });
+  expect(await next.undo.canUndo()).toBe(false);
+});

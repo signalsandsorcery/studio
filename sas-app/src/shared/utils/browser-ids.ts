@@ -20,12 +20,37 @@ function randomPart(length: number): string {
 }
 
 /**
+ * The ids of one edit, chosen before it is made: every one follows from `seed`, a random UUID of its own. An edit that
+ * is made again from its note then gives the very same scenes and tracks.
+ */
+export interface EditIds { readonly seed: string; drawn: number }
+let editIds: EditIds | null = null;
+
+/** Those of the edit that is being asked for or made right now. */
+export const currentEditIds = (): EditIds | null => editIds;
+
+/** Runs `make`, up to its first wait, with the ids of this edit. */
+export function withEditIds<T>(ids: EditIds | null, make: () => T): T {
+  const outer = editIds;
+  editIds = ids;
+  try { return make(); } finally { editIds = outer; }
+}
+
+/** The seed with its last 48 bits counted on: still a version 4 UUID, and 74 random bits are the edit's own. */
+function nthId(ids: EditIds): string {
+  ids.drawn += 1;
+  const last = (parseInt(ids.seed.slice(-12), 16) + ids.drawn) % 2 ** 48;
+  return ids.seed.slice(0, -12) + last.toString(16).padStart(12, '0');
+}
+
+/**
  * The id of a new scene or track, created or copied: a random UUID, the shape Desktop gives them. It is 36 bytes of
- * lower-case letters, digits and single hyphens, and it is never made from another id, a name, the clock or a
- * counter. A copy's id used to be its source's id with a suffix, so a copy of a copy of a copy outgrew the 64 bytes
+ * lower-case letters, digits and single hyphens, and it is never made from the id of another thing, a name or the
+ * clock. A copy's id used to be its source's id with a suffix, so a copy of a copy of a copy outgrew the 64 bytes
  * a playable file allows (30, 58, 86 bytes).
  */
 export function newBrowserEntityId(source: RandomSource | undefined = globalThis.crypto): string {
+  if (editIds) return nthId(editIds);
   if (source && typeof source.randomUUID === 'function') return source.randomUUID();
   // A host without randomUUID (an insecure origin, an old engine, a test host): the same version 4 layout.
   const bytes = new Uint8Array(16);

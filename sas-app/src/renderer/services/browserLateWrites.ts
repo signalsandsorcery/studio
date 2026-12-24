@@ -5,12 +5,16 @@
  * the next one makes again, through the same call and under the lock, before it shows the song. A page that is still open
  * makes its own edits, so its notes are let be.
  *
+ * The new scenes and tracks of an edit take their ids from the note's own, so the repeated edit gives the same song and
+ * not one like it.
+ *
  * With each note goes a mark of what the edit is about, as it was before. If that has changed since, somebody else edited
  * it: their work stays and the note is dropped. So a deleted track is never brought back, and one that was edited is
  * never deleted.
  */
 import { browserStorageKey } from './browserClerkLoader';
 import { BUS_FX_CALLS, TRACK_FX_CALLS } from './browserFxCalls';
+import { withEditIds, type EditIds } from './browserIds';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { rejected } from './browserProjectSession';
@@ -159,19 +163,40 @@ export function dropNotesForRoom(): boolean {
   return some;
 }
 
+/** What an edit is about: all but the value it gives. */
+function subjectOf(song: SongNow, path: string, args: Args): string {
+  const own = path === 'pluginHost.invoke' ? (args[2] as unknown[]) : args;
+  return JSON.stringify([path, song.projectId(), ...(own === args ? [] : args.slice(0, 2)), own.slice(0, own.length > 1 ? -1 : undefined)]);
+}
+
+/**
+ * Edits that are made and wait to be stored, by what they are about: the steps of a moving fader. The note of the last one
+ * stays until then, with the mark of what is stored, because that is what the next page finds.
+ */
+const unstored = new Map<string, { key: string; before: string }>();
+const markStored = (song: SongNow, note: Pick<Note, 'path' | 'args'>): string =>
+  (unstored.size > 0 ? unstored.get(subjectOf(song, note.path, note.args))?.before : undefined) ?? mark(song, note);
+/** The song is stored with all that was made, or a full storage took it back. */
+export function songIsStored(): void {
+  for (const { key } of unstored.values()) {
+    localStorage.removeItem(key);
+    noted.delete(key);
+  }
+  unstored.clear();
+}
+
 /** Edits that a panel has not asked for yet, by what they change. */
 const soon = new Map<string, { key: string; call: string }>();
 
 /** Notes an edit that the page will ask for in a moment. The last one about the same thing counts, and the call itself takes the note over. */
 export function noteEditSoon(song: SongNow, path: string, args: unknown[]): () => void {
   if (!aboutOf(path, args)) return () => {};
-  const own = path === 'pluginHost.invoke' ? (args[2] as unknown[]) : args;
-  const about = JSON.stringify([path, song.projectId(), ...(own === args ? [] : args.slice(0, 2)), own.slice(0, own.length > 1 ? -1 : undefined)]);
+  const about = subjectOf(song, path, args);
   const key = soon.get(about)?.key ?? prefix + crypto.randomUUID();
   const entry = { key, call: JSON.stringify([path, args]) };
   soon.set(about, entry);
   count += 1;
-  keep(key, { projectId: song.projectId(), path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
+  keep(key, { projectId: song.projectId(), path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: markStored(song, { path, args }) });
   return () => {
     if (soon.get(about) !== entry) return;
     soon.delete(about);
@@ -190,9 +215,11 @@ function takeOver(path: string, args: unknown[]): string | null {
   }
   return null;
 }
+/** The ids that the edit of this note gives. */
+const idsOf = (key: string): EditIds => ({ seed: key.slice(prefix.length), drawn: 0 });
 
-/** Notes an edit until it is done. Call the result with whether it was made. Other calls are let be. */
-export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (made: boolean) => void {
+/** Notes an edit until it is done. Call the result with whether it was made, and whether it waits to be stored. Other calls are let be. */
+export function holdLateEdit(song: SongNow, path: string, args: unknown[]): ((made: boolean, waits?: boolean) => void) & { ids?: EditIds } {
   if (!aboutOf(path, args)) return () => {};
   const projectId = song.projectId();
   let key = takeOver(path, args);
@@ -201,23 +228,32 @@ export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (mad
       if (key || projectId !== song.projectId()) return;
       key = prefix + crypto.randomUUID();
       count += 1;
-      keep(key, { projectId, path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
+      keep(key, { projectId, path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: markStored(song, { path, args }) });
     },
   };
   waiting.add(one);
   one.noteNow();
-  return (made) => {
+  const done = (made: boolean, waits = false): void => {
     waiting.delete(one);
     // A page that goes has its writes broken off: that is no refusal, and the next page makes the edit.
     if (!key || (!made && gone)) return;
-    localStorage.removeItem(key);
-    noted.delete(key);
+    const own = made && waits ? noted.get(key) : undefined;
+    if (own) {
+      const about = subjectOf(song, path, args);
+      const last = unstored.get(about);
+      if (last) { localStorage.removeItem(last.key); noted.delete(last.key); }
+      unstored.set(about, { key, before: last?.before ?? own.before });
+    } else {
+      localStorage.removeItem(key);
+      noted.delete(key);
+    }
     // What is still noted now follows this edit.
     for (const [other, note] of noted) {
-      const before = mark(song, note);
+      const before = markStored(song, note);
       if (before !== note.before) keep(other, { ...note, before });
     }
   };
+  return Object.assign(done, key ? { ids: idsOf(key) } : {});
 }
 
 function parse(at: string): Note | null {
@@ -265,7 +301,7 @@ export async function redoLateEdits(song: SongNow, run: (path: string, args: unk
   });
   for (const [i, { key, note }] of wanted.entries()) {
     try {
-      await run(note.path, note.args);
+      await withEditIds(idsOf(key), () => run(note.path, note.args));
       localStorage.removeItem(key);
     } catch {
       // Refused for that alone: what it was compared with is old as well.
@@ -301,6 +337,7 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
     const { area, name } = call(path);
     if (typeof area?.[name] === 'function') raw.set(path, area[name].bind(area));
   }
+  song.plugins.setOnStored(songIsStored);
   (api as { noteEdit?: unknown }).noteEdit = (path: string, args: unknown[]) => noteEditSoon(song, path, args);
   let ready: Promise<void> | null = null;
   if (Object.keys(localStorage).some((name) => name.startsWith(prefix))) {
@@ -325,11 +362,11 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
       let made = false;
       try {
         if (ready) await ready;
-        const answer = await run(...given);
+        const answer = await withEditIds(done.ids ?? null, () => run(...given));
         made = !rejected(answer);
         return answer;
       } finally {
-        done(made);
+        done(made, song.plugins.hasWaitingSteps());
       }
     };
   }

@@ -57,7 +57,7 @@ async function songs(api: Api): Promise<Songs> {
     for (const { id, length_bars } of project.scenes) {
       const tracks = await api.pluginHost.invoke(SYNTH, 'getPluginTracks', [], id) as { id: string; name: string }[];
       const parts: unknown[] = [];
-      for (const { id: track, name } of tracks) parts.push([name, await api.pluginHost.invoke(SYNTH, 'readMidiNotes', [track], id)]);
+      for (const { id: track, name } of tracks) parts.push([track, name, await api.pluginHost.invoke(SYNTH, 'readMidiNotes', [track], id)]);
       // An animation names the tracks it moves: in a copied scene the copies.
       const moved = (stored.scenes?.[id]?.animations ?? []).map(({ type, targets }) => [type, targets.map((target) => tracks.find((t) => t.id === target)?.name ?? 'no track here')]);
       scenes.push([id, length_bars, parts, moved]);
@@ -122,7 +122,21 @@ const ACTIONS: Readonly<Record<string, (at: Awaited<ReturnType<typeof start>>) =
   'a new scene': ({ api }) => api.projectBinding.createScene('Bridge'),
   'a scene is deleted': ({ api, scene }) => api.projectBinding.deleteScene(scene),
   'a scene is copied': ({ api, scene }) => api.projectBinding.duplicateScene(scene),
+  'a new track': async ({ api, scene }) => ({ success: true, track: await api.pluginHost.invoke(SYNTH, 'createTrack', [{ name: 'Lead' }], scene) }),
+  'a track is copied': async ({ api, scene }) => {
+    const [low] = await api.pluginHost.invoke(SYNTH, 'getPluginTracks', [], scene) as { id: string }[];
+    return { success: true, track: await api.pluginHost.invoke(SYNTH, 'duplicateTrack', [low!.id], scene) };
+  },
+  'a track is brought from another scene': async ({ api, scene }) => {
+    const { project } = await api.projectBinding.getCurrentProject();
+    const from = project.scenes.find(({ id }) => id !== scene)!.id;
+    const [low] = await api.pluginHost.invoke(SYNTH, 'getPluginTracks', [], from) as { id: string }[];
+    return { success: true, track: await api.pluginHost.invoke(SYNTH, 'importTrack', [{ sourceSceneId: from, sourceTrackId: low!.id }], scene) };
+  },
 };
+
+/** Each writes the song once: there is no moment at which a part of it is stored. */
+const AT_ONCE = ['a new scene', 'a new track', 'a track is copied', 'a track is brought from another scene'];
 
 describe('a page that dies between two writes', () => {
   beforeEach(() => { window.prompt = () => 'Copy'; });
@@ -159,7 +173,8 @@ describe('a page that dies between two writes', () => {
         wrong.push(`${label}: ${id} is ${is}`);
       }
     }
-    expect(writes.length).toBeGreaterThan(name === 'a new scene' ? 0 : 1);
+    const ofTheSong = writes.filter(([key]) => !/late-write|writer-revision/.test(key));
+    if (AT_ONCE.includes(name)) expect(ofTheSong).toHaveLength(1); else expect(ofTheSong.length).toBeGreaterThan(1);
     expect(wrong).toEqual([]);
   }, 120_000);
 });

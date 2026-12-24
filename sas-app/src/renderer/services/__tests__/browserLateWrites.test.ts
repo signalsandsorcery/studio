@@ -13,6 +13,8 @@ const song = {
     listSceneTracks: () => tracks,
     getTrackInfo: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
     captureTrack: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
+    hasWaitingSteps: () => false,
+    setOnStored: () => undefined,
   },
 } as unknown as SongNow;
 
