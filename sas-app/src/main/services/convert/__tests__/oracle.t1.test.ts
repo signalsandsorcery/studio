@@ -171,6 +171,13 @@ describeLab('T1s: the pinned fswatch recorder judges the null run and the syscal
     expect(diffV1(before, fingerprint())).toEqual([]);
   });
 
+  it('a write inside the run\'s own folder is seen and allowed', () => {
+    const own = path.join(scratch, 'made.json');
+    const log = recorded('outside-dest', { input: fx.media.kick, outside: own }, scratch).log;
+    expect(parseFswatchLog(log).records.filter((r) => r.locations?.includes(own) && r.write)).not.toEqual([]);
+    expect(t1sGreen(judge(log))).toBe(true);
+  });
+
   it('mutant: a source sample opened O_RDWR without writing is caught (T1 alone cannot see it)', () => {
     const before = fingerprint();
     const j = judge(recorded('rdwr-sample', { input: fx.media.kick, sample: fx.media.kick }, scratch).log);
