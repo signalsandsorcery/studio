@@ -3,6 +3,7 @@
  * failed): the api / engine / database / auth / project lines `sas status`
  * prints. The engine is PEEKED, never connected; here it reads as down.
  */
+import { FOREIGN_PAGES, FROM_HERE } from './local-pages.fixture';
 import http from 'http';
 import os from 'os';
 import { SASApiServer } from '../api-server';
@@ -47,8 +48,8 @@ describe('GET /api/v1/status (S-135)', () => {
     delete process.env.SAS_API_PORT;
   });
 
-  const asked = (host: string, method: string, path: string): Promise<number | undefined> => new Promise((resolve, reject) => {
-    http.request({ host: '127.0.0.1', port: PORT, path, method, headers: { Host: host } }, (res) => { res.destroy(); resolve(res.statusCode); }).on('error', reject).end();
+  const asked = (host: string, method: string, path: string, more: Record<string, string> = {}): Promise<number | undefined> => new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port: PORT, path, method, headers: { Host: host, ...more } }, (res) => { res.destroy(); resolve(res.statusCode); }).on('error', reject).end();
   });
   const ROUTES = [['GET', '/api/v1/health'], ['GET', '/api/v1/events/stream'], ['POST', '/api/v1/execute'], ['OPTIONS', '/api/v1/execute']] as const;
 
@@ -56,6 +57,15 @@ describe('GET /api/v1/status (S-135)', () => {
     for (const host of [`evil.example:${PORT}`, 'localhost.evil.example', '192.168.1.7']) {
       expect([host, ...await Promise.all(ROUTES.map(([method, path]) => asked(host, method, path)))]).toEqual([host, 403, 403, 403, 403]);
     }
+  });
+
+  it('refuses a page from elsewhere that asks 127.0.0.1 itself, also where a route needs no body; a page of this computer and a program are served', async () => {
+    const host = `127.0.0.1:${PORT}`;
+    for (const page of FOREIGN_PAGES) {
+      const got = await Promise.all([...ROUTES, ['POST', '/api/v1/runs'], ['POST', '/api/v1/jobs/x/cancel']].map(([method, path]) => asked(host, method!, path!, page)));
+      expect([page, new Set(got)]).toEqual([page, new Set([403])]);
+    }
+    for (const page of FROM_HERE) expect([page, await asked(host, 'GET', '/api/v1/health', page)]).toEqual([page, 200]);
   });
 
   it('answers by every name of this computer, and by its network names once it was opened to the network', async () => {
