@@ -75,28 +75,29 @@ export function disconnectCoreFader(fader: CoreFader): void {
   for (const node of fader.nodes) node.disconnect();
 }
 
-/** The last ramp of a gain, for the browser that cannot hold one at the value it has come to. */
-const ramps = new WeakMap<AudioParam, { from: number; to: number; begin: number; end: number }>();
+/** The last ramp of a gain. `under`: it took over from one that was still under way. */
+const ramps = new WeakMap<AudioParam, { from: number; to: number; begin: number; end: number; under: boolean }>();
 
+/**
+ * The page's clock runs behind the sound, so each order names a value and a moment that is still to come. A ramp from
+ * where `cancelAndHoldAtTime` stopped has no such start: now and then Chrome began it at 0, and the whole sound fell to
+ * silence and came back in 50 ms. A gain that is to stay as it is gets no order at all.
+ */
 function rampTo(ctx: BaseAudioContext, param: AudioParam, target: number, ramp: number): void {
-  const now = ctx.currentTime;
-  if (typeof param.cancelAndHoldAtTime === 'function') {
-    param.cancelAndHoldAtTime(now);
-    param.linearRampToValueAtTime(target, now + ramp);
-    return;
-  }
-  // That browser's clock is far behind as well: a ramp from its "now" would arrive half over, as a step.
-  const begin = now + clockLag(ctx);
   const last = ramps.get(param);
-  const under = last && begin > last.begin && begin < last.end;
+  if (target === (last ? last.to : param.value)) return;
+  const late = ctx.currentTime + clockLag(ctx);
+  // Two orders at one moment: the later one takes the place of the other.
+  const again = last !== undefined && late <= last.begin;
+  const begin = again ? last.begin : late;
+  const under = again ? last.under : last !== undefined && begin < last.end;
   let from = param.value;
-  if (last && begin < last.end) from = under ? last.from + (last.to - last.from) * (begin - last.begin) / (last.end - last.begin) : last.from;
-  else if (last) from = last.to;
+  if (last) from = again ? last.from : under ? last.from + (last.to - last.from) * (begin - last.begin) / (last.end - last.begin) : last.to;
   param.cancelScheduledValues(begin);
   // A ramp under way goes on to where the new one begins.
   if (under) param.linearRampToValueAtTime(from, begin); else param.setValueAtTime(from, begin);
   param.linearRampToValueAtTime(target, begin + ramp);
-  ramps.set(param, { from, to: target, begin, end: begin + ramp });
+  ramps.set(param, { from, to: target, begin, end: begin + ramp, under });
 }
 
 /** Move one gain as the Core's fader moves: a straight ramp from the value playing now. */
@@ -107,7 +108,7 @@ export function rampGain(ctx: BaseAudioContext, param: AudioParam, target: numbe
 function stepTo(param: AudioParam, target: number, now: number): void {
   param.cancelScheduledValues(now);
   param.setValueAtTime(target, now);
-  ramps.set(param, { from: target, to: target, begin: now, end: now });
+  ramps.set(param, { from: target, to: target, begin: now, end: now, under: false });
 }
 
 // `immediate` is for a fader that has just been created: it starts at its value, with no ramp from unity.
