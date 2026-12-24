@@ -120,15 +120,6 @@ export interface ApiResponse<T> {
 }
 
 /**
- * Token limit error with detailed usage information
- */
-export interface TokenLimitError {
-  isTokenLimit: true;
-  usageInfo: TokenUsageInfo;
-  message: string;
-}
-
-/**
  * Gateway user profile
  */
 export interface GatewayUser {

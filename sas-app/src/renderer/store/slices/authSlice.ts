@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { LLMProvider } from '../../services/llm/types';
+import type { LLMProvider } from '../../../shared/types/llm-types';
 import { getMe, startLogin, logout, GatewayUser } from '../../services/api/gateway-client';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 import type { ProfileFetchFailureCategory } from '../../../shared/types/gateway-client.types';
