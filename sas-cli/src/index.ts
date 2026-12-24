@@ -9,7 +9,6 @@
 import { Command } from 'commander';
 import { setJsonMode, setColorMode } from './output';
 import { registerStatusCommand } from './commands/status';
-import { registerLogsCommand } from './commands/logs';
 import { registerDeckCommand } from './commands/deck';
 import { registerFxCommand } from './commands/fx';
 import { registerAudioCommand } from './commands/audio';
@@ -66,7 +65,6 @@ program
 
 // Register command groups
 registerStatusCommand(program);
-registerLogsCommand(program);
 registerDeckCommand(program);
 registerFxCommand(program);
 registerAudioCommand(program);

@@ -20,7 +20,7 @@ MCP-child and bridge code that survives is residue, not architecture.
 | **sas-stem-splitter** | C++ (demucs.cpp) | stem separation; bundled | in-repo (+ submodule `demucs.cpp`) |
 | **sas-arranger** | TS (npm workspaces) | `contract` (the arrangement ops engine + the export contract), `generator` (the brain), `ui` (the timeline editor), `web` (the cloud SPA) | in-repo |
 | **sas-gateway** | Python / FastAPI | Fly.io: Clerk auth and tiers, Gemini and Lyria proxy, the arranger cloud API with CAS sync, a render worker on Tigris, CLAP embeddings, the hosted SPA at `/arranger` | in-repo |
-| **sas-cli** | TS | the manifest-driven `sas` CLI (`sas refresh` generates a subcommand per action); the app also builds and installs an in-tree `sas` | in-repo |
+| **sas-cli** | TS | a second `sas` for work from a source tree, in no release; the one that Studio installs is `sas-app/cli` | in-repo |
 | **sas-ableton-extension** | TS | an Ableton Live 12 Extensions SDK extension that imports an S&S export bundle; staged into the app | in-repo |
 | **sas-plugin-sdk** | TS | `@signalsandsorcery/plugin-sdk`: the PluginHost contract and panel-core; public, published to npm by CI | submodule |
 | Panel packages | TS | drum, instrument, synth, bass, ensemble, arpeggiator, pad, loops, animate, mix-assets, stems, recorder, chat, text2voice and freesound | submodules consumed as `file:` dependencies |

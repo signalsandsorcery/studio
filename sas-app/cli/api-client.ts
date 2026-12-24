@@ -25,8 +25,8 @@ export interface ToolInfo {
     required?: string[];
   };
   prerequisites?: ReadonlyArray<string>;
-  /** The words the tool goes by, for example `bus set-fx`. */
-  cli?: { command?: string };
+  /** The words the tool goes by, for example `bus set-fx`, and how it is used. */
+  cli?: { command?: string; examples?: string[] };
   outputs?: {
     type: 'object';
     properties?: Record<string, { type?: string; description?: string; source?: string }>;

@@ -8,7 +8,7 @@
  * Common pattern:
  *   1. Run the suite — `latest.json` lands in errantry-tests/baselines/
  *   2. Copy it: cp baselines/latest.json baselines/before.json
- *   3. Edit help text or error messages in sas-cli
+ *   3. Edit help text or error messages in sas-app/cli
  *   4. Rebuild + re-run the suite — new latest.json
  *   5. Diff: node errantry-tests/scripts/diff-baselines.mjs \
  *            errantry-tests/baselines/before.json \

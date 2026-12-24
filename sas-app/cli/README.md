@@ -1,14 +1,19 @@
-# `sas` — in-tree CLI build
+# `sas`, the command line of Studio
 
-> **Two `sas` entrypoints exist in this repository:**
-> 1. **In-tree `sas-app` CLI (linked here):** `sas-app/cli/sas.ts` → `sas-app/dist/cli/sas.js`, mapped by `sas-app/package.json` (`"bin": { "sas": "./dist/cli/sas.js" }`) and built with `npm run build:cli` (or `npm run build:cli && npm link`). This is the binary used by Errantry tests, `/usr/local/bin/sas`, and `host.getCliPaths()`.
-> 2. **Standalone `sas-cli`:** [`../../sas-cli/`](../../sas-cli/) (`../../sas-cli/README.md`), built separately (`sas-cli/dist/index.js`). It uses different command grammar (`sas run ... -p ...`, `sas plan`, bare `key=value`, `--host`/`--port`/`--json`) and human output by default.
->
-> The linked `sas` also runs the forms that a tool's `cli.examples` and the app's next steps are written in: `sas run <action> -p key=value`, a tool by its words (`sas scene create "Verse"`), and `--json-body '{…}'`. `--host`, `--port` and bare `key=value` belong to `sas-cli` only.
+This is the `sas` that Studio installs, on the Mac, on Windows and with the `.deb`: `cli/sas.ts`, built with
+`npm run build:cli` to `dist/cli/sas.js`. The app's hints and next steps, the examples of its tools, `host.getCliPaths()`
+and the tests all mean this one.
 
-## Quickstart for the linked `sas-app` CLI (`dist/cli/sas.js`)
+It answers in JSON. It takes a tool by its name (`sas scene_create --name Verse`), by its words
+(`sas scene create Verse`), and in the form that hints are written in (`sas run scene_create -p name=Verse`).
+`sas help <action>` shows a tool's parameters and examples.
 
-The linked `sas` CLI is an HTTP client for a **running Signals & Sorcery Electron app** API server (default `http://127.0.0.1:7655`; it does not run standalone offline against the engine).
+[`sas-cli`](../../sas-cli/) in this repository is another program of the same name, for work from a source tree only. No
+release contains it, and nothing in the app needs it.
+
+## Quickstart
+
+`sas` is an HTTP client for a **running Signals & Sorcery Electron app** API server (default `http://127.0.0.1:7655`; it does not run standalone offline against the engine).
 
 ### Start and quit
 
@@ -102,38 +107,13 @@ sas arrangement export --outputs '["sasplay"]' --path "/path/to/folder"
 
 `export_audio` queues a background job (`{ jobId, status: "queued" }`) and writes outside the app sandbox; inspect or wait on jobs with `sas jobs list`, `sas jobs get <id>`, `sas jobs wait <id>`, or `sas jobs cancel <id>`.
 
----
-
-This directory hosts the **in-tree CLI build** that ships inside the
-`sas-app` package. It is bin-mapped from
-`sas-app/package.json` and produced by:
+## From a source tree
 
 ```bash
-npm run build:cli   # → dist/cli/sas.js (executable)
+npm run build:cli   # dist/cli/sas.js
+npm link            # it is `sas` on your PATH
 ```
 
-It is the binary the **Errantry test harness** picks up via
-`npm run build:cli && npm link`.
-
-For architectural context on the planning system and prerequisite graph in the standalone [`sas-cli`](../../sas-cli/) package, see [`../../sas-cli/README.md`](../../sas-cli/README.md) (keeping in mind that standalone `sas-cli` flags and subcommands differ from `dist/cli/sas.js` as documented above).
-
-## One CLI (chat-to-DAW M0, S-392): why this directory still exists
-
-The design deletes this directory once `sas-cli` (generated from the tool manifest, `ToolDefinition.cli`) is the
-only `sas`. S-392 did the generator side (the manifest's `readOnly` / `consentClass` / `asyncJob` in generated help;
-`sas runs …` / `sas skill …` from `cli.command`; `SAS_RUN_ID` → `X-SAS-Run-Id` in both binaries) and left the deletion,
-because these still need the in-tree build (`dist/cli/sas.js`):
-
-- `src/main/ipc-cli-install.ts` (`resolveInstallParams`) + `src/main/services/cli-installer.ts`: the installed
-  `/usr/local/bin/sas` wrapper runs `dist/cli/sas.js` via `ELECTRON_RUN_AS_NODE`. Shipping `sas-cli` instead needs it
-  bundled into the app (a `file:` dependency or a build step + `build.files` / `asarUnpack` + its axios / commander /
-  eventsource runtime deps) — a packaging change and an `npm install`.
-- `host.getCliPaths()` (`src/main/services/plugin-host-mixins/host-services.ts`, SDK `plugin-sdk.types.ts`): returns
-  `dist/cli/sas.js`; `sas-chat-plugin` spawns it for its `SAS_CHAT_TOOL_TRANSPORT=cli` rollback.
-- Errantry's CLI suite (`errantry-tests/helpers/cli.ts`) drives `dist/cli/sas.js`; its scenarios and baselines use
-  this binary's grammar (`sas <action> --flag value`, compact JSON by default). `sas-cli` prints human output unless
-  `--json` and parses flags differently, so a switch re-baselines Errantry (real tokens: Steve's word).
-- `package.json`: `bin.sas`, `build` / `build:cli`, `build.files` `dist/cli/**/*`; `tsconfig.cli.json`;
-  `scripts/make-executable.js`.
-- Docs: this README, `README.md` (CLI install section), `errantry-tests/README.md`, `errantry-tests-pi/README.md`,
-  the docs site (`src/automation/{for-agents,cli-reference,README}.md`), the `tool-authoring` / `build-release` skills.
+It runs on Node alone, with no packages of its own. The installed command starts it with the app's own Electron
+(`ELECTRON_RUN_AS_NODE`); `src/main/services/cli-installer.ts` writes that command, `src/main/ipc-cli-install.ts` says from
+where. `COMMANDS` in `sas.ts` lists its own commands: the help is printed from it, and the feature census counts it.

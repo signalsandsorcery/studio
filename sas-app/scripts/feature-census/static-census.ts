@@ -11,7 +11,7 @@
  *  - PluginHost methods: the SDK interface's members (AST) with the host-method ledger's entry;
  *  - panels: the builtins array of src/plugins/index.ts (AST) with each package's manifest id and name;
  *  - Settings sections: the `<CollapsibleSection title=…>` elements of the Settings window (AST);
- *  - CLI commands: the static `sas` commands, built by sas-cli's own register functions (its committed dist);
+ *  - CLI commands: the commands of the installed `sas` itself, from its own list (cli/sas.ts);
  *  - preview limitations: PREVIEW_LIMITATIONS (refused by design, so their tools are recorded, not lost).
  *
  * Pure: reads files and modules only. census.js runs it with HOME pointed at a scratch dir.
@@ -104,7 +104,7 @@ export const SOURCES = {
   plugins: 'src/plugins/index.ts',
   settings: 'src/renderer/components/Settings.tsx',
   preview: 'src/shared/preview/preview-limitations.ts',
-  cliDist: '../sas-cli/dist',
+  cli: 'cli/sas.ts',
 } as const;
 
 interface RegisteredTool {
@@ -371,41 +371,15 @@ export function collectSettingsSections(appDir: string): string[] {
   return titles;
 }
 
-interface CommanderLike {
-  commands: CommanderLike[];
-  name(): string;
-}
-
-/** The static `sas` CLI commands (`group sub …`), from sas-cli's register functions; the generated per-tool ones are the tools. */
+/** The installed program's own commands (`jobs wait`, `command add` …), from the list its help prints; the others are the tools. */
 export function collectCliCommands(appDir: string): string[] {
-  const dist = path.join(appDir, SOURCES.cliDist);
-  const { Command } = load<{ Command: new () => CommanderLike }>(path.dirname(dist), 'node_modules/commander');
-  const program = new Command();
-  const files = [
-    ...fs
-      .readdirSync(path.join(dist, 'commands'))
-      .filter((f) => f.endsWith('.js'))
-      .map((f) => path.join('commands', f)),
-    'generated-commands.js',
-  ].sort();
-  for (const rel of files) {
-    const mod = load<Record<string, unknown>>(dist, rel);
-    for (const [key, fn] of Object.entries(mod)) {
-      // registerGeneratedCommands builds one command per tool from a cached manifest: the tools section covers those.
-      if (/^register[A-Z]\w*$/.test(key) && key !== 'registerGeneratedCommands' && typeof fn === 'function') {
-        (fn as (p: CommanderLike) => void)(program);
-      }
-    }
-  }
-  const out: string[] = [];
-  const walk = (cmd: CommanderLike, prefix: string): void => {
-    for (const sub of cmd.commands) {
-      const full = prefix ? `${prefix} ${sub.name()}` : sub.name();
-      out.push(full);
-      walk(sub, full);
-    }
-  };
-  walk(program, '');
+  const { COMMANDS } = load<{ COMMANDS: readonly (readonly [string, string])[] }>(appDir, SOURCES.cli);
+  const out = COMMANDS.flatMap(([usage]) => {
+    const words = usage.split(' ');
+    const end = words.findIndex((word) => /^[<["-]/.test(word));
+    const [first, choice = ''] = end < 0 ? words : words.slice(0, end);
+    return first === undefined ? [] : choice.split('|').map((one) => `${first} ${one}`.trim());
+  });
   return [...new Set(out)].sort();
 }
 

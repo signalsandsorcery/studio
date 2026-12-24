@@ -54,13 +54,6 @@ const PACKAGES = [
   'sas-arranger/packages/ui',
   'Errantry/packages/core',
   'Errantry/packages/electron-bridge',
-  // Not a file: dependency, and NOT a submodule — a plain tracked directory.
-  // sas-app's Tier-3 suite (src/__tests__/integration/cli-end-to-end.test.ts)
-  // spawns `sas-cli/dist/index.js` as a child process. That dist IS committed,
-  // so the suite's "skip if not built" guard is always satisfied, but
-  // sas-cli/node_modules is gitignored — without this entry the CLI dies at
-  // `require('commander')` and all 19 Tier-3 tests fail on a fresh checkout.
-  'sas-cli',
 ];
 
 /**

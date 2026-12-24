@@ -64,26 +64,31 @@ const EXIT_CODES = `EXIT CODES
   2  The parameters of an action were not understood; it was not run
   4  jobs wait: the time is over and the job still runs`;
 
+/** The program's own commands: how each is written, and what it does. Every tool of the app is one more. */
+export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
+  ['<action> [--key value]...', 'Run a tool action by name'],
+  ['run <action> [-p key=value]...', "The same, as the app's hints write it"],
+  ['<words> [--key value]...', `The same, by its words (for example: ${PROGRAM} scene create)`],
+  ['list-actions', 'List the curated tool actions'],
+  ['tool_search --query "<terms>"', 'Search for tools (incl. hidden ones) by topic'],
+  ['help [action]', 'Show usage for a specific action'],
+  ['health', 'Check that the API is reachable'],
+  ['start [--no-window]', 'Start Studio and wait until it can work; without a window nothing is shown or asked'],
+  ['quit', 'Quit Studio as its menu does; the open song is kept'],
+  ['command add|remove|status', 'Windows: put sas on your PATH, take it off, or say which sas runs'],
+  ['status', 'Say what runs: API, engine, database, sign-in, project'],
+  ['events stream [--filter <name>]', 'Stream typed domain events (SSE); with a filter, those with it in their name'],
+  ['jobs list [--status <s>]', 'List background jobs'],
+  ['jobs get <id>', "Get one job's state"],
+  ['jobs wait <id> [--timeout <ms>]', 'Wait until a job ends (default: five minutes)'],
+  ['jobs cancel <id>', 'Cancel a running job'],
+];
+
 function topLevelHelp(): string {
   return `${PROGRAM} — Signals & Sorcery Studio CLI
 
 USAGE
-  ${PROGRAM} <action> [--key value]...        Run a tool action by name
-  ${PROGRAM} run <action> [-p key=value]...   The same, as the app's hints write it
-  ${PROGRAM} <words> [--key value]...         The same, by its words (for example: ${PROGRAM} scene create)
-  ${PROGRAM} list-actions                     List the curated tool actions
-  ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
-  ${PROGRAM} help [action]                    Show usage for a specific action
-  ${PROGRAM} health                           Check that the API is reachable
-  ${PROGRAM} start [--no-window]              Start Studio and wait until it can work; without a window nothing is shown or asked
-  ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
-  ${PROGRAM} command add|remove|status        Windows: put sas on your PATH, take it off, or say which sas runs
-  ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
-  ${PROGRAM} events stream [--filter <name>]  Stream typed domain events (SSE); with a filter, those with it in their name
-  ${PROGRAM} jobs list [--status <s>]         List background jobs
-  ${PROGRAM} jobs get <id>                    Get one job's state
-  ${PROGRAM} jobs wait <id> [--timeout <ms>]  Wait until a job ends (default: five minutes)
-  ${PROGRAM} jobs cancel <id>                 Cancel a running job
+${COMMANDS.map(([usage, does]) => `  ${PROGRAM} ${usage.padEnd(32)}${does}`).join('\n')}
 
 ON EVERY ACTION
   --json '{…}'             The parameters as JSON; --json @plan.json from a file, --json - from what is piped in
@@ -135,6 +140,8 @@ function actionHelp(tool: ToolInfo): string {
       lines.push(`  --${camelToKebab(key)} <${t}>${req}${desc}`);
     }
   }
+  if (tool.cli?.command) lines.push('', 'BY ITS WORDS', `  ${PROGRAM} ${tool.cli.command}`);
+  if (tool.cli?.examples?.length) lines.push('', 'EXAMPLES', ...tool.cli.examples.map((example) => `  ${example}`));
   if (tool.prerequisites && tool.prerequisites.length > 0) {
     lines.push('');
     lines.push('PREREQUISITES');

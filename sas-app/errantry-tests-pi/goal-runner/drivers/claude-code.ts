@@ -4,8 +4,8 @@
  * REAL TOKENS. It refuses to start unless `SAS_GOAL_RUNNER_REAL_TOKENS=1` (guard.ts); never run it without Steve's
  * word. When allowed it:
  * - starts the recording door proxy in front of the app, and puts a `sas` SHIM first on the child's PATH that pins
- *   the real `sas` to the proxy (`--host/--port` for sas-cli, which ignores `SAS_API_URL` and would otherwise reach
- *   whatever `~/.sas/config.json` names — possibly the user's own app; `--api` for the in-tree CLI), with
+ *   the real `sas` to the proxy (`--api` for the installed one; `--host/--port` for the package sas-cli, which ignores
+ *   `SAS_API_URL` and would otherwise reach whatever `~/.sas/config.json` names, possibly the user's own app), with
  *   `SAS_RUN_ID` set so every `sas` call is bound to the run;
  * - runs `claude -p <prompt> --output-format json` with only `Bash(sas:*)` allowed and no MCP servers (the harness
  *   uses the CLI door only), the goal's cost budget as `--max-budget-usd`, and kills it when the wall clock runs out;
@@ -43,7 +43,7 @@ export interface ClaudeCodeOptions {
   claudeBin?: string;
   /** The real `sas` executable the shim wraps (default: `sas` on PATH). */
   sasBin?: string;
-  /** Which CLI that is: sas-cli (manifest-driven, default) or the in-tree sas-app/cli. */
+  /** Which CLI that is: the installed one, sas-app/cli (default), or the package sas-cli. */
   sasFlavor?: SasFlavor;
   /** Where the shim dir is made (default the OS temp dir); test seam. */
   shimRoot?: string;
@@ -181,7 +181,7 @@ export class ClaudeCodeDriver implements Driver {
     let shimDir: string | null = null;
     try {
       const prompt = buildClaudePrompt(ctx.goal, ctx.goalId);
-      shimDir = writeSasShim(this.opts.shimRoot ?? os.tmpdir(), realSas, proxy.url, this.opts.sasFlavor ?? 'sas-cli');
+      shimDir = writeSasShim(this.opts.shimRoot ?? os.tmpdir(), realSas, proxy.url, this.opts.sasFlavor ?? 'in-tree');
       const pathParts = [shimDir, ctx.env.PATH].filter((p: string | undefined): p is string => typeof p === 'string' && p !== '');
       const env: NodeJS.ProcessEnv = {
         ...ctx.env,

@@ -55,7 +55,7 @@ OPTIONS
   --settle-ms <n>      how long the event capture waits for in-flight frames (default 300)
   --claude-bin <path>  claude-code: the claude executable (default: claude on PATH)
   --sas-bin <path>     claude-code: the real sas the agent's shim wraps (default: sas on PATH)
-  --sas-flavor <f>     claude-code: sas-cli (default) | in-tree — how the shim pins sas to the recording proxy
+  --sas-flavor <f>     claude-code: in-tree (default) | sas-cli — how the shim pins sas to the recording proxy
   --model <id>         claude-code: --model for the child
   --list               list the goals and exit
   --validate           validate every goal and trace (no door) and exit
@@ -107,7 +107,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     settleMs: 300,
     claudeBin: null,
     sasBin: null,
-    sasFlavor: 'sas-cli',
+    sasFlavor: 'in-tree',
     model: null,
     list: false,
     validate: false,

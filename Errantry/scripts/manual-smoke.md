@@ -86,7 +86,7 @@ down — that's the entire point of the framework.
 ## Iterate on help-text or error messages
 
 1. Run the scenario; record metrics (especially `frictionScore`).
-2. Edit the relevant help text or error message in `sas-cli/`.
+2. Edit the relevant help text or error message in `sas-app/cli/`.
 3. Rebuild + re-run.
 4. Compare: did the friction drop? Did `helpInvocations` change?
 
