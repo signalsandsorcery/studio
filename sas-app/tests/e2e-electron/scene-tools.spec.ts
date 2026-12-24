@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { keepCalls, whySilent } from './engine-calls';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
@@ -103,7 +104,8 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     }
   });
 
-  test('after a panel\'s Play the marked scene, the panel\'s tracks and the sound are the scene it named', async ({ page }, info) => {
+  test('after a panel\'s Play the marked scene, the panel\'s tracks and the sound are the scene it named', async ({ page, electronApp }, info) => {
+    await keepCalls(electronApp);
     const { sceneId, ids: [loud] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
     writeFileSync(info.outputPath('soft.wav'), tone(480, 0.025));
@@ -134,7 +136,9 @@ test.describe('Scene tools in a disposable desktop profile', () => {
       await tool(page, 'scene_activate', { sceneId: left, nonce: Math.random() });
       await playIt(scene);
       await isAt(scene, track, who);
-      expect(Math.abs(await level(page) - levels[scene]!), `${who}: the sound is that scene's`).toBeLessThan(2);
+      const now = await level(page);
+      const why = now < -60 ? `\n${await whySilent(electronApp, page)}` : '';
+      expect(Math.abs(now - levels[scene]!), `${who}: the sound is that scene's${why}`).toBeLessThan(2);
     }
     // The musician's next click counts again.
     await page.locator(`[data-scene-id="${sceneId}"]`).first().click();
