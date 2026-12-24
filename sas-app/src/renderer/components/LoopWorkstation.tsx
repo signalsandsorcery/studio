@@ -865,8 +865,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       const activeScene = project.scenes.find(s => s.id === sceneId);
       return activeScene || null;
     }
-    // Backward compatibility: Convert currentLoop to a scene-like object
-    if (project?.currentLoop) {
+    // Backward compatibility: Convert currentLoop to a scene-like object. Never for a deck: a song without scenes has
+    // none to play or to describe, and what is written to a made-up one is lost.
+    if (!deckId && project?.currentLoop) {
       return {
         id: 'legacy_scene',
         name: 'Scene 1',
@@ -3080,7 +3081,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     console.log(`[LoopWorkstation] handlePlayPause called - deckId=${deckId}, deckState.isPlaying=${deckState?.isPlaying}, isPlaying=${isPlaying}, timestamp=${Date.now()}`);
 
     // The app can have a scene that this page has not read yet: ask, then press again with it.
-    if (!getActiveScene()) {
+    // What is playing can always be stopped.
+    if (!getActiveScene() && !deckState?.isPlaying) {
       await withChosenScene(() => { void playPauseRef.current(); });
       return;
     }
