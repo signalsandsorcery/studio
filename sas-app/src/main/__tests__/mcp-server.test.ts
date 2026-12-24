@@ -9,6 +9,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { allowedHostNames } from '../local-hosts';
+import { FOREIGN_PAGES, FROM_HERE } from './local-pages.fixture';
 import { SasMcpServer } from '../mcp-server';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -445,8 +446,8 @@ describe('Lifecycle — SSE + discovery file', () => {
     fs.rmSync(mockRuntimeDir, { recursive: true, force: true });
   });
   /** The status of a request that names this host. */
-  const asked = (host: string, method: string, route: string): Promise<number> => new Promise((resolve, reject) => {
-    const request = http.request({ host: '127.0.0.1', port, path: route, method, headers: { host, 'content-type': 'application/json' }, agent: false }, (res) => { resolve(res.statusCode ?? 0); res.destroy(); });
+  const asked = (host: string, method: string, route: string, more: Record<string, string> = {}): Promise<number> => new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, path: route, method, headers: { host, 'content-type': 'application/json', ...more }, agent: false }, (res) => { resolve(res.statusCode ?? 0); res.destroy(); });
     request.on('error', reject);
     request.end(method === 'POST' ? '{}' : undefined);
   });
@@ -468,6 +469,15 @@ describe('Lifecycle — SSE + discovery file', () => {
     for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`, `host.docker.internal:${port}`]) {
       expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'GET', '/health')]).toEqual([host, 200, 200]);
     }
+  });
+
+  it('a page from elsewhere that asks 127.0.0.1 itself is refused on every route; a page of this computer and a program are served', async () => {
+    await begin();
+    const host = `127.0.0.1:${port}`;
+    for (const page of FOREIGN_PAGES) {
+      expect([page, await asked(host, 'GET', '/sse', page), await asked(host, 'POST', '/message?sessionId=x', page), await asked(host, 'GET', '/health', page)]).toEqual([page, 403, 403, 403]);
+    }
+    for (const page of FROM_HERE) expect([page, await asked(host, 'GET', '/sse', page), await asked(host, 'GET', '/health', page)]).toEqual([page, 200, 200]);
   });
 
   it('a client connects by the address in the discovery file, and its messages are taken', async () => {

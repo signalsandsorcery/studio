@@ -48,7 +48,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // importing from `'zod/v3'` keeps Zod schema types compatible with
 // `McpServer.registerTool` without bumping the project off v3.
 import { z } from 'zod/v3';
-import { onlyByOwnNames } from './local-hosts';
+import { onlyFromHere } from './local-hosts';
 import { getRuntimeDir } from '../shared/paths';
 import path from 'path';
 import fs from 'fs';
@@ -397,7 +397,7 @@ export class SasMcpServer {
     }
     // Tools run here without a sign-in, so a web page must not reach them under a name of its own. The names are read
     // anew for each request: a computer changes its network while the app runs.
-    app.use(onlyByOwnNames(bindHost));
+    app.use(onlyFromHere(bindHost));
     app.use(express.json({ limit: '5mb' }));
 
     app.get('/health', (_req: Request, res: Response) => {

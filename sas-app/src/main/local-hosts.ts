@@ -1,5 +1,6 @@
 import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import type { RequestHandler } from 'express';
+import type { IncomingHttpHeaders } from 'http';
 import { isIP } from 'net';
 import * as os from 'os';
 
@@ -22,6 +23,24 @@ export function allowedHostNames(bindHost: string): string[] {
   return [...LOCAL, inUrl(bindHost).toLowerCase(), name, `${name.replace(/\.local$/, '')}.local`, ...addresses];
 }
 
-/** Refuses (403) whatever is asked by another name than this computer's, before its body is read. */
-export const onlyByOwnNames = (bindHost: () => string): RequestHandler =>
-  (req, res, next) => hostHeaderValidation(allowedHostNames(bindHost()))(req, res, next);
+/** A page that this computer itself serves on any port: the dev renderer, a local web tool. A file's page is `null`. */
+export const isLocalOrigin = (origin: string): boolean => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+
+/**
+ * True for a request that a page of the open web makes, even when it asks for 127.0.0.1 itself and does not want the
+ * answer (a form, `no-cors`). A browser says so in headers that no page can write. Programs send neither of them. No
+ * window of the app asks these ports. Between two ports of `localhost` and `127.0.0.1` a browser says `cross-site`
+ * too, so an Origin, where there is one, decides alone.
+ */
+function fromForeignPage({ origin, 'sec-fetch-site': site }: IncomingHttpHeaders): boolean {
+  return origin !== undefined ? !isLocalOrigin(origin) : site === 'cross-site';
+}
+
+/** Refuses (403) what is asked by another name than this computer's or by a page from elsewhere, before the body is read. */
+export const onlyFromHere = (bindHost: () => string): RequestHandler => (req, res, next) => {
+  if (fromForeignPage(req.headers)) {
+    res.status(403).json({ success: false, error: 'Web pages from elsewhere may not ask this app.' });
+    return;
+  }
+  hostHeaderValidation(allowedHostNames(bindHost()))(req, res, next);
+};

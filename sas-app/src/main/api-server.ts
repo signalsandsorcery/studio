@@ -1,5 +1,5 @@
 import { smokeRequested } from './packaged-smoke-guard';
-import { onlyByOwnNames } from './local-hosts';
+import { isLocalOrigin, onlyFromHere } from './local-hosts';
 import { smokeApiBoundary, type SmokeApiIntegration } from './packaged-smoke-api';
 import { guardToolExecutionResult, type ToolExecutionPolicy } from './services/tool-execution-policy';
 /**
@@ -288,7 +288,7 @@ export class SASApiServer {
   // -----------------------------------------------------------------------
 
   private setupMiddleware(): void {
-    this.app.use(onlyByOwnNames(bindHost));
+    this.app.use(onlyFromHere(bindHost));
     if (this.smoke) {
       const boundary = smokeApiBoundary(this.smoke);
       this.app.use(express.json({ limit: '1mb', verify: boundary.verify }));
@@ -305,7 +305,7 @@ export class SASApiServer {
     // dev renderer, local web tooling) are echoed back.
     this.app.use((req: Request, res: Response, next: NextFunction) => {
       const origin = req.headers.origin;
-      if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
+      if (origin && isLocalOrigin(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
       }
