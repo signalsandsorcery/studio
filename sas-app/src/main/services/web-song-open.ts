@@ -91,7 +91,7 @@ export async function openWebSong(filePath: string, hooks?: CoreOpenHooks, deps?
     return { success: false, errorCode: 'WEB_SONG_NOT_IMPORTED', error: `${result.warnings.join(' ')} The new project is empty and was kept: ${made.projectPath}` };
   }
   const active = await attempt(() => d.activate(plan.activeSceneId));
-  if (!active.ok) console.warn(`[WebSong] the song's active scene was not chosen: ${active.error}`);
+  if (!active.ok) result.warnings.push(`The scene that was open in the song was not chosen: ${active.error}`);
   return { success: true, projectId, projectName: made.projectName ?? plan.name, projectPath: made.projectPath, warnings: result.warnings };
 }
 
@@ -188,7 +188,9 @@ async function defaultDeps(): Promise<WebSongOpenDeps> {
   const asPanel = async (pluginId: string, sceneId: string, method: string, args: unknown[]): Promise<Done> => {
     const projectRef = getCurrentCoreProject()?.id;
     if (!projectRef) return { ok: false, error: 'No project is open.' };
-    await dispatchCoreHostMethod({ pluginId, activeSceneId: sceneId, projectRef }, method, args);
+    const routed = dispatchCoreHostMethod({ pluginId, activeSceneId: sceneId, projectRef }, method, args);
+    if (!routed) return { ok: false, error: `${method} does not write to this project.` }; // it would have been left out without a word
+    await routed;
     return { ok: true };
   };
   return {

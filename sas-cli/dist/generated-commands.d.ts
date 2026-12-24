@@ -48,17 +48,17 @@ interface ActionInfo {
         aliases?: string[];
         examples?: string[];
         flagAliases?: Record<string, string>;
-        /** S-135: former `group verb` paths (a rename) — registered hidden, with a "now …" hint. */
+        /** former `group verb` paths (a rename) — registered hidden, with a "now …" hint. */
         deprecatedCommands?: string[];
     };
-    /** S-387 manifest fields (S-392 renders them in generated `--help`). */
+    /** What the manifest says of a call's behaviour (rendered in generated `--help`). */
     readOnly?: boolean;
     consentClass?: string;
     asyncJob?: boolean;
     category?: string;
 }
 /**
- * S-392: the manifest's behavioural facts as help lines — read-only, the consent class the user is asked under, and
+ * the manifest's behavioural facts as help lines — read-only, the consent class the user is asked under, and
  * whether the call answers with a jobId. Empty when the manifest says none of these (older apps).
  */
 export declare function manifestHelpLines(action: Pick<ActionInfo, 'readOnly' | 'consentClass' | 'asyncJob'>): string[];
@@ -89,7 +89,7 @@ interface Grouping {
     group: string;
     verb: string;
     /**
-     * S-390: the words between the group and the verb of a three-or-more-word `cli.command` (`ui scene select` →
+     * the words between the group and the verb of a three-or-more-word `cli.command` (`ui scene select` →
      * group `ui`, path `['scene']`, verb `select`), registered as nested subcommands.
      */
     path?: string[];
@@ -102,7 +102,7 @@ interface Grouping {
 export declare function inferGrouping(action: ActionInfo): Grouping | null;
 /**
  * Coerce a string CLI argument into the shape expected by the schema —
- * boolean, integer, number, or string. S-291: a union type (`['number', 'null']` …) tries each
+ * boolean, integer, number, or string. A union type (`['number', 'null']` …) tries each
  * member in its declared order (`null` → null, a numeric string → number, …); nothing matching
  * leaves the raw string (the app's registry coerces the same way and the handler refuses it).
  */
@@ -111,7 +111,7 @@ export declare function coerceValue(raw: string, schema?: {
     enum?: unknown[];
 }): unknown;
 /**
- * S-135: an array / object flag's value — JSON (`--points '[{"beat":0,"db":0}]'`),
+ * an array / object flag's value — JSON (`--points '[{"beat":0,"db":0}]'`),
  * or, for an array of scalars, a comma list (`--tracks kick,bass`). Returns an
  * error message instead of guessing when it can't parse.
  */

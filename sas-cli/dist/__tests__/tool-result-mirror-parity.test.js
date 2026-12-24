@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
- * S-335: src/output.ts carries a MANUAL copy of sas-app's tool-result unions
+ * src/output.ts carries a MANUAL copy of sas-app's tool-result unions
  * (sas-app/src/shared/types/tool-result.ts). The copy fell ten failure
  * categories behind (render_in_progress, freeze_in_progress,
  * clarification_needed, …) and seven prerequisite ids, without anything

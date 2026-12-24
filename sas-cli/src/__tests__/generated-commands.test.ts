@@ -132,7 +132,7 @@ describe('inferGrouping', () => {
       group: 'scene',
       verb: 'play',
     });
-    // D-674: render_to_performance was retired with Deck B; no hand-coded mapping remains.
+    // render_to_performance was retired with Deck B; no hand-coded mapping remains.
     expect(inferGrouping({ name: 'render_to_performance', description: '' })).toBeNull();
     expect(inferGrouping({ name: 'export_audio', description: '' })).toEqual({
       group: 'render',

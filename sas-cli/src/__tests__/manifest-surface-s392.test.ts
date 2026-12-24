@@ -1,5 +1,5 @@
 /**
- * S-392: the one-CLI generator side. The app's manifest (ToolDefinition.cli + the S-387 fields) drives sas-cli:
+ * The one-CLI generator side. The app's manifest (ToolDefinition.cli and what it says of a call's behaviour) drives sas-cli:
  *   - the run / skill tools become `sas runs start|end|get|list` and `sas skill search|load` from `cli.command`;
  *   - generated `--help` states read-only / consent class / async job from the manifest;
  *   - SAS_RUN_ID binds every call to a run (`X-SAS-Run-Id`); unset sends nothing new.
@@ -48,7 +48,7 @@ function helpOf(cmd: Command): string {
   return out;
 }
 
-describe('the manifest drives the CLI surface (S-392)', () => {
+describe('the manifest drives the CLI surface', () => {
   it('generates `sas runs …` and `sas skill …` from cli.command', () => {
     saveManifest(RUN_AND_SKILL_ACTIONS);
     const program = new Command();
@@ -77,7 +77,7 @@ describe('the manifest drives the CLI surface (S-392)', () => {
   });
 });
 
-describe('SAS_RUN_ID → X-SAS-Run-Id (S-392)', () => {
+describe('SAS_RUN_ID → X-SAS-Run-Id', () => {
   it('adds the run header only when set, alongside the token', () => {
     expect(requestHeaders(undefined, {})).toEqual({});
     expect(requestHeaders('tok', {})).toEqual({ Authorization: 'Bearer tok' });

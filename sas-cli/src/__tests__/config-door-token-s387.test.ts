@@ -1,5 +1,5 @@
 /**
- * S-387: the CLI sends the app's door token from ~/.signals-and-sorcery/api.json (SAS_API_DISCOVERY_FILE in tests).
+ * the CLI sends the app's door token from ~/.signals-and-sorcery/api.json (SAS_API_DISCOVERY_FILE in tests).
  * Precedence: SAS_API_TOKEN env → the door file → the legacy ~/.sas/token; none → no token (compat mode).
  */
 import * as fs from 'fs';
@@ -8,7 +8,7 @@ import * as path from 'path';
 
 import { discoveryFilePath, getConfig, readDoorToken, runtimeDirUnder } from '../config';
 
-describe('door token (S-387)', () => {
+describe('door token', () => {
   const saved = { file: process.env.SAS_API_DISCOVERY_FILE, token: process.env.SAS_API_TOKEN };
   let dir: string;
 

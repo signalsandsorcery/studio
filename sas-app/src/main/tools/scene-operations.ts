@@ -45,7 +45,7 @@ export const scene_create: ToolDefinition = {
     command: 'scene create',
     examples: [
       'sas scene create "Verse"',
-      'sas scene create "Chorus" --bars 8',
+      'sas scene create "Chorus" --bar-length 8',
       'sas run scene_create -p name=Bridge -p barLength=4',
     ],
   },
@@ -364,7 +364,7 @@ export const scene_get_tracks: ToolDefinition = {
   cli: {
     command: 'scene tracks',
     examples: [
-      'sas scene tracks Verse',
+      'sas scene tracks --scene-id Verse',
       'sas run scene_get_tracks -p sceneId=Verse',
     ],
   },
@@ -1450,7 +1450,7 @@ export const scene_set_loop_range: ToolDefinition = {
   cli: {
     command: 'scene set-loop-range',
     examples: [
-      'sas scene set-loop-range Verse 1 2',
+      'sas scene set-loop-range Verse --start-bar 1 --end-bar 2',
       'sas run scene_set_loop_range -p sceneId=Verse -p startBar=1 -p endBar=2',
       'sas run scene_set_loop_range -p sceneId=Verse -p clear=true',
     ],

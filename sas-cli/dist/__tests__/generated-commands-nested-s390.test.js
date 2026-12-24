@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
- * S-390: the visible command layer's tools carry three- and four-word `cli.command`s (`ui scene select`,
+ * the visible command layer's tools carry three- and four-word `cli.command`s (`ui scene select`,
  * `ui track fader set`); the generator nests them under their group, so `sas ui scene select --scene-id S
  * --performance narrated` reaches `/execute` as `ui_scene_select { sceneId, performance }`. Two-word commands are
  * unchanged, and a word a two-word verb already owns is never shadowed.
@@ -125,7 +125,7 @@ async function run(argv) {
     }
     return mockSent[0];
 }
-describe('nested generated commands (S-390)', () => {
+describe('nested generated commands', () => {
     it('inferGrouping splits group / path / verb', () => {
         expect((0, generated_commands_1.inferGrouping)({ name: 'ui_scene_select', description: '', cli: { command: 'ui scene select' } })).toEqual({ group: 'ui', path: ['scene'], verb: 'select' });
         expect((0, generated_commands_1.inferGrouping)({ name: 'x', description: '', cli: { command: 'ui track fader set' } })).toEqual({ group: 'ui', path: ['track', 'fader'], verb: 'set' });

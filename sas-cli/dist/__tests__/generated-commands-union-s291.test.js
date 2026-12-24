@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
- * S-291 — a union-typed parameter (`type: ['number', 'null']` …) from the generated commands. It used to
+ * a union-typed parameter (`type: ['number', 'null']` …) from the generated commands. It used to
  * fall through `coerceValue` as a string, so `sas arrangement scene-gain --gain-db -2` sent "-2" and the
  * tool refused it. Each member is now tried in its declared order: "null" → null, a numeric string →
  * number, digits → integer, true/false/1/0 → boolean, anything → string; no match → the raw string.

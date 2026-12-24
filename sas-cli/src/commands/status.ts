@@ -11,7 +11,7 @@ export function registerStatusCommand(program: Command): void {
     .command('status')
     .description('Check system health (API, engine, database, auth)')
     .action(async () => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const result = await client.get<Record<string, { ok: boolean; [key: string]: unknown }>>(
         '/status'
       );

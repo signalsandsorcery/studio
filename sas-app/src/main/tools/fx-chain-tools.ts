@@ -28,8 +28,8 @@ export const dsl_load_fx_chain: ToolDefinition = {
   cli: {
     command: 'fx load',
     examples: [
-      'sas fx load --track-id Bass --preset reverb-hall',
-      'sas run dsl_load_fx_chain -p trackId=Bass -p preset=reverb-hall',
+      'sas fx load --track-id Bass --chain-path reverb-hall',
+      'sas run dsl_load_fx_chain -p trackId=Bass -p chainPath=reverb-hall',
     ],
   },
   description: `Load a .RfxChain preset file onto a track: the effect the file is named after is added (the file's name picks the effect; its contents are not parsed, so one effect per call).
@@ -183,8 +183,8 @@ export const dsl_get_random_fx_chain: ToolDefinition = {
   cli: {
     command: 'fx random',
     examples: [
-      'sas fx random --category reverb',
-      'sas run dsl_get_random_fx_chain -p category=reverb',
+      'sas fx random --category-path reverb',
+      'sas run dsl_get_random_fx_chain -p categoryPath=reverb',
     ],
   },
   description: `Pick a random .RfxChain preset file from a preset-map category. Returns the file path; the caller (usually rack_apply_random_fx) then loads it.

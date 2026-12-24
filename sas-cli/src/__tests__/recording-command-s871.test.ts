@@ -1,5 +1,5 @@
 /**
- * S-871 P12 (D-714): `sas recording start|stop` are hand-written, so on a project the manifest hides recording_start
+ * `sas recording start|stop` are hand-written, so on a project the manifest hides recording_start
  * from, the CLI still sends the call and prints the app's typed refusal instead of "unknown command".
  */
 import { Command } from 'commander';
@@ -22,7 +22,7 @@ const REFUSAL = {
   },
 };
 
-describe('sas recording (S-871 P12)', () => {
+describe('sas recording', () => {
   let exit: jest.SpyInstance;
   let errors: string[];
   beforeEach(() => {

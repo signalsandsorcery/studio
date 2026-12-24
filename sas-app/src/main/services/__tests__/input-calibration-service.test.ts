@@ -222,13 +222,13 @@ describe('probeMicLatency', () => {
     expect(mockEngine.probeInputOnset.mock.calls).toEqual([[{ captureMs: 250, threshold: 0.02 }], [{ captureMs: 5, threshold: 0.6 }]]);
   });
 
-  it('persists 0 when nothing crosses the threshold (onsetFrames null)', async () => {
+  it('keeps the value set before, and says so, when it hears nothing', async () => {
     mockEngine.probeInputOnset.mockResolvedValue({ ok: true, data: { onsetFrames: null, sampleRate: 48000, channels: 1, frames: 12000, peakDb: null } });
     const result = await probeMicLatency(FAST);
 
-    expect(result.samples).toBe(0);
-    expect(mockEngine.setRecordingLatencyOffsetSamples).toHaveBeenCalledWith(0);
-    expect(mockStoreSet).toHaveBeenCalledWith('audioDevice.recordingLatencyOffsetSamples', 0);
+    expect(result.error).toContain('No sound was heard');
+    expect(mockEngine.setRecordingLatencyOffsetSamples).not.toHaveBeenCalled();
+    expect(mockStoreSet).not.toHaveBeenCalled();
   });
 
   it('fails without persisting when the probe is refused (a take is live: deviceBusy)', async () => {

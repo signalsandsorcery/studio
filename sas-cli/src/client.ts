@@ -2,7 +2,7 @@
  * HTTP client for the SAS API server
  */
 
-import axios, { type AxiosInstance, type AxiosError } from 'axios';
+import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -134,7 +134,7 @@ export interface ApiEnvelope<T = unknown> {
 }
 
 /**
- * Default request headers. S-392: `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
+ * Default request headers. `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
  * as `X-SAS-Run-Id`; an unknown run is answered with an `X-SAS-Run-Warning` header, never refused).
  */
 export function requestHeaders(token: string | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -154,7 +154,7 @@ export class SASClient {
    */
   lastManifestHash: string | undefined;
 
-  constructor(opts?: { host?: string; port?: number; token?: string }) {
+  constructor(opts?: { host?: string; port?: number; token?: string; verbose?: boolean }) {
     const config = getConfig();
     const host = opts?.host || config.host || 'localhost';
     const port = opts?.port || config.port || 7655;
@@ -171,6 +171,22 @@ export class SASClient {
       timeout,
       headers: requestHeaders(token),
     });
+    if (opts?.verbose) this.sayRequests(`http://${host}:${port}`);
+  }
+
+  /** `--verbose`: each request and what came of it, on stderr, so the output stays as it is. */
+  private sayRequests(server: string): void {
+    const begun = new WeakMap<object, number>();
+    const say = (config: InternalAxiosRequestConfig | undefined, outcome: string): void => {
+      if (!config) return;
+      const ms = Date.now() - (begun.get(config) ?? Date.now());
+      console.error(`${(config.method ?? 'get').toUpperCase()} ${server}/api/v1${config.url ?? ''} -> ${outcome} in ${ms} ms`);
+    };
+    this.http.interceptors.request.use((config) => { begun.set(config, Date.now()); return config; });
+    this.http.interceptors.response.use(
+      (res) => { say(res.config, String(res.status)); return res; },
+      (err: AxiosError) => { say(err.config, String(err.response?.status ?? err.code ?? err.message)); return Promise.reject(err); },
+    );
   }
 
   /** Extract X-Tool-Manifest-Hash from response headers + stash on this client. */

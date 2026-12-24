@@ -57,7 +57,7 @@ export const dsl_set_drum_kit: ToolDefinition = {
       'sas run dsl_set_drum_kit -p track=Snare -p sample=/path/to/snare.wav',
     ],
   },
-  description: `Put a SPECIFIC drum sample on a track's single-sound drum sampler — the agent equivalent of picking a kit piece in the drum panel. The sample triggers on every note-on; the track's MIDI pattern is untouched.
+  description: `Put a SPECIFIC drum sample on a track's single-sound drum sampler — the agent equivalent of picking a kit piece in the drum panel. The sample triggers on every note-on, as it was recorded on note 60 and higher or lower on the others; the track's MIDI pattern is untouched.
 
 WHEN TO USE: User names the sound they want ("use the TR-808 kick on the kick track", "put this snare.wav on Snare"). Accepts a sample-library selector ("808 kick", "tight snare" — resolved like search_samples) OR an absolute .wav/.aiff/.flac path.
 WHEN NOT TO USE: For "a different random snare" (use the shuffle skills / dsl_shuffle_preset for synth tracks). For pitched multi-zone instruments (instrument sampler — not exposed yet). For synth-track Surge presets (dsl_set_preset).

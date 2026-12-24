@@ -1,11 +1,5 @@
 /**
- * sas history — explicit user-driven reversibility surface.
- *
- *   sas history list
- *   sas history checkpoint <name>
- *   sas history undo <name>
- *   sas history prune
- *   sas history delete <name>
+ * sas history list — the project's undo and redo steps. `sas undo` and `sas redo` step them.
  */
 import { Command } from 'commander';
 export declare function registerHistoryCommand(program: Command): void;
