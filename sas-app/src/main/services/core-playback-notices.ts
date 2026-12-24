@@ -70,6 +70,10 @@
  *         {@link renderPluginWarnings} names each in its own words.
  *   - D-418: projects of the legacy engine: nothing changes; only the core sends these kinds.
  *
+ *   - `pluginChainLoadUnavailable` with `code: "tooManyPluginTracks"` (Windows only: the plugin host has 64 places for
+ *     live tracks, all scenes counted): the track is silent until a place is free, then `pluginResolved`. ONE held issue
+ *     ({@link TOO_MANY_PLUGIN_TRACKS_KEY}) counts them.
+ *
  * The live kinds are kept as the project's current playback issues (one per slot and kind, one for the zones): a
  * notice equal to the one held is not told again, a changed one is, and an issue is dropped when it is resolved (the
  * zones: the core's next set; a plugin: its slot is no longer in the document, or the project closes).
@@ -412,6 +416,40 @@ function zoneBanner(n: CoreProjectNotice, zones: readonly ZoneRef[], names: Core
   };
 }
 
+/** The one held issue of the tracks that are silent because Windows plays only so many plugin tracks at once. */
+export const TOO_MANY_PLUGIN_TRACKS_KEY = 'tooManyPluginTracks';
+
+/** The engine's `pluginChainLoadUnavailable {code: "tooManyPluginTracks"}`, one per silent track: one issue counts them. */
+function silentTracksIssue(slotIds: string[], names: CoreNoticeNames | null): CorePlaybackIssue {
+  const [first, ...others] = slotIds;
+  const what = capital(slotPhrase(first, null, names));
+  const who = others.length === 0 ? `${what} is` : `${what} and ${plural(others.length, 'other track', 'other tracks')} with plugins are`;
+  return {
+    key: TOO_MANY_PLUGIN_TRACKS_KEY,
+    kind: 'pluginChainLoadUnavailable',
+    slotIds,
+    banner: {
+      severity: 'warning',
+      title: 'Too many plugin tracks',
+      message: `${who} silent: the project has more tracks with plugins, all scenes counted, than ${APP_DISPLAY_NAME} plays at once on Windows (64). Freeze some, and the silent ones play again by themselves. Renders have every track.`,
+      sticky: false,
+    },
+  };
+}
+
+/** Told once, when the first track falls silent; the count is kept current without telling it again. */
+function silentTrackStep(prev: readonly CorePlaybackIssue[], slotId: string, names: CoreNoticeNames | null): PlaybackNoticeStep {
+  const held = prev.find((i) => i.key === TOO_MANY_PLUGIN_TRACKS_KEY)?.slotIds ?? [];
+  return aggregate(prev, silentTracksIssue([...held.filter((s) => s !== slotId), slotId], names));
+}
+
+/** The issue with only the slots that `stays` keeps: null when none is left, the issue itself when all stay. */
+function keepSilentTracks(issue: CorePlaybackIssue, names: CoreNoticeNames | null, stays: (slotId: string) => boolean): CorePlaybackIssue | null {
+  const left = issue.slotIds.filter(stays);
+  if (left.length === issue.slotIds.length) return issue;
+  return left.length === 0 ? null : silentTracksIssue(left, names);
+}
+
 /** One notice applied to the held issues: the issues after it and what to tell the user now (null: nothing new). */
 export interface PlaybackNoticeStep {
   issues: CorePlaybackIssue[];
@@ -435,7 +473,7 @@ function put(prev: readonly CorePlaybackIssue[], issue: CorePlaybackIssue): Play
  */
 export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, names: CoreNoticeNames | null): PlaybackNoticeStep | null {
   if (!PLAYBACK_NOTICE_KINDS.has(n.kind)) return null;
-  if (n.kind === 'pluginResolved') return { issues: resolveIssues(prev, str(n.slotId), str(n.code)), toast: null };
+  if (n.kind === 'pluginResolved') return { issues: resolveIssues(prev, str(n.slotId), str(n.code), names), toast: null };
   if (n.kind === 'clipsUnheard') return replaceClipsUnheard(prev, n.items, names);
   if (n.kind === 'zoneOverBudget') {
     const zones = zonesOf(n.zones);
@@ -450,6 +488,7 @@ export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreP
   const banner = pluginBanner(n, names);
   if (!banner) return null;
   const slotId = str(n.slotId);
+  if (n.kind === 'pluginChainLoadUnavailable' && n.code === TOO_MANY_PLUGIN_TRACKS_KEY && slotId) return silentTrackStep(prev, slotId, names);
   // An edit lost is an event, not a state: told once, nothing held.
   if (n.kind === 'pluginStateLost' || !slotId) return { issues: [...prev], toast: banner };
   const code = n.kind === 'pluginNotResolved' || n.kind === 'pluginNotice' ? str(n.code) : null;
@@ -1328,9 +1367,13 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
  * `pluginNotResolved` held with that scan code: a newer code for the slot is still true). No `code`: every issue of
  * the slot. The zones' issue is never touched (the core's next set clears it).
  */
-function resolveIssues(prev: readonly CorePlaybackIssue[], slotId: string | null, code: string | null): CorePlaybackIssue[] {
+function resolveIssues(prev: readonly CorePlaybackIssue[], slotId: string | null, code: string | null, names: CoreNoticeNames | null): CorePlaybackIssue[] {
   if (!slotId) return [...prev];
-  return prev.filter((i) => {
+  const plays = code === null || code === 'pluginChainLoadUnavailable';
+  const now = prev.map((i) => (plays && i.key === TOO_MANY_PLUGIN_TRACKS_KEY ? keepSilentTracks(i, names, (s) => s !== slotId) : i));
+  return now.filter((i): i is CorePlaybackIssue => {
+    if (i === null) return false;
+    if (i.key === TOO_MANY_PLUGIN_TRACKS_KEY) return true;
     if (i.kind === 'pluginNotice' && i.slotIds.includes(slotId)) return code === null || i.code !== code;
     if (i.kind === 'clipsUnheard') return true;
     if (i.key === ZONES_ISSUE_KEY || i.key !== `${i.kind}:${slotId}`) return true;
@@ -1352,6 +1395,12 @@ export function pruneResolvedIssues(issues: readonly CorePlaybackIssue[], names:
   for (const i of issues) {
     if (i.key === ARRANGEMENT_BUS_FX_ISSUE_KEY && i.busFx) {
       const now = pruneBusFx(i, names);
+      if (now !== i) changed = true;
+      if (now) keep.push(now);
+      continue;
+    }
+    if (i.key === TOO_MANY_PLUGIN_TRACKS_KEY) {
+      const now = keepSilentTracks(i, names, (id) => names.slot(id) !== null);
       if (now !== i) changed = true;
       if (now) keep.push(now);
       continue;
