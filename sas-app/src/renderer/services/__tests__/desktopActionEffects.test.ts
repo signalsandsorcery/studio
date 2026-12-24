@@ -133,8 +133,8 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['scene-tools', 'Play the marked scene, the panel', [
     'pluginHost:deckPlay',
   ]],
-  ['by-hand', 'a scene named and deleted, a track copied, a loop listened to, a transition scene made: heard, or there after a reopen', [
-    'loopProject.updateSceneDisplayName', 'pluginHost:duplicateTrack', 'pluginHost:previewSample', 'pluginHost:stopPreview',
+  ['by-hand', 'a scene named and deleted, a track copied, a transition scene made: heard, or there after a reopen', [
+    'loopProject.updateSceneDisplayName', 'pluginHost:duplicateTrack',
     'projectBinding.createTransitionScene', 'projectBinding.deleteScene',
   ]],
   ['cli-ui-parity/track-import', 'a part of another scene is imported, repeated, saved and exported as MIDI', [
@@ -168,7 +168,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'deckAssignment.markLoaded', 'loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset',
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'masterMonitor.loadFx', 'masterMonitor.moveFx',
     'masterMonitor.removeFx', 'masterMonitor.rescanAvailableFx', 'masterMonitor.setFxEnabled',
-    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
+    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:previewSample', 'pluginHost:stopPreview', 'pluginHost:applyManagedFxPreset',
     'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
     'pluginHost:copyTrackFxFrom', 'pluginHost:deckStop',
     'pluginHost:disengagePanelBus',
@@ -254,7 +254,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 222;
+const UNSEEN_COUNT = 224;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

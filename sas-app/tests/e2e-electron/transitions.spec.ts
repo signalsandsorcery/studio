@@ -119,7 +119,7 @@ test.describe('Transitions in a disposable desktop profile', () => {
     await play.click();
 
     // Deleted by hand, both layers go; one Undo brings both back, with their sound.
-    await openPanel(page, 'loops');
+    await openPanel(page, 'samples');
     await page.getByTestId('crossfade-delete-button').click();
     await expect(page.getByTestId('crossfade-delete-confirm-message')).toContainText('Undo brings it back');
     await page.getByTestId('crossfade-delete-confirm-confirm').click();

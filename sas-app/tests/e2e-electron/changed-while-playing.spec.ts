@@ -86,7 +86,6 @@ test.describe('A sound changed under a playing song', () => {
     await tool(page, 'arrangement_stop', { leaveArrangeMode: true });
     const scene = song.scenes.A!;
     expect(await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), ASSETS)).toMatchObject({ success: true });
-    await panel(page, SYNTH, scene, 'setTrackMute', song.tracks.A!, true);
     const { id, dbId } = await panel(page, ASSETS, scene, 'createTrack', { name: 'Hit', role: 'fx' }) as { id: string; dbId: string };
     const sound = async (name: string, amplitude: number) => {
       const file = info.outputPath(`${name}.wav`);
@@ -97,6 +96,7 @@ test.describe('A sound changed under a playing song', () => {
     await panel(page, ASSETS, scene, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] });
     await panel(page, ASSETS, scene, 'setSceneData', scene, `track:${dbId}:mixAsset`, { version: 1, kind: 'hit', medium: 'midi', slotIndex: 0, samplePath: null, sampleName: null, locked: false, source: 'library', rootPitch: 60, appliedInSceneId: scene });
     await tool(page, 'arrangement_start', {});
+    await tool(page, 'arrangement_set_track_mute', { track: 'A', muted: true }); // the song plays what is muted in its scene
     await tool(page, 'arrangement_set_layer', { index: 0, track: 'Hit', play: 'off' });
     await tool(page, 'arrangement_place_treatment', { index: 0, asset: 'Hit', type: 'asset_hit', bar: 2, params: { hit_beats: 4 } });
     const soft = (await listenToBars(page, song, { bars: 2 })).find(b => b.bar === 2)!;
@@ -104,7 +104,7 @@ test.describe('A sound changed under a playing song', () => {
     let loud = soft;
     await expect(async () => {
       loud = (await listenToBars(page, song, { bars: 2 })).find(b => b.bar === 2)!;
-      expect(loud.level - soft.level, 'the new sound is eight times as loud').toBeGreaterThan(12);
+      expect(loud.level - soft.level, `the new sound is eight times as loud: ${JSON.stringify({ soft, loud })}`).toBeGreaterThan(12);
     }).toPass({ timeout: 45_000 });
     console.log(`the hit in bar 2: ${soft.level.toFixed(1)} dB, then ${loud.level.toFixed(1)} dB`);
   });

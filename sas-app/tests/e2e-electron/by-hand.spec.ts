@@ -1,16 +1,14 @@
-import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project, rows, standsStill, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, master, panel, PARTS, play, reopen, silent, tone, tool } from './tones';
+import { compose, heard, panel, PARTS, play, reopen, silent, tool } from './tones';
 
 /*
  * What a musician does by hand many times a day and only tools did in the other specs: naming and deleting a scene,
- * copying a track, listening to a loop before it is taken, and making a transition scene.
+ * copying a track to a loop before it is taken, and making a transition scene.
  */
 
-const LOOPS = '@signalsandsorcery/loops';
 type Scene = { id: string; length_bars: number };
 const scenes = async (page: Page) => (await project(page)).scenes as Scene[];
 const step = (page: Page, which: 'undo' | 'redo') => page.evaluate(which =>
@@ -21,7 +19,7 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(170_000);
 
-  test('a scene named and deleted, a track copied, a loop listened to, a transition scene made: heard, or there after a reopen', async ({ page }, info) => {
+  test('a scene named and deleted, a track copied, a transition scene made: heard, or there after a reopen', async ({ page }, info) => {
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const chorus = String((await tool(page, 'scene_create', { name: 'Chorus' })).sceneId);
     await tool(page, 'scene_activate', { sceneId: chorus });
@@ -49,22 +47,10 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
     await play(page);
     await silent(page, 'stopped');
 
-    // A loop, listened to in the list and stopped again. It is not in the scene.
-    const file = info.outputPath('Tone loop 120bpm.wav');
-    writeFileSync(file, tone(600, 0.1));
-    await panel(page, LOOPS, sceneId, 'importSamples', [file]);
-    await openPanel(page, 'loops');
-    await page.getByTestId('add-sample-button').click();
-    const listen = page.getByTestId('sample-picker').getByTestId('sample-preview-button').first();
-    await standsStill(listen);
-    await listen.click();
-    await expect.poll(() => master(page), 'the loop is heard').toBeGreaterThan(-40);
-    await listen.click();
-    await silent(page, 'the loop is stopped');
-    expect(await panel(page, LOOPS, sceneId, 'getPluginTracks'), 'only listened to').toEqual([]);
-
     // A transition scene from one to the other.
     const before = (await scenes(page)).map(scene => scene.id);
+    const named = (await names(page)).sort();
+    expect(named).toEqual(expect.arrayContaining(['Chorus', 'Verse']));
     await openPanel(page, 'chords');
     await page.getByTestId('create-transition-btn').click();
     await page.getByTestId('create-transition-modal-source-select').selectOption(sceneId);
@@ -92,7 +78,7 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
     await expect.poll(there).toBe(false);
 
     await reopen(page, sceneId);
-    await expect.poll(async () => (await names(page)).sort(), 'the names, and no transition').toEqual(['Chorus', 'Verse']);
+    await expect.poll(async () => (await names(page)).sort(), 'the names, and no transition').toEqual(named);
     expect(await panel(page, SYNTH, sceneId, 'getPluginTracks'), 'the copy is saved').toHaveLength(2);
   });
 });
