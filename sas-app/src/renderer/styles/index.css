@@ -909,6 +909,10 @@ button:not(:disabled):active {
     border-radius: 2px;
   }
 
+  [data-testid="sdk-track-buttons"] [data-testid="sdk-delete-button"] {
+    grid-column: 4;
+  }
+
   [data-testid="sdk-track-buttons"] button:not([class*="border-"]) {
     border-color: #1F2A3A;
   }
@@ -995,6 +999,17 @@ button:not(:disabled):active {
     max-width: 100%;
     min-width: 0;
     white-space: normal;
+  }
+
+  /* The amount over the whole width, and the choices side by side under it */
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > input {
+    flex: 1 1 calc(100% - 100px);
+  }
+
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > select {
+    flex: 1 1 28%;
+    min-width: 0;
+    height: 40px;
   }
 
   [data-testid="panel-master-strip"] button {

@@ -57,10 +57,12 @@ async function withTrack(page: Page, id: string) {
   return { panel, title, words, make: panel.locator('[data-group-make], [data-testid="sdk-generate-button"]').first() };
 }
 
-for (const width of [360, 412]) {
+for (const width of [320, 360, 412]) {
   test(`every panel can be used with a finger at ${width} px @web @mobile`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = await open(page, width);
+    const [play, meter, click] = await Promise.all(['deck-play-button', 'master-meter', 'web-metronome-toggle'].map(id => page.getByTestId(id).boundingBox()));
+    expect(play && meter && click && click.x + click.width <= play.x && play.x + play.width <= meter.x, 'Play stands free').toBe(true);
     for (const id of PANELS) {
       const { panel, title, words, make } = await withTrack(page, id);
 
@@ -70,6 +72,12 @@ for (const width of [360, 412]) {
       expect([...new Set(buttons.map(b => b.height))], `${id}: one height`).toEqual([FINGER]);
       expect(new Set(buttons.map(b => b.width)).size, `${id}: one width, but for a rounded pixel`).toBeLessThanOrEqual(2);
       expect(new Set(buttons.map(b => b.x)).size, `${id}: four columns`).toBe(4);
+
+      // In the order of the page, so that the Tab key follows what one sees
+      const names = buttons.map(b => b.name).filter(n => !/generate|copy|sync/.test(n));
+      expect(names, `${id}: what one plays with first, delete last`).toEqual(['mute', 'solo', 'fx', 'shuffle', 'track-freeze-badge', 'plugin', 'delete']
+        .map(n => (n === 'track-freeze-badge' ? `sdk-${n}` : `sdk-${n}-button`)));
+      expect(buttons.at(-1)?.x, `${id}: delete at the edge`).toBe(Math.max(...buttons.map(b => b.x)));
 
       const all = await controls(panel.locator('[data-group-head], [data-testid="sdk-track-row"]'));
       expect(all.filter(c => c.height < FINGER || c.width < FINGER).map(c => `${c.name} ${c.width}x${c.height}`), `${id}: big enough`).toEqual([]);
@@ -125,4 +133,16 @@ test('while notes are made the bar takes one line, and the words and Stop stay f
     await stop.click();
     await expect(bar).toHaveCount(0);
   }
+});
+
+test('a notice at the bottom leaves Play free @web @mobile', async ({ page }) => {
+  await open(page, 360);
+  const { words } = await withTrack(page, 'drums');
+  await words.fill('warm and slow');
+  // Signed out, this makes a preview and says so.
+  await words.press('Enter');
+  const notice = page.getByTestId('browser-toast-item').first();
+  await expect(notice).toBeVisible({ timeout: 15000 });
+  const [over, play] = [await notice.boundingBox(), await page.getByTestId('deck-play-button').boundingBox()];
+  expect(over && play && over.y + over.height <= play.y, JSON.stringify([over, play])).toBe(true);
 });
