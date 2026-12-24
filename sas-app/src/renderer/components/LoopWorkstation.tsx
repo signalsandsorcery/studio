@@ -11,6 +11,7 @@ import type { CoreSceneContractView } from '../../shared/types/core-scene-contra
  */
 
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
+import { whenQuiet } from '../utils/when-quiet';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
 import { subscribePluginPanelRefresh } from '../utils/plugin-panel-refresh';
 import { LoopProjectService } from '../../music-engine/services/loop-project-service';
@@ -52,6 +53,7 @@ import { isBrowserShimActive } from '../services/browserModeAuth';
 import { uiDeckIdToEngineId } from '../../shared/types/deck.types';
 import { useDeckBarIndex } from '../hooks/useDeckBarIndex';
 import { useSceneQueue } from '../hooks/useSceneQueue';
+import { CHOOSE_A_SCENE, useChosenScene } from '../hooks/useChosenScene';
 import { useDeckFollowsActiveScene } from '../hooks/useDeckFollowsActiveScene';
 import { useToast } from '../contexts/ToastContext';
 import { reportTrackLoadResult } from '../utils/audio-track-load-report';
@@ -906,6 +908,14 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     return sceneExists ? deckSelectedSceneId : null;
   }, [deckId, deckState?.selectedSceneId, project?.scenes]);
   revealSceneIdRef.current = effectiveSceneId; // S-216
+  // Only Play is there without a scene: the contract's controls are drawn with one.
+  const playPauseRef = useRef<() => Promise<void>>(async () => undefined);
+  const withChosenScene = useChosenScene({
+    sceneId: effectiveSceneId,
+    toldSceneId: deckId ? deckState?.selectedSceneId ?? null : null,
+    song: JSON.stringify([tempoBinding?.projectId, tempoBinding?.bindingRevision]),
+    reload: async () => { await getLoopService()?.reloadTracks({ withChords: true }); },
+  });
   const contractOpenedForProject = useRef<string | undefined>(undefined);
   const openedProjectId = project?.id;
   useEffect(() => {
@@ -1392,24 +1402,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   //
   // Two channels (coexist during Phase 1a rollout — see Section 22 of
   // docs-ai-planning/ai-orchestration-design.md):
-  //   1. Legacy `mutations:tool-executed` → 500ms debounced full reload (resync fallback)
+  //   1. Legacy `mutations:tool-executed` → full reload once the tools are quiet, or after a second (resync fallback)
   //   2. Typed `domain:event` → granular patch (preferred, logs unpatched events)
   useEffect(() => {
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
+    const reload = whenQuiet(async () => { await getLoopService()?.reloadTracks({ withChords: true }); });
     const scheduleFullReload = (reason: string): void => {
-      if (bulkGeneratingScenesRef.current.size > 0) return;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        const service = getLoopService();
-        if (service) {
-          try {
-            await service.reloadTracks({ withChords: true });
-          } catch (error) {
-            console.error(`[LoopWorkstation] Error reloading after ${reason}:`, error);
-          }
-        }
-      }, 500);
+      if (bulkGeneratingScenesRef.current.size === 0) reload.changed(reason);
     };
 
     // Legacy `mutations:tool-executed` is kept as a safety-net resync —
@@ -1437,7 +1435,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     return () => {
       cleanupLegacy?.();
       cleanupCore();
-      if (debounceTimer) clearTimeout(debounceTimer);
+      reload.stop();
     };
   }, []);
 
@@ -2266,7 +2264,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const { rerollKey } = opts;
     const scene = getActiveScene();
     if (!scene) {
-      window.toast?.warning('Select SCENE');
+      window.toast?.warning(CHOOSE_A_SCENE);
       return;
     }
     if (!serviceRef.current) {
@@ -2410,7 +2408,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     beatRange?: [number, number],
   ): Promise<void> => {
     if (!getActiveScene()) {
-      window.toast?.warning('Select SCENE');
+      window.toast?.warning(CHOOSE_A_SCENE);
       return;
     }
     if (!serviceRef.current) return;
@@ -3081,9 +3079,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const handlePlayPause = async () => {
     console.log(`[LoopWorkstation] handlePlayPause called - deckId=${deckId}, deckState.isPlaying=${deckState?.isPlaying}, isPlaying=${isPlaying}, timestamp=${Date.now()}`);
 
-    // Guard: require scene selection
+    // The app can have a scene that this page has not read yet: ask, then press again with it.
     if (!getActiveScene()) {
-      window.toast?.warning('Select SCENE');
+      await withChosenScene(() => { void playPauseRef.current(); });
       return;
     }
 
@@ -3135,6 +3133,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
   };
 
+  playPauseRef.current = handlePlayPause;
+
   /**
    * Handle BPM/tempo change from the editable BPM display
    * Only callable when no tracks exist for the current scene
@@ -3145,7 +3145,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const handleBarsChange = async (newBars: 2 | 4 | 8 | 16): Promise<void> => {
     const scene = getActiveScene();
     if (!scene) {
-      window.toast?.warning('Select SCENE');
+      window.toast?.warning(CHOOSE_A_SCENE);
       return;
     }
     // A scene with tracks changes length too: its notes stay and its chords are cleared. New chords are never composed
@@ -3567,7 +3567,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     recordDiagnostic('contract_submit');
     // Guard: require scene selection
     if (!getActiveScene()) {
-      window.toast?.warning('Select SCENE');
+      window.toast?.warning(CHOOSE_A_SCENE);
       return;
     }
 
@@ -4579,55 +4579,6 @@ const BulkAddButton: React.FC<BulkAddButtonProps> = ({ onClick, isDisabled, disa
     title={disabledReason || 'Generate a full arrangement from your contract'}
   >
     Compose
-  </button>
-);
-
-/**
- * Props for accordion header Add buttons
- */
-interface AddButtonProps {
-  isDisabled: boolean;
-  onClick: () => void;
-  effectiveIsAuthenticated: boolean;
-  atMaxTracks: boolean;
-  noScene?: boolean;
-}
-
-/**
- * Add Synth button for accordion header
- */
-const AddSynthButton: React.FC<AddButtonProps> = ({
-  isDisabled,
-  onClick,
-  effectiveIsAuthenticated,
-  atMaxTracks,
-  noScene,
-}) => (
-  <button
-    data-testid="add-synth-button"
-    onClick={() => {
-      if (noScene) {
-        window.toast?.warning('Select SCENE');
-      } else if (!isDisabled) {
-        onClick();
-      }
-    }}
-    className={`px-2 py-0.5 text-[10px] uppercase tracking-wide rounded-sm border transition-colors ${
-      isDisabled
-        ? 'text-sas-muted/50 border-sas-border/50 cursor-not-allowed'
-        : 'text-sas-muted hover:text-sas-accent border-sas-border hover:border-sas-accent'
-    }`}
-    title={
-      noScene
-        ? 'Select a scene first'
-        : !effectiveIsAuthenticated
-        ? 'Please log in to add synths'
-        : atMaxTracks
-        ? 'Maximum synths reached'
-        : 'Add a new synth'
-    }
-  >
-    + Add
   </button>
 );
 

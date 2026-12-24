@@ -123,8 +123,11 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     for (const scene of Object.keys(levels)) {
       await tool(page, 'deck_stop_all', { nonce: Math.random() });
       await tool(page, 'scene_activate', { sceneId: scene, nonce: Math.random() });
+      await isAt(scene, scene === other ? soft : loud!, 'chosen');
       await play(page);
       levels[scene] = await level(page);
+      // Every later play is measured against this one: a silent one here would blame them.
+      if (levels[scene]! < -60) throw new Error(`the scene to compare with is not heard\n${await whySilent(electronApp, page)}`);
     }
     expect(levels[sceneId]! - levels[other]!, 'the two scenes are told apart by ear').toBeGreaterThan(9);
     const plays = {
@@ -145,6 +148,37 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     await isAt(sceneId, loud!, 'a click');
     await page.waitForTimeout(9_000);
     await isAt(sceneId, loud!, 'and later still');
+  });
+
+  test('a scene whose sounds were just given to it is heard when it is played at once', async ({ page, electronApp }, info) => {
+    await keepCalls(electronApp);
+    await compose(page, name => info.outputPath(name), []);
+    const empty = String((await tool(page, 'scene_create', { name: 'Empty' })).sceneId);
+    const waits: number[] = [];
+    let why = '';
+    for (let turn = 0; turn < 4; turn++) {
+      const sceneId = String((await tool(page, 'scene_create', { name: `New ${turn}` })).sceneId);
+      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'pad', role: 'pads' }) as { id: string };
+      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 16, velocity: 100 }] });
+      // An instrument of many files, none of which this engine has read before: they take it a moment.
+      const zones = Array.from({ length: 16 }, (_, zone) => ({ samplePath: info.outputPath(`new-${turn}-${zone}.wav`), rootKey: 60, minKey: zone * 8, maxKey: zone * 8 + 7 }));
+      zones.forEach(({ samplePath }, zone) => writeFileSync(samplePath, tone(300 + turn * 16 + zone, 0.1)));
+      await tool(page, 'deck_stop_all', { nonce: Math.random() });
+      await tool(page, 'scene_activate', { sceneId: empty, nonce: Math.random() });
+      await silent(page, 'silent before');
+      // In the page itself, so that nothing else happens between the calls.
+      waits.push(await page.evaluate(async ([synth, scene, track, zones]) => {
+        const { pluginHost, tools, masterMonitor } = (window as unknown as Studio).electronAPI;
+        await pluginHost.invoke(synth, 'setTrackInstrumentSampler', [track, { name: 'new', zones }], scene);
+        await tools.execute('scene_activate', { sceneId: scene, nonce: Math.random() });
+        await pluginHost.invoke(synth, 'deckPlay', ['loop-a', scene, 'scene'], scene);
+        const from = performance.now();
+        while (performance.now() - from < 10_000 && Math.max(...Object.values(await masterMonitor.getLevels()).filter(value => typeof value === 'number')) < -60) await new Promise(next => setTimeout(next, 10));
+        return Math.round(performance.now() - from);
+      }, [SYNTH, sceneId, id, zones] as const));
+      if (waits.at(-1)! > 1000 && !why) why = await whySilent(electronApp, page);
+    }
+    expect(waits.filter(wait => wait > 1000), `ms until it is heard: ${waits.join(', ')}\n${why}`).toEqual([]);
   });
 
   test('a queued scene comes in at the end of the loop, without a gap', async ({ page }, info) => {

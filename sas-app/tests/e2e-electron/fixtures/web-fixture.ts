@@ -80,6 +80,7 @@ export const test = base.extend<WebFixtures>({
     page.on('pageerror', (err) => {
       const text = err.message || String(err);
       diagnostics.pageErrors.push(text);
+      console.log('[page error]', text, err.stack?.split('\n').slice(0, 6).join(' < ') || 'without a stack');
       if (/^((blob:h)?ttp:\/)?\/[^/ ]+\/([0-9a-f-]{36}|s\/_\/config\.json) due to access control checks\.$/.test(text)) refusedReads.push({ at: Date.now(), text });
     });
     page.on('framenavigated', (frame) => {

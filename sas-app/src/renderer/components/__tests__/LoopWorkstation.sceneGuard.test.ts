@@ -3,7 +3,7 @@
  *
  * Tests that all write operations require a scene to be selected before executing.
  * When no scene is selected (getActiveScene() returns null), handlers should:
- * 1. Show a toast warning: window.toast?.warning('Select SCENE')
+ * 1. Show a toast warning: window.toast?.warning('Choose a scene first')
  * 2. Return early without executing the operation
  *
  * Guarded handlers:
@@ -41,7 +41,7 @@ interface SceneGuardResult {
  * Mirrors the pattern in LoopWorkstation.tsx:
  *
  *   if (!getActiveScene()) {
- *     window.toast?.warning('Select SCENE');
+ *     window.toast?.warning('Choose a scene first');
  *     return;
  *   }
  */
@@ -50,7 +50,7 @@ function simulateSceneGuard(
   toast: ToastAPI | null,
 ): SceneGuardResult {
   if (!activeScene) {
-    toast?.warning('Select SCENE');
+    toast?.warning('Choose a scene first');
     return {
       blocked: true,
       toastCalled: !!toast,
@@ -65,7 +65,7 @@ function simulateSceneGuard(
 // --- Guarded Handler List ---
 
 /**
- * All guarded handlers. Each uses the same toast: window.toast?.warning('Select SCENE')
+ * All guarded handlers. Each uses the same toast: window.toast?.warning('Choose a scene first')
  */
 const HANDLER_GUARDS: string[] = [
   'handleAddTrack',
@@ -129,7 +129,7 @@ describe('LoopWorkstation Scene Selection Guards', () => {
         const result = simulateSceneGuard(null, mockToast);
 
         expect(result.blocked).toBe(true);
-        expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+        expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
       }
     );
   });
@@ -234,7 +234,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
   /**
    * Simulates the full handler flow for each guarded operation.
    * Tests that when getActiveScene() returns null:
-   * 1. Toast is shown with 'Select SCENE'
+   * 1. Toast is shown with 'Choose a scene first'
    * 2. The actual operation is NOT called
    * 3. Handler returns early
    */
@@ -256,7 +256,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
     // Scene guard (first check in all guarded handlers)
     if (!activeScene) {
-      toast?.warning('Select SCENE');
+      toast?.warning('Choose a scene first');
       return false; // blocked
     }
 
@@ -275,7 +275,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -301,7 +301,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -326,7 +326,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -351,7 +351,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -376,7 +376,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -401,7 +401,7 @@ describe('Scene Guard Integration: Full Handler Flow', () => {
 
       expect(executed).toBe(false);
       expect(operationCalled).toBe(false);
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('allows operation when scene is selected', async () => {
@@ -538,10 +538,10 @@ describe('UI Disabled States When No Scene Selected', () => {
 
       // Simulates the new click handler pattern
       if (!hasActiveScene) {
-        mockToast.warning('Select SCENE');
+        mockToast.warning('Choose a scene first');
       }
 
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
     });
 
     it('does not show toast when scene is selected', () => {
@@ -549,7 +549,7 @@ describe('UI Disabled States When No Scene Selected', () => {
       const hasActiveScene = true;
 
       if (!hasActiveScene) {
-        mockToast.warning('Select SCENE');
+        mockToast.warning('Choose a scene first');
       }
 
       expect(mockToast.warning).not.toHaveBeenCalled();
@@ -565,12 +565,12 @@ describe('UI Disabled States When No Scene Selected', () => {
 
       // Simulates the button's onClick handler
       if (noScene) {
-        mockToast.warning('Select SCENE');
+        mockToast.warning('Choose a scene first');
       } else if (!isDisabled) {
         onClickCalled = true;
       }
 
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
       expect(onClickCalled).toBe(false);
     });
 
@@ -581,7 +581,7 @@ describe('UI Disabled States When No Scene Selected', () => {
       let onClickCalled = false;
 
       if (noScene) {
-        mockToast.warning('Select SCENE');
+        mockToast.warning('Choose a scene first');
       } else if (!isDisabled) {
         onClickCalled = true;
       }
@@ -598,12 +598,12 @@ describe('UI Disabled States When No Scene Selected', () => {
       let onClickCalled = false;
 
       if (noScene) {
-        mockToast.warning('Select SCENE');
+        mockToast.warning('Choose a scene first');
       } else {
         onClickCalled = true;
       }
 
-      expect(mockToast.warning).toHaveBeenCalledWith('Select SCENE');
+      expect(mockToast.warning).toHaveBeenCalledWith('Choose a scene first');
       expect(onClickCalled).toBe(false);
     });
   });

@@ -1,4 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test';
+import { engine } from './engine-call';
 
 /** The last calls the app made to its engine, with the answers, for a test whose red has to explain itself. */
 
@@ -30,6 +31,18 @@ export const keepCalls = (app: ElectronApplication): Promise<void> => app.evalua
   } as typeof emit;
 }, READS.source);
 
+/** Whether the engine has the newest schedule and its sounds, and where each clock is. Ask it soon after Play too: later it has moved on. */
+export async function clocks(): Promise<string> {
+  const find = (value: unknown): Record<string, unknown> | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    if ('samplesPending' in value && 'clocks' in value) return value as Record<string, unknown>;
+    for (const inner of Object.values(value)) { const found = find(inner); if (found) return found; }
+    return undefined;
+  };
+  const { samplesPending, published, adopted, running, playing, clocks: at, frame, nodes, files, deviceRunning, switchJoin } = find(await engine('project.snapshot')) ?? {};
+  return JSON.stringify({ samplesPending, published, adopted, running, playing, clocks: at, frame, nodes, files, deviceRunning, switchJoin });
+}
+
 /** What to say when nothing is heard: the deck's place, what the engine holds, and the calls that led here. */
 export async function whySilent(app: ElectronApplication, page: Page): Promise<string> {
   const deck = await page.evaluate(async () => {
@@ -38,5 +51,5 @@ export async function whySilent(app: ElectronApplication, page: Page): Promise<s
   });
   const kept = await app.evaluate(() => (globalThis as unknown as { engineCalls: Kept }).engineCalls.slice(-60));
   const end = kept.at(-1)?.at ?? 0;
-  return [`deck: ${JSON.stringify(deck)}`, ...kept.map(({ at, what }) => `${at - end} ms ${what}`)].join('\n');
+  return [`deck: ${JSON.stringify(deck)}`, `engine: ${await clocks()}`, ...kept.map(({ at, what }) => `${at - end} ms ${what}`)].join('\n');
 }
