@@ -23,7 +23,7 @@ const LEFT_OUT = {
 const here = (file) => fs.existsSync(path.join(APP, file));
 /** The test files that cannot be loaded here, as patterns for jest's `testPathIgnorePatterns`. */
 const ignoredHere = () => Object.entries(LEFT_OUT).filter(([file]) => !here(file))
-  .flatMap(([, tests]) => tests.map((test) => `/${test.replace(/[.\\]/g, '\\$&').replace(/\//g, '[\\\\/]')}$`));
+  .flatMap(([, tests]) => tests.map((test) => `[\\\\/]${test.replace(/[.\\]/g, '\\$&').replace(/\//g, '[\\\\/]')}$`));
 
 /** A test that needs these files of the app: skipped, with the name of the first one that is missing. */
 function itWith(files, name, run) {
