@@ -61,11 +61,12 @@ const caps = (pairs: ChannelPair[]): AudioDeviceCapabilities => ({
   availablePairs: pairs,
 });
 
+const mockExecute = jest.fn(async (_name: string): Promise<unknown> => ({ success: false }));
+
 beforeAll(() => {
   (window as unknown as { electronAPI: unknown }).electronAPI = {
-    store: { get: jest.fn(async () => undefined) },
-    audioDevice: { setBufferSize: jest.fn(async () => ({ success: true })) },
-    setup: { restartAudioEngine: jest.fn(async () => ({ status: 'running' })) },
+    tools: { execute: mockExecute },
+    setup: {},
     shell: { openExternal: jest.fn(async () => undefined) },
   };
 });
@@ -192,5 +193,21 @@ describe('AudioRoutingPanel output channels', () => {
     expect(screen.queryByText(/Headphones Out/i)).toBeNull();
     expect(screen.queryByText(/Main Out/i)).toBeNull();
     expect(screen.queryByText(/Solo Mode|Performance Mode/i)).toBeNull();
+  });
+
+  it('shows the buffer size in use, as the engine says it, and offers no other', async () => {
+    mockExecute.mockImplementation(async (name) => name === 'system_get_health'
+      ? { success: true, result: { success: true, changes: { audio: { bufferSizeSamples: 480 } } } } : { success: false });
+    await renderPanel();
+    const size = screen.getByTestId('audio-routing-buffer-select') as HTMLSelectElement;
+    expect(size.disabled).toBe(true);
+    await screen.findByText('480 samples');
+    expect(screen.getByTestId('audio-routing-buffer-section').textContent).toContain('cannot be changed in this preview yet');
+  });
+
+  it('names no buffer size while the engine says none', async () => {
+    mockExecute.mockImplementation(async () => ({ success: false }));
+    await renderPanel();
+    expect(screen.getByTestId('audio-routing-buffer-select').textContent).toBe('Set by the output device');
   });
 });

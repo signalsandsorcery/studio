@@ -58,3 +58,6 @@ export function isUsableOutputDeviceId(v: unknown): v is string {
 export function isAllowedBufferSize(n: unknown): n is AudioBufferSize {
   return typeof n === 'number' && (ALLOWED_BUFFER_SIZES as readonly number[]).includes(n);
 }
+
+/** Settings and the refusal of a change say the same. */
+export const BUFFER_SIZE_NOT_YET = 'The buffer size cannot be changed in this preview yet.';
