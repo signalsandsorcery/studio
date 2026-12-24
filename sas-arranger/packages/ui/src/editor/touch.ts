@@ -55,6 +55,15 @@ export function pinchZoom(startZoom: number, start: PinchStart, now: PinchStart)
 }
 
 /**
+ * How much a wheel event with Ctrl or ⌘ stretches time: a notch of a mouse is one step. A pinch on a trackpad arrives as
+ * many small events, and each counts for as much as the fingers moved.
+ */
+export function wheelZoom(event: { deltaY: number; deltaMode?: number }): number {
+  const pixels = event.deltaY * (event.deltaMode ? 33 : 1);
+  return Math.max(1 / 1.15, Math.min(1.15, Math.exp(-pixels / 100)));
+}
+
+/**
  * Release velocity (px/ms) from the recent moves, newest last: the average
  * over the last ~100 ms, so a pause before lifting stops the fling.
  */

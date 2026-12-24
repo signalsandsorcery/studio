@@ -91,6 +91,7 @@ import {
   pointAsMouseEvent,
   releaseVelocity,
   TOUCH_SLOP_PX,
+  wheelZoom,
   type PinchStart,
   type TouchPointer,
 } from './touch';
@@ -2283,6 +2284,16 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     { label: 'Custom…', custom: { unit: 'beats', apply: (beats) => apply({ beats }) } },
   ];
 
+  // React's own wheel handlers cannot keep a browser from zooming the whole page as well.
+  useEffect(() => {
+    const root = rootRef.current;
+    const keep = (event: WheelEvent): void => {
+      if (event.ctrlKey || event.metaKey) event.preventDefault();
+    };
+    root?.addEventListener('wheel', keep, { passive: false });
+    return () => root?.removeEventListener('wheel', keep);
+  }, []);
+
   const onLanesWheel = (event: ReactWheelEvent): void => {
     if (event.ctrlKey || event.metaKey) {
       // Zoom around the pointer.
@@ -2290,7 +2301,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
       const offset = event.clientX - (rect?.left ?? 0);
       const beat = xToBeat(offset + scrollRef.current.left, pxPerBeat);
       zoomAnchorRef.current = { beat, offset };
-      setZoom(pxPerBeat * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
+      setZoom(pxPerBeat * wheelZoom(event));
       return;
     }
     if (event.altKey && can('gain')) {

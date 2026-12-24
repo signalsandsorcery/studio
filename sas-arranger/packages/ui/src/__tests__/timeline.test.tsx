@@ -394,4 +394,14 @@ describe('ArrangerTimeline — view and permissions', () => {
     fireEvent.wheel(lanes, { deltaY: -100, ctrlKey: true, clientX: 0 });
     expect(onZoomChange.mock.calls[0][0]).toBeCloseTo(ZOOM * 1.15, 6);
   });
+
+  it('a pinch on a trackpad zooms by as much as the fingers moved, and the browser does not zoom its page', () => {
+    const onZoomChange = vi.fn();
+    const { lanes } = setup(seeded(), { onZoomChange });
+    // fireEvent answers false when the browser's own action was prevented.
+    expect(fireEvent.wheel(lanes, { deltaY: -2, ctrlKey: true, clientX: 0 })).toBe(false);
+    expect(onZoomChange.mock.calls[0][0]).toBeCloseTo(ZOOM * Math.exp(0.02), 6);
+    expect(fireEvent.wheel(lanes, { deltaY: -2, clientX: 0 })).toBe(true);
+    expect(onZoomChange).toHaveBeenCalledTimes(1);
+  });
 });

@@ -58,6 +58,8 @@ export const SCROLL_MAX_H = 150;
 /** How far the wheel stretches time beyond the width that fills the view, and by how much a notch. */
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.15;
+/** A pinch on a trackpad arrives as many small wheel events: each counts for as much as the fingers moved. */
+const wheelZoom = (e: WheelEvent): number => clamp(Math.exp((-e.deltaY * (e.deltaMode ? 33 : 1)) / 100), 1 / ZOOM_STEP, ZOOM_STEP);
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
@@ -435,7 +437,7 @@ export function PianoRollEditor({
       if (dragRef.current) return;
       const offset = Math.max(GUTTER_W, e.clientX - el.getBoundingClientRect().left);
       zoomAnchor.current = { beat: (offset + el.scrollLeft - GUTTER_W) / stateRef.current.pxPerBeat, offset };
-      setZoom((was) => clamp(clamp(was, minZoom, MAX_ZOOM) * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), minZoom, MAX_ZOOM));
+      setZoom((was) => clamp(clamp(was, minZoom, MAX_ZOOM) * wheelZoom(e), minZoom, MAX_ZOOM));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return (): void => el.removeEventListener('wheel', onWheel);

@@ -69,6 +69,12 @@ it('a note lands on the beat that is clicked in a zoomed grid', () => {
   expect(onChange.mock.calls[0][0][0]).toMatchObject({ startBeat: 3 });
 });
 
+it('a pinch on a trackpad stretches by as much as the fingers moved', () => {
+  show(4);
+  for (let i = 0; i < 10; i += 1) wheel({ deltaY: -2, ctrlKey: true });
+  expect(pxPerBeat(4)).toBeCloseTo(25 * Math.exp(0.2));
+});
+
 it('a wheel without the key scrolls as ever', () => {
   show(4);
   expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(false);
