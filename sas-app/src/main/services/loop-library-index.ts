@@ -50,8 +50,13 @@ export interface LibraryIndex {
   entries: LibraryIndexEntry[];
 }
 
+const LIBRARY_ENTRY_PREFIX = 'lib:';
+
+/** Whether a sample is one of the installed library's; a loop fitted to a scene keeps the id of the one it was made from. */
+export const isLibraryEntryId = (id: string): boolean => id.startsWith(LIBRARY_ENTRY_PREFIX);
+
 export function libraryEntryId(packId: string, relPath: string): string {
-  return `lib:${packId}:${crypto.createHash('sha1').update(relPath).digest('hex').slice(0, 16)}`;
+  return `${LIBRARY_ENTRY_PREFIX}${packId}:${crypto.createHash('sha1').update(relPath).digest('hex').slice(0, 16)}`;
 }
 
 function walkWavs(root: string, dir = root): string[] {
