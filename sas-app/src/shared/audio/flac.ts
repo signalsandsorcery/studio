@@ -46,29 +46,53 @@ class BitWriter {
   }
 }
 
-function residual(s: Int32Array, order: number): Int32Array {
-  const out = new Int32Array(s.length - order);
-  for (let i = order; i < s.length; i += 1) {
-    out[i - order] = order === 0 ? s[i] : order === 1 ? s[i] - s[i - 1] : order === 2 ? s[i] - 2 * s[i - 1] + s[i - 2]
-      : order === 3 ? s[i] - 3 * s[i - 1] + 3 * s[i - 2] - s[i - 3] : s[i] - 4 * s[i - 1] + 6 * s[i - 2] - 4 * s[i - 3] + s[i - 4];
-  }
-  return out;
-}
-
 /** One channel of a block, worked out but not written yet: which way is shorter is known only when all are. */
 interface Subframe { bits: number; write(to: BitWriter): void }
 
-/** Rice codes of `folded` from `from` to `to`: how many bits they take, and the best parameter. */
-function rice(folded: Uint32Array, from: number, to: number): [bits: number, k: number] {
-  let sum = 0;
-  for (let i = from; i < to; i += 1) sum += folded[i];
-  const mean = Math.floor(sum / Math.max(1, to - from));
-  const guess = Math.min(14, 32 - Math.clz32(mean));
+/** The largest Rice parameter there is, and so how many numbers are kept of a part: one sum for each. */
+const MOST_K = 14;
+const KS = MOST_K + 1;
+
+/** What a part's codes take, in the sums of its numbers: by which parameters are tried, and the best of them. */
+function bestK(sums: Float64Array, part: number, count: number): [bits: number, k: number] {
+  const mean = Math.floor(sums[part * KS] / Math.max(1, count));
+  const guess = Math.min(MOST_K, 32 - Math.clz32(mean));
   let best: [number, number] = [Infinity, 0];
-  for (let k = Math.max(0, guess - 2); k <= Math.min(14, guess + 2); k += 1) {
-    let bits = (to - from) * (1 + k);
-    for (let i = from; i < to; i += 1) bits += folded[i] >>> k;
+  for (let k = Math.max(0, guess - 2); k <= Math.min(MOST_K, guess + 2); k += 1) {
+    const bits = count * (1 + k) + sums[part * KS + k];
     if (bits < best[0]) best = [bits, k];
+  }
+  return best;
+}
+
+/** How to cut the residual into parts, and each part's parameter. Every number is added up once, in the smallest parts: the larger ones are sums of those. */
+function planRice(folded: Uint32Array, size: number, order: number): { parts: number; bits: number; ks: number[] } {
+  let most = 0;
+  while (most < MOST_PARTS && !(size % (2 << most)) && size >> (most + 1) > order) most += 1;
+  const sums = new Float64Array(KS << most);
+  for (let part = 0; part < 1 << most; part += 1) {
+    const [from, to] = [Math.max(0, part * (size >> most) - order), (part + 1) * (size >> most) - order];
+    for (let k = 0; k < KS; k += 1) {
+      let sum = 0;
+      for (let i = from; i < to; i += 1) sum += folded[i] >>> k;
+      sums[part * KS + k] = sum;
+      if (!sum) break;
+    }
+  }
+  let best = { parts: 0, bits: Infinity, ks: [] as number[] };
+  for (let tried = most; tried >= 0; tried -= 1) {
+    const ks: number[] = [];
+    let bits = 6;
+    for (let part = 0; part < 1 << tried; part += 1) {
+      const [partBits, k] = bestK(sums, part, (size >> tried) - (part ? 0 : order));
+      ks.push(k);
+      bits += 4 + partBits;
+    }
+    // Of two that take the same, the one with fewer parts.
+    if (bits <= best.bits) best = { parts: tried, bits, ks };
+    for (let part = 0; 2 * part < (1 << tried) - 1; part += 1) {
+      for (let k = 0; k < KS; k += 1) sums[part * KS + k] = sums[2 * part * KS + k] + sums[(2 * part + 1) * KS + k];
+    }
   }
   return best;
 }
@@ -76,26 +100,23 @@ function rice(folded: Uint32Array, from: number, to: number): [bits: number, k: 
 function subframe(samples: Int32Array, width: number): Subframe {
   const size = samples.length;
   if (samples.every((value) => value === samples[0])) return { bits: 8 + width, write: (to) => { to.put(0, 8); to.put(samples[0], width); } };
+  // What the predictor of each order leaves over is the difference between neighbours in what the one before left.
   let [order, cost, left] = [0, Infinity, samples];
+  let rest = samples;
   for (let tried = 0; tried <= Math.min(4, size - 1); tried += 1) {
-    const rest = residual(samples, tried);
+    if (tried) {
+      const next = new Int32Array(rest.length - 1);
+      for (let i = 0; i < next.length; i += 1) next[i] = rest[i + 1] - rest[i];
+      rest = next;
+    }
     let sum = 0;
     for (let i = 0; i < rest.length; i += 1) sum += Math.abs(rest[i]);
     if (sum < cost) [order, cost, left] = [tried, sum, rest];
   }
-  const folded = Uint32Array.from(left, (value) => (value >= 0 ? value * 2 : -value * 2 - 1));
-  let [parts, bits, plan]: [number, number, number[]] = [0, Infinity, []];
-  for (let tried = 0; tried <= MOST_PARTS && !(size % (1 << tried)) && size >> tried > order; tried += 1) {
-    const ks: number[] = [];
-    let total = 6;
-    for (let part = 0; part < 1 << tried; part += 1) {
-      const [partBits, k] = rice(folded, Math.max(0, part * (size >> tried) - order), (part + 1) * (size >> tried) - order);
-      ks.push(k);
-      total += 4 + partBits;
-    }
-    if (total < bits) [parts, bits, plan] = [tried, total, ks];
-  }
-  bits += 8 + order * width;
+  const folded = new Uint32Array(left.length);
+  for (let i = 0; i < left.length; i += 1) folded[i] = (left[i] << 1) ^ (left[i] >> 31);
+  const { parts, bits: coded, ks: plan } = planRice(folded, size, order);
+  const bits = coded + 8 + order * width;
   if (bits >= 8 + size * width) {
     return { bits: 8 + size * width, write: (to) => { to.put(2, 8); for (let i = 0; i < size; i += 1) to.put(samples[i], width); } };
   }
@@ -110,9 +131,14 @@ function subframe(samples: Int32Array, width: number): Subframe {
         to.put(k, 4);
         const end = (part + 1) * (size >> parts) - order;
         for (let i = Math.max(0, part * (size >> parts) - order); i < end; i += 1) {
-          to.zeros(folded[i] >>> k);
-          to.put(1, 1);
-          to.put(folded[i], k);
+          const zeros = folded[i] >>> k;
+          if (zeros + 1 + k <= 24) {
+            to.put((1 << k) | (folded[i] & ((1 << k) - 1)), zeros + 1 + k);
+          } else {
+            to.zeros(zeros);
+            to.put(1, 1);
+            to.put(folded[i], k);
+          }
         }
       }
     },
