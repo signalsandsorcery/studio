@@ -25,7 +25,10 @@ const pull = async (page: Page): Promise<void> => {
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2, { steps: 4 });
+  // Two moves, further apart than the slider waits for the next: the first is stored at once, the last half a second later.
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await page.waitForTimeout(100);
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
   await page.mouse.up();
 };
 
@@ -108,7 +111,7 @@ const end = async (page: Page, browserName: string): Promise<void> => {
   if (browserName === 'webkit') void (page as unknown as { _connection: { toImpl(of: Page): { delegate: { _session: { send(command: string): Promise<unknown> } } } } })._connection.toImpl(page).delegate._session.send('Page.crash').catch(() => undefined);
   else void page.goto('chrome://crash').catch(() => undefined);
   await ended;
-  await page.close();
+  if (browserName !== 'webkit') await page.close(); // in WebKit an ended page cannot be closed: Playwright waits for its answer
 };
 
 test('leaving at once: they are there after the browser ended the page a moment later, each one Undo step; Escape in a name leaves nothing @web', async ({ webContext, browserName }) => {
@@ -155,6 +158,28 @@ test('leaving at once: they are there after the browser ended the page a moment 
   page = await afterEnd(page);
   await openPanel(page, 'scenes');
   await expect(sceneName(page)).toHaveValue('Evening');
+});
+
+test('the notes of changes on their way are no Undo steps: words, a drawn phrase, a pull and a name leave the steps they always did @web', async ({ page }) => {
+  await song(page);
+  const undo = () => page.evaluate(() => (window.electronAPI as unknown as Calls).undo.undo()) as Promise<{ ok: boolean; label?: string }>;
+  /** The names of the steps that the last change left, newest first. All before it are taken back already. */
+  const steps = async (): Promise<unknown[]> => {
+    await page.waitForTimeout(1000); // everything is stored
+    const all: unknown[] = [];
+    for (let step = await undo(); step.ok; step = await undo()) all.push(step.label ?? 'a step');
+    return all;
+  };
+  await again(page); // the history of a song ends with its page
+  const left: Record<string, unknown[]> = {};
+  for (const { what, open, change } of CHANGES) {
+    await open(page);
+    if (what === 'a note') for (const x of [100, 130]) await grid(page).click({ position: { x, y: 60 } });
+    await change(page);
+    if (what === 'a scene name') await sceneName(page).press('Enter');
+    left[what] = await steps();
+  }
+  expect(left).toEqual({ words: [], 'a note': ['Write notes'], 'a scene name': ['Rename scene'], 'a volume': ['Change track volume'] });
 });
 
 test('leaving at once: they are there when the last write of the closed page arrives after the next one has read the song @web', async ({ page }) => {

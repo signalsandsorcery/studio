@@ -8,6 +8,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 - **`executeAppTool` `opts.runId?`**, **`opts.request?`** and **`opts.askedAt?`**: the calls of one agent turn are
   one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
+- **`PluginHost.noteEdit?(method, args)`**: a panel says which edit it will make in a moment (words being typed, a phrase
+  being drawn), so that it is not lost when the page is gone first. The answer takes the note back. It is no edit and
+  no Undo step. Absent, or doing nothing, on a host whose page does not vanish.
 - **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.
