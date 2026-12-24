@@ -4,6 +4,7 @@ import {
   RECORDING_PREVIEW_MESSAGE,
   RECORDING_WINDOWS_MESSAGE,
 } from '../../shared/preview/preview-limitations';
+import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
 
 /**
  * S-866 A1+A2, D-878 (Steve: "Turn it on"): the store-backed recording path on core projects. ON by default on macOS
@@ -87,6 +88,7 @@ export function recordingRefusalMessage(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform
 ): string {
+  if (name === 'audioRouting:probeMicLatency') return LATENCY_CALIBRATION_OFF;
   if (storeRecordingLab(env, platform)) {
     return name !== undefined && servedByStoreRecording(name) ? RECORDING_NO_PROJECT_MESSAGE : RECORDING_EXTRAS_MESSAGE;
   }

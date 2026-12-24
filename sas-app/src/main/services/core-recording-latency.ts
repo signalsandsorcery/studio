@@ -1,6 +1,7 @@
 /** B125 durable global latency, manual only. No legacy settings or capture. */
 import { getSharedEngine } from '../../audio-engine/engine-client';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
+import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
 import { getCurrentCoreProject } from './core-project-state';
 import { captureCoreOperationGuard, composeCoreOperationGuards, currentCoreOperationGuard, runInCoreOperationGuard, CoreOperationCancelledError } from './core-operation-guard';
 
@@ -28,7 +29,7 @@ export async function setCoreRecordingLatency(params: Record<string, unknown>): 
     const hasSamples = params.samples !== undefined && params.samples !== null;
     const probe = params.probe === true || params.probe === 'true';
     if (hasSamples === probe) throw new RecordingLatencyError('INVALID_PARAMS', 'Pass samples only; probe and samples are mutually exclusive.', details);
-    if (probe) throw new RecordingLatencyError('NOT_AVAILABLE', 'Microphone latency probing is not available on the core route. Supply a known manual sample offset.', details);
+    if (probe) throw new RecordingLatencyError('NOT_AVAILABLE', `${LATENCY_CALIBRATION_OFF} A known value can be set with samples.`, details);
     const samples = params.samples;
     if (typeof samples !== 'number' || !Number.isInteger(samples) || samples < 0 || samples > 2147483647) {
       throw new RecordingLatencyError('INVALID_PARAMS', 'samples must be a numeric integer from 0 through 2147483647.', details);

@@ -18,6 +18,7 @@ import {
   resolveOutputPairForDevice,
 } from '../../shared/types/audio-routing.types';
 import { BUFFER_SIZE_NOT_YET } from '../../shared/constants/audio-buffer';
+import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
 import { runTool } from '../utils/run-tool';
 import { plainError } from '../../shared/plain-error';
 
@@ -31,9 +32,7 @@ export function AudioRoutingPanel(): JSX.Element {
     setOutputPair,
     setFollowSystemDefault,
     inputDevices,
-    isCalibratingLatency,
     setInputDevice,
-    runLatencyCalibration,
     inputLevelDb,
     inputClipped,
     isAutoSettingGain,
@@ -249,20 +248,13 @@ export function AudioRoutingPanel(): JSX.Element {
             type="button"
             className="calibrate-button"
             data-testid="audio-routing-calibrate-button"
-            disabled={!config.inputDeviceId || isCalibratingLatency}
-            onClick={async () => {
-              try {
-                setLocalError(null);
-                await runLatencyCalibration();
-              } catch (err) {
-                setLocalError(plainError(err));
-              }
-            }}
-            title="Probe round-trip mic latency and store the offset for recording plugins"
+            disabled
+            aria-describedby="latency-calibration-off"
           >
-            {isCalibratingLatency ? 'Calibrating…' : 'Calibrate'}
+            Calibrate
           </button>
         </div>
+        <span id="latency-calibration-off" className="buffer-hint" data-testid="audio-routing-calibrate-off">{LATENCY_CALIBRATION_OFF}</span>
 
         {/* Phase 8.8 — input gain slider + level meter + Auto-set */}
         <div className="gain-section">

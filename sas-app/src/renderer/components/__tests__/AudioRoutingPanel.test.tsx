@@ -43,6 +43,7 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
   }),
 }));
 
+import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
 import { AudioRoutingPanel } from '../AudioRoutingPanel';
 
 const CONFIG: AudioRoutingConfig = {
@@ -71,7 +72,15 @@ beforeAll(() => {
   };
 });
 
-// E12: the words and the button follow the OS.
+it('Calibrate is off, says why, and the saved delay stays shown', () => {
+  mockConfig = { ...CONFIG, inputDeviceId: 'mic', recordingLatencyOffsetSamples: 512 };
+  render(<AudioRoutingPanel />);
+  const calibrate = screen.getByTestId('audio-routing-calibrate-button') as HTMLButtonElement;
+  expect([calibrate.disabled, document.getElementById(calibrate.getAttribute('aria-describedby')!)?.textContent]).toEqual([true, LATENCY_CALIBRATION_OFF]);
+  expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
+});
+
+// The words and the button follow the OS.
 describe('the sound settings words per OS (E12)', () => {
   afterEach(() => {
     (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.setup = undefined;
