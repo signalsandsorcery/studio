@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { runTool } from '../../utils/run-tool';
+import type { ToolAnswer } from '../../../shared/types/tool-run';
 import {
   DEFAULT_FORM,
   FIXED_TAIL_MAX,
@@ -36,32 +37,21 @@ import {
 } from './arrangement-export-form';
 import { SYSTEM_WORDS } from '../../../shared/system-words';
 
-interface ToolResult {
-  success: boolean;
-  message?: string;
-  error?: string;
-  changes?: Record<string, unknown>;
-}
-
-async function executeTool(name: string, params: Record<string, unknown> = {}): Promise<ToolResult> {
-  return runTool(name, params);
-}
-
 /**
  * S-133: Export / Cancel go through the dialog's own IPC — arrangement_export is
  * irreversible, so over tools:execute it asks for approval, and the user just
  * clicked Export here. A preload that predates it (the app hasn't restarted
  * since this hot-reloaded) uses tools:execute, as before.
  */
-async function startExport(params: Record<string, unknown>): Promise<ToolResult> {
+async function startExport(params: Record<string, unknown>): Promise<ToolAnswer> {
   const own = window.electronAPI?.arrangement?.export;
-  if (typeof own === 'function') return (await own(params)) as ToolResult;
-  return executeTool('arrangement_export', params);
+  if (typeof own === 'function') return own(params);
+  return runTool('arrangement_export', params);
 }
 async function cancelExport(jobId: string): Promise<void> {
   const own = window.electronAPI?.arrangement?.exportCancel;
   if (typeof own === 'function') await own(jobId);
-  else await executeTool('arrangement_export_cancel', { jobId });
+  else await runTool('arrangement_export_cancel', { jobId });
 }
 
 const JOB_POLL_MS = 750;
@@ -155,25 +145,24 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     if (!runningJobId) return;
     let stopped = false;
     const tick = async (): Promise<void> => {
-      const status = await executeTool('get_job_status', { jobId: runningJobId });
+      const status = await runTool('get_job_status', { jobId: runningJobId });
       if (stopped || !mounted.current) return;
-      const c = status.changes ?? {};
-      const state = String(c.status ?? '');
+      const c = status.changes, state = c?.status;
       if (state === 'completed') {
         stopped = true;
-        const waited = await executeTool('wait_for_job', { jobId: runningJobId, timeoutSeconds: 1 });
+        const waited = await runTool('wait_for_job', { jobId: runningJobId, timeoutSeconds: 1 });
         const summary = readExportSummary(waited.changes?.result);
         if (!mounted.current) return;
         setPhase(summary ? { kind: 'done', summary } : { kind: 'failed', error: 'The export finished but its report is unreadable.', cancelled: false });
       } else if (state === 'failed' || state === 'cancelled' || !status.success) {
         stopped = true;
-        const error = String(c.error ?? status.error ?? status.message ?? 'The export failed.');
+        const error = c?.error ?? status.error ?? status.message ?? 'The export failed.';
         const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : error.replace(/^CANCELLED:\s*/, '');
         setPhase({ kind: 'failed', error: why, cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
       } else {
         setPhase((p) =>
           p.kind === 'running' && p.jobId === runningJobId
-            ? { ...p, percent: typeof c.progress === 'number' ? c.progress : p.percent, message: typeof c.progressMessage === 'string' ? c.progressMessage : p.message }
+            ? { ...p, percent: c?.progress ?? p.percent, message: c?.progressMessage ?? p.message }
             : p
         );
       }

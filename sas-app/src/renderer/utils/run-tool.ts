@@ -5,15 +5,15 @@
  * gives the answer as it is. Whoever reads the wrapper as the answer finds no `changes` and takes a refusal for a yes,
  * so the window's code runs its tools through here (`tools-are-run-through-one-door.test.ts`).
  */
-import type { ToolAnswer, ToolRun } from '../../shared/types/tool-run';
+import type { ChangesOf, ToolAnswer, ToolRun } from '../../shared/types/tool-run';
 
-export async function runTool(name: string, params: Record<string, unknown> = {}): Promise<ToolAnswer> {
+export async function runTool<Name extends string>(name: Name, params: Record<string, unknown> = {}): Promise<ToolAnswer<ChangesOf<Name>>> {
   const tools = window.electronAPI?.tools;
   if (!tools) return { success: false, error: 'The app cannot run tools here.' };
   try {
     const run: ToolRun | ToolAnswer | undefined = await tools.execute(name, params);
     const answer = (run as ToolRun | undefined)?.result ?? run;
-    return answer ? { ...answer, success: answer.success === true } : { success: false, error: 'The app did not answer.' };
+    return answer ? { ...(answer as ToolAnswer<ChangesOf<Name>>), success: answer.success === true } : { success: false, error: 'The app did not answer.' };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

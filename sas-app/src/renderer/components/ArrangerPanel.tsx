@@ -58,7 +58,7 @@ import { Loader2 } from 'lucide-react';
 
 import { ArrangerCover, type ArrangerCoverVariant } from './ArrangerCover';
 import { runTool } from '../utils/run-tool';
-import type { ToolAnswer } from '../../shared/types/tool-run';
+import type { ChangesOf, ToolAnswer } from '../../shared/types/tool-run';
 
 // The apex domain is Clerk's registered production domain (prod publishable
 // keys are domain-locked to it) AND an issued cert on the gateway app — so
@@ -89,10 +89,10 @@ export function arrangerUrl(): string {
   return DEFAULT_ARRANGER_URL;
 }
 
-async function executeTool(
-  name: string,
+async function executeTool<Name extends string>(
+  name: Name,
   params: Record<string, unknown>
-): Promise<ToolAnswer | null> {
+): Promise<ToolAnswer<ChangesOf<Name>> | null> {
   if (!window.electronAPI?.tools) return null;
   return runTool(name, params);
 }
@@ -508,22 +508,21 @@ export function ArrangerPanel({
     const interval = setInterval(() => {
       void (async () => {
         const result = await executeTool('get_job_status', { jobId });
-        const changes = result?.changes ?? {};
-        const status = String(changes.status ?? '');
+        const changes = result?.changes, status = changes?.status;
         if (status === 'completed') {
           setPush({ kind: 'idle' });
           void refreshSync();
           notifySpaRefresh();
-        } else if (status === 'failed' || (result && !result.success)) {
+        } else if (status === 'failed' || status === 'cancelled' || (result && !result.success)) {
           setPush({
             kind: 'failed',
-            detail: String(changes.error ?? result?.message ?? 'push failed'),
+            detail: changes?.error ?? result?.message ?? 'push failed',
           });
         } else if (status === 'running' || status === 'queued') {
           setPush({
             kind: 'running',
             jobId,
-            progressMessage: String(changes.progressMessage ?? 'rendering…'),
+            progressMessage: changes?.progressMessage ?? 'rendering…',
           });
         }
       })();
@@ -568,20 +567,19 @@ export function ArrangerPanel({
     const interval = setInterval(() => {
       void (async () => {
         const result = await executeTool('get_job_status', { jobId });
-        const changes = result?.changes ?? {};
-        const status = String(changes.status ?? '');
+        const changes = result?.changes, status = changes?.status;
         if (status === 'completed') {
           setExportState({ kind: 'done', detail: 'exported — in Live: "Import S&S mix"' });
-        } else if (status === 'failed' || (result && !result.success)) {
+        } else if (status === 'failed' || status === 'cancelled' || (result && !result.success)) {
           setExportState({
             kind: 'failed',
-            detail: String(changes.error ?? result?.message ?? 'export failed'),
+            detail: changes?.error ?? result?.message ?? 'export failed',
           });
         } else {
           setExportState({
             kind: 'running',
             jobId,
-            detail: String(changes.progressMessage ?? 'exporting…'),
+            detail: changes?.progressMessage ?? 'exporting…',
           });
         }
       })();

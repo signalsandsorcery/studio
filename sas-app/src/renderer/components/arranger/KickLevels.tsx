@@ -16,21 +16,10 @@ import React, { useCallback, useState } from 'react';
 import type { KickLevelsMatchOn, KickLevelsOutcome, KickLevelsRequest, KickLevelsRow, KickLevelsUnmeasured } from '../../../shared/types/kick-levels.types';
 import { plainError } from '../../../shared/plain-error';
 
-interface Reply<T> {
-  ok: boolean;
-  data?: T;
-  error?: string;
-  userMessage?: string;
-}
-
-interface KickLevelsApi {
-  normalizeKickLevels?: (req: KickLevelsRequest) => Promise<Reply<KickLevelsOutcome>>;
-  setSceneGain?: (sceneId: string, gainDb: number | null) => Promise<Reply<true>>;
-  setSceneGainsBypassed?: (bypassed: boolean) => Promise<Reply<true>>;
-}
+type KickLevelsApi = Pick<Window['electronAPI']['arrangement'], 'normalizeKickLevels'> & Partial<Pick<Window['electronAPI']['arrangement'], 'setSceneGain' | 'setSceneGainsBypassed'>>;
 
 function kickLevelsApi(): KickLevelsApi | null {
-  const api = (window as unknown as { electronAPI?: { arrangement?: KickLevelsApi } }).electronAPI?.arrangement;
+  const api = window.electronAPI?.arrangement as KickLevelsApi | undefined;
   return api?.normalizeKickLevels ? api : null;
 }
 
@@ -81,7 +70,7 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
       setError(null);
       try {
         const reply = await api.normalizeKickLevels({ apply: true, matchOn, ...limits, exclude, ...req });
-        if (reply.ok && reply.data) {
+        if (reply.ok) {
           setOutcome(reply.data);
           if (reply.data.status === 'applied') onApplied?.();
         } else setError(plainError(reply.userMessage ?? reply.error, "Couldn't match the scene levels."));
