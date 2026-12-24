@@ -236,6 +236,108 @@ describe('the installed sas, end to end', () => {
   });
 
   // ---------------------------------------------------------------------
+  // --human: the same answers, for a person
+  // ---------------------------------------------------------------------
+
+  describe('--human', () => {
+    it('a success: its message, what it carries, and what can come next', async () => {
+      mockHas.mockReturnValue(true);
+      mockExecute.mockResolvedValue({
+        success: true,
+        action: 'list_scenes',
+        message: '2 scenes',
+        // A name can hold what a terminal takes for a command.
+        changes: { active: 's1', scenes: [{ id: 's1', name: 'Verse\u001b[31m', bars: 4 }, { id: 's2', name: 'Refrain', bars: 16 }], tags: [], key: { root: 'C', mode: null } },
+        nextSteps: [{ description: 'Play it', cli: 'sas run play_scene -p sceneId=s1' }],
+      });
+      const r = await runCli([...portArgs, '--human', 'scene_create', 'Verse'], { homeDir: tmpHome });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout.split('\n')).toEqual([
+        '2 scenes',
+        'active: s1',
+        'scenes:',
+        '  id  name        bars',
+        '  s1  Verse [31m  4',
+        '  s2  Refrain     16',
+        'tags: none',
+        'key:',
+        '  root: C',
+        '  mode: —',
+        '',
+        'Next:',
+        '  Play it',
+        '    sas run play_scene -p sceneId=s1',
+        '',
+      ]);
+    });
+
+    it('a refusal: why, what to do, and what is missing, on stderr', async () => {
+      mockHas.mockReturnValue(true);
+      mockExecute.mockResolvedValue(NO_PROJECT);
+      const r = await runCli([...portArgs, 'run', 'dsl_generate_midi', '--human'], { homeDir: tmpHome });
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toBe('');
+      expect(r.stderr.split('\n')).toEqual([
+        'Refused: Cannot dsl generate midi: no project is currently bound',
+        'Code: No project bound',
+        'Reason: No project is bound to the assistant.',
+        'What to do: Create or open a project first.',
+        '  sas run create_project -p name="My Set"',
+        'It needs, in this order:',
+        '  1. A bound project: there (My Set)',
+        '  2. An active scene: missing (none)',
+        '     sas scene create "Verse"',
+        '',
+      ]);
+    });
+
+    it('a question back: every choice with its command', async () => {
+      mockHas.mockReturnValue(true);
+      mockExecute.mockResolvedValue({
+        success: false, action: 'play_scene', message: 'Which Verse?', error: 'clarification_needed',
+        clarification: { question: 'Which Verse?', options: [{ label: 'Verse', detail: '4 bars', cli: 'sas run play_scene -p sceneId=s1' }, { label: 'Verse', cli: 'sas run play_scene -p sceneId=s2' }] },
+      });
+      const r = await runCli([...portArgs, '--human', 'scene_create', 'Verse'], { homeDir: tmpHome });
+      expect(r.stderr).toContain('Which one:\n  1. Verse (4 bars)\n     sas run play_scene -p sceneId=s1\n  2. Verse\n     sas run play_scene -p sceneId=s2\n');
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // sas plan "<words>"
+  // ---------------------------------------------------------------------
+
+  describe('plan', () => {
+    it('names the tool and what it needs first, runs nothing, and ends with 1 while something is missing', async () => {
+      const r = await runCli([...portArgs, 'plan', 'generate', 'a', 'bassline'], { homeDir: tmpHome });
+      expect(r.exitCode).toBe(1);
+      const plan = JSON.parse(r.stdout);
+      expect(plan).toMatchObject({ goal: 'generate a bassline', tool: 'dsl_generate_midi', role: 'bass' });
+      expect(plan.prerequisiteChain[0]).toMatchObject({ id: 'project_bound', status: 'missing', mcp: { tool: expect.any(String) } });
+      const read = await runCli([...portArgs, 'plan', 'generate a bassline', '--human'], { homeDir: tmpHome });
+      expect(read.stdout).toMatch(/^"generate a bassline" is done by dsl_generate_midi\. It needs, in this order:\n {2}1\. A bound project: missing/);
+      expect(mockExecute).not.toHaveBeenCalled();
+    });
+
+    it('ends with 0 when all of it is there', async () => {
+      mockGetCurrentProject.mockReturnValue({ id: 'p1', name: 'My Set', activeSceneId: 'scene-1' });
+      mockGetSceneList.mockResolvedValue({ ok: true, data: [{ id: 'scene-1', name: 'Verse', muted: false, solo: false, trackIds: [] }] });
+      mockGetTrackList.mockResolvedValue({ ok: true, data: [{ id: 't1', name: 'Bass', index: 0, muted: false, solo: false, volume: 0.5, pan: 0 }] });
+      const r = await runCli([...portArgs, 'plan', 'play the scene', '--human'], { homeDir: tmpHome });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('1. A bound project: there');
+      expect(r.stdout).not.toContain('missing');
+    });
+
+    it('says so when the words lead to no tool, and a flag that is not one is no goal', async () => {
+      const r = await runCli([...portArgs, 'plan', 'wash the car', '--human'], { homeDir: tmpHome });
+      expect(r.stdout).toContain('No tool goes by "wash the car".');
+      const wrong = await runCli([...portArgs, 'plan', 'creat', '--intent', 'a beat'], { homeDir: tmpHome });
+      expect(wrong.exitCode).toBe(1);
+      expect(wrong.stderr).toContain('unknown action: plan');
+    });
+  });
+
+  // ---------------------------------------------------------------------
   // What there is, and how it is used
   // ---------------------------------------------------------------------
 

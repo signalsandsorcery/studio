@@ -34,6 +34,15 @@ export interface ToolInfo {
   };
 }
 
+export interface GoalPlan {
+  goal: string;
+  tool: string;
+  /** The words that led to the tool; null when none did, and the tool is only a guess. */
+  matched: unknown;
+  role: string | null;
+  prerequisiteChain: { id: string; status: 'satisfied' | 'missing' | 'optional'; description: string; observed?: string; cli: string }[];
+}
+
 export interface JobState {
   id: string;
   operation: string;
@@ -125,6 +134,17 @@ export class ApiClient {
       body: JSON.stringify({ action, params }),
     });
     return env.data;
+  }
+
+  /** Which tool the words lead to, and what it needs first. Nothing is run. */
+  async planForGoal(goal: string): Promise<GoalPlan> {
+    const { data } = await this.request<ApiEnvelope<GoalPlan>>('/api/v1/plan-for-goal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal }),
+    });
+    if (!data) throw new Error('Studio did not answer with a plan.');
+    return data;
   }
 
   async listJobs(status?: string): Promise<JobState[]> {

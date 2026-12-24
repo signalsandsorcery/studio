@@ -4,7 +4,7 @@ This is the `sas` that Studio installs, on the Mac, on Windows and with the `.de
 `npm run build:cli` to `dist/cli/sas.js`. The app's hints and next steps, the examples of its tools, `host.getCliPaths()`
 and the tests all mean this one.
 
-It answers in JSON. It takes a tool by its name (`sas scene_create --name Verse`), by its words
+It answers in JSON, or with `--human` in text. It takes a tool by its name (`sas scene_create --name Verse`), by its words
 (`sas scene create Verse`), and in the form that hints are written in (`sas run scene_create -p name=Verse`).
 `sas help <action>` shows a tool's parameters and examples.
 
@@ -46,6 +46,7 @@ program's `sas` that stands before it on the PATH.
 ### Global flags & `--api` override
 
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
+- `--human` — the answer as text to read, with tables, next steps and the way out of a refusal; a refusal goes to stderr
 - `--pretty` — pretty-print JSON output (default is compact JSON)
 - `--quiet` — Suppresses unknown-flag warnings and some error messages on stderr. Successful commands still write their results to stdout.
 - `--json '{…}'` — the parameters as JSON; `--json @plan.json` reads them from a file and `--json -` from what is piped in
@@ -67,6 +68,9 @@ still runs.
 # A plan, from the command that makes it to the one that applies it
 sas plan create --intent "a lo-fi beat" | sas apply --json -
 sas validate --json @plan.json && sas apply --json @plan.json
+
+# Which tool the words lead to and what has to be there first; nothing is run, and it ends with 1 while something is missing
+sas plan "generate a bassline" --human
 
 # Only the events with this in their name
 sas events stream --filter track:created
