@@ -47,4 +47,13 @@ describe('a refusal of the AI service', () => {
     const failed = await caught(() => geminiChatCompletion({ model: 'm', messages: [{ role: 'user', content: 'u' }] }));
     expect(panelErrorOf(failed, 'It failed')).toMatchObject({ code: 'LLM_UNAVAILABLE', message: expect.stringMatching(/^It failed: /) });
   });
+
+  it.each([[429, { error: 'daily_limit_exceeded', message: 'Enough for now.' }, 'DAILY_LIMIT'], [401, 'No.', 'SIGNED_OUT']])('a part is not asked for again after a refusal (%s)', async (status, detail, refused) => {
+    let asked = 0;
+    global.fetch = (async () => { asked += 1; return Response.json({ detail }, { status }); }) as typeof fetch;
+    const { generateClipWithLLM } = await import('../../tools/generation-midi-tools');
+    const answer = await generateClipWithLLM({ role: 'bass', key: 'C', mode: 'minor', bars: 4 } as Parameters<typeof generateClipWithLLM>[0]);
+    expect(answer).toMatchObject({ success: false, refused });
+    expect(asked).toBe(1);
+  });
 });

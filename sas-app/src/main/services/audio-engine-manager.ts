@@ -774,9 +774,8 @@ export class AudioEngineManager {
     if (!this.windowsOwner) {
       // The legacy reaper applies only to the legacy lifecycle. Windows owns exactly its Job.
       console.log('[AudioEngineManager] Checking for orphaned audio engine processes...');
-      await this.killProcessOnPort();
-      this.assertStartupActive();
-      await new Promise(resolve => setTimeout(resolve, 500));
+      // Only an engine that had to be ended needs a moment to give its port back.
+      if (await this.killProcessOnPort()) await new Promise(resolve => setTimeout(resolve, 500));
       this.assertStartupActive();
     }
 
@@ -1290,7 +1289,7 @@ export class AudioEngineManager {
         console.log('[AudioEngineManager] Audio engine is ready');
         return;
       }
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await new Promise(resolve => setTimeout(resolve, 25)); // nobody listens yet: the question is refused at once
     }
 
     throw new Error('Audio engine failed to start within timeout');
@@ -1752,13 +1751,15 @@ export class AudioEngineManager {
   /**
    * Kill any process listening on the audio engine port
    * Used to clean up orphaned processes from previous sessions
-   * IMPORTANT: Only kills engine processes (sas-audio-engine or sas-core, S-481), never our own process
+   * IMPORTANT: Only kills engine processes (sas-audio-engine or sas-core), never our own process.
+   * Answers whether something was ended there; on Windows it is not known, so yes.
    */
-  private async killProcessOnPort(): Promise<void> {
+  private async killProcessOnPort(): Promise<boolean> {
+    let ended = false;
     if (smokeEnabled()) throw new EngineStartRefusedError('Packaged smoke forbids orphan killing');
     if (process.platform === 'win32') {
       this.killProcessOnPortWin32();
-      return;
+      return true;
     }
     try {
       // Find PID of process listening on the port (macOS/Linux)
@@ -1802,6 +1803,7 @@ export class AudioEngineManager {
           try {
             // Use SIGTERM first for graceful shutdown
             execSync(`kill -15 ${pid}`, { encoding: 'utf8' });
+            ended = true;
             // Wait briefly and check if still running. S-481 (red team NIT 2, N10): a core owns a document and a
             // writer thread, so it gets up to 2 s to commit and exit, polled every 100 ms without blocking the main
             // process; a retired engine (D5) keeps its 0.2 s.
@@ -1825,6 +1827,7 @@ export class AudioEngineManager {
       // lsof may not be available or no process on port - that's fine
       console.log('[AudioEngineManager] No external process found on port');
     }
+    return ended;
   }
 
   /** S-481 N10: poll `ps -p` every 100 ms until `pid` is gone or `maxMs` passes (async: the main loop keeps running). */

@@ -137,12 +137,14 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
       className="rounded-sm border border-sas-border bg-sas-panel-alt overflow-hidden"
       style={{ borderLeftColor: '#F97316', borderLeftWidth: '3px' }}
     >
-      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
+      <div data-group-head className="flex items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
         <GroupCollapseChevron collapsed={ctx.collapsed} onToggle={ctx.onToggleCollapse} what="bassline" />
         <span className="text-[9px] uppercase tracking-wide text-sas-muted whitespace-nowrap">
           Bassline · {group.members.length} {group.members.length === 1 ? 'voice' : 'voices'}
         </span>
         <input
+          data-group-prompt
+          enterKeyHint="go"
           data-testid={`bass-group-prompt-${group.groupId}`}
           className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
           value={anchorTrack.prompt}
@@ -154,6 +156,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           <StopGeneratingButton onStop={() => ctx.handlers.stopGenerating(anchorTrack.handle.id)} />
         ) : (
           <button
+            data-group-make
             data-testid={`bass-group-generate-${group.groupId}`}
             disabled={generateDisabled}
             onClick={regenerate.request}
@@ -172,6 +175,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           </button>
         )}
         <button
+          data-group-tool
           data-testid={`bass-group-mute-${group.groupId}`}
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute all voices"
@@ -184,6 +188,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           M
         </button>
         <button
+          data-group-tool
           data-testid={`bass-group-solo-${group.groupId}`}
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySoloed)}
           title="Solo all voices"
@@ -196,6 +201,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           S
         </button>
         <button
+          data-group-tool
           data-testid={`bass-group-delete-${group.groupId}`}
           onClick={() => setConfirmDelete(true)}
           title="Delete the bassline (all voices)"

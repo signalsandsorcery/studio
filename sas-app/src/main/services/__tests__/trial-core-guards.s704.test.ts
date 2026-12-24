@@ -49,6 +49,9 @@ import {
   type TrialEditContext,
   type TrialStripKind,
 } from '../trial-core-guards';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('edit mode is off there');
 
 // Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -254,7 +257,7 @@ describe('undo, redo and every other hard denial (pure)', () => {
     for (const m of ['render.start', 'bounce.render', 'recording.start']) expect(allow(m, {})).toBe(false);
   });
 
-  it('edit mode changes exactly the methods its rule table names (mutant: a new edit rule needs a row)', () => {
+  itOnMac('edit mode changes exactly the methods its rule table names (mutant: a new edit rule needs a row)', () => {
     const probes: Record<string, Record<string, unknown>> = {
       'intent.submit': mix('mix.setLevel', { strip: TRACK, levelDb: -1 }),
       'panelBus.setVolume': { panelBusId: BUS, volumeDb: -1 },
@@ -285,7 +288,7 @@ describe('undo, redo and every other hard denial (pure)', () => {
 });
 
 describe('the package path rule (pure)', () => {
-  it('project.open only on the edit package (a trailing slash is normalised)', () => {
+  itOnMac('project.open only on the edit package (a trailing slash is normalised)', () => {
     expect(allow('project.open', { path: PKG })).toBe(true);
     expect(allow('project.open', { path: `${PKG}/` })).toBe(true);
     expect(allow('project.open', { path: OTHER_PKG })).toBe(false);
@@ -304,7 +307,7 @@ describe('the package path rule (pure)', () => {
     expect(hasDotSegment('/a/../b')).toBe(true);
   });
 
-  it('at send time the request\'s real path must equal the package\'s; a path that does not resolve is refused', () => {
+  itOnMac('at send time the request\'s real path must equal the package\'s; a path that does not resolve is refused', () => {
     // the request (the package's boot-time real form) no longer matches the package's real path (its link was re-pointed)
     const swapped: TrialAllowConfig = { ...CFG, edit: { ...EDIT, packagePaths: new Set(['/tmp/link.sasproject', '/private/real.sasproject']), packagePath: '/tmp/link.sasproject' } };
     const now = (p: string): string | null => (p === '/tmp/link.sasproject' ? '/private/other.sasproject' : identity(p));
@@ -323,7 +326,7 @@ describe('the package path rule (pure)', () => {
     expect(classifyCoreMethod('project.open', { path: '/private/real.sasproject' }, linked, new Map(), { ...CTX, realpath: rp }).allow).toBe(true);
   });
 
-  it('D-452: a path under the real home\'s live S&S data or album folders is refused (by string, or by its real path)', () => {
+  itOnMac('a path under the real home\'s live S&S data or album folders is refused (by string, or by its real path)', () => {
     expect(ROOTS).toEqual([
       `${HOME}/Library/Application Support/signals-and-sorcery`,
       `${HOME}/Desktop/SignalsAndSorcery-Album`,
@@ -351,7 +354,7 @@ describe('the package path rule (pure)', () => {
     expect(underTrialProtectedRoot(`${HOME}/Desktop/SignalsAndSorcery-Album-copy/a`, ROOTS)).toBeNull();
   });
 
-  it('D-452 by file identity (MED-1): a firmlink-style alias (another string, the same dev:ino) is refused; an unrelated path passes; a stat error refuses', () => {
+  itOnMac('by file identity (MED-1): a firmlink-style alias (another string, the same dev:ino) is refused; an unrelated path passes; a stat error refuses', () => {
     const ALBUM_ID = '16777230:4242';
     const ALIAS = '/Volumes/Alias of Data/Album';
     const pkgAlias = `${ALIAS}/Jazz Funk.sasproject`;
@@ -403,7 +406,7 @@ describe('parse', () => {
     expect(parseTrialEdit('', PKG, true, false).ignored).toEqual([`${TRIAL_CORE_EDIT_PACKAGE_ENV} applies only with ${TRIAL_CORE_EDIT_ALLOW_ENV}=mix`]);
   });
 
-  it('set: on with the package (and its real path); packaged, no allowlist, not mix, no or relative path: ignored', () => {
+  itOnMac('set: on with the package (and its real path); packaged, no allowlist, not mix, no or relative path: ignored', () => {
     expect(parseTrialEdit('mix', PKG, true, false)).toEqual({ edit: { mode: 'mix', packagePaths: new Set([PKG]), packagePath: PKG, protectedRoots: [] }, ignored: [] });
     expect(parseTrialEdit('mix', '/tmp/x.sasproject/', true, false, () => '/private/tmp/x.sasproject').edit?.packagePaths).toEqual(new Set(['/tmp/x.sasproject', '/private/tmp/x.sasproject']));
     expect(parseTrialEdit('mix', PKG, true, true)).toEqual({ edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV} is ignored in a packaged app`] });
@@ -414,7 +417,7 @@ describe('parse', () => {
     expect(parseTrialEdit('mix', 'relative/x.sasproject', true, false).edit).toBeNull();
   });
 
-  it('D-452 by identity at boot (MED-1): a missing root is skipped, another root stat error keeps edit mode off, an alias package is off', () => {
+  itOnMac('by identity at boot (MED-1): a missing root is skipped, another root stat error keeps edit mode off, an alias package is off', () => {
     const album = `${HOME}/Desktop/SignalsAndSorcery-Album`;
     const live = `${HOME}/Library/Application Support/signals-and-sorcery`;
     const enoent = (): never => {
@@ -446,7 +449,7 @@ describe('parse', () => {
     expect(eacces.ignored[0]).toContain('EACCES');
   });
 
-  it('D-452 at parse: a package under (or resolving under) the real home\'s folders, a dot segment, or an unreadable home: off', () => {
+  itOnMac('at parse: a package under (or resolving under) the real home\'s folders, a dot segment, or an unreadable home: off', () => {
     const touched: string[] = [];
     const rp = (p: string): string | null => {
       touched.push(p);
@@ -596,7 +599,7 @@ describe('the process state', () => {
     expect(coreMethodGate('intent.submit', mix('mix.setLevel', { strip: TRACK, levelDb: -6 })).refused?.data.errorCode).toBe(TRIAL_METHOD_REFUSED);
   });
 
-  it('boot lines: the allowlist line, then the edit line naming the package; packaged: only the refusal', () => {
+  itOnMac('boot lines: the allowlist line, then the edit line naming the package; packaged: only the refusal', () => {
     setEdit();
     const lines = logTrialCoreGuardBootLines();
     expect(lines).toEqual([

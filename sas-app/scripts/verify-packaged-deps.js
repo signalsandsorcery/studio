@@ -111,11 +111,13 @@ function assertSdkPayload(resourcesDir, appRoot) {
     const key = path.posix.join('node_modules', name, rel);
     let file = resourcesDir;
     if (asar) {
-      const info = asar.statFile(archive, key, false);
+      // The reader takes a path as this system writes it.
+      const member = key.split('/').join(path.sep);
+      const info = asar.statFile(archive, member, false);
       if (!info || info.link || info.files) throw new Error('not a regular member: ' + key);
       if (!info.unpacked) {
         if (fs.existsSync(path.join(archive + '.unpacked', key))) throw new Error('unexpected loose copy: ' + key);
-        return asar.extractFile(archive, key, false);
+        return asar.extractFile(archive, member, false);
       }
     }
     for (const part of [packed ? 'app.asar.unpacked' : 'app', ...key.split('/')]) {

@@ -246,7 +246,7 @@ export const UserSampleImportWizard: React.FC = () => {
           {step === 'scanning' && (
             <div className="flex flex-col items-center justify-center py-12 text-sas-muted gap-3">
               <Loader2 className="w-6 h-6 animate-spin text-sas-accent" />
-              <span className="text-xs">Scanning folder…</span>
+              <span className="text-xs">{isWeb ? 'Reading your samples…' : 'Scanning folder…'}</span>
             </div>
           )}
 

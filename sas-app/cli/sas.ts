@@ -20,9 +20,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { quitApp, startApp } from './app-process';
 import { windowsCommand } from './windows-command';
-import { ApiClient, type ToolInfo } from './api-client';
+import { ApiClient, type JobState, type ToolInfo } from './api-client';
 import { readDoorToken, readDoorUrl } from './door';
 import { parseArgv, type InputSchema } from './argv';
+import { comesFromElsewhere, readGiven } from './given-json';
 
 const PROGRAM = 'sas';
 
@@ -38,7 +39,7 @@ function extractTopFlags(argv: string[]): ParsedArgv {
   while (i < argv.length) {
     const t = argv[i];
     if (t === '--pretty') { out.flags.pretty = true; i++; continue; }
-    if (t === '--json' && !argv[i + 1]?.startsWith('{')) { i++; continue; } // it prints JSON anyway
+    if (t === '--json' && !argv[i + 1]?.startsWith('{') && !comesFromElsewhere(argv[i + 1])) { i++; continue; } // it prints JSON anyway
     if (t === '--quiet') { out.flags.quiet = true; i++; continue; }
     if (t === '--help' || t === '-h') { out.flags.help = true; i++; continue; }
     if (t === '--api') { out.flags.baseUrl = argv[i + 1]; i += 2; continue; }
@@ -57,6 +58,12 @@ function printError(message: string, quiet: boolean): void {
   if (!quiet) process.stderr.write(`${PROGRAM}: ${message}\n`);
 }
 
+const EXIT_CODES = `EXIT CODES
+  0  Done
+  1  Refused, failed, unknown or not reached; also a plan that is not valid, and a job that failed or was cancelled
+  2  The parameters of an action were not understood; it was not run
+  4  jobs wait: the time is over and the job still runs`;
+
 function topLevelHelp(): string {
   return `${PROGRAM} — Signals & Sorcery Studio CLI
 
@@ -72,13 +79,14 @@ USAGE
   ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
   ${PROGRAM} command add|remove|status        Windows: put sas on your PATH, take it off, or say which sas runs
   ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
-  ${PROGRAM} events stream                    Stream typed domain events (SSE)
+  ${PROGRAM} events stream [--filter <name>]  Stream typed domain events (SSE); with a filter, those with it in their name
   ${PROGRAM} jobs list [--status <s>]         List background jobs
   ${PROGRAM} jobs get <id>                    Get one job's state
-  ${PROGRAM} jobs wait <id> [--timeout <ms>]  Long-poll until a job completes
+  ${PROGRAM} jobs wait <id> [--timeout <ms>]  Wait until a job ends (default: five minutes)
   ${PROGRAM} jobs cancel <id>                 Cancel a running job
 
 ON EVERY ACTION
+  --json '{…}'             The parameters as JSON; --json @plan.json from a file, --json - from what is piped in
   --idempotency-key <key>  Safe to repeat: the same key, action and parameters answer the first result
 
 GLOBAL FLAGS
@@ -102,7 +110,10 @@ EXAMPLES
   ${PROGRAM} scene_create --name "Verse"
   ${PROGRAM} dsl_track_create --scene-id "$SCENE" --name Bass --role bass
   ${PROGRAM} dsl_set_track_fx --track Bass --category reverb --enabled --preset 3
-  ${PROGRAM} events stream | grep 'track:created'
+  ${PROGRAM} plan create --intent "a lo-fi beat" | ${PROGRAM} apply --json -
+  ${PROGRAM} events stream --filter track:created
+
+${EXIT_CODES}
 `;
 }
 
@@ -152,6 +163,7 @@ function actionHelp(tool: ToolInfo): string {
   lines.push('    - error: short message');
   lines.push('    - remediation.{reason,fix,cli,mcp,category,prerequisiteChain[]}');
   lines.push('    - clarification.{question,options[]} when the request was ambiguous');
+  lines.push('', EXIT_CODES);
   return lines.join('\n');
 }
 
@@ -187,7 +199,7 @@ const UNSUPPORTED_REFUSAL = 'unsupported_in_core_project';
  */
 async function typedRefusal(client: ApiClient, action: string, rest: string[]): Promise<Record<string, unknown> | null> {
   try {
-    const result = await client.execute(action, parseArgv(rest, { type: 'object' }).params);
+    const result = await client.execute(action, parseArgv(rest, { type: 'object' }, readGiven).params);
     if (result === null || typeof result !== 'object') return null;
     const r = result as Record<string, unknown>;
     return r.success === false && r.error === UNSUPPORTED_REFUSAL ? r : null;
@@ -202,6 +214,7 @@ async function cmdListActions(client: ApiClient, pretty: boolean): Promise<numbe
     client.listActions({ includeDeferred: true }),
   ]);
   const hiddenCount = Math.max(0, full.length - curated.length);
+  const codes = "exit codes: 0 done, 1 refused or failed, 2 parameters not understood, 4 'jobs wait' ran out of time";
   if (pretty) {
     // Human-readable: name + description, alphabetized
     const sorted = [...curated].sort((a, b) => a.name.localeCompare(b.name));
@@ -212,6 +225,7 @@ async function cmdListActions(client: ApiClient, pretty: boolean): Promise<numbe
       process.stdout.write(`\n[${hiddenCount} more tools hidden by default — discover them via:`);
       process.stdout.write(`\n   ${PROGRAM} tool_search --query "<topic>"   (e.g. "deck", "transition", "render", "plan")]\n`);
     }
+    process.stdout.write(`\n[${codes}]\n`);
   } else {
     // Pipe-friendly: JSON array, with a deferred-count hint on stderr so
     // the agent sees it without polluting the JSON payload on stdout.
@@ -222,6 +236,7 @@ async function cmdListActions(client: ApiClient, pretty: boolean): Promise<numbe
           `Use '${PROGRAM} tool_search --query "<topic>"' to find them (e.g. deck, transition, render, plan).\n`,
       );
     }
+    process.stderr.write(`${PROGRAM}: ${codes}\n`);
   }
   return 0;
 }
@@ -261,11 +276,32 @@ async function cmdEvents(client: ApiClient, rest: string[]): Promise<number> {
     process.stderr.write(`${PROGRAM}: events: expected 'stream' subcommand\n`);
     return 1;
   }
+  const { params } = parseArgv(rest.slice(1), { type: 'object', properties: { filter: { type: 'string' } } });
+  const wanted = params.filter as string | undefined;
   // One JSON object per line so consumers can `| jq` or `| grep`
   for await (const ev of client.streamEvents()) {
+    const type = (ev.data as { type?: unknown } | null)?.type;
+    if (wanted !== undefined && ![ev.event, type].some((name) => typeof name === 'string' && name.includes(wanted))) continue;
     process.stdout.write(JSON.stringify({ event: ev.event, data: ev.data }) + '\n');
   }
   return 0;
+}
+
+const STILL_RUNNING = 4;
+/** A request that waits longer is given up by Node itself after five minutes. */
+const LONGEST_WAIT_MS = 60_000;
+
+/** The job as it ended, or as it is when the time is over. */
+async function waitFor(client: ApiClient, id: string, timeout: number): Promise<JobState> {
+  const until = Date.now() + timeout;
+  for (;;) {
+    try {
+      return await client.waitJob(id, Math.max(1, Math.min(until - Date.now(), LONGEST_WAIT_MS)));
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes('timed out after'))) throw err;
+    }
+    if (Date.now() >= until) return await client.getJob(id);
+  }
 }
 
 async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Promise<number> {
@@ -294,8 +330,12 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
       properties: { timeout: { type: 'number' } },
     });
     const timeout = (params.timeout as number | undefined) ?? 300000;
-    const job = await client.waitJob(id, timeout);
+    const job = await waitFor(client, id, timeout);
     printJson(job, pretty);
+    if (job.status === 'queued' || job.status === 'running') {
+      process.stderr.write(`${PROGRAM}: job ${id} is still ${job.status} after ${timeout} ms\n`);
+      return STILL_RUNNING;
+    }
     return job.status === 'completed' ? 0 : 1;
   }
   if (sub === 'cancel') {
@@ -338,7 +378,7 @@ async function cmdAction(
   }
   let parsed: ReturnType<typeof parseArgv>;
   try {
-    parsed = parseArgv(rest, tool.inputSchema as InputSchema);
+    parsed = parseArgv(rest, tool.inputSchema as InputSchema, readGiven);
   } catch (err) {
     printError(err instanceof Error ? err.message : String(err), flags.quiet);
     return 2;
@@ -364,7 +404,13 @@ async function cmdAction(
   if (result && typeof result === 'object' && 'success' in result && (result as { success: unknown }).success === false) {
     return 1;
   }
+  // The question was answered, and the answer is no: a script must not go on with this plan.
+  if (action === 'sas_validate_plan' && saysInvalid(result)) return 1;
   return 0;
+}
+
+function saysInvalid(result: unknown): boolean {
+  return (result as { changes?: { validation?: { valid?: unknown } } } | null)?.changes?.validation?.valid === false;
 }
 
 /** Studio's version: this is part of it. */

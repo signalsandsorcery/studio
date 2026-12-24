@@ -21,6 +21,7 @@ import Database from 'better-sqlite3';
 import { buildT1Fixture as buildV1Fixture, type T1Fixture as V1Fixture } from './helpers/generated-v1-t1';
 import { diffV1, fingerprintV1, type V1Fingerprint } from '../oracle';
 import { FSWATCH_PIN, FSWATCH_SHA256, judgeT1s, parseFswatchLog, t1sGreen, type T1sJudgement } from '../fswatch-v3';
+import { notOnWindows } from '../../../../test/helpers/not-on-windows';
 
 jest.setTimeout(60_000);
 
@@ -97,7 +98,8 @@ describe('T1m: every byte-changing mutant turns T1 red', () => {
 
   it('stage A futimes a .sasproj (no byte changes: the mtime alone is seen)', () => {
     const before = fingerprint();
-    const fd = fs.openSync(fx.sasprojPath, 'r');
+    // Windows changes the times only of a file that is open for writing.
+    const fd = fs.openSync(fx.sasprojPath, process.platform === 'win32' ? 'r+' : 'r');
     fs.futimesSync(fd, new Date(), new Date(Date.now() - 86_400_000));
     fs.closeSync(fd);
     expect(diffV1(before, fingerprint())).toContain(`sasproj: projects/${path.basename(fx.sasprojPath)} changed`);
@@ -169,6 +171,13 @@ describeLab('T1s: the pinned fswatch recorder judges the null run and the syscal
     expect(diffV1(before, fingerprint())).toEqual([]);
   });
 
+  it('a write inside the run\'s own folder is seen and allowed', () => {
+    const own = path.join(scratch, 'made.json');
+    const log = recorded('outside-dest', { input: fx.media.kick, outside: own }, scratch).log;
+    expect(parseFswatchLog(log).records.filter((r) => r.locations?.includes(own) && r.write)).not.toEqual([]);
+    expect(t1sGreen(judge(log))).toBe(true);
+  });
+
   it('mutant: a source sample opened O_RDWR without writing is caught (T1 alone cannot see it)', () => {
     const before = fingerprint();
     const j = judge(recorded('rdwr-sample', { input: fx.media.kick, sample: fx.media.kick }, scratch).log);
@@ -202,7 +211,7 @@ describe('T1s fails closed on what it cannot read', () => {
     expect(t1sGreen(j)).toBe(false);
   });
 
-  it("reads the write rule as lab_watch does: O_RDONLY is a read; O_RDWR, O_CREAT, unlink, rename's target are writes", () => {
+  notOnWindows('the recorder is a macOS library, and its paths are too')("reads the write rule as lab_watch does: O_RDONLY is a read; O_RDWR, O_CREAT, unlink, rename's target are writes", () => {
     const log = parseFswatchLog(
       [
         'fswatch\tv3\tpid=9\tcwd=/w',

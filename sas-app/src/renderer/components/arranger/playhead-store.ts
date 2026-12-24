@@ -30,9 +30,10 @@ export interface ArrangementPlayheadStore extends PositionStore {
   setPlaying(playing: boolean): void;
   /**
    * S-245: the engine's audio really started moving here (its `transportAdvancing`): anchor exactly
-   * there and start the line — the moment the sound starts, not the IPC reply (40–107 ms early).
+   * there and start the line — the moment the sound starts, not the IPC reply (40–107 ms early). The line
+   * holds at `fromSeconds`, where the sound began, until that is heard.
    */
-  startAt(positionSeconds: number): void;
+  startAt(positionSeconds: number, fromSeconds?: number): void;
   /**
    * S-245: the device's output delay (seconds): while playing the line shows the HEARD position, this
    * much behind the engine's processing position (never before where play / a seek started). 0 = none.
@@ -278,13 +279,13 @@ export function createPlayheadStore(initialBpm: number, clock: PlayheadClock = b
       heardFloor = anchorSeconds; // a seek: what is heard starts here, after the delay
       emit();
     },
-    startAt(positionSeconds: number): void {
+    startAt(positionSeconds: number, fromSeconds: number = positionSeconds): void {
       if (!Number.isFinite(positionSeconds)) return;
       generation += 1;
       streamAgreedAt = Number.NEGATIVE_INFINITY;
       anchoredAt = clock.now();
       anchor(positionSeconds);
-      heardFloor = anchorSeconds;
+      heardFloor = Math.max(0, fromSeconds);
       if (!playing) setPlayingState(true);
       emit();
     },

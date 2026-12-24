@@ -7,6 +7,7 @@
  */
 import { lowerLiteral, planGeometry, type GeometryRun, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
 import { toAnimations } from '../../shared/audio/animations';
+import { toPanelBus } from '../../shared/sasplay/panel-bus';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import { barsToQn } from '../../shared/utils/time-signature';
@@ -19,9 +20,9 @@ import { stemInputs, type RingingSound } from './browserFreezeRender';
 import { keptLayer, layerSource, TrackNotMade } from './browserLayerSound';
 import { clipLength } from './browserLoopWindow';
 import { BrowserMixer } from './browserMixer';
-import { toPanelFxChain } from './browserPanelFx';
+import { panelFxLatency, toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
-import type { BrowserProjectState } from './browserProjectPersistence';
+import type { BrowserProjectState, BrowserSceneRecord } from './browserProjectPersistence';
 import type { Wanted } from './browserTrackRender';
 
 /** A track as the song plays it. */
@@ -104,6 +105,18 @@ export function planSong(project: BrowserProjectState, catalog: SceneCatalog, bp
     };
   });
   return { project, bpm, sampleRate, frames, lowered, geometry, layers, parts };
+}
+
+/**
+ * How long each effect chain of a scene holds its sound back. While this stays, an effect can be turned under the playing
+ * song; when it changes, every note's start moves, and the song is made again.
+ */
+export function fxDelays(panels: BrowserSceneRecord['panelBuses'], tracks: readonly Pick<BrowserPluginTrack, 'id' | 'meta'>[]): string {
+  const delay = (fx: unknown): number => panelFxLatency(toPanelFxChain(fx), 48_000);
+  return JSON.stringify([
+    Object.entries(panels ?? {}).map(([id, raw]) => [id, delay(toPanelBus(raw).fx)]),
+    tracks.map(({ id, meta }) => [id, delay(meta?.fx)]),
+  ]);
 }
 
 /** The song's parts in the order in which they begin. */
@@ -306,7 +319,7 @@ export interface SongMix {
   more(until: number): void;
   /** Another making of the song takes over at `frame` of the context's clock. Notes that ring by then ring out. */
   leave(frame: number): void;
-  /** The faders and the scenes' levels go to what they are in the song now. */
+  /** The faders, the effects and the scenes' levels go to what they are in the song now. */
   levels(): void;
   /** End the notes now, without a click. What the effects still hold rings on. */
   endNotes(): void;
@@ -393,15 +406,24 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
       mixer.setLanes(songTrackShapes(parts.filter((part) => part.sceneId === sceneId), animated));
     }
   };
+  /** By scene: what its notes' starts were reckoned with. */
+  const delays = new Map<string, string>();
+  const tracksOf = (sceneId: string): BrowserPluginTrack[] => layers.map(({ track }) => track).filter((track) => track.sceneId === sceneId);
+  const setEffects = (sceneId: string, mixer: BrowserMixer): void => {
+    const tracks = tracksOf(sceneId);
+    const { panelBuses } = plan.project.scenes[sceneId];
+    const delay = fxDelays(panelBuses, tracks);
+    if ((delays.get(sceneId) ?? delay) !== delay) return;
+    delays.set(sceneId, delay);
+    mixer.setBuses(panelBuses);
+    mixer.setTrackFx(new Map(tracks.map((track) => [track.id, { pluginId: track.pluginId, fx: toPanelFxChain(track.meta?.fx) }])));
+  };
   try {
     for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
-      const scene = plan.project.scenes[sceneId];
       const mixer = new BrowserMixer();
       mixer.attach(ctx, out);
-      mixer.setBuses(scene.panelBuses);
-      mixer.setSceneLevel(scene.levelDb);
-      mixer.setTrackFx(new Map(layers.filter(({ track }) => track.sceneId === sceneId)
-        .map(({ track }) => [track.id, { pluginId: track.pluginId, fx: toPanelFxChain(track.meta?.fx) }])));
+      setEffects(sceneId, mixer);
+      mixer.setSceneLevel(plan.project.scenes[sceneId].levelDb);
       mixers.set(sceneId, mixer);
     }
     // Every scene's mix at once, so that no effect is put in twice and fades in at the start.
@@ -422,6 +444,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
     },
     levels() {
       setScenes();
+      for (const [sceneId, mixer] of mixers) setEffects(sceneId, mixer);
       for (const { track } of layers) {
         const row = rows.get(track.id);
         if (!row) continue;

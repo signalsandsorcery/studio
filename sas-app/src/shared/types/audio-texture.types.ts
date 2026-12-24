@@ -3,6 +3,7 @@
  * Used for Lyria 3 music generation via sas-gateway
  */
 
+import type { AiRefusal } from './ai-refusal.types';
 import type { CuePoints } from './audio-cue-points.types';
 
 /**
@@ -55,7 +56,7 @@ export interface AudioTextureResult {
   fileName?: string;
   error?: string;
   /** Why the AI service refused, when it did; `error` holds the words. */
-  refused?: 'SIGNED_OUT' | 'DAILY_LIMIT' | 'MONTHLY_LIMIT' | 'LIMIT';
+  refused?: AiRefusal;
   audio_usage_info?: AudioUsageInfo;
   /**
    * Cue points sidecar from the audio tool `trim` command. Beats are

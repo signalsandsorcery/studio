@@ -288,7 +288,7 @@ OUTPUTS:
             data: {
               success: true,
               action,
-              message: `Created scene '${name}' (${barLength} bars) — contract LLM unavailable; using random key/chords. Re-run with set_musical_context to fix the contract.`,
+              message: `Created scene '${name}' (${barLength} bars) — contract LLM unavailable${contractResult?.refused ? ` (${contractResult.error})` : ''}; using random key/chords. Re-run with set_musical_context to fix the contract.`,
               changes: {
                 sceneId: engineSceneId,
                 dbSceneId,

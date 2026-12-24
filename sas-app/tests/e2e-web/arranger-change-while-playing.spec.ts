@@ -4,7 +4,7 @@ import { encodePresetState } from '../../src/renderer/services/browserTrackSound
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
-import { listenAtSpeakers, type Speakers } from './helpers/speakers';
+import { listenAtSpeakers, peak, pitchLevel, quietest, type Speakers } from './helpers/speakers';
 import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
@@ -75,28 +75,7 @@ const heard = async (page: Page, calls: Call[], ms = 3600): Promise<{ samples: n
   return rest;
 };
 
-/** How loud one pitch is in a stretch of the sound, in dB. */
-function pitchDb(samples: number[], pitch: number, from: number, length: number): number {
-  const step = (2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12)) / RATE;
-  let [re, im] = [0, 0];
-  for (let i = 0; i < length; i += 1) {
-    const x = (samples[from + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / length));
-    re += x * Math.cos(step * i);
-    im += x * Math.sin(step * i);
-  }
-  return 20 * Math.log10(Math.max(1e-7, (4 * Math.hypot(re, im)) / length));
-}
-const peak = (samples: number[], from: number, to: number): number => {
-  let most = 0;
-  for (let i = from; i < to; i += 1) most = Math.max(most, Math.abs(samples[i] ?? 0));
-  return most;
-};
-/** The quietest 20 ms of a stretch, beside its loudest. */
-function quietest(samples: number[], from: number, to: number): number {
-  let least = Infinity;
-  for (let i = from; i + 960 <= to; i += 240) least = Math.min(least, peak(samples, i, i + 960));
-  return 20 * Math.log10(Math.max(1e-7, least) / peak(samples, from, to));
-}
+const pitchDb = (samples: number[], pitch: number, from: number, length: number): number => pitchLevel(RATE, samples, pitch, from, length);
 
 test('arranger-change: another note, sound and level are heard while the song plays on @web', async ({ page }) => {
   test.setTimeout(120_000);

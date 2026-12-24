@@ -55,6 +55,9 @@ import {
   type TrialStripKind,
 } from '../trial-core-guards';
 import { CORE_STEM_RECIPE } from '../core-arrangement-transport';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('render mode is off there');
 
 // Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -231,7 +234,7 @@ describe('render mode off: nothing changes', () => {
 });
 
 describe('scene.renderOnly (the stem registration)', () => {
-  it('the renderCoreStems request passes (with and without the device rate)', () => {
+  itOnMac('the renderCoreStems request passes (with and without the device rate)', () => {
     expect(allow('scene.renderOnly', stem())).toBe(true);
     const noRate = stem();
     delete (noRate.options as Record<string, unknown>).sampleRate;
@@ -274,14 +277,14 @@ describe('scene.renderOnly (the stem registration)', () => {
     fs.unlinkSync(link);
     expect(allow('scene.renderOnly', stem(), { renderCacheDir: PKG })).toBe(false);
   });
-  it('r2: a track with enabled External slots (or an unreadable chain) is refused unless SAS_TRIAL_RENDER_EXTERNALS=1', () => {
+  itOnMac('r2: a track with enabled External slots (or an unreadable chain) is refused unless SAS_TRIAL_RENDER_EXTERNALS=1', () => {
     expect(v('scene.renderOnly', stem(), { enabledExternals: () => 2 }).reason).toContain(TRIAL_RENDER_EXTERNALS_ENV);
     expect(allow('scene.renderOnly', stem(), { enabledExternals: () => null })).toBe(false);
     expect(allow('scene.renderOnly', stem(), { enabledExternals: undefined })).toBe(false);
     const withExt: TrialAllowConfig = { ...CFG, render: { ...RENDER, externals: true } };
     expect(v('scene.renderOnly', stem(), { enabledExternals: () => 2 }, withExt).allow).toBe(true);
   });
-  it('r3: the track must be in the scene the request names, even with the Externals opt-in', () => {
+  itOnMac('r3: the track must be in the scene the request names, even with the Externals opt-in', () => {
     const inScene = (s: string, t: string): number | null => (s === SCENE && t === TRACK ? 0 : null);
     expect(allow('scene.renderOnly', stem(), { enabledExternals: inScene })).toBe(true);
     const OTHER_TRACK = '3e0a7f4b-8dbc-4c94-a03b-6f5e4d3c2b1a';
@@ -291,7 +294,7 @@ describe('scene.renderOnly (the stem registration)', () => {
     const withExt: TrialAllowConfig = { ...CFG, render: { ...RENDER, externals: true } };
     expect(v('scene.renderOnly', other, { stripKind: kinds, enabledExternals: inScene }, withExt).allow).toBe(false);
   });
-  it('r2: under 20 GiB free (or unknown) on the scratch volume, a stem render is refused', () => {
+  itOnMac('r2: under 20 GiB free (or unknown) on the scratch volume, a stem render is refused', () => {
     expect(allow('scene.renderOnly', stem(), { freeBytes: () => TRIAL_RENDER_MIN_FREE_BYTES - 1 })).toBe(false);
     expect(allow('scene.renderOnly', stem(), { freeBytes: () => null })).toBe(false);
     expect(allow('scene.renderOnly', stem(), { freeBytes: () => TRIAL_RENDER_MIN_FREE_BYTES })).toBe(true);
@@ -484,7 +487,7 @@ describe('the process switch (env)', () => {
     expect(lines.some((l) => l.includes(TRIAL_CORE_RENDER_ALLOW_ENV) && l.includes('render mode stays off'))).toBe(true);
   });
 
-  it('a stem render: refused until the cache folder is noted, then allowed with the package open', () => {
+  itOnMac('a stem render: refused until the cache folder is noted, then allowed with the package open', () => {
     setEnv();
     space(100 * GIB);
     open();

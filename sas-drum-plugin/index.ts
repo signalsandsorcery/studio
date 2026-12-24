@@ -16,7 +16,6 @@ import type {
   PluginSkill,
   MusicalContext,
 } from '@signalsandsorcery/plugin-sdk';
-import { DrumGeneratorPanel } from './DrumGeneratorPanel';
 import drumManifest from './plugin.json';
 
 /** Plugin manifest (re-exported so the host registers it from the package root). */
@@ -155,7 +154,8 @@ export class DrumGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return DrumGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./DrumGeneratorPanel') as typeof import('./DrumGeneratorPanel')).DrumGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {

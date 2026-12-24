@@ -28,6 +28,7 @@ jest.mock('../../../main/services/gateway-client', () => ({
   geminiChatCompletion: jest.fn(),
 }));
 
+import { AiServiceError } from '../../../main/services/ai-refusal';
 import { geminiChatCompletion } from '../../../main/services/gateway-client';
 import type { ChatCompletionResponse } from '../../../shared/types/gateway-client.types';
 
@@ -700,20 +701,16 @@ describe('contract-description-extractor', () => {
       expect(result.progression.length).toBeGreaterThan(0);
     });
 
-    it('should re-throw auth errors instead of using fallbacks (expired token)', async () => {
-      mockGeminiChatCompletion.mockRejectedValueOnce(
-        new Error('Authentication expired. Please log in again.')
-      );
-
-      await expect(extractFromDescription('smooth jazz', 4)).rejects.toThrow('Please log in');
+    // The words are none that Studio ever wrote: only the code counts.
+    it.each(['SIGNED_OUT', 'DAILY_LIMIT', 'MONTHLY_LIMIT', 'LIMIT'] as const)('hands on a refusal of the AI service instead of made-up chords (%s)', async (code) => {
+      const refusal = new AiServiceError(code, 'Not today.');
+      mockGeminiChatCompletion.mockRejectedValueOnce(refusal);
+      await expect(extractFromDescription('smooth jazz', 4)).rejects.toBe(refusal);
     });
 
-    it('should re-throw auth errors instead of using fallbacks (no token)', async () => {
-      mockGeminiChatCompletion.mockRejectedValueOnce(
-        new Error('No authentication token available. Please log in.')
-      );
-
-      await expect(extractFromDescription('smooth jazz', 4)).rejects.toThrow('Please log in');
+    it('another failure is no refusal, whatever its words are', async () => {
+      mockGeminiChatCompletion.mockRejectedValueOnce(new Error('please log in, the daily quota timed out'));
+      expect((await extractFromDescription('smooth jazz', 4)).fallbacks.key).toBe(true);
     });
 
     it('should use fallbacks for empty response', async () => {

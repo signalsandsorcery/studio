@@ -235,6 +235,15 @@ describe('sas CLI dispatch', () => {
     expect(io.stderr).toBe('');
   });
 
+  it('jobs wait asks again after a minute, as one request may not wait longer than five', async () => {
+    const waitJob = jest.spyOn(ApiClient.prototype, 'waitJob').mockRejectedValueOnce(new Error('Job j timed out after 60000ms'))
+      .mockResolvedValueOnce({ id: 'j', operation: 'export', status: 'completed', startedAt: '' });
+    expect(await main(['jobs', 'wait', 'j', '--timeout', '600000'])).toBe(0);
+    expect(waitJob.mock.calls).toEqual([['j', 60_000], ['j', 60_000]]);
+    waitJob.mockRejectedValueOnce(new Error('Job j not found'));
+    expect(await main(['jobs', 'wait', 'j'])).toBe(1);
+  });
+
   it('status says what runs', async () => {
     jest.spyOn(ApiClient.prototype, 'status').mockResolvedValue({ api: { ok: true }, engine: { ok: false } });
     expect(await main(['status'])).toBe(0);

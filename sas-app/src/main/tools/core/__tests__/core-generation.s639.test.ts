@@ -1,5 +1,6 @@
 /** @jest-environment node */
 /** S-639 B5 public tool definitions on a synthetic core: no UI, DB, engine socket, plugins, or live LLM. */
+import { AiServiceError } from '../../../services/ai-refusal';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -130,6 +131,12 @@ describe('B5 actual public definitions, core routing', () => {
     mockLLM.generateMIDI.mockClear();
     expect(await run('dsl_generate_midi', { track: IDS.lead, timeSignature: 'nope' })).toMatchObject({ success: false, error: 'unsupported_value', remediation: { category: 'unsupported_value' } });
     expect(mockLLM.generateMIDI).not.toHaveBeenCalled();
+  });
+  it('a refusal of the AI service is asked for once and keeps its code', async () => {
+    mockLLM.generateMIDI.mockRejectedValue(new AiServiceError('DAILY_LIMIT', 'Enough for now.'));
+    mockLLM.generateMIDI.mockClear();
+    expect(await terminal(await run('dsl_generate_midi', { track: IDS.bass }))).toMatchObject({ status: 'failed', error: 'Enough for now.', result: { errorDetails: { refused: 'DAILY_LIMIT' } } });
+    expect(mockLLM.generateMIDI).toHaveBeenCalledTimes(1);
   });
   it('preserves existing MIDI when generation or preset selection fails', async () => {
     const old = [...fake.clips.get(IDS.clipBass)!];

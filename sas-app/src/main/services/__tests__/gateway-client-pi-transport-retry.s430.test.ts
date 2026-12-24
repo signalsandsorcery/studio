@@ -169,6 +169,19 @@ describe('S-430 pi-ai transport retry', () => {
     expect(options).toMatchObject({ thinking: { enabled: true, level: 'LOW' } });
   });
 
+  it.each([
+    [401, 'Not today.', 'SIGNED_OUT'], [429, 'Not today.', 'LIMIT'], [429, '{"error":"daily_limit_exceeded"}', 'DAILY_LIMIT'],
+    [400, 'The input is over the token limit of this model.', undefined], [400, 'No authentication quota 401 429', undefined], [0, 'quota exceeded', 'LIMIT'],
+  ])('a refusal is known by the status that came with it, and by words only without one: %i %s', async (status, words, code) => {
+    mockPiComplete.mockImplementation((async (_model: unknown, _context: unknown, options: { onResponse(answer: { status: number }): void }) => {
+      if (status) options.onResponse({ status });
+      return piMessage({ stopReason: 'error', errorMessage: words });
+    }) as never);
+    const answer = await run();
+    if (answer.ok) throw Error('it was not refused');
+    expect((answer.error as { code?: string }).code).toBe(code);
+  });
+
   it('retries at most ONCE for transport failures (a second drop surfaces)', async () => {
     mockPiComplete.mockResolvedValue(transportError() as never);
 

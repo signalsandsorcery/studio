@@ -18,6 +18,9 @@ const rules = {
 jest.mock('../playback-rule-engine', () => ({
   getPlaybackRuleEngine: jest.fn().mockReturnValue(rules),
 }));
+jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: () => Promise.resolve({
+  getPerformanceMetrics: () => Promise.resolve({ ok: true, data: { sampleRate: 48_000, outputLatencySamples: 1650, bufferSizeSamples: 512, audioCpuPercent: 1, xrunsSinceLastQuery: 0 } }),
+}) }));
 jest.mock('../transition-render-lock', () => ({
   isTransitionRenderInProgress: (): boolean => false,
 }));
@@ -29,6 +32,7 @@ jest.mock('electron-log', () => ({
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import type { BrowserWindow } from 'electron';
 import type { EngineClient, EngineEvent } from '../../../audio-engine/engine-client';
+import { getEngineHealthMonitor } from '../engine-health-monitor';
 import { getEngineStateManager } from '../engine-state-manager';
 
 let listener: ((event: EngineEvent) => void) | null = null;
@@ -105,5 +109,21 @@ describe('EngineStateManager — arrangement events (D-039 mirror)', () => {
     send.mockClear();
     emit('arrangementLevels', { master: { leftDb: -12, rightDb: -12 }, tracks: {}, buses: {} });
     expect(send.mock.calls.map((c) => c[0])).toEqual(['engine:arrangementLevels']);
+  });
+
+  it('tells the line when the sound began to move, and its delay again when the monitor reads another', async () => {
+    jest.useFakeTimers();
+    const monitor = getEngineHealthMonitor();
+    try {
+      send.mockClear();
+      emit('transportAdvancing', { owner: 'arrangement', positionSeconds: 1, atSample: 48_000, blockFrames: 960, outputLatencySamples: 480 });
+      expect(send.mock.calls).toEqual([['arrangement:playback-event', { type: 'advancing', startSeconds: 0.98, positionSeconds: 0.99, latencySeconds: 0.02 }]]);
+      monitor.startPolling();
+      await jest.advanceTimersByTimeAsync(4100);
+      expect(send.mock.calls.slice(1)).toEqual([['arrangement:playback-event', { type: 'latency', latencySeconds: (1650 + 256) / 48_000 }]]);
+    } finally {
+      monitor.stopPolling();
+      jest.useRealTimers();
+    }
   });
 });

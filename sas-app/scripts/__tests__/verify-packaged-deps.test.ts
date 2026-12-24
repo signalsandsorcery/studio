@@ -133,7 +133,7 @@ function assertCandidateExpress(archive: string): void {
   for (const [dir, major] of [[ROOT_EXPRESS, '5'], [BRIDGE_EXPRESS, '4']] as const) {
     const manifest = `${dir}/package.json`;
     if (!guard.asarHasFile(header, manifest)) throw new Error(`Missing packaged manifest: ${manifest}`);
-    const pkg: { name?: unknown; version?: unknown; main?: unknown } = JSON.parse(asar.extractFile(archive, manifest).toString('utf8'));
+    const pkg: { name?: unknown; version?: unknown; main?: unknown } = JSON.parse(asar.extractFile(archive, path.normalize(manifest)).toString('utf8'));
     if (pkg.name !== 'express' || typeof pkg.version !== 'string' || pkg.version.split('.')[0] !== major) {
       throw new Error(`${manifest}: expected express major ${major}, found ${String(pkg.name)} ${String(pkg.version)}`);
     }

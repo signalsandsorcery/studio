@@ -267,9 +267,12 @@ describe('editing', () => {
     expect(screen.getByTestId('arrangement-stems').textContent).toContain('up to date');
     // S-217: the level stream only streams (and only counts) while the arrangement plays, and not in
     // the moment right after an anchor (the view load's) — events then may predate it.
-    await new Promise((resolve) => setTimeout(resolve, PLAYHEAD_ANCHOR_QUIET_MS + 20));
     act(() => {
       emit('engine:arrangementStateChanged', { property: 'playing', value: true });
+      emit('arrangement:playback-event', { type: 'advancing', startSeconds: 0, positionSeconds: 0, latencySeconds: 0 });
+    });
+    await new Promise((resolve) => setTimeout(resolve, PLAYHEAD_ANCHOR_QUIET_MS + 20));
+    act(() => {
       emit('engine:arrangementLevels', { master: { leftDb: -12, rightDb: -12 }, tracks: {}, buses: {}, positionSeconds: 75.4 });
     });
     expect(screen.getByTestId('arrangement-position').textContent).toBe('1:15');

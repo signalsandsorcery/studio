@@ -123,3 +123,35 @@ it('lists and removes a pack', async () => {
   expect(own.roots('drums')).toEqual([]);
   expect(own.handles('user-samples:backup')).toBe(false);
 });
+
+describe('on a phone, which gives files and no folders', () => {
+  beforeEach(() => { window.matchMedia = ((query: string) => ({ matches: query === '(pointer: coarse)' })) as unknown as typeof window.matchMedia; });
+  afterEach(() => { delete (window as { matchMedia?: unknown }).matchMedia; });
+  const loose = (name: string): File => Object.assign(file(name), { webkitRelativePath: '' });
+  async function pick(own: BrowserOwnSamples, files: File[]) {
+    const picking = own.invoke('dialog:select-directory', []);
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    expect([input.webkitdirectory, input.multiple]).toEqual([false, true]);
+    Object.defineProperty(input, 'files', { value: files });
+    input.dispatchEvent(new Event('change'));
+    return await own.invoke('user-samples:scan', [await picking, 'drums']) as { success: boolean; error?: string; result: UserSampleScanResult };
+  }
+
+  it('sounds are sorted by what their own names say, and a choice made for them is not learned', async () => {
+    const { own, commit } = setup();
+    const { result } = await pick(own, ['Big Kick 01.wav', 'kick2.wav', 'Snare.wav', 'zorp.wav', 'song.mp3'].map(loose));
+    expect(result.groups.map(g => [g.folderName, g.suggestedRole, g.fileCount])).toEqual(expect.arrayContaining([
+      ['"kick" by name', 'kick', 2], ['Other names', null, 1],
+    ]));
+    expect(result.skipped.nonWavFormats).toEqual(['mp3']);
+    expect(await commit(result, { folderRoles: Object.fromEntries(result.groups.map(g => [g.sourceFolder, 'tom'])) })).toMatchObject({ success: true, importedFiles: 4 });
+    const [kept] = Object.keys(localStorage).filter(key => key.includes('own-samples')).map(key => JSON.parse(localStorage.getItem(key)!));
+    expect(kept.packs[0].files.map((f: { role: string }) => f.role)).toEqual(['tom', 'tom', 'tom', 'tom']);
+    expect(kept.learned.drums).toEqual({});
+  });
+
+  it('says what to choose when no WAV is among them', async () => {
+    const { own } = setup();
+    expect(await pick(own, [loose('song.mp3')])).toEqual({ success: false, error: expect.stringContaining('Choose WAV files, or a ZIP') });
+  });
+});

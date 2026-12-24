@@ -15,9 +15,11 @@ import type { KickLevelsOutcome, KickLevelsRequest } from '../../shared/types/ki
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
+import { toPanelBus } from '../../shared/sasplay/panel-bus';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { loopSpan, OtherTimeline, playArrangement, RanLate, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
+import { outputDelay } from './browserFade';
 import { LanePeaksCache } from './browserLanePeaks';
 import { layerSource } from './browserLayerSound';
 import { getBrowserPluginStateStore } from './browserPluginState';
@@ -25,6 +27,7 @@ import { loadProjectState, saveProjectState, type BrowserProjectState } from './
 import type { BrowserProjectSession } from './browserProjectSession';
 import { matchScenes, type SceneLevelWrite } from './browserSceneMatch';
 import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
+import { fxDelays } from './browserSongMix';
 import { BrowserSongPublish, type PublishHost } from './browserSongPublish';
 
 type Reply<T> = ArrangementIpcReply<T>;
@@ -89,11 +92,13 @@ export function catalogOf(project: BrowserProjectState): SceneCatalog {
 
 /** All that the song's sound is made from, but what `setLevels` moves while it plays, and the arrangement itself. */
 function soundOf({ scenes }: BrowserProjectState): string {
+  const tracks = getBrowserPluginStateStore().listAllTracks();
   return JSON.stringify([
-    Object.values(scenes).map(({ id, bars, timeSignature, panelBuses, animations }) => [id, bars, timeSignature, panelBuses, animations]),
-    getBrowserPluginStateStore().listAllTracks().map((track) => [
-      track.id, track.sceneId, track.pluginId, track.role, layerSource(track), track.meta?.fx, track.meta?.volumeLane,
+    Object.values(scenes).map(({ id, bars, timeSignature, panelBuses, animations }) => [
+      id, bars, timeSignature, animations, fxDelays(panelBuses, tracks.filter((track) => track.sceneId === id)),
+      Object.entries(panelBuses ?? {}).map(([bus, raw]) => { const { duck, motion } = toPanelBus(raw); return [bus, duck, motion]; }),
     ]),
+    tracks.map((track) => [track.id, track.sceneId, track.pluginId, track.role, layerSource(track), track.meta?.volumeLane]),
   ]);
 }
 
@@ -131,6 +136,9 @@ class BrowserArrangement {
   private streaming = false;
   private readonly lanes = new LanePeaksCache(undefined, () => this.engine.soundRate());
   private meterTimer?: ReturnType<typeof setInterval>;
+  private startTimer?: ReturnType<typeof setTimeout>;
+  /** The delay that the line was told last. */
+  private delay = 0;
 
   constructor(
     private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine,
@@ -139,6 +147,7 @@ class BrowserArrangement {
     // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
     engine.setArranger({
       plays: () => this.plays(),
+      starts: () => !!this.pending,
       cut: () => { this.halt(false); this.cutTail(); },
     });
     this.publishing = new BrowserSongPublish({
@@ -226,7 +235,7 @@ class BrowserArrangement {
       stems: {}, stemCounts: { total: 0, stale: 0, rendering: 0, busy: false, upToDate: false },
       arrangeMode: this.arrangeMode, built: !!doc, playing: !!this.player,
       owner: this.player ? 'arrangement' : engine.playing ? 'composition' : null,
-      positionSeconds: this.position(), bpm: safeEngineBpm(state.bpm, engine.bpm),
+      positionSeconds: this.position(), latencySeconds: outputDelay(this.engine.contextNow()), bpm: safeEngineBpm(state.bpm, engine.bpm),
       loopInstanceId: null, rowMuteLive: true, ...(doc ? { loop: this.loopOf(state, doc) } : {}),
     });
   }
@@ -415,10 +424,12 @@ class BrowserArrangement {
       this.player = player;
       this.sound = sound;
       if (this.withoutLevels) player.sceneLevels(true);
+      this.setLevels(); // a fader or an effect may have been turned while it was made
       this.engine.arrangerStarted();
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
+      this.tellStart(from, player.position());
       this.updateMeters();
       return player.notice ? { ok: true, data: true, userMessage: player.notice } : ok(true);
     } catch (error) {
@@ -510,6 +521,7 @@ class BrowserArrangement {
   }
 
   private halt(rewind: boolean): void {
+    clearTimeout(this.startTimer);
     this.renewing?.abort();
     this.pending?.abort();
     this.pending = undefined;
@@ -551,11 +563,33 @@ class BrowserArrangement {
     return ok(true);
   }
 
+  /** Play answers a moment before its first sound, and the first Play of a page waits for the speaker too. The line starts with the sound. */
+  private tellStart(startSeconds: number, waitsAt: number): void {
+    clearTimeout(this.startTimer);
+    this.startTimer = setTimeout((): void => {
+      if (!this.player) return;
+      const positionSeconds = this.player.position();
+      if (positionSeconds === waitsAt) return this.tellStart(startSeconds, waitsAt);
+      this.delay = outputDelay(this.engine.contextNow());
+      this.emit('arrangement:playback-event', { type: 'advancing', startSeconds, positionSeconds, latencySeconds: this.delay });
+    }, 10);
+  }
+
+  /** The line stands where the song is heard. The browser knows the delay only once sound runs, and measures it on. */
+  private tellDelay(): void {
+    const latencySeconds = outputDelay(this.engine.contextNow());
+    if (Math.abs(latencySeconds - this.delay) < 0.005) return;
+    this.delay = latencySeconds;
+    this.emit('arrangement:playback-event', { type: 'latency', latencySeconds });
+  }
+
   private updateMeters(): void {
     clearInterval(this.meterTimer);
     // UI telemetry only. The audio graph runs independently of this poll.
     if (this.player && this.streaming) this.meterTimer = setInterval((): void => {
-      if (this.player) this.emit('engine:arrangementLevels', this.player.levels());
+      if (!this.player) return;
+      this.tellDelay();
+      this.emit('engine:arrangementLevels', this.player.levels());
     }, 60);
   }
 

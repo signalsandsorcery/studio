@@ -1,21 +1,9 @@
+import type { AiRefusal } from '../../../shared/types/ai-refusal.types';
 import type { LoopBars } from '../../../shared/types/deck.types';
-import { isAuthRelatedError } from '../../../shared/utils/auth-error';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 
-/**
- * Returns true when a contractPrompt.generate failure in browser mode is due
- * to being signed out (`no_token` / `auth`), so bar-count changes can fall back
- * to updating local scene bars without requiring AI sign-in.
- */
-export function shouldFallbackToLocalBars(
-  electronAPI: unknown,
-  error?: string | null,
-  errorCategory?: string | null,
-): boolean {
-  if (!isBrowserShimActive(electronAPI)) return false;
-  if (errorCategory === 'no_token' || errorCategory === 'auth') return true;
-  return isAuthRelatedError(error || '');
-}
+/** On Web, somebody who is not signed in still changes the number of bars: without new chords, which need the AI service. */
+export const shouldFallbackToLocalBars = (electronAPI: unknown, refused?: AiRefusal): boolean => isBrowserShimActive(electronAPI) && refused === 'SIGNED_OUT';
 
 export interface LocalBarsChangeDeps {
   sceneId: string;

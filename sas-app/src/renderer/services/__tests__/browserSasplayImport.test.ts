@@ -305,4 +305,19 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     const read = parseSasplayZip(song(change));
     expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged/);
   });
+
+  it('refuses lists within lists without end, wherever they are: whoever walks through them would stop with a full stack', () => {
+    const lists = '['.repeat(5000) + ']'.repeat(5000);
+    for (const change of [`"unknown":${lists}`, `"scenes":[{"id":"s1"}],"tracks":[{"id":"t","pluginId":"synth","sceneId":"s1","meta":{"deep":${lists}}}]`]) {
+      const read = parseSasplayZip(buildSingleEntryZip('project.json', `{"id":"p","name":"Song",${change}}`));
+      expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged.*nested too deeply/);
+    }
+  });
+
+  it('reads 100,000 scenes in the time of a blink or two, and does not stand still', () => {
+    const from = performance.now();
+    const read = parseSasplayZip(song({ scenes: Array.from({ length: 100_000 }, (_, i) => ({ id: `s${i}` })), tracks: [] }));
+    expect(read.ok && read.project.scenes).toHaveLength(100_000);
+    expect(performance.now() - from).toBeLessThan(5000);
+  });
 });

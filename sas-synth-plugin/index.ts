@@ -18,7 +18,6 @@ import type {
   PluginSettingsSchema,
   MusicalContext,
 } from '@signalsandsorcery/plugin-sdk';
-import { SynthGeneratorPanel } from './SynthGeneratorPanel';
 import synthManifest from './plugin.json';
 
 /** Plugin manifest (re-exported so the host registers it from the package root). */
@@ -45,7 +44,8 @@ export class SynthGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return SynthGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./SynthGeneratorPanel') as typeof import('./SynthGeneratorPanel')).SynthGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {

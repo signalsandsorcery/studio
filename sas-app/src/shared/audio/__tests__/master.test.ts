@@ -54,6 +54,19 @@ describe('a master', () => {
     expect(output.truePeakDbtp!).toBeLessThanOrEqual(-20);
   });
 
+  // Nothing below asks how the peaks are found: only that every one that is over is held, however hard the limiter works.
+  it.each([[-24, -1, 0.01, 0.02], [-9, -1, 0.01, 0.02], [-6, -20, 0.01, 0.02], [-3, -6, 0.001, 0.1]])('at %d LUFS holds a peak that lies between two samples of a quiet song at %d dBTP', async (targetLufs, ceilingDbtp, quiet, loud) => {
+    const sound = Float32Array.from({ length: 2 * RATE }, (_, i) => quiet * Math.sin(i / 20));
+    // Signs as the sinc has them: between the two middle samples every one of them adds to the peak.
+    for (let at = 5000; at < sound.length - 100; at += 9973) for (let k = 0; k < 8; k++) sound[at - k] = sound[at + 1 + k] = k % 2 === 0 ? loud : -loud;
+    const { channels, output, warnings } = await master([sound, sound], { targetLufs, ceilingDbtp, bitDepth: 32 });
+    expect(output.truePeakDbtp!).toBeLessThanOrEqual(ceilingDbtp);
+    expect(output.truePeakDbtp!).toBeGreaterThanOrEqual(truePeakDb(channels)!);
+    // The limiter saw them all: the passes after it had next to nothing to mend.
+    const lowered = warnings.find(({ code }) => code === 'TRUE_PEAK_TRIM')?.message.match(/[\d.]+(?= dB)/)?.[0] ?? 0;
+    expect(Number(lowered)).toBeLessThan(0.3);
+  });
+
   it('of silence is refused, and it stops when it is told to', async () => {
     await expect(master([new Float32Array(RATE), new Float32Array(RATE)])).rejects.toThrow('silent');
     await expect(makeMaster(programme(0.5), RATE, { targetLufs: -14, ceilingDbtp: -1, bitDepth: 24 }, () => { throw Error('stop'); })).rejects.toThrow('stop');

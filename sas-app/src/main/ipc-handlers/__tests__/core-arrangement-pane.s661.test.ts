@@ -82,6 +82,8 @@ import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreScene } from '../../services/core-document';
 import { setCurrentCoreProject } from '../../services/core-project-state';
 import { coreState } from '../../services/__tests__/fixtures/core-s4-fake-core';
+import { HeardDelay } from '../../services/heard-delay';
+import type { EnginePerformanceMetrics } from '../../../audio-engine/engine-client';
 import type { ArrangementEditResult, ArrangementIpcReply, ArrangementViewState } from '../../../shared/types/arrangement-editor.types';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 
@@ -248,6 +250,13 @@ describe('S-912: a just-opened core project (nothing cued) shows its stems and a
 });
 
 describe('S-661: the pane\'s edits on a core project', () => {
+  it('the view says how long after the position the sound is heard, for a line that is made while the song plays', async () => {
+    const delay = new HeardDelay(() => undefined);
+    expect(dataOf(await invoke<ArrangementViewState>('arrangement:getView', PROJECT_REF_ID)).latencySeconds).toBeUndefined();
+    delay.read({ sampleRate: 48_000, outputLatencySamples: 1650, bufferSizeSamples: 512 } as EnginePerformanceMetrics);
+    expect(dataOf(await invoke<ArrangementViewState>('arrangement:getView', PROJECT_REF_ID)).latencySeconds).toBeCloseTo(1906 / 48_000, 9);
+  });
+
   it('applyOps: ONE arrangement.applyOps pinned to the head, the doc after it, undoable; a doc-changed push', async () => {
     const head = fake.arrHead;
     const r = dataOf(await invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'Cold open')], 'Rename section'));

@@ -15,7 +15,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { BassGeneratorPanel } from './BassGeneratorPanel';
 import manifest from './plugin.json';
 
 class BassGeneratorPlugin implements GeneratorPlugin {
@@ -39,7 +38,8 @@ class BassGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return BassGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./BassGeneratorPanel') as typeof import('./BassGeneratorPanel')).BassGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -48,5 +48,5 @@ class BassGeneratorPlugin implements GeneratorPlugin {
 }
 
 export default BassGeneratorPlugin;
-export { BassGeneratorPlugin, BassGeneratorPanel };
+export { BassGeneratorPlugin };
 export const bassManifest = manifest;

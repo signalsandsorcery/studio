@@ -77,7 +77,6 @@ function makeDeps(overrides?: Partial<TimeSignatureChangeDeps>): TimeSignatureCh
     applyMeterToState: jest.fn(),
     applyContractToState: jest.fn(),
     setGenerating: jest.fn(),
-    isAuthRelatedError: jest.fn().mockReturnValue(false),
     ...overrides,
   };
   return deps as ReturnType<typeof makeDeps>;

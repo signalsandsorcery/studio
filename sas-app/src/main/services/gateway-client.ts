@@ -930,17 +930,17 @@ export async function geminiGenerateWithToolsPI(
         // Match both the HTTP-style markers pi-ai sometimes includes and the
         // gateway's body-only JWT-rejection messages (e.g. `{"detail":"Token has
         // expired"}`), which pi-ai surfaces verbatim with no status prefix.
+        // When the service has answered with an error, its status says which one; the words count only without it.
+        const status = observedStatus >= 400 ? observedStatus : null;
         if (
-          lower.includes('401') ||
-          lower.includes('unauthorized') ||
-          lower.includes('authentication') ||
-          bodyLooksAuthExpired(errMsg)
+          bodyLooksAuthExpired(errMsg) ||
+          (status ? status === 401 : /401|unauthorized|authentication/.test(lower))
         ) {
           notifyAuthExpired();
           trackGatewayRequest(false);
           throw signInExpired();
         }
-        if (lower.includes('429') || lower.includes('quota') || lower.includes('limit')) {
+        if (status ? status === 429 : /429|quota|limit/.test(lower)) {
           trackGatewayRequest(false);
           throw limitReached({ error: /(?:daily|monthly)_limit_exceeded/.exec(errMsg)?.[0] });
         }

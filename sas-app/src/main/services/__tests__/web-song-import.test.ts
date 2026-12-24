@@ -193,4 +193,21 @@ describe('a Web song as a new desktop project', () => {
     const { scenes: [scene] } = opened(plan(read({ tracks: [track('x', { name: `\u0007${'🎹'.repeat(100)}` })] })));
     expect(scene.tracks[0].name).toBe('🎹'.repeat(64));
   });
+
+  it('opens an arrangement whose clips have no list of layers: all of them play', () => {
+    const doc = seedDoc({ scenes: [{ id: 'verse', name: 'Verse', loopBars: 2, meter: '4/4' }], tracks: [{ id: 'Lead', name: 'Lead', role: null, homeSceneId: 'verse' }] } as never, null,
+      { arrangementId: asArrangementId('arr'), projectId: 'web-1', name: 'Arrangement' });
+    const variants = Object.fromEntries(Object.entries(doc.variants).map(([id, { layers: _none, ...one }]) => [id, one]));
+    const p = plan(read({ tracks: [track('Lead')], arrangement: { ...doc, variants } as unknown as ArrangementDoc }));
+    expect(Object.values(p.arrangement?.variants ?? {}).map((v) => v.layers)).toEqual([{}]);
+    expect(validateDoc({ ...p.arrangement, projectId: 'new' })).toEqual([]);
+  });
+
+  it('names 100,000 loops it leaves out without standing still', () => {
+    const song = read({ tracks: [track('Lead')] });
+    const from = performance.now();
+    const p = plan({ ...song, tracks: Array.from({ length: 100_000 }, (_, i) => ({ ...song.tracks[0], id: `t${i}`, name: `Loop ${i}`, contentType: 'audio' as const })) });
+    expect(p.left.find((l) => l.kind === 'audio')?.names).toHaveLength(100_000);
+    expect(performance.now() - from).toBeLessThan(5000);
+  });
 });

@@ -80,6 +80,8 @@ import type { CoreProjectNotice } from './core-project-state';
 import type { CoreProjectBanner } from './core-project-notices';
 import { panelBusLabel, pluginIdOfBusKey } from '../../shared/utils/panel-bus-label';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { layerIdOfTrackKey } from './arranger/arrangement-planner-keys';
+import { notPlayedCause, notPlayedWords } from './layers-not-played';
 import * as fs from 'fs';
 import { SYSTEM_WORDS } from '../../shared/system-words';
 import { lastPathPart } from '../../shared/path-name';
@@ -662,6 +664,18 @@ function notCompiledBanner(items: readonly Record<string, unknown>[], names: Cor
   };
 }
 
+const ARRANGEMENT_LAYER_WHAT = 'arrangementLayer';
+
+/** The arrangement's layers that this computer cannot play; an export with them is refused. */
+function silentLayersBanner(items: readonly Record<string, unknown>[], names: CoreNoticeNames | null): CoreProjectBanner | null {
+  const words = notPlayedWords(items.flatMap((i) => {
+    const cause = notPlayedCause(i.cause);
+    const trackId = layerIdOfTrackKey(str(i.trackKey) ?? '');
+    return cause ? [{ cause, name: names?.track(trackId) ?? 'A layer' }] : [];
+  }));
+  return words ? { severity: 'warning', title: 'Not every layer is heard', message: words, sticky: false } : null;
+}
+
 /**
  * A `notCompiled` notice: the composition's items told as before (once per new item: the core's dedupe), the
  * arrangement's bus effects into their one held issue ({@link busFxStep}). One toast for both.
@@ -669,7 +683,9 @@ function notCompiledBanner(items: readonly Record<string, unknown>[], names: Cor
 function notCompiledStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, names: CoreNoticeNames | null): PlaybackNoticeStep {
   const items = notCompiledItems(n);
   const fx = arrangementBusFxItems(items);
-  const other = notCompiledBanner(items.filter((i) => i.what !== ARRANGEMENT_BUS_FX_WHAT), names);
+  const layers = silentLayersBanner(items.filter((i) => i.what === ARRANGEMENT_LAYER_WHAT), names);
+  const parts = notCompiledBanner(items.filter((i) => i.what !== ARRANGEMENT_BUS_FX_WHAT && i.what !== ARRANGEMENT_LAYER_WHAT), names);
+  const other = layers && parts ? { ...parts, message: `${parts.message} ${layers.message}` } : (parts ?? layers);
   if (fx.length === 0) return { issues: [...prev], toast: other };
   const step = busFxStep(prev, fx, names);
   const toast = other && step.toast ? { ...other, message: `${other.message} ${step.toast.message}` } : (other ?? step.toast);

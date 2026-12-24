@@ -26,7 +26,7 @@ it('gives a plugin folder the app\'s React and SDK, and nothing else, and no oth
       const { giveHostModules } = require(${JSON.stringify(own)});
       giveHostModules(${JSON.stringify(path.join(dir, 'plugin'))});
       const how = [];
-      for (const load of [(f) => require(f), (f) => import(f)]) {
+      for (const load of [(f) => require(f), (f) => import(require('url').pathToFileURL(f).href)]) {
         for (const name of ['plugin', 'other']) {
           try { const m = await load(${JSON.stringify(dir)} + '/' + name + '/index.js'); how.push([name, m.same, m.more]); } catch (e) { how.push([name, e.code]); }
         }

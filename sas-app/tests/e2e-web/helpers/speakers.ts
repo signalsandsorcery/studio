@@ -76,3 +76,26 @@ export function lastStep(samples: number[]): number {
   }
   throw new Error('No silence was heard');
 }
+
+/** How loud one pitch is in a stretch of the sound, in dB. */
+export function pitchLevel(rate: number, samples: number[], pitch: number, from: number, length: number): number {
+  const step = (2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12)) / rate;
+  let [re, im] = [0, 0];
+  for (let i = 0; i < length; i += 1) {
+    const x = (samples[from + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / length));
+    re += x * Math.cos(step * i);
+    im += x * Math.sin(step * i);
+  }
+  return 20 * Math.log10(Math.max(1e-7, (4 * Math.hypot(re, im)) / length));
+}
+export const peak = (samples: number[], from: number, to: number): number => {
+  let most = 0;
+  for (let i = from; i < to; i += 1) most = Math.max(most, Math.abs(samples[i] ?? 0));
+  return most;
+};
+/** The quietest 20 ms of a stretch, beside its loudest. */
+export function quietest(samples: number[], from: number, to: number): number {
+  let least = Infinity;
+  for (let i = from; i + 960 <= to; i += 240) least = Math.min(least, peak(samples, i, i + 960));
+  return 20 * Math.log10(Math.max(1e-7, least) / peak(samples, from, to));
+}

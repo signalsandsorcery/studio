@@ -17,7 +17,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { EnsembleGeneratorPanel } from './EnsembleGeneratorPanel';
 import manifest from './plugin.json';
 
 class EnsembleGeneratorPlugin implements GeneratorPlugin {
@@ -41,7 +40,8 @@ class EnsembleGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return EnsembleGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./EnsembleGeneratorPanel') as typeof import('./EnsembleGeneratorPanel')).EnsembleGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -50,5 +50,5 @@ class EnsembleGeneratorPlugin implements GeneratorPlugin {
 }
 
 export default EnsembleGeneratorPlugin;
-export { EnsembleGeneratorPlugin, EnsembleGeneratorPanel };
+export { EnsembleGeneratorPlugin };
 export const ensembleManifest = manifest;

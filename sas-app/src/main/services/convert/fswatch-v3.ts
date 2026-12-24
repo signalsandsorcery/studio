@@ -1,7 +1,6 @@
 /**
- * S-550 slice A1, T1s (note §5): a reader of the lab's pinned fswatch v3 recorder log (pin `a1e8e94a`,
- * `recorders/libsas_lab_fswatch.dylib`, sha256 `9b2d668e…`; the recorder `DYLD_INSERT_LIBRARIES` into a child and
- * writes one line per call to `SAS_FSWATCH_LOG`).
+ * A reader of the log that the lab's pinned file-access recorder writes. The recorder is put into a child process with
+ * `DYLD_INSERT_LIBRARIES` and writes one line per call to `SAS_FSWATCH_LOG`.
  *
  * The lab's ONE judge of these logs is `sas_guard::lab_watch` (Rust, core repo). The app worktree cannot build it, so
  * this module reads only what T1s needs, with the judge's own write rule (`lab_watch.rs`: `O_WRITE_FLAGS` = O_WRONLY |
@@ -15,8 +14,13 @@
 
 import * as path from 'path';
 
-export const FSWATCH_PIN = 'a1e8e94a';
-export const FSWATCH_SHA256 = '9b2d668ec3133a3b2806ae077e546f2979080f754b4fa2c11e4986376070b8ed';
+/**
+ * The recorder's folder in the lab, and the file's sha256. Built from the plug-in host's repository at
+ * d664330733fb1f13589c842f1ff32f8d6a7592d3 (plugins/fswatch/sas_lab_fswatch.c) with Apple clang 16.0.0 (clang-1600.0.26.6)
+ * for arm64; SOURCE.txt beside it has the command, and the same command makes the same bytes.
+ */
+export const FSWATCH_PIN = 'recorder-53cc7243';
+export const FSWATCH_SHA256 = '53cc7243c8c4f4a81c6957c476ed327dc838859f740e6891d2e499328ffa5624';
 
 /** `lab_watch.rs` O_WRITE_FLAGS. */
 export const O_WRITE_FLAGS = 0x1 | 0x2 | 0x8 | 0x200 | 0x400;

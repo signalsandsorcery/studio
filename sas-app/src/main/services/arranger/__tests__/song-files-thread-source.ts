@@ -13,7 +13,9 @@ class SourceWorker extends threads.Worker {
     const source = file.replace(/\.js$/, '.ts');
     if (!built.has(source)) {
       const esbuild = require.resolve('esbuild/bin/esbuild', { paths: [path.resolve(__dirname, '../../../../..')] });
-      built.set(source, execFileSync(esbuild, [source, '--bundle', '--platform=node', '--format=cjs', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 }));
+      // On Windows this file stays a script for Node. Elsewhere the installation puts the program itself in its place.
+      const [program, first] = process.platform === 'win32' ? [process.execPath, [esbuild]] : [esbuild, []];
+      built.set(source, execFileSync(program, [...first, source, '--bundle', '--platform=node', '--format=cjs', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 }));
     }
     super(built.get(source)!, { ...options, eval: true });
   }

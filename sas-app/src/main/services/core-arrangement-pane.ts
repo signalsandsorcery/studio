@@ -36,6 +36,7 @@ import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCata
 import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState, type CoreLayer } from './core-arrangement-transport';
 import { refreshArrangedLayers, renderTheRest, stopRefreshingLayers, type RefreshHost } from './core-arrangement-refresh';
 import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
+import { heardDelaySeconds } from './heard-delay';
 
 type Reply<T> = ArrangementIpcReply<T>;
 
@@ -285,6 +286,7 @@ export async function coreIpcView(expected?: unknown): Promise<Reply<Arrangement
     bpm,
     loopInstanceId: null,
     rowMuteLive: true,
+    latencySeconds: heardDelaySeconds(),
   };
   if (!which.ok) {
     if (which.absence !== 'none') return fail(CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence], which.absence === 'no-project' ? 'NO_PROJECT' : 'NO_ARRANGEMENT');

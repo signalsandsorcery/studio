@@ -358,6 +358,10 @@ function exitCodeFromToolResult(envelope) {
         return exitCodeFromEnvelope(envelope);
     if (!envelope.data?.success)
         return 2;
+    // The question was answered, and the answer is no: a script must not go on with this plan.
+    const said = envelope.data;
+    if (said.action === 'sas_validate_plan' && said.changes?.validation?.valid === false)
+        return 1;
     return 0;
 }
 // Test seam — exposed for snapshot tests in __tests__/output.test.ts.

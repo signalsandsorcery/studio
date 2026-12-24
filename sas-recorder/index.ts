@@ -20,7 +20,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { RecorderPanel } from './RecorderPanel';
 import recorderManifest from './plugin.json';
 
 /** Plugin manifest (re-exported so the host registers it from the package root). */
@@ -50,7 +49,8 @@ export class RecorderPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return RecorderPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./RecorderPanel') as typeof import('./RecorderPanel')).RecorderPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {

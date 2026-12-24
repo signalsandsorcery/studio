@@ -474,14 +474,14 @@ export class BrowserAudioEngine {
   }
 
   /** The Arranger plays through this engine's audio, not through its transport. */
-  private arranger: { plays(): boolean; cut(): void } | null = null;
-  public setArranger(arranger: { plays(): boolean; cut(): void }): void { this.arranger = arranger; }
+  private arranger: { plays(): boolean; starts(): boolean; cut(): void } | null = null;
+  public setArranger(arranger: { plays(): boolean; starts(): boolean; cut(): void }): void { this.arranger = arranger; }
   /** The Arranger plays again. */
   public arrangerStarted(): void { this.suspendedWhilePlaying = null; }
 
   private watchContextState(ctx: AudioContext): void {
     const onChange = (): void => {
-      if (ctx !== this.ctx || !(this.playing || this.arranger?.plays())) return;
+      if (ctx !== this.ctx || !(this.playing || this.arranger?.plays() || this.arranger?.starts())) return;
       const state = ctx.state as string;
       if (state !== 'suspended' && state !== 'interrupted') return;
       const reason = state === 'interrupted'

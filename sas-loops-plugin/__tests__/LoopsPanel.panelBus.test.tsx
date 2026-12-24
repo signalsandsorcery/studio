@@ -76,10 +76,6 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   },
 }));
 
-jest.mock('react-icons/gi', () => ({
-  GiSoundWaves: () => <span data-testid="wave-icon" />,
-}));
-
 import { LoopsPanel } from '../LoopsPanel';
 
 const fn = (): jest.Mock<any> => jest.fn<any>();

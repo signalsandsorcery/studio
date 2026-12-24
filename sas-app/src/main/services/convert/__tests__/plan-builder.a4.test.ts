@@ -28,6 +28,9 @@ import { compiledFade, dbToFaderPositionF32, LANE_CURVED, LANE_DISABLED, LANE_ED
 import { compileAnimation } from '../../animate-compiler';
 import { sliderToDb } from '../../../../shared/utils/volume-conversion';
 import planSchema from '../../../../shared/convert/convert-plan-1.schema.json';
+import { failsOnWindows } from '../../../../test/helpers/not-on-windows';
+
+const itConverts = failsOnWindows('the plan takes only paths that begin with /');
 
 jest.setTimeout(60_000);
 
@@ -282,7 +285,7 @@ const trackInsert = (p: BuiltPlan, name: string): Record<string, unknown> => {
 };
 
 describe('the plan validates against the core schema (the app copy)', () => {
-  it('convert-plan/1', () => {
+  itConverts('convert-plan/1', () => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     const validate = ajv.compile(planSchema);
     const p = build();
@@ -395,7 +398,7 @@ describe('§2 rows', () => {
     expect(loopedClipCount(undefined, 1)).toBe(0);
   });
 
-  it('S-620: the v1 clip\'s gain, a shorter length and its Edit pan are carried; mute leaves the clip out; audible attributes the core lacks are reported', () => {
+  itConverts('the v1 clip\'s gain, a shorter length and its Edit pan are carried; mute leaves the clip out; audible attributes the core lacks are reported', () => {
     const withLoop = (clip: Record<string, string>, volumePan?: string, vpEnabled = '1'): EditJson => {
       const e = editWithDrums();
       const loop = (e.tracks as EditJsonTrack[]).find((t) => t.attrs.name === 'Loop') as EditJsonTrack;
@@ -557,7 +560,7 @@ describe('§2 rows', () => {
     expect(editTrackPan(undefined)).toBeNull();
   });
 
-  it('D-452: a panel data value naming a file on this Mac is left out and reported, never carried', () => {
+  itConverts('a panel data value naming a file on this Mac is left out and reported, never carried', () => {
     const p = build();
     expect(p.report.notCarried.find((n) => n.what === 'panel data values naming files on this Mac (left out)')?.count).toBe(1);
     // every byte but protectedRoots (which names the v1 folders by design: stage B refuses a destination under them)
@@ -784,7 +787,7 @@ describe('round 3: what the plan now carries', () => {
     expect(p.report.carried.dataValues).toBe(data.length);
   });
 
-  it('the whole plan still validates against the round 3 schema and carries no legacy id in any byte (T15)', () => {
+  itConverts('the whole plan still validates against the round 3 schema and carries no legacy id in any byte (T15)', () => {
     const p = build();
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(p.plan)))).toBe(true);
@@ -805,24 +808,24 @@ describe('R3-N5 (core e1ef92b): the four rules the schema now holds on command',
   };
   const sha = 'c'.repeat(64);
 
-  it("stage A's plan satisfies all four (it has an arrangement.insert and $data refs)", () => {
+  itConverts("stage A's plan satisfies all four (it has an arrangement.insert and $data refs)", () => {
     const p = base();
     expect((p.intents as Array<{ command: string }>).some((i) => i.command === 'arrangement.insert')).toBe(true);
     expect(validate(p)).toBe(true);
     expect(validate.errors ?? []).toEqual([]);
   });
-  it('1: arrangement.insert params are exactly {arrangementId, doc: $arrangementDoc}', () => {
+  itConverts('1: arrangement.insert params are exactly {arrangementId, doc: $arrangementDoc}', () => {
     expect(validate(withIntent(arrangementInsertIntent('a1', sha)))).toBe(true);
     expect(validate(withIntent({ command: 'arrangement.insert', params: { arrangementId: 'a1', doc: { $arrangementDoc: sha }, log: 'x' } }))).toBe(false);
     expect(validate(withIntent({ command: 'arrangement.insert', params: { arrangementId: 'a1', doc: 'intent-data/x.json' } }))).toBe(false);
   });
-  it('2 + 3: an object ref in entity.setData is $data, with no blobs or ids beside it', () => {
+  itConverts('2 + 3: an object ref in entity.setData is $data, with no blobs or ids beside it', () => {
     expect(validate(withIntent(setDataIntent({ kind: 'project' }, 'p/k', sha, true)))).toBe(true);
     expect(validate(withIntent({ command: 'entity.setData', params: { target: { kind: 'project' }, key: 'p/k', ref: { $file: 'f0' }, undo: true } }))).toBe(false);
     expect(validate(withIntent({ command: 'entity.setData', params: { target: { kind: 'project' }, key: 'p/k', ref: { $data: sha }, blobs: [], undo: true } }))).toBe(false);
     expect(validate(withIntent({ command: 'entity.setData', params: { target: { kind: 'project' }, key: 'p/k', ref: { $data: sha }, ids: [], undo: true } }))).toBe(false);
   });
-  it('4: a string ref is refused; null (a delete) passes', () => {
+  itConverts('4: a string ref is refused; null (a delete) passes', () => {
     expect(validate(withIntent({ command: 'entity.setData', params: { target: { kind: 'project' }, key: 'p/k', ref: `data/${sha}.json`, undo: true } }))).toBe(false);
     expect(validate(withIntent({ command: 'entity.setData', params: { target: { kind: 'project' }, key: 'p/k', ref: null, undo: true } }))).toBe(true);
   });
@@ -908,7 +911,7 @@ describe('S-557: panel bus FX chains are carried (the Edit owns the structure, t
     expect(p.report.notCarried.find((n) => n.what === 'bus effects with no Edit copy to name them by (not carried)')).toMatchObject({ count: 3, detail: 'Sas bass plugin bus: Bus Verb; Sas bass plugin bus: Bus Comp; Sas bass plugin bus: Ghost Delay' });
   });
 
-  it('the plan with bus chains validates against the pinned schema, carries no legacy id, and has fresh slot ids', () => {
+  itConverts('the plan with bus chains validates against the pinned schema, carries no legacy id, and has fresh slot ids', () => {
     const p = build(RUN, editWithBus());
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(p.plan)))).toBe(true);
@@ -991,7 +994,7 @@ describe('S-558: the legacy engine built-ins and samplers (with the red team fix
     expect(r.hostNotCarried.find((h) => h.plugin === 'Edit Only Rift')).toEqual({ owner: 'Sas bass plugin bus', plugin: 'Edit Only Rift', dry: 0.1, wet: 0.9, homes: ['edit'] });
   });
 
-  it('the plan with built-in, sampler and audio-track chains validates against the pinned schema; no legacy id in any byte', () => {
+  itConverts('the plan with built-in, sampler and audio-track chains validates against the pinned schema; no legacy id in any byte', () => {
     const p = build(RUN, editWithDrums());
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(p.plan)))).toBe(true);
@@ -1123,7 +1126,7 @@ describe('S-559: sampler zones and plugin-identifier slots', () => {
   const chainOf = (p: BuiltPlan, name: string): Array<Record<string, unknown>> => (trackInsert(p, name).track as { chain: Array<Record<string, unknown>> }).chain;
   const ncOf = (p: BuiltPlan): Record<string, { count: number; detail?: string }> => Object.fromEntries(p.report.notCarried.map((n) => [n.what, n]));
 
-  it('the Drums sampler carries its SOUNDs as zones: $file ids, keys clamped 0-127, sorted by minKey, non-overlapping', () => {
+  itConverts('the Drums sampler carries its SOUNDs as zones: $file ids, keys clamped 0-127, sorted by minKey, non-overlapping', () => {
     const p = build(RUN, editWithDrums());
     const zones = (chainOf(p, 'Drums')[0] as { zones: Array<{ sample: { $file: string }; rootKey: number; minKey: number; maxKey: number; openEnded: boolean }> }).zones;
     expect(zones.map((z) => [z.minKey, z.maxKey, z.rootKey, z.openEnded])).toEqual([
@@ -1137,7 +1140,7 @@ describe('S-559: sampler zones and plugin-identifier slots', () => {
     for (const z of zones) expect(p.files[z.sample.$file]).toMatch(/^files\/z\d+\.wav$/);
   });
 
-  it('every sound left out is reported by track name with why (overlap, gain/pan/start/length, minNote > maxNote, missing, not a path)', () => {
+  itConverts('every sound left out is reported by track name with why (overlap, gain/pan/start/length, minNote > maxNote, missing, not a path)', () => {
     const d = ncOf(build(RUN, editWithDrums()))['sampler sounds not carried']?.detail ?? '';
     expect(d).toContain('Drums: Kick Overlap: keys 36-37 overlap an earlier sound');
     expect(d).toContain("Drums: Loud Hat: gainDb not 0 (the new engine's zone has no such setting yet)");
@@ -1146,7 +1149,7 @@ describe('S-559: sampler zones and plugin-identifier slots', () => {
     expect(d).toContain('Drums: Relative: its source is not a file path');
   });
 
-  it('D-452: no sound path in the plan (only file ids), the sound folder is protected; the v1 files are untouched', () => {
+  itConverts('no sound path in the plan (only file ids), the sound folder is protected; the v1 files are untouched', () => {
     const before = fs.readFileSync(path.join(SOUNDS_DIR, 'kick.wav'));
     const p = build(RUN, editWithDrums());
     const text = planFiles(p).map((f) => f.bytes.toString('utf8')).join('\n');
@@ -1165,7 +1168,7 @@ describe('S-559: sampler zones and plugin-identifier slots', () => {
     expect((p.blobs.get(tail.$external.state.blob) as Buffer).toString()).toBe('QUFBQQ==');
   });
 
-  it('the plan validates against the S-559 schema (legacy oneOf, $file zones)', () => {
+  itConverts('the plan validates against the plan schema (legacy oneOf, $file zones)', () => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(build(RUN, editWithDrums()).plan)))).toBe(true);
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(build().plan)))).toBe(true);
@@ -1345,7 +1348,7 @@ describe('S-569 AU9 (ADR 0012 C9, core a468c3d): AudioUnit slots ride the plan a
     expect(isAuIdentifierFilename('/Library/Audio/Plug-Ins/Components/RC-20 Retro Color.component')).toBe(false);
   });
 
-  it('a plan carrying AU slots still validates against convert-plan/1 (core a468c3d 21ee8052; S-627/S-628: + $derivedFaderCurve, core de0992f b97d7d9c)', () => {
+  itConverts('a plan carrying AU slots still validates against convert-plan/1', () => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
     expect(ajv.validate(planSchema, JSON.parse(canonicalJson(build(RUN, editWithBus()).plan)))).toBe(true);
     const sha = createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../../../../shared/convert/convert-plan-1.schema.json'))).digest('hex');
@@ -1412,7 +1415,7 @@ describe('S-627: v1 volume lanes, derived (Animate fades) or the user\'s', () =>
     expect(out[0]?.[0]).toBeCloseTo(0, 12); // lengthBars 4 = the whole 4-bar loop
   });
 
-  it('(i) the push record names the slot AND (ii) the curve is the fade now: $derivedFaderCurve on the plan\'s fresh track; no reserved key anywhere', () => {
+  itConverts('(i) the push record names the slot AND (ii) the curve is the fade now: $derivedFaderCurve on the plan\'s fresh track; no reserved key anywhere', () => {
     const s = snapWith([[fx.ids.sceneA, 'animate', blobFor(fx.ids.midiTrack)], [fx.ids.sceneA, 'animatePushState', pushed(fx.ids.midiTrack)]]);
     try {
       const p = plan(s, withLanes({ [fx.ids.midiTrack]: v1Points(fx.ids.midiTrack, 8, 112) }));

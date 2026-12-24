@@ -19,11 +19,13 @@ import { AUDIO_FILE_EXTENSIONS, extractAudioExtension } from '../../shared/utils
 import { browserStorageKey } from './browserClerkLoader';
 import { asWav, keepAudio } from './browserSamples';
 import { sha256Hex } from './browserWavImport';
+import { filesInZip, isZip, type PickedFile as Picked } from './browserZip';
 
 interface OwnFile { sha: string; role: string; name: string; folder: string; bytes: number; root?: number }
 interface OwnPack { kind: UserSampleKind; slug: string; name: string; from: string; at: string; files: OwnFile[] }
 interface Stored { packs: OwnPack[]; learned: Record<UserSampleKind, Record<string, string>> }
-interface PickedFile { file: File; sourceFolder: string; folderName: string }
+/** `role`: picked without a folder, so the file's own name says what it is, or null when it does not. */
+interface PickedFile { file: Picked; sourceFolder: string; folderName: string; role?: string | null }
 interface ScannedFile extends PickedFile { digest: string; duplicate: boolean }
 interface Scan { kind: UserSampleKind; from: string; files: ScannedFile[] }
 type Progress = { packId: string; status: 'installing' | 'complete'; progress: number; message?: string };
@@ -52,13 +54,18 @@ function read(): Stored {
   }
 }
 
-function pickFolder(): Promise<File[] | null> {
+/**
+ * A phone gives files. Where it offers folders at all, it may refuse the one with the downloads, and that is where a
+ * musician's samples are.
+ */
+const givesFiles = (): boolean => window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
+function pickSounds(): Promise<File[] | null> {
   return new Promise(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
-    // A phone without folder choosing offers its files instead.
-    input.webkitdirectory = true;
+    input.webkitdirectory = !givesFiles();
     input.style.display = 'none';
     const done = (files: File[] | null): void => {
       input.remove();
@@ -138,9 +145,9 @@ export class BrowserOwnSamples {
   // --- The wizard ----------------------------------------------------------------------------------------------
 
   private async pick(): Promise<string | null> {
-    const files = await pickFolder();
+    const files = await pickSounds();
     if (!files) return null;
-    const top = files[0].webkitRelativePath.split('/')[0] || 'My Samples';
+    const top = files[0].webkitRelativePath.split('/')[0] || (files.length === 1 && isZip(files[0]) ? stem(files[0].name) : 'My Samples');
     this.folder = { path: `${FOLDER}${crypto.randomUUID()}/${top}`, files };
     return this.folder.path;
   }
@@ -151,14 +158,32 @@ export class BrowserOwnSamples {
     const known = new Set(read().packs.filter(p => p.kind === kind).flatMap(p => p.files.map(f => f.sha)));
     const formats = new Set<string>();
     let nonWavAudio = 0, other = 0;
+    const suggest = kind === 'drums' ? suggestDrumRole : suggestInstrumentCategory;
+    const { learned } = read();
     const picked: PickedFile[] = [];
-    for (const file of this.folder.files) {
-      const parts = file.webkitRelativePath.split('/').slice(1, -1);
-      if ([...parts, file.name].some(part => /^[._]/.test(part))) continue;
+    const add = (file: Picked, folders: string[]): void => {
+      if ([...folders, file.name].some(part => /^[._]/.test(part))) return;
       const extension = extractAudioExtension(file.name);
-      if (extension === '.wav') picked.push({ file, sourceFolder: parts.join('/') || '.', folderName: parts.at(-1) ?? from });
-      else if (AUDIO_FILE_EXTENSIONS.includes(extension as never)) { nonWavAudio++; formats.add(extension.slice(1)); }
+      if (extension === '.wav') {
+        if (folders.length || !loose) picked.push({ file, sourceFolder: folders.join('/') || '.', folderName: folders.at(-1) ?? from });
+        else {
+          const { role } = suggest(stem(file.name), {});
+          const folderName = role ? `"${role}" by name` : 'Other names';
+          picked.push({ file, sourceFolder: `./${folderName}`, folderName, role });
+        }
+      } else if (AUDIO_FILE_EXTENSIONS.includes(extension as never)) { nonWavAudio++; formats.add(extension.slice(1)); }
       else other++;
+    };
+    const { files: chosen } = this.folder;
+    const loose = !chosen[0].webkitRelativePath;
+    for (const file of chosen) {
+      if (!loose) { add(file, file.webkitRelativePath.split('/').slice(1, -1)); continue; }
+      if (!isZip(file)) { add(file, []); continue; }
+      try { for (const one of await filesInZip(file)) add(one, one.path.split('/').slice(0, -1)); }
+      catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
+    }
+    if (loose && !picked.length) {
+      return { success: false, error: 'There is no WAV file among them. Choose WAV files, or a ZIP with WAV files in it. MP3 and other formats have to be made into WAV first.' };
     }
     this.folder = undefined;
     const files: ScannedFile[] = [];
@@ -167,11 +192,10 @@ export class BrowserOwnSamples {
       const digest = large ? '' : await sha256Hex(new Uint8Array(await one.file.arrayBuffer()));
       files.push({ ...one, digest, duplicate: known.has(digest) });
     }
-    const suggest = kind === 'drums' ? suggestDrumRole : suggestInstrumentCategory;
-    const { learned } = read();
     const groups: ScanFolderGroup[] = [...new Set(files.map(f => f.sourceFolder))].map(sourceFolder => {
       const mine = files.filter(f => f.sourceFolder === sourceFolder);
-      const suggestion = suggest(mine[0].folderName, learned[kind]);
+      const suggestion = mine[0].role === undefined ? suggest(mine[0].folderName, learned[kind])
+        : { role: mine[0].role, source: mine[0].role ? 'substring' as const : 'none' as const };
       return {
         sourceFolder, folderName: mine[0].folderName, suggestedRole: suggestion.role, suggestionSource: suggestion.source,
         fileCount: mine.length, totalBytes: mine.reduce((sum, f) => sum + f.file.size, 0),
@@ -217,7 +241,7 @@ export class BrowserOwnSamples {
         const root = kind === 'drums' ? undefined
           : resolveRootNoteFromChunks(readWavChunks(bytes))?.rootMidi ?? parseRootNoteFromFilename(file.name) ?? 60;
         const sha = (await keepAudio(wav)).split('/').at(-1) ?? '';
-        files.push({ sha, role, name: unique(used, role, file.name), folder: folderName, bytes: file.size, ...(root === undefined ? {} : { root }) });
+        files.push({ sha, role, name: unique(used, role, file.name), folder: one.role === undefined ? folderName : scan.from, bytes: file.size, ...(root === undefined ? {} : { root }) });
         if (i % 25 === 24) this.tell(kind, 'installing', (i + 1) / planned.length * 100, `Copying ${i + 1}/${planned.length}…`);
       }
       if (!files.length) return { success: false, error: `This browser could not read: ${left.join(', ')}.` };
@@ -226,7 +250,7 @@ export class BrowserOwnSamples {
       const slug = freeSlug(stored.packs.filter(p => p.kind === kind), name);
       stored.packs.push({ kind, slug, name, from: scan.from, at: new Date().toISOString(), files });
       const suggest = kind === 'drums' ? suggestDrumRole : suggestInstrumentCategory;
-      for (const one of mapped) {
+      for (const one of mapped.filter(f => f.role === undefined)) {
         const token = normalizeFolderToken(one.folderName);
         if (token && suggest(one.folderName, stored.learned[kind]).role !== roleOf(one)) stored.learned[kind][token] = roleOf(one);
       }

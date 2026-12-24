@@ -2,10 +2,13 @@
 import * as fs from 'fs';
 import { readSmokeContract, validateSmokeContract, claimSmokeBootstrap } from '../packaged-smoke-contract';
 import { smokeFixture } from './smoke-contract-fixture';
+import { notOnWindows } from '../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the packaged smoke is a macOS tool');
 let fixture: ReturnType<typeof smokeFixture>;
 beforeEach(() => { fixture = smokeFixture(); });
 afterEach(() => { fixture.dispose(); });
-test('accepts exact initialized private layout and consumes the claim once', () => {
+itOnMac('accepts exact initialized private layout and consumes the claim once', () => {
   const validated = readSmokeContract(fixture.env, fixture.identity);
   expect(validated.layout.projects).toBe(fixture.contract.paths.projects);
   claimSmokeBootstrap(validated, fixture.identity);
@@ -45,7 +48,7 @@ test.each(['unknown key','wrong path','noncanonical path','bad hash'])('rejects 
  if(mode==='bad hash')helper.sha256='bad';
  expect(()=>validateSmokeContract({...fixture.contract,metadataHelper:helper},fixture.env,fixture.identity)).toThrow('CONTRACT_REFUSED');
 });
-test('bootstrap rejects helper bytes different from the approved descriptor',()=>{
+itOnMac('bootstrap rejects helper bytes different from the approved descriptor',()=>{
  fs.appendFileSync(`${fixture.identity.resourcesPath}/${fixture.contract.metadataHelper.relativePath}`,'changed');
  expect(()=>readSmokeContract(fixture.env,fixture.identity)).toThrow('METADATA_REFUSED');
 });
@@ -57,7 +60,7 @@ test('old join without mandatory descriptor is refused with no schema fallback',
 });
 // S-871 P12: Electron's CoreFoundation sets __CF_USER_TEXT_ENCODING itself (observed 0x1F5:0x0:0x52 on Mac A, even from
 // an empty env), so every real packaged launch carries it. Only that key, only that exact shape.
-test('S-871 P12 admits the OS __CF_USER_TEXT_ENCODING in its real shape', () => {
+itOnMac('admits the OS __CF_USER_TEXT_ENCODING in its real shape', () => {
   // 0x1F5:0:0 is the value the app saw inside the confined packaged smoke on Mac A (2026-11-26).
   for (const value of ['0x1F5:0:0', '0x1F5:0x0:0x52', '0x0:0x0:0x0', '0x1F5:0x8000100:0x52', '0x1F5:0:0x52']) {
     expect(readSmokeContract({ ...fixture.env, __CF_USER_TEXT_ENCODING: value }, fixture.identity).contract.nonce).toBe(fixture.contract.nonce);

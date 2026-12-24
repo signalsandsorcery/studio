@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import * as path from 'path';
 import { DEFAULT_BUFFER_SIZE } from '../../../shared/constants/audio-buffer';
 import type { EventEmitter } from 'events';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 // Mock configuration
 let mockIsPackaged = false;
@@ -454,7 +455,7 @@ describe('AudioEngineManager', () => {
       jest.useFakeTimers();
       try {
         const manager = new AudioEngineManager();
-        manager['killProcessOnPort'] = jest.fn(async () => undefined);
+        manager['killProcessOnPort'] = jest.fn(async () => false);
         let release: () => void = () => undefined;
         const gate = new Promise<void>(resolve => { release = resolve; });
         const prepare = manager['checkedCoreLaunch'].bind(manager);
@@ -762,6 +763,42 @@ describe('AudioEngineManager', () => {
           stdio: ['ignore', 'pipe', 'pipe'],
         })
       );
+    });
+  });
+
+  describe('the time a start takes', () => {
+    /** From the start until the engine is asked whether it is there, and until its answer counts. */
+    const start = async (onPort: string): Promise<{ launched: number; ready: number }> => {
+      jest.useFakeTimers();
+      try {
+        mockFsExistsSync.mockReturnValue(true);
+        mockExecSync.mockImplementation((command) => (String(command).startsWith('lsof') ? onPort : String(command).includes('comm=') ? 'sas-core' : ''));
+        const manager = new AudioEngineManager(9998);
+        const began = Date.now();
+        const times = { launched: -1, ready: -1 };
+        // The engine listens 60 ms after its launch.
+        jest.spyOn(manager, 'ping').mockImplementation(async () => {
+          if (times.launched < 0) times.launched = Date.now() - began;
+          const there = Date.now() - began >= times.launched + 60;
+          if (there && times.ready < 0) times.ready = Date.now() - began;
+          return there;
+        });
+        const starting = manager.start();
+        await jest.advanceTimersByTimeAsync(3000);
+        await starting;
+        return times;
+      } finally { jest.useRealTimers(); }
+    };
+
+    const itWherePortsAreAsked = notOnWindows('there the engine belongs to a job, and no port is asked');
+    itWherePortsAreAsked('has no fixed wait when no engine was left over, and hears the new one soon after it is there', async () => {
+      const { launched, ready } = await start('');
+      expect(launched).toBeLessThan(50);
+      expect(ready - launched).toBeLessThan(100);
+    });
+
+    it('gives an engine that had to be ended a moment to leave its port', async () => {
+      expect((await start('4711')).launched).toBeGreaterThanOrEqual(500);
     });
   });
 

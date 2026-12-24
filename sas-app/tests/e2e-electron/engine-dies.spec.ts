@@ -130,7 +130,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     expect(await recorder.getByTestId('recorder-error').allTextContents()).toEqual([]);
     const owned = await panel(page, RECORDER, sceneId, 'getPluginTracks') as { id: string; name: string }[];
     expect(owned.length, 'the finished passes are on tracks').toBeGreaterThan(1);
-    const waiting = page.locator('[data-testid^="pending-take-"]').filter({ hasText: 'waiting' }).first();
+    const waiting = page.locator('[data-testid^="pending-take-"]').filter({ hasText: 'waiting', hasNotText: 'before the app last started' }).first(); // another test may have left one
     await expect(waiting, 'and the rest is offered').toContainText(`${owned.length} of ${owned.length + 1} part(s) on a track, 1 waiting`);
     await tool(page, 'dsl_track_mute', { trackId: ids[0], mute: true });
     await tool(page, 'dsl_track_mute', { trackId: owned[1]!.id, mute: false });

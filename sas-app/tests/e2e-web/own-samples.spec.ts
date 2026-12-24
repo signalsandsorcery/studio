@@ -1,10 +1,11 @@
 /** The musician's own samples: chosen as a folder in the import window, played by a drum track and by an instrument. */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import type { Page, TestInfo } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { deck, pulseLoop } from '../flows/sample-track';
-import { apiReady, openPanel, type Studio } from '../flows/studio-page';
+import { deck, pulseLoop, sampleTracks } from '../flows/sample-track';
+import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
@@ -145,5 +146,93 @@ test('own samples: an instrument takes its key from the file name and plays; one
   await openPanel(page, 'instruments');
   await expect(page.getByTestId('sdk-track-sound-notice').filter({ visible: true }), 'and in its row').toContainText('import the file again');
   await expect.poll(() => loudest(page, DRUMS, beside.id), { timeout: 20_000 }).toBeGreaterThan(-30);
+  await deck(page, 'stop');
+});
+
+/** A ZIP as everyone makes them: its files are packed smaller, so the browser has to unpack them. */
+function zipOf(files: Record<string, Buffer>): Buffer {
+  const [bodies, list]: Buffer[][] = [[], []];
+  let at = 0;
+  for (const [name, whole] of Object.entries(files)) {
+    const body = deflateRawSync(whole);
+    const [head, row] = [Buffer.alloc(30), Buffer.alloc(46)];
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(8, 8);
+    head.writeUInt16LE(name.length, 26);
+    row.writeUInt32LE(0x02014b50, 0);
+    row.writeUInt16LE(8, 10);
+    row.writeUInt32LE(body.length, 20);
+    row.writeUInt32LE(whole.length, 24);
+    row.writeUInt16LE(name.length, 28);
+    row.writeUInt32LE(at, 42);
+    bodies.push(head, Buffer.from(name), body);
+    list.push(row, Buffer.from(name));
+    at += 30 + name.length + body.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(list.length / 2, 10);
+  end.writeUInt32LE(Buffer.concat(list).length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...bodies, ...list, end]);
+}
+
+test('own samples on a phone: files and a ZIP instead of a folder, and one of them plays @web @mobile', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 360, height: 800 });
+  // What a page on a phone is told about its pointer.
+  await page.addInitScript(() => {
+    const ask = window.matchMedia.bind(window);
+    window.matchMedia = query => (query === '(pointer: coarse)' ? { ...ask(query), matches: true } : ask(query)) as MediaQueryList;
+  });
+  await openNewProject(page, 'Phone drums');
+  const open = async (files: { name: string; mimeType: string; buffer: Buffer }[]) => {
+    const waiting = page.waitForEvent('filechooser');
+    await page.getByTestId('import-own-samples-drums-button').click();
+    const chooser = await waiting;
+    expect(chooser.isMultiple()).toBe(true);
+    expect(await chooser.element().evaluate(input => (input as HTMLInputElement).webkitdirectory)).toBe(false);
+    await chooser.setFiles(files);
+  };
+  await open([{ name: 'song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') }]);
+  await expect(page.getByText('Choose WAV files, or a ZIP with WAV files in it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).last().click();
+
+  await open([
+    { name: 'Big Kick.wav', mimeType: 'audio/wav', buffer: pulseLoop(240, 1, 220) },
+    { name: 'Pack.zip', mimeType: 'application/zip', buffer: zipOf({ 'Kit/Snares/Crack.wav': pulseLoop(240, 1, 440), '__MACOSX/Kit/._Crack.wav': Buffer.from('x') }) },
+  ]);
+  const start = page.getByRole('button', { name: 'Import 2', exact: true });
+  await expect(start).toBeVisible();
+  const at = await start.boundingBox();
+  expect(at && at.x >= 0 && at.x + at.width <= 360 && at.y + at.height <= 800, 'the button is on the screen').toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await start.click();
+  await expect(page.getByText(/^Imported .* into/)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  const roots = await call<string[]>(page, DRUMS, 'getUserSampleRoots', 'drums');
+  const files = (await Promise.all(roots.map(r => call<string[]>(page, DRUMS, 'listAudioFiles', r, { extensions: ['.wav'], recursive: true })))).flat();
+  const snare = files.find(f => f.endsWith('/snare/Crack.wav'))!;
+  expect([snare, files.some(f => f.endsWith('/kick/Big Kick.wav'))], JSON.stringify(files)).toEqual([expect.any(String), true]);
+  const { id } = await call<{ id: string }>(page, DRUMS, 'createTrack', { name: 'Snare', role: 'snare' });
+  await call(page, DRUMS, 'writeMidiClip', id, beats);
+  await call(page, DRUMS, 'setTrackDrumKit', id, { samplePath: snare });
+  await deck(page, 'play');
+  await expect.poll(() => loudest(page, DRUMS, id), { timeout: 20_000 }).toBeGreaterThan(-20);
+  await deck(page, 'stop');
+});
+
+test('a ZIP of loops is taken by Loops, and they play @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openNewProject(page, 'Loops in a ZIP');
+  const { tempo } = await project(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('import-sample-button').click();
+  await (await chooser).setFiles([{ name: 'Loops.zip', mimeType: 'application/zip',
+    buffer: zipOf({ [`Set/one_${tempo}bpm.wav`]: pulseLoop(tempo, 1, 440), [`Set/two_${tempo}bpm.wav`]: pulseLoop(tempo, 1, 660), 'Set/Read me.txt': Buffer.from('x') }) }]);
+  await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(2);
+  await deck(page, 'play');
+  await expect.poll(() => page.evaluate(async () => (await (window as unknown as Lab).electronAPI.masterMonitor.getLevels()).leftDb), { timeout: 20_000 }).toBeGreaterThan(-30);
   await deck(page, 'stop');
 });

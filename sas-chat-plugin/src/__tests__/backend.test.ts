@@ -43,6 +43,10 @@ describe('classifyGeminiError', () => {
     expect(classifyGeminiError(original).cause).toBe(original);
   });
 
+  it.each([['auth', 'NOT_AUTHENTICATED'], ['rate_limit', 'LLM_BUDGET_EXCEEDED'], ['other', 'LLM_UNAVAILABLE']])('knows the host\'s own refusal by its code, not by its words: %s', (kind, code) => {
+    expect(classifyGeminiError(Object.assign(new Error('Not today.'), { code })).kind).toBe(kind);
+  });
+
   it('handles non-Error throwables', () => {
     expect(classifyGeminiError('plain string failure').kind).toBe('other');
   });

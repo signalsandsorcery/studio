@@ -76,8 +76,6 @@ export interface TimeSignatureChangeDeps {
   ): void;
   /** Busy-state toggle for the contract accordion progress UI. */
   setGenerating(sceneId: string, generating: boolean): void;
-  /** Auth-error filter shared with the other contract flows. */
-  isAuthRelatedError(message: string): boolean;
 }
 
 /**
@@ -188,7 +186,7 @@ export async function runTimeSignatureChange(
       !genResult.chords
     ) {
       console.error('[LoopWorkstation] Meter-change regen failed:', genResult.error);
-      if (window.toast && !deps.isAuthRelatedError(genResult.error || '')) {
+      if (window.toast && genResult.refused !== 'SIGNED_OUT') {
         window.toast.error(
           'Chord Regen Failed',
           genResult.error ||
