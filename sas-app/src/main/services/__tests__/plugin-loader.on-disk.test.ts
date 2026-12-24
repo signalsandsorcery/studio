@@ -13,7 +13,7 @@ jest.mock('../../../shared/paths', () => ({ ...jest.requireActual('../../../shar
 jest.mock('../plugin-host-impl', () => ({ PluginHostImpl: class { _setCapabilities(): void {} } }));
 jest.mock('../plugin-enabled-store', () => ({ getPersistedEnabled: () => null, setPersistedEnabled: jest.fn() }));
 let mockServe: (request: { url: string }) => Response;
-jest.mock('electron', () => ({ protocol: { handle: (_: string, handler: typeof mockServe) => { mockServe = handler; } }, net: { fetch: (url: string) => new Response(`file ${url}`) } }), { virtual: true });
+jest.mock('electron', () => ({ protocol: { handle: (_: string, handler: typeof mockServe) => { mockServe = handler; } }, net: { fetch: (url: string) => new Response(`file ${url}`) } }));
 
 import { applyPluginEnabled } from '../plugin-enable-service';
 import { loadAllPlugins, removePlugin } from '../plugin-loader';
