@@ -1,10 +1,18 @@
 /** Web: the controls of one built-in effect, opened by its name in a panel's strip. */
 import React, { useEffect, useRef, useState } from 'react';
 import { onFxEditor, openFxEditor, showFxEditor, type FxEditorTarget } from '../services/browserFxEditor';
-import { FX_NOT_AVAILABLE, webFxSpec, type PanelFx } from '../services/browserPanelFx';
+import { FX_NOT_AVAILABLE, webFxSpec, type FxParam, type PanelFx } from '../services/browserPanelFx';
 import { sliderStep } from '../services/slider-press';
 
 const close = (): void => showFxEditor(null);
+
+/** A frequency's slider gives each doubling the same room; its place is then the pitch, in hundredths of an octave. */
+const place = (p: FxParam, value: number): number => (p.scale === 'log' ? Math.round(Math.log2(value) * 100) / 100 : value);
+const valueAt = (p: FxParam, at: number): number => (p.scale === 'log' ? Math.min(p.max, Math.max(p.min, Math.round(2 ** at))) : at);
+const shown = (p: FxParam, value: number): string => {
+  if (p.choices) return p.choices[Math.round(value)] ?? String(value);
+  return p.unit ? `${value} ${p.unit}` : `${Math.round(value * 100)}%`;
+};
 
 const BOX = 'fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-72 z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs outline-none';
 
@@ -56,10 +64,11 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
         return (
           <label key={p.key} className="mt-1 flex items-center gap-2 min-h-[36px] sm:min-h-0">
             <span className="w-16 text-sas-muted">{p.label}</span>
-            <input type="range" min={p.min} max={p.max} step={p.step} value={value} aria-label={p.label}
-              onChange={(e) => void change(p.key, Number(e.target.value))}
+            <input type="range" min={place(p, p.min)} max={place(p, p.max)} step={p.scale === 'log' ? 0.01 : p.step} value={place(p, value)}
+              aria-label={p.label} aria-valuetext={shown(p, value)}
+              onChange={(e) => void change(p.key, valueAt(p, Number(e.target.value)))}
               onDoubleClick={() => void change(p.key, p.initial)} className="flex-1" />
-            <span className="w-14 text-right tabular-nums">{p.unit ? `${value} ${p.unit}` : `${Math.round(value * 100)}%`}</span>
+            <span className="w-14 text-right tabular-nums">{shown(p, value)}</span>
           </label>
         );
       })}
