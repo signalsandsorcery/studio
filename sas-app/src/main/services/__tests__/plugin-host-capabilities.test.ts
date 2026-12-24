@@ -234,6 +234,7 @@ jest.mock('../audio-texture-service', () => ({
 }));
 
 // Import after mocks
+import * as projectSamples from '../core-project-samples';
 import { PluginHostImpl } from '../plugin-host-impl';
 import { PluginError } from '../../../shared/types/plugin-sdk.types';
 
@@ -560,6 +561,14 @@ describe('PluginHostImpl Phase 2 Capabilities', () => {
       expect(mockSampleLibraryService.getAllSamples).toHaveBeenCalled();
       expect(samples).toHaveLength(1);
       expect(samples[0].id).toBe('sample-1');
+    });
+
+    it('getSamples() lists the files brought into the project after the library', async () => {
+      mockSampleLibraryService.getAllSamples.mockReturnValue([sampleFixture]);
+      const listed = jest.spyOn(projectSamples, 'projectSamplesListed').mockResolvedValue([{ ...sampleFixture, id: 'core-sample:a', filename: 'mine.flac', origin: 'import' }]);
+      try {
+        expect((await host.getSamples()).map(({ id }) => id)).toEqual(['sample-1', 'core-sample:a']);
+      } finally { listed.mockRestore(); }
     });
 
     it('getSamples() with filter delegates to getFilteredSamples', async () => {

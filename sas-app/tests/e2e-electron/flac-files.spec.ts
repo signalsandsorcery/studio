@@ -31,6 +31,27 @@ test.describe('FLAC files in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(110_000);
 
+  test('a loop brought in before there are chords is found in the panel\'s own list, and placed from there', async ({ page, electronApp }, info) => {
+    const loop = flac(info.outputPath('Early 120bpm.flac'), 480);
+    const made = await page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject());
+    expect(made.success).toBe(true);
+    await electronApp.evaluate(({ dialog }, picked) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
+    }, loop);
+    await page.getByTestId('import-sample-button').click();
+    await expect(page.getByTestId('sample-picker').getByText('Early 120bpm.flac')).toBeVisible();
+
+    await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F', genre: 'house' });
+    await page.reload();
+    await apiReady(page);
+    await openPanel(page, 'samples');
+    await page.getByTestId('accordion-section-samples').getByTestId('add-sample-button').click();
+    await page.getByTestId('sample-picker').getByRole('button', { name: /Early 120bpm\.flac/ }).last().click();
+    const tracks = async () => (await tool(page, 'sample_track_list', {})).tracks as Array<{ id: string }>;
+    await expect.poll(async () => (await tracks()).length, { timeout: 30_000 }).toBe(1);
+    expect(Math.abs(await pitch(page, (await tracks())[0]!.id) - 480)).toBeLessThanOrEqual(3);
+  });
+
   test('a FLAC loop is chosen, placed and heard at its pitch, a damaged one is named, and an instrument plays a FLAC', async ({ page, electronApp }, info) => {
     const loop = flac(info.outputPath('Steady 120bpm.flac'), 480), low = flac(info.outputPath('Low.flac'), 240);
     const damaged = info.outputPath('Damaged.flac');
