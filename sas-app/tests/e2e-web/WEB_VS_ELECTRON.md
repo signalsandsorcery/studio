@@ -100,7 +100,7 @@ Every reported bug gets a permanent regression test in the **common base suite**
 
 ### Web sampler pilot
 
-Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`.
+Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`, after `npm run build:loop-web`: the page is not built without its loop engine.
 After Vite finishes, stage Grimoire's `crates/grimoire-web/sampler` worklet.js and
 grimoire_web_sampler.wasm (revision 710472b, Cantrips fc1ed51), packs.json and the five WAV bundles
 in dist/browser/sampler/ for same-origin delivery at /studio/sampler/. Keep media
