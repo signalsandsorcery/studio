@@ -2,13 +2,13 @@
 //!
 //! 1 to 8 channels of 4 to 24 bits, at the file's own rate. Up to 16 bits become a 16-bit WAV, more become a 24-bit
 //! one; a depth in between is shifted up, so no sample loses or gains anything. The reader checks every frame's
-//! checksums and that the frames follow each other; a file that fails is refused whole.
+//! checksums and that the frames follow each other; a file that fails is refused whole. An ID3v2 tag in front is skipped.
 //!
 //! The WAV is written beside the output and renamed when it is complete, so a failure leaves nothing behind and does
 //! not touch a file that was there.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use scriptorium_flac::{FlacError, Reader};
@@ -109,7 +109,7 @@ pub fn flac_to_wav(input: &Path, output: &Path) -> Result<Decoded, Failure> {
     })
 }
 
-/// The file's bytes: refused unread when it is not FLAC or too large.
+/// The file's bytes from where the FLAC begins: refused unread when it is not FLAC or too large.
 fn read(input: &Path, name: &str) -> Result<Vec<u8>, Failure> {
     if !input.is_file() {
         return Err(Failure::Input(format!(
@@ -119,12 +119,27 @@ fn read(input: &Path, name: &str) -> Result<Vec<u8>, Failure> {
     }
     let io = |e: std::io::Error| Failure::Input(format!("\"{name}\" could not be read: {e}"));
     let mut file = File::open(input).map_err(io)?;
+    let whole = file.metadata().map_err(io)?.len();
+    let mut start = 0;
     let mut bytes = Vec::new();
-    file.by_ref().take(4).read_to_end(&mut bytes).map_err(io)?;
-    if bytes != b"fLaC" {
+    loop {
+        bytes.clear();
+        file.seek(SeekFrom::Start(start)).map_err(io)?;
+        file.by_ref().take(10).read_to_end(&mut bytes).map_err(io)?;
+        let Some(tag) = id3v2_len(&bytes) else { break };
+        start += tag;
+        if start > whole {
+            return Err(Failure::Input(format!(
+                "\"{name}\" is damaged or incomplete: the ID3 tag before its sound is longer than the file. Copy or download it again."
+            )));
+        }
+    }
+    if !bytes.starts_with(b"fLaC") {
         return Err(Failure::Input(refusal(name, &FlacError::BadMagic, None)));
     }
-    let size = file.metadata().map_err(io)?.len();
+    file.seek(SeekFrom::Start(start)).map_err(io)?;
+    bytes.clear();
+    let size = whole - start;
     if size > MAX_BYTES {
         return Err(Failure::Input(format!(
             "\"{name}\" is too large: {} MB, and at most {} MB can be read. Cut it into shorter pieces or save it as WAV.",
@@ -135,6 +150,21 @@ fn read(input: &Path, name: &str) -> Result<Vec<u8>, Failure> {
     bytes.reserve_exact(size as usize);
     file.take(MAX_BYTES).read_to_end(&mut bytes).map_err(io)?;
     Ok(bytes)
+}
+
+/// The length of the ID3v2 tag that begins with `head`, its own 10 bytes and a footer included. FLAC has tags of its own,
+/// but some programs put this one in front.
+fn id3v2_len(head: &[u8]) -> Option<u64> {
+    let [b'I', b'D', b'3', _, _, flags, size @ ..] = head else {
+        return None;
+    };
+    let size: [u8; 4] = size.try_into().ok()?;
+    if size.iter().any(|b| *b > 0x7F) {
+        return None;
+    }
+    let len = size.iter().fold(0, |len, b| len << 7 | u64::from(*b));
+    let footer = if flags & 0x10 != 0 { 10 } else { 0 };
+    Some(10 + len + footer)
 }
 
 /// The sentence for a file the reader refuses, `at` seconds into its sound.

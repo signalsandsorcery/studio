@@ -201,6 +201,32 @@ fn a_file_that_is_not_flac_or_holds_nothing_is_named() {
 }
 
 #[test]
+fn an_id3_tag_in_front_is_skipped() {
+    let sound = noise(3_000, 2, 16);
+    let flac = scriptorium_flac::encode_stereo(&sound, 48_000, 16, 1_024).unwrap();
+    // 300 bytes of tag, its size in 7 bits a byte; with a footer it is 10 longer.
+    let tag = |flags: u8, more: usize| {
+        let mut tag = vec![b'I', b'D', b'3', 4, 0, flags, 0, 0, 2, 44];
+        tag.resize(310 + more, 0);
+        tag
+    };
+    for before in [tag(0, 0), tag(0x10, 10), [tag(0, 0), tag(0, 0)].concat()] {
+        assert_eq!(decode(&[&before[..], &flac].concat()).2, sound);
+    }
+    assert_eq!(
+        refused("long.flac", &[&tag(0, 0)[..200], &flac[..50]].concat()),
+        "\"long.flac\" is damaged or incomplete: the ID3 tag before its sound is longer than the file. Copy or download it again."
+    );
+    for (name, rest) in [("song.flac", &b"\xFF\xFBmp3 frames"[..]), ("tag.flac", b"")] {
+        let says = refused(name, &[&tag(0, 0)[..], rest].concat());
+        assert_eq!(says, format!("\"{name}\" is not a FLAC file."));
+    }
+    // Not a size: its bytes have 7 bits.
+    let says = refused("odd.flac", b"ID3\x04\0\0\x80\0\0\0fLaC");
+    assert_eq!(says, "\"odd.flac\" is not a FLAC file.");
+}
+
+#[test]
 fn a_file_over_the_limit_is_refused_with_its_size() {
     let d = folder("large");
     let (i, o) = (d.join("long.flac"), d.join("out.wav"));
