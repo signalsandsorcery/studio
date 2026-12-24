@@ -106,7 +106,9 @@ test('panel effects: a reverb sounds on after the notes, and removing it stops t
   const quiet = (seen: number[]): number => seen[8];
   // Looking again for effects gives the same ones: a browser installs none.
   const offered = (await call(page, 'rescanAvailableFx')) as { pluginId: string }[];
-  expect(offered.map((fx) => fx.pluginId).sort()).toEqual(['web-compressor', 'web-eq-3band', 'web-limiter', 'web-reverb']);
+  expect(offered.map((fx) => fx.pluginId).sort()).toEqual([
+    'web-chorus', 'web-compressor', 'web-delay', 'web-drive', 'web-eq-3band', 'web-filter', 'web-limiter', 'web-reverb', 'web-tremolo',
+  ]);
   const dry = quiet(await readings(page, sceneId));
   expect(await call(page, 'loadPanelBusFx', sceneId, 'web-reverb')).toMatchObject({ index: 0, name: 'Reverb', enabled: true });
   const wet = quiet(await readings(page, sceneId));

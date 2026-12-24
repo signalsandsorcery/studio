@@ -10,6 +10,12 @@
  *   - child_process refuses a command line that names the folder.
  * The real folder comes from the OS account's home (os.userInfo), not $HOME, so a test cannot reach it
  * by leaving HOME alone. A refusal throws with the stack that names the culprit.
+ *
+ * Nor does a test change the computer it runs on. Once a test that was broken on purpose ran the real removal of the `sas`
+ * command, which asks for the administrator's password. So here, whatever a test does or mocks away by mistake:
+ *   - nothing runs as administrator, and no script talks to other apps (sudo, pkexec, osascript and the like);
+ *   - nothing is written, moved or deleted outside this repository and the folders for temporary files.
+ * A stand-in (jest.mock) never gets here, so a test that needs such a call gives one.
  */
 const os = require('os');
 const path = require('path');
@@ -49,6 +55,27 @@ function refuse(what, p) {
   throw new Error(`[real-data-guard] a TEST touched the user's real data folder (${what}: ${asPath(p)}). Mock the paths / use a temp dir.`);
 }
 
+const AS_ADMINISTRATOR = /(^|[\s/;|&("'`])(osascript|sudo|pkexec|doas|runas)(\.exe)?($|[\s;|&)"'`])/;
+const real = (d) => { try { return fs.realpathSync(d); } catch { return d; } };
+const MAY_WRITE = [os.tmpdir(), real(os.tmpdir()), '/tmp', '/private/tmp', '/dev', path.resolve(__dirname, '..'), real(path.resolve(__dirname, '..'))].map((d) => path.resolve(d));
+const READS = /^(readFile|readdir|opendir|createReadStream)/;
+/** Of two names these change only the second. */
+const CHANGES_SECOND = /^(copyFile|cp|link|symlink)/;
+
+/** Whether argument `i` of this call is a place that a test must leave as it is. */
+function isOutside(name, args, i) {
+  if (READS.test(name) || (i === 0 && CHANGES_SECOND.test(name))) return false;
+  if (/^open/.test(name) && (args[1] === undefined || typeof args[1] === 'function' || args[1] === 0 || /^rs?$/.test(String(args[1])))) return false;
+  const s = asPath(args[i]);
+  if (!s) return false;
+  const r = path.resolve(s);
+  return !MAY_WRITE.some((d) => r === d || r.startsWith(d + path.sep));
+}
+
+function refuseOutside(what, p) {
+  throw new Error(`[this-computer-guard] a TEST would change the computer it runs on (${what}: ${p}). Give it a stand-in or a temp dir.`);
+}
+
 if (REAL_DIRS.length > 0) {
   // 1. The SQLite driver.
   jest.mock('better-sqlite3', () => {
@@ -71,21 +98,21 @@ if (REAL_DIRS.length > 0) {
   // 2. Node's fs (the core module object is shared by every module in this worker).
   const onePath = ['open', 'openSync', 'readFile', 'readFileSync', 'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync',
     'rm', 'rmSync', 'rmdir', 'rmdirSync', 'unlink', 'unlinkSync', 'mkdir', 'mkdirSync', 'truncate', 'truncateSync',
-    'createReadStream', 'createWriteStream', 'opendir', 'opendirSync', 'readdir', 'readdirSync'];
+    'createReadStream', 'createWriteStream', 'opendir', 'opendirSync', 'readdir', 'readdirSync',
+    'chmod', 'chmodSync', 'utimes', 'utimesSync', 'mkdtemp', 'mkdtempSync'];
   const twoPath = ['copyFile', 'copyFileSync', 'rename', 'renameSync', 'cp', 'cpSync', 'link', 'linkSync', 'symlink', 'symlinkSync'];
   const wrap = (obj, name, nPaths, promised = false) => {
     const orig = obj[name];
     if (typeof orig !== 'function' || orig.__realDataGuard) return;
     const guarded = function (...args) {
-      for (let i = 0; i < nPaths; i++) {
-        if (isReal(args[i])) {
-          if (!promised) refuse(`fs.${name}`, args[i]);
-          try {
-            refuse(`fs.promises.${name}`, args[i]);
-          } catch (err) {
-            return Promise.reject(err); // a promise API rejects; it never throws synchronously
-          }
+      try {
+        for (let i = 0; i < nPaths; i++) {
+          if (isReal(args[i])) refuse(`fs.${promised ? 'promises.' : ''}${name}`, args[i]);
+          if (isOutside(name, args, i)) refuseOutside(`fs.${promised ? 'promises.' : ''}${name}`, asPath(args[i]));
         }
+      } catch (err) {
+        if (promised) return Promise.reject(err); // a promise API rejects; it never throws synchronously
+        throw err;
       }
       return orig.apply(this, args);
     };
@@ -95,7 +122,7 @@ if (REAL_DIRS.length > 0) {
   };
   for (const n of onePath) wrap(fs, n, 1);
   for (const n of twoPath) wrap(fs, n, 2);
-  for (const n of ['open', 'readFile', 'writeFile', 'appendFile', 'rm', 'rmdir', 'unlink', 'mkdir', 'truncate', 'opendir', 'readdir']) wrap(fs.promises, n, 1, true);
+  for (const n of ['open', 'readFile', 'writeFile', 'appendFile', 'rm', 'rmdir', 'unlink', 'mkdir', 'truncate', 'opendir', 'readdir', 'chmod', 'utimes', 'mkdtemp']) wrap(fs.promises, n, 1, true);
   for (const n of ['copyFile', 'rename', 'cp', 'link', 'symlink']) wrap(fs.promises, n, 2, true);
 
   // 3. Child processes whose command line names the folder (e.g. `sqlite3 <real db>`).
@@ -108,6 +135,8 @@ if (REAL_DIRS.length > 0) {
     if (typeof orig !== 'function' || orig.__realDataGuard) continue;
     const guarded = function (cmd, args, ...rest) {
       if (namesReal(cmd, args)) refuse(`child_process.${n}`, `${cmd} ${Array.isArray(args) ? args.join(' ') : ''}`);
+      const asked = [cmd, ...(Array.isArray(args) ? args : [])].find((x) => typeof x === 'string' && AS_ADMINISTRATOR.test(x));
+      if (asked) refuseOutside(`child_process.${n}`, asked);
       return orig.call(this, cmd, args, ...rest);
     };
     guarded.__realDataGuard = true;

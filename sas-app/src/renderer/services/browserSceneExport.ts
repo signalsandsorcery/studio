@@ -128,6 +128,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
       }
     });
     if (!(await mixer.shapesReady())) throw Error('The ducking and curves could not be loaded. Try again.');
+    if (!(await mixer.effectsReady())) throw Error('The effects could not be loaded. Try again.');
     const late = Math.round(mixer.latency() * SCENE_RATE);
     if (late > wait) throw Error('The effects hold the sound back too long.');
     const made = await renderOffline(ctx);

@@ -129,7 +129,7 @@ impl Stretcher {
             return;
         }
         self.inp.extend_from_slice(frame);
-        self.mono.push(crate::audio::mono_of(frame));
+        self.mono.push(crate::mix::mono_of(frame));
         self.run(out);
     }
 

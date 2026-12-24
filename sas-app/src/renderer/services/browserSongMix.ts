@@ -308,6 +308,8 @@ export interface SongMix {
   sceneLevels(without: boolean): void;
   /** False when the ducking and curves could not be loaded. */
   ready(): Promise<boolean>;
+  /** False when delay, chorus, filter, drive or tremolo are in the song and could not be loaded: before a file is made. */
+  effectsReady(): Promise<boolean>;
   /**
    * Start every span: frame 0 of the song is `origin` on the context's clock, and nothing before `from` or from `to` on is
    * played. Another call, with a later `origin`, is another pass of a loop. `across` is where it takes over from another
@@ -438,6 +440,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
   return {
     rows, mixers, mix, more, endNotes, close, latency: Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency())),
     ready: async () => (await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()))).every(Boolean),
+    effectsReady: async () => (await Promise.all(Array.from(mixers.values(), (mixer) => mixer.effectsReady()))).every(Boolean),
     sceneLevels(without) {
       bare = without;
       setScenes();

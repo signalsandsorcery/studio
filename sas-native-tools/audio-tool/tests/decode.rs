@@ -201,6 +201,32 @@ fn a_file_that_is_not_flac_or_holds_nothing_is_named() {
 }
 
 #[test]
+fn an_id3_tag_in_front_is_skipped() {
+    let sound = noise(3_000, 2, 16);
+    let flac = scriptorium_flac::encode_stereo(&sound, 48_000, 16, 1_024).unwrap();
+    // 300 bytes of tag, its size in 7 bits a byte; with a footer it is 10 longer.
+    let tag = |flags: u8, more: usize| {
+        let mut tag = vec![b'I', b'D', b'3', 4, 0, flags, 0, 0, 2, 44];
+        tag.resize(310 + more, 0);
+        tag
+    };
+    for before in [tag(0, 0), tag(0x10, 10), [tag(0, 0), tag(0, 0)].concat()] {
+        assert_eq!(decode(&[&before[..], &flac].concat()).2, sound);
+    }
+    assert_eq!(
+        refused("long.flac", &[&tag(0, 0)[..200], &flac[..50]].concat()),
+        "\"long.flac\" is damaged or incomplete: the ID3 tag before its sound is longer than the file. Copy or download it again."
+    );
+    for (name, rest) in [("song.flac", &b"\xFF\xFBmp3 frames"[..]), ("tag.flac", b"")] {
+        let says = refused(name, &[&tag(0, 0)[..], rest].concat());
+        assert_eq!(says, format!("\"{name}\" is not a FLAC file."));
+    }
+    // Not a size: its bytes have 7 bits.
+    let says = refused("odd.flac", b"ID3\x04\0\0\x80\0\0\0fLaC");
+    assert_eq!(says, "\"odd.flac\" is not a FLAC file.");
+}
+
+#[test]
 fn a_file_over_the_limit_is_refused_with_its_size() {
     let d = folder("large");
     let (i, o) = (d.join("long.flac"), d.join("out.wav"));
@@ -214,6 +240,43 @@ fn a_file_over_the_limit_is_refused_with_its_size() {
     assert!(says.contains("601 MB") && says.contains("512 MB"), "{says}");
     assert_eq!(names(&d), ["long.flac"]);
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn sound_that_does_not_match_its_own_checksum_is_refused() {
+    for bits in [16, 24] {
+        let flac =
+            scriptorium_flac::encode_stereo(&noise(5_000, 2, bits.into()), 48_000, bits, 1_024)
+                .unwrap();
+        let says =
+            "is damaged: its sound does not match its own checksum. Copy or download it again.";
+        // Every frame is good, and the header names fewer samples than there are.
+        let mut fewer = flac.clone();
+        fewer[25] -= 1;
+        assert_eq!(refused("a.flac", &fewer), format!("\"a.flac\" {says}"));
+        let mut other = flac.clone();
+        other[41] ^= 1;
+        assert_eq!(refused("b.flac", &other), format!("\"b.flac\" {says}"));
+        // A file without a checksum is read.
+        let mut none = fewer;
+        none[26..42].fill(0);
+        assert_eq!(decode(&none).0["frames"], 4_999);
+    }
+}
+
+#[test]
+fn more_than_three_hours_are_refused_by_the_header_and_by_the_sound() {
+    // One sample a second.
+    let hours = |seconds: usize| verbatim(&vec![5; seconds], 1, 1, 16, 1_000);
+    assert_eq!(decode(&hours(10_800)).2.len(), 10_800);
+    let long = "is longer than 3 hours. Cut it into shorter pieces.";
+    let mut flac = hours(10_801);
+    // The header is enough: the sound behind it is not looked at.
+    assert_eq!(refused("a.flac", &flac[..50]), format!("\"a.flac\" {long}"));
+    // The header does not name the length.
+    flac[21] &= 0xF0;
+    flac[22..26].fill(0);
+    assert_eq!(refused("b.flac", &flac), format!("\"b.flac\" {long}"));
 }
 
 #[test]
