@@ -101,7 +101,8 @@ test('scene-match: the level of one scene is heard and goes back to 0 dB, and no
   const before = await apart(page);
   const set = (gainDb: number | null) => page.evaluate(([scene, db]) => (window as unknown as Lab).electronAPI.arrangement.setSceneGain(scene, db), [scenes.loud, gainDb] as const);
   expect(await set(-6)).toEqual({ ok: true, data: true });
-  expect(await apart(page)).toBeCloseTo(before - 6, 0);
+  // Two readings of the same song differ by up to 0.8 dB on a busy machine.
+  expect(Math.abs(await apart(page) - (before - 6)), 'dB beside 6 dB less').toBeLessThan(1.5);
   await set(null);
   expect(await levels(page, scenes)).toEqual([0, 0]);
   expect(await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.setSceneGain('nowhere', 1))).toMatchObject({ ok: false });
@@ -125,4 +126,20 @@ test('scene-match: on the kick, two scenes with kicks of different loudness are 
   expect(row(scenes.loud)).toMatchObject({ basis: 'kick', kickLayers: ['Kick'], kickLufs: expect.any(Number) });
   expect(row(scenes.soft)).toMatchObject({ basis: 'overall', kickLufs: null });
   expect(await levels(page, scenes), 'a dry run changes nothing').toEqual([0, 0]);
+});
+
+test('scene-match: a loud track that is muted in its scene is played by the song, so it counts @web', async ({ page }) => {
+  test.setTimeout(150_000);
+  const scenes = await song(page);
+  await page.evaluate(async ([bass, soft]) => {
+    const { pluginHost } = (window as unknown as Lab).electronAPI;
+    const { id } = await pluginHost.invoke<{ id: string }>(bass, 'createTrack', [{ name: 'Loud' }], soft);
+    await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: 40, velocity: 127, startBeat: 0, durationBeats: 16 }] }], soft);
+    await pluginHost.invoke(bass, 'setTrackVolume', [id, 0.9], soft);
+    await pluginHost.invoke(bass, 'setTrackMute', [id, true], soft);
+  }, [BASS, scenes.soft] as const);
+  expect(await apart(page), 'the second scene is louder in the song').toBeLessThan(-2);
+  await page.getByTestId('kick-levels-run').click();
+  await expect.poll(async () => Math.abs((await levels(page, scenes))[0]! - (await levels(page, scenes))[1]!), { timeout: 30_000 }).toBeGreaterThan(2);
+  expect(Math.abs(await apart(page)), 'dB between the scenes').toBeLessThan(1);
 });

@@ -1,7 +1,8 @@
 /**
  * "Match scene levels" on Web, with Desktop's rules (core-scene-match.ts): each scene of the arrangement is rendered as
  * its export is, without the scene's own level, measured, and given one level, so that all play equally loud or with
- * equally loud kicks. Tracks that are silent in the song are left out. A second run replaces the first.
+ * equally loud kicks. Mute in a scene is for playing the scene, and the song plays those tracks too: only the rows that the
+ * arrangement silences are left out. A second run replaces the first.
  */
 import {
   KICK_MATCH_DEFAULTS, kickMatchSummary, sceneBars, silentTracks, solveKickMatch,
@@ -30,7 +31,7 @@ async function profileOf(scene: BrowserSceneRecord, silentInSong: ReadonlySet<st
     peaks: { true_peak_dbtp: Number.NaN }, loudness: { integrated_lufs: Number.NaN },
   };
   const heard = getBrowserPluginStateStore().listSceneTracks(scene.id)
-    .filter((track) => !track.muted && !scene.panelBuses?.[track.pluginId]?.muted && !silentInSong.has(track.id));
+    .filter((track) => !silentInSong.has(track.id));
   const tracks = exportedTracks(heard);
   const render = async (some: readonly BrowserPluginTrack[]): Promise<Float32Array[] | null> => {
     try {
