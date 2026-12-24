@@ -14,6 +14,8 @@ test.describe('The page reads a large song again, in a disposable desktop profil
       const trackId = tracks[0].id;
       const got = await page.evaluate(async id => {
         const api = (window as unknown as { electronAPI: { tools: { execute(name: string, params: unknown): Promise<unknown> }; projectBinding: { getCurrentProject(): Promise<unknown> } } }).electronAPI;
+        // One for all turns: a new one each time is garbage by the hundred thousand, and collecting it holds the page up for seconds.
+        const turn = new MessageChannel();
         const out: Array<{ blocked: number; longest: number; tasks: number; answer: number }> = [];
         for (let i = 0; i < 9; i++) {
           let last = performance.now(), blocked = 0, longest = 0; const tasks: number[] = [];
@@ -22,7 +24,7 @@ test.describe('The page reads a large song again, in a disposable desktop profil
           const asked = performance.now(); let answer = 0;
           const told = api.tools.execute('dsl_track_pan', { trackId: id, pan: i / 20, nonce: Math.random() }).then(() => { answer = performance.now() - asked; });
           for (const end = performance.now() + 1500; performance.now() < end;) {
-            await new Promise(next => { const c = new MessageChannel(); c.port1.onmessage = next; c.port2.postMessage(0); });
+            await new Promise(next => { turn.port1.onmessage = next; turn.port2.postMessage(0); });
             const now = performance.now(), gap = now - last; last = now;
             if (gap > 8) { blocked += gap; longest = Math.max(longest, gap); }
           }
