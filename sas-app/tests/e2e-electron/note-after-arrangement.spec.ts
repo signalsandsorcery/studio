@@ -60,6 +60,15 @@ test.describe('A note drawn after the arrangement has played, in a disposable de
     const song = await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B'], 'page', async () => {
       await tool(page, 'set_musical_context', { key: 'C major', chords: 'C - F' });
     });
+    // The open arranger leaves the panels no room below the scenes: its upper edge is pulled down, as a person does.
+    const handle = page.locator('[data-testid^="deck-resize-handle"]').first();
+    let was = 0;
+    await expect.poll(async () => { const { y } = (await handle.boundingBox())!, still = y === was; was = y; return still; }, { message: 'the arranger is open and still', intervals: [300] }).toBe(true);
+    const edge = (await handle.boundingBox())!;
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 330, { steps: 5 });
+    await page.mouse.up();
     const pianoRoll = async (name: string): Promise<Locator> => {
       const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${song.tracks[name]}"]`);
       await openPanel(page, 'synths');
@@ -76,8 +85,8 @@ test.describe('A note drawn after the arrangement has played, in a disposable de
       return { x: x + 2, y: y + height / 2 - above * height };
     };
     const written = async (name: string): Promise<string[]> =>
-      (await panel(page, SYNTH, song.scenes[name]!, 'readMidiNotes', song.tracks[name]!) as { notes: { pitch: number; startBeat: number }[] })
-        .notes.filter(({ pitch }) => pitch !== 60).map(({ pitch, startBeat }) => `${pitch} at ${Math.floor(startBeat)}`).sort();
+      (await panel(page, SYNTH, song.scenes[name]!, 'readMidiNotes', song.tracks[name]!) as { clips: { notes: { pitch: number; startBeat: number }[] }[] })
+        .clips.flatMap(({ notes }) => notes).filter(({ pitch }) => pitch !== 60).map(({ pitch, startBeat }) => `${pitch} at ${Math.floor(startBeat)}`).sort();
     const draw = async (row: Locator, beat: number): Promise<void> => {
       const { x, y } = await cell(row, beat, 2);
       await page.mouse.click(x, y);
@@ -111,6 +120,7 @@ test.describe('A note drawn after the arrangement has played, in a disposable de
     }), 'a note moved after the arrangement');
     await expect.poll(() => written('B'), 'the note is moved').toEqual(['62 at 1', '64 at 2']);
 
+    await openPanel(page, 'scenes');
     await page.locator(`[data-testid="vertical-scene-nav-scene"][data-scene-id="${song.scenes.A}"]`).click();
     const first = await pianoRoll('A');
     sounds(await hear(page, 'in another scene, opened after the arrangement', () => draw(first, 1)), 'a note drawn in another scene');
