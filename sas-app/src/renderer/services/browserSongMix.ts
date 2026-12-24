@@ -163,7 +163,7 @@ export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSign
 // Schedule each span once using the contract's absolute frame positions. The
 // browser loops a dry Grimoire render between those edges, even with a busy UI.
 // Where a round of the loop ends, its last notes ring on over what follows, as they do in the scene's own view.
-function scheduleRun(
+export function scheduleRun(
   ctx: BaseAudioContext, { loop, ring }: RingingSound, row: AudioNode, run: GeometryRun,
   originFrame: number, fromFrame: number, toFrame: number, sources: AudioBufferSourceNode[],
 ): void {
@@ -213,8 +213,11 @@ function scheduleRun(
   source.start(time(begin), offset / ctx.sampleRate);
   source.stop(time(endFrame));
   if (!ring) return;
-  for (let end = startFrame + loopFrames - (sourceOffsetFrames % loopFrames); end <= endFrame; end += loopFrames) {
-    if (end > begin) play(ring).start(time(end));
+  // The song's grid and the loop's length are rounded each on its own: up to half a frame apart after each round.
+  const apart = 1 + Math.ceil((run.endFrame - startFrame) / loopFrames / 2);
+  for (let end = startFrame + loopFrames - (sourceOffsetFrames % loopFrames); end <= endFrame + apart; end += loopFrames) {
+    // A round that ended where the sound begins was not heard: after a jump, or where a loop of the ruler comes round.
+    if (end > begin + apart) play(ring).start(time(Math.min(end, endFrame)));
   }
 }
 

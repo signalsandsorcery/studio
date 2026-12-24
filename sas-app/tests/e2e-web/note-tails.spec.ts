@@ -2,7 +2,9 @@
 import type { Page } from '@playwright/test';
 import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { listenAtSpeakers, type Speakers } from './helpers/speakers';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
 const RATE = 48_000;
@@ -11,6 +13,10 @@ type Lab = { electronAPI: {
   projectBinding: {
     getCurrentProject(): Promise<{ project: { activeSceneId: string } }>;
     createScene(name: string): Promise<{ sceneId: string }>;
+  };
+  arrangement: {
+    play(from: number): Promise<{ ok: boolean }>;
+    getPosition(): Promise<{ data: { playing: boolean } }>;
   };
 } };
 
@@ -68,4 +74,37 @@ test('note-tails: a release rings on over the next section and after the song @w
     for (let i = 1; i < levels.length; i += 1) expect(levels[i], 'softer and softer').toBeLessThan(levels[i - 1] + 0.5);
     expect(db(end + 0.9), 'over when the release is').toBeLessThan(-60);
   }
+});
+
+test('note-tails: a song that plays to its end lets its last notes ring, and Stop ends them @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  await listenAtSpeakers(page);
+  await page.reload();
+  await apiReady(page);
+  await song(page);
+  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+  /** Plays the last note, and tells how loud it is 0.3 s after the song's end, or after Stop half a second before it. */
+  const after = async (stop: boolean): Promise<{ note: number; tail: number }> => {
+    expect(await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.play(14))).toMatchObject({ ok: true });
+    await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+    return page.evaluate(async (early) => {
+      const { arrangement } = (window as unknown as Lab).electronAPI;
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const loud = (): number => Math.max(...(window as unknown as Speakers).heard());
+      let note = -120;
+      for (const begun = performance.now(); performance.now() - begun < 6000; await wait(20)) {
+        if (!(await arrangement.getPosition()).data.playing) break;
+        note = Math.max(note, loud());
+        if (early && note > -40) document.querySelector<HTMLElement>('[data-testid="arrangement-play"]')!.click();
+      }
+      await wait(300);
+      return { note, tail: loud() };
+    }, stop);
+  };
+  const ended = await after(false);
+  expect(ended.note, 'the note is heard').toBeGreaterThan(-40);
+  expect(ended.tail, `its release after the end: ${JSON.stringify(ended)}`).toBeGreaterThan(ended.note - 40);
+  const stopped = await after(true);
+  expect(stopped.note, 'the note is heard').toBeGreaterThan(-40);
+  expect(stopped.tail, `nothing after Stop: ${JSON.stringify(stopped)}`).toBeLessThan(stopped.note - 40);
 });

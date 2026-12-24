@@ -143,12 +143,14 @@ export async function playArrangement(
 
   let last: ConstantSourceNode | null = null;
   let wake: ConstantSourceNode | null = null;
+  /** The song played to its end: what its last notes still sound is heard. */
+  let over = false;
   const cutNotes = (): void => {
     making.abort();
     if (wake) wake.onended = null;
     wake?.stop();
     wake = null;
-    for (const { mix } of playing) mix.endNotes();
+    if (!over) for (const { mix } of playing) mix.endNotes();
     // An audio-clock completion event includes trailing silence and never
     // drives note timing or retriggers a layer.
     if (!last) return;
@@ -186,7 +188,7 @@ export async function playArrangement(
       last = ctx.createConstantSource();
       last.offset.value = 0;
       last.connect(bus);
-      last.onended = ended;
+      last.onended = () => { over = true; ended(); };
       last.start((origin + from) / sampleRate);
       last.stop((origin + total) / sampleRate);
     }
