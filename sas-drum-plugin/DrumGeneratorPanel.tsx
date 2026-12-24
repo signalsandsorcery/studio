@@ -2826,7 +2826,7 @@ export function DrumGeneratorPanel({
                   void handleRegenerateFill(fill.fillId, fillPromptText.trim() || null);
                 }
               }}
-              placeholder="Describe the fill (optional) — Enter to regenerate"
+              placeholder={window.matchMedia?.('(max-width: 639px)').matches ? 'Describe the fill (optional)' : 'Describe the fill (optional) — Enter to regenerate'}
               className="flex-1 bg-sas-bg border border-sas-border rounded-sm px-1.5 py-0.5 text-[10px] text-sas-text placeholder:text-sas-muted/50"
               autoFocus
             />
