@@ -38,6 +38,8 @@ export const SongTransitions: React.FC<SongTransitionsProps> = ({ publishing, si
   const [left, setLeft] = useState<number | null>(null);
   const stop = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  /** Counts the choices, so that the answer to an older one does not undo a newer one. */
+  const choices = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -70,10 +72,18 @@ export const SongTransitions: React.FC<SongTransitionsProps> = ({ publishing, si
   };
 
   const choose = async (join: SongJoin, made: string | null): Promise<void> => {
+    const show = (chosen: string | null): void => setJoins((now) => now.map((one) => (one.id === join.id ? { ...one, chosen } : one)));
+    show(made); // at once: a button that jumps back until the choice is stored looks refused
+    const mine = (choices.current += 1);
     const reply = await publishing.chooseTransition(join.id, made);
     if (!mounted.current) return;
-    if (reply.ok) setJoins(reply.data);
-    else setProblem({ join: join.id, error: plainError(reply.error, 'That could not be changed. Try again.') });
+    if (mine === choices.current) {
+      if (reply.ok) setJoins(reply.data);
+      else {
+        show(join.chosen);
+        setProblem({ join: join.id, error: plainError(reply.error, 'That could not be changed. Try again.') });
+      }
+    }
     onChanged();
   };
 
