@@ -226,6 +226,26 @@ export function pushCoreStemsChanged(projectId: string, s: CoreArrangementState)
   broadcaster('arrangement:stems-status', coreStemsStatusEvent(projectId, s));
 }
 
+let waitingForFiles = false;
+
+/** The page says "Preparing…" while the engine reads the layers' files. The engine does not tell when it is done, so this does. */
+export async function tellWhenLoaded(projectId: string): Promise<void> {
+  if (waitingForFiles) return;
+  waitingForFiles = true;
+  try {
+    for (const gen = sessionGen; gen === sessionGen; ) {
+      await new Promise((next) => setTimeout(next, 200));
+      const s = await coreArrangementState();
+      if (!s.ok) return;
+      if (s.data.stemsLoading) continue;
+      if (gen === sessionGen) pushCoreStemsChanged(projectId, s.data);
+      return;
+    }
+  } finally {
+    waitingForFiles = false;
+  }
+}
+
 /** `arrangement:getView` on a core project (`expected`: the project the window shows). */
 export async function coreIpcView(expected?: unknown): Promise<Reply<ArrangementViewState>> {
   const active = activeCoreDocument();
@@ -290,6 +310,7 @@ export async function coreIpcView(expected?: unknown): Promise<Reply<Arrangement
   // S-912: the legacy meaning (who plays), not the core's output holder ('composition' at rest).
   const owner = built && s?.playing && s.owner === 'arrangement' ? 'arrangement' : rules === 'arrangement' || rules === 'composition' ? rules : null;
   const listing = active.doc.arrangements?.find((a) => a.id === d.arrangementId);
+  if (built && s?.stemsLoading) void tellWhenLoaded(projectId);
   return {
     ok: true,
     data: {

@@ -28,7 +28,7 @@ import { _setCoreArrangementListingForTests, arrangementListing } from '../core-
 import { _resetCoreSessionStemsForTests, _setCoreTransportEngineForTests, cueCoreArrangement } from '../core-arrangement-transport';
 import { ensureCoreStems } from '../../tools/core/core-transport-handlers';
 import { _setCorePlayBroadcastForTests, _setCorePlayLockForTests, coreIpcPlay } from '../core-arrangement-ipc';
-import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
+import { _resetCorePaneForTests, _setCorePaneBroadcastForTests, tellWhenLoaded } from '../core-arrangement-pane';
 import type { ArrangementStemsStatusEvent } from '../../../shared/types/arrangement-editor.types';
 
 const ARR = '77777777-7777-4777-8777-777777777777';
@@ -115,5 +115,16 @@ describe('a stem render on core tells the pane its stems changed (the lanes re-a
     expect(bass?.state).toBe('missing');
     expect(ev[0].staleCount).toBeGreaterThan(0);
     expect(ev[0].upToDate).toBe(false);
+  });
+
+  it('files still loading when the page looked: it is told once they are there, and only the open project', async () => {
+    await cueCoreArrangement(ARR);
+    pushed = [];
+    fake.loadingReads = 2;
+    await Promise.all([tellWhenLoaded(target().projectId), tellWhenLoaded(target().projectId)]);
+    expect(fake.loadingReads).toBe(0);
+    expect(stemsPushes()).toMatchObject([{ projectId: target().projectId, rendering: false }]);
+    await tellWhenLoaded('another project');
+    expect(stemsPushes()).toHaveLength(1);
   });
 });

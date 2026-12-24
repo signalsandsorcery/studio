@@ -209,11 +209,16 @@ describe('header', () => {
     render(<ArrangementPane boundProjectId="p1" />);
     // S-115: the build folds into the calm busy indicator (it replaces the stem state while busy).
     expect((await screen.findByTestId('arrangement-busy')).textContent).toContain('Building 1/3…');
-    currentView = viewOf({ buildProgress: null, stemCounts: { total: 2, stale: 0, rendering: 0, upToDate: true, busy: false } });
-    await act(async () => {
-      emit('arrangement:playback-event', { type: 'built', projectId: 'p1', arrangementId: 'arr-1', planId: 'p' });
-    });
+    const built = async (arrangeMode: boolean): Promise<void> => {
+      currentView = viewOf({ arrangeMode, buildProgress: null, stemCounts: { total: 2, stale: 0, rendering: 0, upToDate: true, busy: false } });
+      await act(async () => {
+        emit('arrangement:playback-event', { type: 'built', projectId: 'p1', arrangementId: 'arr-1', planId: 'p' });
+      });
+    };
+    await built(true);
     expect((await screen.findByTestId('arrangement-stems')).textContent).toContain('arrangement up to date');
+    await built(false); // while composing an edit can make a layer old and nobody looks
+    expect(screen.queryByTestId('arrangement-stems')).toBeNull();
     expect(screen.queryByTestId('arrangement-busy')).toBeNull();
   });
 });
@@ -243,6 +248,7 @@ describe('editing', () => {
   });
 
   it('push events: a doc change (an agent edit) and a stems update re-render; levels move the position readout', async () => {
+    currentView = viewOf({ arrangeMode: true });
     render(<ArrangementPane boundProjectId="p1" />);
     await screen.findByTestId('arrangement-mode');
     act(() => {

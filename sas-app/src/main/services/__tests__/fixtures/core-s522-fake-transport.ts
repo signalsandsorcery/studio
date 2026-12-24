@@ -73,6 +73,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   onOutputWritten: ((outputPath: string) => void) | null = null;
   /** The next scene.renderOnly of this track answers `{success: false}`. */
   failRenderOf: string | null = null;
+  /** How many more state reads say that the layers' files are still being loaded. */
+  loadingReads = 0;
   /** Every registered render fails (`{success: false}`). */
   failAllRenders = false;
   /** The next render of this track succeeds but is not registered (`registered: null, registerError`, render.rs). */
@@ -220,7 +222,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
       buses: [],
       scenes: [],
       missingStems: missing,
-      stemsLoading: false,
+      stemsLoading: this.loadingReads > 0 && this.loadingReads-- > 0,
       placedOverflow: [],
     });
   }
