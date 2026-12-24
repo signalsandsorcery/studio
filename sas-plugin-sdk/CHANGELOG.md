@@ -11,6 +11,7 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`PluginHost.noteEdit?(method, args)`**: a panel says which edit it will make in a moment (words being typed, a phrase
   being drawn), so that it is not lost when the page is gone first. The answer takes the note back. It is no edit and
   no Undo step. Absent, or doing nothing, on a host whose page does not vanish.
+- **`useGeneratorPanelCore`**: Add Track puts the cursor into the new track's prompt only when the musician has not gone elsewhere since. No new API.
 - **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.

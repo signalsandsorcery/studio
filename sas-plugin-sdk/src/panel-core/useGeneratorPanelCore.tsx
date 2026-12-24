@@ -664,6 +664,7 @@ export function useGeneratorPanelCore({
 
     isAddingTrackRef.current = true;
     setIsAddingTrack(true);
+    const before = document.activeElement;
     try {
       const handle = await host.createTrack({
         name: `${identity.trackNamePrefix}-${Date.now()}`,
@@ -687,8 +688,11 @@ export function useGeneratorPanelCore({
       }
       onExpandSelf?.();
       // Auto-focus the prompt input of the newly created track after the
-      // accordion animation.
+      // accordion animation. Not when the musician writes somewhere or has gone elsewhere since: the next key would
+      // land in this field.
       setTimeout(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && (now !== before || now.matches('input, textarea, [contenteditable="true"]'))) return;
         const inputs = document.querySelectorAll<HTMLInputElement>(
           `[data-testid="${identity.familyKey}-section"] [data-testid="sdk-prompt-input"]`,
         );
