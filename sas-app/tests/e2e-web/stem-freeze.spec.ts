@@ -268,7 +268,7 @@ test.describe('Electron freeze parity @web', () => {
     const result = await freezeScene(page, source.sceneId);
     expect(result.success).toBe(false);
     expect(result.failed).toHaveLength(2);
-    for (const failure of result.failed ?? []) expect(failure).toContain('Stem quota exhausted');
+    for (const failure of result.failed ?? []) expect(failure).toContain("storage is full, so the track was not frozen");
     expect(result.done).toEqual([]);
     expect(await freezeSnapshot(page)).toEqual(before);
     await expectPlayback(page);

@@ -9,6 +9,7 @@ import {
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import { loadProjectState, SCENE_NOT_FOUND, type BrowserSceneRecord } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
+import { STORAGE_FULL, storageErrorWords } from './browserStoredRecords';
 
 type FreezeChange = (change: { trackId: string; frozen: boolean }) => void;
 /** An edit made these renders old, so their tracks play live again. */
@@ -155,7 +156,10 @@ export class BrowserFreeze {
       try {
         const audio = await renderTrackStem(track, scene, bpm, 48000, input);
         next = { freezeId: crypto.randomUUID(), frozenAt: new Date().toISOString(), signature };
-        await writeStem(next, stemWav(audio));
+        await writeStem(next, stemWav(audio)).catch((error: unknown) => {
+          throw storageErrorWords(error) === STORAGE_FULL
+            ? Error("Your browser's storage is full, so the track was not frozen. It plays live as before.") : error;
+        });
         // Render and file writes yield to the editor. Only publish after the
         // file closes and the same project still owns these exact inputs.
         await publish(() => {
