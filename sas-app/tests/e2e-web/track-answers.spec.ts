@@ -64,11 +64,20 @@ test('track-answers: a freeze that failed says why in the Freeze tab, the track 
   const { id, row } = await lead(page);
   await row.getByTestId('sdk-plugin-button').click();
   await row.getByTestId('sdk-drawer-tab-freeze').click();
-  // The disk is full when the rendered sound is written.
+  // The disk is full when the rendered sound is written: to a file, or to the database where a browser has no files.
   await page.evaluate(() => {
-    const real = FileSystemFileHandle.prototype.createWritable;
-    FileSystemFileHandle.prototype.createWritable = async () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
-    Object.assign(window, { mend: () => { FileSystemFileHandle.prototype.createWritable = real; } });
+    const full = () => new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const { createWritable } = FileSystemFileHandle.prototype;
+    const { put } = IDBObjectStore.prototype;
+    FileSystemFileHandle.prototype.createWritable = async () => { throw full(); };
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<typeof put>) {
+      if (this.name === 'wav') throw full();
+      return put.apply(this, args);
+    };
+    Object.assign(window, { mend: () => {
+      FileSystemFileHandle.prototype.createWritable = createWritable;
+      IDBObjectStore.prototype.put = put;
+    } });
   });
   const freeze = row.getByTestId('sdk-freeze-primary');
   await freeze.click();
