@@ -49,6 +49,8 @@ jest.mock('../services/core-first-scan', () => ({ coreFirstScanPhase: () => 'set
 
 import { registerPluginHostHandlers, cleanupPluginHostSubscriptions } from '../ipc-plugin-host';
 import { registerTrackHandlers } from '../ipc-handlers/track';
+import { registerUndoHandlers } from '../ipc-handlers/undo';
+import { PAGE_WRITES_BOUND_MS, pageWrite, pageWritesDone } from '../services/page-writes';
 import { ToolRegistry } from '../services/tool-registry';
 import { IntentLog } from '../services/intent-log';
 import { _setCoreHostingEngineForTests } from '../services/core-plugin-hosting';
@@ -105,6 +107,7 @@ beforeEach(() => {
   }
   registerPluginHostHandlers(() => null);
   registerTrackHandlers();
+  registerUndoHandlers();
   fake = new FakeAnimateCore();
   installFakeCore(fake);
   _setCoreHostingEngineForTests(async () => fake);
@@ -233,6 +236,36 @@ describe('a press that writes through several methods is one Undo step', () => {
     press = 'plan:run-1';
     await expect(host('setSceneData', IDS.verse, 'k', 3)).rejects.toThrow('nothing was written');
     expect(groups).toHaveLength(2);
+  });
+});
+
+describe('Undo comes after what the page sent before it', () => {
+  it.each(SLIDERS)('%s: the last value is still on its way when Undo is pressed; one Undo takes the drag back, one Redo brings it again', async (_name, values, send) => {
+    const start = await steps();
+    press = newPageUndoStep();
+    const sent: Array<Promise<void>> = [send(values[0]!)];
+    await sent[0];
+    sent.push(send(values[1]!), send(values[2]!));
+    expect(await ipcHandlers['undo:undo']!({ sender: { id: 1 } })).toMatchObject({ ok: true });
+    await Promise.all(sent);
+    expect(await steps()).toBe(start);
+    expect(await ipcHandlers['undo:redo']!({ sender: { id: 1 } })).toMatchObject({ ok: true });
+    expect(await steps()).toBe(start + 1);
+  });
+
+  it('but does not hang behind a write that takes minutes, and a refused one holds up nothing', async () => {
+    jest.useFakeTimers();
+    try {
+      void pageWrite(Promise.reject(new Error('refused'))).catch(() => undefined);
+      await pageWritesDone();
+      void pageWrite(new Promise(() => undefined));
+      let done = false;
+      void pageWritesDone().then(() => { done = true; });
+      await jest.advanceTimersByTimeAsync(PAGE_WRITES_BOUND_MS - 1);
+      expect(done).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+    } finally { jest.useRealTimers(); }
   });
 });
 

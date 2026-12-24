@@ -7,7 +7,7 @@
 
 import { assertCoreOperationCurrent } from './services/core-operation-guard';
 import { randomUUID } from 'crypto';
-import { ipcMain, type BrowserWindow } from 'electron';
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { PluginRegistry } from './services/plugin-registry';
 import { PluginHostImpl } from './services/plugin-host-impl';
 import type { UnsubscribeFn } from '../shared/types/plugin-sdk.types';
@@ -20,6 +20,7 @@ import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
 import { coreGestureGroup, type CoreFaderKind, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
 import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer';
+import { pageWrite } from './services/page-writes';
 import { pageUndoStep } from './services/core-write-context';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
@@ -54,6 +55,18 @@ const CORE_FADER_METHODS: ReadonlyMap<string, CoreFaderKind> = new Map<string, C
   ['setPanelBusSidechain', 'duck'],
   ['setPanelBusMotion', 'motion'],
 ]);
+
+/** What a panel stores of the musician's work as it goes, sliders aside; short writes, which Undo waits for (page-writes.ts). */
+const STORING_METHODS: ReadonlySet<string> = new Set([
+  'writeMidiClip', 'clearMidi', 'setSceneData', 'deleteSceneData', 'setProjectData', 'setAudioOffsetSamples', 'setTrackVolumeAutomation', 'setAnimation',
+]);
+
+type HostInvoke = (event: IpcMainInvokeEvent, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: unknown) => Promise<unknown>;
+/** Runs a panel's call; the musician's next Undo waits for one that stores something. */
+const noted = (invoke: HostInvoke): HostInvoke => (event, pluginId, method, ...rest) => {
+  const answer = invoke(event, pluginId, method, ...rest);
+  return CORE_FADER_METHODS.has(method) || STORING_METHODS.has(method) ? pageWrite(answer) : answer;
+};
 
 /**
  * What names one slider beyond its method and first argument, or null when the call is no slider tick. A Duck tick is
@@ -611,7 +624,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
     'pluginHost:invoke',
     // r3 (R5): on a core project a fader tick opens no user intent of its own: a superseded value was never sent, so
     // only the coalesced send is recorded (by the registry, under the core project's ref).
-    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), async (_event, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: unknown): Promise<unknown> => {
+    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), noted(async (_event, pluginId, method, args, activeSceneId, undoStep) => {
       const startedAt = Date.now();
       // S-497 r2: the project the call started on (red team S1).
       const kindAtStart = projectKindKey();
@@ -677,7 +690,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
       } finally {
         logSlowInvoke(pluginId, method, Date.now() - startedAt);
       }
-    })
+    }))
   );
 
   // A panel stopped waiting for what it generates: the request to the AI service is cut off too.

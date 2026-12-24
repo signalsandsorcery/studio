@@ -28,6 +28,7 @@ import { type Actor, SYSTEM_ACTOR, actorFromProvenance, legacyProvenance } from 
 import { IntentLog, type IntentHandle } from './intent-log';
 import { beginIntentUndo, declaredFieldKeys, finishIntentUndo } from './intent-undo';
 import { executeContextStorage } from './execute-context';
+import { inCallerOrder } from './caller-order';
 import { DomainEventBus } from './domain-event-bus';
 import { IdempotencyCache } from './idempotency-cache';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
@@ -193,6 +194,22 @@ export class ToolRegistry {
     params: Record<string, unknown>,
     options?: ExecuteOptions
   ): Promise<OperationResult> {
+    // A call inside another belongs to it: Undo in there would wait for itself. A read changes nothing to wait for.
+    if (executeContextStorage.getStore() !== undefined || this.tools.get(name)?.readOnly === true) return this.executeNow(name, params, options);
+    const caller = options?.actor ?? (options?.provenance !== undefined ? actorFromProvenance(options.provenance) : SYSTEM_ACTOR);
+    return inCallerOrder(caller, name, () => this.executeNow(name, params, options), (earlier) => {
+      const reason = `'${earlier}', sent before it, is still running.`;
+      return {
+        success: false,
+        action: name,
+        message: `'${name}' did nothing: ${reason}`,
+        error: 'EARLIER_COMMAND_RUNNING',
+        remediation: mkRemediation('concurrent_mutation_rejected', { reason, fix: `Wait for '${earlier}' to answer, then send this again.`, retryable: true }),
+      };
+    });
+  }
+
+  private async executeNow(name: string, params: Record<string, unknown>, options?: ExecuteOptions): Promise<OperationResult> {
     const tool = this.tools.get(name);
     const core = getCurrentCoreProject();
     const admitted = core !== null && CORE_PLANNING_READ_TOOLS.has(name);

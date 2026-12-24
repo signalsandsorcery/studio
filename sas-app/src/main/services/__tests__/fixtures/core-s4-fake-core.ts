@@ -359,6 +359,7 @@ export class FakeCore implements CoreIntentEngine {
     }
     const r = this.redo.pop();
     if (!r) return fail('NOTHING_TO_REDO', 'Nothing to redo');
+    for (const e of this.log) if ((r.steps ?? [r.seq]).includes(e.seq)) e.undone = false;
     const restored = JSON.parse(r.before) as { project: Json; clips: Array<[string, Array<{ start: number; dur: number; pitch: number; vel: number }>]> };
     this.project = restored.project;
     this.clips.clear();

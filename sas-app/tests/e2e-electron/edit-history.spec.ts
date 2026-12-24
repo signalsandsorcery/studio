@@ -59,6 +59,8 @@ test.describe('Edit history in a disposable desktop profile', () => {
       .and(page.getByTestId('sdk-track-row').locator('input'));
     await expect(slider).toHaveCount(1);
     await slider.scrollIntoViewIfNeeded();
+    // The new track opens its panel, which slides and scrolls: a slider measured on the way is not there any more.
+    await standsStill(slider);
 
     const before = await volume();
     const box = (await slider.boundingBox())!;
@@ -82,6 +84,17 @@ test.describe('Edit history in a disposable desktop profile', () => {
     await expect.poll(volume, 'one Undo goes back to before the drag').toBe(before);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok).toBe(true);
     await expect.poll(volume, 'one Redo brings the whole drag back').toBe(after);
+
+    // Again, with Undo in the same moment as the release: the last value is still on its way.
+    await page.mouse.move(box.x + box.width * after, y);
+    await page.mouse.down();
+    for (const x of [0.5, 0.7, 0.9]) await page.mouse.move(box.x + box.width * x, y);
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForTimeout(1500);
+    expect(await volume(), 'Undo takes back the drag that has just ended').toBe(after);
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok).toBe(true);
+    await expect.poll(volume, 'and Redo brings it again').toBeGreaterThan(0.8);
   });
 
   test('one press of a fade, a crossfade or an Animate slider is one Undo and one Redo, with everything it wrote', async ({ page }) => {
