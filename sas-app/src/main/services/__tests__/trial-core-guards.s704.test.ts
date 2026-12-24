@@ -338,13 +338,13 @@ describe('the package path rule (pure)', () => {
       const seen: string[] = [];
       const v = classifyCoreMethod('project.open', { path: p }, cfg, new Map(), { ...CTX, realpath: (q) => { seen.push(q); return q; } });
       expect(v.allow).toBe(false);
-      expect(v.reason).toContain('D-452');
+      expect(v.reason).toMatch(/album|protected folder/);
       expect(seen).toEqual([]); // refused before any realpath
     }
     // the package's own string is fine, but the request resolves into the album
     const v = classifyCoreMethod('project.open', { path: PKG }, CFG, new Map(), { ...CTX, realpath: (q) => (q === PKG ? album : identity(q)) });
     expect(v.allow).toBe(false);
-    expect(v.reason).toContain('D-452');
+    expect(v.reason).toMatch(/album|protected folder/);
     // case-insensitive (APFS), the root itself, and a sibling that only shares a prefix
     expect(underTrialProtectedRoot(`${HOME}/desktop/signalsandsorcery-album/a`, ROOTS)).not.toBeNull();
     expect(underTrialProtectedRoot(`${HOME}/Desktop/SignalsAndSorcery-Album`, ROOTS)).not.toBeNull();
@@ -363,7 +363,7 @@ describe('the package path rule (pure)', () => {
     // ... the identity of an ancestor can
     const v = classifyCoreMethod('project.open', { path: pkgAlias }, viaAlias, new Map(), { ...CTX, statId });
     expect(v.allow).toBe(false);
-    expect(v.reason).toContain('file identity (D-452)');
+    expect(v.reason).toContain('file identity');
     expect(trialUnderProtectedId(pkgAlias, new Set([ALBUM_ID]), statId, false)).toBe(ALIAS);
     // an unrelated package with the same root ids: allowed
     const ok: TrialAllowConfig = { ...CFG, edit: { ...EDIT, protectedIds: new Set([ALBUM_ID]) } };
@@ -436,7 +436,7 @@ describe('parse', () => {
     const alias = '/Volumes/Alias/Album';
     const off = parseTrialEdit('mix', `${alias}/Song.sasproject`, true, false, (p) => p, HOME, statOf({ [live]: enoent, [album]: '9:9', [alias]: '9:9' }));
     expect(off.edit).toBeNull();
-    expect(off.ignored[0]).toContain('D-452');
+    expect(off.ignored[0]).toMatch(/album|protected folder/);
     // a package not created yet: its missing levels are skipped at boot, the rest still checked
     const notYet = parseTrialEdit('mix', `${alias}/New.sasproject`, true, false, () => null, HOME, statOf({ [live]: enoent, [album]: '9:9', [alias]: '9:9', [`${alias}/New.sasproject`]: enoent }));
     expect(notYet.edit).toBeNull();
@@ -565,7 +565,7 @@ describe('the process state', () => {
       warn.mockClear();
       setEdit(pkg); // the pure parse test proves nothing there is resolved
       expect(trialEditModeActive()).toBe(false);
-      expect(warn.mock.calls.some((c) => String(c[0]).includes('D-452'))).toBe(true);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes('or the album'))).toBe(true);
       // the allowlist itself stays on: a mix write is refused as without edit mode
       expect(gate('intent.submit', mix('mix.setLevel', { strip: TRACK, levelDb: -6 })).refused?.data.errorCode).toBe(TRIAL_METHOD_REFUSED);
     }

@@ -35,7 +35,7 @@ import type { CoreUnsupportedFamily } from '../tools/tool-core-classification';
 import { CORE_FAMILY_REASON } from '../tools/tool-core-classification';
 import { recordingRefusalMessage, STORE_RECORDING_HOST_METHODS, storeRecordingLab } from './store-recording-lab';
 
-export type CoreHostDeferral = 'B4' | 'S6' | 'S7' | 'S-499' | 'core-gap' | 'app-route';
+export type CoreHostDeferral = 'B4' | 'S6' | 'S7' | 'core-gap' | 'app-route';
 
 /**
  * The tool families, plus the host's own: `audio-replace` (r2, mgmt ruling on red team B1/B2): replacing a track's
@@ -430,7 +430,6 @@ const DEFERRAL_NOTE: Readonly<Record<CoreHostDeferral, string>> = {
   'app-route': 'its route to the new engine is not built in the app yet',
   S6: 'it waits for this data to get a home in the new project format',
   S7: 'it waits for the new engine to serve this family',
-  'S-499': 'it waits for a one-step audio replace in the new engine (S-499)',
 };
 
 /** Why a host method is unavailable on a core project, or null when it runs there. */

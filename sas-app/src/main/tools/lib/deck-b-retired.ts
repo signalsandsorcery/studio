@@ -13,7 +13,7 @@ import { mkRemediation, remediationToSuggestion } from '../../services/next-step
 
 export const DECK_B_RETIRED_CODE = 'DECK_B_RETIRED';
 
-export const DECK_B_RETIRED_MESSAGE = 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.';
+export const DECK_B_RETIRED_MESSAGE = 'Deck B (the performance deck) is retired; use loop-a / the scene transport.';
 
 /** The refusal envelope for a Deck B call. */
 export function deckBRetiredResult(action: string): OperationResult {

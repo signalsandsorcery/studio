@@ -726,19 +726,19 @@ const CHECKPOINT_TOOLS_RETIRED =
  * three tools the same way.
  */
 export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
-  performance_stack_get: 'D-674: the performance stack (the retired PerformanceStack UI\'s node list) is retired',
-  performance_stack_add_node: 'D-674: the performance stack (the retired PerformanceStack UI\'s node list) is retired',
-  performance_stack_remove_node: 'D-674: the performance stack (the retired PerformanceStack UI\'s node list) is retired',
-  performance_stack_update_node: 'D-674: the performance stack (the retired PerformanceStack UI\'s node list) is retired',
-  deck_queue_scene: 'D-674: Deck B (the performance deck) is retired; its loop queue went with it',
-  deck_clear_queue: 'D-674: Deck B (the performance deck) is retired; its loop queue went with it',
-  deck_get_queue: 'D-674: Deck B (the performance deck) is retired; its loop queue went with it',
-  deck_set_volume: 'D-674: Deck B (the performance deck) is retired; this was its deck-wide trim (a scene\'s level is scene_set_level)',
-  render_to_performance: 'D-674: Deck B (the performance deck) is retired; this rendered a scene and played it on loop-b (play_scene plays on loop-a)',
+  performance_stack_get: 'the performance stack (the retired PerformanceStack UI\'s node list) is retired',
+  performance_stack_add_node: 'the performance stack (the retired PerformanceStack UI\'s node list) is retired',
+  performance_stack_remove_node: 'the performance stack (the retired PerformanceStack UI\'s node list) is retired',
+  performance_stack_update_node: 'the performance stack (the retired PerformanceStack UI\'s node list) is retired',
+  deck_queue_scene: 'Deck B (the performance deck) is retired; its loop queue went with it',
+  deck_clear_queue: 'Deck B (the performance deck) is retired; its loop queue went with it',
+  deck_get_queue: 'Deck B (the performance deck) is retired; its loop queue went with it',
+  deck_set_volume: 'Deck B (the performance deck) is retired; this was its deck-wide trim (a scene\'s level is scene_set_level)',
+  render_to_performance: 'Deck B (the performance deck) is retired; this rendered a scene and played it on loop-b (play_scene plays on loop-a)',
   // D-686 (Steve: "Retire both (Recommended)"): the MatterGraph spike (the matter engine is dormant, its own repo stays)
-  mattergraph_render_track: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this rendered a track\'s MIDI through it',
-  mattergraph_list_skins: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this listed its SoundSkins',
-  mattergraph_save_skin: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this saved one of its SoundSkins',
+  mattergraph_render_track: 'MatterGraph (the dormant modal sound engine spike) is retired; this rendered a track\'s MIDI through it',
+  mattergraph_list_skins: 'MatterGraph (the dormant modal sound engine spike) is retired; this listed its SoundSkins',
+  mattergraph_save_skin: 'MatterGraph (the dormant modal sound engine spike) is retired; this saved one of its SoundSkins',
   // S-591C (part C): the legacy arranger cloud sync tools, removed with the sync service
   arrangement_sync_status: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
   arrangement_sync: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',

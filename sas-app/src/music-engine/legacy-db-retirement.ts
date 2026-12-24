@@ -10,7 +10,7 @@
 export const LEGACY_DB_RETIRED = 'LEGACY_DB_RETIRED' as const;
 
 export const LEGACY_DB_RETIRED_MESSAGE =
-  'The retired engine\'s music database is not used by this app (D-672): nothing was read or written.';
+  'The retired engine\'s music database is not used by this app: nothing was read or written.';
 
 export class LegacyDatabaseRetiredError extends Error {
   readonly code = LEGACY_DB_RETIRED;

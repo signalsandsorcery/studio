@@ -37,7 +37,7 @@ type GConstructor<T = object> = new (...args: any[]) => T;
 /** D-686: the refusal code (in `details.reason`) and words of the retired timeStretchSample host method. */
 export const TIME_STRETCH_SAMPLE_RETIRED_CODE = 'RETIRED';
 export const TIME_STRETCH_SAMPLE_RETIRED_MESSAGE =
-  'timeStretchSample is retired (D-686); fit the sample to the scene with fitSampleToScene instead';
+  'timeStretchSample is retired; fit the sample to the scene with fitSampleToScene instead';
 
 /**
  * A stored `created_at` as ISO-8601. Rows written by `createSample` already

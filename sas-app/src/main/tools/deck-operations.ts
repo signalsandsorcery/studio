@@ -84,7 +84,7 @@ export const deck_play: ToolDefinition = {
   description: `Start playback on the scene deck (loop-a). Distinct from dsl_play (which targets the active scene's transport).
 
 WHEN TO USE: User asks to play the deck ("play loop A", "start the deck").
-WHEN NOT TO USE: To play the active scene through the default transport, use dsl_play. Deck B (loop-b, the performance deck) is retired (D-674): a loop-b call is refused with DECK_B_RETIRED.
+WHEN NOT TO USE: To play the active scene through the default transport, use dsl_play. Deck B (loop-b, the performance deck) is retired: a loop-b call is refused with DECK_B_RETIRED.
 INPUTS: deckId="loop-a" (required).
 OUTPUTS: success → { changes: { deckId, playing: true }, events: [deck:playing] }. Failure → DECK_B_RETIRED for loop-b, mkRemediation('validation_failed') for bad deckId, transition_render_in_progress when the lock is held.
 PREREQUISITES: project_bound, transition_not_rendering.`,
@@ -94,7 +94,7 @@ PREREQUISITES: project_bound, transition_not_rendering.`,
     properties: {
       deckId: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
     },
@@ -162,7 +162,7 @@ export const deck_stop: ToolDefinition = {
   },
   description: `Stop one deck exactly like the UI's Stop. Idempotent — works whether the deck is playing or already stopped.
 
-STOPS: loop-a → its clock, its scene muted, the main transport when no deck still plays (a frozen plugin can load again), MIDI panic. NOT the arrangement (arrangement_stop). Deck B (loop-b) is retired (D-674): a loop-b call is refused with DECK_B_RETIRED.
+STOPS: loop-a → its clock, its scene muted, the main transport when no deck still plays (a frozen plugin can load again), MIDI panic. NOT the arrangement (arrangement_stop). Deck B (loop-b) is retired: a loop-b call is refused with DECK_B_RETIRED.
 
 WHEN TO USE: User asks to stop a specific deck. For "stop everything", use deck_stop_all instead.
 WHEN NOT TO USE: To stop the project transport entirely, use dsl_stop.
@@ -175,7 +175,7 @@ PREREQUISITES: project_bound.`,
     properties: {
       deckId: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
     },
@@ -231,7 +231,7 @@ export const deck_stop_all: ToolDefinition = {
     command: 'deck stop-all',
     examples: ['sas deck_stop_all', 'sas deck stop-all'],
   },
-  description: `Stop the scene deck (loop-a) like the UI's Stop: its clock, its scene muted, the main transport, MIDI panic. Deck B (loop-b) is retired (D-674) and is neither stopped nor reported. Idempotent and safe regardless of current state. Does NOT stop the arrangement — for total silence also call arrangement_stop.
+  description: `Stop the scene deck (loop-a) like the UI's Stop: its clock, its scene muted, the main transport, MIDI panic. Deck B (loop-b) is retired and is neither stopped nor reported. Idempotent and safe regardless of current state. Does NOT stop the arrangement — for total silence also call arrangement_stop.
 
 WHEN TO USE: User asks to halt all playback ("stop everything", "kill it", "panic" — plus arrangement_stop if the arrangement plays). Also a good first step when something is producing unexpected sound and the user wants silence before investigating.
 WHEN NOT TO USE: When you specifically want to stop one deck — use deck_stop with deckId.
@@ -287,7 +287,7 @@ export const deck_set_mute: ToolDefinition = {
   description: `Mute or unmute a specific deck. Affects the audio routing layer — the deck keeps playing, but its output is silent.
 
 WHEN TO USE: User asks to silence the deck ("mute loop A") without stopping playback. Useful for switching scenes without an audible click.
-WHEN NOT TO USE: To stop a deck entirely, use deck_stop. To mute a single track within a scene, use dsl_track_mute. Deck B (loop-b) is retired (D-674): refused with DECK_B_RETIRED.
+WHEN NOT TO USE: To stop a deck entirely, use deck_stop. To mute a single track within a scene, use dsl_track_mute. Deck B (loop-b) is retired: refused with DECK_B_RETIRED.
 INPUTS: deckId="loop-a" (required); muted=true|false (required).
 OUTPUTS: success → { changes: { deckId, muted } }. Failure → { error } on engine miss.
 PREREQUISITES: project_bound.`,
@@ -297,7 +297,7 @@ PREREQUISITES: project_bound.`,
     properties: {
       deckId: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
       muted: {
@@ -470,7 +470,7 @@ export const deck_get_state: ToolDefinition = {
   description: `Read the live state of a specific deck (assigned scene/transition, playing flag, mute flag, loop bars).
 
 WHEN TO USE: Before mutating a deck, when the agent needs to know what's loaded ("is loop A playing?"). Useful as the first step in a "swap the active scene" flow.
-WHEN NOT TO USE: For project-wide state, use sas_inspect_project — it returns scenes/tracks/musical_context plus deck assignments. Deck B (loop-b) is retired (D-674): refused with DECK_B_RETIRED.
+WHEN NOT TO USE: For project-wide state, use sas_inspect_project — it returns scenes/tracks/musical_context plus deck assignments. Deck B (loop-b) is retired: refused with DECK_B_RETIRED.
 INPUTS: deckId="loop-a" (required).
 OUTPUTS: success → { changes: { deckId, state, playingSceneId, queuedSceneId, playingSceneBars, queuedSceneBars } }. playingSceneId is the scene the audio plays; queuedSceneId the one it switches to at the end of the playing scene's loop (null when nothing is queued or the deck is stopped).
 PREREQUISITES: project_bound.`,
@@ -480,7 +480,7 @@ PREREQUISITES: project_bound.`,
     properties: {
       deckId: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
     },
@@ -556,7 +556,7 @@ export const sas_deck_snapshot: ToolDefinition = {
       'sas --json deck snapshot',
     ],
   },
-  description: `Single-call snapshot of the scene deck (loop-a). Deck B (loop-b, the performance deck) is retired (D-674) and is not reported.
+  description: `Single-call snapshot of the scene deck (loop-a). Deck B (loop-b, the performance deck) is retired and is not reported.
 
 WHEN TO USE: "what's playing right now?", "is the deck on?". Cheap (one engine RPC).
 WHEN NOT TO USE: For project-wide state, use sas_inspect_project.
@@ -635,7 +635,7 @@ export const deck_set_bpm: ToolDefinition = {
       'sas run deck_set_bpm -p deck=loop-a -p bpm=120',
     ],
   },
-  description: `Set the BPM of the scene deck (loop-a). Distinct from deck_set_global_bpm (the deck clock, BPM-lock validated) and dsl_set_tempo (the project tempo). Deck B (loop-b) is retired (D-674): refused with DECK_B_RETIRED.
+  description: `Set the BPM of the scene deck (loop-a). Distinct from deck_set_global_bpm (the deck clock, BPM-lock validated) and dsl_set_tempo (the project tempo). Deck B (loop-b) is retired: refused with DECK_B_RETIRED.
 
 WHEN TO USE: User explicitly asks to retempo the deck ("run loop A at 132").
 WHEN NOT TO USE: Most tempo asks mean the project tempo (dsl_set_tempo) or the deck-global clock (deck_set_global_bpm). Per-deck BPM is a niche control — when scenes/transitions exist the engine typically locks BPM to keep renders consistent, and this call is refused (deck_busy).
@@ -647,7 +647,7 @@ PREREQUISITES: project_bound.`,
     properties: {
       deck: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
       bpm: {
@@ -751,7 +751,7 @@ Sets the deck's loop bars AND resizes the transport loop range via the shared lo
 
 WHEN TO USE: User asks to change how many bars a deck loops ("loop 8 bars on deck A").
 WHEN NOT TO USE: To change a SCENE's bar length (persisted, affects chords/MIDI domain) use scene_set_bars — it also syncs the deck for you when that scene is live.
-INPUTS: deck="loop-a" (required; Deck B is retired, D-674: loop-b is refused with DECK_B_RETIRED); bars=2|4|8|16 (required).
+INPUTS: deck="loop-a" (required; Deck B is retired: loop-b is refused with DECK_B_RETIRED); bars=2|4|8|16 (required).
 OUTPUTS: success → { changes: { deckId, bars, mode }, events: [deck:loop-bars-changed] }. Invalid bars → unsupported_value listing the allowed lengths.
 PREREQUISITES: project_bound.`,
   inputSchema: {
@@ -759,7 +759,7 @@ PREREQUISITES: project_bound.`,
     properties: {
       deck: {
         type: 'string',
-        description: 'Deck identifier (loop-a; Deck B is retired, D-674)',
+        description: 'Deck identifier (loop-a; Deck B is retired)',
         enum: [...VALID_DECK_IDS],
       },
       bars: {

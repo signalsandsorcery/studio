@@ -630,7 +630,7 @@ describe('the test tone and the output pair (Family E)', () => {
   it('test tone: the core\'s preview tone (30 s, KI-5)', async () => {
     const r = await H.audio_test_tone({ frequency: 1000, level: 0.2 });
     expect(r).toMatchObject({ success: true, changes: { trackId: 'preview', frequency: 1000, level: 0.2, durationSeconds: 30 } });
-    expect(r.message).toMatch(/30 seconds .* stops by itself \(KI-5\)/);
+    expect(r.message).toMatch(/30 seconds .* stops by itself/);
     expect((await H.audio_test_tone({ frequency: 5 })).error).toBe('INVALID_PARAMS');
     expect(fake.calls.filter((c) => c.method === 'audio.testTone')).toHaveLength(1);
   });

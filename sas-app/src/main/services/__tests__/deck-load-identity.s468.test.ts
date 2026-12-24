@@ -97,7 +97,7 @@ describe('S-468: deck loads read the engine\'s refusal text and map clone tracks
     const res = await loadSceneToDeck({ deckId: 'loop-b', sceneId: chorusId });
     expect(res).toEqual({
       success: false,
-      error: 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.',
+      error: 'Deck B (the performance deck) is retired; use loop-a / the scene transport.',
       code: 'DECK_B_RETIRED',
     });
     expect(mockGetCurrentProject).not.toHaveBeenCalled();

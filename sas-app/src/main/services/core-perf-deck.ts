@@ -46,9 +46,9 @@ export const CORE_DECK_B_DECLARED_DIFFERENCES: Readonly<Record<string, string>> 
   'deck-b-tempo-from-document': "the tempo is the document's (project.tempo)",
   'deck-b-loop-a-load-selects':
     "deck_load_scene on loop-a selects the scene as deck A's active scene (a session change) instead of cloning it into the deck",
-  'deck-b-stop-resets': 'every deck B stop resets the player to 0 (stopAndReset), so no play resumes near the loop end (KI-41)',
+  'deck-b-stop-resets': 'every deck B stop resets the player to 0 (stopAndReset), so no play resumes near the loop end',
   'deck-b-no-meter':
-    "no deck B or master output level on projects made with the new engine until S-650 lands: masterMonitor.getLevels answers a fixed -120 dB and C++'s per-deck audio.getChannelLevels is not served, so deck B's meters read silence while it plays",
+    "no deck B or master output level on projects made with the new engine for now: masterMonitor.getLevels answers a fixed -120 dB and C++'s per-deck audio.getChannelLevels is not served, so deck B's meters read silence while it plays",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -342,7 +342,7 @@ export async function coreDeckBPlay(contentId?: string): Promise<{ success: true
   const engine = await deps.engine();
   if (contentId && rec().loaded?.sceneId !== contentId) {
     // D-674: Deck B is retired: its load (the bounce of a scene it does not hold) is gone.
-    return fail('nothing_loaded', `Deck B does not hold scene ${contentId}, and Deck B is retired (D-674): it loads no new scene.`);
+    return fail('nothing_loaded', `Deck B does not hold scene ${contentId}, and Deck B is retired: it loads no new scene.`);
   } else if (contentId) {
     // the same scene again starts from its first beat (the legacy engine's "Same scene already loaded" reset)
     const reset = await engine.performanceDeckStopAndReset();
@@ -352,7 +352,7 @@ export async function coreDeckBPlay(contentId?: string): Promise<{ success: true
   } else if (!rec().loaded) {
     const st = await engine.performanceDeckGetState();
     if (!(st.ok && st.data?.hasAudioLoaded)) {
-      return fail('nothing_loaded', 'Deck B has nothing loaded yet. Deck B is retired (D-674): use loop-a / the scene transport.');
+      return fail('nothing_loaded', 'Deck B has nothing loaded yet. Deck B is retired: use loop-a / the scene transport.');
     }
   }
   const p = await engine.performanceDeckPlay();

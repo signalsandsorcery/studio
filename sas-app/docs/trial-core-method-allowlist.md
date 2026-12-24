@@ -58,7 +58,7 @@ folders; nothing but this guard stands between a trial render and them.
 
 | Method | Origin | Verdict | Why | Edit mode (mix) | Render mode (arrangement) |
 |---|---|---|---|---|---|
-| `actions.append` | served | deny | not on the trial allowlist | allow narrowly (S-731): only while the package of SAS_TRIAL_CORE_EDIT_PACKAGE is the one this guard let open; keys entries (1-256 objects, each with a string kind), actor (a string); actions.compact stays denied | same |
+| `actions.append` | served | deny | not on the trial allowlist | allow narrowly: only while the package of SAS_TRIAL_CORE_EDIT_PACKAGE is the one this guard let open; keys entries (1-256 objects, each with a string kind), actor (a string); actions.compact stays denied | same |
 | `actions.compact` | served | deny | not on the trial allowlist | same | same |
 | `actions.get` | served | allow | read-only query | same | same |
 | `actions.info` | served | allow | read-only query | same | same |
@@ -78,7 +78,7 @@ folders; nothing but this guard stands between a trial render and them.
 | `arrangement.redo` | served,catalogue:Target | deny (hard) | moves the undo history | same | deny: every other arrangement method is refused in render mode (an extra cannot add it) |
 | `arrangement.render` | catalogue:Dropped | deny (hard) | a freeze, render or bounce job | same | deny: every other arrangement method is refused in render mode (an extra cannot add it) |
 | `arrangement.renderCancel` | served,catalogue:Target | deny (hard) | a freeze, render or bounce job | same | allow narrowly: keys jobId only, and only a job this guard let start |
-| `arrangement.renderStart` | served,catalogue:Target | deny (hard) | a freeze, render or bounce job | same | allow narrowly: path or outputs[] (at most 64; keys as the core parses them), every output path absolute, no . or .. segment, its folder SAS_TRIAL_RENDER_OUT itself or a folder this guard made under it (real path and dev:ino, rechecked at send), not in the edit package, not under the D-452 folders by string or file identity, and not an existing link or folder; tailSeconds 0..30, startSeconds / endSeconds finite and >= 0; 20 GiB free on the scratch root's volume; only while the edit package is open |
+| `arrangement.renderStart` | served,catalogue:Target | deny (hard) | a freeze, render or bounce job | same | allow narrowly: path or outputs[] (at most 64; keys as the core parses them), every output path absolute, no . or .. segment, its folder SAS_TRIAL_RENDER_OUT itself or a folder this guard made under it (real path and dev:ino, rechecked at send), not in the edit package, not under the protected folders by string or file identity, and not an existing link or folder; tailSeconds 0..30, startSeconds / endSeconds finite and >= 0; 20 GiB free on the scratch root's volume; only while the edit package is open |
 | `arrangement.renderStatus` | served,catalogue:Target | deny | not on the trial allowlist | same | allow: keys jobId (a string) only (read-only) |
 | `arrangement.setBusFxEnabled` | catalogue:Dropped | deny (hard) | sets plugin state or parameters | same | deny: every other arrangement method is refused in render mode (an extra cannot add it) |
 | `arrangement.setBusFxParam` | catalogue:Dropped | deny (hard) | sets plugin state or parameters | same | deny: every other arrangement method is refused in render mode (an extra cannot add it) |
@@ -220,7 +220,7 @@ folders; nothing but this guard stands between a trial render and them.
 | `panelBus.setFxEnabled` | served,catalogue:Target | deny (hard) | sets plugin state or parameters | same | same |
 | `panelBus.setFxParam` | catalogue:Dropped | deny (hard) | sets plugin state or parameters | same | same |
 | `panelBus.setFxState` | catalogue:Dropped | deny (hard) | sets plugin state or parameters | same | same |
-| `panelBus.setLevelStreaming` | served,catalogue:Target | deny | not on the trial allowlist | allow: the session's meter stream flag only (S-703) | same |
+| `panelBus.setLevelStreaming` | served,catalogue:Target | deny | not on the trial allowlist | allow: the session's meter stream flag only | same |
 | `panelBus.setMotion` | served,catalogue:Target | deny (hard) | sets plugin state or parameters | same | same |
 | `panelBus.setMute` | served,catalogue:Target | deny | not on the trial allowlist | allow narrowly: panelBusId names an existing bus of the open document, muted boolean, keys panelBusId, muted (+ actor, group) | same |
 | `panelBus.setSidechain` | served,catalogue:Target | deny (hard) | sets plugin state or parameters | same | same |
@@ -299,7 +299,7 @@ folders; nothing but this guard stands between a trial render and them.
 | `project.load` | served,catalogue:Target | deny (hard) | loads, creates, saves, closes or renames a project | same | same |
 | `project.loadAsync` | catalogue:Dropped | deny (hard) | loads, creates, saves, closes or renames a project | same | same |
 | `project.new` | served,catalogue:Target | deny (hard) | loads, creates, saves, closes or renames a project | same | same |
-| `project.open` | served | allow | the open itself | allow narrowly: only path = SAS_TRIAL_CORE_EDIT_PACKAGE (absolute, no . or .. segment), whose real path at send equals the package's; never under the real home's live S&S data or album folders (D-452) | same |
+| `project.open` | served | allow | the open itself | allow narrowly: only path = SAS_TRIAL_CORE_EDIT_PACKAGE (absolute, no . or .. segment), whose real path at send equals the package's; never under the real home's live S&S data or album folders | same |
 | `project.resolveIdentity` | served | deny | not on the trial allowlist | same | same |
 | `project.save` | served,catalogue:Target | deny (hard) | loads, creates, saves, closes or renames a project | allow narrowly: only while the package of SAS_TRIAL_CORE_EDIT_PACKAGE is the one this guard let open; params {} | same |
 | `project.saveAs` | served | deny (hard) | loads, creates, saves, closes or renames a project | same | same |
@@ -329,12 +329,12 @@ folders; nothing but this guard stands between a trial render and them.
 | `scene.renderBasis` | served | deny (hard) | a freeze, render or bounce job | same | same |
 | `scene.renderCancel` | served,catalogue:Target | deny (hard) | a freeze, render or bounce job | same | same |
 | `scene.renderOnly` | served,catalogue:Target | deny (hard) | a freeze, render or bounce job | same | allow narrowly: only a layer stem registration (keys sceneId, options, register; register exactly {kind: 'stem', sceneId = sceneId, trackId, recipe: 'sas-app/arranger-stem-v1'}; options only the stem recipe's keys with trackIds = [trackId]; a scene and a track of the open document), only while the edit package is open (the stem lands in its arrangement/media.json and stems/), only when the core's render cache folder resolves under SAS_TRIAL_RENDER_OUT, with 20 GiB free there, and only for a track with no enabled External slot unless SAS_TRIAL_RENDER_EXTERNALS=1 (a stem render instantiates fresh instances of them) |
-| `scene.setLevelStreaming` | served,catalogue:Target | deny | not on the trial allowlist | allow: the session's meter stream flag only (S-703) | same |
+| `scene.setLevelStreaming` | served,catalogue:Target | deny | not on the trial allowlist | allow: the session's meter stream flag only | same |
 | `scene.setLoopRange` | served,catalogue:Target | deny | not on the trial allowlist | same | same |
 | `scene.setMute` | served,catalogue:Target | deny | not on the trial allowlist | same | same |
 | `scene.setSolo` | catalogue:Dropped | deny | not on the trial allowlist | same | same |
 | `scene.setVolume` | served,catalogue:Target | deny | not on the trial allowlist | same | same |
-| `system.logInfo` | served | allow | read-only (the log folder and levels; S-701: Diagnostics bundle) | same | same |
+| `system.logInfo` | served | allow | read-only (the log folder and levels; Diagnostics bundle) | same | same |
 | `system.methods` | served | allow | read-only (the served set) | same | same |
 | `system.ping` | served,catalogue:Target | allow | liveness | same | same |
 | `system.setLog` | served | deny | not on the trial allowlist | same | same |

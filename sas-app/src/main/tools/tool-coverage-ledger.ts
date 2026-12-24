@@ -70,7 +70,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     note: 'the editor sends raw contract op batches; agents use the high-level edit tools (same workspace op log)',
   },
   'arrangement:undo': { tools: ['arrangement_undo'], kind: 'mutating' },
-  'arrangement:undoRemote': { tools: ['arrangement_undo'], kind: 'mutating', note: 'S-199: arrangement_undo fromOtherDevice:true' },
+  'arrangement:undoRemote': { tools: ['arrangement_undo'], kind: 'mutating', note: 'arrangement_undo fromOtherDevice:true' },
   'arrangement:redo': { tools: ['arrangement_redo'], kind: 'mutating' },
   'arrangement:enterMode': { tools: ['arrangement_start'], kind: 'mutating' },
   'arrangement:leaveMode': { tools: ['arrangement_stop'], kind: 'mutating', note: 'arrangement_stop leaveArrangeMode:true' },
@@ -233,7 +233,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'deck:getSceneQueue': {
     tools: ['deck_get_state', 'sas_deck_snapshot'],
     kind: 'read',
-    note: 'S-921: loop-a playingSceneId / queuedSceneId (scene-queue-state)',
+    note: 'loop-a playingSceneId / queuedSceneId (scene-queue-state)',
   },
   'deck:play': { tools: ['deck_play'], kind: 'mutating' },
   'deck:setActiveScene': {
@@ -473,22 +473,22 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
 
 export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   // ── S-255 Freeze ALL's outer busy state (agents' batches run in main) ──
-  'freeze:operation-begin': { reason: 'pure-ui', note: 'S-255: Freeze ALL holds Play blocked across its scenes; scene_freeze batches hold their own in main' },
-  'freeze:operation-end': { reason: 'pure-ui', note: 'S-255: releases the Freeze ALL busy state (also on window close / idle timeout)' },
-  'freeze:operation-state': { reason: 'renderer-poll', note: 'S-255: the Play buttons\' initial busy state; agents get it in the FREEZE_IN_PROGRESS refusal' },
+  'freeze:operation-begin': { reason: 'pure-ui', note: 'Freeze ALL holds Play blocked across its scenes; scene_freeze batches hold their own in main' },
+  'freeze:operation-end': { reason: 'pure-ui', note: 'releases the Freeze ALL busy state (also on window close / idle timeout)' },
+  'freeze:operation-state': { reason: 'renderer-poll', note: 'the Play buttons\' initial busy state; agents get it in the FREEZE_IN_PROGRESS refusal' },
   // ── S-061 arrangement editor UI plumbing ───────────────────────────────
   'arrangement:setLevelStreaming': { reason: 'pure-ui', note: 'the editor meters / playhead stream' },
-  'scene:acquireLevelStream': { reason: 'pure-ui', note: 'S-374: the scene cards\' meter stream (refcounted)' },
-  'scene:releaseLevelStream': { reason: 'pure-ui', note: 'S-374: the scene cards\' meter stream (refcounted)' },
-  'arrangement:getPosition': { reason: 'pure-ui', note: 'S-217: the playhead resyncs to the engine position; agents read it via arrangement_status' },
+  'scene:acquireLevelStream': { reason: 'pure-ui', note: 'the scene cards\' meter stream (refcounted)' },
+  'scene:releaseLevelStream': { reason: 'pure-ui', note: 'the scene cards\' meter stream (refcounted)' },
+  'arrangement:getPosition': { reason: 'pure-ui', note: 'the playhead resyncs to the engine position; agents read it via arrangement_status' },
   'arrangement:acknowledgeNewLayer': { reason: 'pure-ui', note: 'clears the "new layer" badge (J4 review)' },
-  'arrangement:getPeaks': { reason: 'pure-ui', note: 'the lanes\' waveform drawing data (S-101); agents read levels via arrangement_status' },
+  'arrangement:getPeaks': { reason: 'pure-ui', note: 'the lanes\' waveform drawing data; agents read levels via arrangement_status' },
   'arrangement:exportContext': { reason: 'dialog-shell', note: 'Export dialog defaults; the export is arrangement_export (arrangement:export)' },
   'arrangement:export': {
     reason: 'dialog-shell',
-    note: "the Export dialog's Export button (S-133): runs arrangement_export's handler without a second approval — the click is it; agents use arrangement_export (approval-gated)",
+    note: "the Export dialog's Export button: runs arrangement_export's handler without a second approval — the click is it; agents use arrangement_export (approval-gated)",
   },
-  'arrangement:exportCancel': { reason: 'dialog-shell', note: "the Export dialog's Cancel button: arrangement_export_cancel's handler (S-133)" },
+  'arrangement:exportCancel': { reason: 'dialog-shell', note: "the Export dialog's Cancel button: arrangement_export_cancel's handler" },
   'arrangement:chooseExportFolder': { reason: 'dialog-shell', note: 'folder picker; agents pass arrangement_export path' },
 
   // ── auth (user decision: no agent coverage) ────────────────────────────
@@ -507,7 +507,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'window:minimize': { reason: 'window-chrome' },
   'window:maximize': { reason: 'window-chrome' },
   'window:close': { reason: 'window-chrome' },
-  'app:edit-native': { reason: 'window-chrome', note: "the Edit menu's standard text editing (copy/paste in a field), S-099" },
+  'app:edit-native': { reason: 'window-chrome', note: "the Edit menu's standard text editing (copy/paste in a field)" },
 
   // ── analytics / telemetry (user decision) ──────────────────────────────
   'analytics:wizard-started': { reason: 'analytics' },
@@ -592,8 +592,8 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'pluginHost:invoke': { reason: 'plugin-internal', note: 'plugin SDK RPC transport' },
   // S-390: the visible command layer's transport (the renderer posts its catalogue; replies to the gateway). The
   // commands themselves are agent tools (ui_*), registered from the shared catalogue.
-  'ui:catalogue': { reason: 'pure-ui', note: 'S-390 renderer → CommandGateway catalogue post' },
-  'ui:commandResult': { reason: 'pure-ui', note: 'S-390 renderer → CommandGateway correlated reply' },
+  'ui:catalogue': { reason: 'pure-ui', note: 'renderer → CommandGateway catalogue post' },
+  'ui:commandResult': { reason: 'pure-ui', note: 'renderer → CommandGateway correlated reply' },
   'pluginHost:subscribe': { reason: 'plugin-internal' },
   'pluginHost:unsubscribe': { reason: 'plugin-internal' },
   'chat-plugin:send-message': { reason: 'plugin-internal', note: 'chat plugin own transport' },
@@ -657,7 +657,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'engine:refreshState': { reason: 'engine-lifecycle' },
   'engine:capabilities': {
     reason: 'engine-lifecycle',
-    note: 'S-481: the running engine\'s capability flags for UI gating; the tool layer reads engine-capabilities.ts directly',
+    note: 'the running engine\'s capability flags for UI gating; the tool layer reads engine-capabilities.ts directly',
   },
   'connection:status': { reason: 'engine-lifecycle' },
   'connection:reconnect': { reason: 'engine-lifecycle' },
@@ -679,8 +679,8 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'logging:get-directory': { reason: 'engine-lifecycle' },
   'logging:is-enabled': { reason: 'engine-lifecycle' },
   // S-484: the engine core's diagnostic log (Settings → Diagnostics); the person's choice, not an agent's
-  'diagnostics:get-state': { reason: 'engine-lifecycle', note: 'S-484 diagnostic log mode read' },
-  'diagnostics:set-mode': { reason: 'engine-lifecycle', note: 'S-484 Off / Normal / Verbose (system.setLog)' },
+  'diagnostics:get-state': { reason: 'engine-lifecycle', note: 'diagnostic log mode read' },
+  'diagnostics:set-mode': { reason: 'engine-lifecycle', note: 'Off / Normal / Verbose (system.setLog)' },
   // S-550 (A5): the copy converter. Each is Steve's click on a legacy row; an agent must never make or start a copy.
   'convertCopy:dry-run': { reason: 'user-approval', note: '"Open a copy in the new engine…": the dry run the sheet shows first' },
   'convertCopy:make': { reason: 'user-approval', note: '"Make the copy" (after the dry run)' },

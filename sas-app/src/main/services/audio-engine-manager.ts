@@ -1162,7 +1162,7 @@ export class AudioEngineManager {
         : kind === 'port-in-use'
           ? this.windowsOwner
             ? `lost port ${this.port} to another listener (exit ${code}); the restart will select a free port`
-            : `lost port ${this.port} to another listener (exit ${code}); the restart first reaps an S&S engine on that port (D-335: even another app instance's), then moves to the next free port only if the winner is not an engine`
+            : `lost port ${this.port} to another listener (exit ${code}); the restart first reaps an S&S engine on that port (even another app instance's), then moves to the next free port only if the winner is not an engine`
           : kind === 'locked'
             ? `found its engine lock held (exit ${code}, retryable)`
             : endedItselfOnWindows(code)

@@ -22,7 +22,7 @@ describe('the retired-database refusal (kept after the layer is deleted)', () =>
     expect(e.code).toBe('LEGACY_DB_RETIRED');
     expect(LEGACY_DB_RETIRED).toBe('LEGACY_DB_RETIRED');
     expect(e.name).toBe('LegacyDatabaseRetiredError');
-    expect(LEGACY_DB_RETIRED_MESSAGE).toBe('The retired engine\'s music database is not used by this app (D-672): nothing was read or written.');
+    expect(LEGACY_DB_RETIRED_MESSAGE).toBe('The retired engine\'s music database is not used by this app: nothing was read or written.');
     expect(e.message).toBe(`${LEGACY_DB_RETIRED_MESSAGE} (scene bars: s1)`);
   });
 

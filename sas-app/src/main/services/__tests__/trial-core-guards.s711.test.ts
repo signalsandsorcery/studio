@@ -523,7 +523,7 @@ describe('the process switch (env)', () => {
     setEnv();
     expect(trialRenderFolderRefusal(path.join(OUT, 'bounce'))).toEqual({ refused: expect.stringContaining('neither') });
     expect(trialRenderFolderRefusal(path.join(T, 'trial'))).toEqual({ refused: expect.any(String) });
-    expect(trialRenderFolderRefusal(path.join(os.userInfo().homedir, 'Desktop', 'SignalsAndSorcery-Album'))).toEqual({ refused: expect.stringContaining('D-452') });
+    expect(trialRenderFolderRefusal(path.join(os.userInfo().homedir, 'Desktop', 'SignalsAndSorcery-Album'))).toEqual({ refused: expect.stringMatching(/album|protected folder/) });
     space(100 * GIB);
     expect(trialRenderFolderRefusal(OUT)).toEqual({ ok: true });
     space(19 * GIB);
