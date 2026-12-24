@@ -3,7 +3,7 @@
  *
  *   form     Mix · Master (Streaming / Loud / Custom target + ceiling, bit
  *            depth, delivery rate) · panel stems · editable pre-bus stems ·
- *            Ableton hand-off · destination folder
+ *            destination folder
  *   running  the job's progress + Cancel
  *   done     the loudness report (in / out LUFS-I, LRA, true peak, PLR, gain
  *            reduction), warnings in plain words, the stems null test, the
@@ -192,7 +192,12 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     await cancelExport(phase.jobId);
   }, [phase]);
 
-  const reveal = (target: string): void => void window.electronAPI?.appPaths?.reveal?.(target);
+  /** The folder that the system could not show, and why. */
+  const [notShown, setNotShown] = useState<{ path: string; why: string } | null>(null);
+  const reveal = async (path: string): Promise<void> => {
+    const result = await window.electronAPI?.appPaths?.reveal?.(path);
+    setNotShown(result?.success === false ? { path, why: result.error ?? 'The folder could not be shown.' } : null);
+  };
 
   const running = phase.kind === 'running';
   const label = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
@@ -245,17 +250,6 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
               </label>
-              <label className={check} title="Full-length stems at 0 dB with a locator per section, for the S&S Live extension">
-                <input type="checkbox" data-testid="export-ableton" checked={form.ableton} onChange={(e): void => set('ableton', e.target.checked)} />
-                Ableton hand-off
-              </label>
-              <label
-                className={check}
-                title="export.json's score (tempo, bars, sections, where every layer plays) also lists the notes each layer plays — for visual and analysis tools"
-              >
-                <input type="checkbox" data-testid="export-score-notes" checked={form.scoreNotes} onChange={(e): void => set('scoreNotes', e.target.checked)} />
-                Include played notes (MIDI)
-              </label>
             </div>
             )}
 
@@ -306,7 +300,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </div>
             )}
 
-            {!mixDownload && (form.stems || form.editableStems || form.ableton) && (
+            {!mixDownload && (form.stems || form.editableStems) && (
               <label className="block text-[11px] text-sas-muted mb-3">
                 Stem format
                 <select className={`${input} w-full`} data-testid="export-stem-bitdepth" value={form.stemBitDepth} onChange={(e): void => pick('stemBitDepth', Number(e.target.value))}>
@@ -413,13 +407,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
           </div>
         )}
 
-        {phase.kind === 'done' && <ExportReport summary={phase.summary} onReveal={mixDownload ? null : reveal} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
+        {phase.kind === 'done' && <ExportReport summary={phase.summary} notShown={notShown} onReveal={mixDownload ? null : (path): void => void reveal(path)} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
       </div>
     </div>
   );
 };
 
-const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((path: string) => void) | null; onClose(): void; onAgain(): void }> = ({ summary, onReveal, onClose, onAgain }) => {
+const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { path: string; why: string } | null; onReveal: ((path: string) => void) | null; onClose(): void; onAgain(): void }> = ({ summary, notShown, onReveal, onClose, onAgain }) => {
   const m = summary.master;
   const bundle = summary.abletonBundle;
   const warnings = summaryWarnings(summary);
@@ -484,7 +478,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((pa
         <ul className="mb-2 space-y-1" data-testid="export-warnings">
           {warnings.map((w) => (
             <li key={`${w.code}|${w.text}`} className="text-[11px] text-yellow-300">
-              <span className="font-medium">{w.code.replace(/_/g, ' ').toLowerCase()}:</span> {w.text}
+              {w.code && <span className="font-medium">{w.code.replace(/_/g, ' ').toLowerCase()}: </span>}{w.text}
             </li>
           ))}
         </ul>
@@ -507,6 +501,12 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((pa
           <button className="underline hover:text-sas-text" onClick={(): void => onReveal?.(bundle)}>
             Show
           </button>
+        </p>
+      )}
+
+      {notShown && (
+        <p className="text-[11px] text-yellow-300 mb-3" role="alert" data-testid="export-not-shown">
+          {notShown.why} The files are in: <span className="select-all break-all text-sas-text">{notShown.path}</span>
         </p>
       )}
 

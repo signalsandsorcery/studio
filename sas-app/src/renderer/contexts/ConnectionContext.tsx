@@ -55,7 +55,7 @@ interface AudioToolStatus {
   status: 'checking' | 'installed' | 'not_installed' | 'error';
   version?: string | null;
   path?: string | null;
-  architecture?: 'arm64' | 'x64' | null;
+  architecture?: string | null;
   error?: string;
 }
 

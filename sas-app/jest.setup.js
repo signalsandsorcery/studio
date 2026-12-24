@@ -6,6 +6,7 @@
 // S-246b: no test may touch the user's real data folder (the SQLite driver, fs and child processes are
 // guarded; a refusal throws with the culprit's stack). See jest.real-data-guard.js.
 require('./jest.real-data-guard');
+require('./jest.live-engine-guard');
 
 // JSDOM has one document per suite and lacks the Web Locks API. The actual
 // two-page writer and IndexedDB fallback are exercised by Playwright.

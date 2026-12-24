@@ -429,7 +429,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
             ? await host.rescanAvailableFx()
             : await host.getAvailableFx();
         setAvailableFx(list);
-        fxLoadedRef.current = true;
+        // Empty while the first scan still runs: asked again when the picker opens next.
+        fxLoadedRef.current = list.length > 0;
       } catch {
         // Scan unavailable — the picker shows its empty state.
       } finally {

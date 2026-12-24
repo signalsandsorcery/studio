@@ -545,8 +545,8 @@ export function PanelBusMethods<TBase extends GConstructor<PluginHostImplCore>>(
      * support it; the poll path stays as the pre-2.70 fallback.
      *
      * Holds one refcount on the engine stream while subscribed
-     * (panel-bus-level-stream.ts turns the producer on/off). Intentionally
-     * NOT pushed to eventUnsubscribers — like onEngineReady, this is an
+     * (panel-bus-level-stream.ts turns the producer on/off). A project
+     * switch does not end it — like onEngineReady, this is an
      * IPC-bridge listener tied to the renderer panel's lifecycle, not the
      * project's; ipc-plugin-host.ts tears it down on unsubscribe/unmount.
      *

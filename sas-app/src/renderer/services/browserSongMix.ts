@@ -16,16 +16,20 @@ import { songShapes, songTrackShapes, type SongLayer } from './browserArrangemen
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 import { CUT_DONE_SECONDS, cutOut } from './browserFade';
 import { stemInputs } from './browserFreezeRender';
-import { renderLayer, TrackNotMade } from './browserLayerSound';
+import { keptLayer, layerSource, TrackNotMade } from './browserLayerSound';
 import { clipLength } from './browserLoopWindow';
 import { BrowserMixer } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 
-interface Layer {
+/** A track as the song plays it. */
+interface PlannedLayer {
   track: BrowserPluginTrack;
   runs: GeometryRun[];
+}
+
+interface Layer extends PlannedLayer {
   buffer: AudioBuffer;
 }
 
@@ -37,7 +41,7 @@ interface ActiveLayer {
   meterKey: string;
 }
 
-export interface PreparedSong {
+export interface SongPlan {
   project: BrowserProjectState;
   bpm: number;
   sampleRate: number;
@@ -45,16 +49,36 @@ export interface PreparedSong {
   frames: number;
   lowered: ReturnType<typeof lowerLiteral>;
   geometry: ReturnType<typeof planGeometry>;
-  layers: Layer[];
-  /** The tracks that could not be made, when the song may go on without them. */
-  missing: TrackNotMade[];
+  /** The tracks with something to play. */
+  layers: PlannedLayer[];
+  /** What the ducking, the curves and the animations need to know of them: a panel ducks to every scene's kicks. */
+  parts: SongLayer[];
 }
 
-/** Work out what plays when, and make every layer's sound. `done` hears how many of them are made. */
-export async function prepareSong(
-  project: BrowserProjectState, catalog: SceneCatalog, bpm: number, sampleRate: number, signal: AbortSignal,
-  { withoutMissing = false, done }: { withoutMissing?: boolean; done?: (made: number, of: number) => void } = {},
-): Promise<PreparedSong> {
+/**
+ * One scene for as long as it sounds without a long rest. Only these are ever in the nodes of a context: a whole song's
+ * scenes together cost as much while they are silent as while they play.
+ */
+export interface SongPart {
+  sceneId: string;
+  layers: PlannedLayer[];
+  /** In frames of the song. */
+  start: number;
+  end: number;
+}
+
+/** What an effect still holds after its last note is over by then. */
+export const RING_SECONDS = 20;
+/** No scene's effects may hold its sound back longer than this. */
+export const MOST_LATENCY_SECONDS = 0.1;
+
+const partOf = (track: BrowserPluginTrack, barQn: number): { notes: NonNullable<ReturnType<typeof stemInputs>['midiNotes']>; loopQn: number } => {
+  const { midiNotes: notes = [], loopBeats } = stemInputs(track);
+  return { notes, loopQn: clipLength(notes, loopBeats, barQn) };
+};
+
+/** Work out what plays when. */
+export function planSong(project: BrowserProjectState, catalog: SceneCatalog, bpm: number, sampleRate: number): SongPlan {
   if (!project.arrangement) throw Error('Start an arrangement first.');
   const lowered = lowerLiteral(project.arrangement, catalog);
   const geometry = planGeometry(lowered, catalog, { bpm, sampleRate });
@@ -62,23 +86,78 @@ export async function prepareSong(
   if (!frames) throw Error('Add a section to play the arrangement.');
   if (geometry.renderedOnly.length) throw Error('This arrangement needs desktop treatment rendering.');
   const byId = new Map(getBrowserPluginStateStore().listAllTracks().map((track) => [track.id, track]));
-  const layers: Layer[] = [];
-  const missing: TrackNotMade[] = [];
-  for (const [index, layer] of geometry.layers.entries()) {
+  const layers: PlannedLayer[] = [];
+  for (const layer of geometry.layers) {
     const track = layer.trackId && byId.get(layer.trackId);
     if (!track || track.sceneId !== layer.sceneId) throw Error('An arrangement track has changed.');
-    try {
-      const buffer = await renderLayer(track, project.scenes[track.sceneId], bpm, sampleRate);
-      if (buffer) layers.push({ track, runs: layer.runs, buffer });
-    } catch (error) {
-      if (!withoutMissing || !(error instanceof TrackNotMade)) throw error;
-      missing.push(error);
-    }
-    signal.throwIfAborted();
-    done?.(index + 1, geometry.layers.length);
+    if (layerSource(track) !== null) layers.push({ track, runs: layer.runs });
   }
-  if (!layers.length) throw missing[0] ?? Error('Add notes to an arranged layer before playing.');
-  return { project, bpm, sampleRate, frames, lowered, geometry, layers, missing };
+  if (!layers.length) throw Error('Add notes to an arranged layer before playing.');
+  const parts = layers.map(({ track, runs }): SongLayer => {
+    const { timeSignature, bars } = project.scenes[track.sceneId];
+    const barQn = barsToQn(1, timeSignature);
+    return {
+      trackId: track.id, sceneId: track.sceneId, runs, barQn, sceneQn: barsToQn(bars ?? 4, timeSignature),
+      lane: lanePlaces(toVolumeLane(track.meta?.volumeLane)),
+      kick: { pluginId: track.pluginId, role: track.role, ...partOf(track, barQn) },
+    };
+  });
+  return { project, bpm, sampleRate, frames, lowered, geometry, layers, parts };
+}
+
+/** The song's parts in the order in which they begin. */
+export function songParts({ layers, sampleRate }: Pick<SongPlan, 'layers' | 'sampleRate'>): SongPart[] {
+  const rest = RING_SECONDS * sampleRate;
+  const scenes = new Map<string, { layer: PlannedLayer; run: GeometryRun; start: number; end: number }[]>();
+  for (const layer of layers) {
+    for (const run of layer.runs) {
+      const { startFrame: start, endFrame: end } = run;
+      if (start === undefined || end === undefined) throw Error('Invalid arrangement stem timing.');
+      const spans = scenes.get(layer.track.sceneId) ?? [];
+      spans.push({ layer, run, start, end });
+      scenes.set(layer.track.sceneId, spans);
+    }
+  }
+  const parts: SongPart[] = [];
+  for (const [sceneId, spans] of scenes) {
+    let part: SongPart | undefined;
+    for (const { layer: { track }, run, start, end } of spans.sort((a, b) => a.start - b.start)) {
+      if (!part || start > part.end + rest) parts.push(part = { sceneId, layers: [], start, end });
+      part.end = Math.max(part.end, end);
+      const own = part.layers.find((one) => one.track === track);
+      if (own) own.runs.push(run);
+      else part.layers.push({ track, runs: [run] });
+    }
+  }
+  return parts.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Lets the page draw and hear a press: the layers are made on its own thread. By a message, not a timer: a hidden page's
+ * timers wait up to a second each, and a scene of many tracks would come after its turn.
+ */
+const breathe = (): Promise<void> => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); resolve(); };
+  port2.postMessage(null);
+});
+
+/** Make the sound of a part's layers. `missing` hears of a track that cannot be made; without it the song is refused. */
+export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSignal, missing?: (error: TrackNotMade) => void): Promise<Layer[]> {
+  const made: Layer[] = [];
+  for (const { track, runs } of part.layers) {
+    await breathe();
+    signal.throwIfAborted();
+    try {
+      const buffer = await keptLayer(track, plan.project.scenes[track.sceneId], plan.bpm, plan.sampleRate);
+      if (buffer) made.push({ track, runs, buffer });
+    } catch (error) {
+      if (!missing || !(error instanceof TrackNotMade)) throw error;
+      missing(error);
+    }
+  }
+  signal.throwIfAborted();
+  return made;
 }
 
 // Schedule each span once using the contract's absolute frame positions. The
@@ -141,11 +220,11 @@ export interface SongMix {
 }
 
 /**
- * The prepared song in the nodes of `ctx`, into `out`. `origin`, when it is known already, is told to the curves before
- * they are made: a file is written faster than a message arrives.
+ * These layers of the song in the nodes of `ctx`, into `out`. `origin`, when it is known already, is told to the curves
+ * before they are made: a file is written faster than a message arrives.
  */
-export function mixSong(ctx: BaseAudioContext, out: AudioNode, song: PreparedSong, origin?: number): SongMix {
-  const { project, bpm, lowered, geometry, layers } = song;
+export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, layers: readonly Layer[], origin?: number): SongMix {
+  const { project, bpm, lowered, geometry, parts } = plan;
   const rows = new Map<string, ActiveLayer>();
   const mixers = new Map<string, BrowserMixer>();
   const sources: AudioBufferSourceNode[] = [];
@@ -163,19 +242,6 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, song: PreparedSon
     for (const cut of cuts.splice(0)) cut.stop();
     rows.clear();
   };
-  const partOf = (track: BrowserPluginTrack, barQn: number): { notes: NonNullable<ReturnType<typeof stemInputs>['midiNotes']>; loopQn: number } => {
-    const { midiNotes: notes = [], loopBeats } = stemInputs(track);
-    return { notes, loopQn: clipLength(notes, loopBeats, barQn) };
-  };
-  const parts = layers.map(({ track, runs }): SongLayer => {
-    const { timeSignature, bars } = project.scenes[track.sceneId];
-    const barQn = barsToQn(1, timeSignature);
-    return {
-      trackId: track.id, sceneId: track.sceneId, runs, barQn, sceneQn: barsToQn(bars ?? 4, timeSignature),
-      lane: lanePlaces(toVolumeLane(track.meta?.volumeLane)),
-      kick: { pluginId: track.pluginId, role: track.role, ...partOf(track, barQn) },
-    };
-  });
   const clock = (frame: number): void => {
     for (const mixer of mixers.values()) mixer.setClock({ parts: [{ frame, qn: 0, bpm }], window: null });
   };

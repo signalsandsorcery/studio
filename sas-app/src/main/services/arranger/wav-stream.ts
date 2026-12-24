@@ -249,6 +249,27 @@ export function truncateWav(path: string, frames: number): void {
   }
 }
 
+/** Fade the last `frames` of a 32-bit float WAV to silence in place: the last one is 0. */
+export function fadeOutWav(path: string, frames: number): void {
+  const info = openWav(path);
+  if (!info.float) throw new Error(`${path}: only a 32-bit float WAV is faded in place`);
+  const length = Math.min(frames, info.frames);
+  if (length === 0) return;
+  const at = info.dataOffset + (info.frames - length) * info.blockAlign;
+  const samples = Buffer.alloc(length * info.blockAlign);
+  const fd = fs.openSync(path, 'r+');
+  try {
+    fs.readSync(fd, samples, 0, samples.length, at);
+    for (let i = 0; i < samples.length / 4; i++) {
+      const left = length - 1 - Math.floor(i / info.channels);
+      samples.writeFloatLE(samples.readFloatLE(i * 4) * (left / length), i * 4);
+    }
+    fs.writeSync(fd, samples, 0, samples.length, at);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Peak and RMS of a whole file (dBFS), streamed. */
 export function measureWav(path: string): { peakDbfs: number; rmsDbfs: number; frames: number; channels: number; sampleRate: number } {
   const reader = new WavReader(path);

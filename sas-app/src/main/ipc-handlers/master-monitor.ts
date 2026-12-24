@@ -18,7 +18,7 @@
  */
 
 import { assertCoreOperationCurrent } from '../services/core-operation-guard';
-import { ipcMain } from 'electron';
+import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 
 import { pluginScanCache } from '../services/plugin-scan-cache';
 import {
@@ -32,13 +32,14 @@ import {
   type MasterMonitorFxEntry,
 } from '../../shared/types/master-monitor.types';
 import { monitorSession, inMonitorSession, monitorCall, MONITOR_FX_UNAVAILABLE, type MonitorSession } from '../services/master-monitor-session';
-import { userIntentHandler, type IpcInvokeHandler } from '../services/user-intent';
+import { userIntentHandler } from '../services/user-intent';
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** Bind the engine before the first await; captures inherit this scope instead of admitting another engine. */
-function monitorMutation(handler: (session: MonitorSession, ...args: Parameters<IpcInvokeHandler>) => ReturnType<IpcInvokeHandler>): IpcInvokeHandler {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as Electron types a listener's arguments
+function monitorMutation<A extends any[], R>(handler: (session: MonitorSession, event: IpcMainInvokeEvent, ...args: A) => Promise<R> | R): (event: IpcMainInvokeEvent, ...args: A) => Promise<R | { success: false; error: string }> {
   return async (event, ...args) => {
     const session = monitorSession();
     if (!session || !session.supportsFx) return { success: false, error: MONITOR_FX_UNAVAILABLE };

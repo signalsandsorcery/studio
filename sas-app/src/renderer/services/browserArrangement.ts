@@ -325,6 +325,8 @@ class BrowserArrangement {
         if (this.player !== player) return;
         this.halt(true);
         this.emit('engine:arrangementEnded', {});
+      }, (message) => {
+        window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { type: 'warning', title: 'The song plays without a part', message } }));
       });
       if (request.signal.aborted || this.activeProject() !== state.projectId) {
         player.stop();

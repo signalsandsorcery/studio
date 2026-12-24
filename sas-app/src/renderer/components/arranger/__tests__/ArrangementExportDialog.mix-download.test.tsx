@@ -19,7 +19,7 @@ function open(mixDownload: true | undefined) {
   render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Arrangement" staleStems={0} onClose={jest.fn()} />);
   return start;
 }
-const DESKTOP_ONLY = ['export-master', 'export-master-options', 'export-stems', 'export-ableton', 'export-destination', 'export-choose-folder'];
+const DESKTOP_ONLY = ['export-master', 'export-master-options', 'export-stems', 'export-destination', 'export-choose-folder'];
 
 it('offers the Mix alone, asks for it without a folder, and reports the file', async () => {
   const start = open(true);

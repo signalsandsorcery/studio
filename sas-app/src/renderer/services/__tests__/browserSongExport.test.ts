@@ -3,7 +3,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { parseWavHeader } from '../../../shared/audio/loop-wav';
 import { readExportSummary } from '../../components/arranger/arrangement-export-form';
 import type { BrowserProjectState } from '../browserProjectPersistence';
-import { BrowserSongExport, measureSong, withTail, type SongSound } from '../browserSongExport';
+import { BrowserSongExport, fadeAtLimit, measureSong, withTail, type SongSound } from '../browserSongExport';
 
 const RATE = 48_000;
 const buffer = (frames: number, set: (left: Float32Array, right: Float32Array) => void = () => undefined): AudioBuffer => {
@@ -24,6 +24,26 @@ describe('the tail of the song', () => {
   it('never cuts into the song, and is never longer than ten seconds', () => {
     expect(at(200, 0.5)).toBe(RATE);
     expect(withTail(buffer(12 * RATE, (left) => left.fill(0.1)), 100, RATE)).toBe(11 * RATE);
+  });
+});
+
+describe('a sound at the limit of the tail', () => {
+  const ended = (frames: number) => {
+    const audio = buffer(12 * RATE, (left, right) => { left.fill(0.5); right.fill(-0.5); });
+    fadeAtLimit(audio, 100, RATE, frames);
+    return [audio.getChannelData(0), audio.getChannelData(1)];
+  };
+  it('fades to nothing over its last quarter of a second', () => {
+    const frames = 11 * RATE;
+    for (const [side, full] of [[0, 0.5], [1, -0.5]] as const) {
+      const sound = ended(frames)[side];
+      expect(sound[100 + frames - 1]).toBeCloseTo(0, 6);
+      expect(sound[100 + frames - RATE / 8]).toBeCloseTo(full / 2, 3);
+      expect(sound[100 + frames - RATE / 4 - 1]).toBe(full);
+    }
+  });
+  it('is left as it is when it ends before', () => {
+    expect(ended(11 * RATE - 1)[0].every((x) => x === 0.5)).toBe(true);
   });
 });
 

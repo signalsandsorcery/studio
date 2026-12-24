@@ -18,7 +18,6 @@ export interface ExportForm {
   sampleRate: 44100 | 48000 | 96000 | null;
   stems: boolean;
   editableStems: boolean;
-  ableton: boolean;
   stemBitDepth: 24 | 32;
   renderStale: boolean;
   destination: string;
@@ -31,8 +30,6 @@ export interface ExportForm {
   /** S-243: "auto" = until silent (at most 10 s); "fixed" = exactly tailSeconds after the song. */
   tailMode: 'auto' | 'fixed';
   tailSeconds: number;
-  /** S-311 (D-131 "Notes, off by default"): export.json's score lists the notes each layer plays. */
-  scoreNotes: boolean;
 }
 
 /** S-243: a fixed tail's range, seconds (the tool's FIXED_TAIL_RANGE). */
@@ -54,24 +51,22 @@ export const DEFAULT_FORM: ExportForm = {
   sampleRate: null,
   stems: false,
   editableStems: false,
-  ableton: false,
   stemBitDepth: 32,
   renderStale: true,
   destination: '',
   name: '',
   tailMode: 'auto',
   tailSeconds: 1,
-  scoreNotes: false,
 };
 
 /** The form where only the Mix can be made and the browser chooses the place (Web). */
 export function mixOnly(form: ExportForm): ExportForm {
-  return { ...form, mix: true, master: false, stems: false, editableStems: false, ableton: false, scoreNotes: false, destination: 'downloads' };
+  return { ...form, mix: true, master: false, stems: false, editableStems: false, destination: 'downloads' };
 }
 
 /** Why the form can't be exported yet, or null. */
 export function formProblem(form: ExportForm): string | null {
-  if (!(form.mix || form.master || form.stems || form.editableStems || form.ableton)) return 'Choose at least one thing to export.';
+  if (!(form.mix || form.master || form.stems || form.editableStems)) return 'Choose at least one thing to export.';
   if (!form.destination.trim()) return 'Choose a destination folder.';
   if (form.tailMode === 'fixed' && (!Number.isFinite(form.tailSeconds) || form.tailSeconds < FIXED_TAIL_MIN || form.tailSeconds > FIXED_TAIL_MAX)) {
     return `A fixed tail must be between ${FIXED_TAIL_MIN} and ${FIXED_TAIL_MAX} seconds.`;
@@ -90,7 +85,6 @@ export function formToParams(form: ExportForm, arrangementId: string | null): Re
   if (form.master) outputs.push('master');
   if (form.stems) outputs.push('stems');
   if (form.editableStems) outputs.push('editableStems');
-  if (form.ableton) outputs.push('ableton');
   return {
     outputs,
     ...(arrangementId ? { arrangementId } : {}),
@@ -100,9 +94,7 @@ export function formToParams(form: ExportForm, arrangementId: string | null): Re
     ...(form.name.trim() ? { name: form.name.trim() } : {}),
     ...(form.tailMode === 'fixed' ? { tail: form.tailSeconds } : {}),
     renderStale: form.renderStale,
-    // S-311: the score's notes only when asked (D-131); the score itself is the tool's default.
-    ...(form.scoreNotes ? { scoreNotes: true } : {}),
-    ...(form.stems || form.editableStems || form.ableton ? { stemBitDepth: form.stemBitDepth } : {}),
+    ...(form.stems || form.editableStems ? { stemBitDepth: form.stemBitDepth } : {}),
     ...(form.master
       ? {
           preset: form.preset,
@@ -147,8 +139,9 @@ export function fmt(value: number | null | undefined, unit: string, digits = 1):
 
 /** Plain-language copy for the warning codes the export / master report. */
 export function warningText(raw: string | { code: string; message: string }): { code: string; text: string } {
-  const code = typeof raw === 'string' ? raw.slice(0, Math.max(0, raw.indexOf(':'))) || raw : raw.code;
-  const message = typeof raw === 'string' ? raw.slice(raw.indexOf(':') + 1).trim() : raw.message;
+  // A sentence without a code has none: its first words are no label.
+  const code = typeof raw === 'string' ? /^[A-Z][A-Z0-9_]+(?=:)/.exec(raw)?.[0] ?? '' : raw.code;
+  const message = typeof raw === 'string' ? raw.slice(code ? code.length + 1 : 0).trim() : raw.message;
   switch (code) {
     case 'HEAVY_LIMITING':
       return { code, text: `Heavy limiting — the limiter works hard to reach the target (${message}). Consider a lower target or a quieter mix.` };
@@ -183,7 +176,7 @@ const FORM_STORAGE_KEY = 'sas.arrangement-export.form.v1';
 export function validFormFields(raw: unknown): Partial<ExportForm> {
   if (!isRecord(raw)) return {};
   const out: Partial<ExportForm> = {};
-  for (const key of ['mix', 'master', 'stems', 'editableStems', 'ableton', 'renderStale', 'scoreNotes'] as const) {
+  for (const key of ['mix', 'master', 'stems', 'editableStems', 'renderStale'] as const) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key] as boolean;
   }
   if (raw.preset === 'streaming' || raw.preset === 'loud' || raw.preset === 'custom') out.preset = raw.preset;

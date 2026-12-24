@@ -27,6 +27,13 @@ export function isTouchContextMenu(event: { nativeEvent: Event }, lastTouchAt: n
   return pointerType === 'touch' || now - lastTouchAt < TOUCH_ECHO_MS;
 }
 
+/** A contextmenu event of the menu key or Shift+F10 on a focused control: no pointer made it. */
+export function isKeyContextMenu(event: object): boolean {
+  if (!('nativeEvent' in event)) return false; // a finger's long-press, made up by us
+  const native = event.nativeEvent as Partial<PointerEvent>;
+  return native.button !== 2 && !native.pointerType;
+}
+
 /** A synthetic mouse-like event at a point, for handlers written for right-click. */
 export function pointAsMouseEvent(clientX: number, clientY: number): { clientX: number; clientY: number; preventDefault(): void } {
   return { clientX, clientY, preventDefault: () => undefined };
@@ -45,6 +52,15 @@ export function pinchOf(a: { x: number; y: number }, b: { x: number; y: number }
 /** The zoom a pinch asks for: the start zoom scaled by how far the fingers spread. */
 export function pinchZoom(startZoom: number, start: PinchStart, now: PinchStart): number {
   return startZoom * (now.distance / start.distance);
+}
+
+/**
+ * How much a wheel event with Ctrl or ⌘ stretches time: a notch of a mouse is one step. A pinch on a trackpad arrives as
+ * many small events, and each counts for as much as the fingers moved.
+ */
+export function wheelZoom(event: { deltaY: number; deltaMode?: number }): number {
+  const pixels = event.deltaY * (event.deltaMode ? 33 : 1);
+  return Math.max(1 / 1.15, Math.min(1.15, Math.exp(-pixels / 100)));
 }
 
 /**

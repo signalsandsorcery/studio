@@ -1746,7 +1746,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       }>,
     // Project Document model (migration 067): Save / Save As / Open over .sasproj
     saveProject: (projectId: string, revision?: string) => ipcRenderer.invoke('project:save', ...saveArgs(projectId, revision)) as Promise<{
-      success: boolean; filePath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
+      success: boolean; filePath?: string; error?: string; engineSaveWarning?: string;
     }>,
     saveProjectAs: (projectId: string, revision?: string) => ipcRenderer.invoke('project:saveAs', ...saveArgs(projectId, revision)) as Promise<{
       success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
@@ -2455,7 +2455,7 @@ export interface ElectronAPI {
         key: string;
       };
     }>;
-    deleteScene: (sceneId: string) => Promise<{ success: boolean; newActiveSceneId?: string; error?: string }>;
+    deleteScene: (sceneId: string) => Promise<{ success: boolean; newActiveSceneId?: string | null; error?: string }>;
     duplicateScene: (sourceSceneId: string) => Promise<{
       success: boolean;
       dbScene?: { id: string; name: string; displayName: string | null; position: number };
@@ -3023,9 +3023,9 @@ export interface ElectronAPI {
     }>;
     checkPresets: () => Promise<{
       installed: boolean;
-      version?: string;
+      version?: string | null;
       path?: string;
-      lastInstallDate?: string;
+      lastInstallDate?: string | null;
       error?: string;
     }>;
     onPresetsStatusChanged: (callback: () => void) => (() => void);
@@ -3047,7 +3047,7 @@ export interface ElectronAPI {
       installed: boolean;
       version?: string | null;
       path?: string | null;
-      architecture?: 'arm64' | 'x64' | null;
+      architecture?: string | null;
       error?: string;
     }>;
     installAudioTool: () => Promise<{
@@ -3117,7 +3117,7 @@ export interface ElectronAPI {
     }>;
     // Project Document model (migration 067): Save / Save As / Open over .sasproj
     saveProject: (projectId: string, revision?: string) => Promise<{
-      success: boolean; filePath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
+      success: boolean; filePath?: string; error?: string; engineSaveWarning?: string;
     }>;
     saveProjectAs: (projectId: string, revision?: string) => Promise<{
       success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string; replaced?: boolean;

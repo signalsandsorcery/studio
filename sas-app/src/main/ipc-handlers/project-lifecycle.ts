@@ -179,7 +179,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     DomainEventBus.getInstance().emit(
       makeDomainEvent('project:created', { projectId: created.projectId ?? '', name: created.projectName ?? name }, userEventOptions())
     );
-    return { success: true, kind: 'core', projectId: created.projectId, projectPath: created.projectPath, projectName: created.projectName };
+    return { success: true, kind: 'core' as const, projectId: created.projectId, projectPath: created.projectPath, projectName: created.projectName };
     });
   }));
 
@@ -468,7 +468,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         const { coreProjectId } = await import('../../shared/types/project-ref');
         const opened = await switchToProjectById(coreProjectId(sourcePath), switchHooks);
         if (!opened.success) return { success: false, error: opened.error, warnings: [] };
-        return { success: true, kind: 'core', projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched', warnings: [] };
+        return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched' as const, warnings: [] };
       }
       if (isWebSongPath(sourcePath)) {
         // Always a new project: from here on it is the New button's path.
@@ -481,7 +481,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         );
         const { toast } = await import('../toast-helper');
         if (opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
-        return { success: true, kind: 'core', projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported', warnings: opened.warnings };
+        return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported' as const, warnings: opened.warnings };
       }
       // D-672: a .sas / .sasproj (or anything not a package) is refused before it is read; no converter ships.
       const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');

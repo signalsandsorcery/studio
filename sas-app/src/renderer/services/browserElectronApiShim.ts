@@ -3491,7 +3491,8 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
   refuseMissingCalls(electronAPI);
   const { pluginHost } = electronAPI;
   pluginHost.invoke = clipEditsInTurn(pluginHost.invoke, () => loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId);
-  keepLateEdits(electronAPI, { projectId: openProjectId, state: () => loadBrowserProjectState(openProjectId()), plugins: getBrowserPluginStateStore() });
+  keepLateEdits(electronAPI, { projectId: openProjectId, state: () => loadBrowserProjectState(openProjectId()), plugins: getBrowserPluginStateStore() },
+    { isBehind: changedInAnotherTab, startAgain: () => window.location.reload() });
   (window as unknown as { electronAPI: unknown }).electronAPI = electronAPI;
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {

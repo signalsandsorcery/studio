@@ -33,6 +33,8 @@ import { corePackageWriteRefusal } from '../../services/core-package-guard';
 import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, trialRenderFolderRefusal } from '../../services/trial-core-guards';
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
+import { fadeOutWav, lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import {
@@ -45,8 +47,8 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
-import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
-import { defaultSlotName } from '../lib/resolver-source';
+import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
+import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
@@ -189,7 +191,7 @@ function silentWarning(s: CoreArrangementState): string[] {
 /** The open document's names for a warning (null: no document held). */
 function heldNoticeNames(): CoreNoticeNames | null {
   const a = activeCoreDocument();
-  return a ? noticeNamesOf(a.doc.project, (slot) => defaultSlotName(slot)) : null;
+  return a ? coreNoticeNames(a.doc.project) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -213,7 +215,7 @@ export interface CoreStemsReport {
  * document the job started with.
  */
 function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNotices']): string[] {
-  return notices.length === 0 ? [] : renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)));
+  return notices.length === 0 ? [] : renderPluginWarnings(notices, coreNoticeNames(doc.project));
 }
 
 /**
@@ -562,6 +564,10 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 // Export (Family B): the mix, the panel stems, the editable stems and the master (J10)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** How long the end fades when it is still heard at the automatic tail's limit. */
+const CAP_FADE_SECONDS = 0.25;
+/** What an export may be asked for and does not make, in words. */
+const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
 const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
 
 /**
@@ -750,9 +756,12 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   const { t } = tgt;
   const wanted = wantedOutputs(params);
   const doing = [...wanted].filter((k) => CORE_EXPORT_KINDS.has(k));
+  // What was asked for and is not made is named, at the start and in the result: never left out in silence.
   const notDone = [...wanted].filter((k) => !CORE_EXPORT_KINDS.has(k));
+  if (params.score === true || params.scoreNotes === true) notDone.push('score');
+  const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
   if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package; ${notDone.join(', ')} ${notDone.length === 1 ? 'is' : 'are'} not served yet.`);
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package. ${notWritten}`);
   }
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
@@ -765,8 +774,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     if (activeCoreExport === run) activeCoreExport = null;
   };
   try {
-    const tail = typeof params.tail === 'string' && params.tail !== 'auto' ? Number(params.tail) : NaN;
-    const tailSeconds = Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
+    // "auto", the default: what rings on after the last bar is rendered and cut where it is silent. Else exactly that long.
+    const autoTail = params.tail === undefined || params.tail === null || params.tail === '' || params.tail === 'auto';
+    const tail = autoTail ? NaN : Number(params.tail);
+    const tailSeconds = autoTail ? TAIL_CAP_SECONDS : Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
     // S-711 r2 (red team HIGH): a trial run checks the folder BEFORE any filesystem effect (no stems, no folder): only
     // the scratch root of render mode (or a folder its guard made); the default folder (the real ~/Music) is refused.
     const given = typeof params.path === 'string' && params.path !== '' ? params.path : null;
@@ -908,11 +919,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
           }
           // J10: editable stems, the legacy export's: each BUSSED layer alone, before its bus (fader and pan, no bus FX;
-          // the core's `preBus`). An unbussed layer's stem already is one, so it gets none.
+          // the core's `preBus`). An unbussed layer's stem already is one, so it gets none beside that stem.
           if (doing.includes('editableStems')) {
-            for (const tr of s.data.tracks.filter((x) => x.busKey !== null)) {
+            for (const tr of s.data.tracks.filter((x) => x.busKey !== null || !doing.includes('stems'))) {
               const label = labels.trackLabel(tr.trackKey);
-              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], preBus: true, kind: 'editable', label });
+              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label });
             }
           }
           const masterPath = masterSpec
@@ -1028,11 +1039,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }));
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
           const warnings = [
-            ...(notDone.length > 0 ? [`Not written on the Rust core yet: ${notDone.join(', ')}.`] : []),
+            ...(notWritten ? [notWritten] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
-            ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
+            ...renderPluginWarnings(done.data.pluginNotices, coreNoticeNames(t.doc.project)),
             ...cleanupWarnings,
           ];
           if (done.data.status !== 'done') {
@@ -1041,6 +1052,21 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               ? `CANCELLED: the export was cancelled; ${kept} kept in ${folder}.`
               : `The render ${done.data.status}: ${done.data.error ?? done.data.status}. ${kept} kept in ${folder}.`;
             return { ok: false, error, data: { success: false, action, error, changes: { folder, files, warnings, pluginNotices: done.data.pluginNotices, partial: true, status: done.data.status } } };
+          }
+          let lengthSeconds = s.data.lengthSeconds + tailSeconds;
+          if (autoTail) {
+            // One length for all, so that the stems still add up to the mix; never shorter than the song.
+            const heard = files.filter((f) => f.kind === 'mix');
+            const rate = files[0]?.sampleRate ?? s.data.sampleRate;
+            const end = Math.max(Math.round(s.data.lengthSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
+            // What still sounds where the tail must end (a drone in an effect) fades: cut there, it would click. The same
+            // curve on every file, so the stems still add up.
+            const cap = Math.round((s.data.lengthSeconds + TAIL_CAP_SECONDS) * rate);
+            for (const f of files) {
+              truncateWav(f.path, end);
+              if (end > cap - rate * 0.05) fadeOutWav(f.path, Math.round(rate * CAP_FADE_SECONDS));
+            }
+            lengthSeconds = end / rate;
           }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);
           // a failed or cancelled master fails the export and leaves no folder, as on the legacy engine.
@@ -1176,7 +1202,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 folder,
                 files,
                 pluginNotices: done.data.pluginNotices,
-                lengthSeconds: s.data.lengthSeconds,
+                lengthSeconds,
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,
@@ -1197,6 +1223,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     const jobId = typeof started.changes?.jobId === 'string' ? started.changes.jobId : null;
     if (!started.success || jobId === null) release();
     else run.jobId = jobId;
+    if (started.success && notWritten) return { ...started, message: `${started.message ?? ''} ${notWritten}`.trim(), changes: { ...started.changes, notDone } };
     return started;
   } catch (err: unknown) {
     release();

@@ -138,6 +138,42 @@ describe('browserLateWrites', () => {
     expect(localStorage).toHaveLength(0);
   });
 
+  describe('a page that is behind before it has shown the song', () => {
+    /** The page's API over these notes: the edits it made, how often it asked to start again, and whether it showed the song. */
+    const start = async (isBehind: () => boolean) => {
+      const made: unknown[] = [];
+      let again = 0;
+      let shown = false;
+      const api = {
+        pluginHost: { invoke: async (...args: unknown[]) => { if (isBehind()) throw new Error('changed in another tab'); made.push(args[1]); } },
+        projectBinding: { getCurrentProject: async () => ({}) },
+      };
+      keepLateEdits(api, song, { isBehind, startAgain: () => { again += 1; } });
+      void api.projectBinding.getCurrentProject().then(() => { shown = true; });
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return { made, again, shown };
+    };
+    beforeEach(() => { sessionStorage.clear(); hold(words('warm pad')); leave(); });
+
+    it('keeps the note, shows nothing and starts again, and the next start makes the edit', async () => {
+      expect(await start(() => true)).toEqual({ made: [], again: 1, shown: false });
+      expect(await start(() => false)).toEqual({ made: ['setSceneData'], again: 0, shown: true });
+      expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+    });
+
+    it('notices it also when it falls behind while the edit waits', async () => {
+      let asked = 0;
+      expect(await start(() => (asked += 1) > 1)).toEqual({ made: [], again: 1, shown: false });
+      expect(await start(() => false)).toMatchObject({ made: ['setSceneData'] });
+    });
+
+    it('does not go on for ever: after three starts it shows what it has, and the note stays', async () => {
+      for (let i = 0; i < 3; i += 1) expect(await start(() => true)).toMatchObject({ again: 1, shown: false });
+      expect(await start(() => true)).toEqual({ made: [], again: 0, shown: true });
+      expect(await start(() => false)).toMatchObject({ made: ['setSceneData'] });
+    });
+  });
+
   it('knows when the page is leaving', () => {
     expect(pageIsLeaving()).toBe(false);
     leave();

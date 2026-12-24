@@ -937,8 +937,7 @@ describe('PluginHostImpl', () => {
       // Regression: a same-project reopen runs _cleanup() (project-switch reset)
       // and then reassigns every engine track id. The plugin PANELS re-fetch
       // their ids only when this onEngineReady bridge delivers `projectLoaded`.
-      // If _cleanup tore the bridge down (the old bug: its unsub was pushed to
-      // eventUnsubscribers), the panels would keep PRE-reload engine ids and
+      // If _cleanup tore the bridge down (the old bug), the panels would keep PRE-reload engine ids and
       // owned-track ops like shuffle would throw NOT_OWNED. The bridge is an
       // IPC-bridge listener owned by the renderer's lifecycle and must survive a
       // project switch — exactly like onSceneChange above.
@@ -962,18 +961,21 @@ describe('PluginHostImpl', () => {
       expect(readyListener).toHaveBeenCalledTimes(2);
     });
 
-    it('onTransportEvent() subscription does NOT survive _cleanup (project-scoped, cleared on switch)', () => {
-      // Contrast with onEngineReady: engine-event listeners that ARE pushed to
-      // eventUnsubscribers are correctly torn down on a project switch, so we
-      // don't leak stale transport handlers across reopens.
-      const transportListener = jest.fn();
-      host.onTransportEvent(transportListener);
+    it("every engine event still reaches the panel in the next project: play, a wrap, a take's file and its end", () => {
+      const heard: string[] = [];
+      host.onTransportEvent(() => heard.push('transport'));
+      host.onDeckBoundary(() => heard.push('wrap'));
+      host.onRecordingChunkFinalized(() => heard.push('take'));
+      host.onRecordingEnded(() => heard.push('ended'));
       host._cleanup();
 
-      for (const cb of capturedEngineCallbacks) {
-        cb({ eventName: 'transportStateChanged', params: { isPlaying: true } });
-      }
-      expect(transportListener).not.toHaveBeenCalled();
+      const send = (eventName: string, params: Record<string, unknown>): void => {
+        for (const cb of [...capturedEngineCallbacks]) cb({ eventName, params });
+      };
+      send('transportStateChanged', { isPlaying: true });
+      send('deckBoundary', { deckId: 'loop-a' });
+      send('recording.chunkFinalized', { filePath: '/take.wav', interrupted: 'deviceLost' });
+      expect(heard).toEqual(['transport', 'wrap', 'take', 'ended']);
     });
   });
 

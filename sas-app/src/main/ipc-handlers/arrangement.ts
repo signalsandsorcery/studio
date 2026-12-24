@@ -104,7 +104,7 @@ async function withBoundProjectAsync<T>(work: (projectId: string) => Promise<T>)
  * and no legacy project is ever bound (`resolveBoundProject()` is null), so those doors answered NO_PROJECT first.
  */
 const NO_PROJECT_REPLY = { ok: false as const, error: 'No project is bound.', errorCode: 'NO_PROJECT' };
-function noLegacyArrangement<T>(): Promise<ArrangementIpcReply<T>> {
+function noLegacyArrangement(): Promise<typeof NO_PROJECT_REPLY> {
   return Promise.resolve(NO_PROJECT_REPLY);
 }
 
@@ -152,7 +152,7 @@ export function registerArrangementHandlers(): void {
     withClipboardProject((projectId) => {
       if (clipboard !== null && !isArrangementClipboard(clipboard)) throw new Error('Not an arrangement clipboard.');
       arrangementClipboard.set(projectId, clipboard, 'editor');
-      return true;
+      return true as const;
     }))
   );
   arrangementClipboard.onChange((change) => {
@@ -168,7 +168,7 @@ export function registerArrangementHandlers(): void {
   // hand-set scene level; "Hear without" (playback only).
   ipcMain.handle('arrangement:normalizeKickLevels', userIntentHandler('arrangement:normalizeKickLevels', async (_e, req: unknown): Promise<ArrangementIpcReply<KickLevelsOutcome>> => {
     const pane = corePane();
-    if (!pane) return noLegacyArrangement<KickLevelsOutcome>();
+    if (!pane) return noLegacyArrangement();
     return (await pane).coreIpcMatchSceneLevels((typeof req === 'object' && req !== null ? req : {}) as KickLevelsRequest);
   }));
   // S-318 / S-320 (lyrics per verse): takes play by position (contract 0.11.0); this puts them back in order
@@ -176,7 +176,7 @@ export function registerArrangementHandlers(): void {
   // undo step. `apply: false` plans only (the button asks it to know whether there is anything to reset).
   ipcMain.handle('arrangement:assignTakes', userIntentHandler('arrangement:assignTakes', async (_e, req: unknown): Promise<ArrangementIpcReply<AssignTakesOutcome>> => {
     const pane = corePane();
-    if (!pane) return noLegacyArrangement<AssignTakesOutcome>();
+    if (!pane) return noLegacyArrangement();
     return (await pane).coreIpcAssignTakes((typeof req === 'object' && req !== null ? req : {}) as AssignTakesRequest);
   }));
   ipcMain.handle('arrangement:setSceneGain', userIntentHandler('arrangement:setSceneGain', async (_e, sceneId: unknown, gainDb: unknown): Promise<ArrangementIpcReply<true>> => {
@@ -202,13 +202,13 @@ export function registerArrangementHandlers(): void {
     // S-593: on a core project, "Hear without" is the core's session switch (arrangement_set_hear_without's handler).
     const pane = corePane();
     if (pane) return (await pane).coreIpcSetHearWithout(bypassed === true);
-    return noLegacyArrangement<true>();
+    return noLegacyArrangement();
   }));
 
   ipcMain.handle('arrangement:applyOps', userIntentHandler('arrangement:applyOps', async (_e, arrangementId: unknown, ops: unknown, label: unknown) => {
     const pane = corePane();
     if (pane) {
-      if (typeof arrangementId !== 'string' || !isOpArray(ops)) return { ok: false, error: 'applyOps(arrangementId, ops[], label)' };
+      if (typeof arrangementId !== 'string' || !isOpArray(ops)) return { ok: false as const, error: 'applyOps(arrangementId, ops[], label)' };
       return (await pane).coreIpcApplyOps(arrangementId, ops, typeof label === 'string' ? label : 'Edit arrangement');
     }
     return noLegacyArrangement();
@@ -247,16 +247,16 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:play', userIntentHandler('arrangement:play', async (_e, fromSeconds: unknown): Promise<ArrangementIpcReply<true | 'pending'>> => {
     const core = coreIpc();
     if (core) return (await core).coreIpcPlay(typeof fromSeconds === 'number' && Number.isFinite(fromSeconds) ? fromSeconds : undefined);
-    return noLegacyArrangement<true | 'pending'>();
+    return noLegacyArrangement();
   }));
   ipcMain.handle('arrangement:stop', userIntentHandler('arrangement:stop', async (_e, returnToStart: unknown) => {
     const core = coreIpc();
-    return core ? (await core).coreIpcStop(returnToStart === true) : noLegacyArrangement<true>();
+    return core ? (await core).coreIpcStop(returnToStart === true) : noLegacyArrangement();
   }));
   ipcMain.handle('arrangement:seek', userIntentHandler('arrangement:seek', async (_e, seconds: unknown) => {
     const at = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0;
     const core = coreIpc();
-    return core ? (await core).coreIpcSeek(at) : noLegacyArrangement<true>();
+    return core ? (await core).coreIpcSeek(at) : noLegacyArrangement();
   }));
   // S-178: the ruler loop (the editor's markers) — stored per arrangement, applied live.
   ipcMain.handle('arrangement:setLoopRange', userIntentHandler('arrangement:setLoopRange', async (_e, loop: unknown) => {
@@ -264,7 +264,7 @@ export function registerArrangementHandlers(): void {
     const valid = !!l && typeof l.startBeat === 'number' && typeof l.endBeat === 'number' && typeof l.enabled === 'boolean' && Number.isFinite(l.startBeat) && Number.isFinite(l.endBeat);
     const pane = corePane();
     if (pane) {
-      if (!valid || !l) return { ok: false, error: 'loop must be { startBeat, endBeat, enabled }' };
+      if (!valid || !l) return { ok: false as const, error: 'loop must be { startBeat, endBeat, enabled }' };
       return (await pane).coreIpcSetLoopRange({ startBeat: l.startBeat as number, endBeat: l.endBeat as number, enabled: l.enabled as boolean });
     }
     return noLegacyArrangement();
@@ -272,11 +272,11 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:setLoop', userIntentHandler('arrangement:setLoop', async (_e, instanceId: unknown) => {
     const id = typeof instanceId === 'string' && instanceId ? instanceId : null;
     const core = coreIpc();
-    return core ? (await core).coreIpcSetLoop(id) : noLegacyArrangement<true>();
+    return core ? (await core).coreIpcSetLoop(id) : noLegacyArrangement();
   }));
   ipcMain.handle('arrangement:setLevelStreaming', async (_e, enabled: unknown) => {
     const core = coreIpc();
-    return core ? setArrangementLevelStream(enabled === true, (await core).coreIpcLevelStreaming) : noLegacyArrangement<true>();
+    return core ? setArrangementLevelStream(enabled === true, (await core).coreIpcLevelStreaming) : noLegacyArrangement();
   });
   // S-217: the playhead's resync read (the renderer asks ~every 0.75 s while playing; one at a time).
   ipcMain.handle('arrangement:getPosition', async () => {
@@ -285,7 +285,7 @@ export function registerArrangementHandlers(): void {
   });
   ipcMain.handle('arrangement:acknowledgeNewLayer', (_e, trackId: unknown) =>
     // S-661: a core project has no new-layer review list (the view's newLayers is empty there).
-    coreProjectKey() !== null ? Promise.resolve({ ok: true as const, data: true as const }) : (void trackId, noLegacyArrangement<true>())
+    coreProjectKey() !== null ? Promise.resolve({ ok: true as const, data: true as const }) : (void trackId, noLegacyArrangement())
   );
   // The lanes' waveforms (S-101): drawing data only, cached beside the stems.
   ipcMain.handle('arrangement:getPeaks', async (_e, req: unknown) => {

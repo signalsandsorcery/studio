@@ -130,12 +130,11 @@ describe('ArrangementExportDialog', () => {
     fireEvent.change(screen.getByTestId('export-bitdepth'), { target: { value: '16' } });
     fireEvent.change(screen.getByTestId('export-samplerate'), { target: { value: '44100' } });
     fireEvent.click(screen.getByTestId('export-stems'));
-    fireEvent.click(screen.getByTestId('export-ableton'));
     fireEvent.change(screen.getByTestId('export-stem-bitdepth'), { target: { value: '24' } });
     fireEvent.click(screen.getByTestId('export-start'));
     await waitFor(() => expect(calls('arrangement_export')).toHaveLength(1));
     expect(calls('arrangement_export')[0][1]).toEqual({
-      outputs: ['mix', 'master', 'stems', 'ableton'],
+      outputs: ['mix', 'master', 'stems'],
       arrangementId: 'arr-1',
       path: '/Volumes/Masters',
       renderStale: true,
@@ -163,6 +162,14 @@ describe('ArrangementExportDialog', () => {
     expect(screen.getByTestId('export-resampled').textContent).toMatch(/48000 → 44100 Hz.*sas-native-tools/);
     fireEvent.click(screen.getByTestId('export-reveal'));
     expect(reveal).toHaveBeenCalledWith(SUMMARY.folder);
+    expect(screen.queryByTestId('export-not-shown')).toBeNull();
+
+    // A folder that the system cannot show: said, with its path to copy, and gone once it can.
+    reveal.mockResolvedValueOnce({ success: false, error: 'Windows cannot show this folder.' });
+    fireEvent.click(screen.getByTestId('export-reveal'));
+    expect((await screen.findByRole('alert')).textContent).toBe(`Windows cannot show this folder. The files are in: ${SUMMARY.folder}`);
+    fireEvent.click(screen.getByTestId('export-reveal'));
+    await waitFor(() => expect(screen.queryByTestId('export-not-shown')).toBeNull());
   });
 
   // The CANCELLED status arrives on the dialog's next 750 ms poll (real timers: the poll is a setInterval beside async

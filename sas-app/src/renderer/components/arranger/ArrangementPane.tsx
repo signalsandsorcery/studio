@@ -412,7 +412,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   className={btn}
                   data-testid="arrangement-export"
                   disabled={!doc || total === 0}
-                  title="Export the Mix, a master, stems or an Ableton hand-off (rendered offline)"
+                  title="Export the Mix, a master or stems (rendered offline)"
                   onClick={(): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0 })}
                 >
                   Export…

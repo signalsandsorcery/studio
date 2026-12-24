@@ -73,6 +73,21 @@ describe('usePanelBus', () => {
     await waitFor(() => expect(host.getAvailableFx).toHaveBeenCalledTimes(2));
   });
 
+  it('an empty list, as during the first scan, is asked for again when the picker opens next', async () => {
+    const glue = { pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' };
+    const scanned: unknown[] = [];
+    const host = makeHost({ getAvailableFx: jest.fn(async () => [...scanned]) });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus).not.toBeNull());
+    act(() => latest.setFxPickerOpen(true));
+    await waitFor(() => expect(host.getAvailableFx).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.fxLoading).toBe(false));
+    scanned.push(glue);
+    act(() => latest.setFxPickerOpen(false));
+    act(() => latest.setFxPickerOpen(true));
+    await waitFor(() => expect(latest.availableFx).toHaveLength(1));
+  });
+
   it('refreshFx() prefers host.rescanAvailableFx (real re-scan) when available', async () => {
     const rescanAvailableFx = jest.fn(async () => [
       { pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' },

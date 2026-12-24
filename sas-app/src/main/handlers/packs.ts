@@ -96,7 +96,7 @@ export function registerPackHandlers(): void {
       return SamplePackDownloadService.getStatus();
     } catch (error) {
       console.error('[IPC] Failed to get sample pack status:', error);
-      return { status: 'error', progress: 0, message: 'Failed to get status', error: String(error) };
+      return { status: 'error' as const, progress: 0, message: 'Failed to get status', error: String(error) };
     }
   });
 
@@ -179,7 +179,7 @@ export function registerPackHandlers(): void {
       return PackDownloadService.getStatus(packId);
     } catch (error) {
       console.error('[IPC] pack:get-status failed:', error);
-      return { packId, status: 'error', progress: 0, message: '', error: String(error) };
+      return { packId, status: 'error' as const, progress: 0, message: '', error: String(error) };
     }
   });
 

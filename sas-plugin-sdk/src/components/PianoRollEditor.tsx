@@ -12,6 +12,7 @@
  *               / marquee yet.
  *   - keyboard: the grid takes the focus and has a cursor. Arrows move it, Enter adds a note there or removes the one
  *               it stands on, Alt + arrows move that note, Shift + left/right change its length.
+ *   - zoom    : Ctrl / ⌘ + wheel (or a pinch on a trackpad) stretches time about the pointer, as in the Arranger.
  * On load the viewport auto-scrolls to vertically center the note cluster, so a
  * low melody isn't stranded off-screen at the bottom of the pitch range.
  *
@@ -53,6 +54,12 @@ const TOUCH_RESIZE_MIN_PX = 24;
 export const RESIZE_HANDLE_PX = 6;
 /** Max height (px) of the vertical scroll viewport — drives load-time centering. */
 export const SCROLL_MAX_H = 150;
+
+/** How far the wheel stretches time beyond the width that fills the view, and by how much a notch. */
+const MAX_ZOOM = 16;
+const ZOOM_STEP = 1.15;
+/** A pinch on a trackpad arrives as many small wheel events: each counts for as much as the fingers moved. */
+const wheelZoom = (e: WheelEvent): number => clamp(Math.exp((-e.deltaY * (e.deltaMode ? 33 : 1)) / 100), 1 / ZOOM_STEP, ZOOM_STEP);
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
@@ -334,7 +341,11 @@ export function PianoRollEditor({
     return (): void => ro.disconnect();
   }, []);
 
-  const pxPerBeat = effectivePxPerBeat(containerW, totalBeats);
+  // 1 is the width as it comes; a long clip can be drawn narrower too, until all of it is in view.
+  const [zoom, setZoom] = useState(1);
+  const natural = effectivePxPerBeat(containerW, totalBeats);
+  const minZoom = containerW > GUTTER_W && totalBeats > 0 ? Math.min(1, (containerW - GUTTER_W) / totalBeats / natural) : 1;
+  const pxPerBeat = natural * clamp(zoom, minZoom, MAX_ZOOM);
   const gridWidth = totalBeats * pxPerBeat;
   const gridHeight = rowCount * ROW_HEIGHT;
 
@@ -413,6 +424,29 @@ export function PianoRollEditor({
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
   }, [cursor, hi, pxPerBeat, snapState]);
+
+  // The beat under the pointer stays there while the wheel zooms. Not a React handler: those cannot keep the browser from
+  // zooming the whole page as well.
+  const zoomAnchor = useRef<{ beat: number; offset: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.deltaY === 0) return;
+      e.preventDefault();
+      if (dragRef.current) return;
+      const offset = Math.max(GUTTER_W, e.clientX - el.getBoundingClientRect().left);
+      zoomAnchor.current = { beat: (offset + el.scrollLeft - GUTTER_W) / stateRef.current.pxPerBeat, offset };
+      setZoom((was) => clamp(clamp(was, minZoom, MAX_ZOOM) * wheelZoom(e), minZoom, MAX_ZOOM));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return (): void => el.removeEventListener('wheel', onWheel);
+  }, [minZoom]);
+  useLayoutEffect(() => {
+    const at = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (at && scrollRef.current) scrollRef.current.scrollLeft = Math.max(0, GUTTER_W + at.beat * pxPerBeat - at.offset);
+  }, [pxPerBeat]);
 
   const localCoords = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
     const rect = gridRef.current?.getBoundingClientRect();

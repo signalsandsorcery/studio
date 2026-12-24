@@ -9,6 +9,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.
+- **`useTrackExternalFx`**, **`usePanelBus`**: an empty list of effects is asked for again when the picker opens next, so one opened during the first scan does not stay empty.
+- **`PianoRollEditor`**: Ctrl or ⌘ and the wheel (or a pinch on a trackpad) zoom time about the pointer. No new props.
 - **`PianoRollEditor`** works by keyboard: the grid takes the focus, arrows move a cursor, Enter
   adds or removes a note, Alt + arrows move it, Shift + left/right change its length, and a screen
   reader hears what was done. A finger scrolls the empty grid, taps a note in or out, and drags one. No new props.

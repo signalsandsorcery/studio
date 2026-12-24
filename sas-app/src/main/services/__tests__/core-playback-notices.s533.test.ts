@@ -12,6 +12,7 @@
  * cleared when resolved. D-418: nothing here reaches a legacy-engine project (only the core session routes these kinds).
  * The fake core is the S4/S522 fixture plus a scripted lifecycle transcript (no engine, no DB, no real user data).
  */
+import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('../../../audio-engine/engine-client', () => ({
@@ -105,14 +106,14 @@ describe('the words, naming the track and the plugin from the held document', ()
     const step = applyPlaybackNotice([], n, names);
     expect(step?.toast).toEqual({
       severity: 'warning',
-      title: 'Plugin bypassed',
+      title: 'Plugin missing',
       message:
-        `"TAL-BassLine-101" on "Bass" isn't in this Mac's plugin list (not installed, or not found by the last scan), so it is bypassed: the sound passes through without it, live and in renders. Rescan plugins to bring it back.`,
+        `"TAL-BassLine-101" on "Bass" wasn't found on this Mac, so it is bypassed: the sound passes through without it, live and in renders. Install it and start Studio again to bring it back.`,
       sticky: false,
     });
     expect(step?.issues.map((i) => i.key)).toEqual([`pluginNotResolved:${IDS.slotBassSynth}`]);
     const say = (code: string, reason = ''): string => applyPlaybackNotice([], { ...n, code, reason }, names)?.toast?.message ?? '';
-    expect(say('scanRecordAbsent')).toMatch(/can't be found yet: plugins haven't been scanned on this Mac, so it is bypassed.*Rescan plugins/);
+    expect(say('scanRecordAbsent')).toMatch(/can't be found yet: plugins haven't been scanned on this Mac, so it is bypassed.*Start Studio again/);
     expect(say('scanRecordInvalid')).toMatch(/this Mac's plugin list can't be read/);
     expect(say('ambiguous')).toMatch(/matches more than one installed copy of the plugin, so it is bypassed: the sound passes through without it, live and in renders\.$/);
     expect(say('somethingNew', 'the child refused it')).toMatch(/couldn't be loaded \(the child refused it\), so it is bypassed/);
@@ -217,7 +218,7 @@ describe('the words, naming the track and the plugin from the held document', ()
     expect(parsed).toHaveLength(2);
     expect(parseRenderPluginNotices(undefined)).toEqual([]);
     expect(renderPluginWarnings(parsed, names)).toEqual([
-      `PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" can't be found yet: plugins haven't been scanned on this Mac, so the render played it bypassed, as live playback does. Rescan plugins, then render again to include it.`,
+      `PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" can't be found yet: plugins haven't been scanned on this Mac, so the render played it bypassed, as live playback does. Start Studio again, then render again to include it.`,
     ]);
   });
 });
@@ -253,7 +254,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 's533-export-'));
     fake.onOutputWritten = (outputPath): void => {
       expect(path.resolve(outputPath).startsWith(path.resolve(dir) + path.sep)).toBe(true);
-      fs.writeFileSync(outputPath, 'completed mock output');
+      writeFloatWavSync(outputPath, new Float32Array(2), 2, 48_000);
     };
   });
   afterEach(() => {
@@ -291,7 +292,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const ch = r.data.changes as { warnings: string[]; bypassedPlugins?: unknown[] };
-    expect(ch.warnings).toEqual([expect.stringMatching(/^PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" isn't in this Mac's plugin list.*played it bypassed/)]);
+    expect(ch.warnings).toEqual([expect.stringMatching(/^PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" wasn't found on this Mac, so its track is silent in the render.*render again/)]);
     expect(ch.bypassedPlugins).toEqual([{ sceneId: IDS.verse, trackId: IDS.bass, slotId: IDS.slotBassSynth, code: 'notInScanRecord', reason: notice.reason }]);
   });
 
@@ -306,7 +307,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     expect(summary).not.toBeNull();
     if (!summary) return;
     const shown = summaryWarnings(summary);
-    expect(shown).toEqual(expect.arrayContaining([{ code: 'PLUGIN_BYPASSED', text: expect.stringMatching(/^"TAL-BassLine-101" on "Bass" isn't in this Mac's plugin list/) }]));
+    expect(shown).toEqual(expect.arrayContaining([{ code: 'PLUGIN_BYPASSED', text: expect.stringMatching(/^"TAL-BassLine-101" on "Bass" wasn't found on this Mac/) }]));
   });
 
   it('a plugin that did not hand over its settings, and a code this app does not know, reach the Export dialog in words', async () => {
@@ -529,8 +530,8 @@ describe('the session keeps the live notices on the open core project', () => {
     expect(r).toMatchObject({ success: true });
     const cur = getCurrentCoreProject();
     expect(cur?.playbackIssues?.map((i) => i.key)).toEqual([`pluginNotResolved:${SLOT}`, 'zoneOverBudget']);
-    expect(toasts.map((t) => t.title)).toEqual(expect.arrayContaining(['Plugin bypassed', 'Some samples are silent']));
-    expect(toasts.find((t) => t.title === 'Plugin bypassed')?.message).toMatch(/^"Diva" on "Bass" isn't in this Mac's plugin list/);
+    expect(toasts.map((t) => t.title)).toEqual(expect.arrayContaining(['Plugin missing', 'Some samples are silent']));
+    expect(toasts.find((t) => t.title === 'Plugin missing')?.message).toMatch(/^"Diva" on "Bass" wasn't found on this Mac/);
     expect(toasts.find((t) => t.title === 'Some samples are silent')?.message).toMatch(/^The sampler on "Drums" won't play live/);
   });
 
