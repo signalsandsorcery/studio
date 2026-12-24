@@ -28,7 +28,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 import { inTurn, tryParseTimeSignature } from '@signalsandsorcery/plugin-sdk';
 import { invokeSas } from './sas-tool-handler';
-import type { AgentNextStep, ToolExecutor, ToolExecutionResult } from './agent-loop';
+import type { AgentNextStep, AgentTurn, ToolExecutor, ToolExecutionResult } from './agent-loop';
 import {
   ASK_USER_TOOL_NAME,
   CHAT_TASK_LEDGER_TOOL_NAME,
@@ -250,7 +250,7 @@ export async function buildPanelTools(
     return deferredCache.get(toolName) ?? null;
   }
 
-  const executor: ToolExecutor = async (name, args, onProgress) => {
+  const executor: ToolExecutor = async (name, args, onProgress, turn) => {
     if (name === ASK_USER_TOOL_NAME) {
       // Synthetic tool — bypass the CLI subprocess entirely. The host
       // callback is what surfaces the question to the user and waits for
@@ -379,7 +379,7 @@ export async function buildPanelTools(
       };
     }
 
-    return executeInProcess(host, name, params, inProcessTimeoutMs);
+    return executeInProcess(host, name, params, inProcessTimeoutMs, turn);
   };
 
   return { tools, executor };
@@ -403,13 +403,8 @@ export async function executeInProcess(
   name: string,
   params: Record<string, unknown>,
   timeoutMs: number,
+  turn?: AgentTurn,
 ): Promise<ToolExecutionResult> {
-  type ExecuteAppToolWithOpts = (
-    name: string,
-    params: Record<string, unknown>,
-    opts?: { provenance?: 'agent' | 'user' },
-  ) => ReturnType<PluginHost['executeAppTool']>;
-
   let timer: ReturnType<typeof setTimeout> | undefined;
   const watchdog = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -427,8 +422,9 @@ export async function executeInProcess(
     // The third (opts) argument is SDK 2.18.0; older hosts simply ignore
     // extra arguments, so this is safe across host versions.
     const res = await Promise.race([
-      (host.executeAppTool as ExecuteAppToolWithOpts)(name, params, {
+      host.executeAppTool(name, params, {
         provenance: 'agent',
+        ...turn,
       }),
       watchdog,
     ]);

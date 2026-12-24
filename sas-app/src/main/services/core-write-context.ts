@@ -57,7 +57,7 @@ export const READ_YOUR_WRITES_BOUND_MS = 2_000;
 export const VIEW_MAY_LAG = 'The change is applied; the project view may take a moment to show it.';
 
 /** The context a top-level call opens (see the header for the group rule). */
-export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string): CoreWriteContext {
+export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string, request?: string): CoreWriteContext {
   const explicit = gesture !== undefined ? coreGroupToken(gesture) : null;
   const runId =
     actor.kind === 'agent' && actor.runId !== undefined && actor.runId.trim() !== '' && (openRun(actor.runId) || pluginTurn(actor)) ? actor.runId : undefined;
@@ -68,6 +68,8 @@ export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: st
     actor: coreActorString(actor),
     ...(group ? { group } : {}),
     ...(runId !== undefined ? { runId } : {}),
+    ...(runId !== undefined && pluginTurn(actor) ? { turn: true as const } : {}),
+    ...(request !== undefined ? { request } : {}),
     ...(projectRef !== undefined ? { projectRef } : {}),
     seqs: [],
   };
@@ -157,11 +159,36 @@ function learnReply(seq: number, openEpoch: string | undefined): void {
   if (openEpoch !== undefined) peekCoreDocumentStore()?.noteReply(seq, openEpoch);
 }
 
+/** The panel turns that changed the document, newest last: Undo inside such a turn would take back its own work. */
+const wroteInTurn = new Set<string>();
+function noteTurn({ turn, group }: CoreWriteContext): void {
+  if (!turn || group === undefined) return;
+  wroteInTurn.delete(group);
+  wroteInTurn.add(group);
+  if (wroteInTurn.size > 64) wroteInTurn.delete(wroteInTurn.values().next().value!);
+}
+
+/** Whether Undo is refused here: in an agent's run, and in a panel's turn once it changed something itself. */
+export function undoIsOwnWork(): boolean {
+  const ctx = storage.getStore();
+  if (ctx?.runId === undefined) return false;
+  return !ctx.turn || (ctx.group !== undefined && wroteInTurn.has(ctx.group));
+}
+
 function note(seq: number): void {
   const ctx = storage.getStore();
   if (!ctx) return;
   ctx.seqs.push(seq);
   if (ctx.group !== undefined) noteCoreGroupWrite(ctx.group, seq);
+  ctx.wrote = true;
+  noteTurn(ctx);
+}
+
+/** An Undo or Redo step is written too, but it is no work of the turn. */
+function noteStep(seq: number): void {
+  const ctx = storage.getStore();
+  if (!ctx) return;
+  ctx.seqs.push(seq);
   ctx.wrote = true;
 }
 
@@ -175,7 +202,9 @@ export function noteCoreCheckpointWrite(seq: number, check: () => void): void {
 /** S-578: a façade write the core accepted (it carries no seq the app can note) marks the context as written. */
 export function noteCoreWrite(): void {
   const ctx = storage.getStore();
-  if (ctx) ctx.wrote = true;
+  if (!ctx) return;
+  ctx.wrote = true;
+  noteTurn(ctx);
 }
 
 // A reply still belongs to the originating command after a reopen. Its
@@ -303,11 +332,11 @@ export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: s
     return r;
   }
   if (!current()) {
-    if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
+    if (!('changed' in r.data) || r.data.changed) noteStep(r.data.seq);
     return { ok: true, data: { ...r.data, caughtUp: false } };
   }
   learnReply(r.data.seq, r.data.openEpoch);
-  note(r.data.seq);
+  noteStep(r.data.seq);
   const caughtUp = await awaitCoreSeq(r.data.seq);
   if (before && caughtUp) await (await import('./scene-after-undo')).keepSceneSelected(before);
   return { ok: true, data: { ...r.data, caughtUp } };

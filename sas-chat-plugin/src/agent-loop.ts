@@ -97,10 +97,19 @@ export interface WorkflowProgressItem {
  * sitting silent until close. Best-effort: dropping the callback or
  * never invoking it must not affect correctness.
  */
+/** One request of the musician and all the calls it takes. */
+export interface AgentTurn {
+  /** Names the turn for the host, which makes its changes one Undo step. */
+  runId: string;
+  /** What was asked for: the step is called by it. */
+  request: string;
+}
+
 export type ToolExecutor = (
   name: string,
   args: Record<string, unknown>,
-  onProgress?: (chunk: ToolProgressChunk) => void
+  onProgress?: (chunk: ToolProgressChunk) => void,
+  turn?: AgentTurn
 ) => Promise<ToolExecutionResult>;
 
 export type AgentLoopEvent =
@@ -534,6 +543,7 @@ export class AgentLoop {
     emit: (event: AgentLoopEvent) => void,
     abortSignal: Promise<'aborted'>
   ): Promise<AgentLoopResult> {
+    const turn: AgentTurn = { runId: `run_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, request: userMessage };
     // Race a promise against the run's abort signal. Original rejections are
     // captured and rethrown (existing error paths unchanged); when the abort
     // wins, the abandoned promise chain is already settled-capture-wrapped so
@@ -777,7 +787,7 @@ export class AgentLoop {
         };
         let raced: ToolExecutionResult | 'aborted';
         try {
-          raced = await raceAbort(this.toolExecutor(name, args, onProgress));
+          raced = await raceAbort(this.toolExecutor(name, args, onProgress, turn));
         } catch (err) {
           const stderr = err instanceof Error ? err.message : String(err);
           raced = { success: false, exitCode: -1, stdout: '', stderr };

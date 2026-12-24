@@ -53,6 +53,7 @@ import {
   type CoreToolClass,
 } from '../tools/tool-core-classification';
 import { coreWriteContextFor, currentCoreWrite, runInCoreWrite, type CoreWriteContext } from './core-write-context';
+import { nameCoreGroup } from './core-step-labels';
 import { runCoreRouted } from './core-routed-call';
 import { readOnlyCoreResult, recordingPreviewRefusal, unsupportedInCoreResult } from '../tools/lib/core-tool-result';
 import { corePackageWriteRefusal } from './core-package-guard';
@@ -96,6 +97,8 @@ export interface ExecuteOptions {
    * step. Ignored on legacy projects.
    */
   coreGroup?: string;
+  /** What the musician asked for, on a call that belongs to an agent's turn: the turn's undo step is called by it. */
+  coreRequest?: string;
 }
 
 // S-390: the execute context (and its AsyncLocalStorage) moved to ./execute-context so the event bus can read it
@@ -604,11 +607,14 @@ export class ToolRegistry {
     // intents get); nested calls inherit it with the execute context.
     const outer = coreOpen && inheritedContext !== undefined ? currentCoreWrite() : undefined;
     if (outer) outer.partOfMore = true;
-    const coreWrite: CoreWriteContext | undefined = coreOpen ? outer ?? coreWriteContextFor(actor, intentId, options?.coreGroup) : undefined;
+    const coreWrite: CoreWriteContext | undefined = coreOpen ? outer ?? coreWriteContextFor(actor, intentId, options?.coreGroup, options?.coreRequest) : undefined;
     const runWithContext = <R>(fn: () => Promise<R>): Promise<R> =>
       executeContextStorage.run({ provenance, actor, intentId }, () =>
         coreWrite !== undefined
-          ? runInCoreWrite(coreWrite, () => runWithConsentScope(consentScope, fn))
+          ? runInCoreWrite(coreWrite, () => runWithConsentScope(consentScope, fn)).finally(() => {
+              // Last, because the writes of the call have names of their own and the newest name counts.
+              if (coreWrite.group !== undefined && coreWrite.request !== undefined) nameCoreGroup(coreWrite.group, coreWrite.request);
+            })
           : runWithConsentScope(consentScope, fn)
       );
 

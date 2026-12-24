@@ -38,7 +38,7 @@ import {
 import { randomUUID } from 'crypto';
 import { META_REGISTRY, checkMetaValue } from '../../services/core-meta';
 import { CORE_HISTORY_LIMIT_MAX, coreIntentClient, INTENT_SKIPPED, type CoreHistoryStep, type CoreIntent, type CoreWriteFailure } from '../../services/core-intents';
-import { VIEW_MAY_LAG, currentCoreWrite, stepCore, submitCoreIntents } from '../../services/core-write-context';
+import { VIEW_MAY_LAG, stepCore, submitCoreIntents, undoIsOwnWork } from '../../services/core-write-context';
 import { takeBackNewTrack } from '../../services/core-step-take-back';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { coreFailureResult, type CoreTargetKind } from '../lib/core-tool-result';
@@ -955,7 +955,7 @@ function stepHandler(undo: boolean): CoreToolHandler {
   return async (): Promise<OperationResult> => {
     const d = docOf(action);
     if ('fail' in d) return d.fail;
-    if (currentCoreWrite()?.runId !== undefined) {
+    if (undoIsOwnWork()) {
       return {
         success: false,
         action,

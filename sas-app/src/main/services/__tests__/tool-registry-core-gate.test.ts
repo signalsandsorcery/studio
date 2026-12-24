@@ -338,6 +338,38 @@ describe('a core project open', () => {
     ]);
   });
 
+  describe('one request to the chat', () => {
+    const turn = (runId: string, request: string) => ({
+      actor: { participantId: 'plugin:sas-chat', kind: 'agent', surface: 'plugin', verified: true, runId } as Actor, coreRequest: request,
+    });
+    const undone = (fake: ReturnType<typeof installFakeCore>): unknown[] => fake.calls.filter((c) => c.method === 'intent.undo');
+
+    it('is one Undo step, called by the request whatever its calls are called', async () => {
+      const fake = installFakeCore();
+      const asked = turn('run_one', 'mute the bass and the lead');
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, asked);
+      fake.now += 60_000;
+      await registry.execute('dsl_track_mute', { trackId: IDS.lead, mute: true }, asked);
+      const seqs = fake.submits().length;
+      const step = await registry.execute('user_undo', {}, { provenance: 'user' });
+      expect(step.changes).toMatchObject({ label: 'mute the bass and the lead' });
+      expect((step.changes as { steps: number[] }).steps).toHaveLength(seqs);
+      expect(seqs).toBe(2);
+    });
+
+    it('takes back the request before it when asked to, and never its own work', async () => {
+      const fake = installFakeCore();
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, turn('run_one', 'mute the bass'));
+      const next = turn('run_two', 'undo that and mute the lead');
+      const step = await registry.execute('user_undo', {}, next);
+      expect(step).toMatchObject({ success: true, changes: { label: 'mute the bass' } });
+      expect(undone(fake)).toHaveLength(1);
+      await registry.execute('dsl_track_mute', { trackId: IDS.lead, mute: true }, next);
+      expect(await registry.execute('user_undo', {}, next)).toMatchObject({ success: false, error: 'undo_in_run' });
+      expect(undone(fake)).toHaveLength(1);
+    });
+  });
+
   it('N5: fs_write_file into the open package is refused; elsewhere it runs', async () => {
     installFakeCore();
     const inside = await registry.execute('fs_write_file', { path: `${coreState().path}/project.json`, content: '{}' }, { provenance: 'agent' });
