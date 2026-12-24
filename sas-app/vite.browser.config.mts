@@ -9,7 +9,7 @@ const __dirname = dirname(__filename);
 // The preview server answers for /studio as the production gateway does (isolation headers, index.html for every
 // path that names no file). A CommonJS script, so Jest can load it too: scripts/__tests__/studio-gateway-mirror.test.ts.
 const { studioGatewayMirrorPlugin } = createRequire(import.meta.url)('./scripts/studio-gateway-mirror.js');
-const { loopEnginePlugin } = createRequire(import.meta.url)('./scripts/check-loop-web.js');
+const { loopEnginePlugin, loopEngineSha256 } = createRequire(import.meta.url)('./scripts/check-loop-web.js');
 
 export default defineConfig({
   plugins: [react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
@@ -88,6 +88,7 @@ export default defineConfig({
     exclude: ['electron', 'fs', 'path', 'crypto', 'os', 'util', 'stream', 'buffer', 'child_process'],
   },
   define: {
+    'process.env.LOOP_ENGINE_SHA256': JSON.stringify(loopEngineSha256()),
     'process.env.VITE_ENABLE_LOOP_WORKSTATION': JSON.stringify('false'),
     'process.env.VITE_ENABLE_TEST_SERVER': JSON.stringify('false'),
     'process.env': {},

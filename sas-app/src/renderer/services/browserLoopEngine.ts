@@ -22,14 +22,17 @@ type Call = { call: 'read'; file: Uint8Array }
 const FOLDER = '/studio/loop-web/';
 const TIMEOUT_MS = 60_000;
 
+/** The module this page was built with: the pinned one, or one that was built from the same source on another computer. */
+const SHA256 = process.env.LOOP_ENGINE_SHA256 || pin.sha256;
+
 const NOT_LOADED = 'the part of Studio that reads and fits loops could not be loaded. Check your internet connection and try again';
 
 async function loadModule(): Promise<WebAssembly.Module> {
-  const reply = await fetch(`${FOLDER}loop_web.wasm?v=${pin.sha256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  const reply = await fetch(`${FOLDER}loop_web.wasm?v=${SHA256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
     .catch(() => { throw Error(NOT_LOADED); });
   const bytes = new Uint8Array(await reply.arrayBuffer());
   // The gateway answers a missing file with the app's page and status 200, so the digest is the check.
-  if (!reply.ok || await sha256Hex(bytes) !== pin.sha256) throw Error(NOT_LOADED);
+  if (!reply.ok || await sha256Hex(bytes) !== SHA256) throw Error(NOT_LOADED);
   return WebAssembly.compile(bytes);
 }
 
@@ -40,7 +43,7 @@ let queue: Promise<unknown> = Promise.resolve();
 
 function start(): Promise<Worker> {
   return worker ??= loadModule().then(module => {
-    const next = new Worker(`${FOLDER}worker.js?v=${pin.sha256.slice(0, 12)}`);
+    const next = new Worker(`${FOLDER}worker.js?v=${SHA256.slice(0, 12)}`);
     next.postMessage({ module });
     return next;
   }).catch((error: unknown) => {
