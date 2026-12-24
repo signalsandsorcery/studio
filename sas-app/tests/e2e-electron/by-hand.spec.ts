@@ -1,14 +1,18 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project, rows, standsStill, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, panel, PARTS, play, reopen, silent, tool } from './tones';
+import { compose, heard, master, panel, PARTS, play, reopen, silent, tone, tool } from './tones';
 
 /*
  * What a musician does by hand many times a day and only tools did in the other specs: naming and deleting a scene,
- * copying a track to a loop before it is taken, and making a transition scene.
+ * copying a track, making a transition scene, and listening to a loop before it is taken.
  */
 
+const LOOPS = '@signalsandsorcery/loops';
 type Scene = { id: string; length_bars: number };
 const scenes = async (page: Page) => (await project(page)).scenes as Scene[];
 const step = (page: Page, which: 'undo' | 'redo') => page.evaluate(which =>
@@ -80,5 +84,35 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
     await reopen(page, sceneId);
     await expect.poll(async () => (await names(page)).sort(), 'the names, and no transition').toEqual(named);
     expect(await panel(page, SYNTH, sceneId, 'getPluginTracks'), 'the copy is saved').toHaveLength(2);
+  });
+
+  test('a loop of the library on this computer is listened to and stopped, and stays out of the scene', async ({ page, electronApp }) => {
+    // The library is a folder; the one a musician downloads has nine hundred loops, this one has one.
+    const home = String(await electronApp.evaluate(() => process.env.HOME));
+    expect(home, 'the profile is not the one of this account').not.toBe(userInfo().homedir);
+    const library = join(home, 'Library', 'Application Support', 'signals-and-sorcery', 'sample-packs', 'loops');
+    test.skip(process.platform !== 'darwin', 'the folder is named for macOS');
+    expect(existsSync(library), 'an empty profile').toBe(false);
+    try {
+      mkdirSync(join(library, '120'), { recursive: true });
+      writeFileSync(join(library, '120', 'Tone.wav'), tone(600, 0.1));
+      writeFileSync(join(library, '_pack-version.json'), JSON.stringify({ packId: 'sas-loop-library', version: '1' }));
+      const { sceneId } = await compose(page, name => name, []);
+      await openPanel(page, 'samples');
+      await page.getByTestId('add-sample-button').click();
+      const row = page.getByTestId('sample-picker').getByText('Tone.wav');
+      await expect(row, 'the picker lists it').toBeVisible();
+      const listen = page.getByTestId('sample-picker').getByTestId('sample-preview-button');
+      await expect(listen, 'one loop').toHaveCount(1);
+      await silent(page, 'nothing plays yet');
+      await standsStill(listen);
+      await listen.click();
+      await expect.poll(() => master(page), 'the loop is heard').toBeGreaterThan(-40);
+      await listen.click();
+      await silent(page, 'the loop is stopped');
+      expect(await panel(page, LOOPS, sceneId, 'getPluginTracks'), 'only listened to').toEqual([]);
+    } finally {
+      rmSync(library, { recursive: true, force: true });
+    }
   });
 });

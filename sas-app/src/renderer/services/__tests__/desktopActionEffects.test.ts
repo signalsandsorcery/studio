@@ -146,6 +146,8 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['export-dialog', 'every kind of file, then at once another export', [
     'arrangement.export',
   ]],
+  ['by-hand', 'a loop of the library on this computer is listened to and stopped, and stays out of the scene',
+    ['pluginHost:previewSample', 'pluginHost:stopPreview']],
   ['sound-by-hand', 'alternatives, an anchored mix, an animation taken away, a section pasted after a reload, an export stopped', [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.exportCancel', 'pluginHost:groupTrackAlternatives',
     'pluginHost:removeAnimation', 'pluginHost:removeTrackAlternative', 'pluginHost:setAltGroupPinned',
@@ -168,7 +170,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'deckAssignment.markLoaded', 'loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset',
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'masterMonitor.loadFx', 'masterMonitor.moveFx',
     'masterMonitor.removeFx', 'masterMonitor.rescanAvailableFx', 'masterMonitor.setFxEnabled',
-    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:previewSample', 'pluginHost:stopPreview', 'pluginHost:applyManagedFxPreset',
+    'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
     'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
     'pluginHost:copyTrackFxFrom', 'pluginHost:deckStop',
     'pluginHost:disengagePanelBus',
@@ -255,7 +257,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'does nothing on Desktop, whose page does not vanish under the musician; Web has the test': ['pluginHost:noteEdit'],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 225;
+const UNSEEN_COUNT = 223;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);
