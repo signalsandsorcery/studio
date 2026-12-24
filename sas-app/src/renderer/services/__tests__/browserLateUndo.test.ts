@@ -36,9 +36,9 @@ const song = async (): Promise<{ api: Shim; id: string }> => {
 const now = async (api: Shim, id: string) => {
   const { project } = await api.projectBinding.getCurrentProject();
   const [track] = (await api.pluginHost.invoke(BASS, 'getPluginTracks', [], SCENE) as { id: string; volume: number }[]).filter((t) => t.id === id);
-  const { clips } = await api.pluginHost.invoke(BASS, 'readMidiNotes', [id], SCENE) as { clips: { notes: { pitch: number }[] }[] };
+  const { notes } = await api.pluginHost.invoke(BASS, 'readMidiNotes', [id], SCENE) as { notes: { pitch: number }[] };
   const [scene] = project.scenes;
-  return { name: scene.displayName ?? scene.name, volume: track.volume, notes: clips.flatMap((c) => c.notes.map((n) => n.pitch)) };
+  return { name: scene.displayName ?? scene.name, volume: track.volume, notes: notes.map((n) => n.pitch) };
 };
 const BEFORE = { name: 'Verse', volume: 0.5, notes: [40] };
 

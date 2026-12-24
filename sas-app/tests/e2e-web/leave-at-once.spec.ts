@@ -121,8 +121,11 @@ test('leaving at once: they are there after the browser ended the page a moment 
     const next = await webContext.newPage();
     await end(page, browserName);
     const from = Date.now();
-    await launchStudio(next, { e2eTestMode: true });
-    console.log(`MEASURED ${browserName}: the next page was ready after ${Date.now() - from} ms`);
+    await launchStudio(next, { e2eTestMode: true, dismissModal: false });
+    await apiReady(next);
+    const took = Date.now() - from;
+    console.log(`MEASURED ${browserName}: the next page was ready after ${took} ms`);
+    expect(took, 'the ended page keeps the next one from nothing').toBeLessThan(4000); // a page waits 5 s at most for the edits of another open one
     return next;
   };
   let page = await webContext.newPage();
