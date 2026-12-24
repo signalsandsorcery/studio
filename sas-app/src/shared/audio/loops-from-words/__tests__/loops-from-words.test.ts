@@ -1,4 +1,4 @@
-import { readSound, writeSound, harvestLoops, closeLoop, type LoopHarvest } from '../cut';
+import { readSound, writeSound, harvestLoops, closeLoop, madeFrom, type LoopHarvest } from '../cut';
 import { findBeat, findHits, findNotes, compareHarmony } from '../measure';
 import { chordsByBar, chordTones, describe as wordsFor, mostBars, partsAround, passesFor, planLoops, type LoopPlan, type LoopWish } from '../wish';
 import { madeSound, madeWav, plainStretch, type Part } from './made-sound';
@@ -20,9 +20,9 @@ const harvest = (part: Partial<Part>, over: Partial<LoopWish> = {}): Promise<Loo
 describe('what is asked for', () => {
   it('sends key, tempo, meter and the chords bar by bar, written out often enough for several loops', () => {
     const { request, passes } = planOf();
-    // 8 s a pass: four written out are 32 s, and the service plays them twice.
-    expect(passes).toBe(8);
-    expect(request).toMatchObject({ generation: 'song', bpm: 120, key: 'A minor', time_sig: '4/4', bar_count: 16, instrumental: true });
+    // 8 s a pass: eleven fit into 90 s, and a longer recording costs no more.
+    expect(passes).toBe(11);
+    expect(request).toMatchObject({ generation: 'song', bpm: 120, key: 'A minor', time_sig: '4/4', bar_count: 44, instrumental: true });
     expect((request.chord_timeline as unknown[]).slice(3, 6)).toEqual([
       { symbol: 'G', start_qn: 12, end_qn: 16 }, { symbol: 'Am', start_qn: 16, end_qn: 20 }, { symbol: 'F', start_qn: 20, end_qn: 24 }]);
   });
@@ -37,10 +37,9 @@ describe('what is asked for', () => {
     expect(planOf({ bpm: 92.5 })).toMatchObject({ bpm: 92.5, askedBpm: 93 });
   });
 
-  it.each([[4, 8], [8, 8], [16, 4], [40, 2], [80, 2]])('a pass of %d s comes back %d times', (seconds, passes) => {
+  it.each([[4, 22], [8, 11], [16, 5], [40, 2], [80, 2]])('a pass of %d s comes back %d times', (seconds, passes) => {
     const found = passesFor(seconds, 45);
-    if (seconds > 4) expect(found.passes).toBe(passes);
-    expect(found.passes).toBeGreaterThan(1);
+    expect(found.passes).toBe(passes);
     expect(found.passes).toBe(found.written * Math.max(1, Math.ceil(45 / (found.written * seconds))));
   });
 
@@ -86,7 +85,7 @@ describe('the loops', () => {
     expect(missed).toEqual([]);
     expect(loops).toHaveLength(4);
     // The first pass and the last one come after the others.
-    expect(loops.slice(0, 2).map(({ pass }) => pass).sort()).toEqual([1, 2]);
+    expect(loops.slice(0, 2).map(({ passes }) => passes[0]).sort()).toEqual([1, 2]);
     for (const { wav, unknown, measured } of loops) {
       expect(readSound(wav).channels[0]).toHaveLength(8 * 48_000);
       expect(unknown).toEqual([]);
@@ -163,8 +162,62 @@ describe('what does not match is not offered', () => {
 
   it('only the pass with the wrong bar', async () => {
     const { loops, missed } = await harvest({ instead: { 6: 'Eb' } });
-    expect(loops.map(({ pass }) => pass).sort()).toEqual([0, 2, 3]);
-    expect(missed.map(({ pass, misses }) => [pass, misses])).toEqual([[1, ['Other chords in bar 3.']]]);
+    expect(loops.map(({ passes }) => passes[0]).sort()).toEqual([0, 2, 3]);
+    expect(missed.map(({ passes, misses }) => [passes[0], misses])).toEqual([[1, ['Other chords in bar 3.']]]);
+  });
+});
+
+describe('a loop put together', () => {
+  /** Three passes, and each has another wrong bar: the second, the third, the fourth. */
+  const instead = { 1: 'Eb', 6: 'Eb', 11: 'Eb' };
+
+  it('takes the good bars when no whole pass matches, with as few changes as possible, and says so', async () => {
+    const { loops, missed } = await harvest({ passes: 3, instead });
+    expect(missed.map(({ measured }) => measured.wrongBars).sort()).toEqual([[2], [3], [4]]);
+    expect(loops).toHaveLength(1);
+    const [{ passes, wav, measured }] = loops;
+    expect(measured.wrongBars).toEqual([]);
+    expect(madeFrom(loops[0])).toBe('Put together from two passes.');
+    passes.forEach((pass, bar) => expect(pass * 4 + bar in instead).toBe(false));
+    // From bar to bar and round again: two changes are the fewest.
+    expect(passes.filter((pass, bar) => pass !== passes[(bar + 3) % 4])).toHaveLength(2);
+    expect(readSound(wav).channels[0]).toHaveLength(8 * 48_000);
+  });
+
+  it('has no jump and no gap where it changes', async () => {
+    const { loops: [{ wav }] } = await harvest({ passes: 3, instead });
+    const { channels: [x], rate } = readSound(wav);
+    const [whole] = (await harvest({ passes: 3 })).loops;
+    const { channels: [played] } = readSound(whole.wav);
+    const around = (y: Float32Array, line: number): number[] => Array.from({ length: Math.round(0.06 * rate) }, (_, i) => y[(line - Math.round(0.03 * rate) + i + y.length) % y.length]);
+    const steps = (y: number[]): number => Math.max(...y.slice(1).map((value, i) => Math.abs(value - y[i])));
+    const power = (y: number[]): number => y.slice(0, y.length / 2).reduce((sum, value) => sum + value * value, 0);
+    for (let bar = 0; bar < 4; bar += 1) {
+      const [here, there] = [around(x, bar * 2 * rate), around(played, bar * 2 * rate)];
+      expect(steps(here)).toBeLessThan(1.5 * steps(there));
+      expect(power(here)).toBeGreaterThan(0.5 * power(there));
+    }
+  });
+
+  it('is not made when two whole passes match', async () => {
+    const { loops } = await harvest({ passes: 4, instead: { 1: 'Eb', 6: 'Eb' } });
+    expect(loops.map(madeFrom)).toEqual([null, null]);
+  });
+
+  it('comes after the one whole pass that matches', async () => {
+    const { loops } = await harvest({ passes: 3, instead: { 1: 'Eb', 11: 'Eb' } });
+    expect(madeFrom(loops[0])).toBeNull();
+    expect(loops[0].passes).toEqual([1, 1, 1, 1]);
+  });
+
+  it('is not made of notes that are held over the bar line', async () => {
+    const { loops } = await harvest({ passes: 3, hits: 0, instead });
+    expect(loops).toEqual([]);
+  });
+
+  it('is not made when no pass has a bar right', async () => {
+    const { loops } = await harvest({ passes: 3, instead: { 1: 'Eb', 5: 'Eb', 9: 'Eb' } });
+    expect(loops).toEqual([]);
   });
 });
 

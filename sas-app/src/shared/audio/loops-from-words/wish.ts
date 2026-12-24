@@ -8,6 +8,7 @@ import { DRUM_ROLES } from '../../../music-engine/constants/instrument-classific
 import { chordForService } from '../../sasplay/song-bridge';
 import type { PluginChordTiming, PluginConcurrentTrackInfo } from '../../types/plugin-sdk.types';
 import { parseTimeSignature } from '../../utils/time-signature';
+import { LIMITS } from './limits';
 
 export interface LoopWish {
   /** The person's own words. */
@@ -61,8 +62,6 @@ const [LEAST_BPM, MOST_BPM] = [60, 200];
 const LEAST_SONG = 45;
 const MOST_ASKED_BARS = 256;
 const MOST_CHORDS = 512;
-/** More is a large file for a phone, and less leaves few loops to choose from. */
-const [ENOUGH_SECONDS, MOST_SECONDS] = [60, 90];
 
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = (midi: number): string => NOTES[midi % 12] + String(Math.floor(midi / 12) - 1);
@@ -128,8 +127,9 @@ export function chordsByBar(chords: readonly PluginChordTiming[], quartersPerBar
 }
 
 /**
- * How many passes to write out. The service repeats what is shorter than 45 seconds by itself; a pattern that is written out
- * several times brings more of them. At least two, wherever they fit: a loop closes with the sound that came before it.
+ * How many passes to ask for: as many as fit. A request costs the same whatever its length, and each pass is one more chance
+ * that a bar has the right chord. The service repeats what is shorter than 45 seconds by itself; beyond that the pattern is
+ * written out several times. At least two passes even where that is longer: a loop closes with the sound that came before it.
  */
 export function passesFor(seconds: number, most: number): { written: number; passes: number } {
   const all = Array.from({ length: Math.max(1, most) }, (_, i) => {
@@ -137,14 +137,13 @@ export function passesFor(seconds: number, most: number): { written: number; pas
     return { written, passes: written * Math.max(1, Math.ceil(LEAST_SONG / (written * seconds) - 1e-9)) };
   });
   const several = all.filter(({ passes }) => passes > 1);
-  const fitting = several.filter(({ passes }) => passes * seconds <= MOST_SECONDS + 1e-9);
-  return fitting.find(({ passes }) => passes * seconds >= ENOUGH_SECONDS)
-    ?? fitting.reduce<{ written: number; passes: number } | null>((best, one) => (best && best.passes >= one.passes ? best : one), null)
+  const fitting = several.filter(({ passes }) => passes * seconds <= LIMITS.recording + 1e-9);
+  return fitting.reduce<{ written: number; passes: number } | null>((best, one) => (best && best.passes >= one.passes ? best : one), null)
     ?? several[0] ?? all[0];
 }
 
 /** What is said beside the person's words. The words are never cut: a sentence of ours that does not fit is left out. */
-export function describe({ words, genre, around, drums, voice }: Pick<LoopWish, 'words' | 'genre' | 'around' | 'drums' | 'voice'>): string {
+export function describe({ words, genre, around, drums, voice }: Pick<LoopWish, 'words' | 'genre' | 'around' | 'drums' | 'voice'>, again?: { bars: number; times: number }): string {
   const own = words.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
   const withDrums = around.some(({ role }) => isDrums(role));
   const withBass = around.some(({ role }) => isBass(role));
@@ -157,6 +156,7 @@ export function describe({ words, genre, around, drums, voice }: Pick<LoopWish, 
     ...(drums ? [] : ['No drums and no percussion']),
     ...(voice ? [] : ['No voice']),
     ...(withBass && !/\bbass\b/i.test(own) ? ['No bass line'] : []),
+    ...(again ? [`The same ${again.bars === 1 ? 'bar plays' : `${again.bars} bars play`} ${again.times} times in a row without a break`] : []),
     'The same level and the same sound from beginning to end: no intro, no build, no fade',
     ...(genre ? [`Style of the track: ${genre}`] : []),
     ...(playing.length ? [`Already playing, leave room for it: ${playing.join(', ')}`] : []),
@@ -168,7 +168,7 @@ export function describe({ words, genre, around, drums, voice }: Pick<LoopWish, 
 }
 
 /** The longest loop in whole bars that can be asked for at this tempo. */
-export const mostBars = (bpm: number, meter: string): number => Math.max(1, Math.floor((MOST_SECONDS * bpm) / 60 / parseTimeSignature(meter).quarterNotesPerBar + 1e-6));
+export const mostBars = (bpm: number, meter: string): number => Math.max(1, Math.floor((LIMITS.recording * bpm) / 60 / parseTimeSignature(meter).quarterNotesPerBar + 1e-6));
 
 export function planLoops(wish: LoopWish): { ok: true; plan: LoopPlan } | { ok: false; error: string } {
   const refuse = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -195,7 +195,7 @@ export function planLoops(wish: LoopWish): { ok: true; plan: LoopPlan } | { ok: 
   }));
   const seconds = (wish.bars * quarterNotesPerBar * 60) / askedBpm;
   const fits = Math.min(Math.floor(MOST_ASKED_BARS / wish.bars), chords.length ? Math.floor(MOST_CHORDS / chords.length) : Infinity);
-  const { written, passes } = passesFor(seconds, Math.min(fits, 45));
+  const { written, passes } = passesFor(seconds, Math.min(fits, LIMITS.recording));
   const length = wish.bars * quarterNotesPerBar;
   return {
     ok: true,
@@ -203,7 +203,7 @@ export function planLoops(wish: LoopWish): { ok: true; plan: LoopPlan } | { ok: 
       bars: wish.bars, bpm: wish.bpm, askedBpm, quartersPerBar: quarterNotesPerBar, slot: qnPerSlot,
       harmony, keyOnly: !played.length, drums: wish.drums, voice: wish.voice, passes,
       request: {
-        generation: 'song', description: describe(wish), bpm: askedBpm, key: `${wish.key} ${wish.mode}`, time_sig: wish.meter,
+        generation: 'song', description: describe(wish, written > 1 ? { bars: wish.bars, times: written } : undefined), bpm: askedBpm, key: `${wish.key} ${wish.mode}`, time_sig: wish.meter,
         bar_count: wish.bars * written, instrumental: !wish.voice,
         chord_timeline: Array.from({ length: written }, (_, pass) => chords.map(({ symbol, startQn, endQn }) => (
           { symbol, start_qn: startQn + pass * length, end_qn: endQn + pass * length }))).flat(),

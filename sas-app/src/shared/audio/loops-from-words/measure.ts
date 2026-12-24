@@ -3,29 +3,10 @@
  * itself, and what cannot be measured is said to be so: soft sounds have no attacks, and noise has no notes.
  */
 import type { Pace } from '../master';
+import { LIMITS } from './limits';
 import type { Harmony } from './wish';
 
 export interface Sound { channels: readonly Float32Array[]; rate: number }
-
-/** First guesses, chosen on made-up sounds. Real recordings have to confirm them. */
-export const LIMITS = {
-  /** The share of the attacks that must agree on one grid before a tempo is believed, 0 to 1. */
-  steady: 0.7,
-  /** A few attacks agree on some grid by chance: this many must, all of them on one. More of them may agree less well. */
-  evidence: 14,
-  /** Once the grid is known, this many tell where a loop lies on it. */
-  leastHits: 4,
-  /** How far off the beat a loop may lie. */
-  offBeatMs: 15,
-  /** A tempo this near is corrected by a stretch. Further away it is another tempo. */
-  stretch: 0.02,
-  /** Another chord must fit a bar this much better before the bar is called wrong. */
-  wrongChord: 0.2,
-  /** Above this, all twelve notes are about as loud: there are none to compare. */
-  noNotes: 0.93,
-  /** What another place or another pitch must gain before it is believed. */
-  clearlyBetter: 0.08,
-};
 
 /** An attack: where, in seconds, and how strong. */
 export interface Hit { at: number; weight: number }
