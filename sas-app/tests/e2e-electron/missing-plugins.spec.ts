@@ -70,4 +70,38 @@ test.describe('A song opened on a computer without its plug-ins', () => {
       await newApp.close();
     }
   });
+
+  test("an effect on a panel's bus: named while it is missing, the song is heard without it, and it comes back with its knobs", async ({ page, electronApp }, info) => {
+    test.setTimeout(150_000);
+    const effect = async () => ((await tool(page, 'list_effects', { nonce: Math.random() })).effects as Array<{ name: string; pluginId: string }>).find(({ name }) => name === 'Surge XT Effects');
+    await expect.poll(async () => (await effect())?.name, { timeout: 60_000 }).toBe('Surge XT Effects');
+    const { sceneId } = await compose(page, (name) => info.outputPath(name), [['synth', 480, 0.1]]);
+    const { pluginIndex } = await tool(page, 'fx_add_plugin', { panel: 'synths', pluginId: (await effect())!.pluginId });
+    // Its first knob: the two in front of it, Dry and Wet, are the engine's own and stay where they are without it.
+    const knob = async (on: typeof page) => ((await tool(on, 'fx_list_params', { panel: 'synths', pluginIndex, nonce: Math.random() })).parameters as Array<{ index: number; name: string; currentValue: number }>)[2];
+    const asItComes = (await knob(page))!;
+    await tool(page, 'fx_set_param', { panel: 'synths', pluginIndex, paramIndex: asItComes.index, value: asItComes.currentValue < 0.5 ? 1 : 0 });
+    const turned = (await knob(page))!;
+    expect(turned.currentValue, `${turned.name} was turned`).not.toBeCloseTo(asItComes.currentValue, 1);
+    const { path } = await project(page) as unknown as { path: string };
+    await tool(page, 'project_save', {});
+
+    const close = electronApp.close.bind(electronApp);
+    electronApp.close = async () => { await close(); emptyTheLists(); };
+    process.env.SAS_TRIAL_NO_CORE_PLUGIN_SCAN = '1'; // the app started again must not look for them
+    const { newApp, newPage } = await restartApp(electronApp).finally(() => { delete process.env.SAS_TRIAL_NO_CORE_PLUGIN_SCAN; });
+    try {
+      await apiReady(newPage);
+      if ((await project(newPage).catch(() => null) as { path?: string } | null)?.path === path) await reopen(newPage, sceneId);
+      else { await tool(newPage, 'project_open', { path }); await tool(newPage, 'scene_activate', { sceneId }); }
+      await expect(newPage.getByRole('status').filter({ hasText: 'on the Synth bus in' }).filter({ hasText: 'Install it and start Studio again' })).toContainText("wasn't found on this Mac, so it is bypassed");
+      await play(newPage);
+      expect((await heard(newPage)).level, 'heard without the effect').toBeGreaterThan(-40);
+      await engine('plugin.scan', { rescan: true });
+      await expect.poll(async () => (await knob(newPage).catch(() => undefined))?.currentValue, { timeout: 30_000, message: 'the effect is back, its knob where it was' }).toBeCloseTo(turned.currentValue, 2);
+      expect((await heard(newPage)).level, 'and the song goes on').toBeGreaterThan(-40);
+    } finally {
+      await newApp.close();
+    }
+  });
 });

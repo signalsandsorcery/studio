@@ -81,7 +81,7 @@
  * Pure: no I/O. Names come from the document the app holds ({@link noticeNamesOf}).
  */
 
-import type { CoreProjectModel, CoreSlot } from './core-document';
+import type { CoreBus, CoreProjectModel, CoreScene, CoreSlot } from './core-document';
 import type { CoreProjectNotice } from './core-project-state';
 import type { CoreProjectBanner } from './core-project-notices';
 import { panelBusLabel, pluginIdOfBusKey } from '../../shared/utils/panel-bus-label';
@@ -202,6 +202,13 @@ export interface CoreNoticeNames {
   audioHead?(trackId: string): string | null;
 }
 
+/** A bus as the musician knows it: by the panel whose tracks go through it. Its own kind (`midi`, `audio`) names no panel. */
+export function busPhrase(scene: Pick<CoreScene, 'tracks'>, bus: Pick<CoreBus, 'id' | 'generatorType'>): string {
+  const owner = bus.id ? scene.tracks.find((t) => t.busId === bus.id && str(t.meta?.['app.owner']) !== null)?.meta['app.owner'] : undefined;
+  if (typeof owner === 'string') return `the ${panelBusLabel(owner)} bus`;
+  return bus.generatorType !== '' ? `the ${bus.generatorType} bus` : 'a bus';
+}
+
 /** The names of a document (core-notice-names.ts `coreNoticeNames` gives it the names and which slots are instruments). */
 export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot) => string, isInstrument?: (slot: CoreSlot) => boolean): CoreNoticeNames {
   const tracks = new Map<string, string>();
@@ -220,7 +227,7 @@ export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot
         }
       }
       for (const b of scene.buses) {
-        const what = b.generatorType !== '' ? `the ${b.generatorType} bus` : 'a bus';
+        const what = busPhrase(scene, b);
         for (const s of b.chain) {
           slots.set(s.id, { plugin: slotName(s), type: s.type, owner: `${what} in ${quoted(scene.name)}` });
           enabled.set(s.id, s.enabled);
