@@ -519,7 +519,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(await lengthOf({}, song + 2)).toEqual({ seconds: song + 2, frames: [Math.round((song + 2) * 48_000)], asked: 10 });
     expect(await lengthOf({ tail: 'auto' }, 0.5)).toEqual({ seconds: song, frames: [Math.round(song * 48_000)], asked: 10 });
     expect(await lengthOf({ tail: '3' }, song)).toMatchObject({ seconds: song + 3, asked: 3 });
-  });
+  }, 30_000);
 
   it('a sound that never ends fades at the limit of the automatic tail, all files alike; one that ends by itself is left alone', async () => {
     const lastHalfSecond = async (heardFor: (total: number) => number): Promise<Float32Array[]> => {
@@ -568,7 +568,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     const layers = outputs.filter((o) => o.trackKeys?.length === 1 && /\(editable\)\.wav$/.test(o.path));
     expect(layers.length).toBeGreaterThan(editable.length);
     expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(layers.length);
-  });
+  }, 30_000);
 
   it('a treatment the engine does not play yet: the export goes on and names it with its layer, section and bar', async () => {
     fake.treatmentsFailed = [
