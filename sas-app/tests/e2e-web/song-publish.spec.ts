@@ -1,4 +1,4 @@
-/** Publish… in the Arranger: what is sent to the music site, the link, the list of the project's songs, and Take down. The site is this test's own. */
+/** Publish… in the Arranger: what is sent to the music site, transitions between sections, the link, the list of songs, and Take down. Both services are this test's own. */
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect, type WebLabDiagnostics } from '../e2e-electron/fixtures/web-fixture';
@@ -15,7 +15,7 @@ type Lab = { electronAPI: {
 } };
 interface Manifest {
   requiredFeatures: string[];
-  assets: Record<string, { path: string; frames: number; sha256: string }>;
+  assets: Record<string, { path: string; frames: number; sha256: string; provenance?: object }>;
   song: { scenes: Record<string, { displayName: string; asset: string }> };
 }
 interface Sent { headers: Record<string, string>; bytes: Buffer }
@@ -146,4 +146,76 @@ test('song-publish: without an account the dialog says what to do @web', async (
   await open(page, webLabUrl, false);
   await expect(page.getByTestId('publish-sign-in')).toHaveText('Sign in to publish a song.');
   await expect(page.getByTestId('publish-start')).toBeDisabled();
+});
+
+/** The service's part: a tone in the silence it was sent, with a bar of each side around it. */
+function transition(body: Buffer): { request: Record<string, unknown>; context: Buffer; answer: object } {
+  const wavAt = body.indexOf('RIFF');
+  const size = body.readUInt32LE(wavAt + 40);
+  const context = body.subarray(wavAt + 44, wavAt + 44 + size);
+  const text = body.subarray(wavAt + 44 + size).toString();
+  const request = JSON.parse(text.slice(text.indexOf('\r\n\r\n') + 4, text.lastIndexOf('\r\n--'))) as Record<string, unknown> & { gapFrames: [number, number]; bars: { gap: number } };
+  const bar = (request.gapFrames[1] - request.gapFrames[0]) / request.bars.gap;
+  const clip = [request.gapFrames[0] - bar, request.gapFrames[1] + bar];
+  const wav = Buffer.concat([body.subarray(wavAt, wavAt + 44), context.subarray(clip[0] * 4, clip[1] * 4)]);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = request.gapFrames[0]; i < request.gapFrames[1]; i += 1) for (const side of [0, 2]) wav.writeInt16LE(Math.round(9000 * Math.sin(i / 10)), 44 + (i - clip[0]) * 4 + side);
+  return { request, context, answer: {
+    audio_content: wav.toString('base64'), mime_type: 'audio/wav', clip_frames: clip, model: 'stand-in', prompt_used: 'Inpaint the silent bars.',
+    result_sha256: 'a'.repeat(64), audio_usage_info: { daily_transitions_used: 1, daily_transition_limit: 30 },
+  } };
+}
+
+test('song-publish: a transition is made from the music on both sides, heard, chosen, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {
+  test.setTimeout(240_000);
+  const seen = await site(page);
+  const wishes: ReturnType<typeof transition>[] = [];
+  let refuse = true;
+  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
+    if (refuse) return route.fulfill({ status: 502, json: { detail: 'no' } });
+    wishes.push(transition(route.request().postDataBuffer()!));
+    return route.fulfill({ json: wishes[wishes.length - 1].answer });
+  });
+  await open(page, webLabUrl);
+  await page.getByTestId('publish-transitions').locator('summary').click();
+  await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
+  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
+
+  // One that fails leaves the song as it is arranged.
+  await page.getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-problem')).toContainText('does not count', { timeout: 60_000 });
+  await expect(page.getByTestId('transition-made')).toHaveCount(0);
+  refuse = false;
+  await page.getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
+  await expect(page.getByTestId('transitions-cost')).toContainText('29 left today');
+  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
+  // Two bars before, two bars of transition, two bars after.
+  await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.duration)).toBeCloseTo(12, 2);
+
+  const [{ request, context }] = wishes;
+  expect(request).toMatchObject({ type: 'drum-fill', bpm: 120, meter: '4/4', bars: { before: 4, gap: 2, after: 4 }, gapFrames: [384_000, 576_000], edge: { from: 'scene', to: 'scene' } });
+  expect(request.chords).toHaveLength(2);
+  expect(context.length).toBe(960_000 * 4);
+  expect(context.subarray(384_000 * 4, 576_000 * 4).every((byte) => byte === 0)).toBe(true);
+  for (const at of [0, 576_000]) expect(context.subarray(at * 4, (at + 24_000) * 4).some((byte) => byte > 0)).toBe(true);
+
+  // Without it the song is as before, and with it again.
+  await page.getByTestId('transition-none').check();
+  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
+  await page.getByTestId('transition-made').getByRole('radio').check();
+  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
+  await page.getByTestId('publish-start').click();
+  await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
+  const { manifest } = read(seen.songs[0]);
+  const made = Object.values(manifest.assets).filter((asset) => asset.provenance);
+  expect(made).toHaveLength(1);
+  expect(made[0].provenance).toMatchObject({ model: 'stand-in', prompt: 'Inpaint the silent bars.' });
+  expect(made[0].frames).toBeGreaterThan(192_000);
+  expect(made[0].frames).toBeLessThan(192_000 + 4_800);
+  await expect(page.getByText('has changed since')).toHaveCount(0);
+  await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
+  asked(diagnostics, '/v1/lyria/transitions', 502);
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
 });

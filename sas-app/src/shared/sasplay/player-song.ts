@@ -6,6 +6,7 @@
 import { crc32 } from '../utils/crc32';
 import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
+import { sha256Hex, withEdges, type SongBridge } from './song-bridge';
 
 const RATE = 48_000;
 /** Frames in one tick at 1 beat a minute. */
@@ -35,6 +36,8 @@ export interface SongPiece {
   end: number;
   /** One of its bars, in frames: not always a whole number. */
   bar: number;
+  /** Comes between this piece and the next one, which starts after it. */
+  bridge?: SongBridge;
 }
 
 export interface FinishedSong {
@@ -53,10 +56,14 @@ export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
   const out = pieces.filter(({ start, end }) => end > start).map((piece) => ({ ...piece }));
   const length = ({ start, end }: SongPiece): number => end - start;
   while (out.length > MOST_SCENES) {
-    let at = 0;
-    for (let i = 1; i < out.length - 1; i += 1) if (length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1])) at = i;
+    // A transition stands between two scenes, so those two stay apart.
+    let at = -1;
+    for (let i = 0; i < out.length - 1; i += 1) {
+      if (!out[i].bridge && (at < 0 || length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1]))) at = i;
+    }
+    if (at < 0) throw Error(`A published song has at most ${MOST_SCENES - 1} transitions. Take some away.`);
     const [first, second] = out.slice(at, at + 2);
-    out.splice(at, 2, { ...first, end: second.end, name: first.name === second.name ? first.name : `${first.name}, ${second.name}` });
+    out.splice(at, 2, { ...first, end: second.end, bridge: second.bridge, name: first.name === second.name ? first.name : `${first.name}, ${second.name}` });
   }
   for (;;) {
     const longest = out.reduce((a, b) => (length(b) > length(a) ? b : a));
@@ -66,6 +73,7 @@ export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
     const middle = longest.start + Math.round(bars >= 1 && bars * longest.bar < length(longest) - JOIN * 8 ? bars * longest.bar : length(longest) / 2);
     out.splice(out.indexOf(longest) + 1, 0, { ...longest, start: middle });
     longest.end = middle;
+    longest.bridge = undefined;
   }
   // The player shows the names as buttons: a scene that comes again is counted.
   const used = new Set<string>();
@@ -168,8 +176,6 @@ function quietSeam({ sound }: Scene, { start, end }: Stay): void {
   }
 }
 
-const hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-
 /** A large song's chunks: [checksum, first frame, bytes]. */
 async function chunksOf({ bytes, blocks }: Flac): Promise<[string, number, number][]> {
   const out: [string, number, number][] = [];
@@ -178,7 +184,7 @@ async function chunksOf({ bytes, blocks }: Flac): Promise<[string, number, numbe
     const after = blocks[block + 1] ?? bytes.length;
     const end = block === blocks.length ? bytes.length : blocks[block];
     if (block < blocks.length && after - from <= CHUNK_BYTES && block - first < CHUNK_BLOCKS) continue;
-    out.push([await hex(bytes.slice(from, end)), first * FLAC_BLOCK, end - from]);
+    out.push([await sha256Hex(bytes.slice(from, end)), first * FLAC_BLOCK, end - from]);
     [from, first] = [end, block];
   }
   return out;
@@ -197,29 +203,31 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
   const stay = findStay(scenes, (60 * RATE) / song.bpm, (index) => joinFrames(index - 1), (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start);
 
-  const joins: { from: number; to: number; id: string; sound: Stereo }[] = [];
+  const joins: { from: number; to: number; id: string; sound: Stereo; bridge?: SongBridge }[] = [];
   for (let from = -1; from < scenes.length; from += 1) {
     for (let to = -1; to < scenes.length; to += 1) {
       if (from === to) continue;
       const frames = joinFrames(from);
       const after = from + 1 === to || (from === scenes.length - 1 && to < 0);
       const at = from < 0 ? 0 : pieces[from].end;
+      const bridge = from >= 0 && from + 1 === to ? pieces[from].bridge : undefined;
       joins.push({
-        from, to, id: `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`,
-        sound: after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        from, to, bridge, id: `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`,
+        sound: bridge ? withEdges(cut(song.channels, at, at + frames), bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
       });
     }
   }
   quietSeam(scenes[stay.scene], stay);
 
-  const total = pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  const total = joins.reduce((sum, { bridge }) => sum + (bridge?.channels[0].length ?? 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
   const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
   const clip = (index: number): string => `clip-${scenes[index].id}`;
   const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ id, sound }) => [id, sound] as const)]);
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][] }> = {};
+  const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][]; provenance?: SongBridge['provenance'] }> = {};
+  const provenance = Object.fromEntries(joins.flatMap(({ id, bridge }) => (bridge ? [[id, bridge.provenance]] : [])));
   for (const [id, [left, right]] of sounds) {
     let blocks = 0;
     const flac = await encodeFlac(left, right, () => {
@@ -228,9 +236,11 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     });
     done += left.length;
     files.set(id, flac.bytes);
-    assets[id] = { codec: 'flac', frames: left.length, path: `audio/${id}.flac`, sha256: await hex(flac.bytes), ...(large ? { chunks: await chunksOf(flac) } : {}) };
+    assets[id] = { codec: 'flac', frames: left.length, path: `audio/${id}.flac`, sha256: await sha256Hex(flac.bytes), ...(large ? { chunks: await chunksOf(flac) } : provenance[id] ? { provenance: provenance[id] } : {}) };
   }
 
+  // A large song says in a file of its own where its generated sounds are from.
+  const origins = large && Object.keys(provenance).length ? new TextEncoder().encode(JSON.stringify({ version: 1, assets: provenance })) : null;
   const songId = 'song';
   const side = (index: number): Record<string, string> => (index < 0 ? { kind: 'silence' } : { kind: 'scene', songId, sceneId: scenes[index].id });
   const visit = (index: number): string => `visit-${index + 1}`;
@@ -245,6 +255,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       arrangement: scenes.map(({ id }, index) => ({ instance: visit(index), scene: id })),
     },
     assets,
+    ...(origins ? { provenance: { path: 'provenance.json', sha256: await sha256Hex(origins), bytes: origins.length } } : {}),
     directedTransitions: joins.map(({ from, to, id }) => ({ from: side(from), to: side(to), asset: id, authoredKind: from < 0 ? 'entrance' : to < 0 ? 'exit' : 'crossfade' })),
     edits: {
       version: 1, savedGeneration: 1, finalSilenceFrames: FINAL_SILENCE,
@@ -270,6 +281,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const add = (name: string, data: Uint8Array<ArrayBuffer>): void => { parts.push(zip.add(name, data.length, crc32(data)), data); };
   add('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
   for (const id of order) add(assets[id].path, files.get(id)!);
+  if (origins) add('provenance.json', origins);
   parts.push(...zip.end());
   const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;

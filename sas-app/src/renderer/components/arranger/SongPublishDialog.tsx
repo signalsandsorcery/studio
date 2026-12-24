@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { MOST_SONG_BYTES, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
 import { plainError } from '../../../shared/plain-error';
+import { SongTransitions } from './SongTransitions';
 
 type Phase =
   | { kind: 'form' }
@@ -53,6 +54,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   /** The song whose Take down asks once more. */
   const [asking, setAsking] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [making, setMaking] = useState(false);
   const stop = useRef<AbortController | null>(null);
   const waits = useRef(new Set<ReturnType<typeof setTimeout>>());
   const mounted = useRef(true);
@@ -80,6 +82,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     setSongs(reply.data.songs);
   }, [publishing]);
   useEffect(() => void load(), [load]);
+  const reload = useCallback((): void => void load(), [load]);
 
   // A song that is being made belongs to the project it was started in.
   useEffect(() => {
@@ -91,7 +94,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const look = useCallback(async (id: string): Promise<void> => {
     const reply = await publishing.state(id);
     if (!mounted.current) return;
-    setStates((all) => ({ ...all, [id]: reply.ok ? STATE_WORDS[reply.data.state] : reply.error }));
+    const words = reply.ok ? STATE_WORDS[reply.data.state as PublishedSongState] : reply.error;
+    setStates((all) => ({ ...all, [id]: words }));
     if (!reply.ok || reply.data.state !== 'checking') return;
     const wait = setTimeout(() => {
       waits.current.delete(wait);
@@ -146,7 +150,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const size = seconds === null ? null : sizeWords(seconds);
   const running = phase.kind === 'running';
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running || making ? undefined : onClose}>
       <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-4" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
         <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Publish “{arrangementName}”</h2>
         <p className="text-[11px] text-sas-muted mb-3">The arrangement goes to the Signals &amp; Sorcery music site as it sounds here, as loud as other songs. Listeners can jump between its scenes. Your project itself is not sent.</p>
@@ -168,11 +172,12 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
                 Everybody: the song is shown on the music site
               </label>
             </fieldset>
+            <SongTransitions publishing={publishing} signedIn={signedIn} onBusy={setMaking} onChanged={reload} />
             {size && <p className={`text-[11px] mb-2 ${size.much ? 'text-yellow-300' : 'text-sas-muted'}`} data-testid="publish-size">{size.text}</p>}
             {!signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="publish-sign-in">Sign in to publish a song.</p>}
             <div className="flex justify-end gap-2">
               <button type="button" className={BUTTON} onClick={onClose}>Close</button>
-              <button type="submit" className={PRIMARY} data-testid="publish-start" disabled={!signedIn || title === null}>Publish</button>
+              <button type="submit" className={PRIMARY} data-testid="publish-start" disabled={!signedIn || title === null || making}>Publish</button>
             </div>
           </form>
         )}

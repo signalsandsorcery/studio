@@ -206,6 +206,29 @@ describe('the song in the player', () => {
     }
   });
 
+  it.each([3, 4])('of %i scenes with a transition: it stands between its two sections, which stay as they are', async (count) => {
+    const bridge = { channels: sound(BAR, (i) => [Math.round(9000 * Math.sin(i / 9)), 0]), provenance: { model: 'm', prompt: 'p', generatedAt: '2026-01-02T03:04:05Z', sourceOptionSha256: 'a'.repeat(64), approvedBridgeSha256: 'b'.repeat(64) } };
+    const pieces = inBars(['A', 'B', 'C', 'D'].slice(0, count));
+    const [plain, song] = [await written(pieces), await written(pieces.map((piece, i) => (i === 1 ? { ...piece, bridge } : piece)))];
+    const [before, after] = [played(plain).left, played(song).left];
+    expect(after).toHaveLength(before.length + BAR);
+    // The sections before and after it, but for its 2 ms edges.
+    const at = (values: ArrayLike<number>, from: number, to: number): string => Array.from(values).slice(from, to).join();
+    expect(at(after, 0, 2 * BAR) === at(before, 0, 2 * BAR)).toBe(true);
+    expect(at(after, 3 * BAR + 48, after.length) === at(before, 2 * BAR + 48, before.length)).toBe(true);
+    expect(at(after, 2 * BAR + 96, 3 * BAR - 96) === at(bridge.channels[0], 96, BAR - 96)).toBe(true);
+    // Where it is from: with its sound, or in a file of its own in a large song.
+    const own = song.files.get('provenance.json');
+    if (count === 3) {
+      expect(own).toBeUndefined();
+      expect((song.manifest.assets['scene-2-to-scene-3'] as { provenance?: object }).provenance).toEqual(bridge.provenance);
+    } else {
+      expect([...song.files.keys()].pop()).toBe('provenance.json');
+      expect(JSON.parse(new TextDecoder().decode(own))).toEqual({ version: 1, assets: { 'scene-2-to-scene-3': bridge.provenance } });
+      expect((song.manifest as unknown as { provenance: object }).provenance).toEqual({ path: 'provenance.json', bytes: own!.length, sha256: createHash('sha256').update(own!).digest('hex') });
+    }
+  });
+
   it('a large song has checksums for chunks that together are the whole sound', async () => {
     const [long, ...rest] = inBars(['A', 'B', 'C', 'D']).map((piece, i) => ({ ...piece, start: i ? piece.start + 5 * BAR : 0, end: piece.end + 5 * BAR }));
     const { manifest, files } = await written([long, ...rest]);
@@ -235,6 +258,16 @@ describe('the pieces of a song', () => {
     expect(fitPieces(many)).toHaveLength(15);
     expect(joined(many)).toBe(true);
     expect(names(many)[0]).toBe('S1, S2');
+  });
+  it('two sections with a transition between them stay apart, and a cut one keeps it at its end', () => {
+    const bridge = {} as NonNullable<SongPiece['bridge']>;
+    const many = inBars(Array.from({ length: 17 }, (_, i) => `S${i + 1}`)).map((piece, i) => (i < 5 ? { ...piece, bridge } : piece));
+    const fitted = fitPieces(many);
+    expect(fitted).toHaveLength(15);
+    expect(fitted.slice(0, 6).map(({ name, bridge: own }) => [name, Boolean(own)])).toEqual([['S1', true], ['S2', true], ['S3', true], ['S4', true], ['S5', true], ['S6, S7', false]]);
+    expect(() => fitPieces(many.map((piece) => ({ ...piece, bridge })))).toThrow('at most 14 transitions');
+    const [one, two] = inBars(['A', 'B'], 4);
+    expect(fitPieces([{ ...one, bridge }, two]).filter((piece) => piece.bridge).map(({ end }) => end)).toEqual([one.end]);
   });
   it('a section longer than the player takes is cut', () => {
     const long = inBars(['Drone', 'End', 'Tail'], 70);

@@ -1,12 +1,12 @@
 /** What Publish makes of the arrangement's sections, and what it says when the music site does not take the song. The way through the page is tests/e2e-web/song-publish.spec.ts. */
 import { describe, expect, it, jest } from '@jest/globals';
 import type { SongPlan } from '../browserSongMix';
-import { BrowserSongPublish, refusalWords, songPieces, type PublishHost } from '../browserSongPublish';
+import { BrowserSongPublish, refusalWords, songPieces, transitionRefusal, type PublishHost } from '../browserSongPublish';
 
 const RATE = 48_000;
-const marker = (sceneId: string, label: string, startBeat: number, meter = '4/4') => ({ sceneId, label, startBeat, meter });
-const plan = (markers: object[], seconds = 8) => ({
-  project: { projectId: 'p', scenes: { a: { name: 'Verse' }, b: { name: 'Drop' } } }, bpm: 120, frames: seconds * RATE, lowered: { markers },
+const marker = (sceneId: string, label: string, startBeat: number, meter = '4/4') => ({ instanceId: `${sceneId}-${startBeat}`, sceneId, label, startBeat, meter });
+const plan = (markers: object[], seconds = 8, bpm = 120) => ({
+  project: { projectId: 'p', scenes: { a: { name: 'Verse' }, b: { name: 'Drop' } } }, bpm, frames: seconds * RATE, lowered: { markers },
 }) as unknown as SongPlan;
 
 describe('the sections as the player’s scenes', () => {
@@ -50,6 +50,27 @@ describe('what the musician is told', () => {
     expect(await page.context()).toMatchObject({ ok: true, data: { songs: [kept], seconds: 8 } });
     expect(await page.takeDown(kept.id)).toEqual({ ok: true, data: true });
     expect(await page.context()).toMatchObject({ data: { songs: [] } });
+  });
+
+  it.each([
+    [429, /tomorrow/], [502, /does not count/], [503, /does not count/], [422, /another kind/], [401, /Sign in/],
+  ])('no transition: %i', (status, words) => expect(transitionRefusal(status)).toMatch(words));
+
+  it.each<[string, SongPlan, RegExp | undefined]>([
+    ['two sections of a bar or more', plan([marker('a', 'A', 0), marker('b', 'B', 8)]), undefined],
+    ['another time signature', plan([marker('a', 'A', 0), marker('b', 'B', 8, '3/4')]), /time signature/],
+    ['a tempo between two numbers', plan([marker('a', 'A', 0), marker('b', 'B', 8)], 8, 120.5), /whole tempo/],
+    ['less than a bar', plan([marker('a', 'A', 0), marker('b', 'B', 2)]), /shorter than a bar/],
+  ])('a place for a transition: %s', async (_, song, blocked) => {
+    const page = new BrowserSongPublish({
+      read: async () => ({ ok: true, data: { project: song.project, catalog: { scenes: [], tracks: [] }, bpm: song.bpm, name: 'Song' } }),
+      signedIn: async () => true, request: jest.fn<PublishHost['request']>(), origin: () => '',
+    }, undefined, () => song);
+    const reply = await page.joins();
+    if (!reply.ok) throw Error(reply.error);
+    expect(reply.data).toHaveLength(1);
+    if (blocked) expect(reply.data[0].blocked).toMatch(blocked);
+    else expect(reply.data[0]).toMatchObject({ blocked: undefined, bars: [1, 2, 4], made: [], chosen: null });
   });
 
   it('a song that could not be taken down stays in the list', async () => {
