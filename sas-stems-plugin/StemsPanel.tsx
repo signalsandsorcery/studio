@@ -340,14 +340,15 @@ export function StemsPanel({
 
   // ─── Delete track ────────────────────────────────────────────────
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
-      await host.deleteTrack(trackId);
+      await edit.deleteTrack(trackId);
       clearTimeout(unsavedWords.current[trackId]?.timer);
       delete unsavedWords.current[trackId];
       // Clean up description from scene data (use stable DB UUID for key)
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       if (activeSceneId) {
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:description`);
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:description`);
       }
       setTracks(prev => prev.filter(t => t.handle.id !== trackId));
     } catch (error: unknown) {
@@ -1095,7 +1096,7 @@ function AudioTrackRow({
         message={
           <>
             <span className="text-sas-text">{handle.name?.trim() || 'This track'}</span> will be
-            permanently removed from this scene. This cannot be undone.
+            deleted from this scene. Undo brings it back.
           </>
         }
         confirmLabel="Delete"

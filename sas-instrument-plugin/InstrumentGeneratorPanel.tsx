@@ -1170,14 +1170,15 @@ export function InstrumentGeneratorPanel({
   }, [updateTrack, activeSceneId, promptDrafts]);
 
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      await host.deleteTrack(trackId);
+      await edit.deleteTrack(trackId);
       promptDrafts.forget(dbId);
       if (activeSceneId) {
         // Clean up persisted prompt/category for the deleted track.
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:prompt`).catch(() => {});
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:category`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:prompt`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:category`).catch(() => {});
       }
       setTracks(prev => prev.filter(t => t.handle.id !== trackId));
     } catch (err) {
@@ -1215,10 +1216,11 @@ export function InstrumentGeneratorPanel({
   }, [host]);
 
   const handleCrossfadeDelete = useCallback(async (pair: ResolvedCrossfadePair): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
       for (const member of [pair.origin, pair.target]) {
-        await host.deleteTrack(member.handle.id);
-        if (activeSceneId) await host.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
+        await edit.deleteTrack(member.handle.id);
+        if (activeSceneId) await edit.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
       }
       setCrossfadePairsMeta(prev => prev.filter(p => p.groupId !== pair.groupId));
       setTracks(prev => prev.filter(t => t.handle.id !== pair.origin.handle.id && t.handle.id !== pair.target.handle.id));
@@ -1254,9 +1256,10 @@ export function InstrumentGeneratorPanel({
   // A fade is a single normal track, so mute/solo/volume/pan reuse the normal
   // per-track handlers. Only delete + the fade slider are fade-specific.
   const handleFadeDelete = useCallback(async (fade: ResolvedFade): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
-      await host.deleteTrack(fade.track.handle.id);
-      if (activeSceneId) await host.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
+      await edit.deleteTrack(fade.track.handle.id);
+      if (activeSceneId) await edit.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
       setFadesMeta(prev => prev.filter(f => f.dbId !== fade.dbId));
       setTracks(prev => prev.filter(t => t.handle.id !== fade.track.handle.id));
       host.showToast('success', 'Fade removed');

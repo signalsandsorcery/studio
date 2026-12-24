@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { apiReady, project } from '../flows/studio-page';
+import { apiReady, openPanel, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { panel, tool } from './tones';
 
@@ -116,6 +116,21 @@ test.describe('Transitions in a disposable desktop profile', () => {
     await play.click();
     const back = await quarters(page, 8);
     expect(Math.abs(back[2]!.left - across[2]!.left), 'as before the move').toBeLessThan(2);
+    await play.click();
+
+    // Deleted by hand, both layers go; one Undo brings both back, with their sound.
+    await openPanel(page, 'loops');
+    await page.getByTestId('crossfade-delete-button').click();
+    await expect(page.getByTestId('crossfade-delete-confirm-message')).toContainText('Undo brings it back');
+    await page.getByTestId('crossfade-delete-confirm-confirm').click();
+    await expect.poll(layers, 'the pair is gone').toBe(0);
+    expect(await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).toMatchObject({ ok: true });
+    await expect.poll(layers, 'one Undo, both layers').toBe(2);
+    await expect(page.getByTestId('crossfade-track-row'), 'shown as a pair').toHaveCount(1);
+    await play.click();
+    const brought = await quarters(page, 8);
+    expect(Math.abs(brought[0]!.left - across[0]!.left), 'the first layer is heard').toBeLessThan(2);
+    expect(Math.abs(brought[3]!.right - across[3]!.right), 'and the second').toBeLessThan(2);
     await play.click();
 
     await tool(page, 'transition_remove', { target: 'From loop', transitionScene: transition });

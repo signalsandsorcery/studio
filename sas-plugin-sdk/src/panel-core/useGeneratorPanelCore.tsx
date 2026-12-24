@@ -991,13 +991,14 @@ export function useGeneratorPanelCore({
   // --- Delete track -----------------------------------------------------
   const handleDeleteTrack = useCallback(
     async (trackId: string): Promise<void> => {
+      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       try {
-        await host.deleteTrack(trackId);
+        await edit.deleteTrack(trackId);
         // Clean up prompt from scene data (stable DB UUID key)
         const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
         promptDrafts.forget(dbId);
         if (activeSceneId) {
-          await host.deleteSceneData(activeSceneId, trackDataKey(dbId, 'prompt'));
+          await edit.deleteSceneData(activeSceneId, trackDataKey(dbId, 'prompt'));
         }
         setTracks((prev) => prev.filter((t) => t.handle.id !== trackId));
       } catch (error: unknown) {
@@ -1101,7 +1102,12 @@ export function useGeneratorPanelCore({
   const removeAlternative = useCallback(
     async (trackId: string): Promise<void> => {
       if (typeof host.removeTrackAlternative !== 'function') return;
-      await host.removeTrackAlternative(trackId);
+      try {
+        await host.removeTrackAlternative(trackId);
+      } catch (err) {
+        host.showToast('error', 'The track was not taken out of the group', err instanceof Error ? err.message : String(err));
+        return;
+      }
       await loadTracks();
     },
     [host, loadTracks],
@@ -1117,7 +1123,7 @@ export function useGeneratorPanelCore({
         await host.setAltGroupPinned(groupId, pinned);
       } catch (err) {
         setAltGroupPins((prev) => ({ ...prev, [groupId]: !pinned }));
-        throw err;
+        host.showToast('error', pinned ? 'The alternative was not held' : 'The alternatives do not take turns again', err instanceof Error ? err.message : String(err));
       }
     },
     [host],
@@ -1969,15 +1975,16 @@ export function useGeneratorPanelCore({
       members: Array<{ engineId: string; dbId: string }>,
       cleanupKeySuffixes: string[],
     ): Promise<void> => {
+      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       for (const member of members) {
         try {
-          await host.deleteTrack(member.engineId);
+          await edit.deleteTrack(member.engineId);
         } catch {
           /* best effort */
         }
         if (activeSceneId) {
           for (const suffix of cleanupKeySuffixes) {
-            await host.deleteSceneData(activeSceneId, trackDataKey(member.dbId, suffix)).catch(() => {});
+            await edit.deleteSceneData(activeSceneId, trackDataKey(member.dbId, suffix)).catch(() => {});
           }
         }
       }

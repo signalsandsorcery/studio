@@ -968,8 +968,9 @@ export function LoopsPanel({
 
   // ─── Delete track ─────────────────────────────────────────────────
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
-      await host.deleteSampleTrack(trackId);
+      await edit.deleteSampleTrack(trackId);
       setTracks((prev: SampleTrackState[]) =>
         prev.filter((t: SampleTrackState) => t.handle.id !== trackId)
       );
@@ -1279,10 +1280,11 @@ export function LoopsPanel({
   ], [crossfadePairsMeta, fadesMeta]);
 
   const handleCrossfadeDelete = useCallback(async (pair: ResolvedCrossfadePair): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
       for (const member of [pair.origin, pair.target]) {
-        await host.deleteSampleTrack(member.handle.id);
-        if (activeSceneId) await host.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
+        await edit.deleteSampleTrack(member.handle.id);
+        if (activeSceneId) await edit.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
       }
       setCrossfadePairsMeta((prev) => prev.filter((p) => p.groupId !== pair.groupId));
       setTracks((prev) => prev.filter((t) => t.handle.id !== pair.origin.handle.id && t.handle.id !== pair.target.handle.id));
@@ -1292,9 +1294,10 @@ export function LoopsPanel({
     }
   }, [host, activeSceneId]);
   const handleFadeDelete = useCallback(async (fade: ResolvedFade): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
-      await host.deleteSampleTrack(fade.track.handle.id);
-      if (activeSceneId) await host.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
+      await edit.deleteSampleTrack(fade.track.handle.id);
+      if (activeSceneId) await edit.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
       setFadesMeta((prev) => prev.filter((f) => f.dbId !== fade.dbId));
       setTracks((prev) => prev.filter((t) => t.handle.id !== fade.track.handle.id));
       host.showToast('success', 'Fade removed');

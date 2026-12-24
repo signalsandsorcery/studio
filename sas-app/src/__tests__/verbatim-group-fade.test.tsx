@@ -422,6 +422,26 @@ describe('group fade slider + delete', () => {
     });
   });
 
+  it('deleting a group fade, a crossfade or a fade is one Undo step: every layer goes through the same step', async () => {
+    const [first, second] = RESOLVED_GROUP.members.map((m) => m.track);
+    const deletions: [string, (ops: ReturnType<typeof useTransitionOps>) => Promise<void>, string[]][] = [
+      ['group fade', (ops) => ops.handleGroupFadeDelete(RESOLVED_GROUP), ['eng-new-1', 'eng-new-2']],
+      ['crossfade', (ops) => ops.handleCrossfadeDelete({ groupId: 'x', origin: first, target: second } as never), ['eng-new-1', 'eng-new-2']],
+      ['fade', (ops) => ops.handleFadeDelete({ dbId: 'db-new-1', track: first } as never), ['eng-new-1']],
+    ];
+    for (const [what, remove, gone] of deletions) {
+      const stepped = makeHost({ createdCount: 0, sceneWrites: [] });
+      const host = makeHost({ createdCount: 0, sceneWrites: [] }, { asOneUndoStep: jest.fn(() => stepped) });
+      const { hook } = renderOps(host, makeAdapter().adapter);
+      await act(() => remove(hook.result.current));
+      expect([what, (host.asOneUndoStep as jest.Mock).mock.calls.length]).toEqual([what, 1]);
+      expect([what, (stepped.deleteTrack as jest.Mock).mock.calls.map((c) => c[0])]).toEqual([what, gone]);
+      expect(stepped.deleteSceneData).toHaveBeenCalled();
+      expect(host.deleteTrack).not.toHaveBeenCalled();
+      expect(host.deleteSceneData).not.toHaveBeenCalled();
+    }
+  });
+
   it('delete removes every member track + fade AND family keys, prunes state', async () => {
     const state: HostState = { createdCount: 0, sceneWrites: [] };
     const host = makeHost(state);
