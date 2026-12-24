@@ -49,6 +49,8 @@ function assertMaintainerScripts(postinst, postrm) {
 const SERVER_FILES = {
   [`opt/${LINUX_INSTALL_NAME}/sas-server`]: '-rwxr-xr-x',
   'usr/lib/systemd/user/signals-and-sorcery.service': '-rw-r--r--',
+  // The sas command, on everybody's PATH.
+  'usr/bin/sas': '-rwxr-xr-x',
 };
 const REQUIRED_DEPENDS = [
   'libasound2t64 | libasound2',
@@ -239,6 +241,7 @@ function buildLinuxDeb({ appRoot = APP_ROOT, out = fs.mkdtempSync(path.join(os.t
   // set them, so the package is the same whoever builds it (the in-package check below refuses anything else).
   fs.chmodSync(path.join(appRoot, 'build', 'linux', 'sas-server'), 0o755);
   fs.chmodSync(path.join(appRoot, 'build', 'linux', 'signals-and-sorcery.service'), 0o644);
+  fs.chmodSync(path.join(appRoot, 'build', 'linux', 'sas'), 0o755);
   exec(path.join(appRoot, 'node_modules', '.bin', 'electron-builder'),
     ['--linux', 'deb', '--x64', '--publish', 'never', `-c.directories.output=${out}`, `-c.electronDist=${electronDist}`,
       `-c.productName=${LINUX_INSTALL_NAME}`, `-c.linux.desktop.entry.Name=${pkg.build.productName}`],

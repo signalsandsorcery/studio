@@ -235,6 +235,7 @@ describe('the Linux x64 payload stage', () => {
     const check = (text: string, list = listing): string[] => deb.assertDebContents({ root, control: text, listing: list, productName: deb.LINUX_INSTALL_NAME, payload: f.payload });
 
     expect(() => check(control, listingOf({ [`opt/${deb.LINUX_INSTALL_NAME}/sas-server`]: '' }))).toThrow(`does not contain opt/${deb.LINUX_INSTALL_NAME}/sas-server`);
+    expect(() => check(control, listingOf({ 'usr/bin/sas': '' }))).toThrow('does not contain usr/bin/sas');
     expect(() => check(control, listingOf({ 'usr/lib/systemd/user/signals-and-sorcery.service': '' }))).toThrow('does not contain usr/lib/systemd/user/signals-and-sorcery.service');
     expect(() => check(control, listingOf({ [`opt/${deb.LINUX_INSTALL_NAME}/sas-server`]: `-rw-r--r-- root/root 1 2026-12-04 00:00 ./opt/${deb.LINUX_INSTALL_NAME}/sas-server` })))
       .toThrow('sas-server is -rw-r--r-- root/root in the package, want -rwxr-xr-x root/root');

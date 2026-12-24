@@ -189,7 +189,7 @@ export const CliIntegrationSection: React.FC = () => {
   if (!IS_MAC && !IS_WINDOWS) {
     return (
       <div className="text-xs text-gray-400">
-        The `sas` CLI installer is for macOS and Windows. On Linux, drive{' '}
+        On Linux the <code>sas</code> command comes with the .deb package. You can also drive{' '}
         {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
         or MCP (<code>localhost:19100/sse</code>).
         <ToolPortNotice notice={toolPortTaken} />

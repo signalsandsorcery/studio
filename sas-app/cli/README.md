@@ -22,6 +22,10 @@ Without a window, what needs a person's approval is refused at once and says so.
 macOS and Windows and nowhere on Linux; `SAS_SERVER_AUDIO=device` or `=none` says otherwise. The installed `sas` knows
 its Studio; from a source tree name the program with `--app` or `SAS_APP`.
 
+### The command itself, on Linux
+
+The `.deb` package puts `sas` in `/usr/bin`, and takes it away when it is removed. The AppImage does not bring it.
+
 ### The command itself, on Windows
 
 ```bat

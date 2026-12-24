@@ -28,7 +28,7 @@ const isFile = (file: string): boolean => { try { return fs.statSync(file).isFil
 
 /** `studio` is Studio's program: the one that runs this, when `sas` is run as it is installed. */
 export async function windowsCommand(words: readonly string[], studio = process.execPath, key?: string): Promise<CommandState> {
-  if (process.platform !== 'win32') throw new Error('command is for Windows. On a Mac: Settings, Developer Tools.');
+  if (process.platform !== 'win32') throw new Error('command is for Windows. On a Mac: Settings, Developer Tools. On Linux the .deb package brings sas.');
   const verb = words.length === 1 && Object.prototype.hasOwnProperty.call(VERBS, words[0]) ? VERBS[words[0] as keyof typeof VERBS] : null;
   if (!verb) throw new Error('command takes one word: add, remove or status.');
   const bin = path.join(path.dirname(studio), 'bin');
