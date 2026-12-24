@@ -75,6 +75,7 @@ import {
   type CrossfadePairMeta,
 } from '../../shared/transition/crossfade-meta';
 import { buildFadeVolumeCurve, parseFades, type FadeDirection, type FadeEntry, type FadeGesture, type FadeMeta } from '../../shared/transition/fade-meta';
+import { engineCause } from './engine-refusal';
 import { buildCrossfadeInpaintPrompt } from '../../shared/transition/crossfade-inpaint';
 
 // ---------------------------------------------------------------------------
@@ -606,7 +607,7 @@ export async function createMidiLayerFromSource(input: MidiLayerInput): Promise<
 
   const newDbId = uuidv4();
   let copyRes = await engine.copyTrackToScene(srcEngineId, transition.engineSceneId, newDbId);
-  if ((!copyRes.ok || !copyRes.data?.trackId) && /not found/i.test(copyRes.error ?? '')) {
+  if (engineCause(copyRes) === 'trackNotFound') {
     const fresh = await heal();
     if (fresh && fresh !== srcEngineId) {
       srcEngineId = fresh;
@@ -1024,7 +1025,7 @@ export async function removeTransitionMembers(
       }
       if (engineTrackId) {
         let del = await engine.deleteTrack(engineTrackId);
-        if (!del.ok && /not found/i.test(del.error ?? '')) {
+        if (engineCause(del) === 'trackNotFound') {
           const list = await engine.getTrackList();
           const fresh = list.ok && list.data ? matchEngineTrackByAppId(list.data, member.dbId) : null;
           if (fresh && fresh !== engineTrackId) {

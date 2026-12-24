@@ -35,7 +35,7 @@ const RAW: ReadonlyArray<readonly [RegExp, string]> = [
   [/\btimed? ?out after \d+ ?ms|\bRequest timeout\b|\b(did not (answer|finish)) within \d+ ?ms/i, 'It took too long and was given up. Wait a moment, then try again.'],
   [/\bNo (active )?project( is)? bound\b|^No active project\b|^no_project(_bound)?$/i, 'No project is open. Open one, then try again.'],
   [/\bPROJECT_STILL_LOADING\b|\bproject document is not loaded yet\b/i, 'The project is still opening. Try again in a moment.'],
-  [/\bSEQ_CONFLICT\b|\bconcurrent edit\b/i, 'Something else changed the song at the same moment. Try again.'],
+  [/\bSEQ_(CONFLICT|MISMATCH)\b/, 'Something else changed the song at the same moment. Try again.'],
 ];
 /** What only a programmer reads: a bare code, or an exception of the language. */
 const CODE = /^[A-Za-z]+([_.:][A-Za-z0-9]+)+\.?$|^[A-Z][A-Z0-9_]{4,}$|^(Unknown error|\[object Object\]|undefined|null)\.?$/;

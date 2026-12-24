@@ -29,6 +29,8 @@ import {
   PREVIEW_TOO_LONG_MESSAGE,
   previewTooLong,
 } from '../preview-file-too-long';
+import { AiServiceError, panelErrorOf } from '../ai-refusal';
+import { engineCause } from '../engine-refusal';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -301,7 +303,7 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
 
         // Self-heal: a stale stored id won't exist in the reloaded engine.
         // Re-resolve by display_name once and retry before surfacing the failure.
-        if (!result.ok && /not found/i.test(result.error ?? '')) {
+        if (engineCause(result) === 'trackNotFound') {
           const fresh = await this.reresolveSampleEngineId(dbUuid, trackData?.displayName);
           if (fresh && fresh !== engineTrackId) {
             engineTrackId = fresh;
@@ -679,6 +681,7 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
       );
 
       if (!result.success) {
+        if (result.refused) throw panelErrorOf(new AiServiceError(result.refused, result.error ?? 'Audio generation was refused'), 'Audio generation failed');
         throw new PluginError('ENGINE_ERROR', `Audio generation failed: ${result.error ?? 'Unknown error'}`);
       }
 

@@ -25,6 +25,7 @@ import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { activeCoreDocument } from './core-document-runtime';
 import { findCoreTrack, type CoreTrack } from './core-document';
 import type { CoreHostHandler } from './core-host-methods';
+import { engineCause } from './engine-refusal';
 
 /** The engine slice (the shared engine's mixin methods; a fake in the tests). */
 export interface CoreParamEngine {
@@ -138,7 +139,7 @@ export function coreParamFailure(r: BridgeResult<unknown>): CoreParamFailure {
     return { kind: 'unavailable', error: (reason && UNAVAILABLE_WORDS[reason]) ?? r.error ?? 'not available', ...(reason ? { reason } : {}), retryable: false };
   }
   const msg = r.error ?? 'the new engine did not answer';
-  if (/Failed to set parameter/i.test(msg)) return { kind: 'refused', error: msg, retryable: false };
+  if (['parameterNotTaken', 'parameterNotFound', 'pluginNotFound'].includes(engineCause(r) ?? '')) return { kind: 'refused', error: msg, retryable: false };
   return { kind: 'engine', error: msg, retryable: true };
 }
 
