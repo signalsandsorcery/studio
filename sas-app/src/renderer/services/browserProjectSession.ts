@@ -1,4 +1,5 @@
 import { browserStorageKey } from './browserClerkLoader';
+import { currentEditIds, withEditIds } from './browserIds';
 import { STORAGE_FULL, storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 
 export const activeProjectKey = browserStorageKey('sas-browser-active-project');
@@ -99,8 +100,9 @@ export class BrowserProjectSession {
 
   /** Every edit comes through here, so here a full or unreadable storage is told to the user. */
   async write<T>(apply: () => T, generation = this.generation, step = false): Promise<T> {
+    const ids = currentEditIds(); // those of the call that asks: when its turn comes, others have asked since
     try {
-      const run = () => this.apply(apply, generation, step);
+      const run = () => this.apply(() => withEditIds(ids, apply), generation, step);
       const full = (reason: unknown): boolean => storageErrorWords(reason) === STORAGE_FULL && !!this.makeRoom?.();
       const first = await run().catch((error: unknown) => { if (full(error)) return run(); throw error; });
       const result = rejected(first) && full((first as { error?: unknown }).error) ? await run() : first;

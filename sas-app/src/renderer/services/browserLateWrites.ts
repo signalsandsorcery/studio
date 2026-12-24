@@ -5,12 +5,16 @@
  * the next one makes again, through the same call and under the lock, before it shows the song. A page that is still open
  * makes its own edits, so its notes are let be.
  *
+ * The new scenes and tracks of an edit take their ids from the note's own, so the repeated edit gives the same song and
+ * not one like it.
+ *
  * With each note goes a mark of what the edit is about, as it was before. If that has changed since, somebody else edited
  * it: their work stays and the note is dropped. So a deleted track is never brought back, and one that was edited is
  * never deleted.
  */
 import { browserStorageKey } from './browserClerkLoader';
 import { BUS_FX_CALLS, TRACK_FX_CALLS } from './browserFxCalls';
+import { withEditIds, type EditIds } from './browserIds';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { rejected } from './browserProjectSession';
@@ -159,8 +163,11 @@ export function dropNotesForRoom(): boolean {
   return some;
 }
 
+/** The ids that the edit of this note gives. */
+const idsOf = (key: string): EditIds => ({ seed: key.slice(prefix.length), drawn: 0 });
+
 /** Notes an edit until it is done. Call the result with whether it was made. Other calls are let be. */
-export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (made: boolean) => void {
+export function holdLateEdit(song: SongNow, path: string, args: unknown[]): ((made: boolean) => void) & { ids?: EditIds } {
   if (!aboutOf(path, args)) return () => {};
   const projectId = song.projectId();
   let key: string | null = null;
@@ -174,7 +181,7 @@ export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (mad
   };
   waiting.add(one);
   one.noteNow();
-  return (made) => {
+  const done = (made: boolean): void => {
     waiting.delete(one);
     // A page that goes has its writes broken off: that is no refusal, and the next page makes the edit.
     if (!key || (!made && gone)) return;
@@ -186,6 +193,7 @@ export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (mad
       if (before !== note.before) keep(other, { ...note, before });
     }
   };
+  return Object.assign(done, key ? { ids: idsOf(key) } : {});
 }
 
 function parse(at: string): Note | null {
@@ -233,7 +241,7 @@ export async function redoLateEdits(song: SongNow, run: (path: string, args: unk
   });
   for (const [i, { key, note }] of wanted.entries()) {
     try {
-      await run(note.path, note.args);
+      await withEditIds(idsOf(key), () => run(note.path, note.args));
       localStorage.removeItem(key);
     } catch {
       // Refused for that alone: what it was compared with is old as well.
@@ -292,7 +300,7 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
       let made = false;
       try {
         if (ready) await ready;
-        const answer = await run(...given);
+        const answer = await withEditIds(done.ids ?? null, () => run(...given));
         made = !rejected(answer);
         return answer;
       } finally {
