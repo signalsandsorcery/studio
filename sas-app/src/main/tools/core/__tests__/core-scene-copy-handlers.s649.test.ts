@@ -139,6 +139,21 @@ describe('scene_duplicate', () => {
   });
 });
 
+describe('a plug-in is slow to hand over its settings', () => {
+  it('the copy is refused in plain words, nothing is left behind, and the next press makes it', async () => {
+    fake.failNextFacade = { method: 'scene.duplicate', errorCode: 'ENGINE_BUSY',
+      error: "An effect's latest edit is not captured yet (its chain is being rebuilt); nothing was copied; retry", details: { retryable: true, sourceSlotIds: ['slot-1'] } };
+    const before = loopA().length;
+    const depth = doc().undo.depth;
+    const r = await run('scene_duplicate', { sceneId: IDS.verse });
+    expect(r).toMatchObject({ success: false, message: 'A plug-in is still handing over its latest settings, so nothing was copied. Try again in a moment.', error: 'engine_busy', remediation: { retryable: true } });
+    expect(loopA()).toHaveLength(before);
+    expect(doc().undo.depth).toBe(depth);
+    expect((await run('scene_duplicate', { sceneId: IDS.verse })).success).toBe(true);
+    expect(loopA()).toHaveLength(before + 1);
+  });
+});
+
 describe('S-1118 (B1): a refused duplicate leaves history and the document alone', () => {
   const tempo = async (bpm: number): Promise<void> => {
     expect((await submitCoreIntents([{ command: 'project.setTempo', params: { bpm } }])).ok).toBe(true);
