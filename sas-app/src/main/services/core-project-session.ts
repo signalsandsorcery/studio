@@ -78,7 +78,6 @@ import {
   engineNoticeBanner,
   engineNoticeKey,
   isEngineNotice,
-  noticeNamesOf,
   playbackEventsBanner,
   playbackSummary,
   pruneResolvedIssues,
@@ -2578,9 +2577,9 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { activeCoreDocument } = require('./core-document-runtime') as typeof import('./core-document-runtime');
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { defaultSlotName } = require('../tools/lib/resolver-source') as typeof import('../tools/lib/resolver-source');
+      const { coreNoticeNames } = require('./core-notice-names') as typeof import('./core-notice-names');
       const active = activeCoreDocument();
-      return active ? noticeNamesOf(active.doc.project, (slot) => defaultSlotName(slot)) : null;
+      return active ? coreNoticeNames(active.doc.project) : null;
     },
     readSetAside: readCoreSetAside,
     library: (): LibraryIndex => {

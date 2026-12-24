@@ -154,6 +154,8 @@ export interface CorePlaybackIssue {
   /** The slots it names: a plugin issue is resolved once none of them is in the document. */
   slotIds: string[];
   banner: CoreProjectBanner;
+  /** What the track's own row says, when the issue is one plug-in's. */
+  row?: { title: string; message: string };
   /** S-541: a `pluginNotResolved` issue's scan code (what a `pluginResolved {code}` names). */
   code?: string;
   /** S-563: the files an aggregate issue counts (`nonFiniteSamples`, `mlockRefused`), by content hash. */
@@ -172,12 +174,14 @@ export interface CorePlaybackIssue {
 
 /** A slot as the user knows it: the plugin's name and where it sits. */
 export interface CoreNoticeSlot {
-  /** The slot's display name (`TAL-BassLine-101`, `Reverb`, `Sampler`). */
+  /** The slot's display name (`TAL-BassLine-101`, `Reverb`, `Sampler`); empty when nothing names it. */
   plugin: string;
   /** The slot's type (`external`, `sampler`, ...). */
   type: string;
   /** Where it sits, ready for a sentence: `"Bass"` (a track) or `the drum bus in "Verse"`; null when unknown. */
   owner: string | null;
+  /** It makes the track's sound: without it the track is silent, while an effect lets the sound through. */
+  instrument?: boolean;
 }
 
 /** Names from the held document. */
@@ -194,8 +198,8 @@ export interface CoreNoticeNames {
   audioHead?(trackId: string): string | null;
 }
 
-/** The names of a document (`slotName`: the display name of a slot, resolver-source.ts `defaultSlotName`). */
-export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot) => string): CoreNoticeNames {
+/** The names of a document (core-notice-names.ts `coreNoticeNames` gives it the names and which slots are instruments). */
+export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot) => string, isInstrument?: (slot: CoreSlot) => boolean): CoreNoticeNames {
   const tracks = new Map<string, string>();
   const slots = new Map<string, CoreNoticeSlot>();
   const enabled = new Map<string, boolean>();
@@ -207,7 +211,7 @@ export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot
         const head = t.chain[0];
         if (head && head.enabled && t.audioClips.length > 0) heads.set(t.id, head.id);
         for (const s of t.chain) {
-          slots.set(s.id, { plugin: slotName(s), type: s.type, owner: quoted(t.name) });
+          slots.set(s.id, { plugin: slotName(s), type: s.type, owner: quoted(t.name), ...(isInstrument?.(s) ? { instrument: true } : {}) });
           enabled.set(s.id, s.enabled);
         }
       }
@@ -252,33 +256,46 @@ function slotPhrase(slotId: string | null, ownerId: string | null, names: CoreNo
   const s = slotId && names ? names.slot(slotId) : null;
   const ownerTrack = ownerId && names ? names.track(ownerId) : null;
   const owner = s?.owner ?? (ownerTrack ? quoted(ownerTrack) : null);
-  const plugin = s ? quoted(s.plugin) : 'a plugin';
+  const plugin = s?.plugin ? quoted(s.plugin) : 'a plugin';
   return owner ? `${plugin} on ${owner}` : plugin;
 }
 
 /** Why the core could not find the plugin (the scan-record codes), as the middle of a sentence. */
-function unresolvedWhy(code: string | null, reason: string | null): { why: string; rescan: boolean } {
+function unresolvedWhy(code: string | null, reason: string | null): { why: string; cure?: string } {
   switch (code) {
     case 'notInScanRecord':
-      return { why: `isn't in ${SYSTEM_WORDS.thisComputer}'s plugin list (not installed, or not found by the last scan)`, rescan: true };
+      return { why: `wasn't found on ${SYSTEM_WORDS.thisComputer}`, cure: 'Install it and start Studio again' };
     case 'scanRecordAbsent':
-      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, rescan: true };
+      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, cure: 'Start Studio again' };
     case 'scanRecordInvalid':
-      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, rescan: true };
+      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, cure: 'Start Studio again' };
     case 'ambiguous':
-      return { why: 'matches more than one installed copy of the plugin', rescan: false };
+      return { why: 'matches more than one installed copy of the plugin' };
     default:
-      return { why: `couldn't be loaded${reason ? ` (${reason})` : ''}`, rescan: false };
+      return { why: `couldn't be loaded${reason ? ` (${reason})` : ''}` };
   }
+}
+
+const isInstrument = (slotId: string | null, names: CoreNoticeNames | null): boolean => slotId !== null && names?.slot(slotId)?.instrument === true;
+
+/** What the track's own row says about a plug-in of its chain that could not be found or loaded. */
+function pluginNotResolvedRow(n: CoreProjectNotice, names: CoreNoticeNames | null): { title: string; message: string } {
+  const slotId = str(n.slotId);
+  const name = slotId ? names?.slot(slotId)?.plugin : undefined;
+  return {
+    title: pluginNotResolvedBanner(n, names).title,
+    message: `${name ? quoted(name) : 'A plugin'} ${unresolvedWhy(str(n.code), str(n.reason)).why}: ${isInstrument(slotId, names) ? 'this track is silent' : 'this track is heard without it'}.`,
+  };
 }
 
 function pluginNotResolvedBanner(n: CoreProjectNotice, names: CoreNoticeNames | null): CoreProjectBanner {
   const what = capital(slotPhrase(str(n.slotId), str(n.ownerId), names));
-  const { why, rescan } = unresolvedWhy(str(n.code), str(n.reason));
+  const { why, cure } = unresolvedWhy(str(n.code), str(n.reason));
+  const instrument = isInstrument(str(n.slotId), names);
   return {
     severity: 'warning',
-    title: 'Plugin bypassed',
-    message: `${what} ${why}, so it is bypassed: the sound passes through without it, live and in renders.${rescan ? ' Rescan plugins to bring it back.' : ''}`,
+    title: str(n.code) === 'notInScanRecord' ? 'Plugin missing' : instrument ? 'Plugin silent' : 'Plugin bypassed',
+    message: `${what} ${why}, so ${instrument ? 'its track is silent' : 'it is bypassed: the sound passes through without it'}, live and in renders.${cure ? ` ${cure} to bring it back.` : ''}`,
     sticky: false,
   };
 }
@@ -437,7 +454,7 @@ export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreP
   if (n.kind === 'pluginStateLost' || !slotId) return { issues: [...prev], toast: banner };
   const code = n.kind === 'pluginNotResolved' || n.kind === 'pluginNotice' ? str(n.code) : null;
   const key = n.kind === 'pluginNotice' ? `${n.kind}:${slotId}:${code ?? ''}` : `${n.kind}:${slotId}`;
-  return put(prev, { key, kind: n.kind, slotIds: [slotId], banner, ...(code ? { code } : {}) });
+  return put(prev, { key, kind: n.kind, slotIds: [slotId], banner, ...(code ? { code } : {}), ...(n.kind === 'pluginNotResolved' ? { row: pluginNotResolvedRow(n, names) } : {}) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1454,9 +1471,9 @@ export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[],
       out.push(`PLUGIN_ADVISORY: ${pluginAdvisorySentence(n.slotId, n.ownerId, n.code, n.reason, names)}`);
       continue;
     }
-    const { why, rescan } = unresolvedWhy(n.code, n.reason);
+    const { why, cure } = unresolvedWhy(n.code, n.reason);
     out.push(
-      `${PLUGIN_BYPASSED_WARNING}: ${capital(slotPhrase(n.slotId, n.ownerId, names))} ${why}, so the render played it bypassed, as live playback does.${rescan ? ' Rescan plugins, then render again to include it.' : ''}`
+      `${PLUGIN_BYPASSED_WARNING}: ${capital(slotPhrase(n.slotId, n.ownerId, names))} ${why}, so ${isInstrument(n.slotId, names) ? 'its track is silent in the render, as it is live' : 'the render played it bypassed, as live playback does'}.${cure ? ` ${cure}, then render again to include it.` : ''}`
     );
   }
   return out;

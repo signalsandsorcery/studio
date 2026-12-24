@@ -47,8 +47,8 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
-import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
-import { defaultSlotName } from '../lib/resolver-source';
+import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
+import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
@@ -191,7 +191,7 @@ function silentWarning(s: CoreArrangementState): string[] {
 /** The open document's names for a warning (null: no document held). */
 function heldNoticeNames(): CoreNoticeNames | null {
   const a = activeCoreDocument();
-  return a ? noticeNamesOf(a.doc.project, (slot) => defaultSlotName(slot)) : null;
+  return a ? coreNoticeNames(a.doc.project) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ export interface CoreStemsReport {
  * document the job started with.
  */
 function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNotices']): string[] {
-  return notices.length === 0 ? [] : renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)));
+  return notices.length === 0 ? [] : renderPluginWarnings(notices, coreNoticeNames(doc.project));
 }
 
 /**
@@ -1043,7 +1043,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
-            ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
+            ...renderPluginWarnings(done.data.pluginNotices, coreNoticeNames(t.doc.project)),
             ...cleanupWarnings,
           ];
           if (done.data.status !== 'done') {

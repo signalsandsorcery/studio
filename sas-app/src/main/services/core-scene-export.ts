@@ -45,7 +45,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { TICKS_PER_QUARTER, findCoreScene, findCoreTrack, type CoreDocument, type CoreScene, type CoreTrack } from './core-document';
 import { coreTrackRole } from './core-meta';
 import { coreAltGroupsForScene } from './core-alt-groups';
-import { noticeNamesOf, parseRenderPluginNotices, renderNoticeWarnings, renderPluginWarnings, type CoreRenderPluginNotice, type RenderPurpose } from './core-playback-notices';
+import { parseRenderPluginNotices, renderNoticeWarnings, renderPluginWarnings, type CoreRenderPluginNotice, type RenderPurpose } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Declared differences from the legacy path (pinned by name: core-export-handlers.s638.test.ts)
@@ -205,8 +205,8 @@ export function warningWords(warnings: readonly string[]): string {
 /** S-821: a render reply's `pluginNotices` as `CODE: words` warnings, named from the document. */
 export async function coreRenderNoticeWarnings(doc: CoreDocument, notices: readonly CoreRenderPluginNotice[], purpose: RenderPurpose = 'export'): Promise<string[]> {
   if (notices.length === 0) return [];
-  const { defaultSlotName } = await import('../tools/lib/resolver-source');
-  return renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)), purpose);
+  const { coreNoticeNames } = await import('./core-notice-names');
+  return renderPluginWarnings(notices, coreNoticeNames(doc.project), purpose);
 }
 
 async function render(scene: CoreScene, doc: CoreDocument, options: PerformanceDeckRenderOptions, what: string): Promise<CoreRender> {

@@ -204,14 +204,28 @@ export function onCoreProjectStateChanged(listener: () => void): () => void {
   };
 }
 
-function notifyStateChanged(): void {
-  for (const l of [...stateListeners]) {
+/** Listeners of a change of what plays differently from the document (`playbackIssues`): a track's row says it. */
+const issueListeners = new Set<() => void>();
+
+export function onCorePlaybackIssuesChanged(listener: () => void): () => void {
+  issueListeners.add(listener);
+  return (): void => {
+    issueListeners.delete(listener);
+  };
+}
+
+function tell(listeners: ReadonlySet<() => void>, what: string): void {
+  for (const l of [...listeners]) {
     try {
       l();
     } catch (err: unknown) {
-      console.warn('[core-project-state] a state listener threw:', err instanceof Error ? err.message : err);
+      console.warn(`[core-project-state] ${what} listener threw:`, err instanceof Error ? err.message : err);
     }
   }
+}
+
+function notifyStateChanged(): void {
+  tell(stateListeners, 'a state');
 }
 
 /**
@@ -281,5 +295,6 @@ export function setCurrentCoreProject(next: CoreProjectState | null): void {
 export function updateCurrentCoreProject(patch: Partial<CoreProjectState>): CoreProjectState | null {
   if (!current) return null;
   current = { ...current, ...patch };
+  if (patch.playbackIssues) tell(issueListeners, 'a playback issue');
   return current;
 }

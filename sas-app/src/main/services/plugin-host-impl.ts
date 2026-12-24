@@ -21,7 +21,7 @@ import { PluginPresetService } from './plugin-preset-service';
 // see recoverOwnershipFromDb. No new module-load risk: plugin-data-service (above)
 // already pulls this module into the graph eagerly.
 import { logMetricsEvent } from './metrics-logger';
-import { isCoreProjectOpen } from './core-project-state';
+import { isCoreProjectOpen, onCorePlaybackIssuesChanged } from './core-project-state';
 import { DomainEventBus } from './domain-event-bus';
 import { activeCoreDocument } from './core-document-runtime';
 import { readCoreAltGroups } from './core-alt-rotation';
@@ -1863,12 +1863,14 @@ export class PluginHostImplCore {
     const offDocument = DomainEventBus.getInstance().subscribeAll((event) => {
       if (event.type === 'core:document-changed' || event.type === 'plugin-host:changed') refresh();
     });
+    const offIssues = onCorePlaybackIssuesChanged(refresh);
     const offEngine = onSharedEngineEvent((event: EngineEvent): void => {
       if (event.eventName === 'deckBoundary' && event.params.deckId === 'loop-a') refresh();
     });
     const unsub = (): void => {
       feed.stop();
       offDocument();
+      offIssues();
       offEngine();
     };
     return unsub;
