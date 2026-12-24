@@ -16,10 +16,12 @@
  *   --notes '[{"pitch":60}]' → a list or an object given as JSON, where the schema takes one
  *   -p name=Bass           → the same as --name Bass (the form the app's own hints use)
  *   --json '{"k":"v"}'     → parsed as JSON (escape hatch for nested objects)
+ *   --json @plan.json      → the same from a file, and `--json -` from what is piped in
  *
  * Kebab-case flags map to camelCase params (--scene-id → sceneId) so the
  * agent can write either form.
  */
+import { comesFromElsewhere, paramsIn } from './given-json';
 
 export interface InputSchemaProperty {
   type?: string | string[];
@@ -100,7 +102,9 @@ function withoutPairs(argv: readonly string[]): string[] {
  */
 export function parseArgv(
   given: readonly string[],
-  schema: InputSchema = { type: 'object' }
+  schema: InputSchema = { type: 'object' },
+  /** Reads what `--json @file` and `--json -` name. */
+  read: (source: string) => string = (source) => { throw new Error(`--json ${source} cannot be read here`); }
 ): ParseResult {
   const argv = withoutPairs(given);
   const params: Record<string, unknown> = {};
@@ -120,7 +124,7 @@ export function parseArgv(
     if (token === '--json' || token === '--json-body') {
       const next = argv[i + 1];
       if (next === undefined) throw new Error(`${token} requires a JSON string argument`);
-      const parsed = JSON.parse(next) as Record<string, unknown>;
+      const parsed = comesFromElsewhere(next) ? paramsIn(read(next), next, 'plan' in props) : JSON.parse(next) as Record<string, unknown>;
       Object.assign(params, parsed);
       i += 2;
       continue;

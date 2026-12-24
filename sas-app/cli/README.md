@@ -43,6 +43,7 @@ program's `sas` that stands before it on the PATH.
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
 - `--pretty` — pretty-print JSON output (default is compact JSON)
 - `--quiet` — Suppresses unknown-flag warnings and some error messages on stderr. Successful commands still write their results to stdout.
+- `--json '{…}'` — the parameters as JSON; `--json @plan.json` reads them from a file and `--json -` from what is piped in
 - Parameter flags use `--kebab-case value` (a list or an object as JSON; camelCased before dispatch, e.g. `--deck-id loop-a` → `deckId`, `--from-seconds 12` → `fromSeconds`).
 
 ```bash
@@ -51,6 +52,19 @@ sas --api http://127.0.0.1:7655 health
 
 # Curated default actions (excludes deferLoading: true tools)
 sas --api http://127.0.0.1:7655 list-actions
+```
+
+How a command ends: `0` done; `1` refused, failed or not reached, also for a plan that is not valid and a job that failed or
+was cancelled; `2` the parameters were not understood and nothing was run; `4` the time of `jobs wait` is over and the job
+still runs.
+
+```bash
+# A plan, from the command that makes it to the one that applies it
+sas plan create --intent "a lo-fi beat" | sas apply --json -
+sas validate --json @plan.json && sas apply --json @plan.json
+
+# Only the events with this in their name
+sas events stream --filter track:created
 ```
 
 ### Deferred tool discovery (`tool_search`)
