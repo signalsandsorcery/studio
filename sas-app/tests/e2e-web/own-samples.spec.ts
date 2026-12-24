@@ -1,10 +1,11 @@
 /** The musician's own samples: chosen as a folder in the import window, played by a drum track and by an instrument. */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import type { Page, TestInfo } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { deck, pulseLoop } from '../flows/sample-track';
-import { apiReady, openPanel, type Studio } from '../flows/studio-page';
+import { deck, pulseLoop, sampleTracks } from '../flows/sample-track';
+import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
@@ -148,17 +149,20 @@ test('own samples: an instrument takes its key from the file name and plays; one
   await deck(page, 'stop');
 });
 
-/** A ZIP of files that are not packed smaller. */
+/** A ZIP as everyone makes them: its files are packed smaller, so the browser has to unpack them. */
 function zipOf(files: Record<string, Buffer>): Buffer {
   const [bodies, list]: Buffer[][] = [[], []];
   let at = 0;
-  for (const [name, body] of Object.entries(files)) {
+  for (const [name, whole] of Object.entries(files)) {
+    const body = deflateRawSync(whole);
     const [head, row] = [Buffer.alloc(30), Buffer.alloc(46)];
     head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(8, 8);
     head.writeUInt16LE(name.length, 26);
     row.writeUInt32LE(0x02014b50, 0);
+    row.writeUInt16LE(8, 10);
     row.writeUInt32LE(body.length, 20);
-    row.writeUInt32LE(body.length, 24);
+    row.writeUInt32LE(whole.length, 24);
     row.writeUInt16LE(name.length, 28);
     row.writeUInt32LE(at, 42);
     bodies.push(head, Buffer.from(name), body);
@@ -216,5 +220,20 @@ test('own samples on a phone: files and a ZIP instead of a folder, and one of th
   await call(page, DRUMS, 'setTrackDrumKit', id, { samplePath: snare });
   await deck(page, 'play');
   await expect.poll(() => loudest(page, DRUMS, id), { timeout: 20_000 }).toBeGreaterThan(-20);
+  await deck(page, 'stop');
+});
+
+test('a ZIP of loops is taken by Loops, and they play @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openNewProject(page, 'Loops in a ZIP');
+  await openPanel(page, 'loops');
+  const { tempo } = await project(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('import-sample-button').click();
+  await (await chooser).setFiles([{ name: 'Loops.zip', mimeType: 'application/zip',
+    buffer: zipOf({ [`Set/one_${tempo}bpm.wav`]: pulseLoop(tempo, 1, 440), [`Set/two_${tempo}bpm.wav`]: pulseLoop(tempo, 1, 660), 'Set/Read me.txt': Buffer.from('x') }) }]);
+  await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(2);
+  await deck(page, 'play');
+  await expect.poll(() => page.evaluate(async () => (await (window as unknown as Lab).electronAPI.masterMonitor.getLevels()).leftDb), { timeout: 20_000 }).toBeGreaterThan(-30);
   await deck(page, 'stop');
 });
