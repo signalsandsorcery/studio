@@ -1,0 +1,35 @@
+/** Publishing the arrangement to the music site, on Web. */
+import type { ArrangementIpcReply } from './arrangement-editor.types';
+
+export interface PublishedSong {
+  id: string;
+  title: string;
+  link: string;
+  /** ISO time. */
+  publishedAt: string;
+  /** Shown to everybody on the music site. Without: only who has the link. */
+  listed: boolean;
+}
+
+/** What the music site takes. */
+export const MOST_SONG_BYTES = 16 * 1024 ** 2;
+/** What a second of a full mix takes, more or less. Quiet and sparse music takes less. */
+export const USUAL_BYTES_PER_SECOND = 125_000;
+
+/** `checking`: the song site still reads the whole file. The link plays after that. */
+export type PublishedSongState = 'live' | 'checking' | 'refused' | 'gone';
+
+export interface SongPublishRequest {
+  title: string;
+  listed: boolean;
+}
+
+export interface SongPublishing {
+  /** The name to begin with, and the songs that were published from this project in this browser. */
+  context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; signedIn: boolean; songs: PublishedSong[] }>>;
+  /** `progress` hears how far it is, in percent. Nothing is sent before the song is whole. */
+  publish(request: SongPublishRequest, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<{ song: PublishedSong; again: boolean }>>;
+  /** `retryAfter`: seconds the song site asks to wait before the next question. */
+  state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number }>>;
+  takeDown(id: string): Promise<ArrangementIpcReply<true>>;
+}

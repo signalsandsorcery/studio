@@ -24,6 +24,7 @@ import { loadProjectState, saveProjectState, type BrowserProjectState } from './
 import type { BrowserProjectSession } from './browserProjectSession';
 import { matchScenes, type SceneLevelWrite } from './browserSceneMatch';
 import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
+import { BrowserSongPublish, type PublishHost } from './browserSongPublish';
 
 type Reply<T> = ArrangementIpcReply<T>;
 type Failure = Extract<Reply<never>, { ok: false }>;
@@ -32,6 +33,8 @@ interface ArrangementHost {
   songName(): string | undefined;
   /** Sets scenes' levels as one undo step. */
   setSceneLevels(levels: readonly SceneLevelWrite[], label: string): Promise<{ success: boolean; error?: string }>;
+  /** The account, for publishing. */
+  account: Pick<PublishHost, 'signedIn' | 'request' | 'origin'>;
 }
 type ArrangementLoop = NonNullable<ArrangementViewState['loop']>;
 interface Events {
@@ -115,6 +118,16 @@ class BrowserArrangement {
     engine.setArranger({
       plays: () => this.plays(),
       cut: () => { this.halt(false); this.cutTail(); },
+    });
+    this.publishing = new BrowserSongPublish({
+      ...host.account,
+      read: async () => {
+        await session.settled();
+        const read = this.read();
+        if (!read.ok) return read;
+        if (!read.data.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+        return ok({ project: read.data, catalog: catalogOf(read.data), bpm: safeEngineBpm(read.data.bpm, engine.getState().bpm), name: host.songName() ?? 'Song' });
+      },
     });
     // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
     session.afterEdit = () => this.emit('arrangement:stems-status', {
@@ -548,6 +561,9 @@ class BrowserArrangement {
   };
 
   exportCancel = async (jobId?: string): Promise<SongExportAnswer> => this.songExport.cancel(jobId);
+
+  /** The song on the music site. */
+  readonly publishing: BrowserSongPublish;
 
   chooseExportFolder = unavailable('Arrangement export');
 }

@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 
 import { useDeck } from '../../contexts/DeckContext';
 import { ArrangementExportDialog } from './ArrangementExportDialog';
+import { SongPublishDialog } from './SongPublishDialog';
 import { useArrangementClipboard, useSessionTool } from './useArrangementClipboard';
 import { useArrangementEditor } from './useArrangementEditor';
 import { KickLevelsControl } from './KickLevels';
@@ -119,6 +120,10 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const [editing, setEditing] = useState<Editing>(null);
   const [opened, setOpened] = useState<string | null>(null);
   /** What the export dialog is about: it stays to its end when another project is opened meanwhile. */
+  /** On Web only. */
+  const songPublishing = window.electronAPI?.arrangement?.publishing;
+  const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
+  const closePublishing = useCallback((): void => setPublishingSong(null), []);
   const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number } | null>(null);
 
   const arrangeMode = !!view?.arrangeMode;
@@ -418,6 +423,17 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   Export…
                 </button>
               )}
+              {arrangeMode && songPublishing && (
+                <button
+                  className={btn}
+                  data-testid="arrangement-publish"
+                  disabled={!doc || total === 0}
+                  title="Put the song on the music site and get its link"
+                  onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+                >
+                  Publish…
+                </button>
+              )}
               {expandButton}
             </div>
           </>
@@ -483,6 +499,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           staleStems={exporting.stale}
           projectClosed={exporting.projectId !== boundProjectId}
           onClose={(): void => setExporting(null)}
+        />
+      )}
+      {publishingSong && songPublishing && (
+        <SongPublishDialog
+          publishing={songPublishing}
+          arrangementName={publishingSong.name}
+          projectClosed={publishingSong.projectId !== boundProjectId}
+          onClose={closePublishing}
         />
       )}
       {opened && (

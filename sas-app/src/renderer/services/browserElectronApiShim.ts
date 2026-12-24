@@ -1069,6 +1069,11 @@ function createBrowserElectronAPI() {
   const arrangement = createBrowserArrangement(session, audioEngine, {
     songName: () => readLocalProjects().find((p) => p.id === currentId())?.name,
     setSceneLevels: (levels, label) => setSceneLevels(levels, label),
+    account: {
+      signedIn: async () => Boolean((await getAuthHeader()).Authorization),
+      request: async (path, init) => account.send(await getAuthHeader(), (signIn) => gatewayFetch(path, { ...init, headers: { ...init.headers, ...signIn } })),
+      origin: () => getGatewayBase() || window.location.origin,
+    },
   });
   /** The projects that are being opened now: a Play in the same moment is meant for the one that comes. */
   const openings = new Set<Promise<unknown>>();
