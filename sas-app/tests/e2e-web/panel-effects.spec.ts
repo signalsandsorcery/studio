@@ -264,3 +264,54 @@ test('panel effects: a song saved to a file and opened again sounds the same @we
   await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.play());
   expect(Math.abs((await loudest(page, sceneId)) - cut)).toBeLessThan(1.5);
 });
+
+test('panel effects: one of a newer version is named, not heard, and still in the song after more work and two reloads @web', async ({ page }) => {
+  const sceneId = await bassPlaying(page, 1);
+  const plain = await loudest(page, sceneId);
+  await call(page, 'loadPanelBusFx', sceneId, 'web-eq-3band');
+  await call(page, 'setPanelBusFxParam', sceneId, 0, 0, -24);
+  expect(await loudest(page, sceneId)).toBeLessThan(plain - 3);
+
+  // The song as a newer version would have left it, before this one reads it.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('newer')) return;
+    sessionStorage.setItem('newer', 'yes');
+    for (const [key, value] of Object.entries(localStorage) as [string, string][]) localStorage.setItem(key, value.replaceAll('web-eq-3band', 'web-of-tomorrow'));
+  });
+  const reload = async (): Promise<void> => {
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
+  };
+  /** Its settings, as the browser holds them. */
+  const settings = (): Promise<string[]> => page.evaluate(() => (Object.values(localStorage) as string[])
+    .flatMap((value) => [...value.replaceAll('\\', '').matchAll(/web-of-tomorrow"[^}]*"params":(\{[^}]*\})/g)].map(([, params]) => params)));
+  await reload();
+  expect(await chain(page, sceneId)).toEqual(['web-of-tomorrow']);
+  expect((await settings())[0]).toContain('-24');
+
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
+  await expect(bus.getByText('web-of-tomorrow (not available in this version)')).toBeVisible();
+  await still(bus.getByTestId('bus-fx-edit-0'));
+  await bus.getByTestId('bus-fx-edit-0').click();
+  const editor = page.getByTestId('web-fx-editor');
+  await expect(editor.getByTestId('web-fx-not-available')).toContainText('It stays in the song with its settings.');
+  await expect(editor.getByRole('slider')).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Close' }).click();
+
+  await page.evaluate(async () => {
+    const audio = (window as unknown as Lab).__SAS_BROWSER_AUDIO__;
+    audio.setMuted(false);
+    if (!(await audio.play()).success) throw new Error('Play refused');
+  });
+  expect(Math.abs((await loudest(page, sceneId)) - plain)).toBeLessThan(1.5);
+
+  // More work on the same bus is stored with it.
+  await call(page, 'loadPanelBusFx', sceneId, 'web-limiter');
+  await bus.getByTestId('bus-fx-toggle-0').click();
+  await expect.poll(() => chain(page, sceneId)).toEqual(['web-of-tomorrow off', 'web-limiter']);
+  await reload();
+  expect(await chain(page, sceneId)).toEqual(['web-of-tomorrow off', 'web-limiter']);
+  expect((await settings())[0]).toContain('-24');
+});

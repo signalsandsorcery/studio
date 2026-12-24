@@ -324,8 +324,12 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         if (!v) return;
         if (e.type === 'build-progress') setView(patchView((cur) => ({ ...cur, buildProgress: { planId: e.planId, done: e.done, total: e.total } })));
         else if (e.type === 'built') void reload();
-        // S-178: the ruler loop moved (an agent's arrangement_set_loop too) — the markers follow.
-        else if (e.type === 'loop-changed') void reload();
+        // The markers and the running line follow the loop; the rest of the view is as it was.
+        else if (e.type === 'loop-changed') {
+          const { loop } = e;
+          playhead.setLoop(loop);
+          setView(patchView((cur) => ({ ...cur, loop: loop ? { ...loop, enabled: true } : cur.loop && { ...cur.loop, enabled: false } })));
+        }
         // S-176: Play waits for the arrangement's prep — say what's happening; it starts by itself.
         // S-245: the arrangement's audio started moving — the line starts here, drawn where it is heard.
         else if (e.type === 'advancing') {

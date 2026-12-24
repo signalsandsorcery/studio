@@ -94,6 +94,26 @@ it('a position set elsewhere moves the line at once, and the ruler\'s own move i
   unmount();
 });
 
+it('a loop set elsewhere moves the markers and holds the line, without reading the arrangement again', async () => {
+  const { electronAPI } = window as unknown as { electronAPI: { arrangement: { getView: () => Promise<unknown> } } };
+  const getView = jest.spyOn(electronAPI.arrangement, 'getView');
+  const { result, unmount } = renderHook(() => useArrangementEditor('song'));
+  await act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+  const send = (event: object): void => act(() => handlers.get('arrangement:playback-event')!(event));
+  getView.mockClear();
+
+  send({ type: 'loop-changed', loop: { startBeat: 4, endBeat: 8 } });
+  expect(result.current.view?.loop).toEqual({ startBeat: 4, endBeat: 8, enabled: true });
+  send({ type: 'advancing', startSeconds: 3.5, positionSeconds: 3.5, latencySeconds: 0 });
+  act(() => { jest.advanceTimersByTime(1000); }); // from beat 7 two beats on, and round at 8
+  expect(result.current.playhead.get()).toBeCloseTo(5, 1);
+
+  send({ type: 'loop-changed', loop: null });
+  expect(result.current.view?.loop).toEqual({ startBeat: 4, endBeat: 8, enabled: false });
+  expect(getView).not.toHaveBeenCalled();
+  unmount();
+});
+
 it('a line that is made while the song plays has the delay at once', async () => {
   const { electronAPI } = window as unknown as { electronAPI: { arrangement: { getView: () => Promise<{ ok: true; data: object }> } } };
   const { data } = await electronAPI.arrangement.getView();

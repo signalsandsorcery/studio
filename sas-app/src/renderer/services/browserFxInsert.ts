@@ -3,7 +3,7 @@
 // thread does not wait for the page, so a cut and the connection that takes its place can be a silent moment apart.
 import { clockLag } from './browserFade';
 import { buildFxGroup, type MasterFxAudioNodeGroup } from './browserMasterFxAudio';
-import type { PanelFx } from './browserPanelFx';
+import { playedPanelFx, type PanelFx } from './browserPanelFx';
 
 type Out = { connect(dest: unknown): unknown };
 /** `key` is what the nodes were built from. */
@@ -52,9 +52,11 @@ export class BrowserFxInsert {
     else this.build(fx, wait);
   }
 
-  private build(fx: readonly PanelFx[], wait: number): void {
+  private build(all: readonly PanelFx[], wait: number): void {
     const { ctx } = this;
     if (this.closed) return;
+    // An effect of a newer version makes no node: switching or moving it changes nothing in the sound's path.
+    const fx = playedPanelFx(all);
     const key = JSON.stringify([fx, wait]);
     const old = this.chain;
     if (old?.key === key) return;

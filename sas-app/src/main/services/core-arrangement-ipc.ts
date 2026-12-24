@@ -263,7 +263,7 @@ export async function coreIpcSeek(seconds: number): Promise<Done> {
 export async function coreIpcSetLoop(instanceId: string | null): Promise<Done> {
   const t = coreArrangementTarget();
   if (!t.ok) return refused('ARRANGEMENT_EMPTY', t.error);
-  if (instanceId === null) return asReply(await coreArrangementSetLoop(t.target.arrangementId, null));
+  if (instanceId === null) return asReply(await coreArrangementSetLoop(t.target.arrangementId, null, 1));
   const read = await readCoreArrangement();
   if (!read.ok) return refused(read.errorCode, read.error);
   const inst = read.data.summary.instances.find((i) => i.instanceId === instanceId);
@@ -273,7 +273,7 @@ export async function coreIpcSetLoop(instanceId: string | null): Promise<Done> {
   const fpb = framesPerBeat(t.target.doc, s.data);
   const startFrame = Math.round(inst.startQn * fpb);
   const endFrame = Math.min(s.data.lengthFrames, Math.round(sectionEndQn(inst) * fpb));
-  const r = await coreArrangementSetLoop(t.target.arrangementId, { startFrame, endFrame });
+  const r = await coreArrangementSetLoop(t.target.arrangementId, { startFrame, endFrame }, fpb);
   if (!r.ok && r.errorCode === 'UNSUPPORTED') {
     const words = `The new engine could not loop this section: ${r.error}`;
     return refused(r.errorCode, r.error, words);

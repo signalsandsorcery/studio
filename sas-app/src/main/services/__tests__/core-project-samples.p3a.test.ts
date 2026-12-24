@@ -80,7 +80,7 @@ jest.mock('../../ipc-plugin-host', () => ({
 import { CORE_HOST_HANDLERS, dispatchCoreHostMethod, type CoreHostCall } from '../core-host-methods';
 import { _resetCoreHostingForTests, _setCoreHostingEngineForTests } from '../core-plugin-hosting';
 import { CORE_SAMPLE_HANDLERS, _setCoreSampleLibraryForTests, type CoreSampleLibrary } from '../core-sample-tracks';
-import { PROJECT_SAMPLES_MAX, _resetCoreProjectSamplesForTests, _setProjectSampleAnalyzerForTests, parseProjectSamples, projectSampleIdOf } from '../core-project-samples';
+import { PROJECT_SAMPLES_MAX, _resetCoreProjectSamplesForTests, _setProjectSampleAnalyzerForTests, parseProjectSamples, projectSampleIdOf, projectSamplesListed } from '../core-project-samples';
 import { _coreFitsForTests, _resetCoreFitsForTests } from '../core-sample-tracks';
 import * as coreProjectState from '../core-project-state';
 import { makeWavBuffer } from './wav-fixture';
@@ -315,6 +315,14 @@ describe('a project sample: by id, the fit, the track', () => {
     // any other id is still the library's (a read)
     expect(await run(LOOPS, 'getSampleById', ['smp-lib'])).toBeNull();
     expect(libraryAsked).toEqual(['smp-lib']);
+  });
+
+  it('the list a panel shows beside the library holds what was imported, as it is by id', async () => {
+    const r = (await run(LOOPS, 'importSamples', [[kick]])) as PluginSampleImportResult;
+    const one = await run(LOOPS, 'getSampleById', [r.samples![0]!.id]);
+    expect(await projectSamplesListed()).toEqual([one]);
+    expect(await projectSamplesListed({ searchQuery: 'KICK' })).toEqual([one]);
+    for (const filter of [{ searchQuery: 'snare' }, { category: 'drums' }, { key: { tonic: 'C' } }, { bpm: 90 }]) expect(await projectSamplesListed(filter)).toEqual([]);
   });
 
   it('fitSampleToScene refuses an id the project does not hold, and an import whose blob is not in the package', async () => {

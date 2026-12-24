@@ -40,7 +40,7 @@ import * as fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 
-import { PluginError, type PluginImportedSample, type PluginSampleImportResult, type PluginSampleInfo } from '../../shared/types/plugin-sdk.types';
+import { PluginError, type PluginImportedSample, type PluginSampleFilter, type PluginSampleImportResult, type PluginSampleInfo } from '../../shared/types/plugin-sdk.types';
 import { coreHostingKit as kit, type CoreHostingCall } from './core-plugin-hosting';
 import { corePanelDataPort, type CorePanelDataCaller, type CorePanelDataPort } from './core-panel-data-port';
 import { coreTracks, type CoreDocument } from './core-document';
@@ -481,6 +481,16 @@ export async function projectSamplesNamed(words: string): Promise<CoreProjectSam
   const wanted = words.trim().toLowerCase();
   if (!getCurrentCoreProject()) return [];
   return (await readCoreProjectSamples(projectSamplesToolCall())).filter(({ filename }) => filename.toLowerCase().includes(wanted));
+}
+
+/**
+ * The open project's imported files as a panel lists them beside the library. They have a name and perhaps a tempo; a
+ * question for a key or a category does not find them.
+ */
+export async function projectSamplesListed(filter: PluginSampleFilter = {}): Promise<PluginSampleInfo[]> {
+  if (filter.key || filter.category) return [];
+  const named = await projectSamplesNamed(filter.searchQuery ?? '');
+  return named.filter(({ bpm }) => filter.bpm === undefined || bpm === filter.bpm).map(projectSampleInfo);
 }
 
 /** The id a sample tool works with: the one given, or that of the project's own file with this name. Undefined: ask the library. */

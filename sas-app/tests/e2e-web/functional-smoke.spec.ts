@@ -144,8 +144,8 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     await expect(page.locator('button svg path[d="M3 10h14v1H3z"]')).toHaveCount(0);
     await expect(page.locator('button svg rect[width="14"][height="14"]')).toHaveCount(0);
 
-    // Connected badge must fit within the 390px mobile viewport
-    const connectedBadge = page.getByText(/^Connected$/).first();
+    // The badge, a green dot on a phone, must fit within the 390px mobile viewport
+    const connectedBadge = page.getByRole('button', { name: 'All Systems Connected' });
     await expect(connectedBadge).toBeVisible();
     const badgeBox = await connectedBadge.boundingBox();
     expect(badgeBox).not.toBeNull();

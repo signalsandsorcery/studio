@@ -67,6 +67,19 @@ describe('a sound file for the engine', () => {
     expect([fs.existsSync(old), fs.existsSync(recent)]).toEqual([false, true]);
   });
 
+  it('what an earlier run left is gone with the first sound of the next, a WAV too', async () => {
+    const [old, recent] = [await soundFileForEngine(hat), path.join(userData, 'audio', 'decoded', 'recent.wav')];
+    fs.writeFileSync(recent, '');
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    fs.utimesSync(old, before, before);
+    await jest.isolateModulesAsync(async () => {
+      const again = await import('../sound-file-for-engine');
+      expect(await again.soundFileForEngine('/x/kick.wav')).toBe('/x/kick.wav');
+      for (let i = 0; i < 100 && fs.existsSync(old); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect([fs.existsSync(old), fs.existsSync(recent)]).toEqual([false, true]);
+  });
+
   it('every engine call that takes a sound gets the WAV: a clip, an import, a drum, each zone of an instrument', async () => {
     const wav = await soundFileForEngine(hat);
     expect(await withEngineSounds('audio.import', { filePath: hat })).toEqual({ filePath: wav });
