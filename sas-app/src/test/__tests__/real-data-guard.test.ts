@@ -10,6 +10,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { promisify } from 'util';
 import Database from 'better-sqlite3';
 
 const REAL = path.join(os.userInfo().homedir, 'Library', 'Application Support', 'signals-and-sorcery');
@@ -42,5 +43,37 @@ describe('S-246b: the real-data guard (driver level)', () => {
     expect(fs.readFileSync(tmp, 'utf8')).toBe('ok');
     fs.unlinkSync(tmp);
     expect(childProcess.spawnSync('true', []).status).toBe(0);
+  });
+});
+
+/** Each of these would do no harm if the guard were gone: the file is not there, and the command does nothing. */
+describe('a test leaves the computer it runs on as it is', () => {
+  const refused = '[this-computer-guard]';
+  const elsewhere = path.join(os.userInfo().homedir, '.local', 'bin', 'no-such-file-of-a-test');
+
+  it('runs nothing as administrator and no script for other apps, however it is asked for', async () => {
+    for (const [program, args] of [['osascript', ['-e', '1']], ['/usr/bin/osascript', ['-e', '1']], ['sudo', ['-n', 'true']], ['pkexec', ['--version']], ['sh', ['-c', 'true && sudo -n true']]] as const) {
+      expect(() => childProcess.spawn(program, args)).toThrow(refused);
+      expect(() => childProcess.spawnSync(program, args)).toThrow(refused);
+      expect(() => childProcess.execFileSync(program, args)).toThrow(refused);
+      await expect(promisify(childProcess.execFile)(program, [...args])).rejects.toThrow(refused);
+    }
+    expect(() => childProcess.execSync('sudo -n true')).toThrow(refused);
+    expect(() => childProcess.exec('sudo -n true')).toThrow(refused);
+  });
+
+  it('writes, moves and deletes nothing outside the repository and the temp folders, and still reads there', async () => {
+    for (const place of [elsewhere, '/usr/local/bin/no-such-folder/file', '/etc/no-such-folder/file']) {
+      expect(() => fs.unlinkSync(place)).toThrow(refused);
+      expect(() => fs.renameSync(place, path.join(os.tmpdir(), 'moved-here'))).toThrow(refused);
+      expect(() => fs.openSync(place, 'r+')).toThrow(refused);
+      await expect(fs.promises.rm(place)).rejects.toThrow(refused);
+      expect(() => fs.readFileSync(place)).toThrow('ENOENT');
+      expect(() => fs.openSync(place, 'r')).toThrow('ENOENT');
+    }
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-'));
+    fs.copyFileSync(__filename, path.join(own, 'copy'));
+    fs.rmSync(own, { recursive: true });
+    expect(fs.existsSync(own)).toBe(false);
   });
 });
