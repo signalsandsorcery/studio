@@ -5,7 +5,7 @@
  */
 const CAUSES = [
   'trackNotFound', 'sceneNotFound', 'deckNotFound', 'pluginNotFound', 'parameterNotFound', 'fileNotFound',
-  'missingParameter', 'playbackNotRunning', 'parameterNotTaken',
+  'missingParameter', 'playbackNotRunning', 'parameterNotTaken', 'noOutputDevice',
 ] as const;
 export type EngineCause = (typeof CAUSES)[number];
 
@@ -15,7 +15,7 @@ const WORDS: readonly (readonly [RegExp, EngineCause])[] = [
   [/\btrack not found\b/i, 'trackNotFound'], [/\bscene not found\b/i, 'sceneNotFound'],
   [/\bdeck not found\b/i, 'deckNotFound'], [/\bplugin not found\b/i, 'pluginNotFound'],
   [/\bfailed to set parameter\b/i, 'parameterNotTaken'], [/\bplayback is not running\b/i, 'playbackNotRunning'],
-  [/ is required\b/i, 'missingParameter'],
+  [/^no audio output device available$/i, 'noOutputDevice'], [/ is required\b/i, 'missingParameter'],
 ];
 
 /** The cause of a refused call, or null: it was not refused, or for something the app does not know. */

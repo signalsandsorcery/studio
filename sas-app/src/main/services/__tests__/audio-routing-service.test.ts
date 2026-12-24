@@ -194,6 +194,11 @@ describe('audioRouting:* IPC handlers', () => {
     expect(events.some((e: DomainEvent): boolean => e.type === 'audio-routing:applied')).toBe(false);
   });
 
+  it('applyConfig hands on what the engine refused for', async () => {
+    mockApply.mockImplementation(async () => ({ ok: false, error: 'No.', errorCode: 'INTERNAL_ERROR', details: { cause: 'noOutputDevice' } }));
+    expect(await handlers.get('audioRouting:applyConfig')!({}, NEW_CONFIG)).toEqual({ success: false, error: 'No.', cause: 'noOutputDevice' });
+  });
+
   it('getConfig returns the normalized (migrated) config', async () => {
     storeData.set('audioRouting', LEGACY_AUDIENCE);
     const result = (await handlers.get('audioRouting:getConfig')!({})) as {

@@ -19,6 +19,7 @@ describe('why the engine refused', () => {
     ['Scene not found: 7', 'INTERNAL_ERROR', 'sceneNotFound'], ['Deck not found: left', 'INTERNAL_ERROR', 'deckNotFound'],
     ['Plugin not found: 3', 'INTERNAL_ERROR', 'pluginNotFound'], ['Failed to set parameter', 'INTERNAL_ERROR', 'parameterNotTaken'],
     ['altGroups.getState: playback is not running', 'INTERNAL_ERROR', 'playbackNotRunning'], ['sceneId is required', 'INTERNAL_ERROR', 'missingParameter'],
+    ['No audio output device available', 'INTERNAL_ERROR', 'noOutputDevice'],
     ['Track not found: 41', 'ENGINE_BUSY', null], ['Something else', 'INTERNAL_ERROR', null],
   ])('an engine without a named cause says "%s" (%s)', (error, code, cause) => {
     expect(engineCause(refused(error, code))).toBe(cause);

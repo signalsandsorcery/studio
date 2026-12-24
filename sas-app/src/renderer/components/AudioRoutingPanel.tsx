@@ -85,11 +85,7 @@ export function AudioRoutingPanel(): JSX.Element {
         setLocalError(null);
         await setOutputPair(pair);
       } catch (err) {
-        // Only show user-actionable errors
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-          setLocalError(plainError(errMsg));
-        }
+        setLocalError(plainError(err));
       }
     }
   }, [deviceCapabilities, setOutputPair]);

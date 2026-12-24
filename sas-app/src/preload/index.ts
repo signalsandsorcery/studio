@@ -1462,6 +1462,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('audioRouting:applyConfig', config) as Promise<{
         success: boolean;
         error?: string;
+        /** What the engine refused for, where the app knows it (services/engine-refusal.ts). */
+        cause?: string;
       }>,
     /**
      * Get current audio routing configuration from store
@@ -2916,6 +2918,7 @@ export interface ElectronAPI {
     applyConfig: (config: import('../shared/types/audio-routing.types').AudioRoutingConfig) => Promise<{
       success: boolean;
       error?: string;
+      cause?: string;
     }>;
     getConfig: () => Promise<{
       success: boolean;

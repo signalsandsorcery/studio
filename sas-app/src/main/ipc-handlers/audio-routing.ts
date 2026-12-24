@@ -54,7 +54,7 @@ export function registerAudioRoutingHandlers(): void {
     if (!result.ok) {
       // Config is already saved (when persisted), so the UI matches the store.
       console.error('[IPC] audioRouting:applyConfig engine error:', result.error);
-      return { success: false, error: result.error };
+      return { success: false, error: result.error, ...(result.cause !== undefined ? { cause: result.cause } : {}) };
     }
     console.log(
       '[IPC] audioRouting:applyConfig success - device:',

@@ -96,11 +96,6 @@ interface AudioRoutingContextValue {
   inputClipped: boolean;
 
   /**
-   * Set the output device
-   */
-  setOutputDevice: (deviceId: string) => Promise<void>;
-
-  /**
    * Set the stereo pair everything plays on (1-based, e.g. {left:3,right:4})
    */
   setOutputPair: (pair: ChannelPair) => Promise<void>;
@@ -340,59 +335,19 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         outputPair: newConfig.outputPair,
       });
       const result = await window.electronAPI.audioRouting.applyConfig(newConfig);
-      if (!result.success) {
-        // Engine had issues but config was saved to store by IPC handler
-        console.warn('[AudioRoutingContext] Engine returned error (config still saved):', result.error);
-      }
-      // Update local state - config was already persisted by IPC handler
+      // It was saved before the engine was asked: a refused choice stands too.
       setConfig(newConfig);
+      if (!result.success) {
+        console.warn('[AudioRoutingContext] The engine did not take the routing:', result.error);
+        // Without any output there is nothing to choose here, and the app says so elsewhere.
+        if (result.cause !== 'noOutputDevice') setError(plainError(result.error));
+      }
     } catch (err) {
       console.error('[AudioRoutingContext] Error applying config:', err);
-      // Only show user-actionable errors, not internal engine errors
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-        setError(plainError(errMsg));
-      }
+      setError(plainError(err));
       throw err;
     }
   }, []);
-
-  /**
-   * Set output device
-   */
-  const setOutputDevice = useCallback(
-    async (deviceId: string): Promise<void> => {
-      if (!deviceId) {
-        console.warn('[AudioRoutingContext] setOutputDevice called with empty deviceId, ignoring');
-        return;
-      }
-
-      setError(null); // Clear any existing errors
-
-      // Refresh device capabilities for the new device
-      try {
-        const capResult = await window.electronAPI.audioRouting.getDeviceCapabilities(deviceId);
-        if (capResult.success && capResult.data) {
-          setDeviceCapabilities(capResult.data);
-          await applyConfig({ ...config, outputDeviceId: deviceId });
-        } else {
-          // Log but don't fail - might be a timing issue with the engine
-          console.warn('[AudioRoutingContext] Could not get device capabilities:', capResult.error);
-          // Still try to apply the config
-          await applyConfig({ ...config, outputDeviceId: deviceId });
-        }
-      } catch (err) {
-        console.error('[AudioRoutingContext] Error setting output device:', err);
-        // Only show user-actionable errors
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-          setError(plainError(errMsg));
-          throw err;
-        }
-      }
-    },
-    [config, applyConfig]
-  );
 
   /**
    * Re-validate a config against current hardware after the engine's
@@ -886,7 +841,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,
-      setOutputDevice,
       setOutputPair,
       refreshDeviceCapabilities,
       setFollowSystemDefault,
@@ -917,7 +871,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       setRecordingInputGainDb,
       runAutoSetInputGain,
       clearInputClipIndicator,
-      setOutputDevice,
       setOutputPair,
       refreshDeviceCapabilities,
       setFollowSystemDefault,
