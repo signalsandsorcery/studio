@@ -4,7 +4,7 @@ import { arrangeSong, listenToBars, type Song } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { SYNTH } from '../flows/studio-page';
-import { panel, tool } from './tones';
+import { panel, settled, tool } from './tones';
 
 /*
  * The arranger's "Match scene levels", pressed with the mouse and judged by how loud the engine plays each scene of the
@@ -61,6 +61,12 @@ test.describe('Match scene levels in a disposable desktop profile', () => {
     expect((await again(page)).ok).toBe(true);
     const redone = await loud(page, song);
     expect(Math.abs(redone.A! - after.A!) + Math.abs(redone.B! - after.B!), 'Redo: matched again').toBeLessThan(0.4);
+
+    // The same by the tool, as an agent does it.
+    expect((await back(page)).ok).toBe(true);
+    await settled(page, 'arrangement_normalize_kick_levels', {});
+    const byTool = await loud(page, song);
+    expect(Math.abs(byTool.A! - after.A!) + Math.abs(byTool.B! - after.B!), 'by the tool: matched alike').toBeLessThan(0.4);
 
     expect(await press(page)).toContain('Already matched');
     const same = await loud(page, song);

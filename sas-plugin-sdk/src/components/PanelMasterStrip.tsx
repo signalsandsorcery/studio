@@ -168,8 +168,8 @@ export interface PanelMasterStripProps {
   onMotionTargetChange?: (target: PanelBusMotionState['target']) => void;
 }
 
-/** Two borders, the padding and the tallest control: the strip is never lower, so its place can be kept for it. */
-const STRIP_MIN_HEIGHT = 'min-h-[44px]';
+/** As high as the strip is on a computer's screen with all its controls in one row: its place is kept for it. */
+const STRIP_MIN_HEIGHT = 'min-h-[53px]';
 
 /**
  * The strip's place while the bus is being read. Without it the strip pushes the track rows down when it comes, away

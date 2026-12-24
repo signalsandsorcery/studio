@@ -14,7 +14,7 @@ jest.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (typeof handlers)[string]) => { handlers[name] = fn; }, on: () => undefined },
   BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
   app: { isPackaged: false, getPath: () => '/tmp', getVersion: () => '0' },
-}), { virtual: true });
+}));
 jest.mock('../auth/clerk-oauth', () => ({ getValidAuthToken: async () => 'token', refreshAccessToken: jest.fn() }));
 const mockFailed = jest.fn();
 jest.mock('../services/analytics', () => ({ ...jest.requireActual<object>('../services/analytics'), trackGatewayRequest: (ok: boolean) => { if (!ok) mockFailed(); } }));

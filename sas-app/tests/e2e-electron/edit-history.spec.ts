@@ -58,9 +58,10 @@ test.describe('Edit history in a disposable desktop profile', () => {
     const slider = page.locator('[title^="Volume:"] input[type="range"]', { visible: true })
       .and(page.getByTestId('sdk-track-row').locator('input'));
     await expect(slider).toHaveCount(1);
-    await slider.scrollIntoViewIfNeeded();
-    // The new track opens its panel, which slides and scrolls: a slider measured on the way is not there any more.
+    // The new track opens its panel, which slides, and the page scrolls to it. A scroll before that is taken back, and the
+    // slider lies below the window's edge, where no hand reaches it.
     await standsStill(slider);
+    await slider.scrollIntoViewIfNeeded();
 
     const before = await volume();
     const box = (await slider.boundingBox())!;
