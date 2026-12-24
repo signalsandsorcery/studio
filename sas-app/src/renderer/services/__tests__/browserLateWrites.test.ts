@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { holdLateEdit, keepLateEdits, pageIsLeaving, redoLateEdits, watchPageLeaving, type SongNow } from '../browserLateWrites';
+import { dropNotesForRoom, holdLateEdit, keepLateEdits, pageIsLeaving, redoLateEdits, watchPageLeaving, type SongNow } from '../browserLateWrites';
 
 interface Track { id: string; pluginId: string; name: string; volume: number }
 let bpm = 120;
@@ -18,8 +18,8 @@ const song = {
 
 const panel = (method: string, ...args: unknown[]): [string, unknown[]] => ['pluginHost.invoke', ['synth', method, args, 's']];
 const words = (value: string): [string, unknown[]] => panel('setSceneData', 's', 'k', value);
-const held: Array<() => void> = [];
-const hold = ([path, args]: [string, unknown[]]): (() => void) => {
+const held: Array<(made: boolean) => void> = [];
+const hold = ([path, args]: [string, unknown[]]): ((made: boolean) => void) => {
   held.push(holdLateEdit(song, path, args));
   return held.at(-1)!;
 };
@@ -30,8 +30,12 @@ const redo = async (run: (path: string, args: unknown[]) => Promise<unknown> = a
   await redoLateEdits(song, async (path, args) => {
     made.push(path === 'pluginHost.invoke' ? [args[1], ...(args[2] as unknown[])] : [path, ...args]);
     await run(path, args);
-  });
+  }, undefined, 'the next page');
   return made;
+};
+/** The notes are another page's now. */
+const fromAnotherPage = (page?: string): void => {
+  for (const key of Object.keys(localStorage)) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), page }));
 };
 
 watchPageLeaving();
@@ -39,21 +43,86 @@ watchPageLeaving();
 describe('browserLateWrites', () => {
   beforeEach(() => {
     window.dispatchEvent(new Event('pageshow'));
+    dropNotesForRoom();
     localStorage.clear();
     bpm = 120;
     tracks = [{ id: 't', pluginId: 'synth', name: 'Lead', volume: 0 }];
     kept = { 'synth:k': 'warm' };
   });
-  afterEach(() => { for (const done of held.splice(0)) done(); });
+  afterEach(() => { for (const done of held.splice(0)) done(true); });
 
-  it('notes nothing while the page stays, and nothing that is no edit of the song', () => {
-    hold(words('x'));
-    expect(localStorage).toHaveLength(0);
-    leave();
-    localStorage.clear();
+  it('notes an edit when it is asked for, until it is made or refused, and nothing that is no edit of the song', () => {
+    for (const made of [true, false]) {
+      const done = hold(words('x'));
+      expect(localStorage).toHaveLength(1);
+      done(made);
+      expect(localStorage).toHaveLength(0);
+    }
     hold(panel('auditionNote', 't', 60));
     hold(['deck.play', []]);
     expect(localStorage).toHaveLength(0);
+  });
+
+  it('keeps the note of a write that was broken off because the page goes', async () => {
+    const [broken, landed] = [hold(words('warm pad')), hold(['projectBinding.saveTempo', ['p', 90]])];
+    leave();
+    broken(false);
+    landed(true);
+    expect(await redo()).toEqual([['setSceneData', 's', 'k', 'warm pad']]);
+  });
+
+  it('takes an answer that says no while the page goes for a write that was broken off', async () => {
+    const api = { projectBinding: { saveTempo: async (_id: string, _to: number) => ({ success: false, error: 'AbortError' }) } };
+    keepLateEdits(api, song);
+    await api.projectBinding.saveTempo('p', 90);
+    expect(localStorage).toHaveLength(0);
+    leave();
+    await api.projectBinding.saveTempo('p', 90);
+    expect(await redo()).toEqual([['projectBinding.saveTempo', 'p', 90]]);
+  });
+
+  describe('beside another page', () => {
+    const locks = (held: string[]) => { Object.defineProperty(navigator, 'locks', { configurable: true, value: { query: async () => ({ held: held.map((page) => ({ name: `${Object.keys(localStorage)[0]?.replace(/:[^:]*$/, '')}:page:${page}` })) }) } }); };
+    afterEach(() => { Reflect.deleteProperty(navigator, 'locks'); jest.useRealTimers(); });
+
+    it('leaves its edit to it while it is open, and makes it once it is closed', async () => {
+      hold(words('warm pad'));
+      fromAnotherPage('b');
+      const open = ['b'];
+      locks(open);
+      const made = redo();
+      await new Promise((next) => { setTimeout(next, 120); });
+      expect(await Promise.race([made, 'still waiting'])).toBe('still waiting');
+      open.length = 0;
+      expect(await made).toEqual([['setSceneData', 's', 'k', 'warm pad']]);
+    });
+
+    it('does not wait for ever for one that is stuck, and does not make its edit', async () => {
+      hold(words('warm pad'));
+      fromAnotherPage('b');
+      locks(['b']);
+      jest.useFakeTimers();
+      const made = redo();
+      await jest.advanceTimersByTimeAsync(5100);
+      expect(await made).toEqual([]);
+      expect(localStorage).toHaveLength(1);
+    });
+  });
+
+  it('does not make an edit of its own twice when it was asked for at its start', async () => {
+    hold(words('left behind'));
+    fromAnotherPage();
+    const made: unknown[] = [];
+    const api = { pluginHost: { invoke: async (...args: unknown[]) => { made.push((args[2] as unknown[])[2]); } } };
+    keepLateEdits(api, song);
+    await api.pluginHost.invoke('synth', 'setSceneData', ['s', 'other', 'asked now'], 's');
+    expect(made).toEqual(['left behind', 'asked now']);
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('gives the song the room its notes take', () => {
+    hold(words('x'));
+    expect([dropNotesForRoom(), localStorage.length, dropNotesForRoom()]).toEqual([true, 0, false]);
   });
 
   it('makes again what waited when the page was left and what came after, in order, once', async () => {
@@ -70,7 +139,7 @@ describe('browserLateWrites', () => {
     hold(words('two'));
     leave();
     kept['synth:k'] = 'one';
-    first();
+    first(true);
     expect(await redo()).toEqual([['setSceneData', 's', 'k', 'two']]);
   });
 
@@ -127,6 +196,7 @@ describe('browserLateWrites', () => {
     leave();
     hold(['projectBinding.saveTempo', ['p', 90]]);
     window.dispatchEvent(new Event('pageshow'));
+    fromAnotherPage();
     const api = {
       projectBinding: {
         saveTempo: async (_id: string, to: number) => { await new Promise((done) => setTimeout(done, 5)); bpm = to; },
@@ -153,7 +223,7 @@ describe('browserLateWrites', () => {
       await new Promise((resolve) => { setTimeout(resolve, 20); });
       return { made, again, shown };
     };
-    beforeEach(() => { sessionStorage.clear(); hold(words('warm pad')); leave(); });
+    beforeEach(() => { sessionStorage.clear(); hold(words('warm pad')); leave(); fromAnotherPage(); });
 
     it('keeps the note, shows nothing and starts again, and the next start makes the edit', async () => {
       expect(await start(() => true)).toEqual({ made: [], again: 1, shown: false });

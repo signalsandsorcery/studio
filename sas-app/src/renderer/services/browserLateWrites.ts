@@ -1,7 +1,9 @@
 /**
- * The last edits of a page that is being left. An edit waits for the project's lock, and a page that is closed or loaded
- * again is gone before the lock answers. So an edit that still waits then is noted, without the lock and without touching
- * the song, and the next page makes it again, through the same call and under the lock, before it shows the song.
+ * The last edits of a page that is being left. An edit waits for the project's lock, and a page that is closed, loaded
+ * again or ended by the browser is gone before the lock answers. So every edit is noted when it is asked for, without the
+ * lock and without touching the song, and the note goes when the edit is in the song or refused. What a page leaves behind
+ * the next one makes again, through the same call and under the lock, before it shows the song. A page that is still open
+ * makes its own edits, so its notes are let be.
  *
  * With each note goes a mark of what the edit is about, as it was before. If that has changed since, somebody else edited
  * it: their work stays and the note is dropped. So a deleted track is never brought back, and one that was edited is
@@ -11,6 +13,7 @@ import { browserStorageKey } from './browserClerkLoader';
 import { BUS_FX_CALLS, TRACK_FX_CALLS } from './browserFxCalls';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
+import { rejected } from './browserProjectSession';
 
 const prefix = `${browserStorageKey('sas-browser-late-write')}:`;
 /** How often a page that is behind at its start loads itself again, one time after the other. */
@@ -18,6 +21,11 @@ const STARTS = 3;
 const startsKey = `${prefix}starts`;
 /** A note whose edit fails at this many starts is given up. */
 const TRIES = 3;
+/** Each open page holds a lock of this name and its own id, so that others know that it is there. */
+const pageLock = `${prefix}page:`;
+const thisPage = crypto.randomUUID();
+/** How long a page waits at its start for the edits of another open one. */
+const OTHERS_MS = 5000;
 
 export interface SongNow {
   projectId(): string;
@@ -41,6 +49,8 @@ interface Note {
   at: number;
   before: string;
   tries?: number;
+  /** The page that asked. */
+  page?: string;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -125,6 +135,8 @@ export function watchPageLeaving(): void {
   window.addEventListener('pagehide', () => { gone = true; noteAll(); }, true);
   window.addEventListener('pageshow', () => { gone = false; }, true);
   document.addEventListener('visibilitychange', () => { if (pageIsLeaving()) noteAll(); }, true);
+  // Refused only when the page goes.
+  void navigator.locks?.request(pageLock + thisPage, () => new Promise<void>(() => undefined)).catch(() => undefined);
 }
 
 /** The page is hidden or going: a write that waits for the project's lock may never run. */
@@ -139,8 +151,16 @@ const keep = (key: string, note: Note): void => {
   } catch { /* storage is full: the real write still runs if the page lives long enough */ }
 };
 
-/** Holds an edit until it is done. If the page is left first, it is noted. Call the result when it is done or refused. Other calls are let be. */
-export function holdLateEdit(song: SongNow, path: string, args: unknown[]): () => void {
+/** The song needs the room that this page's notes take. Whether there were any. */
+export function dropNotesForRoom(): boolean {
+  const some = noted.size > 0;
+  for (const key of noted.keys()) localStorage.removeItem(key);
+  noted.clear();
+  return some;
+}
+
+/** Notes an edit until it is done. Call the result with whether it was made. Other calls are let be. */
+export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (made: boolean) => void {
   if (!aboutOf(path, args)) return () => {};
   const projectId = song.projectId();
   let key: string | null = null;
@@ -149,18 +169,22 @@ export function holdLateEdit(song: SongNow, path: string, args: unknown[]): () =
       if (key || projectId !== song.projectId()) return;
       key = prefix + crypto.randomUUID();
       count += 1;
-      keep(key, { projectId, path, args, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
+      keep(key, { projectId, path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
     },
   };
   waiting.add(one);
-  if (pageIsLeaving()) one.noteNow();
-  return () => {
+  one.noteNow();
+  return (made) => {
     waiting.delete(one);
-    if (!key) return;
+    // A page that goes has its writes broken off: that is no refusal, and the next page makes the edit.
+    if (!key || (!made && gone)) return;
     localStorage.removeItem(key);
     noted.delete(key);
     // What is still noted now follows this edit.
-    for (const [other, note] of noted) keep(other, { ...note, before: mark(song, note) });
+    for (const [other, note] of noted) {
+      const before = mark(song, note);
+      if (before !== note.before) keep(other, { ...note, before });
+    }
   };
 }
 
@@ -177,14 +201,28 @@ function parse(at: string): Note | null {
   }
 }
 
+/** Other pages that are open and still have notes after a while. A note of theirs is gone in a moment: the edit is in the song then. */
+async function notesOfOpenPages(me: string): Promise<ReadonlySet<string | undefined>> {
+  const locks = navigator.locks;
+  if (!locks?.query) return new Set();
+  for (const end = Date.now() + OTHERS_MS; ; await new Promise((next) => { setTimeout(next, 50); })) {
+    const pages = new Set(Object.keys(localStorage).filter((name) => name.startsWith(prefix)).map((name) => parse(name)?.page));
+    const open = pages.size > 0 ? new Set((await locks.query()).held?.map(({ name }) => name)) : null;
+    const theirs = new Set([...pages].filter((page) => page && page !== me && open?.has(pageLock + page)));
+    if (theirs.size === 0 || Date.now() > end) return theirs;
+  }
+}
+
 /** Makes again what a closed page noted for the open song, in its order. When the page is behind, the notes stay as they are for the next start. */
-export async function redoLateEdits(song: SongNow, run: (path: string, args: unknown[]) => Promise<unknown>, isBehind = (): boolean => false): Promise<void> {
+export async function redoLateEdits(song: SongNow, run: (path: string, args: unknown[]) => Promise<unknown>, isBehind = (): boolean => false, me: string = thisPage): Promise<void> {
+  if (isBehind()) return;
+  const theirs = await notesOfOpenPages(me);
   if (isBehind()) return;
   const open: Array<{ key: string; note: Note }> = [];
   for (const key of Object.keys(localStorage).filter((name) => name.startsWith(prefix))) {
     const note = parse(key);
     if (!note) localStorage.removeItem(key);
-    else if (note.projectId === song.projectId()) open.push({ key, note });
+    else if (note.projectId === song.projectId() && note.page !== me && !theirs.has(note.page)) open.push({ key, note });
   }
   open.sort((a, b) => a.note.at - b.note.at);
   // All were noted before any of them was made, so all are compared before the first one is.
@@ -251,11 +289,14 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
     area[name] = async (...given: unknown[]) => {
       const args = path === 'pluginHost.invoke' && !given[3] ? [...given.slice(0, 3), song.state().activeSceneId ?? null, ...given.slice(4)] : given;
       const done = holdLateEdit(song, path, args);
+      let made = false;
       try {
         if (ready) await ready;
-        return await run(...given);
+        const answer = await run(...given);
+        made = !rejected(answer);
+        return answer;
       } finally {
-        done();
+        done(made);
       }
     };
   }

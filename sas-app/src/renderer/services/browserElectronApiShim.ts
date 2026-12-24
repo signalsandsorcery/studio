@@ -46,7 +46,7 @@ import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
 import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
-import { keepLateEdits, watchPageLeaving } from './browserLateWrites';
+import { dropNotesForRoom, keepLateEdits, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -967,6 +967,7 @@ function createBrowserElectronAPI() {
     }
   });
   const session = new BrowserProjectSession();
+  session.makeRoom = dropNotesForRoom;
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
   const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);

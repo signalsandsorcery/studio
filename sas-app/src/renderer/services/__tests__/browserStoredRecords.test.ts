@@ -193,3 +193,25 @@ it('storage full: each refused write says so in words, once on screen, and nothi
   }
   expect(stored()).toEqual(before);
 });
+
+it('storage almost full: the note of an edit gives the song its room, and the edit is made', async () => {
+  const { saved } = await savedSong();
+  const size = (): number => Object.entries(stored()).reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+  const first = openPage(saved);
+  expect((await first.api.projectBinding.createScene('Three')).success).toBe(true);
+  const needed = size();
+  localStorage.clear();
+  const { api } = openPage(saved);
+  const setItem = Storage.prototype.setItem;
+  let refused = 0;
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    const more = key.length * Number(this.getItem(key) === null) + value.length - (this.getItem(key)?.length ?? 0);
+    if (more > 0 && size() + more > needed + 20) { refused += 1; throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }
+    setItem.call(this, key, value);
+  });
+  toasts = [];
+  expect((await api.projectBinding.createScene('Three')).success).toBe(true);
+  expect(refused).toBe(1);
+  expect(toasts).toEqual([]);
+  expect(Object.values(stored()).some((value) => value.includes('Three'))).toBe(true);
+});
