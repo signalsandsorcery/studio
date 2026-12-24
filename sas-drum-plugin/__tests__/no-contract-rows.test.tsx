@@ -30,6 +30,8 @@ const mockSoundHistory = {
   restore: (): void => {},
   toggleFavorite: (): void => {},
 };
+/** What the last drawn row was given. */
+let mockRow: { drawerOpen: boolean; onToggleFxDrawer: () => void } | null = null;
 const mockReorder = { dragPropsFor: () => ({}), draggingIndex: null, dragOverIndex: null };
 const mockTrackLevels = { getLevel: (): null => null, subscribe: () => (): void => {} };
 
@@ -48,7 +50,10 @@ const mockPromptDrafts = {
 jest.mock('@signalsandsorcery/plugin-sdk', () => {
   const actual = jest.requireActual('@signalsandsorcery/plugin-sdk') as Record<string, unknown>;
   const R = jest.requireActual('react') as typeof import('react');
-  const row = (): React.ReactElement => R.createElement('div', { 'data-testid': 'track-row' });
+  const row = (props: typeof mockRow): React.ReactElement => {
+    mockRow = props;
+    return R.createElement('div', { 'data-testid': 'track-row' });
+  };
   const nothing = (): null => null;
   return {
     ...actual,
@@ -152,7 +157,7 @@ async function settle(rounds = 10): Promise<void> {
   }
 }
 
-async function renderPanel(host: PluginHost, sceneId = 'scene-1', sceneContext = SCENE_CONTEXT): Promise<void> {
+async function renderPanel(host: PluginHost, sceneId: string | null = 'scene-1', sceneContext = SCENE_CONTEXT): Promise<void> {
   await act(async () => {
     root.render(
       <DrumGeneratorPanel
@@ -237,5 +242,22 @@ describe('DrumGeneratorPanel in a scene with no contract', () => {
     await renderPanel(host);
     expect(rowCount()).toBe(1);
     expect(container.querySelector('[data-testid="no-contract-notice-drum"]')).toBeNull();
+  });
+});
+
+describe('DrumGeneratorPanel whose scene is gone for a moment', () => {
+  it('shows an open drawer open again, and closed in another scene', async () => {
+    const { host } = makeHost();
+    await renderPanel(host);
+    await act(async () => { mockRow!.onToggleFxDrawer(); });
+    expect(mockRow!.drawerOpen).toBe(true);
+    await renderPanel(host, null);
+    expect(rowCount()).toBe(0);
+    await renderPanel(host);
+    expect(rowCount()).toBe(1);
+    expect(mockRow!.drawerOpen).toBe(true);
+    await renderPanel(host, null);
+    await renderPanel(host, 'scene-2');
+    expect(mockRow!.drawerOpen).toBe(false);
   });
 });

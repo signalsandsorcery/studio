@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
-import { arrangeSong, type Song } from './arranged';
+import { arrangeSong, listenToBars, type Song } from './arranged';
 import { isolated } from './isolated-profile';
 import { panel, tone, tool, type Studio } from './tones';
 
@@ -77,6 +77,44 @@ test.describe('The open arranger in a disposable desktop profile', () => {
 
     await tool(page, 'scene_set_bars', { sceneId: song.scenes.A!, barLength: 1 });
     expect(sounds(await heard('one bar')), 'the shorter scene comes round twice in its section').toBe('---x---x');
+  });
+
+  test('an edit made while composing is heard from the first bar when the arrangement plays again, and edits are followed from there', async ({ page }, info) => {
+    const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B']);
+    const levelOf = async () => Math.round((await listenToBars(page, song, { bars: 4 }))[0]!.level);
+    const sound = async (name: string, amplitude: number) => {
+      const file = info.outputPath(`${name}.wav`);
+      writeFileSync(file, tone(480, amplitude));
+      await panel(page, SYNTH, song.scenes.A!, 'setTrackInstrumentSampler', song.tracks.A!, { name, zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+    };
+    const mode = page.getByTestId('arrangement-mode'), stems = page.getByTestId('arrangement-stems');
+    const loud = await levelOf();
+    await expect(stems).toContainText('up to date');
+
+    await mode.click();
+    await expect(mode).toHaveText('Arrange');
+    await expect(stems, 'nobody looks now, so nothing is said').toHaveCount(0);
+    await sound('half', 0.05);
+    expect(await levelOf(), 'Play on the page').toBe(loud - 6);
+    await expect(mode).toHaveText('Arranging');
+    await page.waitForTimeout(400); // a press just after the end is taken for a Stop
+    await page.getByTestId('arrangement-play').click();
+    await expect(page.getByTestId('arrangement-play')).toHaveText('Stop');
+    await tool(page, 'arrangement_loop_instance', { index: 0 });
+    await sound('quarter', 0.025);
+    await page.waitForTimeout(2500);
+    expect(Math.round(Math.max(...(await passage(page, 2.5)).beats.map(({ level }) => level))), 'the next edit is followed as the song runs').toBe(loud - 12);
+    await tool(page, 'arrangement_stop', {});
+
+    await mode.click();
+    await expect(mode).toHaveText('Arrange');
+    await sound('eighth', 0.0125);
+    await tool(page, 'arrangement_play', { fromSeconds: 0 });
+    await expect(mode, 'an agent plays it').toHaveText('Arranging');
+    await page.waitForTimeout(700);
+    const heardThen = await passage(page, 0.8);
+    expect(Math.round(Math.max(...heardThen.beats.map(({ level }) => level)))).toBeLessThanOrEqual(loud - 17);
+    await tool(page, 'arrangement_stop', {});
   });
 
   test('Stop, leaving the arranger or closing the project while an edit renders: nothing plays by itself, and no part of a file stays', async ({ page }, info) => {

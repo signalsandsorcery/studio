@@ -226,6 +226,33 @@ export function pushCoreStemsChanged(projectId: string, s: CoreArrangementState)
   broadcaster('arrangement:stems-status', coreStemsStatusEvent(projectId, s));
 }
 
+/** The session ({@link sessionGen}) that waits for its files: a song opened meanwhile waits for its own. */
+let waitingSession: number | null = null;
+
+/**
+ * The page says "Preparing…" while the engine reads the layers' files. The engine does not tell when it is done, so this
+ * does. Files that do not come (a missing drive) are asked for ever more slowly, at last every five seconds.
+ */
+export async function tellWhenLoaded(projectId: string): Promise<void> {
+  const session = sessionGen;
+  if (waitingSession === session) return;
+  waitingSession = session;
+  const from = Date.now();
+  try {
+    while (session === sessionGen) {
+      await new Promise((next) => setTimeout(next, Math.min(5_000, Math.max(200, (Date.now() - from) / 10))));
+      if (session !== sessionGen) return;
+      const s = await coreArrangementState();
+      if (!s.ok) return;
+      if (s.data.stemsLoading) continue;
+      if (session === sessionGen) pushCoreStemsChanged(projectId, s.data);
+      return;
+    }
+  } finally {
+    if (waitingSession === session) waitingSession = null;
+  }
+}
+
 /** `arrangement:getView` on a core project (`expected`: the project the window shows). */
 export async function coreIpcView(expected?: unknown): Promise<Reply<ArrangementViewState>> {
   const active = activeCoreDocument();
@@ -290,6 +317,7 @@ export async function coreIpcView(expected?: unknown): Promise<Reply<Arrangement
   // S-912: the legacy meaning (who plays), not the core's output holder ('composition' at rest).
   const owner = built && s?.playing && s.owner === 'arrangement' ? 'arrangement' : rules === 'arrangement' || rules === 'composition' ? rules : null;
   const listing = active.doc.arrangements?.find((a) => a.id === d.arrangementId);
+  if (built && s?.stemsLoading) void tellWhenLoaded(projectId);
   return {
     ok: true,
     data: {

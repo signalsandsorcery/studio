@@ -30,6 +30,7 @@ import { createByteStore } from './browserByteStore';
 import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
+import { DESKTOP_PROJECT_MESSAGE, hasDesktopProjectName, isDesktopProject } from '../../shared/sasplay/desktop-project';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
 import {
   beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
@@ -2307,12 +2308,10 @@ function createBrowserElectronAPI() {
           emitOpenErrorToast(error);
           return { success: false, error };
         };
+        if (picked.bytes ? isDesktopProject(picked.bytes) : hasDesktopProjectName(picked.fileName)) return refuse(DESKTOP_PROJECT_MESSAGE);
         if (!picked.bytes) return refuse('The browser could not read this file. Check that it is still there, then try again.');
         const parsed = parseSasplayZip(picked.bytes);
-        if (!parsed.ok) {
-          return refuse(/\.(sasproj|sasproject|saspack)$/i.test(picked.fileName ?? '')
-            ? 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.' : parsed.error);
-        }
+        if (!parsed.ok) return refuse(hasDesktopProjectName(picked.fileName) ? DESKTOP_PROJECT_MESSAGE : parsed.error);
         const result = await opensProject(() => commit(() => {
           const { project } = parsed;
           const id = availableId('web', project.projectId);

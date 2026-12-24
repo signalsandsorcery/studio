@@ -28,7 +28,7 @@ import { _setCoreArrangementListingForTests, arrangementListing } from '../core-
 import { _resetCoreSessionStemsForTests, _setCoreTransportEngineForTests, cueCoreArrangement } from '../core-arrangement-transport';
 import { ensureCoreStems } from '../../tools/core/core-transport-handlers';
 import { _setCorePlayBroadcastForTests, _setCorePlayLockForTests, coreIpcPlay } from '../core-arrangement-ipc';
-import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
+import { _resetCorePaneForTests, _setCorePaneBroadcastForTests, noteCorePaneSessionChanged, tellWhenLoaded } from '../core-arrangement-pane';
 import type { ArrangementStemsStatusEvent } from '../../../shared/types/arrangement-editor.types';
 
 const ARR = '77777777-7777-4777-8777-777777777777';
@@ -115,5 +115,51 @@ describe('a stem render on core tells the pane its stems changed (the lanes re-a
     expect(bass?.state).toBe('missing');
     expect(ev[0].staleCount).toBeGreaterThan(0);
     expect(ev[0].upToDate).toBe(false);
+  });
+
+  it('files still loading when the page looked: it is told once they are there, and only the open project', async () => {
+    await cueCoreArrangement(ARR);
+    pushed = [];
+    fake.loadingReads = 2;
+    await Promise.all([tellWhenLoaded(target().projectId), tellWhenLoaded(target().projectId)]);
+    expect(fake.loadingReads).toBe(0);
+    expect(stemsPushes()).toMatchObject([{ projectId: target().projectId, rendering: false }]);
+    await tellWhenLoaded('another project');
+    expect(stemsPushes()).toHaveLength(1);
+  });
+
+  it('another song opened while the files of the first are still loading is told too, and the first is not', async () => {
+    await cueCoreArrangement(ARR);
+    pushed = [];
+    fake.loadingReads = 1;
+    const first = tellWhenLoaded('the song before');
+    noteCorePaneSessionChanged();
+    await tellWhenLoaded(target().projectId);
+    await first;
+    expect(stemsPushes()).toMatchObject([{ projectId: target().projectId, rendering: false }]);
+  });
+
+  it('files that do not come are asked for ever more slowly, and are still told when they do', async () => {
+    await cueCoreArrangement(ARR);
+    jest.useFakeTimers();
+    try {
+      pushed = [];
+      fake.loadingReads = Number.MAX_SAFE_INTEGER;
+      const reads = (): number => Number.MAX_SAFE_INTEGER - fake.loadingReads;
+      const told = tellWhenLoaded(target().projectId);
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(reads()).toBeGreaterThanOrEqual(9);
+      await jest.advanceTimersByTimeAsync(598_000);
+      const before = reads();
+      expect(before).toBeLessThan(170);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(reads() - before).toBeLessThanOrEqual(12);
+      fake.loadingReads = 0;
+      await jest.advanceTimersByTimeAsync(5_000);
+      await told;
+      expect(stemsPushes()).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

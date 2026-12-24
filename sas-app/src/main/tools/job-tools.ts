@@ -13,8 +13,9 @@
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import type { NextStep } from '../../shared/types/tool-result';
 import { JobManager, type JobStatus, type JobState } from '../services/job-manager';
+import type { JobAnswer, ToolChanges } from '../../shared/types/tool-run';
 
-function snapshotJob(job: JobState): Record<string, unknown> {
+function snapshotJob(job: JobState): JobAnswer {
   const isTerminal =
     job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled';
   return {
@@ -99,7 +100,7 @@ OUTPUTS: success → { changes: { id, operation, status, progress?, progressMess
       success: true,
       action: 'get_job_status',
       message: `Job ${jobId.slice(0, 8)} is ${job.status}`,
-      changes: snap,
+      changes: snap satisfies ToolChanges['get_job_status'],
       ...(nextSteps ? { nextSteps } : {}),
     };
   },
@@ -179,7 +180,7 @@ OUTPUTS: success → { changes: { id, status: 'completed'|'failed'|'cancelled', 
             ...snap,
             result: job.result,
             elapsedMs: Date.now() - startedAt,
-          },
+          } satisfies ToolChanges['wait_for_job'],
           ...(nextSteps ? { nextSteps } : {}),
           // Lift remediation to the top level so assertion helpers + agents
           // looking at the OperationResult envelope (not its `changes`) find
@@ -201,7 +202,7 @@ OUTPUTS: success → { changes: { id, status: 'completed'|'failed'|'cancelled', 
         ...snapshotJob(job ?? { id: jobId, operation: 'unknown', status: 'running', startedAt: '' }),
         stillWaiting: true,
         elapsedMs: Date.now() - startedAt,
-      },
+      } satisfies ToolChanges['wait_for_job'],
       suggestion:
         'Call wait_for_job again with the same jobId (or use get_job_status for a non-blocking peek). Generations typically finish within 60-120s.',
     };

@@ -376,6 +376,11 @@ export function InstrumentGeneratorPanel({
     return () => { cancelled = true; };
   }, [host, packStatus, userPackCount]);
 
+  /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
+  const leftRowsRef = useRef<{ sceneId: string; rows: InstrumentTrackState[] } | null>(null);
+  const rowsNowRef = useRef(tracks);
+  rowsNowRef.current = tracks;
+
   // --- Reclaim instrument tracks on this scene ---
   // Runs on mount/scene-switch AND on host.onEngineReady() (below). The earlier
   // single-shot version raced the engine: on a project reopen, adoptSceneTracks()
@@ -387,6 +392,9 @@ export function InstrumentGeneratorPanel({
   const loadTracks = useCallback(async (): Promise<void> => {
     const sceneAtStart = activeSceneId;
     if (!sceneAtStart) {
+      if (tracksLoadedForSceneRef.current && rowsNowRef.current.length > 0) {
+        leftRowsRef.current = { sceneId: tracksLoadedForSceneRef.current, rows: rowsNowRef.current };
+      }
       setTracks([]);
       setCrossfadePairsMeta([]);
       setFadesMeta([]);
@@ -396,9 +404,11 @@ export function InstrumentGeneratorPanel({
     // Loads with or without a library: the tracks exist and play either way, so the rows must show. It waits only
     // for the first pack check, so a mount loads once; a pack arriving later reloads and re-arms the samplers below.
     if (packStatus === 'checking') return;
+    if (leftRowsRef.current?.sceneId !== sceneAtStart) leftRowsRef.current = null;
+    const left = leftRowsRef.current?.rows ?? [];
     // Another scene starts with its own histories. A reload of this scene keeps them: a Shuffle pressed while it runs
     // would else save a history that holds only the new sound.
-    if (tracksLoadedForSceneRef.current !== sceneAtStart) soundHistory.reset();
+    if (tracksLoadedForSceneRef.current !== sceneAtStart && left.length === 0) soundHistory.reset();
     tracksLoadedForSceneRef.current = sceneAtStart;
     const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
     const promptShown = promptDrafts.beginLoad();
@@ -499,7 +509,7 @@ export function InstrumentGeneratorPanel({
       // open must not slam every drawer shut.
       for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
       setTracks(prev => {
-        const prevByDbId = new Map(prev.map(p => [p.handle.dbId, p]));
+        const prevByDbId = new Map([...left, ...prev].map(p => [p.handle.dbId, p]));
         return trackStates.map(ts => {
           const carry = prevByDbId.get(ts.handle.dbId);
           return carry
@@ -518,6 +528,7 @@ export function InstrumentGeneratorPanel({
             : ts;
         });
       });
+      leftRowsRef.current = null;
       // Restore persisted history so it survives reopen (instruments have no
       // on-load sound to seed otherwise — history starts at the first generate).
       for (const ts of trackStates) {

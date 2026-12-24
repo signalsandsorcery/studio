@@ -13,7 +13,8 @@ import type { PluginHost, PluginTrackHandle, PluginUIProps } from '@signalsandso
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const fn = (): jest.Mock<any> => jest.fn<any>();
 
-let mockRow: { onShuffle: () => Promise<void>; instrumentName: string | null } | null = null;
+interface Row { onShuffle: () => Promise<void>; instrumentName: string | null; drawerOpen: boolean; onToggleFxDrawer: () => void }
+let mockRow: Row | null = null;
 const mockSoundEdits = createSoundEdits();
 const mockPanelBus: Record<string, unknown> = { supported: false, bus: null };
 
@@ -39,7 +40,7 @@ const mockPromptDrafts = {
 };
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
-  TrackRow: (props: { onShuffle: () => Promise<void>; instrumentName: string | null }) => { mockRow = props; return null; },
+  TrackRow: (props: Row) => { mockRow = props; return null; },
   useSoundEdits: () => mockSoundEdits,
   PanelMasterStrip: () => null,
   mySoundsPort: () => undefined,
@@ -140,5 +141,19 @@ it('a Shuffle pressed while the panel loads its tracks again keeps its sound', a
 
   await act(async () => { await mockRow!.onShuffle(); });
   expect(playing).toBe('flute-a');
+
+  // The scene is gone for a moment: the row comes back as it was.
+  const scene = async (activeSceneId: string | null): Promise<void> => {
+    await act(async () => { root.render(<InstrumentGeneratorPanel {...props} activeSceneId={activeSceneId} />); });
+    await settle();
+  };
+  await act(async () => { mockRow!.onToggleFxDrawer(); });
+  expect(mockRow!.drawerOpen).toBe(true);
+  await scene(null);
+  mockRow = null;
+  await scene('scene-1');
+  expect(mockRow!.drawerOpen).toBe(true);
+  expect(mockSoundHistory.reset).not.toHaveBeenCalled();
+  await scene('scene-2');
   await act(async () => { root.unmount(); });
 });

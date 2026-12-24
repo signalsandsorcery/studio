@@ -389,6 +389,14 @@ export function isAudioClassifyingBusy(code: string | undefined, details: unknow
   return code === 'ENGINE_BUSY' && isRecord(details) && details.reason === 'audioClassifying';
 }
 
+/** What the musician reads when a plug-in was too slow to hand over what a copy needs. The engine copied nothing. */
+export const PLUGIN_STILL_BUSY_MESSAGE = 'A plug-in is still handing over its latest settings, so nothing was copied. Try again in a moment.';
+
+/** Whether a refusal is the engine's "a plug-in's latest settings are not here yet": it names the slots it waited for. */
+export function isPluginStillBusy(code: string | undefined, details: unknown): boolean {
+  return code === 'ENGINE_BUSY' && isRecord(details) && Array.isArray(details.sourceSlotIds);
+}
+
 /** A failed BridgeResult as a write failure (the typed code passes through; RPC_TIMEOUT means "maybe applied"). */
 export function coreWriteFailure<T>(r: BridgeResult<unknown>): CoreWriteResult<T> {
   if (uncertainFate(r)) {
@@ -401,6 +409,9 @@ export function coreWriteFailure<T>(r: BridgeResult<unknown>): CoreWriteResult<T
   const detailsRetryable = isRecord(r.details) && r.details.retryable === true;
   if (isAudioClassifyingBusy(code, r.details)) {
     return { ok: false, errorCode: code, error: AUDIO_CLASSIFYING_MESSAGE, details: r.details, retryable: true };
+  }
+  if (isPluginStillBusy(code, r.details)) {
+    return { ok: false, errorCode: code, error: PLUGIN_STILL_BUSY_MESSAGE, details: r.details, retryable: true };
   }
   if (isStreamsPerSceneLimit(code, r.details)) {
     return { ok: false, errorCode: code, error: streamsPerSceneMessage(r.details), details: r.details, retryable: false };

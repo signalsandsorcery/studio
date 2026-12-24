@@ -120,6 +120,24 @@ describe('AgentLoop', () => {
     ]);
   });
 
+  it('one request is one turn for every call it takes, and the next request is another', async () => {
+    const host = makeScriptedHost([
+      toolCallResponse('scene_get_tracks', {}), toolCallResponse('scene_get_tracks', {}), textResponse('Done.'),
+      toolCallResponse('scene_get_tracks', {}), textResponse('Done.'),
+    ]);
+    const executor = jest.fn().mockResolvedValue({ success: true, exitCode: 0, stdout: '{}', stderr: '' });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const loop = new AgentLoop({ host: host as any, tools: TOOLS, toolExecutor: executor, systemPrompt: SYSTEM_PROMPT });
+    await loop.run('make a bass and a pad');
+    await loop.run('now the drums');
+    const turns = executor.mock.calls.map((call) => call[3]);
+    expect(turns.map(({ request }) => request)).toEqual(['make a bass and a pad', 'make a bass and a pad', 'now the drums']);
+    expect(turns[1].askedAt).toBe(turns[0].askedAt);
+    expect(turns[0].runId).toMatch(/^run_[A-Za-z0-9-]{1,64}$/);
+    expect(turns[1].runId).toBe(turns[0].runId);
+    expect(turns[2].runId).not.toBe(turns[0].runId);
+  });
+
   it('dispatches tool calls and feeds responses back into the loop', async () => {
     const host = makeScriptedHost([
       toolCallResponse('scene_get_tracks', {}),
@@ -146,7 +164,7 @@ describe('AgentLoop', () => {
 
     expect(result.text).toBe('There are 2 tracks.');
     expect(result.iterations).toBe(2);
-    expect(executor).toHaveBeenCalledWith('scene_get_tracks', {}, expect.any(Function));
+    expect(executor).toHaveBeenCalledWith('scene_get_tracks', {}, expect.any(Function), { runId: expect.any(String), request: 'list tracks', askedAt: expect.any(Number) });
 
     // Event sequence: turn 1 wraps an llm call + the tool call,
     // turn 2 wraps a second llm call → final_text.
@@ -982,6 +1000,7 @@ describe('AgentLoop', () => {
       'ask_user',
       { question: 'Which bass: track 2 or track 5?', options: ['track 2', 'track 5'] },
       expect.any(Function),
+      expect.objectContaining({ request: 'boost the bass with reverb' }),
     );
 
     // The user's response must be threaded back in as a functionResponse so

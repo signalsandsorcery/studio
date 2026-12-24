@@ -1,6 +1,7 @@
 // Behavioral Jest test proving binding.openProjectFile() opens a real .sasplay ZIP,
 // restores scenes + tracks + BPM, emits UI events, and surfaces a toast on corrupt files.
 
+import { DESKTOP_PROJECT_MESSAGE } from '../../../shared/sasplay/desktop-project';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -192,7 +193,9 @@ describe('binding.openProjectFile() .sasplay wiring', () => {
   });
 
   it.each([
-    ['Night Drive.sasproj', 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.'],
+    ['Night Drive.sasproj', DESKTOP_PROJECT_MESSAGE],
+    ['Night Drive.SASPROJECT', DESKTOP_PROJECT_MESSAGE],
+    ['Night Drive.saspack', DESKTOP_PROJECT_MESSAGE],
     ['notes.json', 'This file is not a song saved by Studio. (no ZIP archive)'],
   ])('refuses %s in words, and opens no empty project in its name', async (fileName, words) => {
     const api = loadFreshShim();

@@ -154,7 +154,7 @@ const songNow = (page: Page): Promise<Song> => page.evaluate(async (synth) => {
   };
 }, SYNTHS);
 
-test('leaving at once: tempo, length, chords, scenes, tracks, effects and the arrangement @web', async ({ page }) => {
+test('leaving at once: tempo, length, chords, scenes, tracks, effects and the arrangement @web', async ({ page, browserName, diagnostics }) => {
   test.setTimeout(120_000);
   await song(page);
   const { scenes: [scene], tracks: [lead] } = await songNow(page);
@@ -191,4 +191,6 @@ test('leaving at once: tempo, length, chords, scenes, tracks, effects and the ar
   now = await songNow(page);
   expect(now.scenes).toMatchObject([{ id: scene.id, bars: 8 }]);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('late-write'))), 'nothing is left waiting').toEqual([]);
+  // WebKit refuses what a page still waits for when it goes, sometimes in these words and without a line of ours. Every change is there all the same.
+  if (browserName === 'webkit') diagnostics.pageErrors.splice(0, Infinity, ...diagnostics.pageErrors.filter((text) => !/^(InvalidStateError: )?Context is stopped\.?$/.test(text)));
 });

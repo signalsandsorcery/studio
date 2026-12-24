@@ -166,10 +166,15 @@ function cancelledReply(): { ok: false; error: string; errorCode: string; userMe
   return { ok: false, error: PLAY_CANCELLED_MESSAGE, errorCode: PLAY_CANCELLED, userMessage: PLAY_CANCELLED_MESSAGE };
 }
 
+/** Play means arranging, whoever pressed it: from now on the layers follow each edit. */
+export async function arrangingNow(projectId: string): Promise<void> {
+  if (coreArrangementTarget().ok) (await import('./core-arrangement-pane')).setArranging(projectId);
+}
+
 /**
  * `arrangement:play` → `true` (the core answers once it plays). S-525 (red team S-8): never a silent Play without a
  * word. S-912 r2: Play waits for what it needs, as the legacy Play (S-115): a stems job under way (Render stale,
- * `arrangement_start`) is waited for, and layers with no stem are rendered first (the app's render lock stops the
+ * `arrangement_start`) is waited for, and layers with no stem or an outdated one are rendered first (the app's render lock stops the
  * decks), then it plays: Render and Play, or Play alone, is one action. Only when no layer could be rendered is Play
  * refused as `STEMS_PENDING`; when some still have none it plays and `userMessage` names the silent layers. A Stop
  * while it waits cancels it (`PLAY_CANCELLED`, a calm notice).
@@ -183,13 +188,13 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
   const pending = (): void => broadcaster('arrangement:playback-event', { type: 'play-pending', message: PLAY_WAITS_FOR_STEMS_WORDS });
   if (!(await waitForArrangementPrep(gen, pending))) return cancelledReply();
   let words: string | null = null;
-  const before = await coreArrangementState();
-  let cued = before.ok && before.data.built && before.data.arrangementId === t.target.arrangementId ? before : await cueCoreArrangement(t.target.arrangementId);
+  // Cued anew: the plan the engine holds can be from before an edit made while composing, and then calls an old layer fresh.
+  let cued = await cueCoreArrangement(t.target.arrangementId);
   // A held render lock (not the stems job's: an export, a freeze) is the core's own refusal (its words), so the stem
   // check is left to the next press.
-  if (cued.ok && !cued.data.renderLock.held) {
+  if (cued.ok && !cued.data.renderLock.held && !cued.data.playing) {
     const nameOf = (trackId: string): string | null => findCoreTrack(t.target.doc.project, trackId)?.track.name ?? null;
-    if (silentLayersOf(cued.data, nameOf).silent.length > 0) {
+    if (layersNeedingStems(cued.data).length > 0) {
       pending();
       const { ensureCoreStems } = await import('../tools/core/core-transport-handlers');
       const made = await ensureCoreStems(t.target);
@@ -206,6 +211,7 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
   // The song has ended: Play starts it again.
   if (!r.ok && r.errorCode === 'ARRANGEMENT_AT_END' && fromSeconds === undefined) r = await coreArrangementPlay(t.target.arrangementId, 0);
   if (!r.ok) return failReply(r);
+  await arrangingNow(t.target.projectId);
   return words ? { ok: true, data: true, userMessage: words } : { ok: true, data: true };
 }
 

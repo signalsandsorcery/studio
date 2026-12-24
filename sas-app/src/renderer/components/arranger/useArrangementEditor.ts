@@ -70,7 +70,7 @@ export interface ArrangementEditor {
   busy: BusyIndicator | null;
   applyOps(ops: Op[], label: string): Promise<void>;
   undo(): Promise<void>;
-  /** S-199 "Undo these N": revert the batch another device made (the latest, or `seq`). */
+  /** "Undo these N": revert the batch another device made (the latest, or `seq`). For sync to use later: until then no batch comes from another device, and no control offers it. */
   undoRemote(seq?: number): Promise<void>;
   redo(): Promise<void>;
   enterMode(): Promise<void>;

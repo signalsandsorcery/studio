@@ -17,12 +17,8 @@ import {
   formatChannelPair,
   resolveOutputPairForDevice,
 } from '../../shared/types/audio-routing.types';
-import {
-  ALLOWED_BUFFER_SIZES,
-  BUFFER_SIZE_STORE_KEY,
-  DEFAULT_BUFFER_SIZE,
-  RECOMMENDED_BUFFER_SIZE,
-} from '../../shared/constants/audio-buffer';
+import { BUFFER_SIZE_NOT_YET } from '../../shared/constants/audio-buffer';
+import { runTool } from '../utils/run-tool';
 import { plainError } from '../../shared/plain-error';
 
 export function AudioRoutingPanel(): JSX.Element {
@@ -52,61 +48,17 @@ export function AudioRoutingPanel(): JSX.Element {
 
   const [localError, setLocalError] = useState<string | null>(null);
 
-  // Audio buffer (block) size — engine-wide, boot-time setting. Persisted to
-  // electron-store; the engine reads it as `--buffer-size` on its next start, so a
-  // change needs an engine restart to take effect. `null` = no override (OS default).
-  const [bufferSize, setBufferSizeState] = useState<number>(DEFAULT_BUFFER_SIZE);
-  const [bufferRestartNeeded, setBufferRestartNeeded] = useState<boolean>(false);
-  const [isRestartingEngine, setIsRestartingEngine] = useState<boolean>(false);
-
+  // The size the engine plays with, as it says itself; null while it has not said one.
+  const [bufferSize, setBufferSize] = useState<number | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const stored = await window.electronAPI.store.get(BUFFER_SIZE_STORE_KEY);
-        if (!cancelled && typeof stored === 'number') {
-          setBufferSizeState(stored);
-        }
-      } catch (err) {
-        console.error('[AudioRoutingPanel] Could not read persisted buffer size:', err);
-      }
-    })();
+    let gone = false;
+    void runTool('system_get_health').then((answer) => {
+      const size = (answer.changes as { audio?: { bufferSizeSamples?: unknown } | null } | undefined)?.audio?.bufferSizeSamples;
+      if (!gone && typeof size === 'number' && size > 0) setBufferSize(size);
+    });
     return () => {
-      cancelled = true;
+      gone = true;
     };
-  }, []);
-
-  const handleBufferSizeChange = useCallback(async (value: string): Promise<void> => {
-    try {
-      setLocalError(null);
-      const samples = Number(value);
-      const result = await window.electronAPI.audioDevice.setBufferSize(samples);
-      if (!result.success) {
-        setLocalError(plainError(result.error, 'The buffer size was not changed. Try again.'));
-        return;
-      }
-      setBufferSizeState(samples);
-      setBufferRestartNeeded(true);
-    } catch (err) {
-      setLocalError(plainError(err));
-    }
-  }, []);
-
-  const handleRestartEngine = useCallback(async (): Promise<void> => {
-    try {
-      setLocalError(null);
-      setIsRestartingEngine(true);
-      const result = await window.electronAPI.setup.restartAudioEngine();
-      if (result?.status === 'running') {
-        setBufferRestartNeeded(false);
-      } else {
-        setLocalError(plainError(result?.error, 'The audio engine did not start again. Quit the app and open it again.'));
-      }
-    } catch (err) {
-      setLocalError(plainError(err));
-    } finally {
-      setIsRestartingEngine(false);
-    }
   }, []);
 
   // The system's sound settings, per OS (main: services/sound-settings.ts).
@@ -252,46 +204,12 @@ export function AudioRoutingPanel(): JSX.Element {
         </div>
       )}
 
-      {/* Audio Buffer Size — engine-wide, boot-time (applies on engine restart) */}
       <div className="channel-section" data-testid="audio-routing-buffer-section">
         <label className="section-label">Buffer Size (latency)</label>
-        <select
-          className="channel-select"
-          data-testid="audio-routing-buffer-select"
-          aria-label="Buffer size"
-          value={bufferSize}
-          onChange={(e) => handleBufferSizeChange(e.target.value)}
-        >
-          {ALLOWED_BUFFER_SIZES.map((n) => (
-            <option key={n} value={n}>
-              {n} samples
-              {n === RECOMMENDED_BUFFER_SIZE
-                ? ' (recommended)'
-                : n === DEFAULT_BUFFER_SIZE
-                  ? ' (default)'
-                  : ''}
-            </option>
-          ))}
+        <select className="channel-select" data-testid="audio-routing-buffer-select" aria-label="Buffer size" disabled>
+          <option>{bufferSize === null ? 'Set by the output device' : `${bufferSize} samples`}</option>
         </select>
-        <span className="buffer-hint">
-          Larger buffers add headroom that prevents crackle on synth-heavy projects; 2048 is
-          the sweet spot. At 4096, play/mute/deck actions respond noticeably later.
-        </span>
-        {bufferRestartNeeded && (
-          <div className="buffer-restart-row" data-testid="audio-routing-buffer-restart-row">
-            <span className="buffer-restart-text">Restart the audio engine to apply.</span>
-            <button
-              type="button"
-              className="calibrate-button"
-              data-testid="audio-routing-buffer-restart-button"
-              disabled={isRestartingEngine}
-              onClick={handleRestartEngine}
-              title="Restart the audio engine now to apply the new buffer size (reloads your project)"
-            >
-              {isRestartingEngine ? 'Restarting…' : 'Restart engine now'}
-            </button>
-          </div>
-        )}
+        <span className="buffer-hint">{BUFFER_SIZE_NOT_YET}</span>
       </div>
 
       {/* Input device + latency calibration (Phase 8.3) */}
@@ -702,19 +620,6 @@ export function AudioRoutingPanel(): JSX.Element {
           color: var(--text-secondary, #888);
           margin-top: 4px;
           line-height: 1.4;
-        }
-
-        .buffer-restart-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          margin-top: 8px;
-        }
-
-        .buffer-restart-text {
-          font-size: 11px;
-          color: var(--warning-color, #FFC107);
         }
       `}</style>
     </div>

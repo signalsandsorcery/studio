@@ -6,9 +6,12 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## Next — My sounds, and alternatives say when they wait
 
+- **`executeAppTool` `opts.runId?`**, **`opts.request?`** and **`opts.askedAt?`**: the calls of one agent turn are
+  one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
 - **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.
+- **`useGeneratorPanelCore`**: a scene that is gone for a moment (`activeSceneId` null, then the same again) comes back with its drawers, notes in the editor and sound histories as they were. No new API.
 - **`useTrackExternalFx`**, **`usePanelBus`**: an empty list of effects is asked for again when the picker opens next, so one opened during the first scan does not stay empty.
 - **`PianoRollEditor`**: Ctrl or ⌘ and the wheel (or a pinch on a trackpad) zoom time about the pointer. No new props.
 - **`PianoRollEditor`** works by keyboard: the grid takes the focus, arrows move a cursor, Enter

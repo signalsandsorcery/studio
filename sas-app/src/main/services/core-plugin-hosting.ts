@@ -59,7 +59,10 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { TICKS_PER_QUARTER, coreTracks, findCoreScene, findCoreTrack, type CoreBus, type CoreDocument, type CoreScene, type CoreSlot, type CoreTrack } from './core-document';
 import { getCurrentCoreProject, isCoreProjectClosing } from './core-project-state';
 import { nameCorePanelEdit } from './core-step-labels';
-import { AUDIO_CLASSIFYING_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, readOnlyRefusal, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
+import {
+  AUDIO_CLASSIFYING_MESSAGE, PLUGIN_STILL_BUSY_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, isPluginStillBusy, readOnlyRefusal,
+  type CoreWriteFailure, type CoreWriteResult,
+} from './core-intents';
 import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, noteCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
 import { isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
 import { inCoreWriteLane } from './core-intent-inflight';
@@ -633,9 +636,11 @@ function asWriteResult(r: BridgeResult<unknown>): CoreWriteResult<unknown> {
     // file where audio is expected (the sampler, audio.import): plain words, never retryable (below)
     error: isAudioClassifyingBusy(code, r.details)
       ? AUDIO_CLASSIFYING_MESSAGE
-      : code === DATABASE_FILE_REFUSED
-        ? databaseFileRefusedMessage(databaseFileRefused(r))
-        : (r.error ?? 'the new engine refused it'),
+      : isPluginStillBusy(code, r.details)
+        ? PLUGIN_STILL_BUSY_MESSAGE
+        : code === DATABASE_FILE_REFUSED
+          ? databaseFileRefusedMessage(databaseFileRefused(r))
+          : (r.error ?? 'the new engine refused it'),
     ...(r.details !== undefined ? { details: r.details } : {}),
     retryable: code === 'ENGINE_BUSY' || code === 'WRITER_BUSY' || code === 'NOT_CONNECTED',
   };

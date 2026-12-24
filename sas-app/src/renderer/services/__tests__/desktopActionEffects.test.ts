@@ -106,60 +106,86 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['undo-limit', 'after a reopen at least the last thousand edits can be taken back, one by one, and the Undo button says where the others are', [
     'undo.olderStepsGone',
   ]],
+  ['arranger-follows', 'an edit made while composing is heard from the first bar when the arrangement plays again', [
+    'arrangement.leaveMode',
+  ]],
+  ['arranger-levels', 'Match scene levels makes two scenes equally loud; heard without it, given back', [
+    'arrangement.normalizeKickLevels', 'arrangement.setSceneGainsBypassed',
+  ]],
+  ['cli-ui-parity/audio-clip', 'a file placed on a track is heard, moved, saved and undone', [
+    'pluginHost:setAudioOffsetSamples', 'pluginHost:writeAudioClip',
+  ]],
+  ['cli-ui-parity/audio-clip', 'a trim is heard where it starts and ends, saved and undone', [
+    'pluginHost:commitTrimWindow', 'pluginHost:setCuePoints', 'pluginHost:setRawAudioFilePath', 'pluginHost:setRawCuePoints', 'pluginHost:setTrimWindow',
+  ]],
+  ['cli-ui-parity/scene-export', 'scene-export: nine mixes of one scene, in numbers', [
+    'deck.setGlobalBPM', 'pluginHost:setTrackVolumeAutomation',
+  ]],
+  ['diagnostics', 'the bundle holds each call of a verbose hour and no name or folder', [
+    'diagnostics.saveBundle', 'diagnostics.setMode',
+  ]],
+  ['recorder-clicks', 'every take of a recording lies on the song it was played to', [
+    'audioDevice.setInput', 'audioDevice.setRecordingLatencyOffset',
+  ]],
+  ['render-warnings', 'the page says it after a track freeze, a scene freeze and a scene export', [
+    'audio.exportScene', 'pluginHost:unfreezeTrack', 'projectBinding.freezeScene',
+  ]],
+  ['scene-tools', 'Play the marked scene, the panel', [
+    'pluginHost:deckPlay',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'arrangement.acknowledgeNewLayer', 'arrangement.leaveMode', 'arrangement.normalizeKickLevels',
+    'arrangement.acknowledgeNewLayer',
     'arrangement.renderStale', 'arrangement.setLevelStreaming',
     'arrangement.setLoop', 'arrangement.setSceneGain',
-    'arrangement.setSceneGainsBypassed', 'audio.testTone', 'audioTrack.loadToEngine',
-    'deck.addTrack', 'deck.mute', 'deck.setActiveScene', 'deck.setBPM', 'deck.setGlobalBPM', 'deck.setLoopBars',
+    'audio.testTone', 'audioTrack.loadToEngine',
+    'deck.addTrack', 'deck.mute', 'deck.setActiveScene', 'deck.setBPM', 'deck.setLoopBars',
     'deck.setOutputDevice', 'deck.stopAll', 'deck.unmute', 'deckAssignment.loadSceneToDeck',
     'deckAssignment.markLoaded', 'loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset',
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'masterMonitor.loadFx', 'masterMonitor.moveFx',
     'masterMonitor.removeFx', 'masterMonitor.rescanAvailableFx', 'masterMonitor.setFxEnabled',
     'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
     'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
-    'pluginHost:commitTrimWindow', 'pluginHost:copyTrackFxFrom', 'pluginHost:deckPlay', 'pluginHost:deckStop',
+    'pluginHost:copyTrackFxFrom', 'pluginHost:deckStop',
     'pluginHost:disengagePanelBus', 'pluginHost:groupTrackAlternatives',
     'pluginHost:loadPanelBusFx', 'pluginHost:loadSynthPlugin', 'pluginHost:loadTrackExternalFx',
     'pluginHost:movePanelBusFx', 'pluginHost:moveTrackExternalFx', 'pluginHost:persistTrackPresetState',
     'pluginHost:previewSample', 'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
     'pluginHost:removeAnimation', 'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
     'pluginHost:removeTrackAlternative', 'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
-    'pluginHost:setAltGroupPinned', 'pluginHost:setAudioOffsetSamples',
-    'pluginHost:setCuePoints', 'pluginHost:setPanelBusFxEnabled', 'pluginHost:setPanelBusMotion',
-    'pluginHost:setPluginState', 'pluginHost:setRawAudioFilePath', 'pluginHost:setRawCuePoints',
+    'pluginHost:setAltGroupPinned',
+    'pluginHost:setPanelBusFxEnabled', 'pluginHost:setPanelBusMotion',
+    'pluginHost:setPluginState',
     'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackExternalFxEnabled',
     'pluginHost:setTrackInstrument',
-    'pluginHost:setTrackVolumeAutomation', 'pluginHost:setTrimWindow',
     'pluginHost:showPanelBusFxEditor', 'pluginHost:showTrackExternalFxEditor', 'pluginHost:shufflePreset',
-    'pluginHost:stopPreview', 'pluginHost:timeStretchSample', 'pluginHost:unfreezeTrack',
+    'pluginHost:stopPreview', 'pluginHost:timeStretchSample',
     'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan', 'projectBinding.beginFreezeOperation',
-    'projectBinding.endFreezeOperation', 'projectBinding.freezeScene', 'scene.acquireLevelStream',
+    'projectBinding.endFreezeOperation', 'scene.acquireLevelStream',
     'scene.releaseLevelStream', 'synthTrack.invalidateEngineMap',
     'synthTrack.loadToEngine', 'synthTrack.syncBulkTracks', 'trackControl.setMute', 'trackControl.setPan',
     'trackControl.setSolo', 'trackControl.setVolume',
   ],
   'recording and the audio device': [
     'audioDevice.autoSetInputGain', 'audioDevice.clearInputClipIndicator', 'audioDevice.setBufferSize',
-    'audioDevice.setInput', 'audioDevice.setInputGain', 'audioDevice.setRecordingLatencyOffset',
+    'audioDevice.setInputGain',
     'audioDevice.startInputMonitoring', 'audioDevice.stopInputMonitoring', 'audioRouting.applyConfig',
     'audioRouting.probeMicLatency', 'audioRouting.useSystemDefault', 'pluginHost:clearRecordingInputClipIndicator',
     'pluginHost:markRecordingChunkBoundary', 'pluginHost:startTrackRecording', 'pluginHost:stopTrackRecording',
   ],
   'a file, an import or an export, and no test opens it': [
     'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder', 'arrangement.export',
-    'arrangement.exportCancel', 'arrangement.exportContext', 'audio.exportScene', 'binding.emptyCoreProjectTrash',
+    'arrangement.exportCancel', 'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
     'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton', 'binding.importProject',
     'binding.launchProject', 'binding.openProjectFile', 'binding.saveProject', 'bridge.install',
     'bridge.openScriptsFolder', 'bridge.uninstall', 'convertCopy.cancel', 'convertCopy.dryRun', 'convertCopy.make',
-    'diagnostics.saveBundle', 'pluginHost:downloadFile', 'pluginHost:exportTrackAudio',
+    'pluginHost:downloadFile', 'pluginHost:exportTrackAudio',
     'pluginHost:exportTracksAsMidiBundle', 'pluginHost:importFile', 'pluginHost:importTrack',
     'pluginHost:openSampleImportWizard', 'pluginHost:processAudio', 'pluginHost:replaceTrackAudio',
-    'pluginHost:showSaveDialog', 'pluginHost:splitStems', 'pluginHost:writeAudioClip', 'pluginHost:writePluginFile',
+    'pluginHost:showSaveDialog', 'pluginHost:splitStems', 'pluginHost:writePluginFile',
   ],
   'the saved project, and no test opens it again': [
     'arrangement.assignTakes', 'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.undoRemote',
@@ -197,7 +223,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
   'a window, a page, a message or a log, and no test looks': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
-    'analytics.wizardStarted', 'analytics.wizardStep', 'connection.reconnect', 'diagnostics.setMode', 'editMenu.native', 'engineState.refreshState',
+    'analytics.wizardStarted', 'analytics.wizardStep', 'connection.reconnect', 'editMenu.native', 'engineState.refreshState',
     'logging.clear', 'logging.disable', 'logging.enable', 'logging.openFolder', 'logging.tag', 'openLogFolder',
     'pluginHost:automateExternalApp', 'pluginHost:confirmAction', 'pluginHost:hideInstrumentEditor',
     'pluginHost:openExternalPath', 'pluginHost:reportProgress', 'pluginHost:setProgress',
@@ -208,7 +234,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 262;
+const UNSEEN_COUNT = 242;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

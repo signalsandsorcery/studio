@@ -349,10 +349,14 @@ const play: CoreTransportToolHandler = async (params) => {
   const { t } = tgt;
   // S-912 r2: an arrangement_start job still rendering the stems holds the render lock the core refuses play under;
   // the play waits for it (an agent calling start then play gets the play, not ARRANGEMENT_RENDER_LOCKED).
-  const { waitForArrangementPrep } = await import('../../services/core-arrangement-ipc');
+  const { arrangingNow, waitForArrangementPrep } = await import('../../services/core-arrangement-ipc');
   await waitForArrangementPrep(null);
+  // As the page's Play: what changed since the layers were rendered is heard, from the first bar on.
+  const now = await coreArrangementState();
+  if (now.ok && !now.data.playing && !now.data.renderLock.held) await ensureCoreStems(t);
   const r = await coreArrangementPlay(t.arrangementId, typeof from === 'number' ? from : undefined);
   if (!r.ok) return coreRefusal(action, r);
+  await arrangingNow(t.projectId);
   const s = await coreArrangementState();
   const warnings = s.ok ? silentWarning(s.data) : [];
   return {

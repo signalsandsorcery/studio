@@ -349,6 +349,11 @@ export function useGeneratorPanelCore({
   /** The rows on the screen now, by their stable ids. */
   const shownRowsRef = useRef<ReadonlySet<string>>(new Set());
 
+  /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
+  const leftRowsRef = useRef<{ sceneId: string; rows: GeneratorTrackState[] } | null>(null);
+  const rowsNowRef = useRef(tracks);
+  rowsNowRef.current = tracks;
+
   // --- Load tracks when scene changes -------------------------------------
   const loadTracks = useCallback(
     async (incremental = false): Promise<void> => {
@@ -357,6 +362,9 @@ export function useGeneratorPanelCore({
       // happens this load must NOT write state.
       const sceneAtStart = activeSceneId;
       if (!sceneAtStart) {
+        if (tracksLoadedForSceneRef.current && rowsNowRef.current.length > 0) {
+          leftRowsRef.current = { sceneId: tracksLoadedForSceneRef.current, rows: rowsNowRef.current };
+        }
         setTracks([]);
         setCrossfadePairsMeta([]);
         setFadesMeta([]);
@@ -368,6 +376,8 @@ export function useGeneratorPanelCore({
         return;
       }
 
+      if (leftRowsRef.current?.sceneId !== sceneAtStart) leftRowsRef.current = null;
+      const left = leftRowsRef.current?.rows ?? [];
       // Scene changed since the last load → clear immediately so the user
       // sees the new (empty) state, not the prior scene's tracks.
       const switched = tracksLoadedForSceneRef.current !== sceneAtStart;
@@ -375,7 +385,7 @@ export function useGeneratorPanelCore({
         setTracks([]);
         // A reload of this scene keeps the histories: a sound picked while it runs would else save a history that
         // holds only the new sound.
-        soundHistory.reset();
+        if (left.length === 0) soundHistory.reset();
       }
       tracksLoadedForSceneRef.current = sceneAtStart;
 
@@ -469,7 +479,8 @@ export function useGeneratorPanelCore({
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
         for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
-        setTracks((prev) => keepNewerEdits(prev, keepNewerRows(prev, carryTrackViewState(prev, trackStates), shownBefore), mixChanged, orderChanged('rows')));
+        setTracks((prev) => keepNewerEdits(prev, keepNewerRows(prev, carryTrackViewState([...left, ...prev], trackStates), shownBefore), mixChanged, orderChanged('rows')));
+        leftRowsRef.current = null;
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
           const persisted = sceneData[trackDataKey(ts.handle.dbId, 'soundHistory')];
