@@ -37,7 +37,8 @@ of each module in `audio-tool/src/`.
 Code here is written only from the app's callers (how `sas-app` spawns the tool and which fields it reads), the app's
 tests and mocks of the tool's output, and published algorithm descriptions. Nobody writing it opens, reads, greps or
 diffs the old tool trees (`sas-audio-tool/`, `sas-stem-splitter/`, `sas-audio-engine/`, any demucs folder). Test
-expectations come from the standards and from how each fixture is built, never from the old tool's output. Code and
+expectations come from the standards and from how each fixture is built. Two behaviours were matched to the old tool by
+measuring its output, without reading its code: the gain of `normalize` and the mix of `echo`. Code and
 docs say "OE" / "OF", never the old products' names.
 
 ## Test
@@ -52,3 +53,7 @@ cargo deny check   # licence policy copied from the engine core (D-711)
 
 The tests synthesize their own WAV fixtures (sines at known levels, click tracks, triad sequences, silence, malformed
 files) in the system temp folder.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The rest of this repository keeps its own licences.

@@ -1,12 +1,14 @@
-// The effects on one path of the mix, between its source and its fader. The two ends stay; what is between them changes.
+// The effects on one path of the mix, between its source and its fader. `input` stays; behind it stands one chain, and for
+// the time of a change two, each with its own end. A path that sounds is never cut: it is faded out first. The sound's own
+// thread does not wait for the page, so a cut and the connection that takes its place can be a silent moment apart.
 import { clockLag } from './browserFade';
 import { buildFxGroup, type MasterFxAudioNodeGroup } from './browserMasterFxAudio';
 import type { PanelFx } from './browserPanelFx';
 
 type Out = { connect(dest: unknown): unknown };
 /** `key` is what the nodes were built from. */
-/** A path without effects is a wire from end to end, `head` null: every track has one, and each node costs time. */
-type Chain = { key: string; head: GainNode | null; fade: GainNode; delay: DelayNode | null; groups: MasterFxAudioNodeGroup[] };
+/** Without effects `head` and `fade` are one node: every track has such a chain, and each node costs time. */
+type Chain = { key: string; head: GainNode; fade: GainNode; delay: DelayNode | null; groups: MasterFxAudioNodeGroup[] };
 
 /** An edited chain fades in as the old one fades out, so a change while playing does not click. */
 const FADE_SECONDS = 0.02;
@@ -20,8 +22,9 @@ export type TrackInsertOf = (trackId: string, source: TrackSound) => BrowserFxIn
 
 export class BrowserFxInsert {
   readonly input: GainNode;
-  readonly output: GainNode;
   private chain: Chain | null = null;
+  /** The chains that are heard: the one in use, and those that fade out. */
+  private readonly heard = new Set<Chain>();
   private closed = false;
   private to: AudioNode | null = null;
   private builtAt = -Infinity;
@@ -29,14 +32,15 @@ export class BrowserFxInsert {
 
   constructor(private readonly ctx: BaseAudioContext) {
     this.input = ctx.createGain();
-    this.output = ctx.createGain();
   }
 
   /** Where the sound goes next. A track's next node is replaced when its voice is. */
   routeTo(node: AudioNode): void {
     if (this.to === node) return;
-    if (this.to) this.output.disconnect();
-    this.output.connect(node);
+    for (const { fade } of this.heard) {
+      if (this.to) fade.disconnect();
+      fade.connect(node);
+    }
     this.to = node;
   }
 
@@ -54,21 +58,10 @@ export class BrowserFxInsert {
     const key = JSON.stringify([fx, wait]);
     const old = this.chain;
     if (old?.key === key) return;
-    if (!old && !fx.length && !(wait > 0)) {
-      this.input.connect(this.output);
-      this.chain = { key, head: null, fade: this.output, delay: null, groups: [] };
-      return;
-    }
     if (old) this.builtAt = Date.now();
-    if (old && !old.head) {
-      // The wire gets a node to fade out with. All of it takes place between two blocks of sound.
-      old.head = old.fade = ctx.createGain();
-      this.input.connect(old.head);
-      old.fade.connect(this.output);
-      this.input.disconnect(this.output);
-    }
-    const head = ctx.createGain();
     const fade = ctx.createGain();
+    if (old) fade.gain.value = 0;
+    const head = fx.length || wait > 0 ? ctx.createGain() : fade;
     const groups = fx.map((one) => buildFxGroup(ctx, { id: one.pluginId, enabled: one.enabled, params: one.params }))
       .filter((group): group is MasterFxAudioNodeGroup => group !== null);
     const delay = wait > 0 ? ctx.createDelay(1) : null;
@@ -82,21 +75,22 @@ export class BrowserFxInsert {
       last.connect(delay);
       last = delay as Out;
     }
-    last.connect(fade);
-    fade.connect(this.output);
+    if (head !== fade) last.connect(fade);
+    if (this.to) fade.connect(this.to);
     this.input.connect(head);
     this.chain = { key, head, fade, delay, groups };
+    this.heard.add(this.chain);
     if (!old) return;
     const now = ctx.currentTime + clockLag(ctx);
     const from = old.fade.gain.value;
-    fade.gain.value = 0;
     fade.gain.setValueAtTime(0, now);
     fade.gain.linearRampToValueAtTime(1, now + FADE_SECONDS);
     old.fade.gain.cancelScheduledValues(now);
     old.fade.gain.setValueAtTime(from, now);
     old.fade.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
     setTimeout(() => {
-      if (!this.closed && old.head) this.input.disconnect(old.head);
+      if (this.closed) return;
+      this.input.disconnect(old.head);
       this.closeChain(old);
     }, FADE_SECONDS * 1000 + 100);
   }
@@ -105,13 +99,12 @@ export class BrowserFxInsert {
     this.closed = true;
     clearTimeout(this.later);
     this.input.disconnect();
-    if (this.chain) this.closeChain(this.chain);
-    this.output.disconnect();
+    for (const chain of this.heard) this.closeChain(chain);
   }
 
   private closeChain(chain: Chain): void {
+    this.heard.delete(chain);
     for (const group of chain.groups) for (const node of group.nodes) node.disconnect();
-    if (!chain.head) return;
     for (const node of [chain.head, chain.delay, chain.fade]) node?.disconnect();
   }
 }

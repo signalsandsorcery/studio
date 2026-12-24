@@ -4,13 +4,15 @@ import { clockLag, CUT_SECONDS, cutOut } from '../browserFade';
 
 type Step = { kind: 'set' | 'ramp'; value: number; at: number };
 
-/** A gain without `cancelAndHoldAtTime`: what the sound's thread makes of the page's orders. */
+/** What the sound's thread makes of the page's orders to a gain. */
 class LateParam {
   steps: Step[] = [];
   value = 1;
   setValueAtTime(value: number, at: number): void { this.add({ kind: 'set', value, at }); }
   linearRampToValueAtTime(value: number, at: number): void { this.add({ kind: 'ramp', value, at }); }
   cancelScheduledValues(from: number): void { this.steps = this.steps.filter((step) => step.at < from); }
+  /** As seen in Chrome now and then: what follows the hold begins at 0. */
+  cancelAndHoldAtTime(from: number): void { this.steps = [{ kind: 'set', value: 0, at: from }]; }
   private add(step: Step): void { this.steps.push(step); this.steps.sort((a, b) => a.at - b.at); }
   heardAt(time: number): number {
     let [value, since] = [1, 0];
@@ -70,6 +72,28 @@ it('moves a fader without a step, however often it is moved', () => {
   expect(heard).toBe(1);
   // The steepest straight ramp there is: 1.5 in 50 ms.
   expect(most).toBeLessThan(1.6 / (0.05 * RATE));
+});
+
+it('gives no order to a gain that is to stay as it is, and the last of two orders at one moment counts', () => {
+  const { ctx, sound } = lateContext();
+  const param = new LateParam();
+  const ramp = (to: number): void => rampGain(ctx, param as unknown as AudioParam, to);
+  ramp(1);
+  expect(param.steps).toEqual([]);
+  ramp(0.5);
+  sound.now += 0.02;
+  // On its way down, sent up and then down again before the sound has moved on.
+  const before = param.heardAt(sound.now + 0.009);
+  ramp(1);
+  ramp(0.25);
+  expect(param.heardAt(sound.now + 0.009)).toBeCloseTo(before);
+  let most = 0;
+  for (let at = sound.now; at < sound.now + 0.2; at += 1 / RATE) most = Math.max(most, Math.abs(param.heardAt(at + 1 / RATE) - param.heardAt(at)));
+  expect(most).toBeLessThan(1 / (0.05 * RATE));
+  expect(param.heardAt(sound.now + 0.2)).toBe(0.25);
+  const steps = param.steps.length;
+  ramp(0.25);
+  expect(param.steps).toHaveLength(steps);
 });
 
 it('starts a move from the value a new fader was given, not from unity', () => {

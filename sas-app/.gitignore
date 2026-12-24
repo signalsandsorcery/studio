@@ -5,6 +5,7 @@ node_modules/
 
 # Production
 public/loop-web/*.wasm
+public/loop-web/loop_web.json
 dist/
 dist-electron/
 release/

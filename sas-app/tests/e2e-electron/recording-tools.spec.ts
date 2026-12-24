@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
-import { apiReady, project } from '../flows/studio-page';
+import { apiReady, project, openPanel } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
@@ -112,6 +112,9 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
       await tool(newPage, 'project_open', { path });
       await tool(newPage, 'scene_activate', { sceneId });
       expect(await waiting(newPage), 'also after a restart').toBe(before);
+      await openPanel(newPage, 'recorder');
+      await expect(newPage.getByTestId('recorder-panel').getByTestId('recorder-record-button'), 'the chosen input is there again').toBeVisible();
+      expect((await tool(newPage, 'recording_get_input_level', { nonce: Math.random() })).active, 'and nobody has opened the microphone').toBe(false);
       const { id: take } = await panel(newPage, RECORDER, sceneId, 'createTrack', { name: 'Take' }) as { id: string };
       await tool(newPage, 'recording_attach', { sessionId, chunkIndex: 1, trackId: take });
       await tool(newPage, 'dsl_track_mute', { trackId: synth, mute: true });

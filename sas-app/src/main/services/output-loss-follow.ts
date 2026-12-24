@@ -1,7 +1,7 @@
 /**
  * After the audio output was lost, one try to go on playing on the system default, for a user who follows it.
  *
- * The engine never changes its output by itself: after a loss it plays silently until a client picks an output. A loss
+ * The engine never changes its output by itself: after a loss, also of an output nobody plays on, it is silent until a client picks one. A loss
  * does not always mean the device went away: another program changed its sample rate, or its driver dropped the stream
  * when the computer woke up. Then no default changes and nobody would pick. Following the system default is a promise
  * to play there, so the app asks for it:
@@ -62,7 +62,7 @@ export class OutputLossFollow {
       this.d.toast({
         type: 'info',
         title: 'Sound is back',
-        message: `The song goes on at ${r.data.deviceName ?? 'the system default output'}.`,
+        message: `The output is now ${r.data.deviceName ?? 'the system default'}.`,
         duration: 6000,
       });
       return true;

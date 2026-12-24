@@ -65,11 +65,21 @@ export function stereoWav([left, right]: Stereo): Uint8Array<ArrayBuffer> {
   return new Uint8Array(buildWav(format, new Uint8Array(pcm.buffer)));
 }
 
-/** The place between two sections, in frames of the song. */
+/** The sound of such a file, whatever stands around it. */
+export function readStereoWav(wav: Uint8Array): [Int16Array, Int16Array] {
+  const { audioFormat, channels, sampleRate, bitsPerSample, dataSize, dataStart } = parseWavHeader(wav);
+  if (audioFormat !== 1 || channels !== 2 || sampleRate !== RATE || bitsPerSample !== 16) throw Error('This is not a 16-bit stereo WAV file at 48 kHz.');
+  const frames = Math.floor(Math.min(dataSize, wav.length - dataStart) / 4);
+  const view = new DataView(wav.buffer, wav.byteOffset + dataStart, frames * 4);
+  return [0, 2].map((offset) => Int16Array.from({ length: frames }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+}
+
+/** Where one section goes over into another, in frames of the song. */
 export interface SongPlace {
-  /** Where the first section starts, where it ends and the next one starts, and where that one ends. */
+  /** Where the first section starts and ends, and where the second one starts and ends. */
   start: number;
   at: number;
+  next: number;
   end: number;
   /** One bar in frames: the same on both sides. */
   bar: number;
@@ -86,9 +96,9 @@ export interface BridgeContext {
 }
 
 /** What the service hears: up to four bars of each side, and the silence. */
-export function bridgeContext(song: Stereo, { start, at, end, bar }: SongPlace, gapBars: number): BridgeContext {
+export function bridgeContext(song: Stereo, { start, at, next, end, bar }: SongPlace, gapBars: number): BridgeContext {
   const whole = (frames: number): number => Math.min(MOST_SIDE_BARS, Math.floor(frames / bar + 1e-3));
-  let [before, after] = [whole(at - start), whole(end - at)];
+  let [before, after] = [whole(at - start), whole(end - next)];
   if (before < 1 || after < 1) throw Error('A transition needs a whole bar on each side.');
   while ((before + gapBars + after) * bar > MOST_CONTEXT && before + after > 2) {
     if (before >= after) before -= 1;
@@ -100,7 +110,7 @@ export function bridgeContext(song: Stereo, { start, at, end, bar }: SongPlace, 
   const channels = song.map((side) => {
     const out = new Int16Array(total);
     out.set(side.subarray(Math.max(0, at - gap[0]), at), Math.max(0, gap[0] - at));
-    out.set(side.subarray(at, at + total - gap[1]), gap[1]);
+    out.set(side.subarray(next, next + total - gap[1]), gap[1]);
     return out;
   }) as [Int16Array, Int16Array];
   return { bars: { before, gap: gapBars, after }, gap, channels };
@@ -211,20 +221,15 @@ const UNREADABLE = 'The transition that came back cannot be used. Make another o
 export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, beat: number, now: Date): Promise<{ bridge: SongBridge; quiet: boolean; offMs: number | null }> {
   const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source } = answer;
   if (typeof audio !== 'string' || !Array.isArray(place) || !place.every(Number.isInteger) || typeof model !== 'string' || typeof prompt !== 'string' || !/^[0-9a-f]{64}$/.test(String(source))) throw Error(UNREADABLE);
-  let wav: Uint8Array;
-  let format: ReturnType<typeof parseWavHeader>;
+  let all: [Int16Array, Int16Array];
   try {
-    wav = Uint8Array.from(atob(audio), (letter) => letter.charCodeAt(0));
-    format = parseWavHeader(wav);
+    all = readStereoWav(Uint8Array.from(atob(audio), (letter) => letter.charCodeAt(0)));
   } catch {
     throw Error(UNREADABLE);
   }
   const from = context.gap[0] - Number(place[0]);
   const frames = context.gap[1] - context.gap[0];
-  const have = Math.floor(Math.min(format.dataSize, wav.length - format.dataStart) / 4);
-  if (format.audioFormat !== 1 || format.channels !== 2 || format.sampleRate !== RATE || format.bitsPerSample !== 16 || from < 0 || from + frames > have) throw Error(UNREADABLE);
-  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart, have * 4);
-  const all = [0, 2].map((offset) => Int16Array.from({ length: have }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  if (from < 0 || from + frames > all[0].length) throw Error(UNREADABLE);
   const cut = all.map((side) => side.slice(from, from + frames)) as [Int16Array, Int16Array];
   const lines = Array.from({ length: context.bars.gap + 1 }, (_, bar) => from + Math.round((bar * frames) / context.bars.gap));
   const { channels, gainDb, quiet } = levelled(context, cut);

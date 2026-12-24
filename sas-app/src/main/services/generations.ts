@@ -65,15 +65,17 @@ async function watchTracks(): Promise<() => void> {
     }
   };
   const off = [DomainEventBus.getInstance().subscribe('core:document-changed', look), onCoreProjectStateChanged(look)];
-  look();
-  return () => off.forEach((end) => end());
+  const end = (): void => off.forEach((one) => one());
+  try { look(); } catch (error: unknown) { end(); throw error; }
+  return end;
 }
 
 export async function runGeneration<T>(about: Omit<Generation, 'startedAt'>, work: () => Promise<T>): Promise<T> {
   const stop = new AbortController();
   running.set(about.id, { about: { ...about, startedAt: new Date().toISOString() }, stop, trackSeen: false });
-  const end = about.trackId ? await watchTracks() : null;
+  let end: (() => void) | null = null;
   try {
+    if (about.trackId) end = await watchTracks();
     const result = await withGenerationSignal(stop.signal, work);
     stop.signal.throwIfAborted();
     return result;

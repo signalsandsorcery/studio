@@ -35,11 +35,6 @@ import { startAsyncJob, type WorkflowOutcome } from '../services/async-job-helpe
 import { mkRemediation } from '../services/next-steps-engine';
 import { requireProjectAsync } from './lib/prerequisites';
 
-/** True when the gateway failure smells like a login/auth problem. */
-function isAuthError(message: string): boolean {
-  return /log in|authentication|auth token|401|unauthorized/i.test(message);
-}
-
 export const audio_texture_generate: ToolDefinition = {
   name: 'audio_texture_generate',
   scope: 'scene',
@@ -217,7 +212,7 @@ NEXT: add the processed file to the scene with add_sample_track, or list existin
         const result = await generateAndSaveAudioTexture(request, projectPath, projectId, sceneId);
         if (!result.success) {
           const errMsg = result.error ?? 'Audio texture generation failed';
-          if (isAuthError(errMsg)) {
+          if (result.refused === 'SIGNED_OUT') {
             return {
               ok: false,
               error: errMsg,

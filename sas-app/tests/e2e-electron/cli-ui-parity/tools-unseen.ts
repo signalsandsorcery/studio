@@ -157,6 +157,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['hosted-tools', 'a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', ['dsl_generate_fill', 'generate_track', 'make_beat']],
   ['hosted-tools', 'the window of an instrument and of an effect is opened by tools, and the instrument\'s is closed again', ['fx_open_editor', 'instrument_close_editor', 'instrument_open_editor']],
   ['hosted-tools', 'Create in the synth panel, pressed by a tool, writes the part that is heard', ['ui_panel_generate_click']],
+  ['song-transitions', 'those that are missing are made, are in the song file with the scenes cut clean, and stay after a reload; one not chosen or removed is not in it', [
+    'generate_transition_options', 'remove_transition_option', 'select_transition',
+  ]],
   ['recording-tools', 'a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', ['recording_store_resolve']],
 ];
 

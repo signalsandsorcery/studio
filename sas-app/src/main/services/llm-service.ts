@@ -19,6 +19,7 @@ import {
 } from '../config/llm-models';
 import type { LLMProvider } from '../../shared/types/llm-types';
 import type { ChatCompletionRequest } from '../../shared/types/gateway-client.types';
+import { AiServiceError, refusalOf } from './ai-refusal';
 import type {
   LLMToolUseRequest,
   LLMToolUseResponse,
@@ -122,13 +123,9 @@ export class LLMService {
       console.error('[LLMService] Generation failed:', error);
 
       const errorMessage = error instanceof Error ? error.message : String(error);
-      if (errorMessage.includes('daily_limit_exceeded') || errorMessage.includes('daily token quota')) {
-        throw new Error('Daily token quota exceeded. Please upgrade your plan or wait until midnight UTC.');
-      } else if (errorMessage.includes('monthly_limit_exceeded') || errorMessage.includes('monthly token quota')) {
-        throw new Error('Monthly token quota exceeded. Please upgrade your plan.');
-      } else if (errorMessage.includes('Authentication expired') || errorMessage.includes('No authentication')) {
-        throw new Error('Please log in to use AI features.');
-      }
+      const refusal = refusalOf(error);
+      if (refusal === 'SIGNED_OUT') throw new AiServiceError(refusal, 'Please log in to use AI features.');
+      if (refusal) throw error; // the service says which quota is used up, and until when
 
       throw new Error(`LLM generation failed: ${errorMessage}`);
     }
@@ -176,13 +173,9 @@ export class LLMService {
       console.error('[LLMService] Tool-use generation failed:', error);
       const errorMessage = error instanceof Error ? error.message : String(error);
 
-      if (errorMessage.includes('daily_limit_exceeded') || errorMessage.includes('daily token quota')) {
-        throw new Error('Daily token quota exceeded. Please upgrade your plan or wait until midnight UTC.');
-      } else if (errorMessage.includes('monthly_limit_exceeded') || errorMessage.includes('monthly token quota')) {
-        throw new Error('Monthly token quota exceeded. Please upgrade your plan.');
-      } else if (errorMessage.includes('Authentication expired') || errorMessage.includes('No authentication')) {
-        throw new Error('Please log in to use AI features.');
-      }
+      const refusal = refusalOf(error);
+      if (refusal === 'SIGNED_OUT') throw new AiServiceError(refusal, 'Please log in to use AI features.');
+      if (refusal) throw error; // the service says which quota is used up, and until when
 
       throw new Error(`LLM tool-use generation failed: ${errorMessage}`);
     }

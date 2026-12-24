@@ -198,8 +198,7 @@ interface AudioRoutingProviderProps {
  */
 /**
  * The settings:changed key a durable latency write announces (main: core-recording-latency-handlers.ts
- * RECORDING_LATENCY_SETTING_KEY; a test pins the two). It names the app's stored offset (input-settings-reapply.ts
- * LATENCY_OFFSET_KEY).
+ * RECORDING_LATENCY_SETTING_KEY; a test pins the two).
  */
 export const RECORDING_LATENCY_SETTING_KEY = 'audioDevice.recordingLatencyOffsetSamples';
 
@@ -217,6 +216,8 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   const [inputLevelDb, setInputLevelDb] = useState(-120);
   const [inputClipped, setInputClipped] = useState(false);
   const [inputMeterSubscribers, setInputMeterSubscribers] = useState(0);
+  /** The input that was in use before this page asked for one. */
+  const [meterInput, setMeterInput] = useState('');
 
   // Load saved config on mount and auto-select default device if none configured
   useEffect(() => {
@@ -311,7 +312,10 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
           }
         }
 
-        setConfig(loadedConfig);
+        // What the engine says about the input is read below, and may be here already: it is not overwritten.
+        setConfig(({ inputDeviceId, recordingLatencyOffsetSamples, recordingInputGainDb }) => ({
+          ...loadedConfig, inputDeviceId, recordingLatencyOffsetSamples, recordingInputGainDb,
+        }));
 
         // Config loaded successfully - ensure error is cleared
         setError(null);
@@ -730,20 +734,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         const current = await window.electronAPI.audioDevice.getCurrentInput();
         if (!cancelled && !current.error && current.deviceId) {
           setConfig((prev) => ({ ...prev, inputDeviceId: current.deviceId ?? '' }));
-          // Phase 8.9 — kick off pre-record monitoring so the meter
-          // shows real values from app launch, not just after the user
-          // hits Record.
-          window.electronAPI.audioDevice
-            .startInputMonitoring(current.deviceId)
-            .then((monitor) => {
-              const monitorNotice = monitorReplyNotice(monitor);
-              const failure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
-              if (!cancelled && monitorNotice) setNotice(monitorNotice);
-              if (!cancelled && failure) setError(plainError(failure));
-            })
-            .catch((err) => {
-              console.warn('[AudioRoutingContext] initial startInputMonitoring failed:', err);
-            });
+          setMeterInput(current.deviceId);
         }
         const latency = await window.electronAPI.audioDevice.getRecordingLatencyOffset();
         if (!cancelled && !latency.error) {
@@ -791,6 +782,35 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       off();
     };
   }, []);
+
+  // The main process gives a new engine the chosen input back, also after this page has read it.
+  useEffect(() => window.electronAPI.audioDevice.onInputDeviceChanged?.((deviceId) => {
+    setConfig((prev) => ({ ...prev, inputDeviceId: deviceId }));
+    setMeterInput(deviceId);
+  }), []);
+
+  // An input that was chosen earlier is opened for the meter when the meter is on screen, not at the start of the app:
+  // nobody asked for the microphone then.
+  const openForMeter = inputMeterSubscribers > 0 ? meterInput : '';
+  useEffect(() => {
+    if (!openForMeter) return undefined;
+    let gone = false;
+    window.electronAPI.audioDevice
+      .startInputMonitoring(openForMeter)
+      .then((monitor) => {
+        if (gone) return;
+        const monitorNotice = monitorReplyNotice(monitor);
+        const failure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
+        if (monitorNotice) setNotice(monitorNotice);
+        if (failure) setError(plainError(failure));
+      })
+      .catch((err) => {
+        console.warn('[AudioRoutingContext] startInputMonitoring failed:', err);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [openForMeter]);
 
   // Phase 8.8 — poll the engine's input level to drive the level meter.
   // Runs at ~30Hz ONLY while a recording session is actually capturing

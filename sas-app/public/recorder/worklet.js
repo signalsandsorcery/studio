@@ -3,6 +3,8 @@
  * The page cuts takes from these, so a cut can fall on any frame, also one that has already passed.
  */
 const BLOCK = 1024;
+/** So many blocks in a row may have a frame number that lags behind: see `place`. */
+const LAGS_AT_MOST = 8;
 
 class MicrophoneTap extends AudioWorkletProcessor {
   constructor() {
@@ -10,6 +12,8 @@ class MicrophoneTap extends AudioWorkletProcessor {
     this.samples = new Int16Array(BLOCK);
     this.used = 0;
     this.first = 0;
+    this.next = 0;
+    this.lagged = 0;
     this.peak = 0;
     this.open = true;
     this.port.onmessage = () => {
@@ -27,12 +31,27 @@ class MicrophoneTap extends AudioWorkletProcessor {
     this.peak = 0;
   }
 
+  /**
+   * The frame this block begins on. When the page changes the audio graph just then, Chrome gives a new block the number
+   * of the one before it, and the next number is right again. A number that stays different is the context's own time.
+   */
+  place(frames) {
+    let frame = currentFrame;
+    if (this.next > frame && this.lagged < LAGS_AT_MOST) {
+      frame = this.next;
+      this.lagged += 1;
+    } else this.lagged = 0;
+    this.next = frame + frames;
+    return frame;
+  }
+
   process(inputs) {
     if (!this.open) return false;
     const channel = inputs[0] && inputs[0][0];
     const frames = channel ? channel.length : 128;
+    const frame = this.place(frames);
     if (this.used + frames > BLOCK) this.send();
-    if (this.used === 0) this.first = currentFrame;
+    if (this.used === 0) this.first = frame;
     for (let i = 0; i < frames; i++) {
       // A microphone that gives nothing for a moment is silence: the frames after it must keep their place.
       const value = channel ? channel[i] : 0;

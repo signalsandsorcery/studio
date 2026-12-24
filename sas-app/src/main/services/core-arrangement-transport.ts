@@ -171,6 +171,8 @@ export interface CoreArrangementState {
   /** The length the engine plays: to the end of the last ring. Where the song ends is {@link coreSongEndFrames}. */
   lengthSeconds: number;
   lengthFrames: number;
+  /** Where the last section ends, on an engine that says it. */
+  songFrames: number | null;
   sampleRate: number;
   loopRange: { startFrame: number; endFrame: number } | null;
   tracks: CoreArrangementTrackState[];
@@ -249,6 +251,7 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     positionSeconds: num(o.positionSeconds),
     lengthSeconds: num(o.lengthSeconds),
     lengthFrames: num(o.lengthFrames),
+    songFrames: typeof o.songFrames === 'number' ? o.songFrames : null,
     sampleRate: num(o.sampleRate),
     loopRange: loop && typeof loop.endFrame === 'number' ? { startFrame: num(loop.startFrame), endFrame: loop.endFrame } : null,
     tracks,
@@ -297,8 +300,10 @@ export function framesPerBeat(doc: CoreDocument, s: Pick<CoreArrangementState, '
 /**
  * The frame where the song of the cued state ends: the end of its last section. The engine's own length goes on to the
  * end of the last ring, so a loop of the whole song, a fixed tail and every length that is told count from here.
+ * An engine that does not say it (`songFrames`) is asked for the arrangement instead.
  */
 export async function coreSongEndFrames(t: CoreArrangementTarget, s: CoreArrangementState): Promise<CoreTransportResult<number>> {
+  if (s.songFrames !== null) return { ok: true, data: s.songFrames };
   return guarded(async () => {
     const read = await readCoreArrangement();
     if (!read.ok) return { ok: false, errorCode: read.errorCode, error: read.error, retryable: false };

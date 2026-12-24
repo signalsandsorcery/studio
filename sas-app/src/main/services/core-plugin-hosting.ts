@@ -347,6 +347,14 @@ function instrumentSlotSync(track: CoreTrack): CoreSlot | null {
   return corePluginRecords(track).get(first.id)?.kind === 'fx' ? null : first;
 }
 
+/** Is the default instrument (Surge XT) what makes this track's sound? From the document alone. */
+export function playsDefaultSurge(track: CoreTrack): boolean {
+  const slot = instrumentSlotSync(track);
+  if (slot?.type !== 'external' || !slot.enabled) return false;
+  const record = corePluginRecords(track).get(slot.id);
+  return record ? isDefaultSurge(record) : identifierOf(slot).includes(`-${DEFAULT_SYNTH}-`);
+}
+
 /** The app's record of the track's instrument slot, or null. */
 export function coreInstrumentMeta(track: CoreTrack): (CorePluginRecord & { slotId: string }) | null {
   const slot = instrumentSlotSync(track);

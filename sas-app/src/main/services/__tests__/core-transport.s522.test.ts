@@ -556,6 +556,11 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
       expect(await framesOf({ tail: '1.0' })).toMatchObject({ frames: [song + 48_000], seconds: song / 48_000 + 1 });
     }, 20_000);
 
+    it('an engine that says where the song ends is believed', async () => {
+      const song = (fake.saysSongFrames = fake.songFrames() - 24_000);
+      expect(await framesOf({ tail: '0' })).toMatchObject({ frames: [song], seconds: song / 48_000 });
+    }, 20_000);
+
     it('the automatic tail keeps the ring for as long as it is heard, and no less than the song', async () => {
       const song = fake.songFrames();
       expect(await framesOf({ tail: 'auto' })).toMatchObject({ frames: [song + ring] });

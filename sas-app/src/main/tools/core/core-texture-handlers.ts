@@ -19,10 +19,6 @@ import { coreDocOr } from './core-panel-route';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
-function isAuthError(message: string): boolean {
-  return /log in|authentication|auth token|401|unauthorized/i.test(message);
-}
-
 const audioTextureGenerate: Handler = async (params) => {
   const action = 'audio_texture_generate';
   const d = coreDocOr(action);
@@ -85,7 +81,7 @@ const audioTextureGenerate: Handler = async (params) => {
       const result = await coreGenerateTextureFiles(request, scene);
       if (!result.success) {
         const errMsg = result.error ?? 'Audio texture generation failed';
-        if (isAuthError(errMsg)) {
+        if (result.refused === 'SIGNED_OUT') {
           return {
             ok: false,
             error: errMsg,

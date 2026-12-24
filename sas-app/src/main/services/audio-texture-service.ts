@@ -30,6 +30,7 @@ import {
 } from '../../shared/types/audio-cue-points.types';
 import { concatenateWavs } from '../utils/wav-concat';
 import { readWavInfo } from '../utils/wav-internals';
+import { limitReached, neverSignedIn, refusalOf, signInExpired } from './ai-refusal';
 
 /**
  * Lyria-3 caps each generation at ~30 seconds. We budget 28 s so we have
@@ -179,7 +180,7 @@ export async function generateAudioTexture(
   if (!token) {
     // Missing token → inline "needs login" for THIS action; do NOT broadcast a
     // global session-expired (that would force the modal with no network attempt).
-    throw new Error('No authentication token available. Please log in.');
+    throw neverSignedIn();
   }
 
   console.log('[AudioTexture] Generating audio texture...', {
@@ -230,12 +231,12 @@ export async function generateAudioTexture(
       } catch (ipcError) {
         console.error('[AudioTexture] Failed to send auth-expired event:', ipcError);
       }
-      throw new Error('Authentication expired. Please log in again.');
+      throw signInExpired();
     }
 
     if (response.status === 429) {
       const errorData = await response.json() as { detail?: { message?: string } };
-      throw new Error(errorData.detail?.message || 'Audio generation limit exceeded');
+      throw limitReached(errorData.detail, 'Audio generation limit exceeded');
     }
 
     if (!response.ok) {
@@ -788,7 +789,8 @@ export async function generateAndSaveAudioTexture(
     console.error('[AudioTexture] generateAndSaveAudioTexture failed:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : String(error)
+      error: error instanceof Error ? error.message : String(error),
+      refused: refusalOf(error) ?? undefined,
     };
   }
 }

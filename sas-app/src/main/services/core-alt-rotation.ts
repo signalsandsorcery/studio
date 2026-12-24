@@ -15,6 +15,7 @@
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import type { CoreAltGroupState, CoreAltGroupsState, CoreAltSetPinnedReply } from '../../audio-engine/engine-mixins/scene-project-midi';
 import type { Remediation, RemediationCategory } from '../../shared/types/tool-result';
+import { engineCause } from './engine-refusal';
 import { engineFailureRemediation, mkRemediation } from './next-steps-engine';
 
 /** The engine seam: the core's two alt-group methods (the shared engine's mixin; a fake in the tests). */
@@ -41,12 +42,13 @@ export interface CoreAltRotationFailure {
   ok: false;
   error: string;
   errorCode?: string;
+  details?: unknown;
 }
 
 export type CoreAltRead = { ok: true; state: CoreAltGroupsState } | CoreAltRotationFailure;
 
 function failure(r: BridgeResult<unknown>, what: string): CoreAltRotationFailure {
-  return { ok: false, error: r.error ?? `The new engine did not ${what}`, ...(r.errorCode ? { errorCode: r.errorCode } : {}) };
+  return { ok: false, error: r.error ?? `The new engine did not ${what}`, ...(r.errorCode ? { errorCode: r.errorCode } : {}), ...(r.details !== undefined ? { details: r.details } : {}) };
 }
 
 /** The call, or its throw (no engine connection) as a failure: a panel mount or a status never throws for it. */
@@ -144,12 +146,11 @@ export function coreAltFailureRemediation(f: CoreAltRotationFailure): Remediatio
       return permanent('scene_not_found');
     case 'TRIAL_METHOD_REFUSED':
       return permanent('engine_feature_unavailable');
-    case 'INTERNAL_ERROR':
-      if (/playback is not running/.test(f.error)) return permanent('engine_feature_unavailable');
-      if (/ is required/.test(f.error)) return permanent('validation_failed');
-      break;
     default:
       break;
   }
+  const cause = engineCause(f);
+  if (cause === 'playbackNotRunning') return permanent('engine_feature_unavailable');
+  if (cause === 'missingParameter') return permanent('validation_failed');
   return engineFailureRemediation(f, { reason });
 }

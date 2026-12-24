@@ -6,7 +6,7 @@ import {
   notReadyFor,
   PANEL_NEEDS,
   refusalFor,
-  systemsNotReady,
+  silentTracksNotice, systemsNotReady,
   type Need,
   type ReadinessAction,
   type ReadinessInput,
@@ -104,9 +104,13 @@ describe('each action asks only for what it needs', () => {
 
   it('Play runs without the synth and names what is missing; a preset audition is refused', () => {
     expect(notReadyFor('transport.play', engineOnly)).toBeNull();
-    expect(degradedFor('transport.play', engineOnly)).toEqual(['synth', 'presets']);
-    expect(degradedFor('transport.play', { ...engineOnly, synthLoadable: true })).toEqual(['presets']);
+    expect(degradedFor('transport.play', engineOnly)).toEqual(['synth']);
+    expect(degradedFor('transport.play', { ...engineOnly, synthLoadable: true })).toEqual([]);
     expect(degradedFor('transport.play', ready)).toEqual([]);
+    expect(silentTracksNotice(2, engineOnly)).toEqual(['2 synth tracks are silent', 'The synth could not be loaded.']);
+    expect(silentTracksNotice(1, engineOnly)?.[0]).toBe('1 synth track is silent');
+    expect(silentTracksNotice(0, engineOnly)).toBeNull();
+    expect(silentTracksNotice(2, { ...engineOnly, synthLoadable: true })).toBeNull();
     expect(needNotReady('synth', engineOnly)).toEqual({ reason: 'The synth could not be loaded.', waiting: false });
     expect(notReadyFor('preset.audition', engineOnly)).toEqual({ reason: 'The synth could not be loaded.', waiting: false });
   });

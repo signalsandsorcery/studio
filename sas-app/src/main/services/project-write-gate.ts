@@ -96,6 +96,9 @@ const CORE_SESSION_TOOL_IPC_CHANNELS: readonly string[] = [
   'masterMonitor:moveFx',
   'masterMonitor:setFxEnabled',
   'settings:set', // settings_set (as-is: the app's settings store; SetupWizard residue)
+  // The Transitions tab: kept beside the project, not in its document
+  'arrangement:transitions:choose', // select_transition
+  'arrangement:transitions:remove', // remove_transition_option
 ];
 
 /**
@@ -108,6 +111,7 @@ const CORE_DOCUMENT_TOOL_IPC_CHANNELS: readonly string[] = [
   'track:setVolume', // dsl_track_volume
   'track:setPan', // dsl_track_pan
   'anchorMix:apply', // anchor_mix (its core body; the measure, anchorMix:plan, is a read and forks too)
+  'arrangement:transitions:make', // generate_transition_options (it may render the layers' stems into the package)
 ];
 
 /**

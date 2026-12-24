@@ -97,6 +97,7 @@ import { assembleGenerationContext } from '../../main/services/generation-contex
 import type { PluginAppToolResult, TrackSoundNotice } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
+import { runTransitionCall, TRANSITION_TOOLS } from '../../main/tools/lib/song-transition-calls';
 import { EXPORT_TOOL, runExportTool, type ExportToolHost } from './browserExportTool';
 import { exportSceneFile } from './browserSceneExport';
 import type { SceneLevelWrite } from './browserSceneMatch';
@@ -956,7 +957,7 @@ function createBrowserElectronAPI() {
     const error = status.error && cause ? `${status.error} (${cause})` : status.error;
     return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
   };
-  // A track whose voice could not start stays silent while its scene plays: say which, once per change.
+  // A track whose voice could not start stays silent while its scene plays: say which, with each Play and once per change while it plays.
   const silent = new Map<string, string>();
   audioEngine.onVoicesFailed((failed) => {
     const before = [...silent.keys()];
@@ -1777,12 +1778,17 @@ function createBrowserElectronAPI() {
   const tools: SongCallsHost['tools'] = {
     list: options => [
       ...appTools.list(options), ...lyrics.list(options),
+      ...(options?.scope && options.scope !== 'project' ? [] : TRANSITION_TOOLS.map(({ name, description, inputSchema }) => ({ name, description, scope: 'project' as const, inputSchema }))),
       ...(options?.scope === 'project' ? [] : [...animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema })), { ...EXPORT_TOOL }]),
     ],
-    has: name => name === EXPORT_TOOL.name || arrangement.songExport.has(name) || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
-    run: (name, params) => {
+    has: name => name === EXPORT_TOOL.name || arrangement.songExport.has(name) || appTools.has(name) || lyrics.has(name) || TRANSITION_TOOLS.some((one) => one.name === name) || animateTools.some((one) => one.name === name),
+    run: async (name, params) => {
       if (name === EXPORT_TOOL.name) return runExportTool(sceneExport, params);
       if (arrangement.songExport.has(name)) return arrangement.songExport.run(name, params);
+      if (TRANSITION_TOOLS.some((one) => one.name === name)) {
+        const result = await runTransitionCall(arrangement.transitions, name, params !== null && typeof params === 'object' ? { ...params } : {});
+        return { ...result, message: result.message ?? '', data: result.changes };
+      }
       const animated = animateTools.find((one) => one.name === name);
       return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
     },

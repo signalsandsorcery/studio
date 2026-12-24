@@ -410,7 +410,7 @@ export function coreFamilyMembers(scene: CoreScene, family: CoreTransitionFamily
   return scene.tracks.filter((t) => kit.ownerOf(t) === pluginId).length;
 }
 
-/** The "Musical Context:" block v1's designer prefixed (transition-designer-service.ts buildTransitionMusicalContext). */
+/** The "Musical Context:" block that goes before the prompt. */
 export async function coreTransitionContextBlock(sceneId: string): Promise<{ block: string; bars: number; bpm: number; timeSignature: string }> {
   const ctx = await readCoreMusicalContextFor(sceneId);
   if (!ctx) throw new Error('The project document is not loaded yet.');

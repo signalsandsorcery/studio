@@ -108,6 +108,24 @@ export function AccordionSection({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     el.scrollIntoView({ block: 'start', behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    if (prefersReducedMotion) return;
+
+    // A browser drops the wheel while such a scroll is under way. Somebody who scrolls has the last word: it ends there.
+    const giveWay = (): void => {
+      stop();
+      for (let box = el.parentElement; box; box = box.parentElement) {
+        if (box.scrollHeight > box.clientHeight) box.scrollTo({ top: box.scrollTop, behavior: 'instant' });
+      }
+    };
+    const stop = (): void => {
+      clearTimeout(over);
+      window.removeEventListener('wheel', giveWay, true);
+      window.removeEventListener('touchmove', giveWay, true);
+    };
+    const over = setTimeout(stop, 1000);
+    window.addEventListener('wheel', giveWay, { capture: true, passive: true });
+    window.addEventListener('touchmove', giveWay, { capture: true, passive: true });
+    return stop;
   }, [isExpanded]);
 
   const handleHeaderClick = (): void => {

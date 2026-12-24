@@ -513,7 +513,7 @@ export class BrowserAudioEngine {
   private voicesFailedListeners = new Set<(failed: readonly FailedVoice[]) => void>();
   private reportedFailures = '';
 
-  /** Tracks left silent because their voice could not start, reported once per change (an empty list clears it). */
+  /** Tracks left silent because their voice could not start, reported with each Play and once per change while it plays (an empty list clears it). */
   public onVoicesFailed(cb: (failed: readonly FailedVoice[]) => void): () => void {
     this.voicesFailedListeners.add(cb);
     return () => this.voicesFailedListeners.delete(cb);
@@ -949,6 +949,7 @@ export class BrowserAudioEngine {
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
     if (this.pluginStateStore) this.syncTracks(this.pluginStateStore.listAllTracks());
     if (this.playing) return { success: true, state: ctx.state };
+    this.reportedFailures = ''; // each Play that leaves a track silent says so, not only the first
     if (usesGrimoire() || this.currentScene) {
       try {
         while (version === this.transportVersion) {

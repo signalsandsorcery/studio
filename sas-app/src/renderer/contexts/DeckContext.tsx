@@ -95,7 +95,8 @@ export interface DeckContextValue {
   initializeDeckScenes: (scenes: Array<{ id: string }>) => void;
 
   /** Start playback on a deck */
-  playDeck: (deckId: SceneDeckId) => Promise<void>;
+  /** How many of the tracks that play now need the synth to be heard. */
+  playDeck: (deckId: SceneDeckId) => Promise<number>;
 
   /** Stop playback on a deck */
   stopDeck: (deckId: SceneDeckId) => Promise<void>;
@@ -358,7 +359,8 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
    * - Only tracks from the active scene are unmuted
    * - All other tracks in the deck are muted
    */
-  const playDeck = useCallback(async (deckId: SceneDeckId): Promise<void> => {
+  const playDeck = useCallback(async (deckId: SceneDeckId): Promise<number> => {
+    let synthTracks = 0;
     const request = ++playbackRequest.current;
     const current = () => request === playbackRequest.current;
     console.log(`[DeckContext] Playing ${deckId} deck - waiting for engine confirmation...`);
@@ -386,10 +388,11 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
 
         console.log(`[DeckContext] Playing ${deckId} with scene: ${sceneId}`);
         const result = await window.electronAPI.deck.play(engineDeckId, sceneId || undefined, sceneId ? 'scene' : undefined, true);
-        if (!current() || result.code === 'DECK_REQUEST_SUPERSEDED') return;
+        if (!current() || result.code === 'DECK_REQUEST_SUPERSEDED') return 0;
 
         // Only update UI state after engine confirms playback started
         if (result.success) {
+          synthTracks = result.synthTracks ?? 0;
           console.log(`[DeckContext] Engine confirmed playback started for ${deckId}`);
           setDeckPlaying(deckId, true);
         } else if (result.code === 'DECK_BUSY') {
@@ -423,7 +426,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
           window.toast?.error('Playback Failed', plainError(result.error), 5000);
         }
       } catch (error) {
-        if (!current()) return;
+        if (!current()) return 0;
         console.error(`[DeckContext] Failed to play deck:`, error);
 
         window.toast?.error('Playback Failed', plainError(error), 5000);
@@ -432,6 +435,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
         if (current()) setter(prev => ({ ...prev, isPlayLoading: false }));
       }
     }
+    return synthTracks;
   }, [setDeckPlaying, getDeck, getDeckSetter]);
 
   const committed = useRef({ leftDeck, playDeck });

@@ -54,6 +54,8 @@ export interface AudioTextureResult {
   processedFilePath?: string;  // Path to processed_audio/ folder
   fileName?: string;
   error?: string;
+  /** Why the AI service refused, when it did; `error` holds the words. */
+  refused?: 'SIGNED_OUT' | 'DAILY_LIMIT' | 'MONTHLY_LIMIT' | 'LIMIT';
   audio_usage_info?: AudioUsageInfo;
   /**
    * Cue points sidecar from the audio tool `trim` command. Beats are

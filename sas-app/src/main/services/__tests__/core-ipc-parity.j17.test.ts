@@ -241,10 +241,10 @@ describe('J17 forks: the track rows and the audio device on a core project run t
       expect(CORE_AWARE_IPC_CHANNELS.has(c)).toBe(true);
     }
     mockCore.project = { id: 'core:/lab/j17.sasproject', mode: 'read-only', readOnly: true };
-    for (const c of ['deck:setOutputDevice', 'scene:setLoopRange', 'masterMonitor:loadFx', 'settings:set', 'audioDevice:clearInputClipIndicator']) {
+    for (const c of ['deck:setOutputDevice', 'scene:setLoopRange', 'masterMonitor:loadFx', 'settings:set', 'audioDevice:clearInputClipIndicator', 'arrangement:transitions:choose', 'arrangement:transitions:remove']) {
       expect(coreIpcRefusal(c)).toBeNull();
     }
-    for (const c of ['track:setMute', 'track:setSolo', 'track:setPan', 'anchorMix:apply']) {
+    for (const c of ['track:setMute', 'track:setSolo', 'track:setPan', 'anchorMix:apply', 'arrangement:transitions:make']) {
       expect(CORE_AWARE_IPC_CHANNELS.has(c)).toBe(true);
       expect(coreIpcRefusal(c)).toMatchObject({ errorCode: 'read_only_project' });
     }

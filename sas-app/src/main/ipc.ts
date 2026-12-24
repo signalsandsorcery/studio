@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { ConnectionManager } from './connection-manager';
 import { store } from './config-store';
 import { onSharedEngineEvent } from '../audio-engine/engine-client';
+import type { InputEngine } from './services/chosen-input';
 import { registerWindowHandlers } from './ipc-handlers/window';
 import { registerEditMenuHandlers } from './app-menu';
 import { registerAuthGatewayHandlers } from './ipc-handlers/auth-gateway';
@@ -147,6 +148,11 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
       m.onSharedEngineConnected(() => {
         void import('./services/core-project-state').then((s) => s.setCoreIdentityUnavailable(null)).catch(() => undefined);
       });
+      // Every new engine is told the chosen audio input, also the one that is already there.
+      const restore = async (engine: InputEngine): Promise<void> => (await import('./services/chosen-input')).restoreChosenInput(engine);
+      m.onSharedEngineConnected(restore);
+      const running = m.isSharedEngineConnected?.() ? m.peekSharedEngine() : null;
+      if (running) void restore(running);
     })
     .catch(() => undefined);
 

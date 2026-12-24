@@ -29,7 +29,7 @@ describe('after the output was lost, a user who follows the system default hears
     expect(await new OutputLossFollow(w.d).onLost()).toBe(true);
     expect(w.clock.t).toBe(TRY_AFTER_MS);
     expect(w.playsOn()).toBe('Speakers');
-    expect(w.toasts).toEqual(['The song goes on at Speakers.']);
+    expect(w.toasts).toEqual(['The output is now Speakers.']);
     expect(w.d.switched).toHaveBeenCalledTimes(1);
   });
 

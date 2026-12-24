@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, jest, afterEach } from '@jest/globals';
+import { AiServiceError } from '../ai-refusal';
 
 // Mock gateway-client (Gemini only — single-provider)
 const mockGeminiChatCompletion = jest.fn();
@@ -126,27 +127,27 @@ describe('LLMService', () => {
 
     it('should handle daily quota exceeded', async () => {
       mockGeminiChatCompletion.mockRejectedValue(
-        new Error('daily_limit_exceeded') as never
+        new AiServiceError('DAILY_LIMIT', 'Enough for today.') as never
       );
 
       await expect(
         service.generate({ system: 'sys', user: 'user' })
-      ).rejects.toThrow('Daily token quota exceeded');
+      ).rejects.toMatchObject({ code: 'DAILY_LIMIT', message: 'Enough for today.' });
     });
 
     it('should handle monthly quota exceeded', async () => {
       mockGeminiChatCompletion.mockRejectedValue(
-        new Error('monthly_limit_exceeded') as never
+        new AiServiceError('MONTHLY_LIMIT', 'Enough for this month.') as never
       );
 
       await expect(
         service.generate({ system: 'sys', user: 'user' })
-      ).rejects.toThrow('Monthly token quota exceeded');
+      ).rejects.toMatchObject({ code: 'MONTHLY_LIMIT', message: 'Enough for this month.' });
     });
 
     it('should handle authentication errors', async () => {
       mockGeminiChatCompletion.mockRejectedValue(
-        new Error('Authentication expired') as never
+        new AiServiceError('SIGNED_OUT', 'Who are you?') as never
       );
 
       await expect(

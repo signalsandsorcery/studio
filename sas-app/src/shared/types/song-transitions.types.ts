@@ -1,0 +1,68 @@
+/** The transitions between the scenes of the arrangement: made by the account's service, one chosen for each way from a scene to another. */
+import type { TransitionType } from '../sasplay/song-bridge';
+import type { ArrangementIpcReply } from './arrangement-editor.types';
+
+/** A kind that suits the two scenes, and why. */
+export interface TransitionProposal { type: TransitionType; bars: number; why: string }
+
+export interface TransitionOption {
+  id: string;
+  type: TransitionType;
+  bars: number;
+  /** Something to listen for. */
+  note?: string;
+  /** Its two scenes sound different now than when it was made. */
+  changed?: true;
+}
+
+/** The way from one scene to another. */
+export interface TransitionPair {
+  /** The two scenes' ids. */
+  id: string;
+  from: string;
+  to: string;
+  /** How often the song goes this way. The other ways are for a listener who jumps. */
+  inSong: number;
+  /** Why no transition can be made here. */
+  blocked?: string;
+  /** How many bars a transition here can have. */
+  bars: number[];
+  /** The kinds that suit the two scenes, the best one first. */
+  proposals: TransitionProposal[];
+  made: TransitionOption[];
+  /** The one that goes into the song file. Without: the song goes on as it is arranged, and a listener's jump fades. */
+  chosen: string | null;
+}
+
+export interface TransitionPairList {
+  /** Which scenes these are of: another project's answer is not shown. */
+  projectId: string;
+  pairs: TransitionPair[];
+  /** Scenes of the project that the arrangement does not use. */
+  notInSong: string[];
+  /** How many more can be made today, when the service has said it. */
+  left: number | null;
+  signedIn: boolean;
+}
+
+/** Without a kind the first proposal is made. */
+export interface TransitionWish { pair: string; type?: TransitionType; bars?: number }
+
+export interface TransitionProgress { pair: string; message: string; done: number; of: number }
+
+export interface TransitionsMade { list: TransitionPairList; made: { pair: string; option: string }[] }
+
+/** What the Transitions tab works with, on Web and on Desktop. */
+export interface SceneTransitions {
+  list(): Promise<ArrangementIpcReply<TransitionPairList>>;
+  /** One after the other: each counts against the account's day. When one fails, those before it stay. */
+  make(wishes: TransitionWish[]): Promise<ArrangementIpcReply<TransitionsMade>>;
+  stop(): Promise<void>;
+  choose(pair: string, option: string | null): Promise<ArrangementIpcReply<TransitionPairList>>;
+  remove(option: string): Promise<ArrangementIpcReply<TransitionPairList>>;
+  /** A WAV file: two bars before, the transition, two bars after. */
+  sound(option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>>;
+  onProgress(callback: (progress: TransitionProgress) => void): () => void;
+  /** Something was made, chosen or removed, by whomever. */
+  onChanged(callback: () => void): () => void;
+}

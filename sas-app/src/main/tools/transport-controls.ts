@@ -6,6 +6,7 @@
  * (rewrote callLua -> EngineClient)
  */
 
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange } from '../../shared/constants/tempo-range';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { makeDomainEvent } from '../../shared/types/domain-events';
@@ -123,14 +124,14 @@ export const dsl_set_tempo: ToolDefinition = {
 
 WHEN TO USE: User asks for a specific tempo ("set it to 90 BPM", "make it 128"). Also use for directional changes ("slower" → pick a lower number relative to the current, queried via dsl_get_tempo_info).
 WHEN NOT TO USE: For setting multiple musical-context fields at once (BPM + key + chords + genre), use set_musical_context — it's a single round-trip.
-INPUTS: bpm=90 (number 20–960, required).
+INPUTS: bpm=90 (number ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM}, required).
 OUTPUTS: success → { changes: { old_tempo, new_tempo } } and emits bpm:changed. Failure → { suggestion } for out-of-range BPM, pointing at typical ranges.`,
   inputSchema: {
     type: 'object',
     properties: {
       bpm: {
         type: 'number',
-        description: 'Tempo in beats per minute (20.0 to 960.0)',
+        description: `Tempo in beats per minute (${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM})`,
       },
     },
     required: ['bpm'],
@@ -138,13 +139,13 @@ OUTPUTS: success → { changes: { old_tempo, new_tempo } } and emits bpm:changed
   async handler(params): Promise<OperationResult> {
     const bpm = params.bpm as number;
     try {
-      if (typeof bpm !== 'number' || !(bpm >= 20 && bpm <= 960)) {
+      if (typeof bpm !== 'number' || !isTempoInRange(bpm)) {
         return {
           success: false,
           action: 'transport_set_tempo',
-          message: `BPM must be between 20 and 960 (${bpm === undefined ? 'none was given' : `got ${String(bpm)}`})`,
+          message: `BPM must be between ${TEMPO_MIN_BPM} and ${TEMPO_MAX_BPM} (${bpm === undefined ? 'none was given' : `got ${String(bpm)}`})`,
           error: 'BPM out of range',
-          suggestion: 'Choose a BPM between 20 and 960. Typical music sits in 60–180 BPM.',
+          suggestion: `Choose a BPM between ${TEMPO_MIN_BPM} and ${TEMPO_MAX_BPM}. Typical music sits in 60–180 BPM.`,
         };
       }
       const projectGate = await requireProjectAsync('dsl_set_tempo');

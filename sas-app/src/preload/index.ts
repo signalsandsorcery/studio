@@ -44,6 +44,7 @@ import type {
   ArrangementPlayheadSample,
   ArrangementClipboardChangedEvent,
 } from '../shared/types/arrangement-editor.types';
+import type { SceneTransitions } from '../shared/types/song-transitions.types';
 import type { SongPublishing } from '../shared/types/song-publish.types';
 import type { InstrumentDescriptor } from '../shared/types/plugin-sdk.types';
 import type { UiCataloguePost, UiReply, UiRequest } from '../shared/ui-commands/protocol';
@@ -128,6 +129,23 @@ const ARRANGEMENT_PUSH_CHANNELS: ReadonlySet<string> = new Set([
   'engine:playbackOwnerChanged',
 ]);
 
+/** Calls back for what main sends on a channel, until the returned function is called. */
+const heard = <T>(channel: string, callback: (payload: T) => void): (() => void) => {
+  const handler = (_: unknown, payload: T): void => callback(payload);
+  ipcRenderer.on(channel, handler);
+  return () => { ipcRenderer.removeListener(channel, handler); };
+};
+const sceneTransitions: SceneTransitions = {
+  list: () => ipcRenderer.invoke('arrangement:transitions:list'),
+  make: (wishes) => ipcRenderer.invoke('arrangement:transitions:make', wishes),
+  stop: () => ipcRenderer.invoke('arrangement:transitions:stop'),
+  choose: (pair, option) => ipcRenderer.invoke('arrangement:transitions:choose', pair, option),
+  remove: (option) => ipcRenderer.invoke('arrangement:transitions:remove', option),
+  sound: (option) => ipcRenderer.invoke('arrangement:transitions:sound', option),
+  onProgress: (callback) => heard('arrangement:transitions-progress', callback),
+  onChanged: (callback) => heard<null>('arrangement:transitions-changed', () => callback()),
+};
+
 /**
  * The undo step a page action names for its saves (shared/utils/page-undo-step.ts, #683 row 85): one more argument
  * when there is one, and the call exactly as before when there is none.
@@ -203,6 +221,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     export: (params: Record<string, unknown>) => ipcRenderer.invoke('arrangement:export', params),
     exportCancel: (jobId?: string) => ipcRenderer.invoke('arrangement:exportCancel', jobId ?? null),
     chooseExportFolder: (current?: string) => ipcRenderer.invoke('arrangement:chooseExportFolder', current ?? null),
+    transitions: sceneTransitions,
     on: (channel: string, callback: (payload: unknown) => void) => {
       if (!ARRANGEMENT_PUSH_CHANNELS.has(channel)) throw new Error(`not an arrangement channel: ${channel}`);
       const handler = (_: unknown, payload: unknown) => callback(payload);
@@ -2217,6 +2236,8 @@ export interface ArrangementEditorAPI {
   /** S-133: run arrangement_export from the Export dialog (the user's click is the approval). */
   export: (params: Record<string, unknown>) => Promise<{ success: boolean; message?: string; error?: string; changes?: Record<string, unknown> }>;
   exportCancel: (jobId?: string) => Promise<{ success: boolean; message?: string; error?: string; changes?: Record<string, unknown> }>;
+  /** The transitions between the scenes, for the song file. */
+  transitions?: SceneTransitions;
   /** On Web only: the song on the music site. */
   publishing?: SongPublishing;
   /** The session clipboard (S-097), shared with the agent tools across the project's arrangements. */
@@ -3136,7 +3157,7 @@ export interface ElectronAPI {
   deck: {
     list: () => Promise<{ success: boolean; data?: any; error?: string }>;
     getState: (deckId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
-    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) => Promise<{ success: boolean; error?: string; code?: string }>;
+    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) => Promise<{ success: boolean; error?: string; code?: string; synthTracks?: number }>;
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) => Promise<{ success: boolean; error?: string }>;
     stop: (deckId: string) => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
     stopAll: () => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;

@@ -352,13 +352,13 @@ export function TrackRow({
 
   const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate);
 
-  // Amber pulse class for "needs generation" state
+  // Amber for "needs generation": it pulses three times and then stands still.
   const borderColorStyle = needsGeneration
     ? undefined // handled by className animation
     : accentColor;
 
   const borderClass = needsGeneration
-    ? 'border-amber-400 animate-pulse'
+    ? 'border-amber-400 animate-notice'
     : 'border-sas-border';
 
   return (
@@ -475,7 +475,7 @@ export function TrackRow({
           >
             <div className="relative">
               <AlertCircle
-                className="w-5 h-5 text-red-500 animate-pulse"
+                className="w-5 h-5 text-red-500 animate-notice"
                 strokeWidth={2.5}
               />
               {/* Tooltip - appears on hover */}
@@ -501,7 +501,7 @@ export function TrackRow({
                   !isAuthenticated || isGenerating
                     ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
                     : needsGeneration
-                      ? 'bg-amber-500/30 border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-sas-bg animate-pulse'
+                      ? 'bg-amber-500/30 border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-sas-bg animate-notice'
                       : prompt?.trim()
                         ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
                         : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'

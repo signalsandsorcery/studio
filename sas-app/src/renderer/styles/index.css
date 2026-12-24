@@ -287,6 +287,17 @@ button:not(:disabled):active {
   animation: terminal-pulse 1.5s ease-in-out infinite;
 }
 
+/* Something to be noticed: three pulses when it appears, then it stands still in its colour and costs nothing more. */
+.animate-notice {
+  animation: terminal-pulse 2s ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-notice {
+    animation: none;
+  }
+}
+
 /* Sorcery Progress Bar - "Zeno's Paradox" style progress. S-283: the stripes slide by TRANSFORM on a
    ::before layer (compositor) instead of animating background-position (a repaint every frame). One
    20 px tile per loop, so it stays seamless. */

@@ -145,7 +145,9 @@ describe('Core fader rule on Web', () => {
     const ramps = calls.filter(c => c[0].endsWith('.ramp'));
     expect(ramps.map(c => c[1])).toEqual([0.5, 0.5]);
     expect(ramps.map(c => c[2])).toEqual([2 + 0.05, 2 + 0.05]);
-    expect(calls.filter(c => c[0].endsWith('.hold')).length).toBe(2);
+    // Each begins at a value that is named, never at one that is held.
+    expect([sets(L), sets(R)]).toEqual([[0], [2]]);
+    expect(calls.some(c => c[0].endsWith('.hold'))).toBe(false);
     expect(sets(G)).toEqual([]);
 
     calls.length = 0;

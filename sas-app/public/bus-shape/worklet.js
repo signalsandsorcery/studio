@@ -113,12 +113,17 @@ function laneGain(lane, seconds) {
   return Math.pow(10, (6 + 20 * Math.log(place)) / 20);
 }
 
+/** So many blocks in a row may have a frame number that lags behind: see `place`. */
+const LAGS_AT_MOST = 8;
+
 class BusShape extends AudioWorkletProcessor {
   constructor({ processorOptions = {} } = {}) {
     super();
     this.open = true;
     this.shape = processorOptions.shape || { duck: null, motion: null, loopQn: 0 };
     this.clock = processorOptions.clock || null;
+    this.next = 0;
+    this.lagged = 0;
     this.laneNow = null;
     this.duckGain = 1;
     this.duckStep = 1 - Math.exp(-1 / (0.001 * sampleRate));
@@ -143,9 +148,24 @@ class BusShape extends AudioWorkletProcessor {
     };
   }
 
+  /**
+   * The frame this block begins on. When the page changes the audio graph just then, Chrome gives a new block the number
+   * of the one before it, and the next number is right again. A number that stays different is the context's own time.
+   */
+  place(frames) {
+    let frame = currentFrame;
+    if (this.next > frame && this.lagged < LAGS_AT_MOST) {
+      frame = this.next;
+      this.lagged += 1;
+    } else this.lagged = 0;
+    this.next = frame + frames;
+    return frame;
+  }
+
   process([input], [output]) {
     if (!this.open) return false;
     const frames = output[0].length;
+    const frame = this.place(frames);
     for (let c = 0; c < output.length; c++) {
       const from = input[c] || input[0];
       if (from) output[c].set(from);
@@ -161,7 +181,7 @@ class BusShape extends AudioWorkletProcessor {
       return true;
     }
     // The sound here left its notes `lag` frames ago.
-    const first = currentFrame - clock.lag;
+    const first = frame - clock.lag;
     let part = clock.parts[0];
     for (const later of clock.parts) if (later.frame <= first) part = later;
     const perFrame = part.bpm / 60 / sampleRate;

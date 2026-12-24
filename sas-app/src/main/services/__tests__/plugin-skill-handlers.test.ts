@@ -30,7 +30,7 @@ const mockDb = {
 };
 
 import { getSkillRegistration } from '../plugin-skill-handlers';
-import type { PluginHost } from '../../../shared/types/plugin-sdk.types';
+import { PluginError, type PluginHost } from '../../../shared/types/plugin-sdk.types';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 
 const DRUM = '@signalsandsorcery/drum-generator';
@@ -188,6 +188,15 @@ describe('drum-generator: generate_drums', () => {
     expect(result.success).toBe(false);
     expect(spies.createTrack).toHaveBeenCalled();
     expect(spies.deleteTrack).toHaveBeenCalledWith('eng-new');
+  });
+
+  it.each([
+    ['nobody is signed in', new PluginError('NOT_AUTHENTICATED', 'Please log in to use AI features.'), 'Drum generation requires sign-in'],
+    ['something else failed', new PluginError('LLM_UNAVAILABLE', 'LLM generation failed: 401 bars are too many'), 'Failed to generate drum pattern'],
+  ])('%s: the agent is told so', async (_why, error, message) => {
+    const { host } = makeHost({ audioFiles: ['/fake/root/kick/k1.wav'], llmContent: DRUM_LLM });
+    host.generateWithLLM = async () => { throw error; };
+    expect(await run(DRUM, 'generate_drums', { prompt: 'a beat' }, host)).toMatchObject({ success: false, message });
   });
 });
 

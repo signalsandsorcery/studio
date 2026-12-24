@@ -668,6 +668,8 @@ class BrowserArrangement {
 
   /** The song on the music site. */
   readonly publishing: BrowserSongPublish;
+  /** The Transitions tab, and the agent's tools for it. */
+  get transitions(): BrowserSongPublish['transitions'] { return this.publishing.transitions; }
 
   chooseExportFolder = unavailable('Arrangement export');
 }

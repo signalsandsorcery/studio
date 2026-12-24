@@ -257,6 +257,7 @@ import type { PluginMidiNote } from '../../../shared/types/plugin-sdk.types';
 import { MidiProcessor } from '../../../services/midi/post-processing/midi-processor';
 import { showToast as mainProcessShowToast } from '../../toast-helper';
 import { logMetricsEvent } from '../metrics-logger';
+import { AiServiceError } from '../ai-refusal';
 import { generationSignal } from '../generations';
 
 // Plugin data lived in the retired music DB (D-672): the host logic under test binds an in-memory stand-in.
@@ -618,7 +619,7 @@ describe('PluginHostImpl', () => {
       LLMService: { getInstance: () => { generateWithTools: MockFn } };
     };
     const mockGenerateWithTools = LLMService.getInstance().generateWithTools as MockFn;
-    mockGenerateWithTools.mockRejectedValueOnce(new Error('Daily token quota exceeded.'));
+    mockGenerateWithTools.mockRejectedValueOnce(new AiServiceError('DAILY_LIMIT', 'Enough for today.'));
 
     await expect(
       host.generateWithLLMTools({
@@ -634,7 +635,7 @@ describe('PluginHostImpl', () => {
       LLMService: { getInstance: () => { generateWithTools: MockFn } };
     };
     const mockGenerateWithTools = LLMService.getInstance().generateWithTools as MockFn;
-    mockGenerateWithTools.mockRejectedValueOnce(new Error('Please log in to use AI features.'));
+    mockGenerateWithTools.mockRejectedValueOnce(new AiServiceError('SIGNED_OUT', 'Who are you?'));
 
     await expect(
       host.generateWithLLMTools({

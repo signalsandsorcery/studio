@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs';
+import type { ElectronApplication } from '@playwright/test';
+import { arrangeSong } from './arranged';
+import { expect, test } from './fixtures/electron-fixture';
+import { isolated } from './isolated-profile';
+import { readSong, spoiled } from './player-file';
+import { allow, settled, tool } from './tones';
+
+type Pair = { from: string; to: string; proposals: { type: string }[]; made: { id: string; changed?: true }[]; chosen: string | null };
+
+const BAR = 96_000; // frames at 120 BPM
+
+/** Stands for the account's service: a transition of the length that was asked for, and how often one was. */
+const service = (app: ElectronApplication): Promise<void> => app.evaluate((_, bar) => {
+  const real = globalThis.fetch;
+  const asked: number[] = (globalThis as unknown as { asked: number[] }).asked = [];
+  process.env.CLERK_AUTH_TOKEN = 'stand-in';
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.endsWith('/lyria/transitions')) return url.startsWith('http://127.0.0.1') ? real(input, init) : new Response('{}', { status: 404 });
+    const words = Buffer.from(init!.body as Uint8Array).toString('latin1');
+    const end = words.lastIndexOf('\r\n--');
+    const { gapFrames: [from, to] } = JSON.parse(words.slice(words.lastIndexOf('\r\n\r\n', end) + 4, end)) as { gapFrames: [number, number] };
+    const [first, last] = [from - bar, to + bar], frames = last - first;
+    const wav = Buffer.alloc(44 + frames * 4);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + frames * 4, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+    wav.writeUInt32LE(48_000, 24); wav.writeUInt32LE(192_000, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 4, 40);
+    const hertz = 900 + 100 * asked.push(to - from);
+    for (let i = 0; i < frames * 2; i++) wav.writeInt16LE(Math.round(3000 * Math.sin((2 * Math.PI * hertz * (i >> 1)) / 48_000)), 44 + i * 2);
+    return Response.json({ audio_content: wav.toString('base64'), clip_frames: [first, last], model: 'stand-in', prompt_used: 'one', result_sha256: 'a'.repeat(64),
+      audio_usage_info: { daily_transitions_used: asked.length, daily_transition_limit: 30 } });
+  }) as typeof fetch;
+}, BAR);
+
+test.describe('Transitions between the scenes, by command, in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+
+  test('those that are missing are made, are in the song file with the scenes cut clean, and stay after a reload; one not chosen or removed is not in it', async ({ page, electronApp }, info) => {
+    test.setTimeout(180_000);
+    await allow(electronApp);
+    await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
+    await tool(page, 'set_musical_context', { bpm: 120 });
+    await service(electronApp);
+    const listed = async (): Promise<Pair[]> => (await tool(page, 'list_transition_pairs', { nonce: Math.random() })).pairs as Pair[];
+    const exported = async (name: string) => {
+      const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name, outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
+      const song = readSong(readFileSync(sasplay.path));
+      expect(spoiled(song)).toEqual([]);
+      // Between any two scenes lies a bridge, a hundredth of a second if nothing was made for it.
+      const long = Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR).length;
+      expect(long, 'as many in the file as the answer says').toBe(sasplay.transitions);
+      return sasplay;
+    };
+    expect((await listed()).map(({ from, to, proposals, chosen }) => [from, to, proposals.length > 0, chosen])).toEqual([['A', 'B', true, null], ['B', 'A', true, null]]);
+    expect((await exported('Plain')).transitions).toBe(0);
+
+    await settled(page, 'generate_transition_options', { missing: true, count: 2 });
+    const asked = await electronApp.evaluate(() => (globalThis as unknown as { asked: number[] }).asked);
+    expect(asked.map(frames => frames % BAR), 'whole bars, one request for each').toEqual([0, 0]);
+    expect((await exported('Made')).transitions, 'both are in the file').toBe(2);
+
+    await page.reload();
+    expect((await listed()).map(({ made: options, chosen }) => options.length === 1 && options[0]!.id === chosen && !options[0]!.changed)).toEqual([true, true]);
+
+    const second = (await listed())[1]!.made[0]!.id;
+    await tool(page, 'select_transition', { from: 'A', to: 'B', option: 'none' });
+    expect((await exported('One')).transitions, 'none chosen for the first pair: only the second is in the file').toBe(1);
+    await tool(page, 'remove_transition_option', { option: second });
+    expect((await exported('None')).transitions, 'the second is taken away').toBe(0);
+    expect((await listed()).map(({ made: options, chosen }) => [options.length, chosen]), 'the first is kept, not chosen').toEqual([[1, null], [0, null]]);
+
+    // The same by hand: the tab's own buttons, judged by the song file.
+    await page.getByTestId('arrangement-tab-transitions').click();
+    const ways = page.getByTestId('transition-pair');
+    await ways.nth(0).getByTestId('transition-made').getByRole('radio').click();
+    await expect(page.getByTestId('transitions-count')).toContainText('1 with a transition');
+    expect((await exported('By hand')).transitions, 'chosen in the tab').toBe(1);
+    await ways.nth(1).getByTestId('transition-make').click();
+    await expect(ways.nth(1).getByTestId('transition-made')).toHaveCount(1, { timeout: 30_000 });
+    expect((await exported('Made by hand')).transitions, 'made in the tab').toBe(2);
+    await ways.nth(0).getByTestId('transition-remove').click();
+    await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
+    expect((await exported('Deleted by hand')).transitions, 'deleted in the tab').toBe(1);
+    await expect(page.getByTestId('transition-problem')).toHaveCount(0);
+  });
+});

@@ -210,12 +210,13 @@ describe('outcomes', () => {
   it('maps auth/gateway login failures to a check-login remediation', async () => {
     mockGenerateAndSave.mockResolvedValue({
       success: false,
-      error: 'No authentication token available. Please log in.',
+      error: 'Who are you?',
+      refused: 'SIGNED_OUT',
     });
     const result = await audio_texture_generate.handler({ description: 'warm pad' });
     const outcome = (result.changes as { outcome: Outcome }).outcome;
     expect(outcome.ok).toBe(false);
-    expect(outcome.error).toMatch(/log in/i);
+    expect(outcome.error).toBe('Who are you?');
     expect(outcome.remediation).toMatchObject({
       fix: expect.stringMatching(/log in/i),
     });

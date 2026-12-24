@@ -367,6 +367,14 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('Play answers how many tracks need the synth', async () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    for (const [reply, count] of [[{ success: true, synthTracks: 2 }, 2], [{ success: true }, 0]] as const) {
+      mockElectronAPI.deck.play.mockResolvedValueOnce(reply as never);
+      await act(async () => { expect(await result.current.playDeck('left')).toBe(count); });
+    }
+  });
+
   it('a real failure still says so', async () => {
     mockElectronAPI.deck.play.mockResolvedValueOnce({ success: false, error: 'Engine not responding' } as never);
     const { result } = renderHook(() => useDeck(), { wrapper });
@@ -432,7 +440,7 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
         if (action === 'stopAll') mockElectronAPI.deck.stopAll.mockImplementationOnce(() => stop('loop-a'));
         if (['stop', 'restart', 'stop-then-play'].includes(action)) mockElectronAPI.deck.stop.mockImplementationOnce(stop);
         const { result } = renderHook(() => useDeck(), { wrapper });
-        let pending!: Promise<void>;
+        let pending!: Promise<unknown>;
         act(() => { pending = stopFirst ? result.current.stopDeck('left') : result.current.playDeck('left'); });
         await reached;
         await act(async () => {
@@ -470,7 +478,7 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     const play = deferred();
     mockElectronAPI.deck.play.mockReturnValueOnce(play.promise);
     const { result } = renderHook(() => useDeck(), { wrapper });
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     act(() => { pending = result.current.playDeck('left'); });
     expect(result.current.leftDeck.isPlayLoading).toBe(true);
     await act(async () => { await (action === 'stop' ? result.current.stopDeck('left') : result.current.stopAllDecks()); });
@@ -485,8 +493,8 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     const next = deferred();
     mockElectronAPI.deck.play.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
     const { result } = renderHook(() => useDeck(), { wrapper });
-    let first!: Promise<void>;
-    let second!: Promise<void>;
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
     act(() => { first = result.current.playDeck('left'); });
     await act(async () => { await result.current.stopDeck('left'); });
     act(() => { second = result.current.playDeck('left'); });
@@ -505,7 +513,7 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     const stop = deferred();
     mockElectronAPI.deck.stop.mockReturnValueOnce(stop.promise);
     const { result } = renderHook(() => useDeck(), { wrapper });
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     act(() => { pending = result.current.stopDeck('left'); });
     await act(async () => { await result.current.playDeck('left'); });
     await act(async () => { stop.resolve({ success: true, warning: 'stale' }); await pending; });
@@ -540,7 +548,7 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     const reply = deferred();
     mockElectronAPI.deck.play.mockReturnValueOnce(reply.promise);
     const { result, unmount } = renderHook(() => useDeck(), { wrapper });
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     act(() => { pending = result.current.playDeck('left'); });
     unmount();
     await act(async () => { reply.reject(new Error('no longer current')); await pending; });

@@ -374,14 +374,14 @@ export const deck_set_global_bpm: ToolDefinition = {
 
 WHEN TO USE: User asks to retempo the deck output ("sync everything to 120", "match the deck at 128"). Most users want dsl_set_tempo instead — use this only when explicitly asked about deck-level sync.
 WHEN NOT TO USE: For the project tempo, use dsl_set_tempo. For per-scene tempo overrides (which don't exist; tempo is project-global), set the project tempo instead.
-INPUTS: bpm=<number> (20–960, required).
+INPUTS: bpm=<number> (${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM}, required).
 OUTPUTS: success → { changes: { bpm } }.
 PREREQUISITES: project_bound, transition_not_rendering.`,
   scope: 'project',
   inputSchema: {
     type: 'object',
     properties: {
-      bpm: { type: 'number', description: 'BPM (20–960)' },
+      bpm: { type: 'number', description: `BPM (${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM})` },
     },
     required: ['bpm'],
   },
@@ -472,7 +472,7 @@ export const deck_get_state: ToolDefinition = {
 WHEN TO USE: Before mutating a deck, when the agent needs to know what's loaded ("is loop A playing?"). Useful as the first step in a "swap the active scene" flow.
 WHEN NOT TO USE: For project-wide state, use sas_inspect_project — it returns scenes/tracks/musical_context plus deck assignments. Deck B (loop-b) is retired: refused with DECK_B_RETIRED.
 INPUTS: deckId="loop-a" (required).
-OUTPUTS: success → { changes: { deckId, state, playingSceneId, queuedSceneId, playingSceneBars, queuedSceneBars } }. playingSceneId is the scene the audio plays; queuedSceneId the one it switches to at the end of the playing scene's loop (null when nothing is queued or the deck is stopped).
+OUTPUTS: success → { changes: { deckId, state, playingSceneId, queuedSceneId, playingSceneBars, queuedSceneBars } }. state.state holds what is heard at this moment: isPlaying, phase (0 to 1 of the loop), currentBar and currentBeat (from 1) and loopCount (how often the loop has come round), with bpm, meter, loopBars and isMuted. playingSceneId is the scene the audio plays; queuedSceneId the one it switches to at the end of the playing scene's loop (null when nothing is queued or the deck is stopped).
 PREREQUISITES: project_bound.`,
   scope: 'project',
   inputSchema: {

@@ -55,6 +55,11 @@ export function rememberInputDevice(deviceId: string): void {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { store } = require('../config-store') as typeof import('../config-store');
   store.set('audioDevice.selectedInputId', deviceId);
+  tellInputChanged(deviceId);
+}
+
+/** Tell the windows which input is in use. */
+export function tellInputChanged(deviceId: string): void {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { BrowserWindow } = require('electron') as typeof import('electron');
@@ -62,7 +67,7 @@ export function rememberInputDevice(deviceId: string): void {
       if (!w.isDestroyed()) w.webContents.send('audioDevice:input-changed', { deviceId });
     }
   } catch {
-    // No window (headless, tests): the choice is still kept.
+    // No window (headless, tests).
   }
 }
 

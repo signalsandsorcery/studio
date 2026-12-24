@@ -146,6 +146,10 @@ describe('3. the notices, in the user\'s words', () => {
     expect(noticeBanner({ ...n, names: ['A (deck)', 'B (deck)'] })?.message).toBe('"A (deck)", "B (deck)" were kept as scenes because an arrangement uses them.');
     // Other kinds, and a notice the lookup cannot name, are unchanged.
     expect(withConvertedSceneNames({ kind: 'repaired' }, () => 'x')).toEqual({ kind: 'repaired' });
+    expect(noticeBanner({ kind: 'repaired', why: 'a log was cut' })).toMatchObject({ severity: 'info', title: 'Project repaired' });
+    const unsure = noticeBanner({ kind: 'repaired', why: 'the last save before the crash could not be confirmed on the disk (os error 5); the next save tries again' });
+    expect(unsure).toMatchObject({ severity: 'warning', title: 'Last save not confirmed' });
+    expect(unsure?.message).not.toMatch(/damaged|os error/);
     expect(withConvertedSceneNames(n, () => null)).toBe(n);
   });
 

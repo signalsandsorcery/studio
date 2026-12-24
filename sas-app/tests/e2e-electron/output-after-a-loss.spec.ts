@@ -73,7 +73,7 @@ test.describe('The audio output is lost', () => {
     await plays();
     await pretend(app);
     const lost = page.getByText('No sound: audio output lost');
-    const back = page.getByText('The song goes on at Speakers.');
+    const back = page.getByText('The output is now Speakers.');
     const list = page.getByTestId('audio-routing-output-device').getByRole('combobox');
     const silent = page.getByTestId('audio-routing-output-device-silent');
     const again = page.getByTestId('audio-routing-output-device-again');

@@ -109,7 +109,8 @@ function load(ctx: AudioContext) {
   if (!promise) {
     promise = Promise.all([
       grimoireModule(),
-      ctx.audioWorklet.addModule(base + 'worklet.js?v=5').catch((error: unknown) => {
+      // 6 is crates/grimoire-web/sampler/worklet.js of the engine's commit ef17ba3a, which keeps its place when Chrome repeats a frame number.
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=6').catch((error: unknown) => {
         console.warn('The engine worklet was not loaded:', error);
         throw Error('The audio engine could not be loaded. Check your connection, then press Play again.');
       }),

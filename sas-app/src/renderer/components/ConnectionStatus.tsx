@@ -77,7 +77,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'connected': return 'bg-sas-accent';
-      case 'connecting': return 'bg-yellow-500 animate-pulse';
+      case 'connecting': return 'bg-yellow-500 animate-notice';
       case 'error': return 'bg-sas-danger';
       default: return 'bg-sas-muted';
     }
