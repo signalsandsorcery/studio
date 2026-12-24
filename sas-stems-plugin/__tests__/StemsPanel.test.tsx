@@ -72,10 +72,6 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   ImportTrackModal: () => null,
 }));
 
-jest.mock('react-icons/gi', () => ({
-  GiSoundWaves: () => <span data-testid="wave-icon" />,
-}));
-
 import { StemsPanel } from '../StemsPanel';
 
 // ---------------------------------------------------------------------------

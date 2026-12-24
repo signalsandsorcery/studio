@@ -1,12 +1,17 @@
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { format } from 'date-fns';
 import { getLogsPath } from '../shared/paths';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 
 // Use global to ensure singleton works across module re-evaluations
 const CRASH_LOGGER_GLOBAL_KEY = '__SAS_CRASH_LOGGER_INSTANCE__';
+
+/** The local time as it stands in a log's file name: 2026-01-02_03-04-05. (By hand: the date library is 304 files, read at every start.) */
+export function fileStamp(at: Date): string {
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}_${two(at.getHours())}-${two(at.getMinutes())}-${two(at.getSeconds())}`;
+}
 
 export class CrashLogger {
   private logPath: string = '';
@@ -49,7 +54,7 @@ export class CrashLogger {
     }
 
     // Create log file with timestamp
-    const timestamp = format(new Date(), 'yyyy-MM-dd_HH-mm-ss');
+    const timestamp = fileStamp(new Date());
     this.logPath = path.join(logsDir, `session-${timestamp}.log`);
 
     // Also keep a latest.log that always has the most recent session

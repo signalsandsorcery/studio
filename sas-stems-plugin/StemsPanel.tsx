@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GiSoundWaves } from 'react-icons/gi';
+import { SoundWaves } from './SoundWaves';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
 import { StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
@@ -895,7 +895,7 @@ function AudioTrackRow({
         {/* Waveform icon */}
         <div className="flex items-center gap-1 flex-shrink-0 relative z-10 self-stretch">
           <div className="w-6 h-6 flex items-center justify-center bg-sas-bg rounded-sm" title="Audio Track">
-            <GiSoundWaves size={18} className="text-sas-accent" />
+            <SoundWaves size={18} className="text-sas-accent" />
           </div>
         </div>
 

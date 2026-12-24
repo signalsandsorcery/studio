@@ -39,10 +39,6 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   PanelMasterStripPlace: () => null,
 }));
 
-jest.mock('react-icons/gi', () => ({
-  GiSoundWaves: () => <span data-testid="wave-icon" />,
-}));
-
 import { LoopsPanel } from '../LoopsPanel';
 import { RECENT_HIGHLIGHT_MS } from '../recently-imported';
 

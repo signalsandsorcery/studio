@@ -33,7 +33,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { GiSoundWaves } from 'react-icons/gi';
+import { SoundWaves } from './SoundWaves';
 import type {
   MusicalContext,
   PluginUIProps,
@@ -1429,7 +1429,7 @@ export function LoopsPanel({
           disabled={isStretching}
           className="flex-1 min-w-0 text-left flex items-center gap-2"
         >
-          <GiSoundWaves size={14} className="text-sas-accent flex-shrink-0" />
+          <SoundWaves size={14} className="text-sas-accent flex-shrink-0" />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1 min-w-0">
               <span className="truncate text-sas-text">{sample.filename}</span>
@@ -1516,7 +1516,7 @@ export function LoopsPanel({
                         onClick={() => handleAddSample(sample)}
                         className="flex-1 min-w-0 text-left flex items-center gap-2"
                       >
-                        <GiSoundWaves size={14} className="text-sas-accent flex-shrink-0" />
+                        <SoundWaves size={14} className="text-sas-accent flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="truncate text-sas-text">{sample.filename}</span>
@@ -1564,7 +1564,7 @@ export function LoopsPanel({
                         disabled={isStretching}
                         className="flex-1 min-w-0 text-left flex items-center gap-2"
                       >
-                        <GiSoundWaves size={14} className="text-sas-muted/40 flex-shrink-0" />
+                        <SoundWaves size={14} className="text-sas-muted/40 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="truncate text-sas-muted">{sample.filename}</span>

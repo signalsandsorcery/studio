@@ -10,6 +10,6 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   // Provided by the host / deduped — never bundled.
-  external: ['react', 'react-dom', '@signalsandsorcery/plugin-sdk', 'react-icons', 'react-icons/gi'],
+  external: ['react', 'react-dom', '@signalsandsorcery/plugin-sdk'],
   jsx: 'automatic',
 });
