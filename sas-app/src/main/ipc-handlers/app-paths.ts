@@ -63,12 +63,15 @@ function realCollectDeps(): CollectPathsDeps {
   };
 }
 
+/** The longest path that Explorer shows. */
+const WINDOWS_LONGEST_SHOWN = 259;
+
 /**
  * Reveal a path in the OS file manager. If the exact path doesn't exist yet
  * (many of ours are created lazily), open the nearest existing ancestor so the
  * "Open" button never dead-ends.
  */
-async function revealPath(targetPath: string): Promise<RevealPathResult> {
+export async function revealPath(targetPath: string, platform: string = process.platform): Promise<RevealPathResult> {
   try {
     let p = targetPath;
     while (p && p !== path.dirname(p) && !fs.existsSync(p)) {
@@ -76,6 +79,10 @@ async function revealPath(targetPath: string): Promise<RevealPathResult> {
     }
     if (!p || !fs.existsSync(p)) {
       return { success: false, error: 'That location does not exist yet.' };
+    }
+    // Explorer opens nothing past Windows' old limit, and the call still says that it did.
+    if (platform === 'win32' && p.length > WINDOWS_LONGEST_SHOWN) {
+      return { success: false, error: `Windows cannot show this folder, because its path is longer than ${WINDOWS_LONGEST_SHOWN} characters.` };
     }
     const stat = fs.statSync(p);
     if (stat.isDirectory()) {
