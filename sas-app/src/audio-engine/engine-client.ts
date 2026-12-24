@@ -317,6 +317,8 @@ export interface EnginePerformanceMetrics {
   commandQueueUtilization: number;
   decksPlaying: number;
   uptimeSeconds: number;
+  /** From the engine's position to the speaker: the device's own time, a buffer included. Absent on older engines. */
+  outputLatencySamples?: number;
 }
 
 /**

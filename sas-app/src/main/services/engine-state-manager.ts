@@ -21,6 +21,8 @@ import {
   isArrangementStateChangedEvent,
   isPlaybackOwnerChangedEvent,
 } from '../../audio-engine/arrangement-types';
+import { getEngineHealthMonitor } from './engine-health-monitor';
+import { HeardDelay } from './heard-delay';
 import { isTransitionRenderInProgress } from './transition-render-lock';
 import { dbToSlider } from '../../shared/utils/volume-conversion';
 
@@ -112,6 +114,8 @@ export class EngineStateManager {
   private unsubscribe: (() => void) | null = null;
   private state: EngineState = { ...EMPTY_STATE };
   private mainWindow: BrowserWindow | null = null;
+  private readonly heardDelay = new HeardDelay((event) => this.broadcastToRenderer('arrangement:playback-event', event));
+  private stopReading: (() => void) | null = null;
   /** Pending coalesced full-state broadcast (see STATE_BROADCAST_COALESCE_MS). */
   private stateBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -126,6 +130,8 @@ export class EngineStateManager {
     this.unsubscribe = engine.onEvent((event: EngineEvent) => {
       this.handleEngineEvent(event);
     });
+    this.stopReading?.();
+    this.stopReading = getEngineHealthMonitor().onMetrics((metrics) => this.heardDelay.read(metrics));
 
     // Get initial state from engine
     await this.refreshState();
@@ -183,6 +189,10 @@ export class EngineStateManager {
     // notifications (engine v3) are UI-only — relayed as `engine:<name>`,
     // never a state snapshot. The arrangement runtime hears them on the
     // shared engine event bus (initArrangementRuntimeEvents).
+    if (event.eventName === 'transportAdvancing') {
+      this.heardDelay.advancing(event.params);
+      return;
+    }
     if (ARRANGEMENT_UI_EVENTS.has(event.eventName)) {
       this.broadcastToRenderer(`engine:${event.eventName}`, event.params);
       return;
@@ -691,6 +701,8 @@ export class EngineStateManager {
       this.unsubscribe();
       this.unsubscribe = null;
     }
+    this.stopReading?.();
+    this.stopReading = null;
     // Cancel any pending coalesced broadcast so it can't fire against a
     // torn-down window (or leak a timer in tests).
     if (this.stateBroadcastTimer) {

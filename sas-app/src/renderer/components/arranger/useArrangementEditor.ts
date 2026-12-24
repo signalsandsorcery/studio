@@ -195,6 +195,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       }
       playhead.setBpm(next.bpm);
       playhead.setLoop(next.loop && next.loop.enabled ? { startBeat: next.loop.startBeat, endBeat: next.loop.endBeat } : null);
+      if (next.latencySeconds !== undefined) playhead.setLatency(next.latencySeconds);
       playhead.setPlaying(next.playing);
       // S-217: a view read while playing is already old by the time it lands — advisory then.
       if (next.playing) playhead.observe(next.positionSeconds);
@@ -334,7 +335,9 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         else if (e.type === 'advancing') {
           advancingSeenRef.current = true;
           playhead.setLatency(e.latencySeconds);
-          playhead.startAt(e.positionSeconds);
+          playhead.startAt(e.positionSeconds, e.startSeconds);
+        } else if (e.type === 'latency') {
+          playhead.setLatency(e.latencySeconds);
         } else if (e.type === 'play-pending') {
           pendingNoticeRef.current = e.message;
           setNotice(e.message);

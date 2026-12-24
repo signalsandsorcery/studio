@@ -62,6 +62,8 @@ export interface ArrangementViewState {
   loop?: { startBeat: number; endBeat: number; enabled: boolean } | null;
   /** S-169: the engine's sample rate, for frame-based playheads / times. */
   sampleRate?: number;
+  /** How long after the engine's position the sound is heard, where it is known. */
+  latencySeconds?: number;
 }
 
 export interface ArrangementEditResult {
@@ -178,8 +180,10 @@ export type ArrangementPlaybackEventPayload =
   | { type: 'play-pending'; message: string }
   /** S-176: a queued Play was cancelled (Stop) or gave up (`message` when it did). */
   | { type: 'play-cancelled'; message?: string }
-  /** S-245: the audio really started moving here; `latencySeconds` — the heard delay (output latency + half a buffer, #87). */
-  | { type: 'advancing'; positionSeconds: number; latencySeconds: number };
+  /** The audio really started moving: it began at `startSeconds` and is at `positionSeconds`; `latencySeconds` — the heard delay (output latency + half a buffer). */
+  | { type: 'advancing'; startSeconds: number; positionSeconds: number; latencySeconds: number }
+  /** That delay is another now: measured only after Play, or the device changed. */
+  | { type: 'latency'; latencySeconds: number };
 
 /** `engine:arrangementLevels` (streamed while the editor meters are on). */
 export interface ArrangementLevelsEvent {

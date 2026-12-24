@@ -65,6 +65,7 @@ export class EngineHealthMonitor {
   private samples: TimestampedMetrics[] = [];
   private currentStressLevel: StressLevel = 'low';
   private listeners: Set<HealthEventListener> = new Set();
+  private readers: Set<(metrics: EnginePerformanceMetrics) => void> = new Set();
   private lastSnapshot: EngineHealthSnapshot = {
     metrics: null,
     stressLevel: 'low',
@@ -110,6 +111,12 @@ export class EngineHealthMonitor {
     return (): void => {
       this.listeners.delete(listener);
     };
+  }
+
+  /** Calls `reader` with each reading. */
+  onMetrics(reader: (metrics: EnginePerformanceMetrics) => void): () => void {
+    this.readers.add(reader);
+    return (): void => { this.readers.delete(reader); };
   }
 
   /**
@@ -185,6 +192,7 @@ export class EngineHealthMonitor {
 
       const metrics = result.data;
       this.addSample(metrics);
+      for (const reader of this.readers) reader(metrics);
 
       const stressLevel = this.computeStressLevel(metrics);
       const xrunRate = this.computeXrunRate();
