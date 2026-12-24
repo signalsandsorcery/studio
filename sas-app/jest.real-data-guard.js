@@ -21,6 +21,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const childProcess = require('child_process');
+const { fileURLToPath } = require('url');
 
 let home = '';
 try {
@@ -33,12 +34,19 @@ const REAL_DIRS = home
       path.join(home, 'Library', 'Application Support', 'signals-and-sorcery'),
       path.join(home, 'Library', 'Application Support', 'Electron'),
       path.join(home, 'Library', 'Application Support', 'Signals & Sorcery'),
+      ...(process.platform === 'win32'
+        ? ['Roaming', 'Local'].flatMap((d) => ['signals-and-sorcery', 'Signals & Sorcery'].map((app) => path.join(home, 'AppData', d, app)))
+        : []),
     ].map((d) => path.resolve(d))
   : [];
 
+/** Windows does not tell capitals from small letters in a path. */
+const plain = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+const isWithin = (p, dirs) => dirs.some((d) => plain(p) === plain(d) || plain(p).startsWith(plain(d) + path.sep));
+
 function asPath(p) {
   if (typeof p === 'string') return p;
-  if (p instanceof URL && p.protocol === 'file:') return decodeURIComponent(p.pathname);
+  if (p instanceof URL && p.protocol === 'file:') return fileURLToPath(p);
   if (Buffer.isBuffer(p)) return p.toString('utf8');
   return null;
 }
@@ -47,8 +55,7 @@ function isReal(p) {
   const s = asPath(p);
   if (!s || s === ':memory:' || s.startsWith('file::memory:')) return false;
   const bare = s.startsWith('file:') ? decodeURIComponent(s.slice(5).split('?')[0]) : s;
-  const r = path.resolve(bare);
-  return REAL_DIRS.some((d) => r === d || r.startsWith(d + path.sep));
+  return isWithin(bare, REAL_DIRS);
 }
 
 function refuse(what, p) {
@@ -56,7 +63,8 @@ function refuse(what, p) {
 }
 
 const AS_ADMINISTRATOR = /(^|[\s/;|&("'`])(osascript|sudo|pkexec|doas|runas)(\.exe)?($|[\s;|&)"'`])/;
-const real = (d) => { try { return fs.realpathSync(d); } catch { return d; } };
+// `native` also makes a long name of a short one: Windows' TEMP is often C:\Users\SOMEBO~1\AppData\Local\Temp.
+const real = (d) => { try { return fs.realpathSync.native(d); } catch { return d; } };
 const MAY_WRITE = [os.tmpdir(), real(os.tmpdir()), '/tmp', '/private/tmp', '/dev', path.resolve(__dirname, '..'), real(path.resolve(__dirname, '..'))].map((d) => path.resolve(d));
 const READS = /^(readFile|readdir|opendir|createReadStream)/;
 /** Of two names these change only the second. */
@@ -67,9 +75,7 @@ function isOutside(name, args, i) {
   if (READS.test(name) || (i === 0 && CHANGES_SECOND.test(name))) return false;
   if (/^open/.test(name) && (args[1] === undefined || typeof args[1] === 'function' || args[1] === 0 || /^rs?$/.test(String(args[1])))) return false;
   const s = asPath(args[i]);
-  if (!s) return false;
-  const r = path.resolve(s);
-  return !MAY_WRITE.some((d) => r === d || r.startsWith(d + path.sep));
+  return Boolean(s) && !isWithin(s, MAY_WRITE);
 }
 
 function refuseOutside(what, p) {
@@ -128,7 +134,7 @@ if (REAL_DIRS.length > 0) {
   // 3. Child processes whose command line names the folder (e.g. `sqlite3 <real db>`).
   const namesReal = (cmd, args) => {
     const parts = [cmd, ...(Array.isArray(args) ? args : [])].filter((x) => typeof x === 'string');
-    return parts.some((x) => REAL_DIRS.some((d) => x.includes(d)));
+    return parts.some((x) => REAL_DIRS.some((d) => x.toLowerCase().includes(d.toLowerCase())));
   };
   for (const n of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {
     const orig = childProcess[n];
