@@ -90,5 +90,16 @@ test.describe('Rendering and measuring by tools in a disposable desktop profile'
     await play(page);
     expect((await heard(page)).level).toBeGreaterThan(-40);
     expect(await playing(), 'the scene that is heard').toBe(sceneId);
+    // Where the deck is, by command: it goes on with the music, over the end of the loop.
+    type Deck = { state: { isPlaying: boolean; bpm: number; timeSigNumerator: number; loopBars: number; loopCount: number; currentBar: number; currentBeat: number } };
+    const at = async (): Promise<[beats: number, time: number, perMinute: number]> => {
+      const { state } = (await tool(page, 'deck_get_state', { deckId: 'loop-a', nonce: Math.random() })).state as Deck;
+      expect(state.isPlaying).toBe(true);
+      return [((state.loopCount * state.loopBars + state.currentBar - 1) * state.timeSigNumerator) + state.currentBeat - 1, Date.now(), state.bpm];
+    };
+    const [first, since, bpm] = await at();
+    await page.waitForTimeout(9000);
+    const [later, now] = await at();
+    expect(Math.abs(later - first - (now - since) / 60_000 * bpm), 'as many beats as the time holds').toBeLessThanOrEqual(1.5);
   });
 });
