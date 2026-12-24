@@ -10,10 +10,13 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::thread::JoinHandle;
 
 use scriptorium_flac::{FlacError, Reader};
 
 use crate::free_space;
+use crate::md5::Md5;
 use crate::wavout::{self, WavSink};
 
 /// The reader needs the whole file in memory: above this size (512 MB, over an hour of stereo) it is refused.
@@ -91,6 +94,7 @@ fn decode(
     let mut wav = WavSink::create_pcm(&part, rate, channels, bit_depth);
     let decoded = (|| {
         let mut interleaved = Vec::new();
+        let sum = (info.md5 != [0; 16]).then(|| Sum::start(bits));
         loop {
             let at_frame = reader.position();
             let at = at_frame as f64 / f64::from(rate);
@@ -135,9 +139,17 @@ fn decode(
                 }
             }
             wav.write(&interleaved);
+            if let Some(sum) = &sum {
+                sum.add(frame);
+            }
         }
         if reader.position() == 0 {
             return Err(Failure::Input(format!("\"{name}\" holds no sound.")));
+        }
+        if sum.is_some_and(|sum| sum.finish() != info.md5) {
+            return Err(Failure::Input(format!(
+                "\"{name}\" is damaged: its sound does not match its own checksum. Copy or download it again."
+            )));
         }
         Ok(())
     })();
@@ -158,6 +170,61 @@ fn decode(
         bit_depth,
         frames: reader.position(),
     })
+}
+
+/// The checksum of the sound, made on a thread of its own: it takes a third as long as the rest.
+struct Sum {
+    frames: SyncSender<Vec<Vec<i32>>>,
+    thread: JoinHandle<[u8; 16]>,
+}
+
+impl Sum {
+    fn start(bits: u8) -> Self {
+        // A few frames wait at most, so a slow sum holds the decoder back and not the memory.
+        let (frames, next) = sync_channel::<Vec<Vec<i32>>>(16);
+        let thread = std::thread::spawn(move || {
+            // The sum is over the samples as FLAC has them, each in as few bytes as its depth needs.
+            let (mut md5, mut packed) = (Md5::default(), Vec::new());
+            for frame in next {
+                match bits.div_ceil(8) {
+                    1 => pack::<1>(&frame, &mut packed),
+                    2 => pack::<2>(&frame, &mut packed),
+                    _ => pack::<3>(&frame, &mut packed),
+                }
+                md5.update(&packed);
+            }
+            md5.finish()
+        });
+        Self { frames, thread }
+    }
+
+    fn add(&self, frame: Vec<Vec<i32>>) {
+        self.frames
+            .send(frame)
+            .expect("the thread reads to the end");
+    }
+
+    fn finish(self) -> [u8; 16] {
+        drop(self.frames);
+        self.thread.join().expect("a sum does not panic")
+    }
+}
+
+/// A frame's samples in turn, the lowest `N` bytes of each.
+fn pack<const N: usize>(frame: &[Vec<i32>], packed: &mut Vec<u8>) {
+    let channels = frame.len();
+    packed.resize(frame.iter().map(Vec::len).sum::<usize>() * N, 0);
+    for (c, channel) in frame.iter().enumerate() {
+        let places = packed
+            .as_chunks_mut::<N>()
+            .0
+            .iter_mut()
+            .skip(c)
+            .step_by(channels);
+        for (place, sample) in places.zip(channel) {
+            place.copy_from_slice(&sample.to_le_bytes()[..N]);
+        }
+    }
 }
 
 /// The file's bytes from where the FLAC begins: refused unread when it is not FLAC or too large.

@@ -15,6 +15,7 @@ pub mod free_space;
 pub mod key;
 pub mod loudness;
 pub mod master;
+pub mod md5;
 pub mod onset;
 pub mod process;
 pub mod resample;

@@ -243,6 +243,28 @@ fn a_file_over_the_limit_is_refused_with_its_size() {
 }
 
 #[test]
+fn sound_that_does_not_match_its_own_checksum_is_refused() {
+    for bits in [16, 24] {
+        let flac =
+            scriptorium_flac::encode_stereo(&noise(5_000, 2, bits.into()), 48_000, bits, 1_024)
+                .unwrap();
+        let says =
+            "is damaged: its sound does not match its own checksum. Copy or download it again.";
+        // Every frame is good, and the header names fewer samples than there are.
+        let mut fewer = flac.clone();
+        fewer[25] -= 1;
+        assert_eq!(refused("a.flac", &fewer), format!("\"a.flac\" {says}"));
+        let mut other = flac.clone();
+        other[41] ^= 1;
+        assert_eq!(refused("b.flac", &other), format!("\"b.flac\" {says}"));
+        // A file without a checksum is read.
+        let mut none = fewer;
+        none[26..42].fill(0);
+        assert_eq!(decode(&none).0["frames"], 4_999);
+    }
+}
+
+#[test]
 fn more_than_three_hours_are_refused_by_the_header_and_by_the_sound() {
     // One sample a second.
     let hours = |seconds: usize| verbatim(&vec![5; seconds], 1, 1, 16, 1_000);
