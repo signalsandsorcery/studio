@@ -62,6 +62,12 @@ export interface RemovedTrack {
   entries: [string, unknown][];
 }
 
+/** The tracks of one scene with their places in the list, and everything the panels keep for it. */
+export interface HeldSceneTracks {
+  tracks: { track: BrowserPluginTrack; index: number }[];
+  entries: [string, unknown][];
+}
+
 interface PersistedPluginState extends PluginSnapshot {
   projectId?: string;
   settings?: Record<string, Record<string, unknown>>;
@@ -497,6 +503,23 @@ export class BrowserPluginStateStore {
       }
     }
     return { success: true, removedCount: removedIds.length, removedIds };
+  }
+
+  captureSceneTracks(sceneId: string): HeldSceneTracks {
+    const tracks = this.tracks.flatMap((track, index) => (track.sceneId === sceneId ? [{ track, index }] : []));
+    const entries = Array.from(this.kv).filter(([key]) => key.includes(`::${sceneId}::`));
+    return JSON.parse(JSON.stringify({ tracks, entries })) as HeldSceneTracks;
+  }
+
+  /** Put a removed scene's tracks back as `captureSceneTracks` held them. */
+  restoreSceneTracks(held: HeldSceneTracks): boolean {
+    const next = this.snapshot();
+    for (const { track, index } of held.tracks) {
+      if (next.tracks.some(({ id }) => id === track.id)) return false;
+      next.tracks.splice(index, 0, track);
+    }
+    for (const [key, value] of held.entries) next.kv[key] = value;
+    return this.replaceSnapshot(JSON.parse(JSON.stringify(next)) as PluginSnapshot).success;
   }
 
   cloneSceneTracks(fromSceneId: string, toSceneId: string): BrowserPluginTrack[] {

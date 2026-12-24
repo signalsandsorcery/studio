@@ -83,7 +83,7 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
-import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
+import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type HeldSceneTracks, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
 import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
@@ -1178,10 +1178,14 @@ function createBrowserElectronAPI() {
   type TrackStep = { pluginId: string; sceneId: string; id: string; before: RemovedTrack | null; after: RemovedTrack | null };
   /** The volume curve of a fade that went with a change of its scene's length in seconds. */
   type FadeStep = { trackId: string; sceneId: string; before: VolumeLanePoint[]; after: VolumeLanePoint[] };
+  /** A scene that was added or deleted, with all it holds, its place in the list, and the scene that was shown on each side. */
+  type SceneStep = { id: string; added: boolean; held: HeldScene | null; shown: { before: string | null; after: string | null } };
+  type HeldScene = HeldSceneTracks & { scene: UndoSnap['scenes'][string]; place: number };
   /** `step`: the page's name for the action this entry records; later saves with it join the entry. */
   type UndoEntry = { label: string; projectId: string; step?: string } & (
     | { before: UndoSnap; after: UndoSnap; fades?: FadeStep[] }
-    | { removed: RemovedTrack }
+    | { removed: RemovedTrack[] }
+    | { scene: SceneStep }
     | { track: TrackStep }
     | { tracks: TrackStep[]; takes?: { recording: string; at: number } }
     | { alternatives: AltGroupStep }
@@ -1213,6 +1217,33 @@ function createBrowserElectronAPI() {
     redoStack.length = 0;
     emitUndoChanged();
   };
+  const holdScene = (state: UndoSnap, id: string): HeldScene | null => {
+    const scene = state.scenes[id];
+    return scene ? { scene: cloneSnap(state).scenes[id], place: Object.keys(state.scenes).indexOf(id), ...plugins.captureSceneTracks(id) } : null;
+  };
+  /** Take the scene away or put it back: the document and the tracks, or neither. */
+  const putScene = (pid: string, step: SceneStep, there: boolean, shown: string | null): void => {
+    const result = plugins.transition([projectStateKey(pid)], () => {
+      const state = loadBrowserProjectState(pid);
+      if (there) {
+        if (!step.held || state.scenes[step.id] || !plugins.restoreSceneTracks(step.held)) return { success: false, error: 'The scene could not be put back' };
+        const all = Object.entries(state.scenes);
+        all.splice(step.held.place, 0, [step.id, step.held.scene]);
+        state.scenes = Object.fromEntries(all);
+      } else {
+        // What it holds now, with what is no step of its own: it comes back the same.
+        step.held = holdScene(state, step.id);
+        if (!step.held || Object.keys(state.scenes).length < 2) return { success: false, error: 'The scene could not be taken away' };
+        delete state.scenes[step.id];
+        plugins.removeSceneTracks(step.id);
+      }
+      state.activeSceneId = shown !== null && state.scenes[shown] ? shown : Object.keys(state.scenes)[0];
+      return saveBrowserProjectState(state);
+    });
+    if (!result.success) throw new Error(result.error);
+  };
+  const recordScene = (label: string, pid: string, id: string, added: boolean, held: HeldScene | null, before: string | null): void =>
+    pushUndo({ label, projectId: pid, scene: { id, added, held, shown: { before, after: activeSceneOf(pid) } } });
   /** Two snapshots hold the same document. Every write stamps a scene's `updatedAt`, so the stamp alone is no change. */
   const sameSnap = (a: UndoSnap, b: UndoSnap): boolean => {
     const unstamped = (snap: UndoSnap): string =>
@@ -1916,13 +1947,23 @@ function createBrowserElectronAPI() {
         if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after, sample)) throw new Error('Missing track');
         notifyTracks(pluginId, sceneId);
       } else if ('removed' in entry) {
-        const { pluginId, sceneId, id } = entry.removed.track;
-        if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
-        const changed = direction === 'undo'
-          ? plugins.restoreTrack(entry.removed)
-          : plugins.removeTrack(pluginId, id, sceneId).removed;
-        if (!changed) throw new Error('Could not ' + direction + ' track deletion');
-        notifyTracks(pluginId, sceneId);
+        const { scenes } = loadBrowserProjectState(entry.projectId);
+        if (entry.removed.some(({ track }) => !scenes[track.sceneId])) throw new Error('Missing track scene');
+        // The last one that went is the first to come back, so each finds its own place.
+        const all = direction === 'undo' ? [...entry.removed].reverse() : entry.removed;
+        const changed = plugins.transition([], () => ({
+          success: all.every((one) => (direction === 'undo' ? plugins.restoreTrack(one) : plugins.removeTrack(one.track.pluginId, one.track.id, one.track.sceneId).removed)),
+        }));
+        if (!changed.success) throw new Error('Could not ' + direction + ' track deletion');
+        for (const { track } of all) notifyTracks(track.pluginId, track.sceneId);
+      } else if ('scene' in entry) {
+        const { added, shown } = entry.scene;
+        putScene(entry.projectId, entry.scene, added === (direction === 'redo'), direction === 'undo' ? shown.before : shown.after);
+        void arrangement.stop(true);
+        const seeded = ensureDefaultBrowserScene(entry.projectId, audioEngine.getState().bpm);
+        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
+        audioEngine.syncTracks(plugins.listAllTracks());
+        window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
       } else {
         const snap = cloneSnap(direction === 'undo' ? entry.before : entry.after);
         const shown = loadBrowserProjectState(entry.projectId).scenes;
@@ -2638,8 +2679,10 @@ function createBrowserElectronAPI() {
       }),
       createScene: async (name?: string, color?: string) => edit('scenes', () => {
         const pid = currentId();
+        const shown = activeSceneOf(pid);
         const res = persistCreateScene(pid, name, color);
         if (res.success) {
+          if (res.sceneId) recordScene('Add scene', pid, res.sceneId, true, null, shown);
           void arrangement.stop(true);
           audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
@@ -2659,12 +2702,15 @@ function createBrowserElectronAPI() {
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         if (pid !== currentId()) return superseded;
+        const state = loadBrowserProjectState(pid);
+        const held = holdScene(state, sid);
         const res = plugins.transition([projectStateKey(pid)], () => {
           const deleted = persistDeleteScene(pid, sid);
           if (deleted.success) getBrowserPluginStateStore().removeSceneTracks(sid);
           return deleted;
         });
         if (res.success) {
+          recordScene('Delete scene', pid, sid, false, held, state.activeSceneId);
           void arrangement.stop(true);
           audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
@@ -2677,6 +2723,7 @@ function createBrowserElectronAPI() {
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         if (pid !== currentId()) return superseded;
+        const shown = activeSceneOf(pid);
         const res = plugins.transition([projectStateKey(pid)], () => {
           // The scene itself is written last, with all it holds: a page that dies before that shows no copy without its tracks.
           const copyId = newBrowserEntityId();
@@ -2690,6 +2737,7 @@ function createBrowserElectronAPI() {
         let tracksCopied = 0;
         if (res.success && res.sceneId) {
           const store = getBrowserPluginStateStore();
+          recordScene('Duplicate scene', pid, res.sceneId, true, null, shown);
           void arrangement.stop(true);
           const allTracks = store.listAllTracks();
           tracksCopied = allTracks.filter((t) => t.sceneId === res.sceneId).length;
@@ -2939,7 +2987,12 @@ function createBrowserElectronAPI() {
           if (missing) return missing;
           if (removal && refusedTakes.delete(removal.track.id)) emitUndoChanged();
           else if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
-            pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
+            const last = undoStack.at(-1);
+            // A crossfade or a group is deleted track by track, in one step of the page.
+            if (last && 'removed' in last && isPageUndoStep(undoStep) && last.step === undoStep && last.projectId === currentId()) {
+              last.removed.push(removal);
+              emitUndoChanged();
+            } else pushUndo({ label: 'Delete track', projectId: currentId(), removed: [removal], ...(isPageUndoStep(undoStep) ? { step: undoStep } : {}) });
           }
           if (handled.handled && (method === 'addTrack' || method === 'createTrack')) {
             const added = handled.result as { id?: unknown; sceneId?: unknown } | null;
