@@ -481,7 +481,6 @@ export interface ArrangerTimelineHandle {
 }
 
 const DRAG_THRESHOLD = 3;
-const TOUCH_SLOP_PX = 10;
 const HANDLE_PX = 7;
 /** The phone's reorder targets (S-284): every row at least a thumb's 44 px tall. */
 const THUMB_PX = 44;
