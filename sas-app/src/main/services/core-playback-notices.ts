@@ -70,9 +70,11 @@
  *         {@link renderPluginWarnings} names each in its own words.
  *   - D-418: projects of the legacy engine: nothing changes; only the core sends these kinds.
  *
- *   - `pluginChainLoadUnavailable` with `code: "tooManyPluginTracks"` (Windows only: the plugin host has 64 places for
- *     live tracks, all scenes counted): the track is silent until a place is free, then `pluginResolved`. ONE held issue
+ *   - `pluginChainLoadUnavailable` with `code: "tooManyPluginTracks"` (Windows only: the plugin host has a limited
+ *     number of places for live tracks, all scenes counted): the track is silent until a place is free, then `pluginResolved`. ONE held issue
  *     ({@link TOO_MANY_PLUGIN_TRACKS_KEY}) counts them.
+ *   - `audioNearLimit` with `code: "manyPluginTracks"`: waking the plugin tracks takes a large part of the audio time, so
+ *     the sound may break up. The engine says it once per project; an event, nothing held.
  *
  * The live kinds are kept as the project's current playback issues (one per slot and kind, one for the zones): a
  * notice equal to the one held is not told again, a changed one is, and an issue is dropped when it is resolved (the
@@ -138,6 +140,7 @@ export const PLAYBACK_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'pluginResolved',
   'busFxEditDropped',
   'arrangementBusFxLoading',
+  'audioNearLimit',
   ...RUNTIME_NOTICE_KINDS,
 ]);
 
@@ -145,7 +148,7 @@ export const PLAYBACK_NOTICE_KINDS: ReadonlySet<string> = new Set([
  * S-761: the playback kinds that are one-off events (told once, nothing held), so a headless read shows their words on
  * the notice itself ({@link playbackEventBanner}; project_get_status's `notices[].banner`).
  */
-export const PLAYBACK_EVENT_KINDS: ReadonlySet<string> = new Set(['busFxEditDropped', 'arrangementBusFxLoading']);
+export const PLAYBACK_EVENT_KINDS: ReadonlySet<string> = new Set(['busFxEditDropped', 'arrangementBusFxLoading', 'audioNearLimit']);
 
 /** The key of the zones' one issue. */
 export const ZONES_ISSUE_KEY = 'zoneOverBudget';
@@ -438,7 +441,7 @@ function silentTracksIssue(slotIds: string[], names: CoreNoticeNames | null): Co
     banner: {
       severity: 'warning',
       title: 'Too many plugin tracks',
-      message: `${who} silent: the project has more tracks with plugins, all scenes counted, than ${APP_DISPLAY_NAME} plays at once on Windows (64). Freeze some, and the silent ones play again by themselves. Renders have every track.`,
+      message: `${who} silent: the project has more tracks with plugins, all scenes counted, than ${APP_DISPLAY_NAME} plays at once on Windows. Freeze some, and the silent ones play again by themselves. Renders have every track.`,
       sticky: false,
     },
   };
@@ -1068,6 +1071,16 @@ export function playbackEventsBanner(kind: string, ns: readonly CoreProjectNotic
       return busFxEditDroppedBanner(same, Math.max(total, same.length), names);
     case 'arrangementBusFxLoading':
       return arrangementBusFxLoadingBanner(same, names);
+    case 'audioNearLimit':
+      // (The engine's own reason names a larger buffer; the app cannot change that yet, so the words do not send you there.)
+      return same.some((n) => n.code === 'manyPluginTracks')
+        ? {
+            severity: 'warning',
+            title: 'Many plugin tracks at once',
+            message: 'Many tracks with plugins play at once, and the sound may break up. Freeze some of them to make room. Renders are not affected.',
+            sticky: false,
+          }
+        : null;
     default:
       return null;
   }
