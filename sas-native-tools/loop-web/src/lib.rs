@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sas_native_audio_tool::{audio::mono_of, stretch, tempo};
+use sas_native_audio_tool::{mix::mono_of, stretch, tempo};
 use scriptorium_codec::decode;
 
 static STRETCHED: AtomicUsize = AtomicUsize::new(0);

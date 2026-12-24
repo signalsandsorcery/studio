@@ -7,20 +7,36 @@
 //! reads), the app's own tests and mocks of the tool's output, and published algorithm
 //! descriptions cited in each module. No source of the previous tool was read.
 
+// Without the feature `tool` this is what the browser's loop engine (../loop-web) uses, and nothing else is built for it.
+#[cfg(feature = "tool")]
 pub mod audio;
+#[cfg(feature = "tool")]
 pub mod chop;
+#[cfg(feature = "tool")]
 pub mod cli;
+#[cfg(feature = "tool")]
 pub mod decode;
+#[cfg(feature = "tool")]
 pub mod free_space;
+#[cfg(feature = "tool")]
 pub mod key;
+#[cfg(feature = "tool")]
 pub mod loudness;
+#[cfg(feature = "tool")]
 pub mod master;
+#[cfg(feature = "tool")]
 pub mod md5;
+pub mod mix;
+#[cfg(feature = "tool")]
 pub mod onset;
+#[cfg(feature = "tool")]
 pub mod process;
+#[cfg(feature = "tool")]
 pub mod resample;
 pub mod spectrum;
 pub mod stretch;
 pub mod tempo;
+#[cfg(feature = "tool")]
 pub mod vox;
+#[cfg(feature = "tool")]
 pub mod wavout;

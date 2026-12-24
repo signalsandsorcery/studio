@@ -10,6 +10,6 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-sas-native-audio-tool = { path = "../audio-tool" }
+sas-native-audio-tool = { path = "../audio-tool", default-features = false }
 # The reader the desktop's engine uses, at the revision it uses.
 scriptorium-codec = { git = "https://github.com/signalsandsorcery/scriptorium-audio-media.git", rev = "d481c74aa896916121f74245df64a1509c664710" }
