@@ -261,7 +261,7 @@ export const cancel_job: ToolDefinition = {
   readOnly: true,
   cli: {
     command: 'job cancel',
-    examples: ['sas run cancel_job -p jobId=abc-123', 'sas run cancel_job -p trackId=<track id>'],
+    examples: ['sas run cancel_job -p jobId=abc-123', 'sas run cancel_job -p trackId=<trackId>'],
   },
   description: `Stop a background job, or what a panel is generating. The request to the AI service is cut off, and nothing more is written.
 

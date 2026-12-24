@@ -175,7 +175,7 @@ const recording_stop: Handler = async () => {
       (take?.written ? take.projectId === open : r.confirmedChunk?.index === chunks && r.confirmedChunk.projectId === open)) {
     result.nextSteps?.push({
       description: 'Choose a track for the confirmed final chunk after reviewing the take',
-      cli: `sas run recording_attach -p sessionId=${sessionId} -p chunkIndex=${chunks} -p trackId=<track id>`,
+      cli: `sas run recording_attach -p sessionId=${sessionId} -p chunkIndex=${chunks} -p trackId=<trackId>`,
       mcp: { tool: 'recording_attach', args: { sessionId, chunkIndex: chunks } },
       priority: 'secondary',
     });

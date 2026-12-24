@@ -21,13 +21,13 @@ function scope(): { guard: () => void; cancel: () => void; evidence: CoreMutatio
   return { guard, cancel: () => { cancelled = true; }, evidence };
 }
 describe('core monotonic jobs and attributed received mutations', () => {
-  it('prevents every late status mutation and keeps failure payload, while default jobs keep legacy semantics', () => {
+  it('prevents every late status mutation and keeps failure payload; a default job that was cancelled stays cancelled too', () => {
     const m = new JobManager(); const id = m.createJob({ operation: 'core', terminalPolicy: 'monotonic' });
     m.cancel(id); m.updateProgress(id, 80); m.complete(id, {}); m.completeWithNextSteps(id, {}, [{ description: 'late', priority: 'primary', cli: 'late' }]); m.fail(id, 'late');
     expect(m.getJob(id)).toMatchObject({ status: 'cancelled' }); expect(m.getJob(id)?.terminalNextSteps).toBeUndefined();
     m.retainEvidence(id, { sceneId: 'acknowledged' }); expect(m.getJob(id)?.result).toEqual({ sceneId: 'acknowledged' });
     expect(() => m.assertActiveMonotonic(id)).toThrow(); m.cleanup(-1); m.retainEvidence(id, { later: true }); expect(m.getJob(id)).toBeUndefined();
-    const plain = m.createJob('plain'); m.cancel(plain); m.complete(plain, { legacy: true }); expect(m.getJob(plain)?.status).toBe('completed');
+    const plain = m.createJob('plain'); m.cancel(plain); m.complete(plain, { legacy: true }); expect(m.getJob(plain)?.status).toBe('cancelled');
     const failed = m.createJob('failure'); m.fail(failed, 'no', undefined, { retained: true }); expect(m.getJob(failed)?.result).toEqual({ retained: true });
   });
   it('records valid scene acknowledgment before cancellation refuses client continuation', async () => {

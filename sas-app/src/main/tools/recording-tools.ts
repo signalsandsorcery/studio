@@ -400,7 +400,7 @@ export const recording_attach: ToolDefinition = {
   name: 'recording_attach',
   scope: 'project',
   deferLoading: true,
-  cli: { command: 'recording attach', examples: ['sas run recording_attach -p sessionId=<sid> -p chunkIndex=1 -p trackId=<track id>'] },
+  cli: { command: 'recording attach', examples: ['sas run recording_attach -p sessionId=<sid> -p chunkIndex=1 -p trackId=<trackId>'] },
   description: `Place one recorded chunk on a track as a clip (the recording store imports it into the project and records where it went).
 
 WHEN TO USE: after recording_stop, once per chunk you keep. When every chunk of the take is attached, the take leaves the recording store.
