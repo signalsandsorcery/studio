@@ -237,52 +237,43 @@ describe('Match scene levels', () => {
     expect(levelWrites()).toBe(before);
   });
 
-  it('what is silent in the song is left out: a render plays muted tracks unless the others are named', async () => {
+  it('what the arrangement silences is left out: a render plays it unless the others are named', async () => {
     const { tracks } = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
-    const mute = async (ids: readonly string[]): Promise<void> => {
-      const now = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
-      const change = now.tracks.filter((s) => s.muted !== ids.includes(s.id));
-      if (change.length > 0) expect((await submitCoreIntents(change.map((s) => ({ command: 'mix.setMute', params: { strip: s.id, muted: ids.includes(s.id) } })))).ok).toBe(true);
+    const doc = fake.arrDoc as object;
+    const silence = (ids: readonly string[]): void => {
+      fake.arrDoc = { ...doc, trackStates: Object.fromEntries(ids.map((id) => [id, { muted: true }])) } as never;
+      noteArrangementSessionChanged();
       renders.length = 0;
     };
     const named = (): Array<string[] | undefined> => renders.filter((r) => r.sceneId === IDS.verse).map((r) => r.trackIds);
-    await mute([]);
+    silence([]);
     await tool({ apply: false });
     expect(named()).toEqual([undefined]);
-    await mute([tracks[1].id]);
+    silence([tracks[1].id]);
     await tool({ apply: false });
     expect(named()).toHaveLength(1);
     expect(named()[0]!.filter((id) => tracks.some((t) => t.id === id))).toEqual(tracks.filter((_, i) => i !== 1).map((t) => t.id));
-    // A muted kick is no kick.
+    // A silenced kick is no kick.
     made[IDS.verse].kick = -16;
     made[IDS.chorus].kick = -13;
-    await mute(tracks.filter((t) => t.role === 'kicks').map((t) => t.id));
+    silence(tracks.filter((t) => t.role === 'kicks').map((t) => t.id));
     const c = await tool({ matchOn: 'kick', apply: false });
     expect((c.scenes as Json[]).find((x) => x.scene_id === IDS.verse)).toMatchObject({ basis: 'overall', flag: 'no-kick' });
-    await mute(tracks.map((t) => t.id));
+    silence(tracks.map((t) => t.id));
     const none = await tool({ apply: false });
     expect(named()).toEqual([]);
     expect((none.scenes as Json[]).find((x) => x.scene_id === IDS.verse)).toMatchObject({ flag: 'unmeasured' });
   });
 
-  it('so are the tracks of a muted bus', async () => {
+  it('a track or a panel muted in its scene counts: the song plays it', async () => {
     const { buses } = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
     uninstallFakeCoreS6();
     openSong(buses[0].id);
-    await tool({ apply: false });
     const { tracks } = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
-    const named = renders.find((r) => r.sceneId === IDS.verse)!.trackIds!;
-    expect(named.filter((id) => tracks.some((t) => t.id === id))).toEqual(tracks.filter((t) => t.busId !== buses[0].id && !t.muted).map((t) => t.id));
-  });
-
-  it('a track silenced in the arrangement is left out too', async () => {
-    const tracks = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene.tracks;
-    fake.arrDoc = { ...(fake.arrDoc as object), trackStates: { [tracks[0].id]: { muted: true } } } as never;
-    noteArrangementSessionChanged();
+    expect((await submitCoreIntents([{ command: 'mix.setMute', params: { strip: tracks[1].id, muted: true } }])).ok).toBe(true);
+    renders.length = 0;
     await tool({ apply: false });
-    const named = renders.find((r) => r.sceneId === IDS.verse)?.trackIds;
-    expect(named).toEqual(expect.arrayContaining([tracks[1].id]));
-    expect(named).not.toContain(tracks[0].id);
+    expect(renders.filter((r) => r.sceneId === IDS.verse).map((r) => r.trackIds)).toEqual([undefined]);
   });
 
   it('while something plays nothing is rendered; the button gets words, not a code', async () => {
