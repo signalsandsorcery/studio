@@ -12,6 +12,9 @@ import * as path from 'path';
 import { isolatedHomeViolation } from '../../src/test/helpers/isolated-engine-home';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
+const { itWith } = require('../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { makeIsolatedEngineTestEnv, describeSeed, engineSettingsPath } = require('../utils/isolated-engine-test-env') as {
   makeIsolatedEngineTestEnv: (
     baseEnv: Record<string, string | undefined>,
@@ -78,7 +81,7 @@ describe('makeIsolatedEngineTestEnv', () => {
 });
 
 describe('the release path goes through the isolated runner', () => {
-  it('test:all runs the isolated core tier; the retired engine tier and its runner are gone', () => {
+  itWith(['scripts/run-core-tests-isolated.js', 'scripts/release.js'], 'test:all runs the isolated core tier; the retired engine tier and its runner are gone', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts['test:core']).toBe('node scripts/run-core-tests-isolated.js');
     expect(pkg.scripts['test:all']).toContain('npm run test:core');

@@ -24,6 +24,7 @@ import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject, isCoreProjectOpening } from './core-project-state';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { classifyHostMethodForCore, coreHostUnsupportedError } from './plugin-host-core-classification';
+import { BUFFER_SIZE_NOT_YET } from '../../shared/constants/audio-buffer';
 import { PREVIEW_SAMPLE_LIBRARY_HOST_METHODS } from '../../shared/preview/preview-limitations';
 import { recordingRefusalMessage, STORE_RECORDING_IPC_CHANNELS, storeRecordingLab } from './store-recording-lab';
 
@@ -280,7 +281,7 @@ function isRecordingChannel(channel: string): boolean {
  * (the channel's name and the engine's are left out: the panel shows the message as it is).
  */
 export const CORE_AUDIO_SETTINGS_REFUSAL_WORDS: Readonly<Record<string, string>> = {
-  'audioDevice:setBufferSize': 'The buffer size cannot be changed in this preview yet.',
+  'audioDevice:setBufferSize': BUFFER_SIZE_NOT_YET,
   'audioRouting:applyConfig':
     'Changing the output setup here is not available in this preview yet: it plays on outputs 1-2 of the current output device.',
   'audioRouting:useSystemDefault':

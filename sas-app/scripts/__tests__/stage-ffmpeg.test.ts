@@ -9,6 +9,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { itWith } = require('../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
+
 interface Pin { archDir: string; binary: string; url: string; archiveSha256: string; member: string; binarySha256: string; license: string; source: string }
 interface Pins { schema: string; version: string; mirror?: { repo: string; tag: string }; platforms: Record<string, Pin & { mirrorAsset?: string }> }
 interface Source { name: string; get: () => Promise<Buffer> }
@@ -71,7 +74,7 @@ describe('stage-ffmpeg: the real pins', () => {
     expect(stage.planStage(pins, 'win32-x64', { projectDir: '/app' }).dest).toBe(path.join('/app', 'resources', 'ffmpeg', 'win32-x64', 'ffmpeg.exe'));
   });
 
-  it('the Linux and Windows payloads pin the same binary bytes as ffmpeg-pins.json', () => {
+  itWith(['scripts/linux-payload.json', 'scripts/windows-payload.json'], 'the Linux and Windows payloads pin the same binary bytes as ffmpeg-pins.json', () => {
     const pins = stage.loadPins();
     const linux = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'linux-payload.json'), 'utf8')) as { natives: { path: string; sha256: string }[] };
     const win = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'windows-payload.json'), 'utf8')) as { natives: { path: string; sha256: string }[] };

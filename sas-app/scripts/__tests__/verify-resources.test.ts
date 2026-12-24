@@ -25,6 +25,9 @@ import {
   electronMacMinimum,
 } from '../verify-resources';
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { itWith } = require('../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
+
 // ---------------------------------------------------------------------------
 // Staged-natives guard
 // ---------------------------------------------------------------------------
@@ -617,9 +620,12 @@ describe('checkStemSplitter', () => {
     model: 'htdemucs', file: 'ggml-model-htdemucs-4s-f16.bin', bytes: Buffer.byteLength(bytes), sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
   });
 
-  it('the pin is the htdemucs file Linux and Windows ship, byte for byte', () => {
+  it('the pin is the htdemucs file', () => {
+    expect(stemModelPin()).toMatchObject({ model: 'htdemucs', file: 'ggml-model-htdemucs-4s-f16.bin', bytes: 83_994_361, sha256: '72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064' });
+  });
+
+  itWith(['scripts/linux-payload.json', 'scripts/windows-payload.json'], 'the pin is the file Linux and Windows ship, byte for byte', () => {
     const pin = stemModelPin();
-    expect(pin).toMatchObject({ model: 'htdemucs', file: 'ggml-model-htdemucs-4s-f16.bin', bytes: 83_994_361, sha256: '72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064' });
     for (const payload of ['linux-payload.json', 'windows-payload.json']) {
       const natives = (JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', payload), 'utf-8')) as { natives: { path: string; sha256: string }[] }).natives;
       expect(natives.find((n) => n.path === `stem-splitter/models/htdemucs/${pin.file}`)?.sha256).toBe(pin.sha256);

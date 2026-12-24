@@ -8,13 +8,16 @@
 import { existsSync, readFileSync } from 'fs';
 import * as path from 'path';
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { itWith } = require('../../test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
+
 describe('App Icon Configuration', () => {
   // __dirname is src/main/__tests__, go up 3 levels to project root (sas-app)
   const projectRoot = path.resolve(__dirname, '../../..');
   const buildDir = path.join(projectRoot, 'build');
 
   describe('icon files exist', () => {
-    it('should have icon.icns in build directory', () => {
+    itWith(['build/icon.icns'], 'should have icon.icns in build directory', () => {
       const iconPath = path.join(buildDir, 'icon.icns');
       expect(existsSync(iconPath)).toBe(true);
     });

@@ -24,6 +24,9 @@ import {
   collectTools,
   SOURCES,
 } from '../static-census';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { itWith } = require('../../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
 // eslint-disable-next-line @typescript-eslint/no-var-requires -- the census's compare is a plain CommonJS module
 const { compareStatic, compareLive } = require('../compare') as {
   compareStatic(a: unknown, b: unknown): { losses: string[]; added: string[]; changed: string[] };
@@ -176,7 +179,7 @@ describe('feature census: compare', () => {
     expect(r.changed).toEqual(['check z: SKIPPED-WITH-REASON -> PASS']);
   });
 
-  test('the committed baseline matches the tree (a scrub PR that loses a feature fails here first)', () => {
+  itWith(['scripts/feature-census/baseline/static-baseline.json'], 'the committed baseline matches the tree (a scrub PR that loses a feature fails here first)', () => {
     const baselineFile = path.join(__dirname, '..', 'baseline', 'static-baseline.json');
     const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8')) as Record<string, unknown>;
     const current = {

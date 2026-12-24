@@ -2,6 +2,7 @@
 // the real fs so a suite that mocks fs still loads it. The integration, stress and music-engine configs map it too.
 /* eslint-disable @typescript-eslint/no-var-requires -- CommonJS jest config */
 const { betterSqlite3Mapper } = require('./src/test/jest/better-sqlite3-env');
+const { ignoredHere } = require('./src/test/jest/left-out');
 
 module.exports = {
   preset: 'ts-jest',
@@ -53,5 +54,7 @@ module.exports = {
     // S-509 (L5 S8): the engine-core tier spawns a real sas-core; it runs only via `npm run test:core`
     // (jest.core.config.js, in a fresh lab root), never in the unit gate.
     'src/__tests__/integration/core/',
+    // What cannot be loaded without files this source is made without: src/test/__tests__/left-out.test.ts names each.
+    ...ignoredHere(),
   ],
 };

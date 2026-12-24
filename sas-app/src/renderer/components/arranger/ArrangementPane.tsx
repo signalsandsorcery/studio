@@ -337,7 +337,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                 ) : null}
               </span>
             ) : stems && stems.total > 0 && (
-              stems.upToDate ? (
+              stems.upToDate ? arrangeMode && ( // while composing nobody looks whether an edit made a layer old; Play does
                 <span className="text-[11px] text-sas-accent flex-shrink-0" data-testid="arrangement-stems" title="Every layer's stem matches the composition">
                   ● arrangement up to date
                 </span>

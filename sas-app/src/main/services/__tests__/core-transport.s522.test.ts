@@ -34,6 +34,7 @@ import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4
 import { FakeCoreTransport, PAIR } from './fixtures/core-s522-fake-transport';
 import { IDS } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../core-document-runtime';
+import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
 import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import {
   _setCoreTransportEngineForTests,
@@ -328,12 +329,19 @@ describe('arrangement_start: the stems (D9 register), KI-8 closed', () => {
 });
 
 describe('the transport tools', () => {
-  it('play names the project\'s arrangement; silent layers are said', async () => {
+  it('play renders what needs it, names the project\'s arrangement, and the page arranges; a layer that cannot be rendered is said', async () => {
+    fake.failRenderOf = IDS.drums;
+    const sent = jest.fn();
+    _resetCorePaneForTests();
+    _setCorePaneBroadcastForTests(sent);
     const r = await H.arrangement_play({});
     expect(r.success).toBe(true);
-    expect(fake.calls[0]).toEqual({ method: 'arrangement.play', params: { arrangementId: ARR } });
+    expect(fake.methods().indexOf('scene.renderOnly')).toBeLessThan(fake.methods().indexOf('arrangement.play'));
+    expect(fake.calls.find((c) => c.method === 'arrangement.play')?.params).toEqual({ arrangementId: ARR });
+    expect(sent).toHaveBeenCalledWith('arrangement:mode-changed', { projectId: docNow()?.state.id, arrangeMode: true });
+    _resetCorePaneForTests();
     expect(r.changes).toMatchObject({ playing: true, arrangementId: ARR });
-    expect((r.changes as { warnings: string[] }).warnings[0]).toMatch(/have no stem yet and are silent: arrangement_start renders them/);
+    expect((r.changes as { warnings: string[] }).warnings[0]).toMatch(/ha(s|ve) no stem yet and (is|are) silent: arrangement_start renders them/);
     expect(r.events?.map((e) => e.type)).toEqual(['arrangement:transport']);
   });
 
@@ -344,7 +352,8 @@ describe('the transport tools', () => {
     fake.calls.length = 0;
     const r = await H.arrangement_play({ fromSeconds: 1.5 });
     expect(r.success).toBe(true);
-    expect(fake.calls[0].params).toEqual({ fromSeconds: 1.5, arrangementId: ARR });
+    expect(fake.methods()).not.toContain('scene.renderOnly');
+    expect(fake.calls.find((c) => c.method === 'arrangement.play')?.params).toEqual({ fromSeconds: 1.5, arrangementId: ARR });
     expect((r.changes as Record<string, unknown>).warnings).toBeUndefined();
     const bad = await H.arrangement_play({ fromSeconds: -1 });
     expect(bad).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
@@ -384,7 +393,7 @@ describe('the transport tools', () => {
     expect(before.changes).toMatchObject({ arrangeMode: false, playing: false, position: null, arrangement: { arrangementId: ARR } });
     await H.arrangement_play({});
     const after = await H.arrangement_status({});
-    expect(after.changes).toMatchObject({ arrangeMode: true, playing: true, stems: { total: layerCount(), missing: layerCount(), upToDate: false } });
+    expect(after.changes).toMatchObject({ arrangeMode: true, playing: true, stems: { total: layerCount(), missing: 0, upToDate: true } });
     expect((after.changes as { position: { seconds: number } }).position.seconds).toBe(0);
   });
 });
