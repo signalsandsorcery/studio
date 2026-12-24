@@ -706,17 +706,23 @@ function runtimeStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, n
     case 'zoneTooLarge':
       return perFileAggregate(prev, n);
     case 'audioOverBudget':
-      return aggregate(prev, {
-        key: 'audioOverBudget',
-        kind: n.kind,
-        slotIds: [],
-        banner: {
-          severity: 'warning',
-          title: 'Playback memory full',
-          message: `The project's audio is over the playback memory budget (${megabytes(n.budget)}), so some sounds won't play live. Renders and bounces still include everything.`,
-          sticky: false,
-        },
-      });
+      // Nothing is silent: what is over may be taken out of memory and read again. So it is a quiet line, never a toast,
+      // and it goes when the engine says that nothing is over any more.
+      if (n.unwiredBytes === 0) return { issues: prev.filter((i) => i.key !== n.kind), toast: null };
+      return {
+        ...aggregate(prev, {
+          key: n.kind,
+          kind: n.kind,
+          slotIds: [],
+          banner: {
+            severity: 'info',
+            title: 'Large song',
+            message: "This song has more audio than Studio can keep ready in this computer's memory. All of it plays, but a scene may start late. Exports are not affected.",
+            sticky: false,
+          },
+        }),
+        toast: null,
+      };
     case 'mlockRefused': {
       const held = prev.find((i) => i.key === 'mlockRefused');
       const shas = withSha(held?.shas, str(n.sha));

@@ -259,7 +259,6 @@ const FAKE: Record<string, CoreProjectNotice> = {
 const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
   arrangementJournalLate: ['Saving an arrangement change', 'info'],
   audioCollecting: ['Copying audio into the project', 'info'],
-  audioOverBudget: ['Playback memory full', 'warning'],
   audioUnavailable: ["Audio file can't be read", 'warning'],
   audioUndecodable: ["Audio file can't be played", 'warning'],
   blobCorrupt: ['Audio file damaged', 'error'],
@@ -272,6 +271,7 @@ const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
   replaceLeftover: ["The replaced project wasn't fully deleted", 'warning'],
   mediaIndexRefused: ['Saved renders not reused', 'info'],
   memoryPressure: ['Your Mac is low on memory', 'warning'],
+  audioOverBudget: ['Large song', 'info'],
   mlockRefused: ['Some audio not kept ready', 'warning'],
   nonFiniteSamples: ['Damaged samples silenced', 'warning'],
   notCompiled: ["Some parts don't play yet", 'warning'],
@@ -299,7 +299,7 @@ const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
 function wordsFor(n: CoreProjectNotice, prev: CorePlaybackIssue[] = []): CoreProjectBanner | null {
   if (isEngineNotice(n)) return engineNoticeBanner(n);
   const step = applyPlaybackNotice(prev, n, names());
-  if (step) return step.toast;
+  if (step) return step.toast ?? (n.kind === 'audioOverBudget' ? step.issues[0]?.banner ?? null : null); // a quiet line, no toast
   return noticeBanner(n);
 }
 
@@ -427,15 +427,28 @@ describe('S-563: the noisy kinds are rate-limited', () => {
     expect(c?.issues[0].shas).toEqual([SHA_A, SHA_B]);
   });
 
-  it('audioOverBudget and mlockRefused: told when first seen, then held quietly', () => {
+  it('audioOverBudget: 83 notices are one quiet line, which goes when nothing is over any more', () => {
+    let issues: CorePlaybackIssue[] = [];
+    for (let i = 1; i <= 83; i += 1) {
+      const step = applyPlaybackNotice(issues, { ...FAKE.audioOverBudget, unwiredBytes: i * MB }, names())!;
+      expect(step.toast).toBeNull();
+      issues = step.issues;
+    }
+    expect(issues).toHaveLength(1);
+    expect(playbackSummary(issues)).toMatchObject({ severity: 'info', title: 'Large song', sticky: false, message: expect.stringMatching(/All of it plays/) });
+    expect(playbackSummary(issues)!.message).not.toMatch(/\d/);
+    expect(applyPlaybackNotice(issues, { ...FAKE.audioOverBudget, unwiredBytes: 0 }, names())).toEqual({ issues: [], toast: null });
+  });
+
+  it('mlockRefused: told when first seen, then held quietly', () => {
     let issues: CorePlaybackIssue[] = [];
     const told: string[] = [];
-    for (const n of [FAKE.audioOverBudget, { ...FAKE.audioOverBudget, unwiredBytes: 20 * MB }, FAKE.mlockRefused, { ...FAKE.mlockRefused, sha: SHA_B }]) {
+    for (const n of [FAKE.mlockRefused, { ...FAKE.mlockRefused, sha: SHA_B }]) {
       const s = applyPlaybackNotice(issues, n, names());
       issues = s?.issues ?? issues;
       if (s?.toast) told.push(s.toast.title);
     }
-    expect(told).toEqual(['Playback memory full', 'Some audio not kept ready']);
+    expect(told).toEqual(['Some audio not kept ready']);
     expect(issues.find((i) => i.key === 'mlockRefused')?.banner.message).toMatch(/^macOS refused the memory to keep 2 audio files ready/);
   });
 

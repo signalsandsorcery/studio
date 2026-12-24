@@ -707,7 +707,7 @@ export function preflightCreateTarget(packagePath: string, home: string): Prefli
 // ---------------------------------------------------------------------------------------------------------------
 
 function keepNotices(prev: readonly CoreProjectNotice[], add: readonly CoreProjectNotice[]): CoreProjectNotice[] {
-  const all = [...prev, ...add];
+  const all = [...prev, ...add].filter((n, i, list) => n.kind !== 'audioOverBudget' || !list.slice(i + 1).some((later) => later.kind === n.kind)); // a state, not an event: its last word
   return all.length > MAX_KEPT_NOTICES ? all.slice(all.length - MAX_KEPT_NOTICES) : all;
 }
 
