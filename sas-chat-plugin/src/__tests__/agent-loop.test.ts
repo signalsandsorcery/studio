@@ -132,6 +132,7 @@ describe('AgentLoop', () => {
     await loop.run('now the drums');
     const turns = executor.mock.calls.map((call) => call[3]);
     expect(turns.map(({ request }) => request)).toEqual(['make a bass and a pad', 'make a bass and a pad', 'now the drums']);
+    expect(turns[1].askedAt).toBe(turns[0].askedAt);
     expect(turns[0].runId).toMatch(/^run_[A-Za-z0-9-]{1,64}$/);
     expect(turns[1].runId).toBe(turns[0].runId);
     expect(turns[2].runId).not.toBe(turns[0].runId);
@@ -163,7 +164,7 @@ describe('AgentLoop', () => {
 
     expect(result.text).toBe('There are 2 tracks.');
     expect(result.iterations).toBe(2);
-    expect(executor).toHaveBeenCalledWith('scene_get_tracks', {}, expect.any(Function), { runId: expect.any(String), request: 'list tracks' });
+    expect(executor).toHaveBeenCalledWith('scene_get_tracks', {}, expect.any(Function), { runId: expect.any(String), request: 'list tracks', askedAt: expect.any(Number) });
 
     // Event sequence: turn 1 wraps an llm call + the tool call,
     // turn 2 wraps a second llm call → final_text.

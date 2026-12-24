@@ -97,8 +97,8 @@ export interface ExecuteOptions {
    * step. Ignored on legacy projects.
    */
   coreGroup?: string;
-  /** What the musician asked for, on a call that belongs to an agent's turn: the turn's undo step is called by it. */
-  coreRequest?: string;
+  /** What the musician asked for and when, on a call that belongs to an agent's turn. */
+  coreAsked?: CoreWriteContext['asked'];
 }
 
 // S-390: the execute context (and its AsyncLocalStorage) moved to ./execute-context so the event bus can read it
@@ -607,13 +607,13 @@ export class ToolRegistry {
     // intents get); nested calls inherit it with the execute context.
     const outer = coreOpen && inheritedContext !== undefined ? currentCoreWrite() : undefined;
     if (outer) outer.partOfMore = true;
-    const coreWrite: CoreWriteContext | undefined = coreOpen ? outer ?? coreWriteContextFor(actor, intentId, options?.coreGroup, options?.coreRequest) : undefined;
+    const coreWrite: CoreWriteContext | undefined = coreOpen ? outer ?? coreWriteContextFor(actor, intentId, options?.coreGroup, options?.coreAsked) : undefined;
     const runWithContext = <R>(fn: () => Promise<R>): Promise<R> =>
       executeContextStorage.run({ provenance, actor, intentId }, () =>
         coreWrite !== undefined
           ? runInCoreWrite(coreWrite, () => runWithConsentScope(consentScope, fn)).finally(() => {
               // Last, because the writes of the call have names of their own and the newest name counts.
-              if (coreWrite.group !== undefined && coreWrite.request !== undefined) nameCoreGroup(coreWrite.group, coreWrite.request);
+              if (coreWrite.group !== undefined && coreWrite.asked?.request !== undefined) nameCoreGroup(coreWrite.group, coreWrite.asked.request);
             })
           : runWithConsentScope(consentScope, fn)
       );

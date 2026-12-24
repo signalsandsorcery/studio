@@ -102,20 +102,20 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
     mockGet.mockReturnValue({ name: 'scene_create', scope: 'project' });
     mockExecute.mockResolvedValue({ success: true, action: 'scene_create', message: 'ok' });
     const host = new PluginHostImpl('@bridge/turn');
-    const asked = (request: string) => host.executeAppTool('scene_create', {}, { provenance: 'agent', runId: 'run_1', request });
+    const asked = (request: string) => host.executeAppTool('scene_create', {}, { provenance: 'agent', runId: 'run_1', request, askedAt: 7 });
     const passed = (): Record<string, unknown> => mockExecute.mock.calls.at(-1)[2];
     await asked('a bass');
-    expect(passed()).not.toHaveProperty('coreRequest');
+    expect(passed()).not.toHaveProperty('coreAsked');
     const { setCurrentCoreProject } = await import('../core-project-state');
     const { coreState } = await import('./fixtures/core-s4-fake-core');
     setCurrentCoreProject(coreState());
     try {
       await asked('make a bass\n  and a pad');
-      expect(passed()).toMatchObject({ coreRequest: 'make a bass and a pad', actor: { runId: 'run_1' } });
+      expect(passed()).toMatchObject({ coreAsked: { request: 'make a bass and a pad', at: 7 }, actor: { runId: 'run_1' } });
       await asked('x'.repeat(500));
-      expect(passed().coreRequest).toBe(`${'x'.repeat(59)}…`);
+      expect(passed().coreAsked).toEqual({ request: `${'x'.repeat(59)}…`, at: 7 });
       await host.executeAppTool('scene_create', {}, { provenance: 'agent', runId: 'not a run', request: 'a bass' });
-      expect(passed()).not.toHaveProperty('coreRequest');
+      expect(passed()).not.toHaveProperty('coreAsked');
     } finally {
       setCurrentCoreProject(null);
     }

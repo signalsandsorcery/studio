@@ -1908,12 +1908,13 @@ export interface PluginHost {
    *
    * `opts.runId` names the agent's turn: every change of the calls that carry the same one is ONE step for the
    * musician's Undo. `run_` and at most 64 letters, digits or dashes; another shape is ignored. `opts.request` is what
-   * the musician asked for, in their words: the step is called by it.
+   * the musician asked for, in their words: the step is called by it. `opts.askedAt` is when they did (`Date.now()`):
+   * asked to undo, the turn never takes back what somebody changed after that.
    */
   executeAppTool(
     name: string,
     params: Record<string, unknown>,
-    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string }
+    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
   ): Promise<PluginAppToolResult>;
 
   // --- Host capabilities (SDK 3.26.0, mirrored ahead of the bump: S-522) ---

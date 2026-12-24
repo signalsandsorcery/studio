@@ -231,8 +231,8 @@ export function nameCoreEdit(seq: number, intents: readonly CoreIntent[]): void 
 
 /** The same for a call of the panel strip, once the document holds it as `seq`. */
 export function nameCorePanelEdit(seq: number, method: string): void {
-  const { group, request } = currentCoreWrite() ?? {};
-  if (group !== undefined && request !== undefined) noteCoreGroupWrite(group, seq);
+  const { group, asked } = currentCoreWrite() ?? {};
+  if (group !== undefined && asked?.request !== undefined) noteCoreGroupWrite(group, seq);
   const name = PANEL_EDITS[method];
   if (name !== undefined && !names.get(keyOf(seq))?.given) keep(seq, { name, given: false });
 }

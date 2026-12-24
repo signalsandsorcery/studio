@@ -527,7 +527,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     params: Record<string, unknown>,
     // `runId` names the agent turn this call belongs to: on a core project the turn's intents undo as ONE step
     // (`plan:<runId>`), called by `request`, the musician's words. The chat passes both with every call of a turn.
-    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string }
+    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
   ): Promise<PluginAppToolResult> {
     const entryGuard = getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(name)
       ? composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard('The original plugin read project was closed or reopened.')) : undefined;
@@ -589,7 +589,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
               // Re-read N7: honoured only on a core project and only as a valid run id (run-recorder's grammar).
               ...(runId !== undefined ? { runId } : {}),
             },
-            ...(runId !== undefined && request ? { coreRequest: request } : {}),
+            ...(runId !== undefined ? { coreAsked: { ...(request ? { request } : {}), ...(Number.isFinite(opts?.askedAt) ? { at: opts?.askedAt } : {}) } } : {}),
           }
     );
 

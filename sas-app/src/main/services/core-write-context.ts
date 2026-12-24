@@ -57,7 +57,7 @@ export const READ_YOUR_WRITES_BOUND_MS = 2_000;
 export const VIEW_MAY_LAG = 'The change is applied; the project view may take a moment to show it.';
 
 /** The context a top-level call opens (see the header for the group rule). */
-export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string, request?: string): CoreWriteContext {
+export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string, asked?: CoreWriteContext['asked']): CoreWriteContext {
   const explicit = gesture !== undefined ? coreGroupToken(gesture) : null;
   const runId =
     actor.kind === 'agent' && actor.runId !== undefined && actor.runId.trim() !== '' && (openRun(actor.runId) || pluginTurn(actor)) ? actor.runId : undefined;
@@ -69,7 +69,7 @@ export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: st
     ...(group ? { group } : {}),
     ...(runId !== undefined ? { runId } : {}),
     ...(runId !== undefined && pluginTurn(actor) ? { turn: true as const } : {}),
-    ...(request !== undefined ? { request } : {}),
+    ...(asked !== undefined ? { asked } : {}),
     ...(projectRef !== undefined ? { projectRef } : {}),
     seqs: [],
   };

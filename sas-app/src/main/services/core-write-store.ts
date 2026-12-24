@@ -24,8 +24,8 @@ export interface CoreWriteContext {
   partOfMore?: boolean;
   /** The call belongs to a panel's turn: its run takes back an earlier step, but never what it wrote itself. */
   turn?: true;
-  /** What the musician asked for: the name of the whole turn's Undo step, whatever its calls are called. */
-  request?: string;
+  /** What the musician asked for, the name of the whole turn's Undo step, and when (ms): Undo in the turn stops there. */
+  asked?: { request?: string; at?: number };
   /** What the musician calls the whole call: the name of its Undo step. */
   stepName?: string;
 }

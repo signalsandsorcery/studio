@@ -103,6 +103,8 @@ export interface AgentTurn {
   runId: string;
   /** What was asked for: the step is called by it. */
   request: string;
+  /** When it was asked: an undo leaves alone what the musician changed after that. */
+  askedAt: number;
 }
 
 export type ToolExecutor = (
@@ -543,7 +545,7 @@ export class AgentLoop {
     emit: (event: AgentLoopEvent) => void,
     abortSignal: Promise<'aborted'>
   ): Promise<AgentLoopResult> {
-    const turn: AgentTurn = { runId: `run_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, request: userMessage };
+    const turn: AgentTurn = { runId: `run_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, request: userMessage, askedAt: Date.now() };
     // Race a promise against the run's abort signal. Original rejections are
     // captured and rethrown (existing error paths unchanged); when the abort
     // wins, the abandoned promise chain is already settled-capture-wrapped so

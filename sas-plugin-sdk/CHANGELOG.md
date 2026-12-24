@@ -6,8 +6,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## Next — My sounds, and alternatives say when they wait
 
-- **`executeAppTool` `opts.runId?`** and **`opts.request?`**: the calls of one agent turn are one step for Undo,
-  called by what the musician asked for. A host that does not know them ignores them.
+- **`executeAppTool` `opts.runId?`**, **`opts.request?`** and **`opts.askedAt?`**: the calls of one agent turn are
+  one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
 - **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.

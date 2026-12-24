@@ -339,13 +339,20 @@ describe('a core project open', () => {
   });
 
   describe('one request to the chat', () => {
-    const turn = (runId: string, request: string) => ({
-      actor: { participantId: 'plugin:sas-chat', kind: 'agent', surface: 'plugin', verified: true, runId } as Actor, coreRequest: request,
+    /** Names of steps outlive a test, by number: each test counts from its own. */
+    let openings = 0;
+    const openSong = (): ReturnType<typeof installFakeCore> => {
+      const fake = new FakeCore();
+      fake.seq = 1_000 * ++openings;
+      return installFakeCore(fake);
+    };
+    const turn = (runId: string, request: string, at?: number) => ({
+      actor: { participantId: 'plugin:sas-chat', kind: 'agent', surface: 'plugin', verified: true, runId } as Actor, coreAsked: { request, at },
     });
     const undone = (fake: ReturnType<typeof installFakeCore>): unknown[] => fake.calls.filter((c) => c.method === 'intent.undo');
 
     it('is one Undo step, called by the request whatever its calls are called', async () => {
-      const fake = installFakeCore();
+      const fake = openSong();
       const asked = turn('run_one', 'mute the bass and the lead');
       await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, asked);
       fake.now += 60_000;
@@ -357,8 +364,48 @@ describe('a core project open', () => {
       expect(seqs).toBe(2);
     });
 
+    it('is two steps around an edit made by hand in between, each called by the request, the newest first', async () => {
+      openSong();
+      const asked = turn('run_one', 'mute the bass and the lead');
+      const byHand = { provenance: 'user' as const };
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, asked);
+      await registry.execute('dsl_track_mute', { trackId: IDS.lead, mute: true }, byHand);
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: false }, asked);
+      const undone: unknown[] = [];
+      for (let i = 0; i < 3; i++) undone.push((await registry.execute('user_undo', {}, byHand)).changes);
+      expect(undone.map((step) => (step as { label: string }).label)).toEqual(['mute the bass and the lead', 'Mute track', 'mute the bass and the lead']);
+    });
+
+    it('asked to undo, leaves alone what was changed by hand after it was asked', async () => {
+      const fake = openSong();
+      const byHand = { provenance: 'user' as const };
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, byHand);
+      const asked = turn('run_two', 'undo that', fake.now);
+      fake.now += 2_000;
+      await registry.execute('dsl_track_mute', { trackId: IDS.lead, mute: true }, byHand);
+      const refused = await registry.execute('user_undo', {}, asked);
+      expect(refused).toMatchObject({ success: false, error: 'changed_since_asked' });
+      expect(refused.message).toContain('Mute track');
+      expect(undone(fake)).toHaveLength(0);
+      await registry.execute('user_undo', {}, byHand);
+      expect(await registry.execute('user_undo', {}, asked)).toMatchObject({ success: true, changes: { label: 'Mute track' } });
+    });
+
+    it('asked to undo, does nothing when an edit lands while it looks', async () => {
+      const fake = openSong();
+      await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, { provenance: 'user' });
+      const history = fake.coreIntentHistory.bind(fake);
+      jest.spyOn(fake, 'coreIntentHistory').mockImplementation(async (params) => {
+        const seen = await history(params);
+        fake.seq++;
+        return seen;
+      });
+      expect(await registry.execute('user_undo', {}, turn('run_two', 'undo that', fake.now))).toMatchObject({ success: false });
+      expect(await fake.coreIntentHistory({ limit: 1 })).toMatchObject({ data: { undoDepth: 1 } });
+    });
+
     it('takes back the request before it when asked to, and never its own work', async () => {
-      const fake = installFakeCore();
+      const fake = openSong();
       await registry.execute('dsl_track_mute', { trackId: 'Bass', mute: true }, turn('run_one', 'mute the bass'));
       const next = turn('run_two', 'undo that and mute the lead');
       const step = await registry.execute('user_undo', {}, next);

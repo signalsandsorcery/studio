@@ -970,7 +970,7 @@ export class RendererPluginHost implements PluginHost {
     name: string,
     params: Record<string, unknown>,
     // S-522: `runId` (SDK 3.26.0) is forwarded; on a core project main groups the turn's writes under `plan:<runId>`.
-    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string }
+    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
   ): Promise<PluginAppToolResult> {
     return this.invoke<PluginAppToolResult>('executeAppTool', name, params, opts);
   }
