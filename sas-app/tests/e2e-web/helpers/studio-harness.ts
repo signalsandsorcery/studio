@@ -253,3 +253,11 @@ export async function assertMobileBounds(
   expect(metrics.scrollWidth).toBeLessThanOrEqual(maxWidth);
   expect(metrics.clippedButtons).toEqual([]);
 }
+
+/** Opens the Arranger and starts an arrangement. Its panel slides open and carries the button along: a click in that time misses it. */
+export async function startArrangement(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Show arranger' }).click();
+  const start = page.getByTestId('arrangement-start');
+  await still(start);
+  await start.click();
+}

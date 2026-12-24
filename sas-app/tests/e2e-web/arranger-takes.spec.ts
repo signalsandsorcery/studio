@@ -4,6 +4,7 @@ import type { ArrangementLevelsEvent } from '../../src/shared/types/arrangement-
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
 type Reply = { data: { bpm: number; doc: { instances: Record<string, { altPicks?: object }> } } };
@@ -66,8 +67,7 @@ test('arranger takes: the take chosen for a section is heard, saved, and put bac
     await pluginHost.invoke(synth, 'groupTrackAlternatives', [Object.keys(made)]);
     return made;
   }, SYNTH);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   // The scene twice, so that its two takes have their turns.
   const blocks = page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');

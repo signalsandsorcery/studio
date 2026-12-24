@@ -4,6 +4,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady, openPanel, project } from '../flows/studio-page';
 import { projectCommand } from '../flows/project-menu';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 type Arranged = Window & { electronAPI: { arrangement: { 
   getView(): Promise<{ data: { doc: { instances: Record<string, unknown> } } }>;
@@ -48,8 +49,7 @@ test('page actions: a panel moved up in Settings stands above its neighbour, als
 test('page actions: a section copied in the Arranger is one clipboard for the page and its API, and its paste is saved @web', async ({ page }) => {
   const { plugin } = await openNewProject(page, 'Copy');
   await plugin('createTrack', [{ name: 'Melody' }]);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   const blocks = page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');
   await blocks.first().click();
   await page.keyboard.press('ControlOrMeta+c');

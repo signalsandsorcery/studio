@@ -6,6 +6,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -45,8 +46,7 @@ async function song(page: Page): Promise<{ loud: string; soft: string }> {
     }
     return { loud, soft };
   }, BASS);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   return scenes;
 }

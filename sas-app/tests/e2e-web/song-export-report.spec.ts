@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER === '0', 'The sampled sounds are in the engine build only');
 
@@ -10,8 +11,7 @@ async function songInArranger(page: Page, name: string): Promise<void> {
   const { plugin } = await openNewProject(page, name);
   const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low' }]);
   await plugin('writeMidiClip', [id, { notes: [{ pitch: 45, velocity: 110, startBeat: 0, durationBeats: 4 }] }]);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 const openDialog = async (page: Page): Promise<void> => {
