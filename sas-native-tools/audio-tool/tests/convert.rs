@@ -325,6 +325,41 @@ fn refusals() {
 }
 
 #[test]
+fn a_rate_no_sound_has_is_refused_before_any_work() {
+    let p = write_f32("cv-rate.wav", 8_000, &[sine(8_000, 440.0, -12.0, 0.1, 0.0)]);
+    let whole = std::fs::read(&p).unwrap();
+    let at = whole.windows(4).position(|w| w == b"fmt ").unwrap() + 12;
+    let o = scratch("cv-rate-out.wav");
+    for rate in [0u32, 1, 999, 1_536_001, 1_000_000_000] {
+        let mut bytes = whole.clone();
+        bytes[at..at + 4].copy_from_slice(&rate.to_le_bytes());
+        // Its bytes in a second, one channel of 32 bits, so that nothing else is wrong with the header.
+        bytes[at + 4..at + 8].copy_from_slice(&rate.wrapping_mul(4).to_le_bytes());
+        std::fs::write(&p, bytes).unwrap();
+        let v = err_json(&[
+            "convert",
+            "--input",
+            s(&p),
+            "--output",
+            s(&o),
+            "--sample-rate",
+            "48000",
+            "--bit-depth",
+            "32",
+        ]);
+        assert_eq!(v["code"], "AUDIO_FILE_ERROR", "{rate}");
+        assert!(
+            v["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("{rate} Hz")),
+            "{v}"
+        );
+        assert!(!o.exists());
+    }
+}
+
+#[test]
 fn corrupt_input_leaves_no_output() {
     let p = write_f32(
         "cv-cut.wav",

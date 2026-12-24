@@ -96,18 +96,30 @@ pub fn header(path: &Path) -> Result<Header, DecodeError> {
     let spec = hound::WavReader::open(path)
         .map(|r| r.spec())
         .map_err(|e| DecodeError(format!("Could not decode WAV {}: {e}", path.display())))?;
-    if spec.channels == 0 || spec.sample_rate == 0 {
-        return Err(DecodeError(format!(
-            "Could not decode WAV {}: zero channels or sample rate",
-            path.display()
-        )));
-    }
+    usable(path, &spec)?;
     Ok(Header {
         sample_rate: spec.sample_rate,
         channels: usize::from(spec.channels),
         bits_per_sample: u32::from(spec.bits_per_sample),
         float: spec.sample_format == hound::SampleFormat::Float,
     })
+}
+
+/// The sample rates of a sound, Hz. A damaged header may name any number, and the work and the memory of a conversion
+/// grow with the ratio of the rates: from 1 Hz to 48 kHz a small file becomes one that fills the disk.
+const RATES: std::ops::RangeInclusive<f64> = 1_000.0..=1_536_000.0;
+
+/// Refuse a WAV without channels, or at a rate no sound has.
+fn usable(path: &Path, spec: &hound::WavSpec) -> Result<(), DecodeError> {
+    if spec.channels == 0 || !RATES.contains(&f64::from(spec.sample_rate)) {
+        return Err(DecodeError(format!(
+            "Could not decode WAV {}: {} channels at {} Hz",
+            path.display(),
+            spec.channels,
+            spec.sample_rate
+        )));
+    }
+    Ok(())
 }
 
 /// Read a WAV file (integer PCM 8-32 bit or 32-bit float, any channel count) or an AIFF /
@@ -130,12 +142,7 @@ where
         |e: hound::Error| DecodeError(format!("Could not decode WAV {}: {e}", path.display()));
     let mut reader = hound::WavReader::open(path).map_err(fail)?;
     let spec = reader.spec();
-    if spec.channels == 0 || spec.sample_rate == 0 {
-        return Err(DecodeError(format!(
-            "Could not decode WAV {}: zero channels or sample rate",
-            path.display()
-        )));
-    }
+    usable(path, &spec)?;
     let nch = usize::from(spec.channels);
     let mut state = start(spec.sample_rate, nch);
     let mut buf = vec![0.0f32; nch];
@@ -296,7 +303,8 @@ mod aiff {
         if channels == 0 {
             return Err(bad(path, "zero channels"));
         }
-        if !(rate.is_finite() && rate >= 1.0 && rate <= f64::from(u32::MAX)) {
+        // Not a number is in no range.
+        if !RATES.contains(&rate) {
             return Err(bad(path, "invalid sample rate"));
         }
         let (bits, width) = match encoding {
