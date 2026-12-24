@@ -90,12 +90,12 @@ afterEach(() => {
 });
 
 describe('runTimeSignatureChange — gates', () => {
-  it('warns "Select SCENE" and dispatches no IPC when there is no active scene', async () => {
+  it('warns "Choose a scene first" and dispatches no IPC when there is no active scene', async () => {
     const toast = installToast();
     const api = installApi();
     await runTimeSignatureChange('3/4', makeDeps({ scene: null }));
 
-    expect(toast.warning).toHaveBeenCalledWith('Select SCENE');
+    expect(toast.warning).toHaveBeenCalledWith('Choose a scene first');
     expect(api.scene.setTimeSignature).not.toHaveBeenCalled();
   });
 

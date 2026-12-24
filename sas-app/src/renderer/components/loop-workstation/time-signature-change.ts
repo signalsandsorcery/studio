@@ -16,6 +16,7 @@
 
 import { tryParseTimeSignature } from '../../../shared/utils/time-signature';
 import type { Key } from '../../../music-engine/models/LoopProject';
+import { CHOOSE_A_SCENE } from '../../hooks/useChosenScene';
 
 /** The slice of the active Scene the flow reads (schema: models/LoopProject). */
 export interface TimeSignatureSceneSnapshot {
@@ -28,7 +29,7 @@ export interface TimeSignatureSceneSnapshot {
 export interface TimeSignatureChangeDeps {
   /** The originating opening and edit still own this scene. */
   current(): boolean;
-  /** The active scene at gesture time (null → "Select SCENE" warning). */
+  /** The active scene at gesture time (null → the CHOOSE_A_SCENE warning). */
   scene: TimeSignatureSceneSnapshot | null;
   /**
    * The Bars picker's EXACT lock predicate (scene has tracks or audio
@@ -94,7 +95,7 @@ export async function runTimeSignatureChange(
   const { scene, locked, current } = deps;
   if (!current()) return;
   if (!scene) {
-    window.toast?.warning('Select SCENE');
+    window.toast?.warning(CHOOSE_A_SCENE);
     return;
   }
   if (locked) {
