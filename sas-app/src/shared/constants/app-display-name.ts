@@ -1,3 +1,5 @@
+import { IDENTITY } from '../app-identity';
+
 /**
  * The app's display name (D-769, Steve: "go with \"Signals & Sorcery Studio\"").
  *
@@ -11,4 +13,4 @@
  * moves userData and the keychain service, and users would lose their data and sign-in tokens
  * (guard: src/main/__tests__/app-identity-guard.test.ts).
  */
-export const APP_DISPLAY_NAME = 'Signals & Sorcery Studio';
+export const APP_DISPLAY_NAME = IDENTITY.displayName;

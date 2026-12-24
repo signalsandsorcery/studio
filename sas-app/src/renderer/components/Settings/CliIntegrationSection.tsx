@@ -20,6 +20,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { IDENTITY } from '../../../shared/app-identity';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import { ToolPortNotice, useToolPortNotice } from '../ToolPortNotice';
 import { plainError } from '../../../shared/plain-error';
@@ -190,8 +191,8 @@ export const CliIntegrationSection: React.FC = () => {
     return (
       <div className="text-xs text-gray-400">
         On Linux the <code>sas</code> command comes with the .deb package. You can also drive{' '}
-        {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
-        or MCP (<code>localhost:19100/sse</code>).
+        {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:{IDENTITY.ports.api}/api/v1/execute</code>)
+        or MCP (<code>localhost:{IDENTITY.ports.mcp}/sse</code>).
         <ToolPortNotice notice={toolPortTaken} />
       </div>
     );

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { IDENTITY } from '../../shared/app-identity';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { logoutFromClerk } from '../store/slices/authSlice';
@@ -345,7 +346,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                 <div className="p-3 bg-dark-bg border border-gray-700 rounded">
                   <p className="text-xs font-medium text-gray-300 mb-2">How it works:</p>
                   <ol className="text-xs text-gray-400 space-y-1.5 list-decimal list-inside">
-                    <li>The app automatically starts a native MCP server on <span className="font-mono text-gray-300">port 19100</span></li>
+                    <li>The app automatically starts a native MCP server on <span className="font-mono text-gray-300">port {IDENTITY.ports.mcp}</span></li>
                     <li>A discovery file is written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
                     <li>Your AI agent connects to the SSE endpoint and can execute music production workflows</li>
                   </ol>
@@ -354,13 +355,13 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                   <p className="text-xs font-medium text-gray-300 mb-2">Claude Code</p>
                   <p className="text-xs text-gray-400 mb-1">Run this in your terminal (not inside Claude Code):</p>
                   <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
-                    claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+                    claude mcp add {IDENTITY.folder} -t sse -- http://localhost:{IDENTITY.ports.mcp}/sse
                   </p>
                   <p className="text-xs text-gray-400 mb-3">Then start a new Claude Code session.</p>
                   <p className="text-xs font-medium text-gray-300 mb-2">Other MCP-compatible agents</p>
                   <p className="text-xs text-gray-400 mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
                   <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
-                    http://localhost:19100/sse
+                    http://localhost:{IDENTITY.ports.mcp}/sse
                   </p>
                   <p className="text-xs text-gray-400">A discovery file is also written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
                 </div>

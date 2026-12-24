@@ -24,6 +24,7 @@ import {
   type CliInstallStatus,
   type InstallResult,
 } from './services/cli-installer';
+import { IDENTITY } from '../shared/app-identity';
 import { windowsChange, windowsStatus } from './services/cli-installer-windows';
 
 /**
@@ -43,6 +44,8 @@ function resolveInstallParams(): { appExe: string; cliEntry: string; version: st
     : path.join(app.getAppPath(), 'dist', 'cli', 'sas.js');
   return { appExe, cliEntry, version: app.getVersion() };
 }
+
+const NOT_FROM_A_TEST: InstallResult = { ok: false, error: 'This is a test build. The sas command stays with your normal Studio.', code: 'unsupported-platform' };
 
 export function registerCliInstallIpc(): void {
   ipcMain.handle('cli:getStatus', async (): Promise<CliInstallStatus> => {
@@ -64,6 +67,7 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:install', async (): Promise<InstallResult> => {
+    if (IDENTITY.test) return NOT_FROM_A_TEST;
     if (process.platform === 'win32') return windowsChange('add', resolveInstallParams());
     if (process.platform !== 'darwin') {
       return { ok: false, error: 'CLI install is only supported on macOS and Windows.', code: 'unsupported-platform' };
@@ -73,6 +77,7 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:installUserLocal', async (): Promise<InstallResult> => {
+    if (IDENTITY.test) return NOT_FROM_A_TEST;
     if (process.platform !== 'darwin') {
       return { ok: false, error: 'User-local install is only supported on macOS today.', code: 'unsupported-platform' };
     }
@@ -81,6 +86,7 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:uninstall', async (): Promise<InstallResult> => {
+    if (IDENTITY.test) return NOT_FROM_A_TEST;
     if (process.platform === 'win32') return windowsChange('remove', resolveInstallParams());
     if (process.platform !== 'darwin') {
       return { ok: false, error: 'CLI uninstall is only supported on macOS and Windows.', code: 'unsupported-platform' };
@@ -89,6 +95,7 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:uninstallUserLocal', async (): Promise<InstallResult> => {
+    if (IDENTITY.test) return NOT_FROM_A_TEST;
     if (process.platform !== 'darwin') {
       return { ok: false, error: 'User-local uninstall is only supported on macOS today.', code: 'unsupported-platform' };
     }

@@ -20,7 +20,7 @@ import * as net from 'net';
 import { app } from 'electron';
 import { findAvailablePort } from '../../audio-engine/port-utils';
 import { setAudioEnginePort } from '../../audio-engine/port-registry';
-import { getNativeBinaryArchDir, logsDirUnder, withExecutableExtension } from '../../shared/paths';
+import { engineHomeUnder, getNativeBinaryArchDir, logsDirUnder, withExecutableExtension } from '../../shared/paths';
 import { DEFAULT_BUFFER_SIZE, OUTPUT_DEVICE_STORE_KEY, isUsableOutputDeviceId } from '../../shared/constants/audio-buffer';
 import {
   trackEngineStartSuccess,
@@ -70,6 +70,7 @@ import {
 } from './engine-capabilities';
 import { getEngineDiagnostics, type CoreRequest } from './diagnostics/diagnostics-service';
 import { stagedHostChild } from './core-plugin-host-path';
+import { IDENTITY } from '../../shared/app-identity';
 import { coreRenderCacheDirUnder, ensureCoreRenderCacheDir } from './core-render-cache';
 import { TRIAL_METHOD_REFUSED, noteTrialCoreRenderCacheDir } from './trial-core-guards';
 import { appDiag } from './diagnostics/diag-log';
@@ -286,7 +287,7 @@ export class AudioEngineManager {
   private process: ChildProcess | null = null;
   private windowsProcess: WindowsEngineGeneration | null = null;
   private windowsStartEpoch = 0;
-  private port: number = 9998;
+  private port: number = IDENTITY.ports.engine;
   private isStarting: boolean = false;
   private startupPromise: Promise<AudioEngineStatus> | null = null; // Singleton lock for startup
   private restartAttempts: number = 0;
@@ -330,7 +331,7 @@ export class AudioEngineManager {
   constructor(port?: number, private readonly windowsOwner?: WindowsEngineOwner | null) {
     this.bootAt = Date.now();
     const envPort = process.env.SAS_AUDIO_ENGINE_PORT;
-    this.port = port ?? (envPort ? parseInt(envPort, 10) : 9998);
+    this.port = port ?? (envPort ? parseInt(envPort, 10) : IDENTITY.ports.engine);
   }
 
   static getInstance(): AudioEngineManager {
@@ -499,7 +500,10 @@ export class AudioEngineManager {
 
     // S-481: the core's build and crash-log folder (production requires --crash-log; a lab core has none).
     const coreBuild: CoreBuild = this.expectedCoreBuild();
-    const crashLogDir = coreBuild === 'production' ? this.prepareCoreCrashLogDir() : null;
+    const engineHome = engineHomeUnder(app.getPath('home'));
+    // The engine keeps recordings only when the folder it names for them is there. In the normal home the app has made it.
+    if (IDENTITY.test) fs.mkdirSync(path.join(engineHome, 'Library', 'Application Support', 'signals-and-sorcery'), { recursive: true, mode: 0o700 });
+    const crashLogDir = coreBuild === 'production' ? this.prepareCoreCrashLogDir(engineHome) : null;
     // S-509 (L5 S8): the proof harness runs a lab core with its scratch dir as the lab root (SAS_CORE_LAB_ROOT).
     const lab = coreLabRootFromEnv(process.env[CORE_LAB_ROOT_ENV], coreBuild, app.isPackaged);
     if (lab?.ignored && log) console.warn(`[AudioEngineManager] ${lab.ignored}`);
@@ -540,7 +544,7 @@ export class AudioEngineManager {
     if (coreBuild === 'production') {
       // A folder that cannot be made throws: the launch is refused rather than let the core fall back to the C++ folder.
       // S-553: ~/Library/Application Support/sas-core/render-cache-core, outside the S&S folder.
-      settings.renderCacheDir = ensureCoreRenderCacheDir(coreRenderCacheDirUnder(app.getPath('home')), app.getPath('home'));
+      settings.renderCacheDir = ensureCoreRenderCacheDir(coreRenderCacheDirUnder(engineHome), engineHome);
       const child = stagedHostChild(this.getBinaryPath(profile));
       settings.pluginHost = child.path;
       if (log) console.log(child.path ? `[AudioEngineManager] plugin host child: ${child.path}` : `[AudioEngineManager] engine core without plugin hosting: ${child.why}`);
@@ -564,7 +568,7 @@ export class AudioEngineManager {
     return {
       binaryPath: this.getBinaryPath(profile),
       args: profile.args(port, settings),
-      env: profile.env(process.env, settings),
+      env: profile.env(IDENTITY.test ? { ...process.env, HOME: engineHome } : process.env, settings),
       coreBuild,
       crashLogDir,
       diagFlags,
@@ -1186,10 +1190,10 @@ export class AudioEngineManager {
    * `~/Library/Logs` on macOS (beside the C++ engine's `sas-engine-crash-<pid>.log`), the app's logs folder
    * elsewhere.
    */
-  private prepareCoreCrashLogDir(): string {
+  private prepareCoreCrashLogDir(engineHome: string): string {
     const dir =
       process.platform === 'darwin'
-        ? path.join(app.getPath('home'), 'Library', 'Logs')
+        ? path.join(engineHome, 'Library', 'Logs')
         : logsDirUnder(app.getPath('home'), app.getPath('userData'));
     // Linux: the logs folder is private state (0700), as the crash logger makes it.
     fs.mkdirSync(dir, { recursive: true, ...(process.platform === 'linux' ? { mode: 0o700 } : {}) });

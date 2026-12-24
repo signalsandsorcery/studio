@@ -12,6 +12,7 @@ import { app } from 'electron';
 import Store from 'electron-store';
 import { v4 as uuidv4 } from 'uuid';
 
+import { IDENTITY } from '../../shared/app-identity';
 import { getOrCreateFunnelId } from '../auth/funnel-id';
 
 // GA4 Configuration.
@@ -128,11 +129,12 @@ function getInstallationId(): string {
  * Check if analytics should be disabled
  * - Disabled in development (non-packaged) builds
  * - Can force-enable in dev with ENABLE_DEV_ANALYTICS=true
+ * - Disabled in a test build
  * - Can force-disable anywhere with DISABLE_ANALYTICS=true
  */
 function isDisabled(): boolean {
   // Explicit disable always wins
-  if (process.env.DISABLE_ANALYTICS === 'true') {
+  if (process.env.DISABLE_ANALYTICS === 'true' || IDENTITY.test) {
     return true;
   }
 

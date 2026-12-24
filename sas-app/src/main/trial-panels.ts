@@ -8,6 +8,11 @@ export interface TrialBuiltin { plugin: GeneratorPlugin; manifest: PluginManifes
 
 export const TRIAL_BUILTINS: readonly TrialBuiltin[] = [];
 
+/** Why the project at this place is not opened or made, or null. A test build leaves the normal Studio's projects alone. */
+export function projectRefusal(_file: string, _home: string): string | null {
+  return null;
+}
+
 /** Called once, before the window is made. */
 export function startTrialPanels(): void {
   // Nothing is being tried.

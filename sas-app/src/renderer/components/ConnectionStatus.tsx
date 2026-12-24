@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { IDENTITY } from '../../shared/app-identity';
 import { CheckCircle, AlertCircle, Download, Loader2, Play, RefreshCw, Info, ChevronRight, Copy, Check } from 'lucide-react';
 import { useConnection } from '../contexts/ConnectionContext';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
@@ -507,7 +508,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
               </div>
               <ToolPortNotice notice={toolPortTaken} />
               <div className="text-xs text-sas-muted">
-                SSE on port 19100 · Connect a coding agent (Claude Code, Cursor, etc.) to use agent workflows.
+                SSE on port {IDENTITY.ports.mcp} · Connect a coding agent (Claude Code, Cursor, etc.) to use agent workflows.
               </div>
               {true && (
                 <>
@@ -525,12 +526,12 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <p className="text-xs text-sas-muted mb-1">Run this in your terminal (not inside Claude Code):</p>
                         <div className="relative">
                           <div className="text-xs font-mono text-sas-text bg-black/30 p-2 rounded-sm pr-8">
-                            claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+                            claude mcp add {IDENTITY.folder} -t sse -- http://localhost:{IDENTITY.ports.mcp}/sse
                           </div>
                           <button
                             onClick={() => {
                               navigator.clipboard.writeText(
-                                'claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse'
+                                `claude mcp add ${IDENTITY.folder} -t sse -- http://localhost:${IDENTITY.ports.mcp}/sse`
                               );
                               setCopiedPrompt(true);
                               setTimeout(() => setCopiedPrompt(false), 2000);
@@ -547,7 +548,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <p className="text-xs font-medium text-sas-text mb-1.5">Other MCP-compatible agents</p>
                         <p className="text-xs text-sas-muted mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
                         <div className="text-xs font-mono text-sas-text bg-black/30 p-2 rounded-sm">
-                          http://localhost:19100/sse
+                          http://localhost:{IDENTITY.ports.mcp}/sse
                         </div>
                         <p className="text-xs text-sas-muted mt-1">A discovery file is also written to <span className="font-mono">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
                       </div>

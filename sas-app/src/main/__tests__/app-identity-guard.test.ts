@@ -15,6 +15,8 @@ import * as path from 'path';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 const APP_ROOT = path.resolve(__dirname, '../../..');
+/** A test build has a name of its own; no published app contains these files (scripts/__tests__/trial-panels-guard.test.ts). */
+const TEST_BUILD = path.join(APP_ROOT, 'src/main/trial/');
 
 interface PackageJson {
   name?: string;
@@ -61,7 +63,7 @@ describe('app identity (D-769 phase 1: the display name moves, the identity does
   });
 
   it('no app source calls app.setName() (it moves userData and the keychain service like a productName)', () => {
-    const offenders = sourceFiles(path.join(APP_ROOT, 'src')).filter((file) => /\bapp\.setName\s*\(/.test(withoutComments(fs.readFileSync(file, 'utf8'))));
+    const offenders = sourceFiles(path.join(APP_ROOT, 'src')).filter((file) => !file.startsWith(TEST_BUILD) && /\bapp\.setName\s*\(/.test(withoutComments(fs.readFileSync(file, 'utf8'))));
     expect(offenders.map((f) => path.relative(APP_ROOT, f))).toEqual([]);
   });
 });

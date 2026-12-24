@@ -8,7 +8,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { llmLogsDirUnder } from '../../shared/paths';
+import { agentRecordsDirUnder, llmLogsDirUnder } from '../../shared/paths';
 import { app } from 'electron';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
 
@@ -70,7 +70,7 @@ class LLMRequestLogger {
       this.logDir = llmLogsDirUnder(app.getPath('home'), app.getPath('userData'));
       // Guard: never write inside an asar archive (macOS and Windows; Linux logs are never under the app)
       if (process.platform !== 'linux' && this.logDir.includes('.asar')) {
-        this.logDir = path.join(os.homedir(), '.signals-and-sorcery', 'llm-logs');
+        this.logDir = path.join(agentRecordsDirUnder(os.homedir()), 'llm-logs');
         console.warn(`[LLMRequestLogger] Detected asar path, falling back to: ${this.logDir}`);
       }
       this.ensureLogDir();

@@ -5,6 +5,7 @@
  */
 import * as os from 'os';
 import * as path from 'path';
+import { IDENTITY } from '../../../shared/app-identity';
 
 /** The default destination: ~/Music/Signals & Sorcery Exports. */
 export function defaultExportFolder(): string {
@@ -15,5 +16,5 @@ export function defaultExportFolder(): string {
   } catch {
     music = path.join(os.homedir(), 'Music');
   }
-  return path.join(music, 'Signals & Sorcery Exports');
+  return path.join(music, IDENTITY.exports);
 }

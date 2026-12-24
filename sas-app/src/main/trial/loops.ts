@@ -84,6 +84,8 @@ async function place(maker: LoopMaker, sceneId: string, bars: number, name: stri
   }
 }
 
+export { normalProjectRefusal as projectRefusal } from './apart';
+
 let started = false;
 /** Called once, before the window is made: the window's page gets the panel's own door. */
 export function startTrialPanels(): void {

@@ -55,6 +55,7 @@ import {
   getPrerequisiteChain,
 } from './services/prerequisite-graph';
 import { resolveGoalToTool } from './services/goal-router';
+import { IDENTITY } from '../shared/app-identity';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ interface ExecuteRequest {
 // Server
 // ---------------------------------------------------------------------------
 
-const DEFAULT_PORT = 7655;
+const DEFAULT_PORT = IDENTITY.ports.api;
 const MAX_PORT_RETRIES = 5;
 /** This computer only, unless opened to the network on purpose. */
 const bindHost = (): string => process.env.SAS_API_BIND_HOST || '127.0.0.1';

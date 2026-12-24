@@ -5,7 +5,9 @@
  * read by getSharedEngine() when creating a connection.
  */
 
-const DEFAULT_PORT = 9998;
+import { IDENTITY } from '../shared/app-identity';
+
+const DEFAULT_PORT = IDENTITY.ports.engine;
 
 let activePort: number = DEFAULT_PORT;
 

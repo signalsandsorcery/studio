@@ -18,7 +18,7 @@ import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { app } from 'electron';
 import Store from 'electron-store';
-import { getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
+import { APP_NAME, getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
 
 /** Importing this module must not open settings; preserve one store per module on first use. */
 let store: Store | undefined;
@@ -64,10 +64,10 @@ export class AudioToolInstallerService {
 
   private static readonly INSTALL_SUBPATH =
     process.platform === 'darwin'
-      ? 'Library/Application Support/signals-and-sorcery/bin/audio-tool'
+      ? `Library/Application Support/${APP_NAME}/bin/audio-tool`
       : process.platform === 'win32'
-        ? 'AppData/Roaming/signals-and-sorcery/bin/audio-tool'
-        : '.config/signals-and-sorcery/bin/audio-tool';
+        ? `AppData/Roaming/${APP_NAME}/bin/audio-tool`
+        : `.config/${APP_NAME}/bin/audio-tool`;
 
   /**
    * Install directory left behind by older builds, beside today's. We sweep it best-effort on first launch — frees
@@ -85,7 +85,7 @@ export class AudioToolInstallerService {
       // Honor %APPDATA% (Electron appData) rather than home + 'AppData/Roaming'
       // so redirected profiles install beside the rest of the app's data
       // (matches getConsistentUserDataPath in shared/paths).
-      return path.join(app.getPath('appData'), 'signals-and-sorcery', 'bin', 'audio-tool');
+      return path.join(app.getPath('appData'), APP_NAME, 'bin', 'audio-tool');
     }
     const homeDir = app.getPath('home');
     return path.join(homeDir, this.INSTALL_SUBPATH);

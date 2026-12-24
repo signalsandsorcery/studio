@@ -8,10 +8,11 @@
 
 import * as os from 'os';
 import * as path from 'path';
+import { IDENTITY } from './app-identity';
 import { type Env, xdgBase } from './xdg';
 
 // App name - ALWAYS use this for consistency across dev/prod
-export const APP_NAME = 'signals-and-sorcery';
+export const APP_NAME = IDENTITY.folder;
 
 /**
  * Get the consistent user data path regardless of dev/prod mode
@@ -29,6 +30,14 @@ export function getConsistentUserDataPath(): string {
     // Linux and others: Electron's userData, `$XDG_CONFIG_HOME/<app>` (an absolute value only), else ~/.config/<app>
     return path.posix.join(xdgBase('XDG_CONFIG_HOME', homeDir, process.env), APP_NAME);
   }
+}
+
+/**
+ * The home the engine is given. It keeps recordings, its list of plug-ins and its renders below it, in folders that it names
+ * itself, so a test build gives it another one. Plug-ins are found all the same: it looks for them in the person's real home.
+ */
+export function engineHomeUnder(homeDir: string): string {
+  return IDENTITY.test ? path.join(getConsistentUserDataPath(), 'engine-home') : homeDir;
 }
 
 /**
@@ -85,7 +94,7 @@ export function runtimeDirUnder(homeDir: string, platform: NodeJS.Platform = pro
  * (a container, cron, `su`, a service). The app writes to the first only.
  */
 export function runtimeDirsUnder(homeDir: string, platform: NodeJS.Platform = process.platform, env: Env = process.env): string[] {
-  if (platform !== 'linux') return [(platform === 'win32' ? path.win32 : path.posix).join(homeDir, '.signals-and-sorcery')];
+  if (platform !== 'linux') return [(platform === 'win32' ? path.win32 : path.posix).join(homeDir, `.${APP_NAME}`)];
   const fallback = path.posix.join(xdgBase('XDG_STATE_HOME', homeDir, env), APP_NAME, 'run');
   const run = env.XDG_RUNTIME_DIR;
   return run && path.posix.isAbsolute(run) ? [path.posix.join(run, APP_NAME), fallback] : [fallback];
@@ -104,7 +113,7 @@ export function getRuntimeDir(env: Env = process.env): string {
  * state, `$XDG_STATE_HOME/<app>`.
  */
 export function agentRecordsDirUnder(homeDir: string, platform: NodeJS.Platform = process.platform, env: Env = process.env): string {
-  if (platform !== 'linux') return path.join(homeDir, '.signals-and-sorcery');
+  if (platform !== 'linux') return path.join(homeDir, `.${APP_NAME}`);
   return path.posix.join(xdgBase('XDG_STATE_HOME', homeDir, env), APP_NAME);
 }
 

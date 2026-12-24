@@ -5,6 +5,7 @@ import { assertSmokeConnection, assertSmokeRpc, captureSmokeLease, smokeEnabled,
  * EngineClient extends this; the ~150 domain methods live in the subclass and
  * reach the transport via the protected callMethod/callMethodWithTimeout.
  */
+import { IDENTITY } from '../shared/app-identity';
 import { assertCoreOperationCurrent, currentCoreOperationGuard, runInCoreOperationGuard, type CoreOperationGuard } from '../main/services/core-operation-guard';
 import * as net from 'net';
 import { StringDecoder } from 'string_decoder';
@@ -66,7 +67,7 @@ interface EngineWireNotification {
 
 /** Default configuration for the engine connection (the manager records the real port; 9998 is the first of 9998-10010). */
 const DEFAULT_CONFIG: Partial<EngineConfig> = {
-  enginePort: 9998,
+  enginePort: IDENTITY.ports.engine,
 };
 
 /**
@@ -402,7 +403,7 @@ export class EngineClientCore {
         reject(new Error('Engine connection retired (a newer connection replaced it)'));
         return;
       }
-      const port = this.config.enginePort || 9998;
+      const port = this.config.enginePort || IDENTITY.ports.engine;
       assertSmokeConnection(port); // every initial connection and reconnect, before socket creation
       let ownedSocket: net.Socket | null = null;
       let rejectConnection = (): void => undefined;
@@ -706,7 +707,7 @@ export class EngineClientCore {
 
   /** S-327: the engine port this connection talks to. */
   enginePort(): number {
-    return this.config.enginePort || 9998;
+    return this.config.enginePort || IDENTITY.ports.engine;
   }
 
   /**
@@ -901,7 +902,7 @@ export class EngineClientCore {
     params: Record<string, unknown>,
     timeoutMs: number
   ): Promise<EngineResponse> {
-    assertSmokeRpc(this.config.enginePort || 9998, method, params);
+    assertSmokeRpc(this.config.enginePort || IDENTITY.ports.engine, method, params);
     // S-700 (dev-only, never packaged): under SAS_TRIAL_CORE_METHOD_ALLOW a request to any peer (fail closed: the core,
     // an unknown or unnoted port) that is off the trial allowlist is refused here, before it is written (the ONE path every request takes, the checkpoint sender too), with TRIAL_METHOD_REFUSED
     // (trial-core-guards.ts). A one-time allowance is spent only once the write succeeded.
@@ -929,7 +930,7 @@ export class EngineClientCore {
       };
       // S-484 (ADR 0011 D7): the engine core only. r2 (NIT 1): keyed off the process the manager spawned on THIS
       // client's port, not the process-wide profile; an unknown port is never the core.
-      const core = enginePeerKind(this.config.enginePort || 9998) === 'core';
+      const core = enginePeerKind(this.config.enginePort || IDENTITY.ports.engine) === 'core';
       const corr = core ? currentRequestCorr() : undefined;
       if (corr !== undefined) request.corr = corr;
 
@@ -1033,9 +1034,9 @@ export class EngineClientCore {
   /** Store takes stay on one connected core socket. No healing or mutation replay. */
   captureStoreRecordingPeer(stillOwned: () => boolean, mayStart: () => boolean = () => true): Pick<import('./engine-client').EngineClient, 'startStoreRecording' | 'stopRecording'> {
     const socket = this.socket;
-    const port = this.config.enginePort || 9998;
+    const port = this.config.enginePort || IDENTITY.ports.engine;
     const connected = () => !!socket && !socket.destroyed && this.socket === socket &&
-      !this.retired && this.connected && (this.config.enginePort || 9998) === port && enginePeerKind(port) === 'core';
+      !this.retired && this.connected && (this.config.enginePort || IDENTITY.ports.engine) === port && enginePeerKind(port) === 'core';
     const admitted = connected() && stillOwned();
     const once = async <T>(
       method: 'audio.startRecording' | 'audio.stopRecording', params: Record<string, unknown>
@@ -1102,12 +1103,12 @@ export class EngineClientCore {
   captureCoreRecordingLatencyPeer(): CoreRecordingLatencyPeer {
     const caller = currentCoreOperationGuard();
     const socket = this.socket;
-    const port = this.config.enginePort || 9998;
+    const port = this.config.enginePort || IDENTITY.ports.engine;
     const check = (): void => {
       if (!caller) throw new Error('Latency dispatch requires original project authority.');
       caller();
       if (!socket || this.retired || !this.connected || socket.destroyed || this.socket !== socket ||
-          (this.config.enginePort || 9998) !== port || enginePeerKind(port) !== 'core') {
+          (this.config.enginePort || IDENTITY.ports.engine) !== port || enginePeerKind(port) !== 'core') {
         throw new Error('Original latency engine peer is no longer current.');
       }
     };
@@ -1139,10 +1140,10 @@ export class EngineClientCore {
   /** S-669: capture once at original operation admission, never refresh this lease after a reconnect. */
   captureCoreCheckpointPeerLease(): CoreCheckpointPeerLease {
     const socket = this.socket;
-    const port = this.config.enginePort || 9998;
+    const port = this.config.enginePort || IDENTITY.ports.engine;
     const assertCurrent = (): void => {
       if (!socket || this.retired || !this.connected || socket.destroyed || this.socket !== socket ||
-          (this.config.enginePort || 9998) !== port || enginePeerKind(port) !== 'core') {
+          (this.config.enginePort || IDENTITY.ports.engine) !== port || enginePeerKind(port) !== 'core') {
         throw new Error('Original checkpoint engine peer is no longer current.');
       }
     };

@@ -1648,7 +1648,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     toolPortStatus: () =>
       ipcRenderer.invoke('setup:tool-port-status') as Promise<import('../shared/types/tool-port').ToolPortStatus>,
     /** Where the MCP discovery file is written, as shown to the user (shared/paths getRuntimeDir's rule). */
-    mcpDiscoveryFileHint: process.platform === 'linux'
+    mcpDiscoveryFileHint: process.platform === 'linux' || process.argv.some((arg) => arg.startsWith(PRELOAD_DISCOVERY_DIR_ARG))
       ? mcpDiscoveryHintFromArgv(process.argv)
       : '~/.signals-and-sorcery/mcp.json',
     checkSurgeXt: () => ipcRenderer.invoke('setup:check-surge-xt'),

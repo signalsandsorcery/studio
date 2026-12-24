@@ -15,7 +15,7 @@ import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { app } from 'electron';
 import Store from 'electron-store';
-import { getConsistentUserDataPath, getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
+import { APP_NAME, getConsistentUserDataPath, getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
 import type { StemModelInstallResult, StemModelStatus } from '../../shared/types/stem-model-setup.types';
 import { StemSplitterCapability, type StemModelDescriptor } from './stem-splitter-capability';
 import { splitterModelFor } from './stem-splitter-model';
@@ -94,10 +94,10 @@ export class StemSplitterInstallerService {
   // Install location under Application Support (isolated subdirectory to avoid _internal conflicts)
   private static readonly INSTALL_SUBPATH =
     process.platform === 'darwin'
-      ? 'Library/Application Support/signals-and-sorcery/bin/stem-splitter'
+      ? `Library/Application Support/${APP_NAME}/bin/stem-splitter`
       : process.platform === 'win32'
-        ? 'AppData/Roaming/signals-and-sorcery/bin/stem-splitter'
-        : '.config/signals-and-sorcery/bin/stem-splitter';
+        ? `AppData/Roaming/${APP_NAME}/bin/stem-splitter`
+        : `.config/${APP_NAME}/bin/stem-splitter`;
 
   /**
    * Get the directory path of this module.
@@ -115,7 +115,7 @@ export class StemSplitterInstallerService {
       // Honor %APPDATA% (Electron appData) rather than home + 'AppData/Roaming'
       // so redirected profiles install beside the rest of the app's data
       // (matches getConsistentUserDataPath in shared/paths).
-      return path.join(app.getPath('appData'), 'signals-and-sorcery', 'bin', 'stem-splitter');
+      return path.join(app.getPath('appData'), APP_NAME, 'bin', 'stem-splitter');
     }
     const homeDir = app.getPath('home');
     return path.join(homeDir, this.INSTALL_SUBPATH);

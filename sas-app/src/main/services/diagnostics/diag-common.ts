@@ -17,6 +17,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { IDENTITY } from '../../../shared/app-identity';
 import { logsDirUnder } from '../../../shared/paths';
 import type { Env } from '../../../shared/xdg';
 
@@ -153,8 +154,8 @@ export interface DiagFolders {
  * `logsDirUnder`: `<userData>/logs` on Windows, `$XDG_STATE_HOME/<app>/logs` on Linux). */
 export function diagLogRoot(homeDir: string, platform: NodeJS.Platform, userDataDir: string, env: Env = process.env): string {
   return platform === 'darwin'
-    ? path.join(homeDir, 'Library', 'Logs', 'Signals & Sorcery')
-    : path.join(logsDirUnder(homeDir, userDataDir, platform, env), 'Signals & Sorcery');
+    ? path.join(homeDir, 'Library', 'Logs', IDENTITY.logs)
+    : path.join(logsDirUnder(homeDir, userDataDir, platform, env), IDENTITY.logs);
 }
 
 /**

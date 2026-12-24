@@ -15,13 +15,18 @@ function clearTrial(dist) {
   for (const file of trialFilesIn(dist)) if (!file.startsWith('renderer')) fs.rmSync(path.join(dist, file));
 }
 
+/** Puts the files of a test build in the place of the published ones. */
+function putTrial(dist, trial) {
+  for (const [file, its] of Object.entries(trial.main)) fs.writeFileSync(path.join(dist, file), `module.exports = require(${JSON.stringify(its)});\n`);
+}
+
 function build() {
   const trial = trialOf('desktop');
   clearTrial(DIST);
   const { status } = spawnSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', trial ? 'tsconfig.main.try.json' : 'tsconfig.main.json'], { cwd: APP, stdio: 'inherit' });
   if (status !== 0) return status ?? 1;
   if (trial) {
-    fs.writeFileSync(path.join(DIST, 'main/trial-panels.js'), `module.exports = require(${JSON.stringify(trial.main)});\n`);
+    putTrial(DIST, trial);
     console.log('This app is for trying a panel. It cannot be packaged.');
   } else {
     assertNoTrial(DIST);
@@ -29,5 +34,5 @@ function build() {
   return 0;
 }
 
-module.exports = { clearTrial };
+module.exports = { clearTrial, putTrial };
 if (require.main === module) process.exit(build());

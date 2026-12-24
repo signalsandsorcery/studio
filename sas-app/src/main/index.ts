@@ -1,4 +1,5 @@
 import './packaged-smoke-bootstrap';
+import './app-start';
 import { StartupFailureBoundary } from './services/startup-failure-boundary';
 import { storeBeforeQuit } from './services/store-before-quit';
 import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, powerMonitor } from 'electron';
@@ -42,6 +43,7 @@ import { userDataDisagreement } from './user-data-agreement';
 import { isServerMode, serverModeRequested } from './server-mode';
 import { startTrialPanels } from './trial-panels';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
+import { IDENTITY } from '../shared/app-identity';
 
 // S-242 (10-04): installed before ANY handler registers — a project-writing IPC handler waits out an in-flight
 // project open / create / bind (bounded), so no write lands in a half-switched state.
@@ -308,7 +310,7 @@ async function createWindow() {
       nodeIntegration: false,
       ...(isServerMode() ? { backgroundThrottling: false } : {}), // its panels work on though nobody sees them
       // Linux: the real discovery folder (getRuntimeDir) for the UI's text; the sandboxed preload reads its argv.
-      ...(process.platform === 'linux' ? { additionalArguments: [`${DISCOVERY_DIR_ARG}${getRuntimeDir()}`] } : {}),
+      ...(process.platform === 'linux' || IDENTITY.test ? { additionalArguments: [`${DISCOVERY_DIR_ARG}${getRuntimeDir()}`] } : {}),
     },
     // macOS: keep the native frame with inset traffic lights.
     // Windows/Linux: 'hiddenInset' is silently ignored, which leaves the white
@@ -320,6 +322,7 @@ async function createWindow() {
     backgroundColor: '#1a1a1a' // Dark background to prevent white flash
   });
   
+  mainWindow.on('page-title-updated', (event) => event.preventDefault()); // the page's own title does not know a test build
   const ownedStartupWindow = mainWindow;
   startupBoundary.own(() => { if (!ownedStartupWindow.isDestroyed()) ownedStartupWindow.destroy(); });
 
@@ -1462,7 +1465,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
     trackSessionStart(); // Fires every app launch for session tracking
 
     // Check for app updates (non-blocking, silent on failure); not in the server mode (E12: nobody sees the notice).
-    if (!isServerMode()) import('./services/update-checker').then(({ initUpdateChecker }) => {
+    if (!isServerMode() && !IDENTITY.test) import('./services/update-checker').then(({ initUpdateChecker }) => {
       initUpdateChecker(mainWindow!);
     }).catch(() => {
       // Silent — update checks are non-critical

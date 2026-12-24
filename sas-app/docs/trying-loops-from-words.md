@@ -10,8 +10,10 @@ tried in a finished build, and no real request has been made. Your first request
 
 - **In a browser:** `/studio/try/index.html` on the site, once that page has been put there. It is linked from nowhere, but
   anybody who knows the address can open it. The normal page stays as it is.
-- **On the Mac:** a test app that you get as a file. It has no data folder of its own yet and would use the projects of
-  your normal Studio, so wait until that is done.
+- **On the Mac:** a test app that you get as a file. Its window is called "TEST BUILD", and it has its own projects
+  (`Music/Signals and Sorcery Test`), settings, library and sign-in, so it can be open beside your normal Studio. Neither
+  sees the other's songs, and the test app opens or saves nothing in the normal projects folder. If you keep projects
+  elsewhere, do not open those in it. The file has not been made yet.
 - Sign in, make a new project, set a tempo and make a scene of 8 bars with chords. Then open "Loops from Words" in it.
 
 ## What costs something

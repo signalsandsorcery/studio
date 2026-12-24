@@ -14,12 +14,14 @@ const TRIALS = {
   'loops-from-words': {
     web: path.join(SRC, 'renderer/components/loops-from-words/trial-web.ts'),
     desktop: path.join(SRC, 'renderer/components/loops-from-words/trial-desktop.ts'),
-    /** In dist/main, taking the place of trial-panels.js. */
-    main: './trial/loops',
+    /** In dist, the files that others take the place of: the panel's part of the main process, and a name and folder of its own. */
+    main: { 'main/trial-panels.js': './trial/loops', 'main/app-start.js': './trial/start', 'shared/app-identity.js': '../main/trial/identity' },
     folders: ['/components/loops-from-words/', '/audio/loops-from-words/', '/main/trial/'],
-    marks: ['@signalsandsorcery/prompted-loops', 'word-loops-panel', 'trial:word-loops:'],
+    marks: ['@signalsandsorcery/prompted-loops', 'word-loops-panel', 'trial:word-loops:', 'signals-and-sorcery-test'],
   },
 };
+/** The window of a test build says who it is, as its main process does. A page has its own address instead. */
+const DESKTOP_IDENTITY = path.join(SRC, 'main/trial/identity.ts');
 const PUBLIC_BASE = '/studio/';
 
 /** The panel this build is for trying, or null for a published one. */
@@ -72,6 +74,7 @@ function trialPanelsPlugin(host, env = process.env) {
     name: 'studio-trial-panels',
     enforce: 'pre',
     resolveId(source) {
+      if (trial && host === 'desktop' && /(^|\/)app-identity$/.test(source)) return DESKTOP_IDENTITY;
       return trial && /(^|\/)trial-panels$/.test(source) ? trial[host] : null;
     },
     generateBundle(_options, bundle) {

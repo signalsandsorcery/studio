@@ -11,13 +11,13 @@ type Host = 'web' | 'desktop';
 interface Built { type: 'chunk' | 'asset'; fileName: string; code?: string; source?: string | Uint8Array; modules?: Record<string, object> }
 interface Plugin { resolveId(source: string): string | null; generateBundle(this: { error(words: string): never }, options: object, bundle: Record<string, Built>): void }
 const { TRIALS, trialOf, trialPanelsPlugin, trialFilesIn, assertNoTrial } = require('../trial-panels') as {
-  TRIALS: Record<string, { web: string; desktop: string; main: string; folders: string[]; marks: string[] }>;
+  TRIALS: Record<string, { web: string; desktop: string; main: Record<string, string>; folders: string[]; marks: string[] }>;
   trialOf(host: Host, env: Record<string, string>): object | null;
   trialPanelsPlugin(host: Host, env: Record<string, string>): Plugin;
   trialFilesIn(folder: string): string[];
   assertNoTrial(folder: string): void;
 };
-const { clearTrial } = require('../build-main') as { clearTrial(dist: string): void };
+const { clearTrial, putTrial } = require('../build-main') as { clearTrial(dist: string): void; putTrial(dist: string, trial: object): void };
 const SRC = path.resolve(__dirname, '../../src');
 const TRYING = { STUDIO_TRY: 'loops-from-words', STUDIO_BASE: '/studio/try/' };
 
@@ -51,12 +51,32 @@ it('a published page is refused when its finished files contain any of the panel
 
 it('the marks that are searched for are in the panel\'s own files', () => {
   for (const { web, desktop, main, marks } of Object.values(TRIALS)) {
-    expect([web, desktop, path.join(SRC, 'main', `${main}.ts`)].filter((file) => !fs.existsSync(file))).toEqual([]);
+    const replaced = Object.entries(main).flatMap(([file, its]) => [file.replace(/js$/, 'ts'), `${path.join(path.dirname(file), its)}.ts`]).map((file) => path.join(SRC, file));
+    expect([web, desktop, ...replaced].filter((file) => !fs.existsSync(file))).toEqual([]);
     const own = ['renderer/components/loops-from-words', 'shared/audio/loops-from-words', 'main/trial'].flatMap((folder) => [...sources(path.join(SRC, folder))])
       .map((name) => fs.readFileSync(name, 'utf8')).join('\n');
     expect(marks.filter((mark) => !own.includes(mark))).toEqual([]);
   }
   expect(TRIALS['loops-from-words'].marks).toContain(PANEL_ID);
+});
+
+it('no other file names the normal app\'s folders or ports: a test build would use them', () => {
+  const allowed = new Set([
+    'shared/app-identity.ts', 'main/trial/identity.ts',
+    'main/packaged-smoke-contract.ts', 'main/packaged-smoke-guard.ts', // a check of the published app, in a home of its own
+    'main/services/trial-core-guards.ts', // keeps a test engine away from the real folder
+    'main/services/audio-engine-manager.ts', // the folder that the engine itself looks for, in the home it is given
+  ]);
+  // A folder in a path that is put together or written out, and a port.
+  const names = /join\(.*['"`]\.?(signals-and-sorcery|Signals (and|&) Sorcery( Exports)?)['"`]|(Application Support|Roaming|\.config|Music)\/(signals-and-sorcery|Signals)|\b(9998|7655|19100)\b(?!\])/;
+  const found = [...sources(SRC)].filter((file) => !/__tests__|\.test\.|[\\/](polyfills|styles)[\\/]/.test(file)).flatMap((file) => {
+    const name = path.relative(SRC, file).replace(/\\/g, '/');
+    if (allowed.has(name)) return [];
+    const code = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    return code.split('\n').filter((line) => names.test(line) && !/INPUTS: |examples: /.test(line)) // what is only told to an agent
+      .map((line) => `${name}: ${line.trim().slice(0, 150)}`);
+  });
+  expect(found).toEqual([]);
 });
 
 it('a page for trying has another address, holds the panel, and is asked for by name', () => {
@@ -67,6 +87,9 @@ it('a page for trying has another address, holds the panel, and is asked for by 
   expect(trialPanelsPlugin('web', TRYING).resolveId('../trial-panels')).toBe(TRIALS['loops-from-words'].web);
   expect(trialPanelsPlugin('desktop', { STUDIO_TRY: 'loops-from-words' }).resolveId('../trial-panels')).toBe(TRIALS['loops-from-words'].desktop);
   expect(trialPanelsPlugin('web', TRYING).resolveId('../panels')).toBeNull();
+  // The window of a test build says so too. A page has its own address, and the names of the normal one.
+  expect(trialPanelsPlugin('desktop', { STUDIO_TRY: 'loops-from-words' }).resolveId('../../shared/app-identity')).toBe(path.join(SRC, 'main/trial/identity.ts'));
+  expect([trialPanelsPlugin('desktop', {}), trialPanelsPlugin('web', TRYING)].map((one) => one.resolveId('../../shared/app-identity'))).toEqual([null, null]);
   expect(() => build(TRYING, page)).toThrow('does not contain it');
 });
 
@@ -100,6 +123,20 @@ describe('the finished Desktop app', () => {
     put('renderer/assets/main.js', 'x("word-loops-panel")');
     clearTrial(dist);
     expect(() => assertNoTrial(dist)).toThrow('renderer/assets/main.js');
+  });
+
+  it('of a test build has the test build\'s own name and start, and the next published one has neither', () => {
+    for (const [file, text] of Object.entries({
+      'main/trial-panels.js': 'exports.is = "published"', 'main/app-start.js': 'exports.is = "published"', 'shared/app-identity.js': 'exports.is = "published"',
+      'main/trial/loops.js': 'exports.is = "loops"', 'main/trial/start.js': 'exports.is = "start"', 'main/trial/identity.js': 'exports.is = "signals-and-sorcery-test"',
+    })) put(file, text);
+    putTrial(dist, TRIALS['loops-from-words']);
+    const is = (file: string): string => (require(path.join(dist, file)) as { is: string }).is;
+    expect([is('main/trial-panels.js'), is('main/app-start.js'), is('shared/app-identity.js')]).toEqual(['loops', 'start', 'signals-and-sorcery-test']);
+    expect(() => assertNoTrial(dist)).toThrow('only for trying is in this app');
+    // It has its folder before any other file of the app is read, since many of them open something of it.
+    const imports = [...fs.readFileSync(path.join(SRC, 'main/index.ts'), 'utf8').matchAll(/^import (?!type).*?'([^']+)'/gm)].map(([, from]) => from);
+    expect(imports.slice(0, 2)).toEqual(['./packaged-smoke-bootstrap', './app-start']);
   });
 
   it('is searched by the build and before packaging, and its settings leave the panel out', () => {

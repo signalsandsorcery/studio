@@ -6,8 +6,9 @@
  */
 
 import * as net from 'net';
+import { IDENTITY } from '../shared/app-identity';
 
-const PREFERRED_PORT = 9998;
+const PREFERRED_PORT = IDENTITY.ports.engine;
 const PORT_RANGE_SIZE = 13; // 9998–10010
 
 /**

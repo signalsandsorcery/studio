@@ -111,7 +111,9 @@ import { chooseCopyQuestion, IDENTITY_BUSY_REOPEN_DELAYS_MS, identityRow, resolv
 import { coreAppDataBeforeClose, coreAppDataClient, coreAppDataOnClose, coreAppDataOnEvent } from './core-app-data';
 import { onFreshCoreDocumentId, type PushGateDeps } from './core-cloud-identity';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_MESSAGE } from './database-file-refused';
+import { IDENTITY } from '../../shared/app-identity';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { projectRefusal } from '../trial-panels';
 import { adoptSavedCopy, documentSaveMark, markDocumentSaved, releaseClosedDocument } from './document-dirty-service';
 
 /** doc 12 §1.1: a legacy project (DB row or `.sas`) under `core-only`. */
@@ -658,6 +660,8 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
 /** The target of an open: a `.sasproject` folder (the extension in any ASCII case) with a readable manifest, not cloud-synced. */
 export function preflightOpenTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
+  const notHere = projectRefusal(packagePath, home);
+  if (notHere) return { ok: false, errorCode: 'PROJECT_FOLDER', error: notHere };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
   let st: fs.Stats;
@@ -693,6 +697,8 @@ function cloudCreateRefusal(cloud: string): string {
 /** The target of a New: a free `.sasproject` name in a folder that exists, not cloud-synced. */
 export function preflightCreateTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
+  const notHere = projectRefusal(packagePath, home);
+  if (notHere) return { ok: false, errorCode: 'PROJECT_FOLDER', error: notHere };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
   if (fs.existsSync(packagePath)) return { ok: false, errorCode: 'PROJECT_EXISTS', error: 'A project with that name already exists there.' };
@@ -2130,6 +2136,8 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
     return { success: false, errorCode: 'NOT_A_PACKAGE', error: `Save As needs a name ending in .${SASPROJECT_EXTENSION}.` };
   }
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
+  const notHere = projectRefusal(targetPath, d.homeDir());
+  if (notHere) return { success: false, errorCode: 'PROJECT_FOLDER', error: notHere };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
   return track(saveAsNow(d, cur, path.resolve(targetPath), replace));
@@ -2530,7 +2538,7 @@ export function coreBindingState(cur: CoreProjectState, engineRunning: boolean):
  * U3 / D-7 of the trial path: the folder says which engine its projects need).
  */
 export function defaultCoreProjectsFolder(): string {
-  return path.join(os.homedir(), 'Music', 'Signals and Sorcery', NEW_ENGINE_FOLDER_NAME);
+  return path.join(os.homedir(), 'Music', IDENTITY.projects, NEW_ENGINE_FOLDER_NAME);
 }
 
 export async function emitCoreSwitch(projectId: string, dirtyStateHandled?: true): Promise<void> {
