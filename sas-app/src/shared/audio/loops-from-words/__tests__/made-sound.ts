@@ -3,7 +3,8 @@ import { chordTones } from '../wish';
 import { readSound, writeSound } from '../cut';
 import type { Sound } from '../measure';
 
-const RATE = 48_000;
+/** Half of what the service sends, so that the tests take half the time. */
+export const RATE = 24_000;
 
 export interface Part {
   /** One name for each bar of one pass. */
@@ -23,31 +24,43 @@ export interface Part {
   instead?: Record<number, string>;
 }
 
-export function madeSound({ chords, passes, bpm, hits = 1, late = 0, semitones = 0, quarters = 4, drums = false, instead = {} }: Part): Sound {
+// Taken once: inside a test every look at Math is slow.
+const { sin, exp, min, round, PI } = Math;
+
+function play({ chords, passes, bpm, hits = 1, late = 0, semitones = 0, quarters = 4, drums = false, instead = {} }: Part): Sound {
   const beat = 60 / bpm;
   const bars = chords.length * passes;
-  const x = new Float32Array(Math.round((late + bars * quarters * beat) * RATE));
+  const x = new Float32Array(round((late + bars * quarters * beat) * RATE));
   let seed = 1;
   const noise = (): number => { seed = (seed * 48_271) % 2_147_483_647; return (2 * seed) / 2_147_483_647 - 1; };
   for (let bar = 0; bar < bars; bar += 1) {
     const tones = chordTones(instead[bar] ?? chords[bar % chords.length]) ?? [];
-    const steps = hits ? Math.round(quarters * hits) : 1;
+    const steps = hits ? round(quarters * hits) : 1;
     const step = (quarters * beat) / steps;
     for (let n = 0; n < steps; n += 1) {
-      const from = Math.round((late + bar * quarters * beat + n * step) * RATE);
+      const from = round((late + bar * quarters * beat + n * step) * RATE);
       // A pad swells and fades over 0.4 s into the next chord; a pluck starts at once and dies away.
-      const frames = Math.round((hits ? Math.min(step, 0.4) : step + 0.4) * RATE);
+      const frames = round((hits ? min(step, 0.4) : step + 0.4) * RATE);
       for (let i = 0; i < frames && from + i < x.length; i += 1) {
         const t = i / RATE;
-        const shape = hits ? Math.min(1, t / 0.002) * Math.exp(-6 * t) : Math.min(1, t / 0.4, (frames - i) / (0.4 * RATE));
+        const shape = hits ? min(1, t / 0.002) * exp(-6 * t) : min(1, t / 0.4, (frames - i) / (0.4 * RATE));
         let value = 0;
         if (drums) value = noise() * 1.5;
-        else for (const tone of tones) for (let k = 1; k <= 3; k += 1) value += Math.sin(2 * Math.PI * 261.63 * 2 ** ((tone + semitones) / 12) * k * t) / k ** 2;
+        else for (const tone of tones) for (let k = 1; k <= 3; k += 1) value += sin(2 * PI * 261.63 * 2 ** ((tone + semitones) / 12) * k * t) / k ** 2;
         x[from + i] += 0.15 * shape * value;
       }
     }
   }
   return { channels: [x, x.map((value) => 0.8 * value)], rate: RATE };
+}
+
+/** Each sound is made once; nobody writes into it. */
+const known = new Map<string, Sound>();
+export function madeSound(what: Part): Sound {
+  const key = JSON.stringify(what);
+  const sound = known.get(key) ?? play(what);
+  known.set(key, sound);
+  return sound;
 }
 
 export const madeWav = (part: Part): Uint8Array => writeSound(madeSound(part));

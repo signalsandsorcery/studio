@@ -93,17 +93,24 @@ function goOver(into: Channels, place: number, other: Channels, from: number, fr
   });
 }
 
-/** The loop from `at`. Its last moment goes over into the sound that came before it, so that its beginning follows naturally. */
+/** Whether a loop cut from `at` can be closed: there is sound before it, or after it. */
+const closes = ({ channels }: Sound, at: number, frames: number, seam: number): boolean => at >= seam || at + frames + seam <= channels[0].length;
+
+/** Its last moment goes over into the sound that came before its beginning, so that the beginning follows naturally. */
+function close(loop: Channels, { channels }: Sound, at: number, frames: number, seam: number): void {
+  if (at >= seam) goOver(loop, frames - seam, channels, at - seam, seam);
+  // Without a sound before it, its beginning comes out of what followed it.
+  else if (closes({ channels, rate: 0 }, at, frames, seam)) goOver(loop, 0, channels, at + frames, seam, true);
+}
+
+/** The loop from `at`. */
 export function closeLoop({ channels, rate }: Sound, at: number, frames: number): Sound {
   const loop = channels.map((x) => {
     const out = new Float32Array(frames);
     out.set(x.subarray(at, at + frames));
     return out;
   });
-  const seam = Math.min(Math.round(LIMITS.seam * rate), Math.floor(frames / 4));
-  if (at >= seam) goOver(loop, frames - seam, channels, at - seam, seam);
-  // Without a sound before it, its beginning comes out of what followed it.
-  else if (at + frames + seam <= channels[0].length) goOver(loop, 0, channels, at + frames, seam, true);
+  close(loop, { channels, rate }, at, frames, Math.min(Math.round(LIMITS.seam * rate), Math.floor(frames / 4)));
   return { channels: loop, rate };
 }
 
@@ -159,6 +166,7 @@ async function putTogether(passes: readonly Pass[], bars: number, frames: number
   const all: (Pass & { hits: number[] })[] = [];
   for (const pass of passes) all.push({ ...pass, hits: (await findHits(pass.sound, pace)).map(({ at }) => Math.round(at * rate)) });
   const good = (p: number, bar: number): boolean => !all[p].wrongBars.includes(bar + 1);
+  const seam = Math.min(Math.round(LIMITS.seam * rate), Math.floor(lines[1] / 4));
   const known = new Map<string, Join | null>();
   /** From pass `p` into pass `q` at the start of `bar`; the start of the first bar is where the loop comes round. */
   const change = (p: number, q: number, bar: number): Join | null => {
@@ -173,7 +181,7 @@ async function putTogether(passes: readonly Pass[], bars: number, frames: number
   // The cheapest way through the bars for each pass it can begin with. A change costs more than any difference in sound.
   const best = { cost: Infinity, way: [] as number[] };
   const cost = (p: number, q: number, bar: number): number => {
-    if (p === q) return 0;
+    if (p === q) return bar || closes(all[p].sound, all[p].at, frames, seam) ? 0 : Infinity;
     const join = change(p, q, bar);
     return join ? 2 + join.cost : Infinity;
   };
@@ -212,12 +220,7 @@ async function putTogether(passes: readonly Pass[], bars: number, frames: number
     goOver(channels, line - early - long, all[q].sound.channels, there - early - long, long);
     channels.forEach((x, c) => x.set(all[q].sound.channels[c].subarray(there - early, there), line - early));
   });
-  if (way[0] === way[bars - 1]) {
-    const { sound, at } = all[way[0]];
-    const seam = Math.min(Math.round(LIMITS.seam * rate), Math.floor(lines[1] / 4));
-    if (at < seam) return null;
-    goOver(channels, frames - seam, sound.channels, at - seam, seam);
-  }
+  if (way[0] === way[bars - 1]) close(channels, all[way[0]].sound, all[way[0]].at, frames, seam);
   return { loop: { channels, rate }, from: way.map((p) => all[p].pass) };
 }
 

@@ -2,7 +2,7 @@ import type { LoopHarvest, MadeLoop } from '../cut';
 import { parseWavHeader } from '../../loop-wav';
 import { LoopMaker, loopRefusal, sceneLong, usageOf, type LoopMakerHost } from '../maker';
 import type { LoopWish } from '../wish';
-import { madeWav } from './made-sound';
+import { madeWav, RATE } from './made-sound';
 
 const wish: LoopWish = {
   words: ' warm tape strings ', bars: 4, bpm: 120, meter: '4/4', key: 'A', mode: 'minor', genre: null, around: [], drums: false, voice: false,
@@ -119,7 +119,7 @@ it('deleting one request takes its sounds along and leaves the others', async ()
 
 it('fills a scene to the frame, also at a tempo that does not divide evenly', () => {
   const { dataSize, blockAlign } = parseWavHeader(sceneLong(madeWav({ chords: ['Am'], passes: 1, bpm: 92.5 }), { bpm: 92.5, quartersPerBar: 4 }, 8));
-  expect(dataSize / blockAlign).toBe(Math.round((8 * 4 * 60 * 48_000) / 92.5));
+  expect(dataSize / blockAlign).toBe(Math.round((8 * 4 * 60 * RATE) / 92.5));
 });
 
 it('counts what is left from the tighter limit, and claims nothing it was not told', () => {

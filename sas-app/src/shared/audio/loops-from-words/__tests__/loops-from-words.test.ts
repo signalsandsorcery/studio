@@ -1,7 +1,7 @@
 import { readSound, writeSound, harvestLoops, closeLoop, madeFrom, type LoopHarvest } from '../cut';
 import { findBeat, findHits, findNotes, compareHarmony } from '../measure';
 import { chordsByBar, chordTones, describe as wordsFor, mostBars, partsAround, passesFor, planLoops, type LoopPlan, type LoopWish } from '../wish';
-import { madeSound, madeWav, plainStretch, type Part } from './made-sound';
+import { madeSound, madeWav, plainStretch, RATE, type Part } from './made-sound';
 
 const pace = (): void => undefined;
 const CHORDS = ['Am', 'F', 'C', 'G'];
@@ -87,7 +87,7 @@ describe('the loops', () => {
     // The first pass and the last one come after the others.
     expect(loops.slice(0, 2).map(({ passes }) => passes[0]).sort()).toEqual([1, 2]);
     for (const { wav, unknown, measured } of loops) {
-      expect(readSound(wav).channels[0]).toHaveLength(8 * 48_000);
+      expect(readSound(wav).channels[0]).toHaveLength(8 * RATE);
       expect(unknown).toEqual([]);
       expect(Math.abs(measured.offBeatMs ?? 99)).toBeLessThan(5);
     }
@@ -114,7 +114,7 @@ describe('the loops', () => {
     const { loops } = await harvest({ late: 0.08 });
     expect(loops.length).toBeGreaterThan(2);
     const { channels: [x] } = readSound(loops[0].wav);
-    const loudest = (from: number, to: number): number => x.subarray(from * 48, to * 48).reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+    const loudest = (from: number, to: number): number => x.subarray(from * RATE / 1000, to * RATE / 1000).reduce((a, b) => Math.max(a, Math.abs(b)), 0);
     expect(loudest(0, 15)).toBeGreaterThan(3 * loudest(480, 495));
   });
 
@@ -122,7 +122,7 @@ describe('the loops', () => {
     // Four beats of the last chord first: the chords tell where the first bar is.
     const extra = madeSound({ chords: ['G'], passes: 1, bpm: 120, quarters: 1 });
     const rest = madeSound({ chords: CHORDS, passes: 4, bpm: 120 });
-    const joined = { rate: 48_000, channels: extra.channels.map((x, c) => Float32Array.from([...x, ...rest.channels[c]])) };
+    const joined = { rate: RATE, channels: extra.channels.map((x, c) => Float32Array.from([...x, ...rest.channels[c]])) };
     const { loops } = await harvestLoops(writeSound(joined), planOf(), { stretch: plainStretch, pace });
     expect(loops.length).toBeGreaterThan(2);
     expect(loops[0].measured.wrongBars).toEqual([]);
@@ -134,7 +134,7 @@ describe('the loops', () => {
     expect(loops[0].measured.movedSemitones).toBe(-1);
     const found = compareHarmony(await findNotes(readSound(loops[0].wav), pace), planOf().harmony, 0, 0.5, 4, false);
     expect(found).toMatchObject({ semitones: 0, wrongBars: [] });
-    expect(readSound(loops[0].wav).channels[0]).toHaveLength(8 * 48_000);
+    expect(readSound(loops[0].wav).channels[0]).toHaveLength(8 * RATE);
   });
 
   it('close without a jump', () => {
@@ -145,7 +145,7 @@ describe('the loops', () => {
     const tone = x.map((value, i) => value + 0.3 * Math.sin((2 * Math.PI * 100.03 * i) / rate));
     const { channels: [closed] } = closeLoop({ channels: [tone], rate }, frames, frames);
     const steps = Array.from(closed, (value, i) => Math.abs(value - closed[(i + frames - 1) % frames]));
-    expect(steps[0]).toBeLessThanOrEqual(Math.max(...steps.slice(1)));
+    expect(steps[0]).toBeLessThanOrEqual(steps.slice(1).reduce((most, step) => Math.max(most, step), 0));
     expect(closed).toHaveLength(plain.length);
   });
 });
@@ -181,7 +181,7 @@ describe('a loop put together', () => {
     passes.forEach((pass, bar) => expect(pass * 4 + bar in instead).toBe(false));
     // From bar to bar and round again: two changes are the fewest.
     expect(passes.filter((pass, bar) => pass !== passes[(bar + 3) % 4])).toHaveLength(2);
-    expect(readSound(wav).channels[0]).toHaveLength(8 * 48_000);
+    expect(readSound(wav).channels[0]).toHaveLength(8 * RATE);
   });
 
   it('has no jump and no gap where it changes', async () => {

@@ -66,6 +66,21 @@ function agreement(hits: readonly Hit[], step: number): { share: number; at: num
   return { share: all ? Math.hypot(re, im) / all : 0, at: (Math.atan2(im, re) / (2 * Math.PI)) * step };
 }
 
+/**
+ * Where the grid lies, near `about`: where most of the attacks are, not their mean. Notes beside the beat, a swing or the end
+ * of a note would pull a mean away by more than one can overhear.
+ */
+function placeOf(hits: readonly Hit[], step: number, about: number): number {
+  const near = hits.map(({ at, weight }) => ({ away: wrap(at - about, step), weight })).filter(({ away }) => Math.abs(away) < step / 4).sort((a, b) => a.away - b.away);
+  let rest = near.reduce((sum, { weight }) => sum + weight, 0) / 2;
+  const middle = near.find(({ weight }) => (rest -= weight) <= 0)?.away;
+  if (middle === undefined) return about;
+  const [sum, all] = near.reduce(([s, w], { away, weight }) => (Math.abs(away - middle) <= PLAYED_TOGETHER ? [s + away * weight, w + weight] : [s, w]), [0, 0]);
+  return about + sum / all;
+}
+/** Attacks this near to each other are one moment, in seconds. */
+const PLAYED_TOGETHER = 0.01;
+
 export interface Beat {
   /** The length of a beat in the sound over the one asked for: above 1 it is slower. */
   ratio: number;
@@ -96,7 +111,7 @@ export function findBeat(hits: readonly Hit[], beat: number, seconds: number): B
     let { ratio } = tops.filter(({ value }) => value >= 0.9 * best).reduce((a, b) => (Math.abs(b.ratio - 1) < Math.abs(a.ratio - 1) ? b : a));
     for (let size = step / 2; size > step / 1000; size /= 2) ratio = [ratio - size, ratio, ratio + size].reduce((a, b) => (share(b) > share(a) ? b : a), ratio);
     const [length, part] = [beat * ratio, (beat * ratio) / parts];
-    const first = agreement(hits, part).at;
+    const first = placeOf(hits, part, agreement(hits, part).at);
     // Which part is the beat itself? Where most of the weight is, and of equals the one nearest to the start.
     const places = Array.from({ length: parts }, (_, k) => wrap(first + k * part, length)).map((at) => {
       const on = hits.reduce((sum, hit) => sum + (Math.abs(wrap(hit.at - at, length)) < part / 4 ? hit.weight : 0), 0);
@@ -111,7 +126,7 @@ export function findBeat(hits: readonly Hit[], beat: number, seconds: number): B
 export function offBeat(hits: readonly Hit[], beat: number, parts: number): { ms: number; steady: boolean } | null {
   if (hits.length < LIMITS.leastHits) return null;
   const { share, at } = agreement(hits, beat / parts);
-  return { ms: at * 1000, steady: share >= LIMITS.steady };
+  return { ms: placeOf(hits, beat / parts, at) * 1000, steady: share >= LIMITS.steady };
 }
 
 /** Where something is first heard, in seconds. A slow swell counts from its beginning. */
@@ -122,8 +137,8 @@ export function firstSound({ channels, rate }: Sound): number {
   return Number.isFinite(first) ? first / rate : 0;
 }
 
-/** Magnitudes of a windowed stretch: a plain radix-2 transform. */
-function spectrum(re: Float64Array, im: Float64Array): void {
+/** Magnitudes of a windowed stretch: a plain radix-2 transform. `turns` are the cosines and sines of half a round. */
+function spectrum(re: Float64Array, im: Float64Array, turns: { cos: Float64Array; sin: Float64Array }): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i += 1) {
     let bit = n >> 1;
@@ -137,10 +152,11 @@ function spectrum(re: Float64Array, im: Float64Array): void {
   for (let size = 2; size <= n; size *= 2) {
     const half = size / 2;
     for (let k = 0; k < half; k += 1) {
-      const angle = (-2 * Math.PI * k) / size;
-      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      const c = turns.cos[(k * n) / size];
+      const s = turns.sin[(k * n) / size];
       for (let i = k; i < n; i += size) {
-        const [a, b] = [re[i + half] * c - im[i + half] * s, re[i + half] * s + im[i + half] * c];
+        const a = re[i + half] * c - im[i + half] * s;
+        const b = re[i + half] * s + im[i + half] * c;
         re[i + half] = re[i] - a;
         im[i + half] = im[i] - b;
         re[i] += a;
@@ -162,6 +178,8 @@ export async function findNotes({ channels, rate }: Sound, pace: Pace): Promise<
   const length = channels[0]?.length ?? 0;
   const count = Math.max(0, Math.floor((length - size) / (size / 2)) + 1);
   const window = Float64Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+  const angles = Float64Array.from({ length: size / 2 }, (_, k) => (-2 * Math.PI * k) / size);
+  const turns = { cos: angles.map(Math.cos), sin: angles.map(Math.sin) };
   const noteOf = Array.from({ length: size / 2 }, (_, bin) => {
     const hz = (bin * rate) / size;
     return hz < LOWEST_HZ || hz >= HIGHEST_HZ ? -1 : (((Math.round(69 + 12 * Math.log2(hz / 440)) % 12) + 12) % 12);
@@ -179,7 +197,7 @@ export async function findNotes({ channels, rate }: Sound, pace: Pace): Promise<
       re[i] = channels[0][from + i] * window[i];
       im[i] = channels.length > 1 ? channels[1][from + i] * window[i] : 0;
     }
-    spectrum(re, im);
+    spectrum(re, im, turns);
     for (let bin = 1; bin < size / 2; bin += 1) {
       if (noteOf[bin] < 0) continue;
       const other = size - bin;
@@ -216,6 +234,9 @@ const hasNotes = (notes: Float64Array): boolean => {
   return all > 1e-9 && notes.reduce((sum, value) => sum + value, 0) / (all * Math.sqrt(12)) < LIMITS.noNotes;
 };
 
+/** By how many semitones the whole can be off, the nearest first. */
+const UPS = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, 6];
+
 export interface HarmonyFit {
   /** The mean fit, 0 to 1. */
   fit: number;
@@ -236,7 +257,7 @@ export function compareHarmony(notes: Notes, harmony: readonly Harmony[], at: nu
   const mean = (up: number): number => parts.reduce((sum, { part, sum: row }) => sum + fit(row, part.tones, up), 0) / parts.length;
   const own = mean(0);
   let semitones = 0;
-  for (const up of [-1, 1, -2, 2, -3, 3, -4, 4, -5, 5, 6]) if (mean(up) > Math.max(own + LIMITS.clearlyBetter, semitones ? mean(semitones) : 0)) semitones = up;
+  for (const up of UPS) if (up && mean(up) > Math.max(own + LIMITS.clearlyBetter, semitones ? mean(semitones) : 0)) semitones = up;
   const wrong = new Set<number>();
   for (const { part, sum } of parts) {
     // A scale has no other chord to be mistaken for: there only the whole can be off.
@@ -270,9 +291,9 @@ export function firstBar(
     return count ? sum / count : 0;
   };
   const steps = Math.round(bars.quarters / bars.slot);
-  // The whole may also be a little too high or too low. Either is only believed when it fits clearly better.
+  // The whole may also be too high or too low. Either is only believed when it fits clearly better.
   const places = Array.from({ length: 2 * steps + 1 }, (_, i) => (i - steps) * bars.slot)
-    .map((shift) => ({ shift, worth: Math.max(...[0, -1, 1, -2, 2].map((up) => worth(shift, up) - (up ? LIMITS.clearlyBetter : 0))) }));
+    .map((shift) => ({ shift, worth: Math.max(...UPS.map((up) => worth(shift, up) - (up ? LIMITS.clearlyBetter : 0))) }));
   const here = places[steps].worth;
   const best = places.reduce((a, b) => (b.worth > a.worth ? b : a));
   return best.worth > here + LIMITS.clearlyBetter / 2 ? best.shift : 0;
