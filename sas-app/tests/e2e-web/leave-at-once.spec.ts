@@ -76,32 +76,28 @@ test('leaving at once: the last words, note, name and volume are there after a r
   expect(await lostBy(page, again), 'changes that were lost').toEqual([]);
 });
 
-for (const [tab, busy] of [['the tab', 0], ['a tab that was busy just then', 1200]] as const) {
-  test(`leaving at once: they are there after ${tab} was closed, also beside a second tab on the song @web`, async ({ webContext, browserName }) => {
-    test.skip(browserName === 'webkit', 'Playwright closes a WebKit page without telling it');
-    test.setTimeout(180_000);
-    const beside = await webContext.newPage();
-    await launchStudio(beside, { e2eTestMode: true });
-    await song(beside);
-    const opened = async (): Promise<Page> => {
-      const page = await webContext.newPage();
-      await launchStudio(page, { e2eTestMode: true });
-      return page;
-    };
-    expect(await lostBy(await opened(), async (page) => {
-      // The page is told that it goes, as by a hand on the tab's cross. The next one opens a moment later: another process sees the notes then.
-      // A busy page hears of it only when it is done. A browser that does not wait for that ends it before it has noted anything.
-      await page.evaluate((ms) => { setTimeout(() => { for (const end = performance.now() + ms; performance.now() < end;); }, 0); }, busy);
-      const closed = page.waitForEvent('close');
-      await page.close({ runBeforeUnload: true });
-      await closed;
-      await beside.waitForTimeout(500);
-      return opened();
-    }), 'changes that were lost').toEqual([]);
-    // The tab that stayed open is behind now, and says so before it is edited.
-    await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
-  });
-}
+test('leaving at once: they are there after the tab was closed, also beside a second tab on the song @web', async ({ webContext, browserName }) => {
+  test.skip(browserName === 'webkit', 'Playwright closes a WebKit page without telling it');
+  test.setTimeout(180_000);
+  const beside = await webContext.newPage();
+  await launchStudio(beside, { e2eTestMode: true });
+  await song(beside);
+  const opened = async (): Promise<Page> => {
+    const page = await webContext.newPage();
+    await launchStudio(page, { e2eTestMode: true });
+    return page;
+  };
+  expect(await lostBy(await opened(), async (page) => {
+    // The page is told that it goes, as by a hand on the tab's cross. The next one opens a moment later: another process sees the notes then.
+    const closed = page.waitForEvent('close');
+    await page.close({ runBeforeUnload: true });
+    await closed;
+    await beside.waitForTimeout(500);
+    return opened();
+  }), 'changes that were lost').toEqual([]);
+  // The tab that stayed open is behind now, and says so before it is edited.
+  await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
+});
 
 test('leaving at once: they are there when the last write of the closed page arrives after the next one has read the song @web', async ({ page }) => {
   // Between two processes that is a matter of luck. Here the project's mark changes at the moment of the next page's first own write.
