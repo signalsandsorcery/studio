@@ -1,8 +1,9 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { TrackExternalFxSection } from '../../../../../sas-plugin-sdk/src/components/TrackExternalFxSection';
 import { TrackDrawer } from '../../../../../sas-plugin-sdk/src/components/TrackDrawer';
+import { useTrackExternalFx } from '../../../../../sas-plugin-sdk/src/hooks/useTrackExternalFx';
 import type { PluginHost } from '../../../../../sas-plugin-sdk/src/types/plugin-sdk.types';
 
 describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px fit', () => {
@@ -41,6 +42,22 @@ describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px 
     } finally {
       consoleErrorSpy.mockRestore();
     }
+  });
+
+  it('asks again when the picker opens next, when the first scan had not found anything yet', async () => {
+    const scanned: unknown[] = [];
+    const host = {
+      getTrackExternalFx: jest.fn(async () => []),
+      loadTrackExternalFx: jest.fn(async () => undefined),
+      getAvailableFx: jest.fn(async () => [...scanned]),
+    } as unknown as PluginHost;
+    const { result } = renderHook(() => useTrackExternalFx(host, 'trk-1'));
+    await waitFor(() => expect(host.getAvailableFx).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.fxLoading).toBe(false));
+    scanned.push({ pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' });
+    act(() => result.current.setPickerOpen(false));
+    act(() => result.current.setPickerOpen(true));
+    await waitFor(() => expect(result.current.availableFx).toHaveLength(1));
   });
 
   it('renders TrackDrawer Synth tab with mobile-safe search input and 2-col mobile grid', () => {

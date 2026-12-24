@@ -10,13 +10,17 @@ import { toErrorMessage } from '../../shared/utils/error-message';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 import { stemWav } from './browserFreezeRender';
 import type { BrowserProjectState } from './browserProjectPersistence';
-import { mixSong, prepareSong } from './browserSongMix';
+import { makePart, mixSong, MOST_LATENCY_SECONDS, planSong, RING_SECONDS, songParts, type SongPart, type SongPlan } from './browserSongMix';
 import { renderOffline } from './browserLoadWatch';
 
 const RATE = 48000;
 /** Desktop's tail: until the sound stays under this level, and never longer than this. */
 const TAIL_SECONDS = 10;
 const TAIL_FLOOR = 10 ** (-90 / 20);
+/** A sound that still goes on at the limit fades out over this, as on Desktop. */
+const LIMIT_FADE_SECONDS = 0.25;
+/** A browser's compressor lets the first tenth of a second through too quietly. It runs this long before a part begins. */
+const LEAD = RATE / 2;
 /** The whole song is held in memory twice while the file is made: 20 minutes are 0.9 GB. */
 const LONGEST_SECONDS = 20 * 60;
 
@@ -59,30 +63,62 @@ export function withTail(audio: AudioBuffer, from: number, song: number): number
   return last + 1 - from;
 }
 
-/** The whole song in one buffer. `tail` in seconds, or null for as long as it sounds. */
+/** Let a sound that reaches the limit of the tail end without a click. One that ended by itself is left alone. */
+export function fadeAtLimit(audio: AudioBuffer, from: number, song: number, frames: number): void {
+  if (frames < song + TAIL_SECONDS * RATE) return;
+  const fade = LIMIT_FADE_SECONDS * RATE;
+  for (const channel of [0, 1]) {
+    const sound = audio.getChannelData(channel);
+    for (let i = 1; i <= fade; i += 1) sound[from + frames - i] *= (i - 1) / fade;
+  }
+}
+
+/**
+ * The whole song in one buffer. `tail` in seconds, or null for as long as it sounds. It is made part by part: all scenes in one
+ * go take more than the square of the song's length, and the page stands still meanwhile.
+ */
 export async function renderSong(
   project: BrowserProjectState, catalog: SceneCatalog, bpm: number, tail: number | null, signal: AbortSignal,
   progress: (percent: () => number, message: string) => void = () => undefined,
 ): Promise<SongSound> {
-  const song = await prepareSong(project, catalog, bpm, RATE, signal, {
-    done: (made, of) => progress(() => (made / of) * 50, `Made ${made} of ${of} layers`),
-  });
-  if (song.frames > LONGEST_SECONDS * RATE) throw Error(`A browser can write a song of up to ${LONGEST_SECONDS / 60} minutes. The desktop app writes longer ones.`);
+  const plan = planSong(project, catalog, bpm, RATE);
+  if (plan.frames > LONGEST_SECONDS * RATE) throw Error(`A browser can write a song of up to ${LONGEST_SECONDS / 60} minutes. The desktop app writes longer ones.`);
+  const audio = new AudioBuffer({ numberOfChannels: 2, sampleRate: RATE, length: plan.frames + Math.round((tail ?? TAIL_SECONDS) * RATE) });
+  const parts = songParts(plan);
+  const work = parts.reduce((sum, { start, end }) => sum + end - start, 0);
+  let done = 0;
+  for (const [index, part] of parts.entries()) {
+    const share = (done / work) * 95;
+    progress(() => share, `Mixing part ${index + 1} of ${parts.length}`);
+    await mixInto(audio, plan, part, signal);
+    done += part.end - part.start;
+  }
+  if (tail !== null) return { audio, from: 0, frames: audio.length };
+  const frames = withTail(audio, 0, plan.frames);
+  fadeAtLimit(audio, 0, plan.frames, frames);
+  return { audio, from: 0, frames };
+}
+
+/** Add one part of the song, with what its effects hold after it, to `audio`. */
+async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signal: AbortSignal): Promise<void> {
+  const layers = await makePart(plan, part, signal);
   // The effects hold the sound back a little: that much more is made, and left out of the file.
-  const wait = Math.ceil(RATE / 10);
-  const length = song.frames + Math.round((tail ?? TAIL_SECONDS) * RATE) + wait;
-  const ctx = new OfflineAudioContext(2, length, RATE);
-  const mix = mixSong(ctx, ctx.destination, song, 0);
+  const wait = Math.ceil(RATE * MOST_LATENCY_SECONDS);
+  const frames = Math.min(part.end + RING_SECONDS * RATE, audio.length) - part.start;
+  const ctx = new OfflineAudioContext(2, LEAD + frames + wait, RATE);
+  const mix = mixSong(ctx, ctx.destination, plan, layers, LEAD - part.start);
   try {
     if (!(await mix.ready())) throw Error('The ducking and curves could not be loaded. Try again.');
     signal.throwIfAborted();
     const from = Math.round(mix.latency * RATE);
     if (from > wait) throw Error('The effects hold the sound back too long.');
-    mix.start(0, 0);
-    progress(() => 50 + (ctx.currentTime / (length / RATE)) * 45, 'Mixing the song');
-    const audio = await renderOffline(ctx);
+    mix.start(LEAD - part.start, part.start);
+    const made = await renderOffline(ctx);
     signal.throwIfAborted();
-    return { audio, from, frames: tail === null ? withTail(audio, from, song.frames) : song.frames + Math.round(tail * RATE) };
+    for (const channel of [0, 1]) {
+      const [song, sound] = [audio.getChannelData(channel), made.getChannelData(channel)];
+      for (let i = 0; i < frames; i += 1) song[part.start + i] += sound[LEAD + from + i];
+    }
   } finally {
     mix.close();
   }

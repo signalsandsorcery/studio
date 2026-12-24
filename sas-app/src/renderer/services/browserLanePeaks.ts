@@ -8,7 +8,7 @@
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { PeakCollector, type StemPeaksData } from '../../shared/audio/peak-levels';
 import type { ArrangementPeaksReply, ArrangementPeaksRequest } from '../../shared/types/arrangement-editor.types';
-import { layerSource, renderLayer } from './browserLayerSound';
+import { keptLayer, layerSource } from './browserLayerSound';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState, BrowserSceneRecord } from './browserProjectPersistence';
 
@@ -37,7 +37,7 @@ export class LanePeaksCache {
   private count = 0;
   private last: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly render: Render = renderLayer) {}
+  constructor(private readonly render: Render = keptLayer) {}
 
   clear(): void {
     this.kept.clear();

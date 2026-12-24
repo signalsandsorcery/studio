@@ -34,3 +34,28 @@ export async function renderLayer(track: BrowserPluginTrack, scene: BrowserScene
     throw new TrackNotMade({ id: track.id, name: track.name }, toErrorMessage(error));
   }
 }
+
+/** The layers made last, so that a jump in the song, or Play again, does not make them again. 25 layers of ten seconds. */
+const KEEP_BYTES = 96 * 1024 * 1024;
+const kept = new Map<string, { from: string; sound: AudioBuffer; bytes: number }>();
+
+/** As renderLayer, from the layers made last when nothing it is made from has changed. */
+export async function keptLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, render = renderLayer): Promise<AudioBuffer | null> {
+  const from = JSON.stringify([layerSource(track), scene.bars, scene.timeSignature, bpm, rate]);
+  const had = kept.get(track.id);
+  kept.delete(track.id);
+  if (had?.from === from) {
+    kept.set(track.id, had);
+    return had.sound;
+  }
+  const sound = await render(track, scene, bpm, rate);
+  if (!sound) return null;
+  kept.set(track.id, { from, sound, bytes: sound.length * sound.numberOfChannels * 4 });
+  let bytes = [...kept.values()].reduce((sum, one) => sum + one.bytes, 0);
+  for (const [id, one] of kept) {
+    if (bytes <= KEEP_BYTES || id === track.id) break;
+    kept.delete(id);
+    bytes -= one.bytes;
+  }
+  return sound;
+}
