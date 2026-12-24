@@ -296,6 +296,8 @@ describe('core projects', () => {
 
   it('non-core folder refuses before any legacy document read', async () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [scratch] } as never);
+    expect(await call('project:open')).toMatchObject({ success: false, errorCode: 'NOT_A_PACKAGE', error: expect.stringContaining('.sasproject') });
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [path.join(scratch, 'Old Song.sasproj')] } as never);
     expect(await call('project:open')).toMatchObject({ success: false, error: session.REFUSE_LEGACY_IN_CORE_ONLY });
     expect(switchToProjectById).not.toHaveBeenCalled();
   });

@@ -91,7 +91,7 @@ describe('switchToProjectById: the kind fork', () => {
       const r = await switchToProjectById(id, { broadcastLoadingState: (l) => loading.push(l) });
       expect(r).toEqual({ success: false, errorCode: 'LEGACY_REFUSED', error: REFUSE_LEGACY_IN_CORE_ONLY });
     }
-    expect(REFUSE_LEGACY_IN_CORE_ONLY).toMatch(/^This project uses the retired engine format; open the converted copy/);
+    expect(REFUSE_LEGACY_IN_CORE_ONLY).toMatch(/^This project was made with version 5\.1 or earlier\. This version cannot open or convert it yet\./);
     expect(getProjectForBinding).not.toHaveBeenCalled();
     expect(getSharedEngine).not.toHaveBeenCalled();
     expect(touched).toEqual([]);
