@@ -61,8 +61,11 @@ test('missing-sound: the other tracks play, the notice names the silent one, an 
   expect(without.played).toMatchObject({ success: true });
   expect(without.peaks[0], 'the bass plays').toBeGreaterThan(-40);
   expect(without.peaks[1], 'the drum is silent').toBeLessThan(-90);
-  const notices = await page.evaluate(() => (window as unknown as Lab).notices);
-  expect(notices.filter((text) => text.includes('Boom')), 'one notice, in words').toEqual([expect.stringMatching(/One track is silent: Boom: .*could not be downloaded/)]);
+  const notices = () => page.evaluate(() => (window as unknown as Lab).notices.filter((text) => text.includes('Boom')));
+  const said = expect.stringMatching(/One track is silent: Boom: .*could not be downloaded/);
+  expect(await notices(), 'one notice, in words').toEqual([said]);
+  expect((await heard()).played).toMatchObject({ success: true });
+  expect(await notices(), 'and one more with the next Play').toEqual([said, said]);
 
   const out = () => invoke<Answer>('@signalsandsorcery/chat-plugin', 'executeAppTool', ['export_audio', { output: 'missing.wav' }]);
   const refused = await out();

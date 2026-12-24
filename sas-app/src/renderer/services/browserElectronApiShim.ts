@@ -957,7 +957,7 @@ function createBrowserElectronAPI() {
     const error = status.error && cause ? `${status.error} (${cause})` : status.error;
     return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
   };
-  // A track whose voice could not start stays silent while its scene plays: say which, once per change.
+  // A track whose voice could not start stays silent while its scene plays: say which, with each Play and once per change while it plays.
   const silent = new Map<string, string>();
   audioEngine.onVoicesFailed((failed) => {
     const before = [...silent.keys()];
