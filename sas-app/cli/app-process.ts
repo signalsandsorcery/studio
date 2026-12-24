@@ -25,6 +25,8 @@ export function launchOf(words: readonly string[], at: Runtime = here()): Launch
   return { exe, args, env };
 }
 
+/** A command as it is typed. In Windows' consoles a backslash is a plain letter. */
+const typed = (words: readonly string[]): string => words.map((word) => process.platform === 'win32' ? `"${word}"` : JSON.stringify(word)).join(' ');
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const answers = (client: ApiClient): Promise<boolean> => client.health().then(() => true, () => false);
 
@@ -37,7 +39,7 @@ export async function startApp(words: readonly string[], connect: () => ApiClien
   child.on('error', (err) => { ended = err.message; });
   child.on('exit', (code, signal) => { ended = `it ended at once (${signal ?? code})`; });
   for (const until = Date.now() + waitMs; Date.now() < until; await pause(250)) {
-    if (ended !== null) throw new Error(`Studio did not start: ${ended}. To see why, run: ${[exe, ...args].map((word) => JSON.stringify(word)).join(' ')}`);
+    if (ended !== null) throw new Error(`Studio did not start: ${ended}. To see why, run: ${typed([exe, ...args])}`);
     const engine = await connect().status().then((all) => all.engine?.ok === true, () => false);
     if (!engine) continue;
     child.unref();

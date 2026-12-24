@@ -19,18 +19,27 @@ describe('which program is started, and how', () => {
     expect(launchOf(['--no-window'], at({ platform: 'linux' })).args).toEqual(['--ozone-platform=headless', '--server']);
   });
   it('in the source tree Electron with the folder of the app; else the program must be named', () => {
-    expect(launchOf(['--no-window'], at({ execPath: '/n/Electron.app/Contents/MacOS/Electron' })).args).toEqual(['/x', '--server']);
+    expect(launchOf(['--no-window'], at({ execPath: '/n/Electron.app/Contents/MacOS/Electron' })).args).toEqual([path.resolve('/x'), '--server']);
     expect(launchOf(['--app', '/s/Studio'], at({ electron: false })).exe).toBe('/s/Studio');
     expect(() => launchOf([], at({ electron: false }))).toThrow('--app');
     expect(() => launchOf(['--windowless'], at())).toThrow("does not know '--windowless'");
   });
 });
 
-(process.platform === 'win32' ? describe.skip : describe)('a program that stands in for Studio', () => {
+describe('a program that stands in for Studio', () => {
   let dir: string, door: string, port: number;
   const was = { ...process.env };
   const connect = (): ApiClient => new ApiClient(readDoorUrl() ?? `http://127.0.0.1:${port}`, readDoorToken());
   const program = (body: string): string => {
+    if (process.platform === 'win32') {
+      // Windows starts no script as a program. Node under Electron's name is given the app's folder, as Electron is, and
+      // runs the stand-in in place of it.
+      const [exe, script] = ['electron.exe', 'studio.js'].map((name) => path.join(dir, name));
+      fs.copyFileSync(process.execPath, exe);
+      fs.writeFileSync(script, `require('module').runMain = () => undefined;\n${body}`);
+      process.env.NODE_OPTIONS = `--require "${script.replace(/\\/g, '/')}"`;
+      return exe;
+    }
     const file = path.join(dir, 'Studio');
     fs.writeFileSync(file, `#!${process.execPath}\n${body}`, { mode: 0o755 });
     return file;
@@ -41,7 +50,7 @@ describe('which program is started, and how', () => {
     delete process.env.SAS_API_TOKEN;
     port = await new Promise<number>((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = s.address() as net.AddressInfo; s.close(() => done(free)); }); });
   });
-  afterEach(() => { process.env = { ...was }; fs.rmSync(dir, { recursive: true }); });
+  afterEach(() => { process.env = { ...was }; fs.rmSync(dir, { recursive: true, maxRetries: 20, retryDelay: 100 }); });
   /** Its engine is ready a moment after its port; it quits a moment after it has said so. */
   const STUDIO = (quits: boolean): string => `
     const http = require('http'), fs = require('fs'); const born = Date.now();
@@ -70,7 +79,7 @@ describe('which program is started, and how', () => {
   }, 15_000);
 
   it('says so when it ends at once, and when it does not quit', async () => {
-    await expect(startApp(['--app', program('process.exit(3)')], connect)).rejects.toThrow(/did not start: it ended at once \(3\)\. To see why, run: ".*Studio"/);
+    await expect(startApp(['--app', program('process.exit(3)')], connect)).rejects.toThrow(/did not start: it ended at once \(3\)\. To see why, run: ".*(Studio"|[^\\]\\electron\.exe" ".*")$/);
     const { pid } = await startApp(['--app', program(STUDIO(false))], connect) as { pid: number };
     try { await expect(quitApp(connect(), 500)).rejects.toThrow('Studio still runs'); } finally { process.kill(pid); }
   }, 15_000);
