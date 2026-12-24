@@ -31,7 +31,6 @@ import { useMasterMonitor } from '../hooks/useMasterMonitor';
 import { useConnection } from '../contexts/ConnectionContext';
 import { useAppSelector } from '../store/hooks';
 import type { AudioTrack } from '../../shared/types/audio-track.types';
-import { isCoreProjectId } from '../../shared/types/project-ref';
 import { createKeyedSingleFlight } from '../../shared/utils/keyed-single-flight';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -1918,18 +1917,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
         };
 
-        // Use functional update to preserve fields managed separately from the service:
-        // - tempo: managed via handleTempoChange, saved directly to DB
-        // - scene.genre: managed via contract prompt, saved directly to DB
-        // The service's currentProject may have stale values for these fields.
+        // Use functional update to preserve scene.genre: managed via contract prompt, saved directly to DB, so the
+        // service's currentProject may hold a stale one. The tempo is the song's: an agent's change, a change through
+        // the page API, Undo and Redo reach the display.
         setProject(prev => {
-          // Detect project switch: if project ID changed, use the new project's tempo
-          // If same project, preserve tempo from React state (to avoid losing user edits)
           const isProjectSwitch = freshOpening || (prev?.id && projectCopy.id && prev.id !== projectCopy.id);
-          // A core project's document holds the tempo, and so does a Web project's, so an agent's change, a change
-          // through the page API, Undo and Redo reach the display.
-          const documentHoldsTempo = isCoreProjectId(projectCopy.id) || isBrowserShimActive(window.electronAPI);
-          const preservedTempo = isProjectSwitch || documentHoldsTempo ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
 
           // Preserve genre and contractPrompt from scenes if set in React state
           const scenesWithPreservedGenre = projectCopy.scenes?.map(scene => {
@@ -1945,7 +1937,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
           return {
             ...projectCopy,
-            tempo: preservedTempo,
             scenes: scenesWithPreservedGenre
           };
         });

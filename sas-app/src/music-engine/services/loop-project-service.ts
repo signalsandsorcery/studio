@@ -391,7 +391,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       return false;
     }
     const owner = this.currentProject;
-    const id = owner?.id;
+    let id = owner?.id;
     const request = Symbol();
     this.startupRead = request;
     const current = (): boolean =>
@@ -422,6 +422,13 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               tracksLength: projectResult?.project?.tracks?.length,
               firstTrack: projectResult?.project?.tracks?.[0]
             }, null, 2));
+
+            // From here on this is the open song and no longer the stand-in: a page that still held the stand-in's id
+            // took what follows for an update of it, and went on showing the tempo made up for it.
+            if (projectResult?.success && projectResult.project?.id) {
+              id = projectResult.project.id;
+              Object.assign(this.currentProject!, { id, name: projectResult.project.name || 'Untitled Project' });
+            }
 
             // CRITICAL: Load tempo from database FIRST, before any other processing
             // This ensures the random BPM from createLoopProject() is overwritten with the saved value

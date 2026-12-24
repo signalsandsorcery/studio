@@ -83,6 +83,17 @@ describe('LoopProjectService init poll — single-flight guard', () => {
     }
   });
 
+  it("the first load makes the stand-in the open song, by id and name too: the page takes the made-up tempo for the song's otherwise", async () => {
+    const svc = bareService();
+    const told: unknown[] = [];
+    Object.assign(svc, { currentProject: createLoopProject('Stand-in'), generationQueue: new Map(), emit: (event: string, project: { id: string; name: string; tempo: number }) => {
+      if (event === 'project-updated') told.push([project.id, project.name, project.tempo]);
+    } });
+    stubGetCurrentProject(async () => ({ success: true, project: { id: 'core:song', name: 'Song', tempo: 97, tracks: [] } }));
+    await svc.tryInitializeWithPersistedData();
+    expect(told).toEqual([['core:song', 'Song', 97]]);
+  });
+
   it('S-1115: skipped ticks cannot trigger defaults while the initial read is pending', async () => {
     jest.useFakeTimers();
     try {
