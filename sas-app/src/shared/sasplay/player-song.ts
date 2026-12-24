@@ -36,9 +36,17 @@ export interface SongPiece {
   end: number;
   /** One of its bars, in frames: not always a whole number. */
   bar: number;
-  /** Comes between this piece and the next one, which starts after it. */
-  bridge?: SongBridge;
+  /** The scene that begins where this piece begins, and the one that ends where it ends. Without: in the middle of a scene. */
+  enter?: string;
+  leave?: string;
 }
+
+/** The way from one scene to another, as the transitions are kept by. */
+export const wayKey = (from: string, to: string): string => `${from}>${to}`;
+export type SongBridges = ReadonlyMap<string, SongBridge>;
+const NO_BRIDGES: SongBridges = new Map();
+const between = (bridges: SongBridges, { leave }: SongPiece, { enter }: SongPiece): SongBridge | undefined =>
+  (leave !== undefined && enter !== undefined ? bridges.get(wayKey(leave, enter)) : undefined);
 
 export interface FinishedSong {
   /** Left and right at 48 kHz. */
@@ -48,13 +56,15 @@ export interface FinishedSong {
   /** How long the song is without what rings on after it. */
   frames: number;
   bpm: number;
+  /** A transition for each way that has one: it is heard wherever the first scene goes over into the second, in the song and when a listener jumps. */
+  bridges?: SongBridges;
 }
 
 /** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
 export const pieceName = (label: string, scene: string): string => (label.startsWith(`${scene} `) && /^\d+$/.test(label.slice(scene.length + 1)) ? scene : label);
 
 /** As many pieces as the player takes: short neighbours become one, a long piece or a song of one or two is cut at a bar. */
-export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
+export function fitPieces(pieces: readonly SongPiece[], bridges: SongBridges = NO_BRIDGES): SongPiece[] {
   if (!pieces.length) throw Error('Add a section to publish the arrangement.');
   const out = pieces.filter(({ start, end }) => end > start).map((piece) => ({ ...piece }));
   const length = ({ start, end }: SongPiece): number => end - start;
@@ -62,11 +72,11 @@ export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
     // A transition stands between two scenes, so those two stay apart.
     let at = -1;
     for (let i = 0; i < out.length - 1; i += 1) {
-      if (!out[i].bridge && (at < 0 || length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1]))) at = i;
+      if (!between(bridges, out[i], out[i + 1]) && (at < 0 || length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1]))) at = i;
     }
     if (at < 0) throw Error(`A published song has at most ${MOST_SCENES - 1} transitions. Take some away.`);
     const [first, second] = out.slice(at, at + 2);
-    out.splice(at, 2, { ...first, end: second.end, bridge: second.bridge, name: first.name === second.name ? first.name : `${first.name}, ${second.name}` });
+    out.splice(at, 2, { ...first, end: second.end, leave: second.leave, name: first.name === second.name ? first.name : `${first.name}, ${second.name}` });
   }
   for (;;) {
     const longest = out.reduce((a, b) => (length(b) > length(a) ? b : a));
@@ -74,9 +84,9 @@ export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
     if (out.length >= MOST_SCENES) throw Error('This song is too long to publish.');
     const bars = Math.round(length(longest) / longest.bar / 2);
     const middle = longest.start + Math.round(bars >= 1 && bars * longest.bar < length(longest) - JOIN * 8 ? bars * longest.bar : length(longest) / 2);
-    out.splice(out.indexOf(longest) + 1, 0, { ...longest, start: middle });
+    out.splice(out.indexOf(longest) + 1, 0, { ...longest, start: middle, enter: undefined });
     longest.end = middle;
-    longest.bridge = undefined;
+    longest.leave = undefined;
   }
   // The player shows the names as buttons: a scene that comes again is counted.
   const used = new Set<string>();
@@ -202,38 +212,48 @@ export interface PlayerSong { bytes: Uint8Array<ArrayBuffer>; scenes: number; la
 export async function writePlayerSong(song: FinishedSong, pace: (share: number) => Promise<void> | void = () => undefined): Promise<PlayerSong> {
   // The player knows whole tempos only. It counts no bars with it, so a tempo between two is told as the nearest.
   const tempo = Math.max(1, Math.min(999, Math.round(song.bpm)));
-  const pieces = fitPieces(song.pieces);
+  const { bridges = NO_BRIDGES } = song;
+  const pieces = fitPieces(song.pieces, bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
 
   /** A join is as long as what the scene before it has over; the way in from silence is the shortest. */
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
   const stay = findStay(scenes, (60 * RATE) / song.bpm, (index) => joinFrames(index - 1), (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start);
 
-  const joins: { from: number; to: number; id: string; sound: Stereo; bridge?: SongBridge }[] = [];
+  // Two ways with the same transition into the same music are one sound: a scene that comes again does not make the song larger.
+  const joins: { from: number; to: number; asset: string; sound: Stereo; bridge?: SongBridge }[] = [];
+  const same = new Map<string, string>();
   for (let from = -1; from < scenes.length; from += 1) {
     for (let to = -1; to < scenes.length; to += 1) {
       if (from === to) continue;
       const frames = joinFrames(from);
       const after = from + 1 === to || (from === scenes.length - 1 && to < 0);
       const at = from < 0 ? 0 : pieces[from].end;
-      const bridge = from >= 0 && from + 1 === to ? pieces[from].bridge : undefined;
+      const bridge = from >= 0 && to >= 0 ? between(bridges, pieces[from], pieces[to]) : undefined;
+      let asset = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
+      const head = bridge && scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo | undefined;
+      if (bridge && head) {
+        const key = [bridge.provenance.approvedBridgeSha256, ...await Promise.all(head.map((side) => sha256Hex(new Uint8Array(side.buffer as ArrayBuffer))))].join();
+        asset = same.get(key) ?? asset;
+        same.set(key, asset);
+      }
       joins.push({
-        from, to, bridge, id: `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`,
-        sound: bridge ? withEdges(bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        from, to, bridge, asset,
+        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
       });
     }
   }
   quietSeam(scenes[stay.scene], stay);
 
-  const total = joins.reduce((sum, { bridge }) => sum + (bridge?.channels[0].length ?? 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
   const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
   const clip = (index: number): string => `clip-${scenes[index].id}`;
-  const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ id, sound }) => [id, sound] as const)]);
+  const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ asset, sound }) => [asset, sound] as const)]);
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][]; provenance?: SongBridge['provenance'] }> = {};
-  const provenance = Object.fromEntries(joins.flatMap(({ id, bridge }) => (bridge ? [[id, bridge.provenance]] : [])));
+  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, bridge.provenance]] : [])));
   for (const [id, [left, right]] of sounds) {
     let blocks = 0;
     const flac = await encodeFlac(left, right, () => {
@@ -262,13 +282,13 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     },
     assets,
     ...(origins ? { provenance: { path: 'provenance.json', sha256: await sha256Hex(origins), bytes: origins.length } } : {}),
-    directedTransitions: joins.map(({ from, to, id }) => ({ from: side(from), to: side(to), asset: id, authoredKind: from < 0 ? 'entrance' : to < 0 ? 'exit' : 'crossfade' })),
+    directedTransitions: joins.map(({ from, to, asset }) => ({ from: side(from), to: side(to), asset, authoredKind: from < 0 ? 'entrance' : to < 0 ? 'exit' : 'crossfade' })),
     edits: {
       version: 1, savedGeneration: 1, finalSilenceFrames: FINAL_SILENCE,
-      treatments: joins.map(({ from, to, id }) => {
+      treatments: joins.map(({ from, to, asset }) => {
         const [frames, end] = [joinFrames(from), from < 0 ? 0 : scenes[from].sound[0].length];
         return {
-          kind: 'fade', from: side(from), to: side(to), overlapAsset: id,
+          kind: 'fade', from: side(from), to: side(to), overlapAsset: asset,
           sourceAsset: from < 0 ? null : clip(from), destinationAsset: to < 0 ? null : clip(to),
           sourceTrim: from < 0 ? [0, 0] : [end - frames, end], destinationTrim: [0, to < 0 ? 0 : frames],
         };
@@ -279,8 +299,8 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   };
 
   // In the order they are played, so that the song starts while the rest still arrives.
-  const joinId = (from: number, to: number): string => joins.find((join) => join.from === from && join.to === to)?.id ?? '';
-  const heard = [...scenes.flatMap((_, index) => [joinId(index - 1, index), clip(index)]), joinId(scenes.length - 1, -1)];
+  const joinId = (from: number, to: number): string => joins.find((join) => join.from === from && join.to === to)?.asset ?? '';
+  const heard = [...new Set([...scenes.flatMap((_, index) => [joinId(index - 1, index), clip(index)]), joinId(scenes.length - 1, -1)])];
   const order = [...heard, ...[...files.keys()].filter((id) => !heard.includes(id)).sort()];
   const zip = new StoreZip();
   const parts: Uint8Array<ArrayBuffer>[] = [];

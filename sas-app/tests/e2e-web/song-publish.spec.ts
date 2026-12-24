@@ -1,4 +1,4 @@
-/** Publish… in the Arranger: what is sent to the music site, transitions between sections, the link, the list of songs, and Take down. Both services are this test's own. */
+/** Publish… in the Arranger: what is sent to the music site, the Transitions tab, the link, the list of songs, and Take down. Both services are this test's own. */
 import type { Page } from '@playwright/test';
 import { test, expect, type WebLabDiagnostics } from '../e2e-electron/fixtures/web-fixture';
 import { readSong, spoiled } from '../e2e-electron/player-file';
@@ -157,6 +157,17 @@ function transition(body: Buffer, late?: number): { request: Record<string, unkn
   } };
 }
 
+/** From the Publish dialog to the Transitions tab, and back. */
+async function transitionsTab(page: Page): Promise<void> {
+  await page.getByTestId('song-publish').getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('arrangement-tab-transitions').click();
+  await expect(page.getByTestId('transitions-tab')).toBeVisible();
+}
+async function publishDialog(page: Page): Promise<void> {
+  await page.getByTestId('arrangement-tab-arrangement').click();
+  await page.getByTestId('arrangement-publish').click();
+}
+
 test('song-publish: a transition is made from the music on both sides, heard, chosen, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(240_000);
   const seen = await site(page);
@@ -168,19 +179,24 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
     return route.fulfill({ json: wishes[wishes.length - 1].answer });
   });
   await open(page, webLabUrl);
-  await page.getByTestId('publish-transitions').locator('summary').click();
-  await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
+  await transitionsTab(page);
+  await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
+  await expect(page.getByTestId('transition-pair')).toHaveCount(2);
+  const place = page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
+  // Two scenes with one bass each: neither a rise nor a fall.
+  await expect(place.getByTestId('transition-kind')).toHaveValue('filter-sweep');
+  await place.getByTestId('transition-kind').selectOption('drum-fill');
 
   // One that fails leaves the song as it is arranged.
-  await page.getByTestId('transition-make').click();
+  await place.getByTestId('transition-make').click();
   await expect(page.getByTestId('transition-problem')).toContainText('does not count', { timeout: 60_000 });
   await expect(page.getByTestId('transition-made')).toHaveCount(0);
   refuse = false;
-  await page.getByTestId('transition-make').click();
+  await place.getByTestId('transition-make').click();
   await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
   await expect(page.getByTestId('transitions-cost')).toContainText('29 left today');
-  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
+  await place.getByTestId('transition-listen').click();
   // Two bars before, two bars of transition, two bars after.
   await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.duration)).toBeCloseTo(12, 2);
 
@@ -192,14 +208,18 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   for (const at of [0, 576_000]) expect(context.subarray(at * 4, (at + 24_000) * 4).some((byte) => byte > 0)).toBe(true);
 
   // Hits 40 ms after the bar lines are named, and it can be taken all the same.
-  await page.getByTestId('transition-make').click();
+  await place.getByTestId('transition-make').click();
   await expect(page.getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
   await expect(page.getByTestId('transition-made').nth(1).getByRole('radio')).toBeChecked();
 
   // Without it the song is as before, and with it again.
   await page.getByTestId('transition-none').check();
+  await publishDialog(page);
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
+  await transitionsTab(page);
   await page.getByTestId('transition-made').first().getByRole('radio').check();
+  await publishDialog(page);
+  await expect(page.getByTestId('publish-transitions')).toContainText('One transition goes with the song');
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
@@ -212,5 +232,38 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   await expect(page.getByText('has changed since')).toHaveCount(0);
   await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
   asked(diagnostics, '/v1/lyria/transitions', 502);
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
+});
+
+test('song-publish: every way between the scenes gets its transition by command, after a reload they are still there, and all are in the song @web', async ({ page, webLabUrl, diagnostics }) => {
+  test.setTimeout(240_000);
+  const seen = await site(page);
+  let made = 0;
+  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
+    made += 1;
+    return route.fulfill({ json: transition(route.request().postDataBuffer()!, made * 5).answer });
+  });
+  await open(page, webLabUrl);
+  await page.getByTestId('song-publish').getByRole('button', { name: 'Close' }).click();
+  const run = (name: string, params: object) => page.evaluate(async ([plugin, tool, given]) => {
+    const { pluginHost } = (window as unknown as Lab).electronAPI;
+    return await pluginHost.invoke(plugin as string, 'executeAppTool', [tool, given]) as { success: boolean; error?: string; data: { missing: number; pairs: { id: string; chosen: string | null }[] } };
+  }, [BASS, name, params] as const);
+  expect(await run('list_transition_pairs', {})).toMatchObject({ success: true, data: { missing: 2 } });
+  expect(await run('generate_transition_options', { missing: true })).toMatchObject({ success: false, error: 'count_needed' });
+  expect(made).toBe(0);
+  expect(await run('generate_transition_options', { missing: true, count: 2 })).toMatchObject({ success: true, data: { missing: 0 } });
+  expect(made).toBe(2);
+
+  await page.reload();
+  await page.getByTestId('arrangement-tab-transitions').click();
+  await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 2 with a transition');
+  await publishDialog(page);
+  await page.getByTestId('publish-start').click();
+  await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
+  const song = readSong(seen.songs[0].bytes);
+  expect(spoiled(song)).toEqual([]);
+  expect(Object.values(song.manifest.assets).filter((asset) => asset.provenance)).toHaveLength(2);
+  await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
   asked(diagnostics, `/v1/songs/${ID}`, 503);
 });

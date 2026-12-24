@@ -16,7 +16,7 @@ const loudest = (side: Int16Array): number => side.reduce((most, value) => Math.
 /** As bytes: comparing long arrays value by value takes minutes. */
 const same = (a: ArrayBufferView, b: ArrayBufferView): boolean => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
 const song = tone(20 * BAR, 6000);
-const place = { start: 0, at: 8 * BAR, end: 16 * BAR, bar: BAR };
+const place = { start: 0, at: 8 * BAR, next: 8 * BAR, end: 16 * BAR, bar: BAR };
 const answer = (channels: [Int16Array, Int16Array], first: number, over: object = {}) => ({
   audio_content: Buffer.from(stereoWav(channels)).toString('base64'), clip_frames: [first, first + channels[0].length], model: 'm', prompt_used: 'p', result_sha256: 'a'.repeat(64), ...over,
 });
@@ -34,14 +34,14 @@ describe('the music around a transition', () => {
   it('is what a short section has, and at a slow tempo what fits into 50 seconds', () => {
     expect(bridgeContext(song, { ...place, start: 7 * BAR }, 1).bars).toEqual({ before: 1, gap: 1, after: 4 });
     const slow = 6 * RATE;
-    const { bars, channels } = bridgeContext(tone(8 * slow, 6000), { start: 0, at: 4 * slow, end: 8 * slow, bar: slow }, 1);
+    const { bars, channels } = bridgeContext(tone(8 * slow, 6000), { start: 0, at: 4 * slow, next: 4 * slow, end: 8 * slow, bar: slow }, 1);
     expect(bars).toEqual({ before: 3, gap: 1, after: 4 });
     expect(channels[0].length).toBeLessThanOrEqual(50 * RATE);
     expect(() => bridgeContext(song, { ...place, start: 7.5 * BAR }, 1)).toThrow('a whole bar');
   });
   it('keeps to the bar lines where a bar is not a whole number of frames', () => {
     const bar = (4 * 60 * RATE) / 97;
-    const { gap, channels } = bridgeContext(song, { start: 0, at: Math.round(5 * bar), end: Math.round(10 * bar), bar }, 2);
+    const { gap, channels } = bridgeContext(song, { start: 0, at: Math.round(5 * bar), next: Math.round(5 * bar), end: Math.round(10 * bar), bar }, 2);
     expect([...gap, channels[0].length]).toEqual([4, 6, 10].map((bars) => Math.round(bars * bar)));
   });
   it('a transition is not longer than the player takes', () => {

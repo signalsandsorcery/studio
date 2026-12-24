@@ -25,6 +25,7 @@ import { useArrangementClipboard, useSessionTool } from './useArrangementClipboa
 import { useArrangementEditor } from './useArrangementEditor';
 import { KickLevelsControl } from './KickLevels';
 import { AssignTakesControl } from './AssignTakes';
+import { TransitionsTab } from './TransitionsTab';
 import { LyricsTab } from './lyrics/LyricsTab';
 import { useSongHasWords } from './lyrics/useSongHasWords';
 import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
@@ -113,13 +114,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   }, [clipNotice]);
   const deck = useDeck();
   const { view } = editor;
-  const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics'>('arrangement');
+  const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics' | 'transitions'>('arrangement');
   const [selection, setSelection] = useState<string[]>([]);
   // S-390: ui_view_state reads the arranger selection (presence) through the command layer.
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });
   const [editing, setEditing] = useState<Editing>(null);
   const [opened, setOpened] = useState<string | null>(null);
   /** What the export dialog is about: it stays to its end when another project is opened meanwhile. */
+  const sceneTransitions = window.electronAPI?.arrangement?.transitions;
   /** On Web only. */
   const songPublishing = window.electronAPI?.arrangement?.publishing;
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
@@ -247,14 +249,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     >
       <div className="flex items-center gap-2 h-9 px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
         <div className="flex rounded overflow-hidden border border-sas-border flex-shrink-0">
-          {(['arrangement', 'cloud', 'lyrics'] as const).map((t) => (
+          {(['arrangement', ...(sceneTransitions ? ['transitions' as const] : []), 'cloud', 'lyrics'] as const).map((t) => (
             <button
               key={t}
               data-testid={`arrangement-tab-${t}`}
               onClick={(): void => setTab(t)}
               className={`px-2 py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
             >
-              {t === 'arrangement' ? 'Arrangement' : t === 'cloud' ? 'Cloud' : 'Lyrics'}
+              {{ arrangement: 'Arrangement', transitions: 'Transitions', cloud: 'Cloud', lyrics: 'Lyrics' }[t]}
             </button>
           ))}
         </div>
@@ -438,7 +440,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </div>
           </>
         )}
-        {(tab === 'cloud' || tab === 'lyrics') && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
+        {tab !== 'arrangement' && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
       </div>
 
       {editor.saving && (
@@ -521,6 +523,8 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       <div className="flex-1 min-h-0 flex flex-col">
         {tab === 'cloud' ? (
           <div className="flex-1 min-h-0 flex flex-col">{cloudPanel}</div>
+        ) : tab === 'transitions' && sceneTransitions && boundProjectId && doc ? (
+          <TransitionsTab transitions={sceneTransitions} boundProjectId={boundProjectId} arrangement={doc} />
         ) : tab === 'lyrics' && boundProjectId && doc ? (
           // S-406: the song's words, one card per section in song order (the third tab, design §3.2).
           <LyricsTab

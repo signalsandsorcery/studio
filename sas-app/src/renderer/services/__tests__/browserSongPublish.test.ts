@@ -1,7 +1,7 @@
 /** What Publish makes of the arrangement's sections, and what it says when the music site does not take the song. The way through the page is tests/e2e-web/song-publish.spec.ts. */
 import { describe, expect, it, jest } from '@jest/globals';
 import type { SongPlan } from '../browserSongMix';
-import { BrowserSongPublish, refusalWords, songPieces, transitionRefusal, type PublishHost } from '../browserSongPublish';
+import { BrowserSongPublish, refusalWords, songPieces, transitionSong, type PublishHost } from '../browserSongPublish';
 
 const RATE = 48_000;
 const marker = (sceneId: string, label: string, startBeat: number, meter = '4/4') => ({ instanceId: `${sceneId}-${startBeat}`, sceneId, label, startBeat, meter });
@@ -13,10 +13,25 @@ describe('the sections as the player’s scenes', () => {
   it('begin where they are heard, the pickup with the first and the tail with the last', () => {
     const pieces = songPieces(plan([marker('a', 'Verse 1', 1), marker('b', 'Drop 1', 9, '3/4'), marker('a', 'Bridge', 15)]), 500_000);
     expect(pieces).toEqual([
-      { name: 'Verse', start: 0, end: 9 * RATE / 2, bar: 2 * RATE },
-      { name: 'Drop', start: 9 * RATE / 2, end: 15 * RATE / 2, bar: 1.5 * RATE },
-      { name: 'Bridge', start: 15 * RATE / 2, end: 500_000, bar: 2 * RATE },
+      { name: 'Verse', enter: 'a', leave: 'a', start: 0, end: 9 * RATE / 2, bar: 2 * RATE },
+      { name: 'Drop', enter: 'b', leave: 'b', start: 9 * RATE / 2, end: 15 * RATE / 2, bar: 1.5 * RATE },
+      { name: 'Bridge', enter: 'a', leave: 'a', start: 15 * RATE / 2, end: 500_000, bar: 2 * RATE },
     ]);
+  });
+});
+
+describe('the song as its transitions see it', () => {
+  it('has the scenes with their tracks, a chord for each bar, and the ways between the sections', () => {
+    const song = plan([marker('a', 'Verse 1', 0), marker('b', 'Drop 1', 8), marker('a', 'Verse 2', 12)]);
+    Object.assign(song, { layers: [] });
+    Object.assign(song.project.scenes.a, { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min', 'A:min', 'A:min', 'A:min', 'F:maj', 'F:maj', 'F:maj', 'F:maj'] });
+    const track = (homeSceneId: string, role: string) => ({ id: role, homeSceneId, name: role, panelId: null, role });
+    const { sections, scenes, bpm } = transitionSong(song, {
+      scenes: [{ id: 'a', name: 'Verse', loopBars: 4, meter: '4/4' }, { id: 'b', name: 'Drop', loopBars: 2, meter: '4/4' }], tracks: [track('a', 'bass'), track('b', 'bass'), track('b', 'kick')],
+    } as unknown as Parameters<typeof transitionSong>[1]);
+    expect(bpm).toBe(120);
+    expect(sections.map(({ sceneId, start, end }) => [sceneId, start / RATE, end / RATE])).toEqual([['a', 0, 4], ['b', 4, 6], ['a', 6, 8]]);
+    expect(scenes).toMatchObject([{ id: 'a', layers: 1, drums: false, key: 'A minor', chords: ['A:min', 'F:maj'] }, { id: 'b', layers: 2, drums: true, key: 'C major', chords: [] }]);
   });
 });
 
@@ -50,27 +65,6 @@ describe('what the musician is told', () => {
     expect(await page.context()).toMatchObject({ ok: true, data: { songs: [kept], seconds: 8 } });
     expect(await page.takeDown(kept.id)).toEqual({ ok: true, data: true });
     expect(await page.context()).toMatchObject({ data: { songs: [] } });
-  });
-
-  it.each([
-    [429, /tomorrow/], [502, /does not count/], [503, /does not count/], [422, /another kind/], [401, /Sign in/],
-  ])('no transition: %i', (status, words) => expect(transitionRefusal(status)).toMatch(words));
-
-  it.each<[string, SongPlan, RegExp | undefined]>([
-    ['two sections of a bar or more', plan([marker('a', 'A', 0), marker('b', 'B', 8)]), undefined],
-    ['another time signature', plan([marker('a', 'A', 0), marker('b', 'B', 8, '3/4')]), /time signature/],
-    ['a tempo between two numbers', plan([marker('a', 'A', 0), marker('b', 'B', 8)], 8, 120.5), /whole tempo/],
-    ['less than a bar', plan([marker('a', 'A', 0), marker('b', 'B', 2)]), /shorter than a bar/],
-  ])('a place for a transition: %s', async (_, song, blocked) => {
-    const page = new BrowserSongPublish({
-      read: async () => ({ ok: true, data: { project: song.project, catalog: { scenes: [], tracks: [] }, bpm: song.bpm, name: 'Song' } }),
-      signedIn: async () => true, request: jest.fn<PublishHost['request']>(), origin: () => '',
-    }, undefined, () => song);
-    const reply = await page.joins();
-    if (!reply.ok) throw Error(reply.error);
-    expect(reply.data).toHaveLength(1);
-    if (blocked) expect(reply.data[0].blocked).toMatch(blocked);
-    else expect(reply.data[0]).toMatchObject({ blocked: undefined, bars: [1, 2, 4], made: [], chosen: null });
   });
 
   it('a song that could not be taken down stays in the list', async () => {

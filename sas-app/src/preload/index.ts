@@ -44,6 +44,7 @@ import type {
   ArrangementPlayheadSample,
   ArrangementClipboardChangedEvent,
 } from '../shared/types/arrangement-editor.types';
+import type { SceneTransitions } from '../shared/types/song-transitions.types';
 import type { SongPublishing } from '../shared/types/song-publish.types';
 import type { InstrumentDescriptor } from '../shared/types/plugin-sdk.types';
 import type { UiCataloguePost, UiReply, UiRequest } from '../shared/ui-commands/protocol';
@@ -2217,6 +2218,8 @@ export interface ArrangementEditorAPI {
   /** S-133: run arrangement_export from the Export dialog (the user's click is the approval). */
   export: (params: Record<string, unknown>) => Promise<{ success: boolean; message?: string; error?: string; changes?: Record<string, unknown> }>;
   exportCancel: (jobId?: string) => Promise<{ success: boolean; message?: string; error?: string; changes?: Record<string, unknown> }>;
+  /** The transitions between the scenes, for the song file. */
+  transitions?: SceneTransitions;
   /** On Web only: the song on the music site. */
   publishing?: SongPublishing;
   /** The session clipboard (S-097), shared with the agent tools across the project's arrangements. */

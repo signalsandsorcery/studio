@@ -1,0 +1,190 @@
+/**
+ * The Transitions tab of the Arranger: every way from one scene of the song to another. For each: the kinds that suit the two
+ * scenes, have one made, listen to what came, and choose one or none for the song file.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { TransitionType } from '../../../shared/sasplay/song-bridge';
+import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
+import { plainError } from '../../../shared/plain-error';
+
+const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
+const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
+const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text';
+const bars = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
+const isMissing = ({ blocked, made }: TransitionPair): boolean => !blocked && made.length === 0;
+
+/** Plays the sound with the browser's own player. It is fetched when it is asked for. */
+const Listen: React.FC<{ transitions: SceneTransitions; option: string; label: string; onProblem(error: string): void }> = ({ transitions, option, label, onProblem }) => {
+  const [url, setUrl] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => (url ? (): void => URL.revokeObjectURL(url) : undefined), [url]);
+  const load = async (): Promise<void> => {
+    const reply = await transitions.sound(option);
+    if (!mounted.current) return;
+    if (reply.ok) setUrl(URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' })));
+    else onProblem(plainError(reply.error, 'This transition cannot be played. Make another one.'));
+  };
+  return url
+    ? <audio controls autoPlay src={url} aria-label={label} className="h-8 flex-1 min-w-[12rem]" />
+    : <button type="button" className={BUTTON} data-testid="transition-listen" aria-label={label} onClick={(): void => void load()}>Listen</button>;
+};
+
+export interface TransitionsTabProps {
+  transitions: SceneTransitions;
+  boundProjectId: string;
+  /** Changes with the arrangement: the ways are read again. */
+  arrangement: unknown;
+}
+
+export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, boundProjectId, arrangement }) => {
+  const [list, setList] = useState<TransitionPairList | null>(null);
+  const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<TransitionProgress | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<{ pair: string | null; error: string } | null>(null);
+  const mounted = useRef(true);
+  /** Counts the questions, so that the answer to an older one does not undo a newer one. */
+  const asked = useRef(0);
+
+  const show = useCallback(async (question: Promise<Awaited<ReturnType<SceneTransitions['list']>>>, pair: string | null, words: string): Promise<void> => {
+    const mine = (asked.current += 1);
+    const reply = await question;
+    if (!mounted.current || mine !== asked.current) return;
+    if (reply.ok) setList(reply.data);
+    else setProblem({ pair, error: plainError(reply.error, words) });
+  }, []);
+  const read = useCallback((): Promise<void> => show(transitions.list(), null, 'The transitions cannot be shown. Close the tab, then open it again.'), [show, transitions]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    setProblem(null);
+    void read();
+  }, [read, boundProjectId, arrangement]);
+  useEffect(() => transitions.onChanged(() => void read()), [transitions, read]);
+  useEffect(() => transitions.onProgress((now) => { if (mounted.current) setProgress(now); }), [transitions]);
+
+  const make = async (all: TransitionWish[]): Promise<void> => {
+    setProblem(null);
+    setAsking(false);
+    setProgress(null);
+    setBusy(true);
+    const reply = await transitions.make(all);
+    if (!mounted.current) return;
+    setBusy(false);
+    setProgress(null);
+    if (!reply.ok) setProblem({ pair: all.length === 1 ? all[0].pair : null, error: plainError(reply.error, 'The transition could not be made. Try again.') });
+    await read();
+  };
+
+  const choose = (pair: TransitionPair, option: string | null): void => {
+    setProblem(null);
+    // At once: a button that jumps back until the choice is stored looks refused.
+    setList((now) => now && { ...now, pairs: now.pairs.map((one) => (one.id === pair.id ? { ...one, chosen: option } : one)) });
+    void show(transitions.choose(pair.id, option), pair.id, 'That could not be changed. Try again.');
+  };
+
+  if (!list || list.projectId !== boundProjectId) {
+    return <p className="p-3 text-[11px] text-sas-muted" role={problem ? 'alert' : 'status'} data-testid="transitions-empty">{problem?.error ?? 'Reading the scenes…'}</p>;
+  }
+  const missing = list.pairs.filter(isMissing);
+  const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
+  const { left } = list;
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto p-3" data-testid="transitions-tab">
+      <p className="text-[11px] text-sas-muted mb-2" data-testid="transitions-cost">
+        A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.
+        {' '}Each one that is made uses up one of your account&apos;s transitions for the day, also when you do not take it{left === null ? '' : `: ${left} left today`}.
+      </p>
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <span className="text-[11px] text-sas-text" data-testid="transitions-count">{list.pairs.length} ways between {list.pairs.length === 1 ? 'scenes' : 'the scenes'}, {chosen} with a transition</span>
+        {busy ? (
+          <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>Stop</button>
+        ) : asking ? (
+          <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask">
+            Make {missing.length}? They use {missing.length} of your account&apos;s transitions for the day.
+            <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] })))}>Make them</button>
+            <button type="button" className={BUTTON} onClick={(): void => setAsking(false)}>Not now</button>
+          </span>
+        ) : missing.length > 0 && (
+          <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking(true)}>Make the {missing.length} missing…</button>
+        )}
+        {busy && progress && progress.of > 1 && <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">{progress.done + 1} of {progress.of}</span>}
+      </div>
+      {!list.signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
+      {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-red-300 mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
+      {!list.pairs.length && <p className="text-[11px] text-sas-muted" data-testid="transitions-none">A transition needs two scenes in the arrangement.</p>}
+      <ul>
+        {list.pairs.map((pair) => {
+          const [best] = pair.proposals;
+          const type = wishes[pair.id]?.type ?? best?.type ?? 'drum-fill';
+          const usable = pair.bars.filter((count) => type !== 'breakdown' || count > 1);
+          const wished = wishes[pair.id]?.bars ?? pair.proposals.find((one) => one.type === type)?.bars ?? 2;
+          const length = usable.includes(wished) ? wished : usable[0];
+          const wish = (change: { type?: TransitionType; bars?: number }): void => setWishes((all) => ({ ...all, [pair.id]: { type, bars: length, ...change } }));
+          const way = `${pair.from} to ${pair.to}`;
+          const why = pair.proposals.find((one) => one.type === type)?.why;
+          return (
+            <li key={pair.id} className="py-2 border-t border-sas-border" data-testid="transition-pair" data-way={way}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-sas-text flex-1 min-w-[8rem] truncate">
+                  {pair.from} → {pair.to}
+                  <span className="text-sas-muted"> · {pair.inSong ? `in the song${pair.inSong > 1 ? ` ${pair.inSong} times` : ''}` : 'when a listener jumps'}</span>
+                </span>
+                {pair.blocked || !usable.length ? <span className="text-[11px] text-sas-muted">{pair.blocked ?? 'The bars are too long here for a transition.'}</span> : (
+                  <>
+                    <select className={SELECT} data-testid="transition-kind" aria-label={`Kind of transition, ${way}`} value={type} disabled={busy} onChange={(e): void => wish({ type: e.target.value as TransitionType })}>
+                      {(Object.keys(KINDS) as TransitionType[]).filter((kind) => kind !== 'breakdown' || pair.bars.some((count) => count > 1)).map((kind) => (
+                        <option key={kind} value={kind}>{KINDS[kind]}{pair.proposals.some((one) => one.type === kind) ? ' (suits)' : ''}</option>
+                      ))}
+                    </select>
+                    <select className={SELECT} aria-label={`Length of the transition, ${way}`} value={length} disabled={busy} onChange={(e): void => wish({ bars: Number(e.target.value) })}>
+                      {usable.map((one) => <option key={one} value={one}>{bars(one)}</option>)}
+                    </select>
+                    <button type="button" className={BUTTON} data-testid="transition-make" aria-label={`Make a transition, ${way}`} disabled={!list.signedIn || busy || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>{pair.made.length ? 'Make another' : 'Make one'}</button>
+                  </>
+                )}
+              </div>
+              {why && <p className="text-[11px] text-sas-muted mt-1" data-testid="transition-why">{why}</p>}
+              {busy && progress?.pair === pair.id && <p className="text-[11px] text-sas-muted mt-1" role="status" data-testid="transition-progress">{progress.message}…</p>}
+              {problem?.pair === pair.id && <p className="text-[11px] text-red-300 mt-1" role="alert" data-testid="transition-problem">{problem.error}</p>}
+              {pair.made.length > 0 && (
+                <fieldset className="mt-1" disabled={busy}>
+                  <legend className="sr-only">Transition, {way}</legend>
+                  <label className="flex items-center gap-2 text-[11px] text-sas-text py-1">
+                    <input type="radio" name={`transition-${pair.id}`} data-testid="transition-none" checked={pair.chosen === null} onChange={(): void => choose(pair, null)} />
+                    None: {pair.inSong ? 'the scenes follow each other as arranged' : 'the jump fades'}
+                  </label>
+                  {pair.made.map((made, index) => {
+                    const name = `${index + 1}. ${KINDS[made.type]}, ${bars(made.bars)}`;
+                    return (
+                      <div key={made.id} className="flex flex-wrap items-center gap-2 py-1" data-testid="transition-made">
+                        <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap">
+                          <input type="radio" name={`transition-${pair.id}`} checked={pair.chosen === made.id} onChange={(): void => choose(pair, made.id)} />
+                          {name}
+                        </label>
+                        <Listen transitions={transitions} option={made.id} label={`Listen: ${name}, ${way}`} onProblem={(error): void => setProblem({ pair: pair.id, error })} />
+                        <button type="button" className={BUTTON} data-testid="transition-remove" aria-label={`Delete: ${name}, ${way}`} onClick={(): void => void show(transitions.remove(made.id), pair.id, 'It could not be deleted. Try again.')}>Delete</button>
+                        {made.note && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-note">{made.note}</p>}
+                        {made.changed && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-changed">Its scenes have changed since it was made. Listen before you use it.</p>}
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {list.notInSong.length > 0 && <p className="text-[11px] text-sas-muted mt-2" data-testid="transitions-not-in-song">Not in the arrangement, so not in the song file: {list.notInSong.join(', ')}.</p>}
+    </div>
+  );
+};
