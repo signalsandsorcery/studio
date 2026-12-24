@@ -73,7 +73,8 @@ const store: TransitionStore = {
 
 export const coreTransitionHost: TransitionHost = {
   store,
-  signedIn: async () => (await import('../../auth/token-storage')).hasToken(),
+  // As getValidAuthToken: the sign-in may also come with the environment.
+  signedIn: async () => !!process.env.CLERK_AUTH_TOKEN || (await import('../../auth/token-storage')).hasToken(),
   request: async (address, init) => {
     assertOnline('gateway transitions');
     const token = await (await import('../../auth/clerk-oauth')).getValidAuthToken();

@@ -211,5 +211,8 @@ describe('transitions between the scenes, by command', () => {
     mockToken.now = null;
     expect(await H.generate_transition_options({ from: 'Verse', to: 'Chorus' })).toMatchObject({ success: false, error: 'SIGNED_OUT' });
     expect(service).toHaveBeenCalledTimes(1);
+    process.env.CLERK_AUTH_TOKEN = 'from-outside';
+    try { expect(await coreTransitionHost.signedIn()).toBe(true); }
+    finally { delete process.env.CLERK_AUTH_TOKEN; }
   }, 60_000);
 });
