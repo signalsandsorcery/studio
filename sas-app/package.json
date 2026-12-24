@@ -379,6 +379,12 @@
     },
     "win": {
       "target": "nsis",
+      "extraFiles": [
+        {
+          "from": "build/windows-command/",
+          "to": "bin/"
+        }
+      ],
       "icon": "build/icon.png",
       "files": [
         "package.json",

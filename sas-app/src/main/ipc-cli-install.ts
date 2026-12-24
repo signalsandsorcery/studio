@@ -1,12 +1,13 @@
 /**
- * IPC handlers for the `sas` CLI installer (macOS).
+ * IPC handlers for the `sas` CLI installer (macOS and Windows).
  *
  * Surfaces the `cli-installer` service to the renderer:
  *   cli:getStatus   — read the current install state
  *   cli:install     — run the admin-elevated install
  *   cli:uninstall   — run the admin-elevated uninstall
  *
- * All handlers are safe to call on non-macOS platforms — they
+ * On Windows `install` and `uninstall` need no admin rights (cli-installer-windows.ts).
+ * All handlers are safe to call on Linux — they
  * return `{ state: 'not-installed' }` / `{ ok: false, code:
  * 'unsupported-platform' }` gracefully.
  */
@@ -23,6 +24,7 @@ import {
   type CliInstallStatus,
   type InstallResult,
 } from './services/cli-installer';
+import { windowsChange, windowsStatus } from './services/cli-installer-windows';
 
 /**
  * Resolve the two paths baked into the wrapper at install time.
@@ -45,6 +47,7 @@ function resolveInstallParams(): { appExe: string; cliEntry: string; version: st
 export function registerCliInstallIpc(): void {
   ipcMain.handle('cli:getStatus', async (): Promise<CliInstallStatus> => {
     try {
+      if (process.platform === 'win32') return await windowsStatus(resolveInstallParams());
       const status = await getStatus(app.getPath('exe'));
       // Enrich the `installed` variant with a real `--version` probe
       // so Prefs can show "installed (2.39.0)". Skipped if the probe
@@ -61,8 +64,9 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:install', async (): Promise<InstallResult> => {
+    if (process.platform === 'win32') return windowsChange('add', resolveInstallParams());
     if (process.platform !== 'darwin') {
-      return { ok: false, error: 'CLI install is only supported on macOS.', code: 'unsupported-platform' };
+      return { ok: false, error: 'CLI install is only supported on macOS and Windows.', code: 'unsupported-platform' };
     }
     const params = resolveInstallParams();
     return install(params);
@@ -77,8 +81,9 @@ export function registerCliInstallIpc(): void {
   });
 
   ipcMain.handle('cli:uninstall', async (): Promise<InstallResult> => {
+    if (process.platform === 'win32') return windowsChange('remove', resolveInstallParams());
     if (process.platform !== 'darwin') {
-      return { ok: false, error: 'CLI uninstall is only supported on macOS.', code: 'unsupported-platform' };
+      return { ok: false, error: 'CLI uninstall is only supported on macOS and Windows.', code: 'unsupported-platform' };
     }
     return uninstall();
   });

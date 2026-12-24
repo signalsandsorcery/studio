@@ -10,3 +10,21 @@
     Quit
   ${EndIf}
 !macroend
+
+; The sas command: the uninstaller takes Studio's folder off the user's PATH again. By then the files are gone, so the script
+; is copied first. An update uninstalls the old version too, and leaves the PATH alone.
+!ifndef USER_PATH_KEY
+  !define USER_PATH_KEY "Environment"
+!endif
+
+!macro customUnInit
+  InitPluginsDir
+  CopyFiles /SILENT "$INSTDIR\bin\user-path.ps1" "$PLUGINSDIR"
+!macroend
+
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\user-path.ps1" remove "$INSTDIR\bin" "${USER_PATH_KEY}"`
+    Pop $0
+  ${EndIf}
+!macroend

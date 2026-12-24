@@ -1,0 +1,5 @@
+#!/bin/sh
+# The sas command for Git Bash, which does not find .cmd files.
+command -v cygpath >/dev/null || { echo "sas: start it from cmd, PowerShell or Git Bash." >&2; exit 1; }
+studio=$(cygpath -m "$(cd "$(dirname "$0")/.." && pwd)")
+ELECTRON_RUN_AS_NODE=1 exec "$studio/Signals & Sorcery.exe" "$studio/resources/app.asar/dist/cli/sas.js" "$@"

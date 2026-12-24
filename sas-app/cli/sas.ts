@@ -16,7 +16,10 @@
  * See Section 23.2 of docs-ai-planning/ai-orchestration-design.md for design.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { quitApp, startApp } from './app-process';
+import { windowsCommand } from './windows-command';
 import { ApiClient, type ToolInfo } from './api-client';
 import { readDoorToken, readDoorUrl } from './door';
 import { parseArgv, type InputSchema } from './argv';
@@ -67,6 +70,7 @@ USAGE
   ${PROGRAM} health                           Check that the API is reachable
   ${PROGRAM} start [--no-window]              Start Studio and wait until it can work; without a window nothing is shown or asked
   ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
+  ${PROGRAM} command add|remove|status        Windows: put sas on your PATH, take it off, or say which sas runs
   ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
   ${PROGRAM} events stream                    Stream typed domain events (SSE)
   ${PROGRAM} jobs list [--status <s>]         List background jobs
@@ -82,6 +86,7 @@ GLOBAL FLAGS
   --quiet             Suppress error messages on stderr
   --api <url>         Override API base URL (default $SAS_API_URL, or where Studio listens)
   -h, --help          Show this help
+  --version           Show Studio's version
 
 DISCOVERY
   list-actions shows the curated default surface. Many tools (deck control,
@@ -362,7 +367,15 @@ async function cmdAction(
   return 0;
 }
 
+/** Studio's version: this is part of it. */
+function version(): string {
+  let folder = __dirname;
+  while (!fs.existsSync(path.join(folder, 'package.json')) && path.dirname(folder) !== folder) folder = path.dirname(folder);
+  return (JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as { version: string }).version;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv.length === 1 && argv[0] === '--version') { process.stdout.write(`${version()}\n`); return 0; }
   const { flags, rest } = extractTopFlags([...argv]);
   const connect = (): ApiClient => new ApiClient(flags.baseUrl ?? process.env.SAS_API_URL ?? readDoorUrl(), readDoorToken());
   const client = connect();
@@ -381,6 +394,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
     if (cmd === 'start') { printJson(await startApp(tail, connect), flags.pretty); return 0; }
     if (cmd === 'quit' && tail.length === 0) { printJson(await quitApp(client), flags.pretty); return 0; }
+    if (cmd === 'command') { printJson(await windowsCommand(tail), flags.pretty); return 0; }
     if (cmd === 'health') return await cmdHealth(client, flags.pretty);
     if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags.pretty);
     if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);

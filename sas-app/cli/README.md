@@ -22,6 +22,18 @@ Without a window, what needs a person's approval is refused at once and says so.
 macOS and Windows and nowhere on Linux; `SAS_SERVER_AUDIO=device` or `=none` says otherwise. The installed `sas` knows
 its Studio; from a source tree name the program with `--app` or `SAS_APP`.
 
+### The command itself, on Windows
+
+```bat
+sas command add      # Studio's folder "bin" on your own PATH; open a new console afterwards
+sas command remove   # off it again; uninstalling Studio does the same
+sas command status   # {"installed":true,"command":"C:\\...\\bin\\sas.cmd","hiddenBy":null}
+```
+
+The first-run wizard and Settings > Developer Tools do the same. Without a window, start it once by its full path:
+`"<Studio's folder>\bin\sas.cmd" command add`. No admin rights are needed. `hiddenBy` names another
+program's `sas` that stands before it on the PATH.
+
 ### Global flags & `--api` override
 
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)

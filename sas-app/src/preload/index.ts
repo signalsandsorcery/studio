@@ -565,9 +565,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
-  // CLI installer (macOS only — other platforms receive graceful fallbacks).
+  // CLI installer (macOS and Windows — Linux receives graceful fallbacks).
   //
-  // - install: admin-prompted system-wide install at /usr/local/bin/sas
+  // - install: admin-prompted system-wide install at /usr/local/bin/sas; on Windows the user's PATH, no prompt
   // - installUserLocal: no-admin fallback at ~/.local/bin/sas
   //   (not on PATH by default — UI explains)
   // - uninstall: removes whichever installation is present

@@ -85,6 +85,8 @@ export type CliInstallStatus =
       wrapperCliEntry: string;
       /** True for 'user' installs — the CLI exists but isn't on PATH by default. */
       requiresPathManualAdd: boolean;
+      /** Windows: another program's `sas` that runs first. */
+      hiddenBy?: string | null;
     }
   | {
       state: 'stale';
