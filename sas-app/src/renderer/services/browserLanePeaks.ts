@@ -88,6 +88,8 @@ export class LanePeaksCache {
     // Between two layers the page gets its turn: rendering one keeps it busy.
     await new Promise((resolve) => setTimeout(resolve, 0));
     await songHasIts();
+    // That can take seconds. What was changed meanwhile is drawn as it is now, and kept under what it is made from.
+    if (JSON.stringify(layerSource(track)) !== JSON.stringify(source)) return this.layer(track, scene, bpm);
     try {
       const sampleRate = this.rate();
       const sound = await this.render(track, scene, bpm, sampleRate);

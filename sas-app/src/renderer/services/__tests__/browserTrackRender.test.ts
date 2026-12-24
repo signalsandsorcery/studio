@@ -69,6 +69,23 @@ it('what Play waits for goes before what the song needs next, and that before wh
   expect(order).toEqual([10, 20, 30]);
 });
 
+it('a file is made behind the song that plays, and leaves it its thread; the lanes do not wait for the file', async () => {
+  const { make, songHasIts } = await load(2);
+  for (let n = 1; n <= 4; n += 1) void make(n, 'later');
+  void make(20, 'soon');
+  await settle();
+  const [one, two] = FakeWorker.made;
+  expect([names(one), names(two)]).toEqual([[1, 2], []]);
+  one.answer();
+  await settle();
+  expect(names(one)).toEqual([2, 20]);
+  one.answer();
+  one.answer();
+  await settle();
+  expect(names(one)).toEqual([3, 4]);
+  await songHasIts();
+});
+
 it('a track that waits is not made when Play ends, and its place is free again', async () => {
   const { make } = await load(2);
   const stop = new AbortController();

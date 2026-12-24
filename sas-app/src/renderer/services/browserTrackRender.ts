@@ -42,10 +42,10 @@ export const besideSound = (cores: number | undefined): number => Math.min(4, Ma
 const THREADS_AT_LEAST = 2;
 
 /**
- * Whose turn it is. `first`: Play waits for it, or a file, and nothing sounds. `soon`: the song that plays needs it next.
- * Without: it is drawn, or frozen.
+ * Whose turn it is. `first`: Play waits for it, and nothing sounds. `soon`: the song that plays needs it next. `later`, and
+ * without: it goes into a file, is drawn, or frozen. The song may play meanwhile, and goes before it.
  */
-export interface Wanted { turn: 'first' | 'soon'; signal: AbortSignal }
+export interface Wanted { turn: 'first' | 'soon' | 'later'; signal: AbortSignal }
 
 const roomFor = (room: Room | null, size: number): Room =>
   room && room[0].length >= size ? room : [new Float32Array(size), new Float32Array(size)];
@@ -95,7 +95,7 @@ let threads: Promise<Thread[]> | null = null;
 /** Places on the threads that are free, and the tracks that wait for one. */
 const free: Place[] = [];
 type Place = { thread: Thread; place: number };
-type Turn = Wanted['turn'] | 'later';
+type Turn = Wanted['turn'];
 const queue: Record<Turn, ((place: Place | null) => void)[]> = { first: [], soon: [], later: [] };
 let beside = 1;
 const mayUse = (turn: Turn, { thread }: Place): boolean => turn === 'first' || thread.number < beside;
@@ -163,7 +163,7 @@ export async function songHasIts(): Promise<void> {
 
 /** Makes one track and gives its sound to `take`. It is not made if `wanted` ends before its turn. */
 export async function makeTrack<T>(job: TrackJob, take: Take<T>, wanted?: Wanted): Promise<T> {
-  if (!wanted) return make(job, take);
+  if (!wanted || wanted.turn === 'later') return make(job, take, wanted);
   needed += 1;
   try {
     return await make(job, take, wanted);

@@ -84,6 +84,20 @@ describe('the waveforms of the lanes on Web', () => {
     expect(made).toHaveLength(5);
   });
 
+  it('are those of the notes as they are when it is made, and Undo brings the old ones back', async () => {
+    const { api, project, lead } = await song();
+    const now = (): string => JSON.stringify(getBrowserPluginStateStore().get(SYNTH, `track:${lead}:midi`, getBrowserPluginStateStore().listAllTracks()[0].sceneId));
+    const old = now();
+    const lanes = new LanePeaksCache(async () => sound(now() === old ? 0.5 : 0.25));
+    const drawn = async (asked = lanes.answer(project, 120, { trackIds: [lead] }, yes)) => ((await asked).tracks[lead] as ArrangementStemPeaks).levels[0].max[1];
+    const asked = lanes.answer(project, 120, { trackIds: [lead] }, yes);
+    await Promise.resolve();
+    await api.pluginHost.invoke(SYNTH, 'writeMidiClip', [lead, notes(72)]);
+    expect(await drawn(asked)).toBe(0.25);
+    await api.pluginHost.invoke(SYNTH, 'writeMidiClip', [lead, notes(60)]);
+    expect(await drawn()).toBe(0.5);
+  });
+
   it('are made at the rate the song plays at, so that Play finds them made', async () => {
     const { project, lead } = await song();
     const made = jest.fn(async () => sound(0.5));
