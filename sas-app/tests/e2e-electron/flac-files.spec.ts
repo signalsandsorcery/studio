@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { FlacFileWriter } from '../../src/main/services/arranger/flac-encoder';
-import { openPanel } from '../flows/studio-page';
+import { apiReady, openPanel } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { panel, pitchOf, tool } from './tones';
@@ -38,9 +38,13 @@ test.describe('FLAC files in a disposable desktop profile', () => {
     bytes[Math.floor(bytes.length / 2)] ^= 0xff;
     writeFileSync(damaged, bytes);
 
+    const made = await page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject());
+    expect(made.success).toBe(true);
     const sceneId = String((await tool(page, 'scene_create', { name: 'Verse' })).sceneId);
     await tool(page, 'scene_activate', { sceneId });
     await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F', genre: 'house' });
+    await page.reload(); // the panel starts with the scene and its chords
+    await apiReady(page);
     await openPanel(page, 'samples');
     // Only the OS picker is replaced; it keeps what it was asked to offer.
     await electronApp.evaluate(({ dialog }, picked) => {
@@ -51,7 +55,7 @@ test.describe('FLAC files in a disposable desktop profile', () => {
     }, [damaged, loop]);
     await page.getByTestId('import-sample-button').click();
 
-    const tracks = async () => (await tool(page, 'sample_track_list', { sceneId })).sampleTracks as Array<{ trackId?: string; id?: string }>;
+    const tracks = async () => (await tool(page, 'sample_track_list', { sceneId })).tracks as Array<{ trackId?: string; id?: string }>;
     await expect.poll(async () => (await tracks()).length, { message: 'the whole file is a track', timeout: 40_000 }).toBe(1);
     await expect(page.getByText(/Damaged/).first(), 'the damaged one is named').toBeVisible();
     const placed = (await tracks())[0]!;
