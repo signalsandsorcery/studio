@@ -16,6 +16,7 @@
  */
 
 import archiver from 'archiver';
+import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'zlib';
@@ -94,15 +95,25 @@ export function holdsPath(v: string, home: string): boolean {
   return (home.length > 1 && v.includes(home)) || ABSOLUTE_PATH.test(v) || WINDOWS_ABSOLUTE_PATH.test(v);
 }
 
-/** Hash every string in `v` that holds a path; returns the new value (object keys are left: records use fixed keys). */
-export function redactValue(v: unknown, home: string, salt: string): unknown {
+/** Fields that say where something is: `path`, `source_file`, `sampleDir`. Theirs is a name even without a folder before it. */
+const PATH_FIELD = /(?:^|[_-])(?:paths?|files?|filenames?|dirs?|directory|cwd)$/i;
+const CAMEL_PATH_FIELD = /[a-z](?:Paths?|Files?|Filenames?|Dirs?|Directory)$/;
+/** Already hashed by its writer, or a web address: kept. */
+const NO_NAME = /^(?:h:[0-9a-f]{8}$|https?:\/\/|$)/i;
+
+/**
+ * Hash every string in `v` that holds a path or stands in a field for one; returns the new value (object keys are
+ * left: records use fixed keys). `all` hashes every string, however deep.
+ */
+export function redactValue(v: unknown, home: string, salt: string, all = false, field = ''): unknown {
   if (typeof v === 'string') {
-    return holdsPath(v, home) ? hashName(salt, v) : v;
+    const named = (PATH_FIELD.test(field) || CAMEL_PATH_FIELD.test(field)) && !NO_NAME.test(v);
+    return all || named || holdsPath(v, home) ? hashName(salt, v) : v;
   }
-  if (Array.isArray(v)) return v.map((x) => redactValue(x, home, salt));
+  if (Array.isArray(v)) return v.map((x) => redactValue(x, home, salt, all, field));
   if (v && typeof v === 'object') {
     const o: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v as Record<string, unknown>)) o[k] = redactValue(x, home, salt);
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) o[k] = redactValue(x, home, salt, all, k);
     return o;
   }
   return v;
@@ -122,12 +133,10 @@ export function redactLine(line: string, home: string, salt: string): string {
   } catch {
     return JSON.stringify({ redactedLine: hashName(salt, line) });
   }
-  if (rec.msg === 'plugin.stderr' && rec.fields && typeof rec.fields === 'object') {
-    const f: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(rec.fields as Record<string, unknown>)) f[k] = typeof x === 'string' ? hashName(salt, x) : x;
-    rec.fields = f;
-  }
-  return JSON.stringify(redactValue(rec, home, salt));
+  const { fields, ...rest } = rec;
+  const out = redactValue(rest, home, salt) as Record<string, unknown>;
+  if ('fields' in rec) out.fields = redactValue(fields, home, salt, rec.msg === 'plugin.stderr');
+  return JSON.stringify(out);
 }
 
 function readText(c: Candidate): string {
@@ -151,10 +160,9 @@ export async function buildDiagBundle(opts: BundleOptions): Promise<BundleResult
   }
 
   fs.mkdirSync(path.dirname(opts.outPath), { recursive: true });
-  const tmp = `${opts.outPath}.${process.pid}.tmp`;
-  fs.rmSync(tmp, { force: true });
+  const tmp = `${opts.outPath}.${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
   const files: string[] = [];
-  await new Promise<void>((resolve, reject) => {
+  const write = new Promise<void>((resolve, reject) => {
     const output = fs.createWriteStream(tmp, { flags: 'wx', mode: 0o600 });
     const archive = archiver('zip', { zlib: { level: 6 } });
     output.on('close', () => resolve());
@@ -191,7 +199,7 @@ export async function buildDiagBundle(opts: BundleOptions): Promise<BundleResult
       capBytes: cap,
     };
     if (opts.includeNames) manifest.homeDir = opts.homeDir;
-    const written = opts.includeNames ? manifest : redactValue(manifest, opts.homeDir, opts.salt);
+    const written = opts.includeNames ? manifest : { ...(redactValue(manifest, opts.homeDir, opts.salt) as Record<string, unknown>), files, omitted };
     archive.append(JSON.stringify(written, null, 2), { name: 'manifest.json' });
     if (opts.includeNames && opts.names && Object.keys(opts.names).length > 0) {
       const table: Record<string, string> = {};
@@ -200,6 +208,13 @@ export async function buildDiagBundle(opts: BundleOptions): Promise<BundleResult
     }
     void archive.finalize();
   });
-  fs.renameSync(tmp, opts.outPath);
+  try {
+    await write;
+    fs.renameSync(tmp, opts.outPath);
+  } catch (err: unknown) {
+    // A disk that is full, a folder that is gone: nothing half written stays beside the user's files.
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
   return { path: opts.outPath, files, omitted, bytes: fs.statSync(opts.outPath).size };
 }
