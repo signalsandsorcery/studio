@@ -1,5 +1,6 @@
 /** The pads' row as a musician uses it: the whole panel on a stand-in studio, asked for what is shown and what sounds. */
 import { GeneratorStudio } from '../../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../../sas-plugin-sdk/test-support/can-be-stopped';
 import { settingsAreKept } from '../../../sas-plugin-sdk/test-support/settings-kept';
 import { PadGeneratorPanel } from '../../PadGeneratorPanel';
 import { PAD_VOICE_META_KEY } from '../pad-voice-meta';
@@ -173,3 +174,5 @@ settingsAreKept({
   studio: () => s, Panel: PadGeneratorPanel, one: ['pad-voicing', 'partial'], other: ['pad-duration', 'rhythmic'], generate,
   voices: 'pad-voice-count',
 });
+
+canBeStopped({ studio: () => s, generate, button: 'pad-generate' });

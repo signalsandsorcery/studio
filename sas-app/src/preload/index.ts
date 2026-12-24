@@ -2136,6 +2136,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** Invoke a PluginHost method and return the result */
     invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) =>
       ipcRenderer.invoke('pluginHost:invoke', pluginId, method, args, activeSceneId, ...stepArg(undoStep)),
+    /** Cut off a request to the AI service that the panel no longer waits for. */
+    stopGeneration: (pluginId: string, generationId: string) => ipcRenderer.invoke('pluginHost:stopGeneration', pluginId, generationId),
     /** Subscribe to plugin host events (trackStateChange, etc.) */
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => {
       const channel = `pluginHost:event:${pluginId}:${eventName}`;
@@ -3313,6 +3315,7 @@ export interface ElectronAPI {
   // Plugin Host Bridge — IPC proxy for PluginHost methods from renderer
   pluginHost: {
     invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) => Promise<unknown>;
+    stopGeneration: (pluginId: string, generationId: string) => Promise<boolean>;
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => () => void;
   };
 

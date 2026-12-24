@@ -19,6 +19,7 @@
 
 import { randomUUID } from 'crypto';
 import type { NextStep, Remediation } from '../../shared/types/tool-result';
+import { generationStopped, withGenerationSignal } from './generations';
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -90,6 +91,8 @@ export type JobWorkflow = (
 export class JobManager {
   private jobs: Map<string, JobState> = new Map();
   private monotonic = new Set<string>();
+  /** Cuts off what a running job asks of the AI service. */
+  private stops = new Map<string, AbortController>();
   private listeners: Set<JobEventListener> = new Set();
   /** Workflows parked until their dependencies complete. */
   private pendingWorkflows: Map<string, JobWorkflow> = new Map();
@@ -223,10 +226,14 @@ export class JobManager {
       }
     }
 
+    const stop = new AbortController();
+    this.stops.set(jobId, stop);
     try {
-      await workflow(resolvedDeps);
+      await withGenerationSignal(stop.signal, () => workflow(resolvedDeps));
     } catch (err) {
       this.fail(jobId, err instanceof Error ? err.message : String(err));
+    } finally {
+      this.stops.delete(jobId);
     }
   }
 
@@ -255,7 +262,7 @@ export class JobManager {
    */
   updateProgress(jobId: string, progress: number, message?: string): void {
     const job = this.jobs.get(jobId);
-    if (!job || this.isTerminalMonotonic(job)) return;
+    if (!job || this.hasEnded(job)) return;
     job.status = 'running';
     job.progress = progress;
     if (message) job.progressMessage = message;
@@ -267,7 +274,7 @@ export class JobManager {
    */
   complete(jobId: string, result?: unknown): void {
     const job = this.jobs.get(jobId);
-    if (!job || this.isTerminalMonotonic(job)) return;
+    if (!job || this.hasEnded(job)) return;
     job.status = 'completed';
     job.progress = 100;
     job.result = result;
@@ -287,7 +294,7 @@ export class JobManager {
     terminalNextSteps: NextStep[],
   ): void {
     const job = this.jobs.get(jobId);
-    if (!job || this.isTerminalMonotonic(job)) return;
+    if (!job || this.hasEnded(job)) return;
     if (terminalNextSteps && terminalNextSteps.length > 0) {
       job.terminalNextSteps = terminalNextSteps;
     }
@@ -299,7 +306,7 @@ export class JobManager {
    */
   fail(jobId: string, error: string, remediation?: Remediation, result?: unknown): void {
     const job = this.jobs.get(jobId);
-    if (!job || this.isTerminalMonotonic(job)) return;
+    if (!job || this.hasEnded(job)) return;
     job.status = 'failed';
     if (result !== undefined) job.result = result;
     job.error = error;
@@ -314,23 +321,25 @@ export class JobManager {
    */
   cancel(jobId: string): boolean {
     const job = this.jobs.get(jobId);
-    if (!job || this.isTerminalMonotonic(job) || job.status === 'completed' || job.status === 'failed') return false;
+    if (!job || this.hasEnded(job) || job.status === 'completed' || job.status === 'failed') return false;
     job.status = 'cancelled';
     job.completedAt = new Date().toISOString();
+    this.stops.get(jobId)?.abort(generationStopped('The job was cancelled.', 'STOPPED'));
     this.emit(job);
     this.pendingWorkflows.delete(jobId);
     this.checkPendingWorkflows();
     return true;
   }
 
-  private isTerminalMonotonic(job: JobState): boolean {
-    return this.monotonic.has(job.id) && ['completed', 'failed', 'cancelled'].includes(job.status);
+  /** Ended for good. A cancelled job stays cancelled, whatever its work still answers. */
+  private hasEnded(job: JobState): boolean {
+    return job.status === 'cancelled' || this.monotonic.has(job.id) && ['completed', 'failed', 'cancelled'].includes(job.status);
   }
 
   /** A captured guard stays invalid after cancellation, completion or cleanup. */
   assertActiveMonotonic(jobId: string): void {
     const job = this.jobs.get(jobId);
-    if (!job || !this.monotonic.has(jobId) || this.isTerminalMonotonic(job)) {
+    if (!job || !this.monotonic.has(jobId) || this.hasEnded(job)) {
       throw new Error('Core workflow cancelled or no longer active.');
     }
   }

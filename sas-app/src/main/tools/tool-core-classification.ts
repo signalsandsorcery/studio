@@ -579,6 +579,7 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       'get_job_status',
       'wait_for_job',
       'list_jobs',
+      'cancel_job',
       'run_start',
       'run_end',
       'run_get',

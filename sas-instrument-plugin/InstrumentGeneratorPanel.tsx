@@ -33,7 +33,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -1180,8 +1180,10 @@ export function InstrumentGeneratorPanel({
     if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
   }, [updateTrack, activeSceneId, promptDrafts]);
 
+  const generationStops = useGenerationStops(host);
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+    generationStops.stop(trackId);
     try {
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       await edit.deleteTrack(trackId);
@@ -1196,7 +1198,7 @@ export function InstrumentGeneratorPanel({
       const msg = err instanceof Error ? err.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId, promptDrafts]);
+  }, [host, activeSceneId, promptDrafts, generationStops]);
 
   // --- Crossfade group controls -----------------------------------------
   // Mute/solo act on BOTH layers together (this panel keeps muted/solo as flat
@@ -1484,6 +1486,7 @@ export function InstrumentGeneratorPanel({
 
     updateTrack(trackId, { isGenerating: true, error: null, generationProgress: 0 });
 
+    const run = generationStops.begin(trackId);
     try {
       // Musical context (key/bpm/bars/chords/contract) is auto-prefixed by
       // the SDK. We also pull the generation context so the LLM can SEE the
@@ -1504,7 +1507,7 @@ export function InstrumentGeneratorPanel({
       );
       const userPrompt = promptParts.join('\n');
 
-      const llmResult = await host.generateWithLLM({
+      const llmResult = await run.host.generateWithLLM({
         // P8a: the scene meter reshapes the bar arithmetic + appends the
         // family meter rules (4/4 = legacy byte-identical).
         system: buildInstrumentSystemPrompt(availableCategories, panelMeter(musicalContext)),
@@ -1532,7 +1535,7 @@ export function InstrumentGeneratorPanel({
         tempo: musicalContext.bpm,
         notes: processedNotes,
       };
-      await host.writeMidiClip(trackId, clipData);
+      await run.host.writeMidiClip(trackId, clipData);
 
       // Resolve the LLM's category back to one we actually have. Fall back
       // to the first available category if the LLM hallucinated.
@@ -1615,11 +1618,13 @@ export function InstrumentGeneratorPanel({
       if (soundProblem) host.showToast('warning', 'The part has no new sound', soundProblem);
       else host.showToast('success', `Generated · ${chosenCategory} · ${loadedInstrumentName ?? '—'}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Generation failed';
+      const msg = run.wasStopped(err) ? null : err instanceof Error ? err.message : 'Generation failed';
       updateTrack(trackId, { isGenerating: false, error: msg, generationProgress: 0 });
-      host.showToast('error', 'Generation failed', msg);
+      if (msg !== null) host.showToast('error', 'Generation failed', msg);
+    } finally {
+      run.end();
     }
-  }, [host, tracks, isAuthenticated, library, availableCategories, updateTrack, activeSceneId, soundHistory, refuseWithoutLibrary, loadSampler]);
+  }, [host, tracks, isAuthenticated, library, availableCategories, updateTrack, activeSceneId, soundHistory, refuseWithoutLibrary, loadSampler, generationStops]);
 
   // Resolve crossfade pairs against live track state. Only COMPLETE pairs (both
   // members present in `tracks`) group into a CrossfadeTrackRow; a half-broken
@@ -1926,6 +1931,7 @@ export function InstrumentGeneratorPanel({
           estimatedGenerationMs={ESTIMATED_GENERATION_MS}
           onPromptChange={(p: string) => handlePromptChange(track.handle.id, p)}
           onGenerate={() => handleGenerate(track.handle.id)}
+          onStopGenerating={() => generationStops.stop(track.handle.id)}
           onCopy={() => handleCopy(track.handle.id)}
           onShuffle={() => handleShuffle(track.handle.id)}
           externalFxHost={host}

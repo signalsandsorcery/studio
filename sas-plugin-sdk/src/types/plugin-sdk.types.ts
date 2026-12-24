@@ -1990,7 +1990,7 @@ export interface PluginHost {
   // --- LLM Access (metered, authenticated) ---
 
   /** Generate text/JSON via the host's authenticated LLM service. */
-  generateWithLLM(request: LLMGenerationRequest): Promise<LLMGenerationResult>;
+  generateWithLLM(request: LLMGenerationRequest, options?: GenerationOptions): Promise<LLMGenerationResult>;
 
   /**
    * Generate with native tool-use (function calling). Used by agentic plugins
@@ -2004,7 +2004,7 @@ export interface PluginHost {
    *
    * Available since SDK 2.4.0.
    */
-  generateWithLLMTools(request: LLMToolUseRequest): Promise<LLMToolUseResponse>;
+  generateWithLLMTools(request: LLMToolUseRequest, options?: GenerationOptions): Promise<LLMToolUseResponse>;
 
   /**
    * Resolve absolute paths for spawning the bundled `sas` CLI as a subprocess.
@@ -2699,7 +2699,7 @@ export interface PluginHost {
   // --- Audio Generation (Phase 2) ---
 
   /** Invoke the host's audio texture generation pipeline. */
-  generateAudioTexture(request: PluginAudioTextureRequest): Promise<PluginAudioTextureResult>;
+  generateAudioTexture(request: PluginAudioTextureRequest, options?: GenerationOptions): Promise<PluginAudioTextureResult>;
 
   // --- Audio Cue Points + Offset (Migration 060) ---
 
@@ -3957,6 +3957,18 @@ export interface PluginRevealRequest {
   drawerTab?: PluginRevealDrawerTab;
   /** Correlates the request with the host's reveal/ack bookkeeping. */
   requestId?: string;
+}
+
+/**
+ * What a panel says of a request to the AI service.
+ *
+ * @since SDK 3.25.0
+ */
+export interface GenerationOptions {
+  /** The track it is for. When that track is deleted, the request ends by itself. */
+  trackId?: string;
+  /** Ends the request: it throws `CANCELLED`. */
+  signal?: AbortSignal;
 }
 
 // ============================================================================

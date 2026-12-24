@@ -596,6 +596,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'ui:commandResult': { reason: 'pure-ui', note: 'renderer → CommandGateway correlated reply' },
   'pluginHost:subscribe': { reason: 'plugin-internal' },
   'pluginHost:unsubscribe': { reason: 'plugin-internal' },
+  'pluginHost:stopGeneration': { reason: 'plugin-internal', note: 'a panel stops its own; an agent has cancel_job' },
   'chat-plugin:send-message': { reason: 'plugin-internal', note: 'chat plugin own transport' },
   'chat-plugin:clarification-response': { reason: 'plugin-internal' },
   'chat-plugin:stop': { reason: 'plugin-internal', note: 'stop button → AgentLoop.abort()' },

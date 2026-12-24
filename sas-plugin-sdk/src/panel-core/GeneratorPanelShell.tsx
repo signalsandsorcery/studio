@@ -362,6 +362,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         estimatedGenerationMs: identity.estimatedGenerationMs,
         onPromptChange: (prompt: string) => handlers.promptChange(id, prompt),
         onGenerate: () => handlers.generate(id),
+        onStopGenerating: () => handlers.stopGenerating(id),
         onShuffle: () => handlers.shuffle(id),
         onCopy: () => handlers.copy(id),
         onDelete: () => handlers.delete(id),

@@ -1,5 +1,6 @@
 /** The ensemble's row as a musician uses it: the whole panel on a stand-in studio, asked for what is shown and what sounds. */
 import { GeneratorStudio } from '../../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../../sas-plugin-sdk/test-support/can-be-stopped';
 import { settingsAreKept } from '../../../sas-plugin-sdk/test-support/settings-kept';
 import { EnsembleGeneratorPanel } from '../../EnsembleGeneratorPanel';
 import { ENSEMBLE_VOICE_META_KEY } from '../ensemble-voice-meta';
@@ -187,3 +188,5 @@ settingsAreKept({
   studio: () => s, Panel: EnsembleGeneratorPanel, one: ['ensemble-style', 'interlock'], other: ['ensemble-instrumentation', 'winds'], generate,
   voices: 'ensemble-voice-count',
 });
+
+canBeStopped({ studio: () => s, generate, button: 'ensemble-generate' });

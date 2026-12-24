@@ -6,6 +6,7 @@
  */
 
 import { assertCoreOperationCurrent } from './services/core-operation-guard';
+import { randomUUID } from 'crypto';
 import { ipcMain, type BrowserWindow } from 'electron';
 import { PluginRegistry } from './services/plugin-registry';
 import { PluginHostImpl } from './services/plugin-host-impl';
@@ -21,6 +22,7 @@ import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer
 import { pageUndoStep } from './services/core-write-context';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
+import { generationStopped, runGeneration, stopGenerations } from './services/generations';
 import { onHostCapabilitiesChanged } from './services/host-capabilities';
 import { wirePanelBusStreamWindow } from './services/panel-bus-level-stream';
 
@@ -253,6 +255,9 @@ export const LOCK_FREE_METHODS: ReadonlySet<string> = new Set([
   'getTrackFreezeState',
 ]);
 
+/** What asks the AI service for something: it can be stopped while it runs (generations.ts). */
+const GENERATING_METHODS: ReadonlySet<string> = new Set(['generateWithLLM', 'generateWithLLMTools', 'generateAudioTexture']);
+
 /**
  * Wall-clock floor (ms) for logging a `pluginHost:invoke`.
  *
@@ -420,6 +425,16 @@ async function runPrelude(
  * coalesced fader's drag number (its D26 gesture); `step` is the undo step the page named, which goes before it.
  */
 function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
+  const dispatch = (): unknown => dispatchOnce(host, pluginId, method, args, kindAtStart, drag, step);
+  if (!GENERATING_METHODS.has(method)) return dispatch();
+  const { generationId, trackId } = (args[1] ?? {}) as { generationId?: unknown; trackId?: unknown };
+  return runGeneration({
+    id: typeof generationId === 'string' ? generationId : randomUUID(), pluginId, method,
+    ...(typeof trackId === 'string' ? { trackId } : {}),
+  }, async () => dispatch());
+}
+
+function dispatchOnce(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
   assertCoreOperationCurrent();
   // An `as-is` method touches no project data (plugin-host-core-classification.ts), so it runs whichever project is open.
   if (projectKindKey() !== kindAtStart && classifyHostMethodForCore(method).core !== 'as-is') {
@@ -652,6 +667,10 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
       }
     })
   );
+
+  // A panel stopped waiting for what it generates: the request to the AI service is cut off too.
+  ipcMain.handle('pluginHost:stopGeneration', (_event, pluginId: string, generationId: string): boolean =>
+    stopGenerations((one) => one.id === generationId && one.pluginId === pluginId, (one) => generationStopped('Generating was stopped.', 'STOPPED', one.trackId)).length > 0);
 
   // ─── Event subscription ───────────────────────────────────────────
   ipcMain.handle(

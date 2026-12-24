@@ -27,6 +27,7 @@ const NON_WRITERS = new Set([
   'pluginHost:invoke', // host methods have their own gate (gateHostMethod)
   'pluginHost:subscribe',
   'pluginHost:unsubscribe',
+  'pluginHost:stopGeneration', // cuts off a request to the AI service
   'chat-plugin:send-message',
   'chat-plugin:clarification-response',
   'chat-plugin:stop',

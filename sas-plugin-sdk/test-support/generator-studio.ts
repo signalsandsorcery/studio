@@ -140,6 +140,20 @@ export class GeneratorStudio {
     };
   }
 
+  /** From now on the model thinks and thinks, and ends only when the panel says so, as the app's does. Answers how many it thinks for. */
+  think(): () => number {
+    let thinking = 0;
+    const forEver = (_: unknown, { signal, trackId }: { signal?: AbortSignal; trackId?: string } = {}): Promise<never> => new Promise((_done, no) => {
+      thinking += 1;
+      signal?.addEventListener('abort', () => {
+        thinking -= 1;
+        no(Object.assign(new Error('Generating was stopped.'), { code: 'CANCELLED', details: { trackId } }));
+      });
+    });
+    this.give({ generateWithLLM: forEver, generateWithLLMTools: forEver, generateAudioTexture: forEver });
+    return () => thinking;
+  }
+
   put(name: string): { id: string; dbId: string; name: string } {
     const n = ++this.made;
     this.tracks.push({ id: `eng-${n}`, dbId: `db-${n}`, name, sound: 'Init', notes: [], muted: false, solo: false });

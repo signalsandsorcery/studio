@@ -1,6 +1,7 @@
 /** The whole Drums panel, as a musician uses it: patterns, sounds and fills. */
 import type { ComponentType } from 'react';
 import { GeneratorStudio } from '../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../sas-plugin-sdk/test-support/can-be-stopped';
 import Plugin from '../index';
 
 const Panel = new Plugin().getUIComponent() as ComponentType<never>;
@@ -206,5 +207,19 @@ describe('another sound', () => {
     await shuffle();
     expect(studio.toasts.join()).toContain('Shuffle failed');
     expect(studio.data['track:db-1:samplePath']).toBe('/drums/kick/a.wav');
+  });
+});
+
+describe('while a pattern is generated', () => {
+  beforeEach(async () => {
+    studio.part('kick');
+    await studio.open(Panel);
+  });
+  canBeStopped({
+    studio: () => studio, button: 'sdk-generate-button',
+    generate: async () => {
+      await studio.press('sdk-generate-button');
+      await studio.press('track-regenerate-confirm-confirm');
+    },
   });
 });

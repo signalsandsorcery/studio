@@ -22,6 +22,7 @@ import {
 import { isMockLlmEnabled, mockChatCompletion } from './gateway-client-mock';
 import { getValidAuthToken, refreshAccessToken } from '../auth/clerk-oauth';
 import { getFunnelId } from '../auth/funnel-id';
+import { generationSignal, pauseGeneration } from './generations';
 import {
   trackAuthMeFetchFailed,
   trackAuthMeFetchSuccess,
@@ -242,6 +243,7 @@ export async function geminiChatCompletion(
   // so a sustained outage still surfaces rather than hanging for minutes.
   const overallStart = Date.now();
   let lastError: Error | null = null;
+  const stopped = generationSignal();
 
   for (let attempt = 0; attempt <= RETRY_BACKOFFS_MS.length; attempt++) {
     const startTime = Date.now();
@@ -266,7 +268,7 @@ export async function geminiChatCompletion(
           method: 'POST',
           headers: buildAuthHeaders(token, 'application/json'),
           body: JSON.stringify(request),
-          signal: controller.signal,
+          signal: stopped ? AbortSignal.any([controller.signal, stopped]) : controller.signal,
           // @ts-expect-error - undici types not fully compatible with fetch types
           dispatcher: httpAgent,
         });
@@ -377,6 +379,7 @@ export async function geminiChatCompletion(
 
       return data;
     } catch (error: any) {
+      stopped?.throwIfAborted(); // nothing failed: no other try, and no failure is counted
       if (retryable === null) {
         // Nothing ruled yet, so this is a throw rather than an error response.
         // undici rejects with TypeError on connection-level faults
@@ -393,7 +396,7 @@ export async function geminiChatCompletion(
             `retrying in ${wait}ms (attempt ${attempt + 1}/${maxRetries})`
         );
         lastError = error;
-        await new Promise((r) => setTimeout(r, wait));
+        await pauseGeneration(wait);
         continue;
       }
 
@@ -870,6 +873,7 @@ export async function geminiGenerateWithToolsPI(
   // catch below must not re-classify them, or a refused transport retry (output
   // had streamed) would be retried anyway.
   const decided = new WeakSet<object>();
+  const stopped = generationSignal();
   for (let attempt = 0; attempt <= RETRY_BACKOFFS_MS.length; attempt++) {
     let observedStatus = 0;
     const attemptStart = Date.now();
@@ -881,6 +885,7 @@ export async function geminiGenerateWithToolsPI(
         // intentionally a placeholder.
         apiKey: 'sas-gateway-injected',
         timeoutMs: options?.timeout_ms ?? 5 * 60 * 1000,
+        ...(stopped ? { signal: stopped } : {}),
         onResponse: (resp: { status: number }) => {
           observedStatus = resp.status;
           // Surface 401/429 the same way the legacy fetch path does, so the UI
@@ -915,6 +920,7 @@ export async function geminiGenerateWithToolsPI(
         },
       });
 
+      stopped?.throwIfAborted(); // a request that was cut off answers a message of its own
       const duration = Date.now() - startTime;
       console.log('[GATEWAY_PROXY Main] pi-ai generateContent response', {
         duration_ms: duration,
@@ -949,7 +955,7 @@ export async function geminiGenerateWithToolsPI(
             `[GATEWAY_PROXY Main] transient upstream failure (status=${observedStatus}, msg="${errMsg.slice(0, 120)}"); ` +
               `retrying in ${wait}ms (attempt ${attempt + 1}/${RETRY_BACKOFFS_MS.length})`,
           );
-          await new Promise((r) => setTimeout(r, wait));
+          await pauseGeneration(wait);
           lastErr = new Error(`Request failed: ${errMsg}`);
           continue;
         }
@@ -967,7 +973,7 @@ export async function geminiGenerateWithToolsPI(
                 `(msg="${errMsg.slice(0, 120)}"); retrying once in ${wait}ms ` +
                 `(attempt ${attempt + 1}, transport retry ${transportRetries}/${MAX_TRANSPORT_RETRIES})`,
             );
-            await new Promise((r) => setTimeout(r, wait));
+            await pauseGeneration(wait);
             lastErr = new Error(`Request failed: ${errMsg}`);
             continue;
           }
@@ -986,6 +992,7 @@ export async function geminiGenerateWithToolsPI(
       trackGatewayRequest(true);
       return toolUseResponseFromPI(message, nameMapping);
     } catch (error: unknown) {
+      stopped?.throwIfAborted();
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Don't retry auth/quota errors — those need user intervention.
       if (/Authentication expired|Token limit exceeded/i.test(errorMessage)) {
@@ -999,7 +1006,7 @@ export async function geminiGenerateWithToolsPI(
           `[GATEWAY_PROXY Main] transient upstream throw (status=${observedStatus}, msg="${errorMessage.slice(0, 120)}"); ` +
             `retrying in ${wait}ms (attempt ${attempt + 1}/${RETRY_BACKOFFS_MS.length})`,
         );
-        await new Promise((r) => setTimeout(r, wait));
+        await pauseGeneration(wait);
         lastErr = error;
         continue;
       }
@@ -1023,7 +1030,7 @@ export async function geminiGenerateWithToolsPI(
             `(msg="${errorMessage.slice(0, 120)}"); retrying once in ${wait}ms ` +
             `(attempt ${attempt + 1}, transport retry ${transportRetries}/${MAX_TRANSPORT_RETRIES})`,
         );
-        await new Promise((r) => setTimeout(r, wait));
+        await pauseGeneration(wait);
         lastErr = error;
         continue;
       }

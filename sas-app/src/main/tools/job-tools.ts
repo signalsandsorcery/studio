@@ -13,6 +13,7 @@
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import type { NextStep } from '../../shared/types/tool-result';
 import { JobManager, type JobStatus, type JobState } from '../services/job-manager';
+import { generationStopped, listGenerations, stopGenerations, type Generation } from '../services/generations';
 import type { JobAnswer, ToolChanges } from '../../shared/types/tool-run';
 
 function snapshotJob(job: JobState): JobAnswer {
@@ -227,7 +228,7 @@ export const list_jobs: ToolDefinition = {
 WHEN TO USE: When a tool returned without a jobId you expected, or when you suspect a prior tool is still finishing in the background (e.g. render fails with "tracks missing MIDI" — list_jobs --status=running to find the make_beat job).
 WHEN NOT TO USE: For a known jobId, call get_job_status / wait_for_job directly.
 INPUTS: status (optional — one of: queued, running, completed, failed, cancelled). Omit for all.
-OUTPUTS: success → { changes: { jobs: [{ id, operation, status, progress?, startedAt, dependsOn?, metadata? }], count } } newest-first.`,
+OUTPUTS: success → { changes: { jobs: [{ id, operation, status, progress?, startedAt, dependsOn?, metadata? }], count, generations: [{ id, pluginId, method, trackId?, startedAt }] } } newest-first. generations is what the panels are asking the AI service for right now; cancel_job takes those ids too.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -249,9 +250,47 @@ OUTPUTS: success → { changes: { jobs: [{ id, operation, status, progress?, sta
       success: true,
       action: 'list_jobs',
       message: `Found ${snapshots.length} job${snapshots.length === 1 ? '' : 's'}${status ? ` (status=${status})` : ''}`,
-      changes: { jobs: snapshots, count: snapshots.length },
+      changes: { jobs: snapshots, count: snapshots.length, generations: listGenerations() },
     };
   },
 };
 
-export const jobTools: ToolDefinition[] = [get_job_status, wait_for_job, list_jobs];
+export const cancel_job: ToolDefinition = {
+  name: 'cancel_job',
+  // A process matter like the reads above: it writes nothing into the project.
+  readOnly: true,
+  cli: {
+    command: 'job cancel',
+    examples: ['sas run cancel_job -p jobId=abc-123', 'sas run cancel_job -p trackId=<track id>'],
+  },
+  description: `Stop a background job, or what a panel is generating. The request to the AI service is cut off, and nothing more is written.
+
+WHEN TO USE: The user changed their mind, or a job or a panel's generation is no longer wanted.
+WHEN NOT TO USE: To delete a track: what is generated for it stops by itself.
+INPUTS: jobId (of a job, or of a generation from list_jobs), or trackId (everything the panels generate for that track). Exactly one.
+OUTPUTS: success → { changes: { cancelled: [ids] } }. What was written before stays. Failure → { error: 'not_found' } when nothing by that name runs, { error: 'already_finished' } for a job that has ended.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      jobId: { type: 'string', description: 'Id of a job, or of a generation from list_jobs.' },
+      trackId: { type: 'string', description: 'Id of the track whose generation is stopped.' },
+    },
+    required: [],
+  },
+  async handler(params): Promise<OperationResult> {
+    const given = (value: unknown): string => (typeof value === 'string' ? value : '');
+    const [jobId, trackId] = [given(params.jobId), given(params.trackId)];
+    const refuse = (error: string, message: string): OperationResult => ({ success: false, action: 'cancel_job', message, error, suggestion: 'Call list_jobs to see what is running.' });
+    if (!jobId === !trackId) return refuse('invalid_input', 'cancel_job needs jobId or trackId, and not both.');
+    const job = jobId ? JobManager.getInstance().getJob(jobId) : undefined;
+    if (job && !JobManager.getInstance().cancel(jobId)) return refuse('already_finished', `The job has ended already: ${job.status}.`);
+    const cancelled = job ? [jobId] : stopGenerations(
+      (one: Generation) => (jobId ? one.id === jobId : one.trackId === trackId),
+      (one: Generation) => generationStopped('Generating was stopped.', 'STOPPED', one.trackId),
+    ).map(({ id }) => id);
+    if (cancelled.length === 0) return refuse('not_found', jobId ? `Nothing with the id ${jobId} is running.` : 'Nothing is being generated for this track.');
+    return { success: true, action: 'cancel_job', message: `Stopped ${cancelled.length === 1 ? 'it' : `${cancelled.length} generations`}.`, changes: { cancelled } };
+  },
+};
+
+export const jobTools: ToolDefinition[] = [get_job_status, wait_for_job, list_jobs, cancel_job];

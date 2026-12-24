@@ -1,5 +1,6 @@
 /** The arpeggio's row as a musician uses it: the whole panel on a stand-in studio. */
 import { GeneratorStudio } from '../../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../../sas-plugin-sdk/test-support/can-be-stopped';
 import { settingsAreKept } from '../../../sas-plugin-sdk/test-support/settings-kept';
 import { ArpGeneratorPanel } from '../../ArpGeneratorPanel';
 import { ARP_VOICE_META_KEY } from '../arp-voice-meta';
@@ -46,4 +47,30 @@ it('🔗 is on after a run and when the project is opened again', async () => {
 settingsAreKept({
   studio: () => s, Panel: ArpGeneratorPanel, one: ['arp-rate', '1/4'], other: ['arp-split', 'horizontal'], generate,
   voices: 'arp-voice-count',
+});
+
+canBeStopped({ studio: () => s, generate, button: 'arp-generate' });
+
+it('a stop holds while the model is asked for the second time', async () => {
+  const thinking = s.think();
+  const { generateWithLLMTools: thinkOn } = s.host as { generateWithLLMTools: (...args: unknown[]) => Promise<unknown> };
+  let asked = 0;
+  s.give({ generateWithLLMTools: async (...args: unknown[]) => (++asked > 1 ? thinkOn(...args) : { candidates: [] }) }); // no arp the first time
+  await generate();
+  expect([asked, thinking()]).toEqual([2, 1]);
+  await s.press('sdk-stop-generating');
+  expect(s.tracks.map((t) => t.notes)).toEqual([[]]);
+  expect(s.toasts).toEqual([]);
+});
+
+it('nor does it write anything when the app itself has stopped the second one', async () => {
+  let asked = 0;
+  s.give({ generateWithLLMTools: async () => {
+    if (++asked > 1) throw Object.assign(new Error('The track was deleted.'), { code: 'CANCELLED', details: { reason: 'TRACK_DELETED' } });
+    return { candidates: [] };
+  } });
+  await generate();
+  expect(asked).toBe(2);
+  expect(s.tracks.map((t) => t.notes)).toEqual([[]]);
+  expect(s.toasts).toEqual([]);
 });

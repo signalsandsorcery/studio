@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -1502,8 +1502,10 @@ export function DrumGeneratorPanel({
   }, [onLoading, isLoadingTracks, tracks, isBulkActive]);
 
   // --- Delete track -----------------------------------------------------
+  const generationStops = useGenerationStops(host);
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+    generationStops.stop(trackId);
     try {
       const wasHat = hatArticulationForRole(roleByEngineIdRef.current.get(trackId)) !== null;
       const wasTom = tomDepthForRole(roleByEngineIdRef.current.get(trackId)) !== null;
@@ -1528,7 +1530,7 @@ export function DrumGeneratorPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts]);
+  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts, generationStops]);
 
   // --- Drum fills: generate / regenerate / delete -----------------------
   // Take-it-or-leave-it: a fill is kept, regenerated whole (optional
@@ -1802,6 +1804,7 @@ export function DrumGeneratorPanel({
       t.handle.id === trackId ? { ...t, isGenerating: true, error: null, generationProgress: 0 } : t
     ));
 
+    const run = generationStops.begin(trackId);
     try {
       const musicalContext = await host.getMusicalContext();
       // Pin every sibling drum layer as a budget-exempt REFERENCE track.
@@ -1832,7 +1835,7 @@ export function DrumGeneratorPanel({
         targetRole: track.role || null,
       });
 
-      const llmResult = await host.generateWithLLM({
+      const llmResult = await run.host.generateWithLLM({
         // Phase 0.8: roles are FS-discovered now. Pass the live list so the
         // LLM picks from real on-disk folder names (e.g. "kick", "hat-closed")
         // instead of the old grouped taxonomy ("kicks", "hats", ...).
@@ -1874,7 +1877,7 @@ export function DrumGeneratorPanel({
         tempo: musicalContext.bpm,
         notes: processedNotes,
       };
-      await host.writeMidiClip(trackId, clipData);
+      await run.host.writeMidiClip(trackId, clipData);
 
       const genDbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       // Validate the LLM-emitted role against the live FS-discovered list
@@ -1992,13 +1995,15 @@ export function DrumGeneratorPanel({
       if (soundProblem) host.showToast('warning', 'The pattern has no new sound', soundProblem);
       else host.showToast('success', 'Drum pattern generated');
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Generation failed';
+      const msg = run.wasStopped(error) ? null : error instanceof Error ? error.message : 'Generation failed';
       setTracks(prev => prev.map(t =>
         t.handle.id === trackId ? { ...t, isGenerating: false, error: msg, generationProgress: 0 } : t
       ));
-      host.showToast('error', 'Generation failed', msg);
+      if (msg !== null) host.showToast('error', 'Generation failed', msg);
+    } finally {
+      run.end();
     }
-  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay, soundEdits]);
+  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay, soundEdits, generationStops]);
 
   // --- Mute/Solo/Volume/Pan -----------------------------------------------
   const handleMuteToggle = useCallback((trackId: string): void => {
@@ -2856,6 +2861,7 @@ export function DrumGeneratorPanel({
         estimatedGenerationMs={ESTIMATED_GENERATION_MS}
         onPromptChange={(prompt: string) => handlePromptChange(track.handle.id, prompt)}
         onGenerate={() => handleGenerate(track.handle.id)}
+        onStopGenerating={() => generationStops.stop(track.handle.id)}
         onShuffle={() => handleShuffle(track.handle.id)}
         onCopy={() => handleCopy(track.handle.id)}
         onDelete={() => handleDeleteTrack(track.handle.id)}

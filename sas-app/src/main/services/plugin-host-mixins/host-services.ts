@@ -21,6 +21,7 @@ import {
   type HostCapabilities,
 } from '../../../shared/types/plugin-sdk.types';
 import { LLMService } from '../llm-service';
+import { generationSignal } from '../generations';
 import { resolveModelId } from '../../config/llm-models';
 import { toPosixPath } from '../../../shared/paths';
 import { presetCategoryOf } from '../../../shared/utils/preset-category';
@@ -229,7 +230,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
       };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
-      fireAnalytics((a) =>
+      if (!generationSignal()?.aborted) fireAnalytics((a) =>
         a.trackGenerationFailed(this.pluginId, error instanceof Error ? error.name : 'exception')
       );
       if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {

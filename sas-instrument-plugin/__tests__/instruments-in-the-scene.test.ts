@@ -1,6 +1,7 @@
 /** The whole Instruments panel, as a musician uses it: parts and their sounds. */
 import type { ComponentType } from 'react';
 import { GeneratorStudio } from '../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../sas-plugin-sdk/test-support/can-be-stopped';
 import Plugin from '../index';
 
 jest.mock('../src/instrument-resolver', () => ({
@@ -118,3 +119,5 @@ it('a Shuffle that fails leaves the sound and says why', async () => {
   expect(studio.tracks[0].sound).toBe(before);
   expect(studio.toasts.join()).toContain('Shuffle failed: setTrackInstrumentSampler refused');
 });
+
+canBeStopped({ studio: () => studio, generate: () => studio.generate(), button: 'sdk-generate-button' });

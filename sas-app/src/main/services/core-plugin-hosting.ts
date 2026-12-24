@@ -254,12 +254,13 @@ export const HOSTING_NOT_OWNED_REASON =
   'on projects made with the new engine a panel changes only the tracks it created; tracks of another panel, or made ' +
   'outside the panels, stay read-only to it';
 
-/** A track the panel owns (`meta['app.owner']`), or `NOT_OWNED` (an unknown track is NOT_OWNED, as the legacy host answers). */
+/** A track the panel owns (`meta['app.owner']`), or `NOT_OWNED`; `TRACK_NOT_FOUND` for one that is gone. */
 function ownedTrack(call: CoreHostingCall, trackId: unknown): { doc: CoreDocument; track: CoreTrack; scene: CoreScene } {
   const doc = docOrThrow();
   const id = typeof trackId === 'string' ? trackId : '';
   const place = id ? findCoreTrack(doc.project, id) : null;
-  if (!place || ownerOf(place.track) !== call.pluginId) {
+  if (!place) throw new PluginError('TRACK_NOT_FOUND', 'The track is not in the project any more.', { trackId: id });
+  if (ownerOf(place.track) !== call.pluginId) {
     throw new PluginError('NOT_OWNED', `Plugin "${call.pluginId}" does not own track "${id}": ${HOSTING_NOT_OWNED_REASON}`, {
       pluginId: call.pluginId,
       trackId: id,

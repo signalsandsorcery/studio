@@ -126,13 +126,26 @@ describe('the words', () => {
     let end = (): void => undefined;
     mockHold = new Promise((done) => { end = done; });
     await sing();
-    expect(s.at('text2voice-generate').textContent).toBe('Working…');
+    expect(s.at('sdk-stop-generating').textContent).toBe('Stop');
     await s.enter('text2voice-text', 'half typed');
     end();
     mockHold = null;
     await s.settle();
     expect(s.text()).toContain('sang: “over the harbour”');
     expect(s.value('text2voice-text')).toBe('half typed');
+  });
+
+  it('Stop: the run writes no notes, also when it had come as far as that', async () => {
+    let end = (): void => undefined;
+    mockHold = new Promise((done) => { end = done; });
+    await sing();
+    await s.press('sdk-stop-generating');
+    end();
+    mockHold = null;
+    await s.settle();
+    expect(s.heard()).toEqual([]);
+    expect(s.toasts).toEqual([]);
+    expect(s.at('text2voice-generate').textContent).toBe('Sing');
   });
 
   it('✍ with a prompt writes lyrics into the box; without one it takes another phrase; with neither it waits', async () => {

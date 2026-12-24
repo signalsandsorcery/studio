@@ -16,6 +16,7 @@ import { getValidAuthToken } from '../auth/clerk-oauth';
 import { GATEWAY_URL, GATEWAY_ENDPOINTS } from '../../shared/types/gateway-client.types';
 import { AudioToolInstallerService } from './audio-tool-installer';
 import { assertOnline } from './trial-offline';
+import { generationSignal } from './generations';
 import { getConsistentUserDataPath } from '../../shared/paths';
 import type {
   AudioTextureRequest,
@@ -192,6 +193,7 @@ export async function generateAudioTexture(
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 2 * 60 * 1000); // 2 min timeout
+  const stopped = generationSignal();
 
   const startTime = Date.now();
 
@@ -205,7 +207,7 @@ export async function generateAudioTexture(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(request),
-      signal: controller.signal,
+      signal: stopped ? AbortSignal.any([controller.signal, stopped]) : controller.signal,
       // @ts-expect-error - undici types not fully compatible with fetch types
       dispatcher: httpAgent,
     });
