@@ -4,6 +4,7 @@ import { integratedLoudness, kWeightedPower, truePeakDb } from '../../src/shared
 import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -73,8 +74,7 @@ async function song(page: Page): Promise<void> {
     await pluginHost.invoke(bass, 'loadPanelBusFx', [first, 'web-compressor'], first);
     await pluginHost.invoke(drums, 'loadPanelBusFx', [first, 'web-reverb'], first);
   }, [BASS, DRUMS]);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
@@ -124,15 +124,25 @@ test('song-export-stems: the stems add up to the Mix, and the master has its lou
 
 test('song-export-stems: a master alone at 44.1 kHz is one WAV, and Cancel while it is made gives nothing @web', async ({ page }) => {
   test.setTimeout(120_000);
+  // The song is done sooner than the dialog asks how it stands. Each of the export's own pauses is made longer until it is cancelled.
+  await page.addInitScript(() => {
+    const real = MessagePort.prototype.postMessage as (this: MessagePort, ...sent: unknown[]) => void;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...sent: unknown[]): void {
+      if ((window as unknown as { hold?: boolean }).hold && sent[0] === null) setTimeout(() => real.apply(this, sent), 150);
+      else real.apply(this, sent);
+    };
+  });
   await song(page);
   await page.getByRole('button', { name: 'Export…' }).click();
   await page.getByTestId('export-mix').uncheck();
   await page.getByTestId('export-samplerate').selectOption('44100');
   await page.getByTestId('export-bitdepth').selectOption('16');
+  await page.evaluate(() => Object.assign(window, { hold: true }));
   await page.getByTestId('export-start').click();
   await expect(page.getByTestId('export-progress')).toContainText(/44\.1 kHz|Mastering/);
   await page.getByTestId('export-cancel').click();
   await expect(page.getByTestId('export-failed')).toContainText('nothing was written');
+  await page.evaluate(() => Object.assign(window, { hold: false }));
   await page.getByTestId('export-failed').getByRole('button', { name: 'Back' }).click();
   expect(await page.evaluate(() => (window as unknown as Lab).saved.length)).toBe(0);
 

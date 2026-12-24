@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady, openPanel, project, rows, SYNTH } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 type Reply = { success: boolean; error?: string };
 type Lab = { electronAPI: {
@@ -351,8 +352,7 @@ test('a section copied in the Arranger can still be pasted after another song wa
   await openNewProject(page, 'Copy a section');
   const song = (await project(page)).id;
   await tone(page);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   const sections = page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');
   await expect(sections).toHaveCount(1);
   await sections.first().click();

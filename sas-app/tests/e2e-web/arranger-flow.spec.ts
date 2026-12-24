@@ -5,7 +5,7 @@ import type {
   ArrangementPlayheadSample, ArrangementViewState,
 } from '../../src/shared/types/arrangement-editor.types';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { launchStudio } from './helpers/studio-harness';
+import { launchStudio, startArrangement } from './helpers/studio-harness';
 import {
   arrangementView, exerciseArrangementEditor, exerciseArrangementPlayback, exerciseArrangerRow,
 } from '../flows/arranger-flow';
@@ -115,8 +115,7 @@ test.describe('Local Arranger parity @web', () => {
       return id;
     }, project.activeSceneId);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Show arranger' }).click();
-    await page.getByTestId('arrangement-start').click();
+    await startArrangement(page);
     await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
     /** The highest peak in each quarter of the layer's loop. */
     const quarters = () => page.evaluate(async id => {

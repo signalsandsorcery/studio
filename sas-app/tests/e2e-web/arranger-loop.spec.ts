@@ -5,6 +5,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, type Speakers } from './helpers/speakers';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -38,8 +39,7 @@ async function song(page: Page): Promise<void> {
       await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes }], scene);
     }
   }, BASS);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 const loopNow = (page: Page) => page.evaluate(async () => {
