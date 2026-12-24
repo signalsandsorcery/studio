@@ -126,9 +126,10 @@ const beats = (i: number): [number, number] => {
 };
 const inBars = (names: string[], bars = 1): SongPiece[] => names.map((name, i) => ({ name, start: i * bars * BAR, end: (i + 1) * bars * BAR, bar: BAR }));
 
-async function written(pieces: SongPiece[], bpm = 120, tail = 5000) {
+async function written(pieces: SongPiece[], bpm = 120, tail = 5000, change: (channels: Stereo) => void = () => undefined) {
   const frames = pieces[pieces.length - 1].end;
   const channels = sound(frames + tail, beats);
+  change(channels);
   const made = await writePlayerSong({ channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: frames + tail }], frames, bpm });
   const files = unzip(made.bytes);
   const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))) as Manifest;
@@ -184,6 +185,12 @@ describe('the song in the player', () => {
     const { assetId, assetSha256, label } = song.manifest.edits.artistStay;
     expect(assetSha256).toBe(song.manifest.assets[assetId].sha256);
     expect(label).toMatch(/^Stay on (Intro|Verse|Outro)$/);
+  });
+
+  it('offers to stay on its first scene, though a later one has a quieter seam: a player reads up to there before it starts', async () => {
+    const pieces = inBars(['Intro', 'Verse', 'Outro'], 2);
+    const hush = (channels: Stereo): void => { for (const side of channels) side.fill(0, pieces[1].start, pieces[1].end); };
+    expect((await written(pieces, 120, 5000, hush)).manifest.edits.artistStay.label).toBe('Stay on Intro');
   });
 
   it('has scenes of whole ticks at a tempo that is not a whole number', async () => {

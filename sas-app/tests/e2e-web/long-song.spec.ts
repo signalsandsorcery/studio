@@ -107,7 +107,7 @@ test('long-song: the export shows how far it is, and Cancel works at once @web',
     }, 50);
   });
   await page.getByTestId('export-start').click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((text) => text.includes('Mixing part')).length), { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((text) => /^.*Mixing the song: part \d+ of/.test(text)).length), { timeout: 30_000 }).toBeGreaterThan(1);
   await page.getByTestId('export-cancel').click();
   await expect(page.getByTestId('export-failed')).toContainText('Export cancelled — nothing was written.', { timeout: 3000 });
 });
