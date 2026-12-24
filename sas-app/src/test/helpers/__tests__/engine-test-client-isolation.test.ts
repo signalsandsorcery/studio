@@ -30,6 +30,7 @@ jest.mock('child_process', () => {
 });
 
 import { EngineTestClient } from '../../../__tests__/integration/core/engine-test-client';
+import { onlyOn } from '../not-on-windows';
 
 /** A port nothing listens on (the client probes it before spawning). */
 const PORT = 19931;
@@ -49,7 +50,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const itDarwin = process.platform === 'darwin' ? it : it.skip;
+const itDarwin = onlyOn('darwin', 'the scratch home it checks is macOS\'s');
 
 itDarwin('under the real home: refuses before spawning, and says how to run the tier', async () => {
   process.env.HOME = os.userInfo().homedir;

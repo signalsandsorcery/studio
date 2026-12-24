@@ -6,11 +6,11 @@ jest.mock('electron', () => ({ shell: { openExternal: jest.fn(async () => undefi
 
 import { describe, it, expect, jest } from '@jest/globals';
 import { findOnPath, soundSettingsLauncher } from '../sound-settings';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 const has = (...paths: string[]) => (p: string): boolean => paths.includes(p);
 
-/** Linux code reads the PATH as the running system writes it (`:`, `/`): not on Windows. */
-const onUnix = process.platform === 'win32' ? it.skip : it;
+const onUnix = notOnWindows('Linux code reads the PATH as the running system writes it');
 
 describe('the sound settings launcher (E12)', () => {
   it('macOS and Windows open their settings URL', () => {

@@ -20,3 +20,11 @@ export const notOnWindows = (reason: string): Test => onWindows(it.skip, `not on
 
 /** Run on Windows too, and red there on the day it passes: then the fault is mended and this can go. */
 export const failsOnWindows = (reason: string): Test => onWindows(it.failing as unknown as jest.It, `fails on Windows: ${reason}`);
+
+/** The same for a group of tests. */
+export const groupNotOnWindows = (reason: string): ((name: string, run: () => void) => void) =>
+  (name, run) => (process.platform === 'win32' ? describe.skip(`${name} (not on Windows: ${reason})`, run) : describe(name, run));
+
+/** Run on one system only, and named with the reason on the others. */
+export const onlyOn = (platform: NodeJS.Platform, reason: string): ((name: string, run: jest.ProvidesCallback, timeout?: number) => void) =>
+  (name, run, timeout) => (process.platform === platform ? it(name, run, timeout) : it.skip(`${name} (only on ${platform}: ${reason})`, run, timeout));

@@ -26,9 +26,9 @@ jest.mock('electron-store', () => class {
 
 import { getNativeBinaryArchDir } from '../../../shared/paths';
 import { AudioToolInstallerService as audioTool } from '../audio-tool-installer';
+import { onlyOn } from '../../../test/helpers/not-on-windows';
 
-const isDarwin = process.platform === 'darwin';
-const onDarwin = isDarwin ? it : it.skip;
+const onDarwin = onlyOn('darwin', 'the resource it installs is the Mac package\'s');
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const executable = (payload: object) => Buffer.from(
   `#!/bin/sh\n[ "$1" = "ping" ] || exit 2\nprintf '%s\\n' '${JSON.stringify(payload)}'\n`

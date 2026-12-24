@@ -24,6 +24,7 @@ import {
   declaredMacMinimum,
   electronMacMinimum,
 } from '../verify-resources';
+import { groupNotOnWindows } from '../../src/test/helpers/not-on-windows';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { itWith } = require('../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
@@ -340,11 +341,8 @@ describe('checkBinary', () => {
     });
   });
 
-  // The darwin layout checks Unix exec bits, which NTFS cannot represent
-  // (chmod is a no-op, stat.mode carries no 0o111) — these tests can only
-  // run on a POSIX host. The win32-layout suite above is pure byte checks
-  // and runs everywhere.
-  const describeOnPosixHost = originalPlatform === 'win32' ? describe.skip : describe;
+  // The win32 layout above is bytes only and runs everywhere.
+  const describeOnPosixHost = groupNotOnWindows('the check reads execute bits, which it does not have');
   describeOnPosixHost('darwin layout (arm64/x86_64 + Mach-O)', () => {
     beforeAll(() => pinPlatform('darwin'));
     afterAll(() => pinPlatform(originalPlatform));

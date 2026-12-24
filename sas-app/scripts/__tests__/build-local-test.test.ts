@@ -8,6 +8,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
 const script = path.join(__dirname, '..', 'build-local-test.sh');
 const archDir = os.arch() === 'arm64' ? 'arm64' : 'x86_64';
@@ -61,7 +62,7 @@ function run(args: string[]): { status: number | null; out: string; calls: strin
   return { status: r.status, out: `${r.stdout}${r.stderr}`, calls: log };
 }
 
-const itUnix = process.platform !== 'win32' ? it : it.skip;
+const itUnix = notOnWindows('the script builds a disk image for macOS');
 
 describe('build-local-test.sh: the local test DMG ships the engine core', () => {
   itUnix('--help names the core and no C++ engine option', () => {

@@ -37,6 +37,7 @@ import {
   type TtsBackend,
   type VocalSyllableSpec,
 } from '../vocal-synth-service';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 /** Real `say -v '?'` output, including the names that break naive splitting. */
 const SAY_ROSTER = [
@@ -460,7 +461,7 @@ describe('model-voice routing', () => {
   // `#!/bin/sh` script can't stand in — so these two POSIX-only cases are
   // skipped there. The arg-building they assert is platform-independent and
   // stays covered on macOS/Linux. (Future: mock child_process.spawn for win32.)
-  const itPosixEngine = process.platform === 'win32' ? it.skip : it;
+  const itPosixEngine = notOnWindows('the stand-in for the engine is a shell script');
   itPosixEngine('routes installed piper voices through the engine with vits args', async () => {
     __setBackendForTests(new FakeBackend());
     fabricate(
