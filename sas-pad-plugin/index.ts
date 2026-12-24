@@ -18,7 +18,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { PadGeneratorPanel } from './PadGeneratorPanel';
 import manifest from './plugin.json';
 
 class PadGeneratorPlugin implements GeneratorPlugin {
@@ -42,7 +41,8 @@ class PadGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return PadGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./PadGeneratorPanel') as typeof import('./PadGeneratorPanel')).PadGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -51,5 +51,5 @@ class PadGeneratorPlugin implements GeneratorPlugin {
 }
 
 export default PadGeneratorPlugin;
-export { PadGeneratorPlugin, PadGeneratorPanel };
+export { PadGeneratorPlugin };
 export const padManifest = manifest;

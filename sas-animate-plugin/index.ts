@@ -20,7 +20,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { AnimatePanel } from './AnimatePanel';
 import manifest from './plugin.json';
 
 export const ANIMATE_PLUGIN_ID = '@signalsandsorcery/animate';
@@ -46,7 +45,8 @@ class AnimatePlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return AnimatePanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./AnimatePanel') as typeof import('./AnimatePanel')).AnimatePanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -55,6 +55,6 @@ class AnimatePlugin implements GeneratorPlugin {
 }
 
 export default AnimatePlugin;
-export { AnimatePlugin, AnimatePanel };
+export { AnimatePlugin };
 export * from './src/animation-defs';
 export const animateManifest = manifest;

@@ -17,7 +17,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { ArpGeneratorPanel } from './ArpGeneratorPanel';
 import manifest from './plugin.json';
 
 class ArpGeneratorPlugin implements GeneratorPlugin {
@@ -41,7 +40,8 @@ class ArpGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return ArpGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./ArpGeneratorPanel') as typeof import('./ArpGeneratorPanel')).ArpGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -50,5 +50,5 @@ class ArpGeneratorPlugin implements GeneratorPlugin {
 }
 
 export default ArpGeneratorPlugin;
-export { ArpGeneratorPlugin, ArpGeneratorPanel };
+export { ArpGeneratorPlugin };
 export const arpManifest = manifest;

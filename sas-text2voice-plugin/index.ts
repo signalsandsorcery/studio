@@ -16,7 +16,6 @@ import type {
   PluginSettingsSchema,
   PluginSkill,
 } from '@signalsandsorcery/plugin-sdk';
-import { Text2VoiceGeneratorPanel } from './Text2VoiceGeneratorPanel';
 import manifest from './plugin.json';
 import { RENDER_VOCAL_LINE_SKILL } from './src/sing-text';
 
@@ -42,7 +41,8 @@ class Text2VoiceGeneratorPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return Text2VoiceGeneratorPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./Text2VoiceGeneratorPanel') as typeof import('./Text2VoiceGeneratorPanel')).Text2VoiceGeneratorPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -56,7 +56,7 @@ class Text2VoiceGeneratorPlugin implements GeneratorPlugin {
 }
 
 export default Text2VoiceGeneratorPlugin;
-export { Text2VoiceGeneratorPlugin, Text2VoiceGeneratorPanel };
+export { Text2VoiceGeneratorPlugin };
 export const text2voiceManifest = manifest;
 export {
   singText,

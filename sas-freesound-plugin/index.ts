@@ -15,7 +15,6 @@ import type {
   PluginUIProps,
 } from '@signalsandsorcery/plugin-sdk';
 import manifest from './plugin.json';
-import { FreesoundPanel } from './FreesoundPanel';
 
 class FreesoundPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/freesound';
@@ -38,7 +37,8 @@ class FreesoundPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return FreesoundPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./FreesoundPanel') as typeof import('./FreesoundPanel')).FreesoundPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -47,5 +47,5 @@ class FreesoundPlugin implements GeneratorPlugin {
 }
 
 export default FreesoundPlugin;
-export { FreesoundPlugin, FreesoundPanel };
+export { FreesoundPlugin };
 export const freesoundManifest = manifest as PluginManifest;

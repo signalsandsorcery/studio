@@ -16,7 +16,6 @@ import type {
   PluginSettingsSchema,
   MusicalContext,
 } from '@signalsandsorcery/plugin-sdk';
-import { LoopsPanel } from './LoopsPanel';
 import loopsManifest from './plugin.json';
 
 /** Plugin manifest (re-exported so the host registers it from the package root). */
@@ -43,7 +42,8 @@ export class LoopsPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return LoopsPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./LoopsPanel') as typeof import('./LoopsPanel')).LoopsPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {

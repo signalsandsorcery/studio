@@ -27,7 +27,6 @@ import type {
   PluginUIProps,
   PluginSettingsSchema,
 } from '@signalsandsorcery/plugin-sdk';
-import { MixAssetsPanel } from './MixAssetsPanel';
 import manifest from './plugin.json';
 
 export const MIX_ASSETS_PLUGIN_ID = '@signalsandsorcery/mix-assets';
@@ -53,7 +52,8 @@ class MixAssetsPlugin implements GeneratorPlugin {
   }
 
   getUIComponent(): ComponentType<PluginUIProps> {
-    return MixAssetsPanel;
+    // Asked for here, not at the top: the app's main process loads this file too and never draws.
+    return (require('./MixAssetsPanel') as typeof import('./MixAssetsPanel')).MixAssetsPanel;
   }
 
   getSettingsSchema(): PluginSettingsSchema | null {
@@ -62,7 +62,7 @@ class MixAssetsPlugin implements GeneratorPlugin {
 }
 
 export default MixAssetsPlugin;
-export { MixAssetsPlugin, MixAssetsPanel };
+export { MixAssetsPlugin };
 export {
   MIX_ASSET_META_KEY,
   MIX_ASSET_KINDS,

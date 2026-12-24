@@ -13,5 +13,7 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   external: ['react', 'react-dom'],
+  // Its few icons come along in the file; the whole set would be loaded for them by everybody who loads the SDK.
+  noExternal: ['lucide-react'],
   jsx: 'automatic',
 });
