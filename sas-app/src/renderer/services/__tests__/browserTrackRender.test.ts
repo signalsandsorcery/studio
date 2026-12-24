@@ -23,7 +23,11 @@ class FakeWorker {
   }
 }
 
-const settle = () => new Promise((resolve) => { setTimeout(resolve, 25); });
+/** The threads have started, and what was asked is with them. */
+const settle = async () => {
+  for (let n = 0; n < 200 && !FakeWorker.made.length; n += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
+};
 const names = (worker: FakeWorker) => worker.sent.map(({ job }) => job.bpm);
 
 async function load(cores: number) {
@@ -129,4 +133,28 @@ it('a track that the engine cannot make says why, and the next one is made', asy
   one.answer({ heard: 7 });
   expect(await bad).toBe('The track could not be frozen. Try again.');
   expect(await good).toBe(7);
+});
+
+it('when a thread is lost the page makes the tracks, and after a while threads are tried again', async () => {
+  const real = setTimeout;
+  const later: (() => void)[] = [];
+  const timer = jest.spyOn(globalThis, 'setTimeout').mockImplementation(((call: () => void, ms: number) => (ms === 30_000 ? later.push(call) : real(call, ms))) as typeof setTimeout);
+  const said = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const { make } = await load(2);
+  const onThePage = expect(make(1)).rejects.toThrow('could not be loaded'); // which has no engine here
+  await settle();
+  const [one, two] = FakeWorker.made;
+  one.onerror!({ message: 'gone' });
+  await onThePage;
+  expect([one.ended, two.ended]).toEqual([true, true]);
+  await expect(make(2)).rejects.toThrow('could not be loaded');
+  expect(FakeWorker.made).toHaveLength(2);
+  expect(later).toHaveLength(1);
+  later[0]();
+  void make(3);
+  await settle();
+  expect(FakeWorker.made).toHaveLength(4);
+  expect(names(FakeWorker.made[2])).toEqual([3]);
+  said.mockRestore();
+  timer.mockRestore();
 });

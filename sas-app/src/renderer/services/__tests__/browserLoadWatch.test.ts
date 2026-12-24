@@ -71,6 +71,22 @@ describe('the page', () => {
     expect(cannotKeepUp()).toBe(false);
   });
 
+  it('comes again within the minute when it is behind for seconds, and not for a hitch', () => {
+    const { LoadWatch, cannotKeepUp } = load();
+    const watch = new LoadWatch(() => true);
+    watch.hear(true, 1000);
+    watch.hear(false, 7000);
+    watch.hear(true, 13_000);
+    watch.hear(false, 14_000);
+    watch.hear(true, 15_000);
+    watch.hear(true, 17_000);
+    expect(cannotKeepUp()).toBe(false);
+    watch.hear(true, 18_000);
+    expect(cannotKeepUp()).toBe(true);
+    watch.hear(false, 24_000);
+    expect(cannotKeepUp()).toBe(false);
+  });
+
   it('stays long enough to be read when it is over at once, and goes with Stop', () => {
     jest.useFakeTimers({ now: 1000 });
     const { LoadWatch, cannotKeepUp } = load();

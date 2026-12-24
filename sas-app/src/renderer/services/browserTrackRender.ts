@@ -54,18 +54,25 @@ const keep = (room: Room): Room | null => (room[0].length <= KEEP_FRAMES ? room 
 class Thread {
   private readonly answers: { resolve(answer: Exclude<Answer, { ready: true }>): void; reject(error: Error): void }[] = [];
   readonly rooms: (Room | null)[] = Array.from({ length: AT_ONCE }, () => null);
+  ended = false;
 
   private constructor(private readonly worker: Worker, readonly number: number) {}
+
+  /** What it is asked and has not answered is refused. */
+  end(error: Error): void {
+    this.ended = true;
+    this.worker.terminate();
+    for (const { reject } of this.answers.splice(0)) reject(error);
+  }
 
   static start(module: WebAssembly.Module, address: string, number: number, lost: (error: Error) => void): Promise<Thread> {
     return new Promise((resolve, reject) => {
       const worker = new Worker(address, { type: 'module', name: 'track' });
       const thread = new Thread(worker, number);
+      running.add(thread);
       const fail = (error: Error): void => {
         clearTimeout(timer);
-        worker.terminate();
-        lost(error);
-        for (const { reject: refuse } of thread.answers.splice(0)) refuse(error);
+        if (!thread.ended) lost(error);
         reject(error);
       };
       const timer = setTimeout(() => fail(Error('the worker did not start')), START_MS);
@@ -89,8 +96,11 @@ class Thread {
   }
 }
 
-/** Threads that could not work: from then on the page does it. */
+/** Threads that could not work: from then on the page does it. After a while they are tried again, some times. */
 let refused = false;
+let triesLeft = 2;
+const AGAIN_MS = 30_000;
+const running = new Set<Thread>();
 let threads: Promise<Thread[]> | null = null;
 /** Places on the threads that are free, and the tracks that wait for one. */
 const free: Place[] = [];
@@ -115,9 +125,19 @@ function givePlace(place: Place): void {
 const addressOf = (): string => new URL(TRACK_RENDER, document.baseURI).href;
 
 function giveUp(error: unknown): Thread[] {
-  if (!refused) console.warn('Tracks are made on the page’s own thread:', error);
+  if (refused) return [];
+  console.warn('Tracks are made on the page’s own thread:', error);
   refused = true;
   free.length = 0;
+  for (const thread of running) thread.end(Error('the threads are given up'));
+  running.clear();
+  if (triesLeft > 0 && typeof Worker !== 'undefined') {
+    setTimeout(() => {
+      triesLeft -= 1;
+      threads = null;
+      refused = false;
+    }, AGAIN_MS);
+  }
   for (const next of Object.values(queue).flatMap((waiting) => waiting.splice(0))) next(null);
   return [];
 }
@@ -199,6 +219,6 @@ async function make<T>(job: TrackJob, take: Take<T>, wanted?: Wanted): Promise<T
     if (heard === undefined) throw Error(failed);
     return take(left, right, heard);
   } finally {
-    if (!refused) givePlace(at);
+    if (!thread.ended) givePlace(at);
   }
 }
