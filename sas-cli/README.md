@@ -7,11 +7,11 @@ command funnels through the in-process `ToolRegistry` inside Electron, so
 MCP, HTTP, and CLI consumers share one chokepoint and one set of guarantees
 ("CLI as the code-as-tool primitive").
 
-> **Two `sas` binaries exist today.** This standalone package is the active
-> development surface. `sas-app` also ships an in-tree CLI built via
-> `npm run build:cli` (output: `sas-app/dist/cli/sas.js`) used by the
-> Errantry test harness's `npm link` setup. Both honour the same
-> auto-discovery contract.
+> **This is not the `sas` that Studio installs.** Studio installs the one in
+> [`sas-app/cli`](../sas-app/cli/README.md), and that is the one its hints and
+> examples are written for. This standalone package is for work from a source
+> tree only: it is not published and no release contains it. Both talk to the
+> same local API.
 
 ---
 
