@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { webPanelsPlugin } = require('../web-panels') as { webPanelsPlugin(): { transform(code: string, id: string): { code: string } | null; renderChunk(this: { error(words: string): void }, code: string): null } };
 const root = path.join(__dirname, '../../..');
 const panels = readdirSync(root).filter((name) => /^sas-(\w+-plugin|mix-assets|recorder)$/.test(name) && name !== 'sas-plugin-sdk')
