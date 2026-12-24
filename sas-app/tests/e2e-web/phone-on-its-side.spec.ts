@@ -10,6 +10,24 @@ const inSight = (one: Locator): Promise<boolean> => one.evaluate((element) => {
     .every(([x, y]) => element.contains(document.elementFromPoint(x!, y!)));
 });
 
+test('the first field stays in sight when another scroll is still under way @web @mobile', async ({ page }) => {
+  await page.addInitScript(() => {
+    const into = Element.prototype.scrollIntoView;
+    let carried = false;
+    Element.prototype.scrollIntoView = function (this: Element, how?: boolean | ScrollIntoViewOptions) {
+      into.call(this, how);
+      if (carried || this.getAttribute('data-testid') !== 'contract-description-input') return;
+      carried = true;
+      for (let box = this.parentElement; box; box = box.parentElement) if (box.scrollTop > 0) box.scrollTo({ top: 0, behavior: 'smooth' });
+      (window as unknown as { carried: boolean }).carried = true;
+    };
+  });
+  await launchStudio(page, { viewport: { width: 844, height: 390 }, e2eTestMode: true });
+  await page.waitForFunction(() => (window as unknown as { carried?: boolean }).carried);
+  await page.waitForTimeout(1_500);
+  expect(await inSight(page.getByTestId('contract-description-input'))).toBe(true);
+});
+
 for (const [width, height] of [[844, 390], [740, 360], [640, 480], [1024, 480]] as const) {
   test(`at ${width}x${height} a new song shows where to begin, and the strip below leads back there @web @mobile`, async ({ page }) => {
     const errors = await launchStudio(page, { viewport: { width, height }, e2eTestMode: true });
