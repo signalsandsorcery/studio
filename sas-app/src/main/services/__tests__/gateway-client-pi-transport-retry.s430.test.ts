@@ -51,6 +51,8 @@ jest.mock('../pi-ai-loader', () => ({
   _resetPiAiCacheForTesting: jest.fn(),
 }));
 
+import { execFileSync } from 'node:child_process';
+import { resolveModelId } from '../../../shared/config/llm-models';
 import { geminiGenerateWithToolsPI, isTransportFailure, _resetAuthDebounce } from '../gateway-client';
 import type { LLMToolUseRequest } from '../../../shared/types/plugin-sdk.types';
 
@@ -126,9 +128,7 @@ describe('S-430 pi-ai transport retry', () => {
     mockPiComplete.mockReset();
     mockGetToken.mockReturnValue('tok');
     mockGetValidAuthToken.mockImplementation(async () => mockGetToken());
-    mockPiGetModel.mockImplementation(() => {
-      throw new Error('unknown model');
-    });
+    mockPiGetModel.mockReturnValue(undefined);
     _resetAuthDebounce();
     warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -156,6 +156,18 @@ describe('S-430 pi-ai transport retry', () => {
       expect(logged).toMatch(/attempt 1/);
     },
   );
+
+  it('a model that the library does not list, as the light one, is asked all the same, with the thinking level it was given', async () => {
+    const light = resolveModelId('lightweight');
+    const known = "import('@earendil-works/pi-ai').then((m) => console.log(typeof m.getModel('google', process.argv[1])))";
+    expect(execFileSync(process.execPath, ['-e', known, 'no-such-model'], { encoding: 'utf8' }).trim()).toBe('undefined');
+    mockPiComplete.mockResolvedValue(ok() as never);
+    jest.useRealTimers();
+    await geminiGenerateWithToolsPI({ ...request, model: light, generationConfig: { thinkingLevel: 'LOW' } });
+    const [model, , options] = mockPiComplete.mock.calls[0] as [Record<string, unknown>, unknown, Record<string, unknown>];
+    expect(model).toMatchObject({ id: light, api: 'google-generative-ai', provider: 'google', reasoning: true, baseUrl: expect.stringMatching(/\/v1\/gemini\/v1beta$/) });
+    expect(options).toMatchObject({ thinking: { enabled: true, level: 'LOW' } });
+  });
 
   it('retries at most ONCE for transport failures (a second drop surfaces)', async () => {
     mockPiComplete.mockResolvedValue(transportError() as never);
