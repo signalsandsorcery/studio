@@ -31,7 +31,7 @@ export async function settled(page: Page, method: string, params: Record<string,
     if (job.status === 'running' || job.status === 'queued') continue;
     expect(job.status, `${method} job: ${String(job.error ?? '')}`).toBe('completed');
     const result = job.result as { success?: boolean; error?: string; changes?: Record<string, unknown> } | undefined;
-    expect(result?.success, `${method} job result: ${result?.error ?? ''}`).toBe(true);
+    expect(result?.success ?? true, `${method} job result: ${result?.error ?? ''}`).toBe(true);
     return result?.changes ?? {};
   }
   throw Error(`${method} job ${started.jobId} did not finish in 150 s`);

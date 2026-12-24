@@ -12,6 +12,7 @@ test('undo, save, settings and help work with a slider or a text field in focus 
   const count = async () => (await rows(page)).filter((row) => row.id === made.id).length;
   await expect.poll(count).toBe(1);
   await page.evaluate(() => window.addEventListener('keydown', (e) => {
+    (window as unknown as Keyed).__taken = undefined;
     setTimeout(() => { (window as unknown as Keyed).__taken = e.defaultPrevented; }, 0);
   }, true));
   const taken = () => page.evaluate(() => (window as unknown as Keyed).__taken);
@@ -21,7 +22,7 @@ test('undo, save, settings and help work with a slider or a text field in focus 
   await slider.focus();
   await page.keyboard.press('ControlOrMeta+s');
   await expect(page.getByText('Project Saved').first()).toBeVisible();
-  expect(await taken(), 'the browser does not open its own window').toBe(true);
+  await expect.poll(taken, 'the browser does not open its own window').toBe(true);
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(count, 'undo removes the row').toBe(0);
@@ -35,7 +36,7 @@ test('undo, save, settings and help work with a slider or a text field in focus 
   await page.keyboard.press('ControlOrMeta+z');
   expect(await count()).toBe(1);
   await page.keyboard.press('ControlOrMeta+s');
-  expect(await taken()).toBe(true);
+  await expect.poll(taken, 'also from a text field').toBe(true);
 
   await page.keyboard.press('ControlOrMeta+/');
   const help = page.getByTestId('keyboard-shortcuts');
