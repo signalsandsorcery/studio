@@ -45,6 +45,11 @@ it('what the song that plays still holds is not made again, however much that is
   expect(render).toHaveBeenCalledTimes(4);
   await keptLayer(track('p', 'changed'), scene(), 100, 48000, render);
   expect(render).toHaveBeenCalledTimes(5);
+  // An export at another rate makes its own, and what plays is still there.
+  await keptLayer(track('q'), scene(), 100, 96000, render);
+  expect(render).toHaveBeenCalledTimes(6);
+  expect(await keptLayer(track('q'), scene(), 100, 48000, render)).toBe(song[1]);
+  expect(render).toHaveBeenCalledTimes(6);
 });
 
 it('a layer that could not be made is tried again', async () => {

@@ -84,6 +84,15 @@ describe('the waveforms of the lanes on Web', () => {
     expect(made).toHaveLength(5);
   });
 
+  it('are made at the rate the song plays at, so that Play finds them made', async () => {
+    const { project, lead } = await song();
+    const made = jest.fn(async () => sound(0.5));
+    const lanes = new LanePeaksCache(made, () => 44_100);
+    const { tracks } = await lanes.answer(project, 120, { trackIds: [lead] }, yes);
+    expect(made).toHaveBeenCalledWith(expect.objectContaining({ id: lead }), expect.anything(), 120, 44_100);
+    expect(tracks[lead]).toHaveProperty('sampleRate', 44_100);
+  });
+
   it('come for a sample or a recording too, by its file', async () => {
     const { project, bass } = await song();
     const store = getBrowserPluginStateStore();

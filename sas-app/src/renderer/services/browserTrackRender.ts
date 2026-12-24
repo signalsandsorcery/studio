@@ -153,8 +153,26 @@ async function onThePage<T>(job: TrackJob, take: Take<T>): Promise<T> {
   return take(left, right, renderTrack(module, job, left, right));
 }
 
+/** Tracks that the song waits for, now. */
+let needed = 0;
+const LOOK_MS = 250;
+/** Comes when the song waits for no track. What only draws sounds works then: with both at once the sound that plays breaks up. */
+export async function songHasIts(): Promise<void> {
+  while (needed > 0) await new Promise((resolve) => { setTimeout(resolve, LOOK_MS); });
+}
+
 /** Makes one track and gives its sound to `take`. It is not made if `wanted` ends before its turn. */
 export async function makeTrack<T>(job: TrackJob, take: Take<T>, wanted?: Wanted): Promise<T> {
+  if (!wanted) return make(job, take);
+  needed += 1;
+  try {
+    return await make(job, take, wanted);
+  } finally {
+    needed -= 1;
+  }
+}
+
+async function make<T>(job: TrackJob, take: Take<T>, wanted?: Wanted): Promise<T> {
   const { signal, turn = 'later' } = wanted ?? {};
   signal?.throwIfAborted();
   if (!refused) await (threads ??= startThreads());

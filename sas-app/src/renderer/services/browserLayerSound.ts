@@ -37,6 +37,8 @@ export async function renderLayer(track: BrowserPluginTrack, scene: BrowserScene
   }
 }
 
+/** By track and rate: a song that is exported at another rate leaves what plays alone. */
+const slot = (track: BrowserPluginTrack, rate: number): string => `${rate} ${track.id}`;
 /** The layers made last, so that a jump in the song, or Play again, does not make them again. 25 layers of ten seconds. */
 const KEEP_BYTES = 96 * 1024 * 1024;
 const kept = new Map<string, { from: string; sound: RingingSound; bytes: number }>();
@@ -46,22 +48,23 @@ const inUse = new Map<string, { from: string; sound: WeakRef<RingingSound> }>();
 /** As renderLayer, from the layers made last when nothing it is made from has changed. */
 export async function keptLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, render = renderLayer, wanted?: Wanted): Promise<RingingSound | null> {
   const from = JSON.stringify([layerSource(track), scene.bars, scene.timeSignature, bpm, rate]);
-  const had = kept.get(track.id);
-  kept.delete(track.id);
+  const key = slot(track, rate);
+  const had = kept.get(key);
+  kept.delete(key);
   if (had?.from === from) {
-    kept.set(track.id, had);
+    kept.set(key, had);
     return had.sound;
   }
-  const other = inUse.get(track.id);
+  const other = inUse.get(key);
   const held = other?.from === from ? other.sound.deref() : undefined;
   if (held) return held;
   const sound = await render(track, scene, bpm, rate, undefined, wanted);
   if (!sound) return null;
-  inUse.set(track.id, { from, sound: new WeakRef(sound) });
-  kept.set(track.id, { from, sound, bytes: [sound.loop, sound.ring].reduce((sum, one) => sum + (one ? one.length * one.numberOfChannels * 4 : 0), 0) });
+  inUse.set(key, { from, sound: new WeakRef(sound) });
+  kept.set(key, { from, sound, bytes: [sound.loop, sound.ring].reduce((sum, one) => sum + (one ? one.length * one.numberOfChannels * 4 : 0), 0) });
   let bytes = [...kept.values()].reduce((sum, one) => sum + one.bytes, 0);
   for (const [id, one] of kept) {
-    if (bytes <= KEEP_BYTES || id === track.id) break;
+    if (bytes <= KEEP_BYTES || id === key) break;
     kept.delete(id);
     bytes -= one.bytes;
   }

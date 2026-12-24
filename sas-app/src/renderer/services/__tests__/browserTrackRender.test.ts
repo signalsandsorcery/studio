@@ -31,11 +31,11 @@ async function load(cores: number) {
   FakeWorker.made = [];
   Object.assign(globalThis, { Worker: FakeWorker });
   Object.defineProperty(navigator, 'hardwareConcurrency', { value: cores, configurable: true });
-  const { makeTrack, besideSound } = await import('../browserTrackRender');
+  const { makeTrack, besideSound, songHasIts } = await import('../browserTrackRender');
   /** A track is known by its tempo here. */
   const make = (bpm: number, turn?: Wanted['turn'], signal = new AbortController().signal) =>
     makeTrack({ bpm, frames: 2, most: 0 } as TrackJob, (_left, _right, heard) => heard, turn && { turn, signal });
-  return { make, besideSound };
+  return { make, besideSound, songHasIts };
 }
 
 it('leaves room for the sound that plays: half of what the browser counts, four at most', async () => {
@@ -82,6 +82,25 @@ it('a track that waits is not made when Play ends, and its place is free again',
   void make(4, 'soon');
   await settle();
   expect(names(one)).toEqual([4]);
+});
+
+it('drawing waits until the song has every track that it waits for, made or not', async () => {
+  const { make, songHasIts } = await load(2);
+  const stop = new AbortController();
+  void make(1, 'soon');
+  void make(2, 'soon', stop.signal).catch(() => undefined);
+  void make(3); // drawn, too: nothing waits for it
+  let has = false;
+  void songHasIts().then(() => { has = true; });
+  await settle();
+  const [one] = FakeWorker.made;
+  one.answer();
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect(has).toBe(false);
+  stop.abort();
+  one.answer();
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect(has).toBe(true);
 });
 
 it('a track that the engine cannot make says why, and the next one is made', async () => {
