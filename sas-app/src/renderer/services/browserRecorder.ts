@@ -17,6 +17,8 @@ export interface InputLevel { peakDb: number; peakLinear: number; clipped: boole
 
 export interface RecorderHost {
   context(): AudioContext | null;
+  /** The same, but only if it is there already: a page that has not been pressed yet makes none. */
+  contextNow(): AudioContext | null;
   /** Keeps a finished file and answers the name a clip can be made from. */
   save(wav: Uint8Array<ArrayBuffer>): Promise<string>;
   /** Gives up what is only a second copy, because a file did not fit. */
@@ -195,7 +197,7 @@ export class BrowserRecorder {
   latencySamples(): number {
     const set = Number(localStorage.getItem(LATENCY_KEY) ?? NaN);
     if (Number.isFinite(set)) return set;
-    const ctx = this.host.context();
+    const ctx = this.host.contextNow();
     if (!ctx) return 0;
     return Math.round(((ctx.outputLatency || ctx.baseLatency || 0) + this.inputLatency) * ctx.sampleRate);
   }

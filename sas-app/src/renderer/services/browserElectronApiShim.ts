@@ -1798,6 +1798,7 @@ function createBrowserElectronAPI() {
   });
   const recorder: BrowserRecorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
+    contextNow: () => audioEngine.contextNow(),
     save: keepAudio,
     makeRoom: (recording) => lostTakes.makeRoom(recording),
     pass: (wrapped) => audioEngine.pass(wrapped),
