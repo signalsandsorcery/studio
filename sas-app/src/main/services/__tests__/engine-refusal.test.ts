@@ -5,6 +5,7 @@
  * one says something else for a cause the app acts on, its line here changes with it.
  */
 import { describe, expect, it } from '@jest/globals';
+import { EngineClient } from '../../../audio-engine/engine-client';
 import { coreAltFailureRemediation } from '../core-alt-rotation';
 import { coreParamFailure } from '../core-plugin-params';
 import { engineCause, type EngineCause } from '../engine-refusal';
@@ -35,5 +36,16 @@ describe('why the engine refused', () => {
     expect(coreAltFailureRemediation(why('missingParameter'))).toMatchObject({ category: 'validation_failed', retryable: false });
     for (const cause of ['parameterNotTaken', 'parameterNotFound', 'pluginNotFound']) expect(coreParamFailure(why(cause))).toEqual({ kind: 'refused', error: 'No.', retryable: false });
     expect(coreParamFailure(why('trackNotFound'))).toMatchObject({ kind: 'engine', retryable: true });
+  });
+
+  it('a track that could not be deleted keeps the reason', async () => {
+    const deleted = async (answer: object) => {
+      const engine = new EngineClient();
+      (engine as unknown as { sendRequest: () => Promise<unknown> }).sendRequest = async () => ({ jsonrpc: '2.0', id: 1, ...answer });
+      return engine.deleteTrack('41');
+    };
+    expect(engineCause(await deleted({ result: { success: false } }))).toBe('trackNotFound');
+    expect(engineCause(await deleted({ error: { code: -32603, message: 'No.', data: { errorCode: 'INTERNAL_ERROR', details: { cause: 'trackNotFound' } } } }))).toBe('trackNotFound');
+    expect(await deleted({ result: { success: true } })).toEqual({ ok: true, data: true });
   });
 });

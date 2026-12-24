@@ -45,7 +45,7 @@ export function TrackMethods<TBase extends GConstructor<EngineClientCore>>(Base:
   async setTrackAppId(trackId: string, appId: string): Promise<BridgeResult<boolean>> {
     const result = await this.callMethod<{ success: boolean }>('track.setAppId', { trackId, appId });
     if (!result.ok) {
-      return { ok: false, error: result.error };
+      return { ...result, ok: false, data: undefined };
     }
     return { ok: true, data: result.data?.success ?? false };
   }
@@ -60,7 +60,7 @@ export function TrackMethods<TBase extends GConstructor<EngineClientCore>>(Base:
     const result = await this.callMethod<{ success: boolean }>('track.delete', { trackId });
 
     if (!result.ok) {
-      return { ok: false, error: result.error };
+      return { ...result, ok: false, data: undefined };
     }
 
     // Check the actual success field of the engine response
@@ -68,7 +68,8 @@ export function TrackMethods<TBase extends GConstructor<EngineClientCore>>(Base:
     if (!success) {
       return {
         ok: false,
-        error: `Track ${trackId} not found in audio engine or deletion failed`
+        error: `Track ${trackId} not found in audio engine or deletion failed`,
+        errorCode: 'TRACK_NOT_FOUND',
       };
     }
 

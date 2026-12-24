@@ -689,7 +689,7 @@ describe('PluginHostImpl Phase 2 Capabilities', () => {
       mockEngine.getTrackList.mockResolvedValue({ ok: true, data: [{ id: '1104', name: 'loop.wav' }] });
       // First delete (stale id) fails not-found; retry (re-resolved id) succeeds.
       mockEngine.deleteTrack
-        .mockResolvedValueOnce({ ok: false, error: 'Track 1032 not found in audio engine or deletion failed' })
+        .mockResolvedValueOnce({ ok: false, error: 'No.', errorCode: 'TRACK_NOT_FOUND' })
         .mockResolvedValueOnce({ ok: true });
 
       await host.deleteSampleTrack('st-1');
