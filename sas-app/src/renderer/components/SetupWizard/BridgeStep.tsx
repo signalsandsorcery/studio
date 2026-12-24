@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, Loader2, Zap, AlertCircle } from 'lucide-react';
 import { WizardStepProps } from './types';
+import { plainError } from '../../../shared/plain-error';
 
 type InstallPhase = 'idle' | 'installing' | 'complete' | 'error';
 
@@ -60,7 +61,7 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
         // Build a friendly error message
         const results = result.results as { presets?: { success: boolean; error: string } };
         if (results?.presets && !results.presets.success) {
-          setInstallError(`Sound presets: ${results.presets.error || 'Unknown error'}`);
+          setInstallError(`The sound presets were not installed. ${plainError(results.presets.error)}`);
         } else {
           setInstallError('Installation failed. Please try again.');
         }
@@ -68,7 +69,7 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
     } catch (error) {
       setInstallPhase('error');
       const errorMessage = error instanceof Error ? error.message : String(error);
-      setInstallError(errorMessage || 'An unexpected error occurred. Please try again.');
+      setInstallError(plainError(errorMessage));
     }
   };
 

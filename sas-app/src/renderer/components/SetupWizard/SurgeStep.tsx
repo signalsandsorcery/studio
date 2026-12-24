@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CheckCircle, Download, Loader2, Music, AlertCircle } from 'lucide-react';
 import { WizardStepProps } from './types';
+import { plainError } from '../../../shared/plain-error';
 
 interface InstallProgressData {
   message: string;
@@ -50,7 +51,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
       // Check if this is an error message
       if (data.error || data.message.startsWith('ERROR:')) {
         const errorMsg = data.message.replace(/^ERROR:\s*/, '');
-        setInstallError(errorMsg);
+        setInstallError(plainError(errorMsg));
       } else {
         setInstallProgress(data.message);
       }
@@ -63,10 +64,10 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
       installNotice?: string;
     }) => {
       if (status.error) {
-        setInstallError(status.error);
+        setInstallError(plainError(status.error));
       }
       if (linux && !status.installing) {
-        setInstallError(status.error ?? '');
+        setInstallError(status.error ? plainError(status.error) : '');
         setInstallProgress(status.installNotice ?? '');
       }
       if (linux && typeof status.installing === 'boolean') {

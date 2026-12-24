@@ -204,7 +204,7 @@ export const UserSampleImportWizard: React.FC = () => {
       };
       setDisableResult(res);
     } catch (err) {
-      setDisableResult({ success: false, error: err instanceof Error ? err.message : String(err) });
+      setDisableResult({ success: false, error: plainError(err) });
     } finally {
       setDisabling(false);
     }
@@ -217,7 +217,7 @@ export const UserSampleImportWizard: React.FC = () => {
       // Dev (unpackaged) builds refuse and return a message instead of relaunching.
       if (!res.success && res.message) setRestartMsg(res.message);
     } catch (err) {
-      setRestartMsg(err instanceof Error ? err.message : String(err));
+      setRestartMsg(plainError(err));
     }
   }, []);
 

@@ -194,7 +194,7 @@ export function FadeTrackRow({
       <ConfirmDialog
         open={confirmDelete}
         title="Delete fade?"
-        message={<>This fade track will be permanently removed from this scene. This cannot be undone.</>}
+        message={<>This fade will be deleted from this scene. Undo brings it back.</>}
         confirmLabel="Delete"
         onConfirm={() => {
           setConfirmDelete(false);

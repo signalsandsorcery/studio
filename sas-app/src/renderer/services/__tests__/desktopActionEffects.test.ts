@@ -146,6 +146,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['export-dialog', 'every kind of file, then at once another export', [
     'arrangement.export',
   ]],
+  ['sound-by-hand', 'alternatives, an anchored mix, an animation taken away, a section pasted after a reload, an export stopped', [
+    'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.exportCancel', 'pluginHost:groupTrackAlternatives',
+    'pluginHost:removeAnimation', 'pluginHost:removeTrackAlternative', 'pluginHost:setAltGroupPinned',
+    'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan',
+  ]],
+  ['without-play', 'words, a note, levels, mute and tempo changed by hand are saved', [
+    'pluginHost:setPanelBusMotion',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */
@@ -163,20 +171,19 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
     'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
     'pluginHost:copyTrackFxFrom', 'pluginHost:deckStop',
-    'pluginHost:disengagePanelBus', 'pluginHost:groupTrackAlternatives',
+    'pluginHost:disengagePanelBus',
     'pluginHost:loadPanelBusFx', 'pluginHost:loadSynthPlugin', 'pluginHost:loadTrackExternalFx',
     'pluginHost:movePanelBusFx', 'pluginHost:moveTrackExternalFx', 'pluginHost:persistTrackPresetState',
     'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
-    'pluginHost:removeAnimation', 'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
-    'pluginHost:removeTrackAlternative', 'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
-    'pluginHost:setAltGroupPinned',
-    'pluginHost:setPanelBusFxEnabled', 'pluginHost:setPanelBusMotion',
+    'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
+    'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
+    'pluginHost:setPanelBusFxEnabled',
     'pluginHost:setPluginState',
     'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackExternalFxEnabled',
     'pluginHost:setTrackInstrument',
     'pluginHost:showPanelBusFxEditor', 'pluginHost:showTrackExternalFxEditor', 'pluginHost:shufflePreset',
     'pluginHost:timeStretchSample',
-    'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan', 'projectBinding.beginFreezeOperation',
+    'projectBinding.beginFreezeOperation',
     'projectBinding.endFreezeOperation', 'scene.acquireLevelStream',
     'scene.releaseLevelStream', 'synthTrack.invalidateEngineMap',
     'synthTrack.loadToEngine', 'synthTrack.syncBulkTracks', 'trackControl.setMute', 'trackControl.setPan',
@@ -191,7 +198,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
   'a file, an import or an export, and no test opens it': [
     'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder',
-    'arrangement.exportCancel', 'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
+    'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
     'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton', 'binding.importProject',
     'binding.launchProject', 'binding.openProjectFile', 'binding.saveProject', 'bridge.install',
     'bridge.openScriptsFolder', 'bridge.uninstall', 'convertCopy.cancel', 'convertCopy.dryRun', 'convertCopy.make',
@@ -201,7 +208,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:showSaveDialog', 'pluginHost:splitStems', 'pluginHost:writePluginFile',
   ],
   'the saved project, and no test opens it again': [
-    'arrangement.assignTakes', 'arrangement.clipboardGet', 'arrangement.clipboardSet', 'arrangement.undoRemote',
+    'arrangement.assignTakes', 'arrangement.undoRemote',
     'connection.syncProject', 'pluginHost:adoptSceneTracks',
     'pluginHost:composeScene', 'pluginHost:deleteSceneData',
     'pluginHost:postProcessMidi', 'pluginHost:setProjectData', 'pluginHost:setSectionLyrics',
@@ -247,7 +254,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 232;
+const UNSEEN_COUNT = 222;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

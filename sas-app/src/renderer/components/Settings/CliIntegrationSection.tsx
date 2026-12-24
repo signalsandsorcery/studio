@@ -21,6 +21,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import { ToolPortNotice, useToolPortNotice } from '../ToolPortNotice';
+import { plainError } from '../../../shared/plain-error';
 
 type InstallLocation = 'system' | 'user';
 
@@ -108,12 +109,12 @@ export const CliIntegrationSection: React.FC = () => {
           });
           setOfferFallback(true);
         } else {
-          setMessage({ tone: 'error', text: `${verb} failed: ${result.error}` });
+          setMessage({ tone: 'error', text: `${verb} did not work. ${plainError(result.error)}` });
         }
       } catch (err) {
         setMessage({
           tone: 'error',
-          text: `${verb} failed: ${err instanceof Error ? err.message : String(err)}`,
+          text: `${verb} did not work. ${plainError(err)}`,
         });
       } finally {
         setBusy(false);
@@ -140,12 +141,12 @@ export const CliIntegrationSection: React.FC = () => {
         });
         setOfferFallback(false);
       } else {
-        setMessage({ tone: 'error', text: `User-local install failed: ${result.error}` });
+        setMessage({ tone: 'error', text: `It was not installed for your account. ${plainError(result.error)}` });
       }
     } catch (err) {
       setMessage({
         tone: 'error',
-        text: `User-local install failed: ${err instanceof Error ? err.message : String(err)}`,
+        text: `It was not installed for your account. ${plainError(err)}`,
       });
     } finally {
       setBusy(false);
@@ -169,12 +170,12 @@ export const CliIntegrationSection: React.FC = () => {
       } else if (result.code === 'denied') {
         setMessage({ tone: 'info', text: 'Admin prompt cancelled — nothing was changed.' });
       } else {
-        setMessage({ tone: 'error', text: `Uninstall failed: ${result.error}` });
+        setMessage({ tone: 'error', text: `It was not uninstalled. ${plainError(result.error)}` });
       }
     } catch (err) {
       setMessage({
         tone: 'error',
-        text: `Uninstall failed: ${err instanceof Error ? err.message : String(err)}`,
+        text: `It was not uninstalled. ${plainError(err)}`,
       });
     } finally {
       setBusy(false);

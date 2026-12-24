@@ -3,6 +3,7 @@ import { CheckCircle, AlertCircle, Download, Loader2, Play, RefreshCw, Info, Che
 import { useConnection } from '../contexts/ConnectionContext';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
 import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
+import { plainError } from '../../shared/plain-error';
 
 interface ConnectionStatusProps {
   onOpenAgentWorkflows?: () => void;
@@ -430,7 +431,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
               {(audioEngineStatus.status === 'stopped' || audioEngineStatus.status === 'error') && (
                 <>
                   <div className="text-xs text-sas-muted mb-2">
-                    {audioEngineStatus.error || 'Audio engine is not running. Required for playback.'}
+                    {plainError(audioEngineStatus.error, 'The audio engine is not running. Nothing can be played without it.')}
                   </div>
                   <button
                     onClick={async () => {

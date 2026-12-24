@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { SYSTEM_WORDS } from '../../../shared/system-words';
+import { plainError } from '../../../shared/plain-error';
 
 type DiagMode = 'off' | 'normal' | 'verbose';
 
@@ -47,7 +48,7 @@ export const DiagnosticsSection: React.FC = () => {
       if (!api) return;
       const r = await api.setMode(mode);
       setState(r.state);
-      setNote(r.ok ? null : `Saved; the engine core did not take it now (${r.error ?? 'unknown'}). It applies at the next start.`);
+      setNote(r.ok ? null : 'Saved. It applies the next time Studio starts.');
     },
     [api]
   );
@@ -58,7 +59,7 @@ export const DiagnosticsSection: React.FC = () => {
     try {
       const r = await api.saveBundle({ includeNames });
       if (r.ok) setNote(`Saved ${r.fileCount ?? 0} log files to ${r.path ?? ''}`);
-      else if (!r.cancelled) setNote(`Could not save the bundle: ${r.error ?? 'unknown'}`);
+      else if (!r.cancelled) setNote(`The report was not saved. ${plainError(r.error)}`);
     } finally {
       setBusy(false);
       setIncludeNames(false); // the tick is for one bundle only

@@ -22,6 +22,7 @@ import type {
 import { RendererPluginHost } from '../services/renderer-plugin-host';
 import { loadPluginComponent } from '../services/plugin-component-loader';
 import { DEFAULT_TIME_SIGNATURE, manifestSupportsMeter } from '../../shared/utils/time-signature';
+import { plainError } from '../../shared/plain-error';
 
 // ============================================================================
 // Error Boundary
@@ -110,8 +111,7 @@ function ExternalPluginWrapper({ pluginId, rendererUrl, pluginUIProps }: Externa
         }
       } catch (err: unknown) {
         if (cancelled) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        setLoadError(msg);
+        setLoadError(plainError(err));
       } finally {
         if (!cancelled) {
           setIsLoading(false);

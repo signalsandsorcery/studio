@@ -194,3 +194,16 @@ describe('group collapse', () => {
     });
   });
 });
+
+it('an alternatives group says so when a track is not taken out, or not held', async () => {
+  const mock = createMockPluginHost({ handles: [H1, H2].map((h, altOrder) => ({ ...h, altGroupId: 'alt-1', altOrder })) as MockTrackHandle[] });
+  const refused = async (): Promise<never> => { throw new Error('The project can only be read'); };
+  Object.assign(mock.host, { removeTrackAlternative: refused, setAltGroupPinned: refused });
+  const ui = { host: mock.host, activeSceneId: 'scene-1', isAuthenticated: true, isConnected: true, sceneContext: { hasContract: true, sceneType: 'scene' }, isExpanded: true };
+  const plain = makeAdapter();
+  const view = render(<TestPanel ui={ui} adapter={{ ...plain, groupExtensions: [], features: { ...plain.features, altTracks: true } }} />);
+  fireEvent.click(await view.findByTestId('sdk-alt-remove-db-1'));
+  await waitFor(() => expect(mock.host.showToast).toHaveBeenCalledWith('error', 'The track was not taken out of the group', 'The project can only be read'));
+  fireEvent.click(view.getByTestId('sdk-alt-group-pin-alt-1'));
+  await waitFor(() => expect(mock.host.showToast).toHaveBeenCalledWith('error', 'The alternative was not held', 'The project can only be read'));
+});

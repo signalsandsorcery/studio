@@ -1503,22 +1503,23 @@ export function DrumGeneratorPanel({
 
   // --- Delete track -----------------------------------------------------
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
       const wasHat = hatArticulationForRole(roleByEngineIdRef.current.get(trackId)) !== null;
       const wasTom = tomDepthForRole(roleByEngineIdRef.current.get(trackId)) !== null;
-      await host.deleteTrack(trackId);
+      await edit.deleteTrack(trackId);
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       promptDrafts.forget(dbId);
       if (activeSceneId) {
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:prompt`);
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:prompt`);
         // Drop any legacy subRole row left over from pre-Phase 0.8 tracks.
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:subRole`).catch(() => {});
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:samplePath`);
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:subRole`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:samplePath`);
         // Hat interplay: drop the authored source, then re-resolve — deleting
         // an open-hat track is what RESTORES the closed hits it suppressed.
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:hatSource`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:hatSource`).catch(() => {});
         // Tom interplay: same restore-on-delete contract as hats.
-        await host.deleteSceneData(activeSceneId, `track:${dbId}:tomSource`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${dbId}:tomSource`).catch(() => {});
       }
       setTracks(prev => prev.filter(t => t.handle.id !== trackId));
       if (wasHat) void runHatInterplay();
@@ -1704,12 +1705,13 @@ export function DrumGeneratorPanel({
   }, [host]);
 
   const handleCrossfadeDelete = useCallback(async (pair: ResolvedCrossfadePair): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
       for (const member of [pair.origin, pair.target]) {
-        await host.deleteTrack(member.handle.id);
+        await edit.deleteTrack(member.handle.id);
         if (activeSceneId) {
-          await host.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
-          await host.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:samplePath`).catch(() => {});
+          await edit.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:crossfade`);
+          await edit.deleteSceneData(activeSceneId, `track:${member.handle.dbId}:samplePath`).catch(() => {});
         }
       }
       setCrossfadePairsMeta(prev => prev.filter(p => p.groupId !== pair.groupId));
@@ -1746,11 +1748,12 @@ export function DrumGeneratorPanel({
   // A fade is a single normal track, so mute/solo/volume/pan reuse the normal
   // per-track handlers. Delete removes the track + its scene-data (fade + samplePath).
   const handleFadeDelete = useCallback(async (fade: ResolvedFade): Promise<void> => {
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     try {
-      await host.deleteTrack(fade.track.handle.id);
+      await edit.deleteTrack(fade.track.handle.id);
       if (activeSceneId) {
-        await host.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
-        await host.deleteSceneData(activeSceneId, `track:${fade.dbId}:samplePath`).catch(() => {});
+        await edit.deleteSceneData(activeSceneId, `track:${fade.dbId}:fade`);
+        await edit.deleteSceneData(activeSceneId, `track:${fade.dbId}:samplePath`).catch(() => {});
       }
       setFadesMeta(prev => prev.filter(f => f.dbId !== fade.dbId));
       setTracks(prev => prev.filter(t => t.handle.id !== fade.track.handle.id));
