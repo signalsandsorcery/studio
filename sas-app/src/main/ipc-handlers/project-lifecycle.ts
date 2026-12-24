@@ -483,7 +483,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         if (opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported' as const, warnings: opened.warnings };
       }
-      // D-672: a .sas / .sasproj is refused before it is read; no converter ships. Any other folder or file is no old
+      // A .sas / .sasproj is refused before it is read; no converter ships. Any other folder or file is no old
       // project, and is not called one (on Windows this window offers folders only, so a wrong one is a slip away).
       const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
       if (!isLegacyProjectPath(sourcePath)) {
