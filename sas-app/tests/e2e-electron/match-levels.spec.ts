@@ -79,7 +79,7 @@ test.describe('Match scene levels in a disposable desktop profile', () => {
     expect(Math.abs(last.A! - before.A!) + Math.abs(last.B! - before.B!), 'the second press made no step of its own').toBeLessThan(0.4);
   });
 
-  test('on Kick: the kicks are heard equally loud, and a scene with only a drum loop goes by its overall loudness', async ({ page }, info) => {
+  test('on Kick: the kicks are heard equally loud, one of them in a whole kit, and a scene with only a drum loop goes by its overall loudness', async ({ page }, info) => {
     const KICK: Record<string, number> = { A: 0.12, B: 0.3 };
     const kicks: Record<string, string> = {};
     const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B', 'C'], 'page', async (name, sceneId) => {
@@ -93,9 +93,14 @@ test.describe('Match scene levels in a disposable desktop profile', () => {
         return;
       }
       writeFileSync(file, hits(KICK[name]!, 0.5, 9));
-      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: `Kick ${name}`, role: 'kicks' }) as { id: string };
-      await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name: 'Kick', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
-      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 8 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
+      // B's is a whole kit: a soft hat between its kicks is not one of them.
+      const kit = name === 'B', hat = info.outputPath('hat.wav');
+      writeFileSync(hat, hits(0.02, 0.5, 9));
+      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: `Kick ${name}`, role: kit ? 'drums' : 'kicks' }) as { id: string };
+      await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name: 'Kick', zones: [
+        { samplePath: file, rootKey: 36, minKey: 0, maxKey: 40 }, { samplePath: hat, rootKey: 42, minKey: 41, maxKey: 127 }] });
+      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: kit ? 16 : 8 }, (_, i) => (
+        { pitch: kit && i % 2 ? 42 : 36, startBeat: kit ? i / 2 : i, durationBeats: 0.5, velocity: 100 })) });
       kicks[name] = id;
     });
     song.tracks.C = 'none';

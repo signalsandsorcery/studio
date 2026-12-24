@@ -32,9 +32,9 @@ import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { coreIpcMatchSceneLevels } from '../../../services/core-arrangement-pane';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests } from '../../../services/core-arrangement-doc';
 import { _setCoreEditFollowForTests } from '../../../services/core-arrangement-store';
-import { _setSceneMatchDepsForTests } from '../../../services/core-scene-match';
+import { _setSceneMatchDepsForTests, type SceneMatchDeps } from '../../../services/core-scene-match';
 import { kickEventLoudness } from '../../../services/kick-event-loudness';
-import { activeCoreDocument } from '../../../services/core-document-runtime';
+import { activeCoreDocument, peekCoreDocumentStore } from '../../../services/core-document-runtime';
 import { findCoreScene } from '../../../services/core-document';
 import { submitCoreIntents } from '../../../services/core-write-context';
 import { DomainEventBus } from '../../../services/domain-event-bus';
@@ -50,6 +50,7 @@ interface Made {
 let fake: FakeCoreS7;
 let made: Record<string, Made>;
 let playing: boolean;
+let currentDeps: Partial<SceneMatchDeps>;
 const renders: Array<{ sceneId: string; trackIds?: string[] }> = [];
 const follows: string[] = [];
 const registry = ToolRegistry.getInstance();
@@ -104,7 +105,7 @@ beforeEach(() => {
     const [id] = file.split('|');
     return { m: made[id], add: trimOf(id) };
   };
-  _setSceneMatchDepsForTests({
+  currentDeps = {
     engine: async () => ({
       sceneRenderOnly: async (sceneId: string, o?: { trackIds?: string[] }) => {
         renders.push({ sceneId, ...(o?.trackIds ? { trackIds: o.trackIds } : {}) });
@@ -120,7 +121,8 @@ beforeEach(() => {
     },
     onsets: async (file) => ({ success: true, detection: { onsets: heard(file).m.kick === undefined ? [] : [0, 0.5, 1] } as never }),
     kickLoudness: (file) => (heard(file).m.kick ?? 0) + heard(file).add,
-  });
+  };
+  _setSceneMatchDepsForTests(currentDeps);
 });
 
 afterEach(() => {
@@ -207,6 +209,22 @@ describe('Match scene levels', () => {
     const drums = scene.tracks.find((t) => t.name === 'Drums')!;
     const kick = renders.filter((r) => r.sceneId === IDS.verse)[1];
     expect(kick.trackIds).toEqual([drums.id, ...(drums.busId ? [drums.busId] : [])]);
+  });
+
+  it('the kick of a whole kit is its kick drum: its notes say when, not the hats and snares that are heard too', async () => {
+    const drums = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene.tracks.find((t) => t.name === 'Drums')!;
+    drums.role = 'drums';
+    const beat = 48_000;
+    const note = (start: number, pitch: number) => ({ start, dur: 100, pitch, vel: 100 });
+    jest.spyOn(peekCoreDocumentStore()!, 'getClips').mockImplementation(async (ids) => ({
+      ok: true, data: ids.map((id) => ({ id, notes: [note(0, 36), note(beat / 2, 42), note(beat, 38), note(2 * beat, 36), note(2.5 * beat, 42)] })),
+    }));
+    const onsets = jest.fn(currentDeps.onsets!), kickLoudness = jest.fn(() => -16);
+    _setSceneMatchDepsForTests({ ...currentDeps, onsets, kickLoudness });
+    await tool({ matchOn: 'kick', apply: false });
+    const { tempo } = activeCoreDocument()!.doc.project;
+    expect(kickLoudness).toHaveBeenCalledWith(expect.stringContaining(IDS.verse), [0, (2 * 60) / tempo]);
+    expect(onsets).not.toHaveBeenCalled();
   });
 
   it('a scene without a kick goes by its overall loudness and says so; no kick anywhere changes nothing', async () => {

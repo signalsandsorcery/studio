@@ -124,6 +124,14 @@ async function render(scene: CoreScene, bpm: number, sampleRate: number, strips?
   return { path: r.outputPath, undoDb: -r.appliedTrimDb };
 }
 
+/** When the kicks hit, in seconds: from their notes, or by listening where there are none (audio). Listening takes the hats and snares of a kit for kicks. */
+async function kickTimes(kicks: readonly CoreTrack[], bpm: number, path: string): Promise<number[]> {
+  const { kickOnsetsOfTracks } = await import('./core-plugin-hosting');
+  const { onsetsQn } = await kickOnsetsOfTracks(kicks);
+  if (onsetsQn.length > 0) return onsetsQn.map((qn) => (qn * 60) / bpm);
+  return (await deps.onsets(path)).detection?.onsets ?? [];
+}
+
 const unmeasured = (scene: CoreScene): KickProfileScene => ({
   version: SCENE_MATCH_ANALYSIS,
   scene_id: scene.id,
@@ -161,8 +169,7 @@ async function profileOf(scene: CoreScene, bpm: number, sampleRate: number, sile
   // A track named with its bus plays through that bus; named alone it would play without the bus's level and effects.
   const buses = kicks.map((t) => t.busId).filter((b): b is string => typeof b === 'string' && b !== '');
   const kick = await render(scene, bpm, sampleRate, [...new Set([...kicks.map((t) => t.id), ...buses])]);
-  const found = kick ? await deps.onsets(kick.path) : null;
-  const onsets = found?.detection?.onsets ?? [];
+  const onsets = kick ? await kickTimes(kicks, bpm, kick.path) : [];
   const level = kick && onsets.length > 0 ? deps.kickLoudness(kick.path, onsets) : null;
   if (!kick || level === null) return profile;
   return {
