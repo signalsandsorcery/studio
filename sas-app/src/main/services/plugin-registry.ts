@@ -168,7 +168,7 @@ export class PluginRegistry {
         }
       }
 
-      await contributeAgentSkills(pluginId, reg.plugin);
+      await contributeAgentSkills(pluginId, reg.plugin, this.registeredSkillToolsByPlugin.get(pluginId) ?? []);
 
       console.log(`[PluginRegistry] Activated plugin: ${pluginId}`);
     } catch (error: unknown) {

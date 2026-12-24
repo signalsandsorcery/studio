@@ -81,6 +81,13 @@ export function getPluginsDirectory(): string {
 /** The folder each plugin of this run came from, by id. */
 const loadedFrom = new Map<string, string>();
 
+/** The file behind `<plugin id>/<file>`: in the folder that plugin was found in, whose name need not be its id. */
+export function pluginFile(address: string): string {
+  const id = address.split('/', address.startsWith('@') ? 2 : 1).join('/');
+  const folder = loadedFrom.get(id);
+  return folder === undefined ? path.join(getPluginsDirectory(), address) : path.join(folder, address.slice(id.length));
+}
+
 interface FoundPlugin {
   manifest: PluginManifest;
   installPath: string;

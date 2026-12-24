@@ -55,6 +55,7 @@ jest.mock('electron', () => ({
 const MOCK_PLUGINS_DIR = '/tmp/test-plugins';
 jest.mock('../plugin-loader', () => ({
   getPluginsDirectory: () => MOCK_PLUGINS_DIR,
+  pluginFile: (address: string) => path.join(MOCK_PLUGINS_DIR, address),
   ALLOWED_EXTENSIONS: new Set([
     '.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.json', '.woff', '.woff2',
   ]),
