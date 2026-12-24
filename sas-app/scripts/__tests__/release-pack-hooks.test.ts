@@ -5,6 +5,7 @@
  * macOS build still reaches the arm64 stage, signing and packaged verification exactly as before.
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as path from 'path';
 
 const mockContract = { assertReleaseResources: jest.fn() };
 const mockStems = { assertDarwinStemModelStage: jest.fn() };
@@ -111,7 +112,7 @@ describe('the pack hooks dispatch on the platform', () => {
 
   it('after-pack, macOS arm64: native signing as before; other platforms are refused', async () => {
     await afterPack({ electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: '/out/mac-arm64' });
-    expect(signing.signNativeResources).toHaveBeenCalledWith(expect.any(String), '/out/mac-arm64/Signals & Sorcery.app/Contents/Resources');
+    expect(signing.signNativeResources).toHaveBeenCalledWith(expect.any(String), path.join('/out/mac-arm64/Signals & Sorcery.app/Contents/Resources'));
     expect(linux.assertLinuxStage).not.toHaveBeenCalled();
     await expect(afterPack({ electronPlatformName: 'freebsd', arch: ARCH.x64, appOutDir: '/out' })).rejects.toThrow('macOS arm64');
   });
@@ -194,6 +195,6 @@ describe('the pack hooks dispatch on the platform', () => {
     await afterSign({ electronPlatformName: 'linux', appOutDir: '/out/linux-unpacked' });
     expect(signing.verifyPackaged).not.toHaveBeenCalled();
     await afterSign({ electronPlatformName: 'darwin', appOutDir: '/out/mac-arm64' });
-    expect(signing.verifyPackaged).toHaveBeenCalledWith(expect.any(String), '/out/mac-arm64/Signals & Sorcery.app');
+    expect(signing.verifyPackaged).toHaveBeenCalledWith(expect.any(String), path.join('/out/mac-arm64/Signals & Sorcery.app'));
   });
 });

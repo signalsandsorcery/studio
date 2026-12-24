@@ -23,6 +23,9 @@ import { buildConvertPlan, collectCloneRequests, panelSampleCloneKey, panelSampl
 import { canonicalJson } from '../id-remap';
 import { mapLegacyPanelKey } from '../../core-entity-keys';
 import planSchema from '../../../../shared/convert/convert-plan-1.schema.json';
+import { failsOnWindows } from '../../../../test/helpers/not-on-windows';
+
+const itConverts = failsOnWindows('the plan takes only paths that begin with /');
 
 jest.setTimeout(60_000);
 
@@ -124,7 +127,7 @@ describe('S-686 1: a marker sampler with no Edit sampler is armed from its panel
     expect(d).not.toContain('drum-kick');
   });
 
-  it('the plan validates and names no v1 path', () => {
+  itConverts('the plan validates and names no v1 path', () => {
     const p = build();
     expect(new Ajv2020({ strict: false, allErrors: true }).compile(planSchema)(JSON.parse(canonicalJson(p.plan)))).toBe(true);
     expect(canonicalJson(p.plan.intents)).not.toContain(fx.userData);

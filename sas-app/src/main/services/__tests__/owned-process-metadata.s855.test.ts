@@ -3,6 +3,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { smokeFixture } from '../../__tests__/smoke-contract-fixture';
 import { createOwnedMetadataInspector, decodeOwnedGroup, validateMetadataHelperFiles, type SmokeProcessIdentity, type MetadataRunResult } from '../owned-process-metadata';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the packaged smoke is a macOS tool');
 jest.mock('fs', () => { const actual = jest.requireActual<typeof import('fs')>('fs'); return { ...actual, fstatSync: jest.fn(actual.fstatSync) }; });
 let f: ReturnType<typeof smokeFixture>;
 beforeEach(() => { f = smokeFixture(); });
@@ -13,7 +16,7 @@ function fixture(): { app: SmokeProcessIdentity; observer: SmokeProcessIdentity;
  const observer = { ...app, pid: 4567, ppid: app.pid, startSec: 2, executable: helperExecutable };
  return {app,observer,response:{schema:1,operation:'owned-group',status:'ok',observer,records:[app,{...observer}]},expected:{appPid:app.pid,appExecutable:app.executable,uid:app.uid,helperExecutable}};
 }
-test('filters only exact spawned observer, retaining another process with the same executable', () => {
+itOnMac('filters only exact spawned observer, retaining another process with the same executable', () => {
  const x=fixture();const other={...x.observer,pid:4568,startUsec:1};x.response.records.push(other);
  expect(decodeOwnedGroup(Buffer.from(JSON.stringify(x.response)),4567,x.expected)).toEqual([x.app,other]);
 });
@@ -45,11 +48,11 @@ function inspector(): { inspect: ReturnType<typeof createOwnedMetadataInspector>
  const inspect=createOwnedMetadataInspector({descriptor:f.contract.metadataHelper,resources:`${f.contract.app}/Contents/Resources`,appPid:x.app.pid,appExecutable:x.app.executable,uid:x.app.uid,home:f.contract.paths.home,tmp:f.contract.paths.tmp,cwd:f.contract.runtime},{verify:validateMetadataHelperFiles,run});
  return {inspect,run,x};
 }
-test('validates bytes before/after invocation, bounds environment, anchors app incarnation',()=>{
+itOnMac('validates bytes before/after invocation, bounds environment, anchors app incarnation',()=>{
  const x=inspector();expect(x.inspect()).toHaveLength(1);expect(Object.keys(x.run.mock.calls[0][1]).sort()).toEqual(['CFFIXED_USER_HOME','HOME','LANG','PATH','TMPDIR']);
  x.x.app.startUsec++;expect(()=>x.inspect()).toThrow('METADATA_REFUSED');const calls=x.run.mock.calls.length;expect(()=>x.inspect()).toThrow();expect(x.run).toHaveBeenCalledTimes(calls);
 });
-test.each(['EPERM','timeout','stderr','signal','nonzero'])('inspection %s permanently revokes; no empty table or retries',mode=>{
+itOnMac.each(['EPERM','timeout','stderr','signal','nonzero'])('inspection %s permanently revokes; no empty table or retries',mode=>{
  const x=inspector();x.run.mockReturnValueOnce({pid:4567,status:mode==='nonzero'?2:0,signal:mode==='signal'?'SIGKILL':null,error:mode==='EPERM'||mode==='timeout'?new Error(mode):undefined,stdout:Buffer.from(JSON.stringify(x.x.response)),stderr:Buffer.from(mode==='stderr'?'denied':'')});
  expect(()=>x.inspect()).toThrow('METADATA_REFUSED');expect(()=>x.inspect()).toThrow('METADATA_REFUSED');expect(x.run).toHaveBeenCalledTimes(1);
 });

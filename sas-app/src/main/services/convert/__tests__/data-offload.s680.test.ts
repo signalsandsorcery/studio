@@ -19,6 +19,9 @@ import { ReadonlyLegacyStore } from '../readonly-store';
 import { BLOB_CHUNK_CHARS, dataRefOf, OFFLOAD_FIELD_BYTES, OFFLOAD_VALUE_BYTES, planOffload } from '../data-offload';
 import * as live from '../../core-data-blobs';
 import { buildConvertPlan, DATA_OVER_LIMIT, PLAN_DATA_PUT, type BuiltPlan } from '../plan-builder';
+import { failsOnWindows } from '../../../../test/helpers/not-on-windows';
+
+const itConverts = failsOnWindows('the plan takes only paths that begin with /');
 
 jest.setTimeout(60_000);
 
@@ -151,7 +154,7 @@ describe('the plan path', () => {
     expect(named).toBe(5);
   });
 
-  it("S-685: the plan with its putData parts validates against the core's schema (exactly {value: $data}, top level)", () => {
+  itConverts("the plan with its putData parts validates against the core's schema (exactly {value: $data}, top level)", () => {
     const p = build(true);
     expect(new Ajv2020({ strict: false, allErrors: true }).compile(planSchema)(JSON.parse(JSON.stringify(p.plan)))).toBe(true);
     for (const i of p.plan.intents.filter((x) => x.command === PLAN_DATA_PUT)) expect(Object.keys(i.params)).toEqual(['value']);

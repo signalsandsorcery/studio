@@ -23,6 +23,7 @@ const stage = require('../stage-ffmpeg') as {
   loadPins: (file?: string) => Pins;
   planStage: (pins: Pins, key: string, o?: { projectDir?: string; out?: string }) => Plan;
   stageFromArchive: (plan: Plan, archive: Buffer) => string;
+  TAR: string;
   extractMember: (archiveFile: string, member: string, run: (cmd: string, args: string[]) => Buffer) => Buffer;
   parseArgs: (args: string[]) => Record<string, unknown>;
   main: (args: string[], o: { pins: Pins; projectDir: string; host: { platform: string; arch: string }; sourceOpts?: Record<string, unknown> }) => Promise<string>;
@@ -49,7 +50,7 @@ function fixture(body: string, key = 'darwin-arm64'): { archive: Buffer; pins: P
   fs.mkdirSync(path.join(src, 'pkg', 'bin'), { recursive: true });
   fs.writeFileSync(path.join(src, 'pkg', 'bin', 'ffmpeg'), body);
   const tar = path.join(tmp, 'a.tar');
-  execFileSync('tar', ['-cf', tar, '-C', src, 'pkg/bin/ffmpeg']);
+  execFileSync(stage.TAR, ['-cf', tar, '-C', src, 'pkg/bin/ffmpeg']);
   const archive = fs.readFileSync(tar);
   const pins: Pins = {
     schema: 'sas-ffmpeg-pins/1',
@@ -256,13 +257,13 @@ describe('stage-ffmpeg: extraction', () => {
       return Buffer.from(cmd);
     };
     expect(stage.extractMember('/a/x.zip', 'm', ok).toString()).toBe('unzip');
-    expect(stage.extractMember('/a/x.tar.xz', 'm', ok).toString()).toBe('tar');
+    expect(stage.extractMember('/a/x.tar.xz', 'm', ok).toString()).toBe(stage.TAR);
     const noUnzip = (cmd: string, args: string[]): Buffer => {
       if (cmd === 'unzip') throw new Error('ENOENT');
       return ok(cmd, args);
     };
-    expect(stage.extractMember('/a/x.zip', 'm', noUnzip).toString()).toBe('tar');
-    expect(calls).toEqual(['unzip -p /a/x.zip m', 'tar -xOf /a/x.tar.xz m', 'tar -xOf /a/x.zip m']);
+    expect(stage.extractMember('/a/x.zip', 'm', noUnzip).toString()).toBe(stage.TAR);
+    expect(calls).toEqual(['unzip -p /a/x.zip m', `${stage.TAR} -xOf /a/x.tar.xz m`, `${stage.TAR} -xOf /a/x.zip m`]);
   });
 });
 

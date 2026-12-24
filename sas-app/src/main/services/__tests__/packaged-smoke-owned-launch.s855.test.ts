@@ -6,6 +6,9 @@ import { ownedSmokeLaunchIO, smokeCoreRenderCacheDir, type OwnedLaunchSystem, ty
 import { CORE_RENDER_CACHE_ENV, LEGACY_RENDER_CACHE_ENV } from '../core-render-cache';
 import { readSmokeContract } from '../../packaged-smoke-contract';
 import { smokeFixture } from '../../__tests__/smoke-contract-fixture';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the packaged smoke is a macOS tool');
 let f: ReturnType<typeof smokeFixture>;
 beforeEach(() => { f = smokeFixture(); }); afterEach(() => { f.dispose(); });
 function fake(): { io: OwnedLaunchSystem; rows: SmokeProcessIdentity[]; child: ChildProcess; spawnMock: jest.Mock; listen: jest.Mock } {
@@ -17,7 +20,7 @@ function fake(): { io: OwnedLaunchSystem; rows: SmokeProcessIdentity[]; child: C
   const io: OwnedLaunchSystem = { spawn: spawnMock as unknown as typeof spawn, processes: () => [...rows], listeners: listen, sleep: async ms => { now += ms; }, now: () => now, checkBinary: jest.fn() };
   return { io, rows, child, spawnMock, listen };
 }
-test('launches exact core/dummy device in inherited group, validates endpoint, cleans only its handle', async () => {
+itOnMac('launches exact core/dummy device in inherited group, validates endpoint, cleans only its handle', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   await io.assertPortsFree(v.layout.ports);
   const child = await io.launch(f.contract.engine.executable, v.layout);
@@ -29,7 +32,7 @@ test('launches exact core/dummy device in inherited group, validates endpoint, c
   await io.terminate(child);
   expect(x.child.kill).toHaveBeenCalledWith('SIGKILL');
 });
-test('phase-aware port check permits same app API/MCP but rejects foreign or core occupancy', async () => {
+itOnMac('phase-aware port check permits same app API/MCP but rejects foreign or core occupancy', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   x.listen.mockImplementation((p: number) => [21843, 21870].includes(p) ? [1234] : []);
   await expect(io.assertPortsFree(v.layout.ports)).resolves.toBeUndefined();
@@ -37,7 +40,7 @@ test('phase-aware port check permits same app API/MCP but rejects foreign or cor
   await expect(io.assertPortsFree(v.layout.ports)).rejects.toThrow('OWNERSHIP_REFUSED');
   expect(x.spawnMock).not.toHaveBeenCalled();
 });
-test('same PID replacement revokes ownership and is never killed', async () => {
+itOnMac('same PID replacement revokes ownership and is never killed', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   const child = await io.launch(f.contract.engine.executable, v.layout);
   x.rows[1].startUsec = 1;
@@ -45,14 +48,14 @@ test('same PID replacement revokes ownership and is never killed', async () => {
   await expect(io.terminate(child)).rejects.toThrow('OWNERSHIP_REFUSED');
   expect(x.child.kill).not.toHaveBeenCalled();
 });
-test('unconfirmed cleanup is rejected, never a successful owned teardown', async () => {
+itOnMac('unconfirmed cleanup is rejected, never a successful owned teardown', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   const child = await io.launch(f.contract.engine.executable, v.layout);
   jest.mocked(x.child.kill).mockImplementation(() => true);
   await expect(io.terminate(child)).rejects.toThrow('CLEANUP_INCOMPLETE');
 });
 
-test('denied metadata inspection propagates without spawning or assuming the endpoint is free', async () => {
+itOnMac('denied metadata inspection propagates without spawning or assuming the endpoint is free', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake();
   x.io.processes = () => { throw Object.assign(new Error('inspection denied'), { code: 'EPERM' }); };
   const io = ownedSmokeLaunchIO(v, 1234, x.io);
@@ -60,7 +63,7 @@ test('denied metadata inspection propagates without spawning or assuming the end
   expect(x.spawnMock).not.toHaveBeenCalled();
 });
 
-test.each(['reparented', 'late'] as const)('%s child prevents successful teardown without additional signals', async mode => {
+itOnMac.each(['reparented', 'late'] as const)('%s child prevents successful teardown without additional signals', async mode => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   const child = await io.launch(f.contract.engine.executable, v.layout);
   const descendant = { pid: 1236, ppid: 1235, pgid: 4321, uid: f.contract.claim.uid, realUid: f.contract.claim.uid, startSec: 3, startUsec: 0, executable: '/owned/child' };
@@ -77,12 +80,12 @@ test.each(['reparented', 'late'] as const)('%s child prevents successful teardow
   expect(x.rows).toContain(descendant);
 });
 
-test('disappearance without captured-handle exit witness is not successful cleanup', async()=>{
+itOnMac('disappearance without captured-handle exit witness is not successful cleanup', async()=>{
  const v=readSmokeContract(f.env,f.identity),x=fake(),io=ownedSmokeLaunchIO(v,1234,x.io);const child=await io.launch(f.contract.engine.executable,v.layout);
  jest.mocked(x.child.kill).mockImplementation(()=>{x.rows.splice(1);return true;});
  await expect(io.terminate(child)).rejects.toThrow('CLEANUP_INCOMPLETE');expect(x.child.listenerCount('exit')).toBe(0);
 });
-test('unwitnessed descendant disappearing from group still leaves cleanup uncertain',async()=>{
+itOnMac('unwitnessed descendant disappearing from group still leaves cleanup uncertain',async()=>{
  const v=readSmokeContract(f.env,f.identity),x=fake(),io=ownedSmokeLaunchIO(v,1234,x.io);const child=await io.launch(f.contract.engine.executable,v.layout);
  x.rows.push({...x.rows[1],pid:1236,ppid:1235,startSec:3});
  await expect(io.terminate(child)).rejects.toThrow('CLEANUP_INCOMPLETE');expect(x.child.kill).toHaveBeenCalledTimes(1);expect(x.child.listenerCount('exit')).toBe(0);
@@ -90,7 +93,7 @@ test('unwitnessed descendant disappearing from group still leaves cleanup uncert
 
 // S-871 P12: the packaged core refused <userData>/render-cache (the C++ engine's folder, D-452). The smoke core gets its
 // own cache under the owned home, made by the same helpers as the ordinary core launch.
-test('S-871 P12 core render cache is the core-owned folder under the smoke home, never userData/render-cache', async () => {
+itOnMac('core render cache is the core-owned folder under the smoke home, never userData/render-cache', async () => {
   const v = readSmokeContract(f.env, f.identity); const x = fake(); const io = ownedSmokeLaunchIO(v, 1234, x.io);
   const child = await io.launch(f.contract.engine.executable, v.layout);
   const env = (x.spawnMock.mock.calls[0] as unknown[])[2] as { env: Record<string, string> };

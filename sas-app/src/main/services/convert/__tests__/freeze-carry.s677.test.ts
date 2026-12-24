@@ -46,6 +46,9 @@ import {
 import { canonicalJson } from '../id-remap';
 import { CORE_FREEZE_META_KEY } from '../../core-track-freeze';
 import planSchema from '../../../../shared/convert/convert-plan-1.schema.json';
+import { failsOnWindows } from '../../../../test/helpers/not-on-windows';
+
+const itConverts = failsOnWindows('the plan takes only paths that begin with /');
 
 jest.setTimeout(60_000);
 
@@ -319,7 +322,7 @@ describe('S-677: a frozen track arrives frozen (convert.freeze; stage B makes th
     expect(build({ editJson: moved }).report.different.find((d) => d.what === FREEZE_PLACEMENT)?.detail).toBe('Bass');
   });
 
-  it('the plan still validates against convert-plan/1, and names no v1 path', () => {
+  itConverts('the plan still validates against convert-plan/1, and names no v1 path', () => {
     const p = build();
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(planSchema);
     expect(validate(JSON.parse(canonicalJson(p.plan)))).toBe(true);

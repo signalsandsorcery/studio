@@ -6,6 +6,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isPassedSmokeReview, requirePassedSmokeReview, SMOKE_REVIEW_FILE, SMOKE_REVIEW_PENDING, SMOKE_SANDBOX_CONTROLS } from '../packaged-smoke-review';
+import { notOnWindows } from '../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the packaged smoke is a macOS tool');
 
 // main-entry runs enter() on import; the ordinary (non-smoke) path imports ./index, which these tests never boot.
 jest.mock('../index', () => ({}));
@@ -62,7 +65,7 @@ describe('isPassedSmokeReview', () => {
 });
 
 describe('requirePassedSmokeReview (control-dir copy)', () => {
-  it('lifts the refusal for a passed 0400 copy', () => {
+  itOnMac('lifts the refusal for a passed 0400 copy', () => {
     expect(() => requirePassedSmokeReview(control(passed()), uid())).not.toThrow();
   });
   it('keeps PACKAGED_SMOKE_CUTOVER_PENDING for a proposed receipt', () => {
@@ -84,7 +87,7 @@ describe('requirePassedSmokeReview (control-dir copy)', () => {
 });
 
 describe('main-entry requireReviewedSmokeLaunch', () => {
-  it('is gated on the receipt: proposed refuses, passed proceeds', async () => {
+  itOnMac('is gated on the receipt: proposed refuses, passed proceeds', async () => {
     const { requireReviewedSmokeLaunch } = await import('../main-entry');
     expect(() => requireReviewedSmokeLaunch(control({ ...passed(), status: 'proposed' }), uid())).toThrow(/^PACKAGED_SMOKE_CUTOVER_PENDING/);
     expect(() => requireReviewedSmokeLaunch(control(passed()), uid())).not.toThrow();

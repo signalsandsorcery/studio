@@ -147,6 +147,9 @@ async function acquireArchive(plan, sources, log = (m) => console.log(m)) {
   throw new Error(`ffmpeg: no source delivered the pinned archive:\n  ${failures.join('\n  ')}`);
 }
 
+// Windows' own tar reads .zip and .tar.xz. The one that Git Bash finds first reads no .zip and takes C: for another computer.
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+
 /**
  * One member's bytes from a zip / tar(.xz) archive file. bsdtar (macOS, Windows) reads both; GNU tar (Linux) reads
  * no zip, so a .zip goes through `unzip -p` first and falls back to tar when unzip is absent.
@@ -160,7 +163,7 @@ function extractMember(archiveFile, member, run = execFileSync) {
       // no unzip (Windows) or it failed: bsdtar below
     }
   }
-  return run('tar', ['-xOf', archiveFile, member], opts);
+  return run(TAR, ['-xOf', archiveFile, member], opts);
 }
 
 /**
@@ -229,4 +232,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadPins, platformKey, planStage, assertSha, extractMember, stageFromArchive, parseArgs, main, sha256, envToken, archiveSources, acquireArchive, mirrorViaApi };
+module.exports = { TAR, loadPins, platformKey, planStage, assertSha, extractMember, stageFromArchive, parseArgs, main, sha256, envToken, archiveSources, acquireArchive, mirrorViaApi };
