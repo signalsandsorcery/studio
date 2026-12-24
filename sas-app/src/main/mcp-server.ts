@@ -36,10 +36,9 @@ import { smokeRequested } from './packaged-smoke-guard';
  * HTTP + CLI.
  */
 
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type type Request, type Response } from 'express';
 import type { Server as HttpServer } from 'http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -49,7 +48,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // importing from `'zod/v3'` keeps Zod schema types compatible with
 // `McpServer.registerTool` without bumping the project off v3.
 import { z } from 'zod/v3';
-import { allowedHostNames } from './local-hosts';
+import { onlyByOwnNames } from './local-hosts';
 import { getRuntimeDir } from '../shared/paths';
 import path from 'path';
 import fs from 'fs';
@@ -398,7 +397,7 @@ export class SasMcpServer {
     }
     // Tools run here without a sign-in, so a web page must not reach them under a name of its own. The names are read
     // anew for each request: a computer changes its network while the app runs.
-    app.use((req: Request, res: Response, next: NextFunction) => hostHeaderValidation(allowedHostNames(bindHost()))(req, res, next));
+    app.use(onlyByOwnNames(bindHost));
     app.use(express.json({ limit: '5mb' }));
 
     app.get('/health', (_req: Request, res: Response) => {

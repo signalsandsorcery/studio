@@ -1,3 +1,5 @@
+import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
+import type { RequestHandler } from 'express';
 import { isIP } from 'net';
 import * as os from 'os';
 
@@ -19,3 +21,7 @@ export function allowedHostNames(bindHost: string): string[] {
   const addresses = Object.values(os.networkInterfaces()).flatMap((all) => (all ?? []).map((one) => inUrl(one.address)));
   return [...LOCAL, inUrl(bindHost).toLowerCase(), name, `${name.replace(/\.local$/, '')}.local`, ...addresses];
 }
+
+/** Refuses (403) whatever is asked by another name than this computer's, before its body is read. */
+export const onlyByOwnNames = (bindHost: () => string): RequestHandler =>
+  (req, res, next) => hostHeaderValidation(allowedHostNames(bindHost()))(req, res, next);

@@ -4,6 +4,7 @@
  * prints. The engine is PEEKED, never connected; here it reads as down.
  */
 import http from 'http';
+import os from 'os';
 import { SASApiServer } from '../api-server';
 
 jest.mock('../services/tool-registry', () => ({
@@ -44,6 +45,25 @@ describe('GET /api/v1/status (S-135)', () => {
   afterAll(() => {
     server.stop();
     delete process.env.SAS_API_PORT;
+  });
+
+  const asked = (host: string, method: string, path: string): Promise<number | undefined> => new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port: PORT, path, method, headers: { Host: host } }, (res) => { res.destroy(); resolve(res.statusCode); }).on('error', reject).end();
+  });
+  const ROUTES = [['GET', '/api/v1/health'], ['GET', '/api/v1/events/stream'], ['POST', '/api/v1/execute'], ['OPTIONS', '/api/v1/execute']] as const;
+
+  it('refuses a page that points its own name at this computer, on every route', async () => {
+    for (const host of [`evil.example:${PORT}`, 'localhost.evil.example', '192.168.1.7']) {
+      expect([host, ...await Promise.all(ROUTES.map(([method, path]) => asked(host, method, path)))]).toEqual([host, 403, 403, 403, 403]);
+    }
+  });
+
+  it('answers by every name of this computer, and by its network names once it was opened to the network', async () => {
+    for (const host of [`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`, `host.docker.internal:${PORT}`]) expect([host, await asked(host, 'GET', '/api/v1/health')]).toEqual([host, 200]);
+    const own = `${os.hostname().toLowerCase().replace(/\.local$/, '')}.local:${PORT}`;
+    expect(await asked(own, 'GET', '/api/v1/health')).toBe(403);
+    process.env.SAS_API_BIND_HOST = '0.0.0.0';
+    try { expect(await asked(own, 'GET', '/api/v1/health')).toBe(200); } finally { delete process.env.SAS_API_BIND_HOST; }
   });
 
   it('answers 200 with one ok-line per service (not a 404)', async () => {
