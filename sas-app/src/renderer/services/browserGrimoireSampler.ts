@@ -109,7 +109,7 @@ function load(ctx: AudioContext) {
   if (!promise) {
     promise = Promise.all([
       grimoireModule(),
-      ctx.audioWorklet.addModule(base + 'worklet.js?v=5').catch((error: unknown) => {
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=6').catch((error: unknown) => {
         console.warn('The engine worklet was not loaded:', error);
         throw Error('The audio engine could not be loaded. Check your connection, then press Play again.');
       }),
