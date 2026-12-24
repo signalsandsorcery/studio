@@ -86,7 +86,7 @@ export function readVolumeLane(plugins: readonly PluginLike[] | undefined, label
         continue;
       }
       if (param !== 'volume') {
-        rep.not('plugin parameter automation (deferred, D-436)', 1, `${label}: Volume & Pan ${param || '(no parameter)'} (1)`);
+        rep.not('plugin parameter automation (deferred)', 1, `${label}: Volume & Pan ${param || '(no parameter)'} (1)`);
         continue;
       }
       if (!last) {

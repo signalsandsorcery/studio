@@ -220,7 +220,7 @@ export const HOST_METHOD_TOOL_MAP: Record<string, HostMethodToolMapping> = {
   readTrackOnsets: {
     tools: ['export_track_audio', 'sas_analyze_audio'],
     kind: 'read',
-    note: 'as-heard bounce (the S-258 recipe) + onset analysis; the agent composes the same two',
+    note: 'as-heard bounce + onset analysis; the agent composes the same two',
   },
 
   // ── Sound / preset ───────────────────────────────────────────────────────
@@ -357,7 +357,7 @@ export const HOST_METHOD_TOOL_MAP: Record<string, HostMethodToolMapping> = {
   exportTrackAudio: {
     tools: ['export_track_audio'],
     kind: 'mutating',
-    note: "single-track as-heard bounce: the tool and the host method share ONE recipe (services/track-bounce.ts, S-258) — the track's own scene, trackIds filter, the scene's bars + meter, device sample rate, no normalise / limiter, render lock; the tool runs it as an async job",
+    note: "single-track as-heard bounce: the tool and the host method share ONE recipe (services/track-bounce.ts) — the track's own scene, trackIds filter, the scene's bars + meter, device sample rate, no normalise / limiter, render lock; the tool runs it as an async job",
   },
 
   // ── Decks ────────────────────────────────────────────────────────────────
@@ -369,7 +369,7 @@ export const HOST_METHOD_TOOL_MAP: Record<string, HostMethodToolMapping> = {
   scanInstrumentLibrary: {
     tools: ['search_samples', 'fs_list_directory'],
     kind: 'read',
-    note: 'S-223 / 2B: the instrument pack walk + manifest reads in one cached call — agents browse the library via search_samples',
+    note: 'the instrument pack walk + manifest reads in one cached call — agents browse the library via search_samples',
   },
 
   // ── Tier-B flips (2026-07-26): formerly excluded, now real capabilities ──
@@ -522,7 +522,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
       'pipeline produces (phrase choice, syllable split, harmony, delivery). An ' +
       'agent-facing capability here would be a higher-level "set this text to ' +
       'music" tool, not this; revisit if Text2Voice graduates from experimental. ' +
-      'Headless (D-499, S-871 J-t2v, 2026-11-24): the agent/API path is the text2voice ' +
+      'Headless: the agent/API path is the text2voice ' +
       'skill plugin:@signalsandsorcery/text2voice-generator:render_vocal_line ' +
       '(plugin-skill-text2voice.ts, HANDLERS in plugin-skill-handlers.ts), which runs the ' +
       'panel\'s Sing pipeline and calls this method per voice; served on core too ' +
@@ -666,7 +666,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   onDeckBoundary: { reason: 'event-subscription' },
   onDeckStateChanged: { reason: 'event-subscription' },
   onEngineReady: { reason: 'event-subscription' },
-  onSongLyricsChanged: { reason: 'event-subscription', note: 'S-406: agents read lyrics_get; lyrics:changed is on the event stream' },
+  onSongLyricsChanged: { reason: 'event-subscription', note: 'agents read lyrics_get; lyrics:changed is on the event stream' },
   onInputDeviceChange: { reason: 'event-subscription' },
   onPanelBusLevels: { reason: 'event-subscription' },
   onRecordingChunkFinalized: { reason: 'event-subscription' },
@@ -691,6 +691,6 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   },
   timeStretchSample: {
     reason: 'superseded',
-    note: 'retired (D-686): kept on the SDK contract, answers a named RETIRED refusal; fit_sample_to_scene / fitSampleToScene fit a sample',
+    note: 'retired: kept on the SDK contract, answers a named RETIRED refusal; fit_sample_to_scene / fitSampleToScene fit a sample',
   },
 };

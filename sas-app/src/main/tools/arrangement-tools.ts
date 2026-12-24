@@ -36,7 +36,7 @@ export const arrangement_start: ToolDefinition = {
 
 On a project made with the new engine (the Rust core) it makes the arrangement when there is none, then renders and registers the layer stems that are missing or out of date into the project; the core builds the arrangement for playback itself.
 
-Renders every stale layer stem first (per-layer audio of each scene; only layers changed since their last render) — the first start of a project renders EVERY layer and can take minutes of engine load. Starting stops the composition decks (D-039: the composition and the arrangement never play together).
+Renders every stale layer stem first (per-layer audio of each scene; only layers changed since their last render) — the first start of a project renders EVERY layer and can take minutes of engine load. Starting stops the composition decks (the composition and the arrangement never play together).
 
 WHEN TO USE: "arrange my song", "lay the scenes out as a song", "play the arrangement" when arrangement_status reports no arrangement built.
 INPUTS: none (dependsOn: job ids to wait for).
@@ -81,7 +81,7 @@ export const arrangement_play: ToolDefinition = {
     command: 'arrangement play',
     examples: ['sas run arrangement_play', 'sas run arrangement_play -p fromSeconds=30'],
   },
-  description: `Play the bound project's built LOCAL arrangement from the playhead (or fromSeconds). The engine hands the one output to the arrangement and stops the composition decks (D-039). Layers never rendered render first; a layer changed since its last render plays that previous render until it is refreshed (automatically, once playback stops); a pending rebuild lands first.
+  description: `Play the bound project's built LOCAL arrangement from the playhead (or fromSeconds). The engine hands the one output to the arrangement and stops the composition decks. Layers never rendered render first; a layer changed since its last render plays that previous render until it is refreshed (automatically, once playback stops); a pending rebuild lands first.
 
 WHEN TO USE: after arrangement_start — "play the arrangement", "play the song from 0:30".
 INPUTS: fromSeconds (optional number ≥ 0).

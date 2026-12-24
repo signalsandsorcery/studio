@@ -38,8 +38,8 @@ export const FREEZE_META_KEY = 'app.freeze';
 export const V1_FREEZE_HASH = 'v1';
 
 /** Report lines (stage A). */
-export const FREEZE_CARRIED = 'frozen tracks arrive frozen on their v1 stem, as it is (never re-rendered); unfreeze one to edit it (S-677)';
-export const FREEZE_LIVE = 'frozen tracks arrive live, unfrozen (D-455)';
+export const FREEZE_CARRIED = 'frozen tracks arrive frozen on their v1 stem, as it is (never re-rendered); unfreeze one to edit it';
+export const FREEZE_LIVE = 'frozen tracks arrive live, unfrozen';
 export const FREEZE_STEM_NOT_CARRIED = 'freeze stems not carried (the track arrives live)';
 export const FREEZE_INACTIVE = "older freeze renders (v1's cache for re-freezing; not carried)";
 export const FREEZE_GAIN_DIFFERS = "freeze stems whose Edit clip gain differs from the DB's: the Edit's is carried (what v1 plays)";

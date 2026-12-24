@@ -18,7 +18,7 @@ export const playSceneTool: ToolDefinition = {
   description: `Start transport playback on the composition deck (loop-a). Gates on project-bound, scene-exists, scene-has-tracks before playing so the agent gets a clean error if any prerequisite is missing.
 
 WHEN TO USE: User asks to play ("play it", "let's hear it", "start", "go"). Optionally pass sceneName to play a specific scene. Preferred over dsl_play when the agent wants the semantic suggestion envelope for missing prerequisites.
-WHEN NOT TO USE: For just toggling transport without scene activation, dsl_play is lighter. Deck B (deck="main", the performance deck) is retired (D-674): it is refused with DECK_B_RETIRED.
+WHEN NOT TO USE: For just toggling transport without scene activation, dsl_play is lighter. Deck B (deck="main", the performance deck) is retired: it is refused with DECK_B_RETIRED.
 INPUTS: sceneId or sceneName="Verse" (name or id, optional — defaults to the active scene; an unknown scene is refused), deck="preview" (optional, default "preview" = loop-a).
 OUTPUTS: success → { changes: { playing: true, sceneId, sceneName, deck }, events: [scene:activated] }. Failure → { suggestion } pointing at the fix (no-project, no-scene, no-tracks, bad sceneName with availableScenes).`,
   inputSchema: {
@@ -36,7 +36,7 @@ OUTPUTS: success → { changes: { playing: true, sceneId, sceneName, deck }, eve
         type: 'string',
         enum: ['preview'],
         description:
-          'Which deck to play on. "preview" (default) = loop-a, the live composition deck. "main" (Deck B) is retired (D-674) and refused with DECK_B_RETIRED.',
+          'Which deck to play on. "preview" (default) = loop-a, the live composition deck. "main" (Deck B) is retired and refused with DECK_B_RETIRED.',
       },
     },
     required: [],

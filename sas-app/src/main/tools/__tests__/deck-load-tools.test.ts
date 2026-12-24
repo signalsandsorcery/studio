@@ -75,7 +75,7 @@ describe('deck_load_scene', () => {
   it('D-674: a loop-b load is refused with DECK_B_RETIRED before anything runs', async () => {
     const result = await deck_load_scene.handler({ scene: 'Chorus', deck: 'loop-b' });
     expect(result).toMatchObject({ success: false, action: 'deck_load_scene', error: 'DECK_B_RETIRED' });
-    expect(result.message).toBe('Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.');
+    expect(result.message).toBe('Deck B (the performance deck) is retired; use loop-a / the scene transport.');
     expect(mockRequireProjectAsync).not.toHaveBeenCalled();
     expect(mockRequireTransitionNotRendering).not.toHaveBeenCalled();
     expect(mockFindSceneBySelector).not.toHaveBeenCalled();

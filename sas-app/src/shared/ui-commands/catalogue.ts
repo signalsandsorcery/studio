@@ -290,7 +290,7 @@ export const CORE_UI_COMMANDS: readonly UiCommandDescriptor[] = [
     id: 'ui.transport.toggle',
     title: 'Play / stop',
     description:
-      "Play or stop the active row, as the Space key does: 'arrangement' = the local arrangement (its Play/Stop button), 'scene' = the selected scene on loop-a (the deck's Play button). context auto (default) = the row the person last clicked or focused (ui_view_state.transportContext). Starting either one stops the other (D-039, the engine's one-owner handoff).",
+      "Play or stop the active row, as the Space key does: 'arrangement' = the local arrangement (its Play/Stop button), 'scene' = the selected scene on loop-a (the deck's Play button). context auto (default) = the row the person last clicked or focused (ui_view_state.transportContext). Starting either one stops the other (the engine's one-owner handoff).",
     args: {
       type: 'object',
       properties: {
@@ -308,7 +308,7 @@ export const CORE_UI_COMMANDS: readonly UiCommandDescriptor[] = [
     id: 'ui.arrangement.play',
     title: 'Play arrangement',
     description:
-      "Press the arrangement row's Play (its button's path: Play waits for the arrangement's audio prep and starts by itself, S-176/S-192; refused while a freeze runs, S-255). No-op when it already plays or a Play is queued.",
+      "Press the arrangement row's Play (its button's path: Play waits for the arrangement's audio prep and starts by itself; refused while a freeze runs). No-op when it already plays or a Play is queued.",
     args: { type: 'object', properties: {} },
     requires: [],
     effect: { tool: 'arrangement_play', emits: [] },
@@ -320,7 +320,7 @@ export const CORE_UI_COMMANDS: readonly UiCommandDescriptor[] = [
   {
     id: 'ui.arrangement.stop',
     title: 'Stop arrangement',
-    description: "Press the arrangement row's Stop; it also cancels a queued Play (S-192). Safe when it is already stopped.",
+    description: "Press the arrangement row's Stop; it also cancels a queued Play. Safe when it is already stopped.",
     args: { type: 'object', properties: {} },
     requires: [],
     effect: { tool: 'arrangement_stop', emits: [] },
@@ -333,7 +333,7 @@ export const CORE_UI_COMMANDS: readonly UiCommandDescriptor[] = [
     id: 'ui.arrangement.toggle',
     title: 'Play / stop arrangement',
     description:
-      "The arrangement row's Play/Stop button: stops a playing arrangement or cancels a queued Play (S-192), else plays (never during a freeze, S-255).",
+      "The arrangement row's Play/Stop button: stops a playing arrangement or cancels a queued Play, else plays (never during a freeze).",
     args: { type: 'object', properties: {} },
     requires: [],
     effect: null,

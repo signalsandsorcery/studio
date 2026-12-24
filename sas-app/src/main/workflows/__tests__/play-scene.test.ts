@@ -203,7 +203,7 @@ describe('play_scene workflow', () => {
     it('D-674: refuses deck="main" (Deck B) with DECK_B_RETIRED before anything runs', async () => {
       const result = await runPlayScene({ deck: 'main', sceneName: 'scene-2' });
       expect(result).toMatchObject({ success: false, action: 'play_scene', error: 'DECK_B_RETIRED' });
-      expect(result.message).toBe('Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.');
+      expect(result.message).toBe('Deck B (the performance deck) is retired; use loop-a / the scene transport.');
       expect(mockTransportPlay).not.toHaveBeenCalled();
       expect(mockSetSceneMute).not.toHaveBeenCalled();
       expect(mockGetSceneList).not.toHaveBeenCalled();

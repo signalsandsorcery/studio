@@ -37,7 +37,7 @@ export const deck_load_scene: ToolDefinition = {
     command: 'deck load-scene',
     examples: ['sas deck load-scene "Chorus"', 'sas run deck_load_scene -p scene=Verse -p deck=loop-a'],
   },
-  description: `Load a scene onto the scene deck (loop-a) NOW (clone-to-deck; the cross-deck mute rule is applied). Pairs with deck_play. Deck B (loop-b, the performance deck) is retired (D-674): a loop-b call is refused with DECK_B_RETIRED.
+  description: `Load a scene onto the scene deck (loop-a) NOW (clone-to-deck; the cross-deck mute rule is applied). Pairs with deck_play. Deck B (loop-b, the performance deck) is retired: a loop-b call is refused with DECK_B_RETIRED.
 
 INPUTS: scene (selector, required), deck ('loop-a', default 'loop-a').
 OUTPUTS: success → { changes: { deckId, sceneId, sceneName, result } }.`,
@@ -45,7 +45,7 @@ OUTPUTS: success → { changes: { deckId, sceneId, sceneName, result } }.`,
     type: 'object',
     properties: {
       scene: { type: 'string', description: 'Scene to load (name, id, or natural reference)' },
-      deck: { type: 'string', enum: ['loop-a'], description: 'loop-a (Deck B is retired, D-674)' },
+      deck: { type: 'string', enum: ['loop-a'], description: 'loop-a (Deck B is retired)' },
     },
     required: ['scene'],
   },

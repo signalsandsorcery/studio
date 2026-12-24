@@ -1318,7 +1318,7 @@ const testTone: CoreTransportToolHandler = async (params) => {
   return {
     success: true,
     action,
-    message: `Test tone playing at ${r.frequency ?? frequency} Hz, level ${r.level ?? level}. On the Rust core it plays for 30 seconds through the preview player and stops by itself (KI-5).`,
+    message: `Test tone playing at ${r.frequency ?? frequency} Hz, level ${r.level ?? level}. On the Rust core it plays for 30 seconds through the preview player and stops by itself.`,
     changes: { trackId: r.trackId ?? 'preview', frequency: r.frequency ?? frequency, level: r.level ?? level, durationSeconds: 30 },
     events: [makeDomainEvent('transport:play', {})],
   };

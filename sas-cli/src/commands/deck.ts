@@ -45,7 +45,7 @@ export function registerDeckCommand(program: Command): void {
   const deck = program
     .command('deck')
     .description(
-      'Deck playback control (loop-a; Deck B is retired, D-674). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".',
+      'Deck playback control (loop-a; Deck B is retired). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".',
     );
   deck.addHelpText(
     'after',

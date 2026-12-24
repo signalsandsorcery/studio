@@ -30,7 +30,7 @@ export const dsl_play: ToolDefinition = {
   description: `Start transport playback of the active scene. Validates that a scene is active AND has tracks before starting (no silent-playback on empty scenes).
 
 WHEN TO USE: User asks to start playing without specifying a deck ("play it", "go", "start", "let's hear it", "listen"). Also use immediately after compose_scene when the user implicitly wants to hear what was just created.
-WHEN NOT TO USE: For deck-specific playback ("play loop-a") — dsl_play does NOT take a deckId. Call tool_search("deck play") and use deck_play instead. Deck B (loop-b, the performance deck) is retired (D-674). For looping just the verse, use scene_activate first then dsl_play. To stop playback, use dsl_stop (for the transport) or deck_stop (for a specific deck — also via tool_search).
+WHEN NOT TO USE: For deck-specific playback ("play loop-a") — dsl_play does NOT take a deckId. Call tool_search("deck play") and use deck_play instead. Deck B (loop-b, the performance deck) is retired. For looping just the verse, use scene_activate first then dsl_play. To stop playback, use dsl_stop (for the transport) or deck_stop (for a specific deck — also via tool_search).
 INPUTS: No parameters.
 OUTPUTS: success → { message: "Started playback" }. Failure → { suggestion } when no active scene (call scene_create / scene_activate) or scene has no tracks (call dsl_track_create / compose_scene).`,
   inputSchema: { type: 'object', properties: {}, required: [] },

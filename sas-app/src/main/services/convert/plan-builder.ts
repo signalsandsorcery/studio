@@ -101,7 +101,7 @@ export function dataPutIntent(valueSha: string): Intent {
 }
 /** D27's one-value cap (sas-model entity_data::caps::VALUE_BYTES). */
 export const DATA_VALUE_MAX_BYTES = 1 << 20;
-export const DATA_OVER_LIMIT = "panel values over the 1 MiB a value holds (dropped by the copy until the core stores their parts: S-680)";
+export const DATA_OVER_LIMIT = "panel values over the 1 MiB a value holds (dropped by the copy until the core stores their parts)";
 
 /** `entity.setData {target, key, ref: $data, undo}` (no blobs, no ids: stage B fills them), never in a batch. */
 export function setDataIntent(target: Record<string, unknown>, key: string, valueSha: string, undo: boolean): Intent {
@@ -1487,7 +1487,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
       rep.not(RENDER_NOT_CARRIED, 1, `${label}: the render is .${ext}`);
       return null;
     }
-    if (D453_FORMATS.includes(ext)) rep.diff(`${ext.toUpperCase()} files become a WAV copy in the new project (D-453)`, 1, path.basename(c.source));
+    if (D453_FORMATS.includes(ext)) rep.diff(`${ext.toUpperCase()} files become a WAV copy in the new project`, 1, path.basename(c.source));
     const header = inp.fileHeader ? inp.fileHeader(c.rel) : null;
     // the Edit's clip when it holds one (what v1 plays), else v1's own add: offset_samples at the cue rate (48 kHz without one)
     const carry = clipCarry(edit, header);
@@ -1590,7 +1590,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
       rep.not(`audio files in an unsupported format (.${ext})`, 1, `${cleanName(legacy.display_name) || 'Audio'}: ${path.basename(c.source)}`);
       return false;
     }
-    if (D453_FORMATS.includes(ext)) rep.diff(`${ext.toUpperCase()} files become a WAV copy in the new project (D-453)`, 1, path.basename(c.source));
+    if (D453_FORMATS.includes(ext)) rep.diff(`${ext.toUpperCase()} files become a WAV copy in the new project`, 1, path.basename(c.source));
     files[c.fileId] = c.rel;
     const header = inp.fileHeader ? inp.fileHeader(c.rel) : null;
     const loops = loopedClipCount(rowEdit.get(legacy.id), header ? header.frames / header.rate : null);
@@ -1720,7 +1720,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
     doc.id = newId;
     doc.projectId = newProjectId;
     if (pathsInValue(doc).length > 0) {
-      rep.not('arrangements naming files on this Mac (left out, D-452)');
+      rep.not('arrangements naming files on this Mac (left out)');
       continue;
     }
     intents.push(arrangementInsertIntent(newId, blob(Buffer.from(canonicalJson(doc)))));
@@ -1811,7 +1811,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
     intents.push(setDataIntent(v.target, v.key, blob(Buffer.from(canonicalJson(value))), undoClassFor(v.key)));
     dataCount += 1;
   }
-  rep.not('panel data values naming files on this Mac (left out, D-452)', leftOut);
+  rep.not('panel data values naming files on this Mac (left out)', leftOut);
   // S-677: each carried freeze after every intent that builds or changes a track (ADR 0012 amendment S-677, step 3).
   intents.push(...freezeIntents);
 
@@ -1826,7 +1826,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
   rep.not('scene render settings', count(`SELECT COUNT(*) AS n FROM scene_render_configs WHERE project_id = ?`));
   rep.not('performance stacks', count(`SELECT COUNT(*) AS n FROM performance_stacks WHERE project_id = ?`));
   rep.not('checkpoints and undo history', count(`SELECT COUNT(*) AS n FROM checkpoints WHERE project_id = ?`) + count(`SELECT COUNT(*) AS n FROM undo_entries WHERE project_id = ?`));
-  rep.not('plugin Dry/Wet settings the new engine cannot hold yet (hostNotCarried, S-539)', rep.hosts.size);
+  rep.not('plugin Dry/Wet settings the new engine cannot hold yet (hostNotCarried)', rep.hosts.size);
   if (scan.dangling > 0) rep.diff('references to things not in the copy (left as they were)', scan.dangling);
   for (const o of scan.opaque) rep.not('opaque value not scanned', 1, o);
 
@@ -1980,7 +1980,7 @@ export function isCarriedExternalFilename(f: string): boolean {
 }
 
 /** D-454, narrowed by S-569 AU9: the formats stage B cannot resolve (a VST2, an AU by bundle path, anything else). */
-export const NOT_CARRIED_FORMAT = 'plugins that are not VST3 or AU (another format: dropped, D-454)';
+export const NOT_CARRIED_FORMAT = 'plugins that are not VST3 or AU (another format: dropped)';
 
 /**
  * S-557: a panel bus's FX chain, as v1 plays it (docs/panel-bus.md §3: the Edit owns the chain's structure, the
@@ -2015,7 +2015,7 @@ function busChain(
     const dsp = type === BUS_DUCKER_TYPE || type === BUS_MOTION_TYPE;
     if (FURNITURE_TYPES.includes(type.toLowerCase()) || (SAS_NON_FX_TYPES.includes(type) && !dsp)) continue;
     const pname = attrStr(p.attrs, 'name') || (type === BUS_DUCKER_TYPE ? 'Duck' : type === BUS_MOTION_TYPE ? 'Motion' : type) || 'FX';
-    if (p.curves.length > 0) rep.not('plugin parameter automation (deferred, D-436)', p.curves.length, `${owner}: ${pname} (${p.curves.length})`);
+    if (p.curves.length > 0) rep.not('plugin parameter automation (deferred)', p.curves.length, `${owner}: ${pname} (${p.curves.length})`);
     if (dsp) {
       // S-677 follow-up (D-521, D-452): the Duck and Motion v1 plays, as the core's literal slots, in the Edit's order
       const id = table.add('slot', `busfx:${legacyBusId}:${p.position}`);
@@ -2208,7 +2208,7 @@ function trackChain(
   // §2.6: the fader's own curves (volume lane, pan, others) are read where the track value is made (S-627, laneFor).
   // S2: automation on any plugin but the fader: deferred (D-436), counted per plugin by name.
   for (const p of plugins) {
-    if (p.curves.length > 0 && attrStr(p.attrs, 'type') !== 'volume') rep.not('plugin parameter automation (deferred, D-436)', p.curves.length, `${owner}: ${pname(p)} (${p.curves.length})`);
+    if (p.curves.length > 0 && attrStr(p.attrs, 'type') !== 'volume') rep.not('plugin parameter automation (deferred)', p.curves.length, `${owner}: ${pname(p)} (${p.curves.length})`);
   }
   const stateOf = (p: EditJsonPluginFull | null, allowDb: boolean): SlotState | null => {
     // A3: the snapshot entry the pairing consumed (duplicates positional, as v1), never a fresh lookup.
@@ -2303,7 +2303,7 @@ function trackChain(
           // S-307: v1 applies the DB preset only to the instrument it reuses, and only when that is the DB's instrument
           const reused = decision.plan.kind === 'reuse' && !marker && decision.plan.instrument.index === heard.position;
           chain.push({ $external: { id: table.add('slot', `slot:${t.id}:${heard.position}`), enabled: enabledOf(heard), legacy: legacyOf(heard), state: stateOf(heard, reused && decision.dbPresetFits) } });
-          if (reused && !decision.dbPresetFits) rep.diff("instruments that differ from the DB record (S-307): the Edit copy's instrument is used", 1, owner);
+          if (reused && !decision.dbPresetFits) rep.diff("instruments that differ from the DB record: the Edit copy's instrument is used", 1, owner);
         }
         for (const p of sources) {
           if (p === heard) continue;
@@ -2319,7 +2319,7 @@ function trackChain(
         stalePos = editSampler.position; // skipped; the real instrument (the DB's) is not in the Edit, so nothing is "ahead" of it
       }
       // v1 loads the DB's instrument (NULL: the default Surge XT, S-332).
-      if (!t.instrument_plugin_id) rep.diff('tracks with no instrument get the default Surge XT (S-332)', 1, owner);
+      if (!t.instrument_plugin_id) rep.diff('tracks with no instrument get the default Surge XT', 1, owner);
       else rep.not('instruments named only by the DB (not in the Edit copy)', 1, owner);
       if (!t.instrument_plugin_id) chain.push({ $external: { id: table.add('slot', `slot:${t.id}:instrument`), enabled: true, legacy: DEFAULT_SURGE, state: stateOf(null, true) } });
     }

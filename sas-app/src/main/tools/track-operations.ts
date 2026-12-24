@@ -965,7 +965,7 @@ export const track_audio_offset: ToolDefinition = {
   description: `Nudge an audio track's clip alignment by setting its start offset in samples — "push it 10ms later", "nudge the stems track to land on the bar". Sample-perfect (engine sample-domain placement); the offset is quantized in the clip's own sample rate (see track_audio_cues).
 
 WHEN TO USE: Aligning a stems/loops/texture clip against the loop grid. ms→samples: samples = ms/1000 × cuePoints.sample_rate (no cue points: the engine's sample rate).
-WHEN NOT TO USE: To cut material off the clip use track_audio_trim. A negative offset plays the clip from position 0 with its first |offset| samples skipped (an engine older than S-475 plays it unskipped at 0).
+WHEN NOT TO USE: To cut material off the clip use track_audio_trim. A negative offset plays the clip from position 0 with its first |offset| samples skipped (an older engine plays it unskipped at 0).
 INPUTS: track="Stems 1" (selector), offsetSamples=4410 (integer; negative = earlier, the head is skipped).
 OUTPUTS: success → { changes: { track, offsetSamples, appliedSamples, changed } } (appliedSamples = the offset the engine actually applied: the signed value, or 0 for a negative offset the engine could not skip; changed=false when the offset was already there). Failure → remediation (unknown track / not audio-clip / bad integer).`,
   inputSchema: {
