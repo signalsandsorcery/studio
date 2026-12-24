@@ -30,6 +30,9 @@ describe('S-246b: the real-data guard (driver level)', () => {
 
   it('fs refuses reads, writes and copies there (sync and promises)', async () => {
     expect(() => fs.readFileSync(NOWHERE)).toThrow(guard);
+    // An address made by a page's own URL class: Node takes it, so the guard has to know it.
+    const { href, protocol } = pathToFileURL(NOWHERE);
+    expect(() => fs.readFileSync({ href, protocol } as unknown as URL)).toThrow(guard);
     expect(() => fs.copyFileSync(path.join(os.tmpdir(), 'x'), NOWHERE)).toThrow(guard);
     await expect(fs.promises.readFile(NOWHERE)).rejects.toThrow(guard);
   });
