@@ -193,10 +193,12 @@ describe('J7: generateAudioTexture on core', () => {
     expect(fake.adds).toEqual([]); // nothing placed: the panel places it with writeAudioClip
   });
 
-  it('refuses an empty prompt; a failed generation is ENGINE_ERROR', async () => {
+  it('refuses an empty prompt; a failed generation is ENGINE_ERROR, unless the service said why', async () => {
     await expect(handler('generateAudioTexture')(call(), [{ prompt: ' ' }])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     _setCoreStemsDepsForTests({ generate: async () => ({ success: false, error: '401 unauthorized' }) });
     await expect(handler('generateAudioTexture')(call(), [{ prompt: 'pad' }])).rejects.toMatchObject({ code: 'ENGINE_ERROR' });
+    _setCoreStemsDepsForTests({ generate: async () => ({ success: false, error: 'Who are you?', refused: 'SIGNED_OUT' }) });
+    await expect(handler('generateAudioTexture')(call(), [{ prompt: 'pad' }])).rejects.toMatchObject({ code: 'NOT_AUTHENTICATED', message: 'Who are you?' });
   });
 });
 

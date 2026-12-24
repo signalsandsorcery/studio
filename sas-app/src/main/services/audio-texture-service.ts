@@ -30,7 +30,7 @@ import {
 } from '../../shared/types/audio-cue-points.types';
 import { concatenateWavs } from '../utils/wav-concat';
 import { readWavInfo } from '../utils/wav-internals';
-import { limitReached, neverSignedIn, signInExpired } from './ai-refusal';
+import { limitReached, neverSignedIn, refusalOf, signInExpired } from './ai-refusal';
 
 /**
  * Lyria-3 caps each generation at ~30 seconds. We budget 28 s so we have
@@ -789,7 +789,8 @@ export async function generateAndSaveAudioTexture(
     console.error('[AudioTexture] generateAndSaveAudioTexture failed:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : String(error)
+      error: error instanceof Error ? error.message : String(error),
+      refused: refusalOf(error) ?? undefined,
     };
   }
 }

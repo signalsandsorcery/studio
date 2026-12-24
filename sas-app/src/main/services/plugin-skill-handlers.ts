@@ -32,6 +32,7 @@ import type {
   PluginMidiNote,
   MidiClipData,
 } from '../../shared/types/plugin-sdk.types';
+import { isSignedOut } from './ai-refusal';
 import { mkRemediation } from './next-steps-engine';
 
 // Shared, pure orchestration helpers lifted from the drum + instrument plugin
@@ -224,9 +225,7 @@ const stemsGenerate: SkillHandler = async (params, host) => {
 
     // Recognise the most common failure modes so PI gets a structured
     // remediation envelope rather than an opaque error string.
-    const isAuthError =
-      /401|403|unauthorized|sign in|sign-in|authenticat/i.test(msg);
-    if (isAuthError) {
+    if (isSignedOut(err)) {
       return {
         success: false,
         action,
@@ -264,11 +263,6 @@ function buildClip(ctx: MusicalContext, notes: PluginMidiNote[]): MidiClipData {
     tempo: ctx.bpm,
     notes,
   };
-}
-
-/** Classify an error message as an auth failure so we can surface a sign-in hint. */
-function isAuthErrorMessage(msg: string): boolean {
-  return /401|403|unauthorized|sign in|sign-in|authenticat/i.test(msg);
 }
 
 /**
@@ -554,7 +548,7 @@ const drumGenerate: SkillHandler = async (params, host) => {
         rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
       );
     }
-    if (isAuthErrorMessage(msg)) {
+    if (isSignedOut(err)) {
       return {
         success: false,
         action,
@@ -1146,7 +1140,7 @@ const instrumentGenerate: SkillHandler = async (params, host) => {
         rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
       );
     }
-    if (isAuthErrorMessage(msg)) {
+    if (isSignedOut(err)) {
       return {
         success: false,
         action,

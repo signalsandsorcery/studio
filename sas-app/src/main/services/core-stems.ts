@@ -31,6 +31,7 @@ import {
 import type { AudioTextureRequest, AudioTextureResult } from '../../shared/types/audio-texture.types';
 import type { StemSplitResult } from './stem-split-service';
 import { barsToSeconds } from '../../shared/utils/time-signature';
+import { AiServiceError, panelErrorOf } from './ai-refusal';
 import { activeCoreDocument } from './core-document-runtime';
 import { coreMusicalContextFor } from './core-musical-context';
 import { coreHostingKit as kit, type CoreHostingCall, type CoreHostingHandler } from './core-plugin-hosting';
@@ -109,6 +110,7 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
       time_sig: ctx.timeSignature,
     };
     const result = await deps.generate(request, call.activeSceneId ?? undefined, targetBars);
+    if (result.refused) throw panelErrorOf(new AiServiceError(result.refused, result.error ?? 'Audio generation was refused'), 'Audio generation failed');
     if (!result.success) throw new PluginError('ENGINE_ERROR', `Audio generation failed: ${result.error ?? 'Unknown error'}`);
     const filePath = result.processedFilePath ?? result.rawFilePath ?? '';
     const durationSeconds = typeof raw.durationSeconds === 'number' ? raw.durationSeconds : barsToSeconds(targetBars, bpm);

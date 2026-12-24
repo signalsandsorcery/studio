@@ -26,6 +26,8 @@ export function limitReached(detail: unknown, otherwise = 'Token limit exceeded.
 }
 
 export const refusalOf = (error: unknown): AiRefusal | null => (error instanceof AiServiceError ? error.code : null);
+/** Whether somebody has to sign in first, also where a panel's host has already said so in its own way. */
+export const isSignedOut = (error: unknown): boolean => refusalOf(error) === 'SIGNED_OUT' || (error instanceof PluginError && error.code === 'NOT_AUTHENTICATED');
 
 /** The same for a panel, which gets a PluginError; `what` begins the words of everything that is no refusal. */
 export function panelErrorOf(error: unknown, what: string): PluginError {
