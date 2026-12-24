@@ -35,6 +35,15 @@ function write(name: string, samples: Float64Array, encoding: Parameters<typeof 
 }
 
 describe('reading', () => {
+  it.each([[22, 0], [32, 0], [32, 3]])('refuses a header with %i as byte %i, which would be read without end or past it', (at, value) => {
+    const file = write('damaged.wav', sine(100, 440, 0.5));
+    const bytes = fs.readFileSync(file);
+    const fmt = bytes.indexOf('fmt ') - 12;
+    bytes.writeUInt16LE(value, fmt + at);
+    fs.writeFileSync(file, bytes);
+    expect(() => openWav(file)).toThrow('damaged WAV header');
+  });
+
   it.each([
     ['int16', 1 / 32768],
     ['int24', 1 / 8388608],

@@ -119,6 +119,19 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** No song is nested this deeply. More is damage, and would end whatever walks through it with a full stack. */
+const DEEPEST = 64;
+const deeperThan = (value: unknown, levels: number): boolean =>
+  value !== null && typeof value === 'object' && (levels === 0 || Object.values(value).some((one) => deeperThan(one, levels - 1)));
+
+/** A clip without a list of layers plays all of them. The list is there for everyone who reads the arrangement. */
+function withLayers(doc: ArrangementDoc): ArrangementDoc {
+  return {
+    ...doc,
+    variants: Object.fromEntries(Object.entries(doc.variants).map(([id, one]) => [id, isPlainObject(one.layers) ? one : { ...one, layers: {} }])) as ArrangementDoc['variants'],
+  };
+}
+
 function isProjectArrangement(value: unknown, projectId: string): value is ArrangementDoc {
   return isPlainObject(value) && value.projectId === projectId && validateDoc(value).length === 0;
 }
@@ -317,6 +330,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
   if (!isPlainObject(parsedProject)) {
     return damaged('project.json holds no project');
   }
+  if (deeperThan(parsedProject, DEEPEST)) return damaged('project.json is nested too deeply');
 
   let manifest: Record<string, unknown> | null = null;
   const manifestRaw = read.entries.get('manifest.json');
@@ -343,14 +357,15 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
   const [rawScenes, rawTracks] = [parsedProject.scenes ?? [], parsedProject.tracks ?? []];
   if (!Array.isArray(rawScenes) || !Array.isArray(rawTracks)) return damaged('the list of scenes or tracks');
   const scenes: BrowserSceneRecord[] = [];
+  const sceneIds = new Set<string>();
   for (const rawScene of rawScenes) {
     const clean = sanitizeScene(rawScene);
     if (!clean) continue;
-    if (scenes.some(scene => scene.id === clean.id)) return damaged('duplicate scene');
+    if (sceneIds.has(clean.id)) return damaged('duplicate scene');
+    sceneIds.add(clean.id);
     scenes.push(clean);
   }
 
-  const sceneIds = new Set(scenes.map(scene => scene.id));
   const requested = isSafeKey(parsedProject.activeSceneId) ? parsedProject.activeSceneId.trim() : null;
   const activeSceneId = requested && sceneIds.has(requested) ? requested : scenes[0]?.id ?? null;
 
@@ -405,7 +420,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
       scenes,
       tracks,
       drumPattern,
-      ...(arrangement ? { arrangement } : {}),
+      ...(arrangement ? { arrangement: withLayers(arrangement) } : {}),
     },
   };
 }

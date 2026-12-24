@@ -71,6 +71,9 @@ export function openWav(path: string): WavInfo {
         if (!float && fmt.format !== WAVE_FORMAT_PCM) throw new Error(`${path}: unsupported WAV format ${fmt.format}`);
         if (float && fmt.bits !== 32) throw new Error(`${path}: unsupported float WAV (${fmt.bits}-bit)`);
         if (!float && ![16, 24, 32].includes(fmt.bits)) throw new Error(`${path}: unsupported PCM WAV (${fmt.bits}-bit)`);
+        if (fmt.channels === 0 || fmt.blockAlign !== (fmt.channels * fmt.bits) / 8) {
+          throw new Error(`${path}: damaged WAV header (${fmt.channels} channels in ${fmt.blockAlign} bytes)`);
+        }
         const padded = len + (len % 2);
         return {
           path,
