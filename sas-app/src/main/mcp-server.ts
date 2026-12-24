@@ -36,7 +36,7 @@ import { smokeRequested } from './packaged-smoke-guard';
  * HTTP + CLI.
  */
 
-import express, { type type Request, type Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import type { Server as HttpServer } from 'http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
