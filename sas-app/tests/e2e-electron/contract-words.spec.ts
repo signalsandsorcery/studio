@@ -44,6 +44,7 @@ test.describe('The Contract field in a disposable desktop profile', () => {
         ipcMain.removeHandler('contract-prompt:generate');
         ipcMain.handle('contract-prompt:generate', () => ({ success: true, usedDefaults: false, parameters: { bpm: 92, key: 'A', mode: 'minor', genre: 'jazz' }, chords: ['A:min', 'D:min'] }));
       });
+      await expect(field(window), 'its section opens with the song').toBeVisible();
       await field(window).press('Enter');
       await expect.poll(() => window.evaluate(() => localStorage.getItem('sas-contract-draft'))).toBeNull();
       await window.evaluate(id => (window as unknown as { electronAPI: { projectBinding: { saveSceneContractPrompt(id: string, words: string): Promise<unknown> } } }).electronAPI.projectBinding.saveSceneContractPrompt(id, 'bright and quick'), sceneId);
