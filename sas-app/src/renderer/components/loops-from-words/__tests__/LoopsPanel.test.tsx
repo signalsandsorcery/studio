@@ -17,7 +17,7 @@ const loop = (over: Partial<MadeLoop> = {}): MadeLoop => ({
   passes: [0, 0, 0, 0], wav: short, misses: [], unknown: [], measured: { bpm: 120, offBeatMs: 0, chordFit: 1, wrongBars: [], movedSemitones: 0 }, ...over,
 });
 
-function setup({ loops = [loop()], missed = [], refuse }: { loops?: MadeLoop[]; missed?: MadeLoop[]; refuse?: number } = {}) {
+function setup({ loops = [loop()], missed = [], refuse, placed = [] }: { loops?: MadeLoop[]; missed?: MadeLoop[]; refuse?: number; placed?: string[] } = {}) {
   const [lists, files] = [new Map<string, string>(), new Map<string, Uint8Array<ArrayBuffer>>()];
   const request = jest.fn(async (path: string, _init: RequestInit): Promise<Response> => {
     if (path === '/v1/me/usage') return { ok: true, json: async () => ({ audio: { daily_remaining: 14, monthly_remaining: 90 } }) } as Response;
@@ -40,7 +40,8 @@ function setup({ loops = [loop()], missed = [], refuse }: { loops?: MadeLoop[]; 
   } satisfies LoopsStudio;
   const music = { key: 'A', mode: 'minor', bpm: 120, bars: 8, timeSignature: '4/4', genre: null, chordProgression: CHORDS.map((symbol, bar) => ({ symbol, startQn: 4 * bar, endQn: 4 * bar + 4 })) };
   const plugin = {
-    getMusicalContext: async () => ({ ...music }), getGenerationContext: async () => ({ concurrentTracks: [] }), getPluginSampleTracks: async () => [], showToast: jest.fn(),
+    getMusicalContext: async () => ({ ...music }), getGenerationContext: async () => ({ concurrentTracks: [] }), getPluginSampleTracks: async () => placed.map((name) => ({ track: { id: name, name }, sample: { filePath: `/x/${name}.wav` } })),
+    getTrackInfo: async () => ({ muted: false, soloed: false, volume: 1, pan: 0 }), showToast: jest.fn(),
   } as unknown as PluginUIProps['host'];
   const Panel = createLoopsPanel(() => studio);
   const props = { host: plugin, activeSceneId: 's', isAuthenticated: true, isConnected: true, sceneContext: null };
@@ -77,6 +78,16 @@ it('without a match it says so and why, one more click away, and offers none of 
   expect(textOf(miss)).toContain('Its tempo is 118 BPM, not 120.');
   expect(within(miss).queryByTestId('word-loop-use')).toBeNull();
   expect(paid(request)).toHaveLength(1);
+});
+
+it('a second loop is asked to leave room for the one that is in the scene', async () => {
+  const { request } = setup({ placed: ['deep bass pulse 2'] });
+  await waitFor(() => expect(textOf(screen.getByTestId('word-loops-music'))).toContain('beside 1 other part.'));
+  await create();
+  await screen.findByTestId('word-loop');
+  const [[, { body }]] = paid(request) as Array<[string, { body: string }]>;
+  expect(body).toContain('Already playing, leave room for it: deep bass pulse"');
+  expect(body).toContain('No bass line');
 });
 
 it('says beside a loop what was not checked and what it is put together from', async () => {

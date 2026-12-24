@@ -138,8 +138,10 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
 
     const readMusic = useCallback(async (): Promise<typeof music> => {
       if (!activeSceneId) return null;
-      const [context, around] = await Promise.all([host.getMusicalContext(), host.getGenerationContext()]);
-      return { context, around: partsAround(around.concurrentTracks) };
+      const [context, around, placed] = await Promise.all([host.getMusicalContext(), host.getGenerationContext(), host.getPluginSampleTracks()]);
+      // The scene's parts are told by their notes. A loop has none: it is told by the words it was made from, its name.
+      const loops = placed.map(({ track }): PartAround => ({ role: track.name.replace(/ \d+$/, ''), notes: null }));
+      return { context, around: [...partsAround(around.concurrentTracks), ...loops] };
     }, [host, activeSceneId]);
     const readUsed = useCallback(async (): Promise<Used[]> => {
       if (!activeSceneId) return [];
