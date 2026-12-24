@@ -38,6 +38,7 @@ import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arran
 import { fadeOutWav, lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
+import { notPlayedWords, type NotPlayedCause } from '../../services/layers-not-played';
 import {
   parseMeter,
   stempackRoleOfBus,
@@ -75,6 +76,7 @@ import {
   coreTransportEngine,
   cueCoreArrangement,
   layersNeedingStems,
+  layersNotPlayed,
   layersWithUnreadSettings,
   renderCoreStems,
   runCoreRender,
@@ -180,9 +182,16 @@ function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
+function namedNotPlayed(s: CoreArrangementState): Array<{ name: string; cause: NotPlayedCause }> {
+  const project = activeCoreDocument()?.doc.project;
+  return layersNotPlayed(s).map(({ trackId, cause }) => ({ cause, name: (project && findCoreTrack(project, trackId)?.track.name) ?? trackId }));
+}
+
 function silentWarning(s: CoreArrangementState): string[] {
   const c = coreStemCounts(s);
   const out = c.missing > 0 ? [`${c.missing} layer(s) have no stem yet and are silent: arrangement_start renders them.`] : [];
+  const never = notPlayedWords(namedNotPlayed(s));
+  if (never) out.push(never);
   // S-719 (D-499): the bus effects the arrangement does not play, in the words of the UI's notice.
   const fx = s.busFx.length > 0 ? arrangementBusFxBanner(s.busFx, heldNoticeNames()) : null;
   if (fx) out.push(fx.message);
@@ -902,6 +911,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               error: `STEMS_FAILED: ${need.length} layer stem(s) could not be rendered, so the export would be missing them (${list}). Fix them, or run arrangement_start, then export again.`,
             };
           }
+          const never = notPlayedWords(namedNotPlayed(s.data), 'export');
+          if (never) return { ok: false, error: `LAYERS_NOT_PLAYED: ${never} Nothing was exported.` };
           const songEnd = await coreSongEndFrames(t, s.data);
           if (!songEnd.ok) return { ok: false, error: songEnd.error, remediation: remediationFor(songEnd.errorCode, songEnd.error, songEnd.retryable) };
           const songSeconds = songEnd.data / Math.max(1, s.data.sampleRate);
@@ -1368,6 +1379,8 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
     if (!stems.ok) throw Error(stems.error);
     const need = layersNeedingStems(stems.data.state);
     if (need.length) throw Error(`${need.length} of the song's layers could not be rendered. Play the arrangement once, then try again.`);
+    const never = notPlayedWords(namedNotPlayed(stems.data.state), 'export');
+    if (never) throw Error(never);
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-song-'));
     const here = folder;
     const outputs = sceneOutputs(stems.data.state.tracks, (index) => path.join(here, `scene-${index + 1}.wav`));

@@ -30,12 +30,13 @@ import type { PerformanceDeckRenderOptions } from '../../audio-engine/engine-cli
 import type { SceneRenderRegister } from '../../audio-engine/engine-mixins/performance-render';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { getKnownEngineSampleRate } from './engine-sample-rate';
-import { findCoreScene, type CoreDocument } from './core-document';
+import { findCoreScene, findCoreTrack, type CoreDocument } from './core-document';
+import { notPlayedCause, notPlayedWords, type NotPlayedCause } from './layers-not-played';
 import { noteLayerSeconds } from './core-arrangement-ahead';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, readCoreArrangement, songEndQn, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
-import { layerTrackKey } from './arranger/arrangement-planner-keys';
+import { layerIdOfTrackKey, layerTrackKey } from './arranger/arrangement-planner-keys';
 import { arrangementBusFxRef, parseRenderPluginNotices, PLUGIN_STATE_NOT_READ_CODE, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -94,10 +95,23 @@ function failOf(r: BridgeResult<unknown>, fallback: string): { ok: false; errorC
   return {
     ok: false,
     errorCode,
-    error: r.error ?? fallback,
+    error: (errorCode === 'STEMS_MISSING' ? refusedLayersWords(r.details) : null) ?? r.error ?? fallback,
     retryable: RETRYABLE.has(errorCode),
     ...(r.details !== undefined ? { details: r.details } : {}),
   };
+}
+
+/** Why a render was refused, by the cause that the engine names beside each layer (null: it names none). */
+function refusedLayersWords(details: unknown): string | null {
+  const named = (Array.isArray(details) ? details : []).map(rec).filter((r) => typeof r?.cause === 'string');
+  if (named.length === 0) return null;
+  const project = activeCoreDocument()?.doc.project;
+  const words = notPlayedWords(named.flatMap((r) => {
+    const cause = notPlayedCause(r?.cause);
+    const trackId = layerIdOfTrackKey(String(r?.trackKey));
+    return cause ? [{ cause, name: (project && findCoreTrack(project, trackId)?.track.name) ?? trackId }] : [];
+  }), 'export');
+  return words ?? 'The sound of the arrangement has to be made again. Press Play in the Arranger, then try again.';
 }
 
 function rec(v: unknown): Record<string, unknown> | null {
@@ -158,6 +172,8 @@ export interface CoreMissingStem {
   sceneId: string;
   trackId: string;
   stemPath: string | null;
+  /** This computer cannot play the layer, and a new render would not change that. */
+  cause?: NotPlayedCause;
 }
 
 export interface CoreArrangementState {
@@ -226,7 +242,10 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     const ids = key ? splitTrackKey(key) : null;
     if (!r || !key || !ids || seen.has(key)) continue;
     seen.add(key);
-    missingStems.push({ trackKey: key, ...ids, stemPath: strOrNull(r.stemPath) });
+    const cause = notPlayedCause(r.cause);
+    // A layer whose notes changed since is another file after its render: that one may well be played.
+    const outOfDate = tracks.some((t) => t.trackKey === key && !t.stemFresh);
+    missingStems.push({ trackKey: key, ...ids, stemPath: strOrNull(r.stemPath), ...(cause && !outOfDate ? { cause } : {}) });
   }
   const busFx: ArrangementBusFxRef[] = [];
   for (const b of Array.isArray(o.buses) ? o.buses : []) {
@@ -312,6 +331,11 @@ export async function coreSongEndFrames(t: CoreArrangementTarget, s: CoreArrange
   });
 }
 
+/** The layers that stay silent on this computer whatever is rendered ({@link notPlayedWords} says why). */
+export function layersNotPlayed(s: CoreArrangementState): Array<{ sceneId: string; trackId: string; cause: NotPlayedCause }> {
+  return s.missingStems.flatMap(({ sceneId, trackId, cause }) => (cause ? [{ sceneId, trackId, cause }] : []));
+}
+
 /** The layers a cued state says need a stem: missing ones first, then the planned ones whose stem is stale. */
 export function layersNeedingStems(s: CoreArrangementState): Array<{ sceneId: string; trackId: string; why: 'missing' | 'stale' }> {
   const out: Array<{ sceneId: string; trackId: string; why: 'missing' | 'stale' }> = [];
@@ -319,7 +343,7 @@ export function layersNeedingStems(s: CoreArrangementState): Array<{ sceneId: st
   for (const m of s.missingStems) {
     if (seen.has(m.trackKey)) continue;
     seen.add(m.trackKey);
-    out.push({ sceneId: m.sceneId, trackId: m.trackId, why: 'missing' });
+    if (!m.cause) out.push({ sceneId: m.sceneId, trackId: m.trackId, why: 'missing' });
   }
   for (const t of s.tracks) {
     if (seen.has(t.trackKey) || t.stemFresh) continue;
@@ -334,16 +358,19 @@ export interface CoreStemCounts {
   fresh: number;
   stale: number;
   missing: number;
+  /** Rendered, but not to be played on this computer; no render changes that, so they count as up to date. */
+  notPlayed?: number;
   upToDate: boolean;
 }
 
 export function coreStemCounts(s: CoreArrangementState): CoreStemCounts {
   const planned = new Set(s.tracks.map((t) => t.trackKey));
-  const missing = s.missingStems.filter((m) => !planned.has(m.trackKey)).length + s.tracks.filter((t) => t.missingStem).length;
+  const notPlayed = layersNotPlayed(s).length;
+  const missing = s.missingStems.filter((m) => !planned.has(m.trackKey)).length + s.tracks.filter((t) => t.missingStem).length - notPlayed;
   const fresh = s.tracks.filter((t) => t.stemFresh && !t.missingStem).length;
   const total = s.tracks.length + s.missingStems.filter((m) => !planned.has(m.trackKey)).length;
-  const stale = Math.max(0, total - fresh - missing);
-  return { total, fresh, stale, missing, upToDate: total > 0 && fresh === total };
+  const stale = Math.max(0, total - fresh - missing - notPlayed);
+  return { total, fresh, stale, missing, ...(notPlayed > 0 ? { notPlayed } : {}), upToDate: total > 0 && fresh + notPlayed === total };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

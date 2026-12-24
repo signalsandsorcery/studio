@@ -35,7 +35,7 @@ import { IDS } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../core-document-runtime';
 import { findCoreTrack } from '../core-document';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
-import { _setCoreTransportEngineForTests, cueCoreArrangement, runCoreRender, runningCoreRenderJobId } from '../core-arrangement-transport';
+import { _setCoreTransportEngineForTests, cueCoreArrangement, layersNeedingStems, runCoreRender, runningCoreRenderJobId, type CoreArrangementState } from '../core-arrangement-transport';
 import {
   CORE_TRANSPORT_TOOL_HANDLERS,
   _setCoreExportTimingForTests,
@@ -368,6 +368,61 @@ describe('S-8: the pane Play on the core never plays silent without a word', () 
     expect(silentLayersWords(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(
       '7 layers have no stem yet and play silent: "a", "b", "c", "d", "e" and 2 more. Press Render stale in the arrangement header (agents: arrangement_start) to render them.'
     );
+  });
+});
+
+describe('a layer that this computer cannot play', () => {
+  const renders = (): number => fake.methods().filter((x) => x === 'scene.renderOnly').length;
+  beforeEach(async () => {
+    expect((await ensureCoreStems(target(), undefined, passLock)).ok).toBe(true);
+  });
+
+  it.each([['tooLong', /too long .*Make the scene shorter/], ['noRoom', /memory .*scenes shorter/], ['unreadable', /could not read .*open the project again/]])('%s: Play names it and says what helps, and renders nothing', async (cause, words) => {
+    fake.causeOf.set(IDS.bass, cause);
+    const before = renders();
+    const r = (await coreIpcPlay()) as { ok: boolean; userMessage: string };
+    expect(r.ok).toBe(true);
+    expect(r.userMessage).toMatch(words);
+    expect(r.userMessage).toContain(`"${findCoreTrack(target().doc.project, IDS.bass)?.track.name}" is silent: `);
+    expect(r.userMessage).not.toMatch(/Render stale/);
+    expect(renders()).toBe(before);
+    expect(fake.methods()).toContain('arrangement.play');
+    expect((await H.arrangement_status({})).changes).toMatchObject({ stems: { missing: 0, stale: 0, upToDate: true }, warnings: [r.userMessage] });
+  });
+
+  it('it is rendered again after its notes change, and for a cause that a render mends', async () => {
+    const cued = async (): Promise<CoreArrangementState> => {
+      const r = await cueCoreArrangement(ARR);
+      if (!r.ok) throw new Error(r.error);
+      return r.data;
+    };
+    fake.causeOf.set(IDS.bass, 'tooLong');
+    expect(layersNeedingStems(await cued())).toEqual([]);
+    fake.touch(IDS.bass);
+    expect(layersNeedingStems(await cued())).toMatchObject([{ trackId: IDS.bass }]);
+    expect((await ensureCoreStems(target(), undefined, passLock)).ok).toBe(true);
+    for (const cause of ['fileNotFound', 'damaged', 'otherSampleRate', 'notRendered', 'aWordOfTomorrow']) {
+      fake.causeOf.set(IDS.bass, cause);
+      expect(layersNeedingStems(await cued())).toMatchObject([{ trackId: IDS.bass, why: 'missing' }]);
+    }
+  });
+
+  it('the export says it before a folder is made', async () => {
+    fake.causeOf.set(IDS.bass, 'tooLong');
+    const done = await job(jobIdOf(await H.arrangement_export({ path: outDir, outputs: ['mix'] })));
+    expect(done).toMatchObject({ status: 'failed', error: expect.stringMatching(/cannot be exported: it is too long .*Nothing was exported\.$/) });
+    expect(fs.readdirSync(outDir)).toEqual([]);
+    expect(fake.methods()).not.toContain('arrangement.renderStart');
+  });
+
+  it('a render that the engine refuses says why, by the cause and not by its words', async () => {
+    expect((await cueCoreArrangement(ARR)).ok).toBe(true);
+    const refused = async (cause: string): Promise<unknown> => {
+      fake.causeOf.set(IDS.bass, cause);
+      return runCoreRender({ outputs: [{ path: path.join(outDir, 'a.wav') }] });
+    };
+    expect(await refused('noRoom')).toMatchObject({ ok: false, errorCode: 'STEMS_MISSING', error: expect.stringMatching(/cannot be exported: it does not fit/) });
+    expect(await refused('damaged')).toMatchObject({ ok: false, error: expect.stringMatching(/made again\. Press Play/) });
   });
 });
 
