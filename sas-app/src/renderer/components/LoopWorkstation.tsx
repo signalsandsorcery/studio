@@ -2773,10 +2773,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
         } else {
           console.error('[LoopWorkstation] Failed to delete scene:', result.error);
+          showToast({ type: 'error', title: 'The scene was not deleted', message: result.error || 'Try again.' });
         }
       } catch (error) {
         if (owner !== sceneEditOwner.current) return;
         console.error('[LoopWorkstation] Failed to delete scene:', error);
+        showToast({ type: 'error', title: 'The scene was not deleted', message: error instanceof Error ? error.message : String(error) });
       }
     }
   };
@@ -4012,6 +4014,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 onSceneSwitch={handleSceneSwitch}
                 onSceneCreate={handleSceneCreate}
                 onSceneDelete={handleSceneDelete}
+                undoRestoresScene={!isBrowserShimActive(window.electronAPI)}
                 onSceneDuplicate={handleSceneDuplicate}
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}

@@ -214,3 +214,23 @@ describe('a described scene takes its first name from the description', () => {
     expect(named).not.toHaveBeenCalled();
   });
 });
+
+describe('a scene that is not deleted', () => {
+  it.each([
+    ['refused', () => Promise.resolve({ success: false, error: "'scene_delete' refused by the project: An undo is waiting; retry the data write" })],
+    ['thrown', () => Promise.reject(new Error('A project operation is in flight; retry'))],
+  ])('says why: %s', async (_how, answer) => {
+    project.scenes = [createScene('Verse', 0, project.id, []), createScene('Chorus', 1, project.id, [])];
+    project.activeSceneId = project.scenes[0].id;
+    chosen = project.activeSceneId;
+    const deleteScene = jest.fn(answer);
+    Object.assign(window.electronAPI!.projectBinding!, { deleteScene });
+    const view = await open();
+    fireEvent.click(view.getByTestId('vertical-scene-nav-delete-btn'));
+    fireEvent.click(view.getByTestId('scene-delete-confirm-confirm'));
+    await settle();
+    expect(deleteScene).toHaveBeenCalledWith(project.scenes[0].id);
+    expect(view.getByText('The scene was not deleted')).toBeTruthy();
+    expect(view.getByText('The project is busy with something else just now. Try again in a moment.')).toBeTruthy();
+  });
+});

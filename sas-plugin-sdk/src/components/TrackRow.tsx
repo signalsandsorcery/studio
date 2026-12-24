@@ -778,7 +778,7 @@ export function TrackRow({
           deleteConfirm?.message ?? (
             <>
               <span className="text-sas-text">{track.name?.trim() || 'This track'}</span> will be
-              permanently removed from this scene. This cannot be undone.
+              deleted from this scene. Undo brings it back.
             </>
           )
         }

@@ -295,8 +295,8 @@ describe('VerticalSceneNavigator', () => {
       expect(onSceneDelete).not.toHaveBeenCalled();
     });
 
-    it('should show the scene name and standard "cannot be undone" messaging in the modal', () => {
-      render(
+    it('should show the scene name, and whether Undo brings the scene back, in the modal', () => {
+      const { rerender } = render(
         <VerticalSceneNavigator
           {...defaultProps}
           activeSceneId="scene-1"
@@ -309,6 +309,8 @@ describe('VerticalSceneNavigator', () => {
       const message = screen.getByTestId('scene-delete-confirm-message');
       expect(message.textContent).toContain('Intro'); // active scene's name
       expect(message.textContent).toContain('cannot be undone');
+      rerender(<VerticalSceneNavigator {...defaultProps} activeSceneId="scene-1" undoRestoresScene />);
+      expect(message.textContent).toMatch(/with its chords and its tracks\. Undo brings it back\.$/);
     });
 
     it('should call onSceneDelete when the modal is confirmed', () => {
