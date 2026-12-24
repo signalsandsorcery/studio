@@ -31,7 +31,7 @@ with `LEGACY_DB_RETIRED`, D-672).
 
 The designer lives in SDK panel-core (`sas-plugin-sdk/src/panel-core/useGeneratorPanelCore.tsx:822-827` gate,
 `GeneratorPanelShell.tsx:579-581` render) and is wired two ways: synth, bass and pad enable the shell flag; drum, instrument
-and loops import `TransitionDesigner` directly; ensemble and arpeggiator opt out. `src/main/services/transition-designer-service.ts:105`
+and loops import `TransitionDesigner` directly; ensemble and arpeggiator opt out. `src/main/services/core-transitions.ts:55`
 lists the families synth/drum/instrument/loops.
 
 - MIDI panels: crossfade pairs and fades, two tracks sharing one generated part with per-layer sounds copied from the

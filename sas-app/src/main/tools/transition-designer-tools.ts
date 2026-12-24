@@ -5,9 +5,8 @@
  * (same-plugin pairing, shared inpainted bridge MIDI, dual copied sounds,
  * equal-power volume automation), orphan fades (one-empty-endpoint inpaint),
  * loops audio transitions (crossfade/fade/stutter/chopped/delay), and safe
- * removal. Orchestration lives in
- * `src/main/services/transition-designer-service.ts`; these definitions own
- * the gates, selector resolution, validation matrix, and envelopes.
+ * removal. The work is done in `core/core-transition-handlers.ts`; these
+ * definitions own the names, the inputs and what an older project answers.
  *
  * All three are PROJECT-scoped (they span from/target/transition scenes —
  * AUTO_BIND_SCENE_ID would wrongly rebind) and deferred (reached via

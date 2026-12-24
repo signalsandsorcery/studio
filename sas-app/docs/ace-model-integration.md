@@ -231,8 +231,7 @@ path comes for free.
 
 ### 2. Build the prompt
 
-`transition-designer-service.ts` → `buildTransitionMusicalContext(db, projectId,
-dbSceneId)` already assembles the exact "Musical Context:" block (key/mode, BPM,
+`core-transitions.ts` → `coreTransitionContextBlock(sceneId)` already assembles the exact "Musical Context:" block (key/mode, BPM,
 time-sig, bars, genre, chord summary, scene contract) for a transition scene;
 `getSceneKeyLabel(fromSceneId/toSceneId)` gives the endpoint keys. Optionally run
 the bounce through `/understand` for an auto-caption. v1.5 metadata control carries
@@ -252,7 +251,7 @@ Two proven shapes; the spike picks one:
 
 ### 4. Host the result
 
-Copy the **`placeLoopInTransition()`** template verbatim (it already does this for
+Follow **`coreCreateLoopTransitionLayer()`** in `core-transitions.ts` (it already does this for
 stutter/chopped loop effects): rendered WAV → register in the sample library →
 `createSampleTrackInScene()` → `engine.addAudioClip(engineTrackId, path, 0)` → the
 ACE render appears as a **loop card in the transition's loops lane**, sitting beside

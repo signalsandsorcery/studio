@@ -1,11 +1,6 @@
 /**
- * Tests for the Transition Designer agent tools (Phase T).
- *
- * The orchestration service is mocked (its own suite covers the real DB/engine
- * work — transition-designer-service.test.ts); these tests pin the tool layer:
- * gates, transition-scene resolution rules, the validation matrix,
- * clarification payload shapes, the async-job envelope (real JobManager), and
- * transition_remove's table+meta cleanup contract.
+ * The Transition Designer's agent tools outside a core project: their gates, the checks of their inputs, and that they
+ * refuse there. What they do on a core project is tested in core-transitions.j3.
  */
 
 const mockProjectBindingService = {
@@ -31,40 +26,6 @@ jest.mock('../../services/transition-render-lock', () => ({
   isTransitionRenderInProgress: () => mockIsRendering(),
 }));
 
-// SQL-dispatching light DB mock — transition_remove reads member rows by id.
-const dbRows = new Map<string, Record<string, unknown>>();
-
-const mockService = {
-  readSceneRow: jest.fn<any>(),
-  listTransitionScenes: jest.fn<any>(),
-  readTransitionMetas: jest.fn<any>(),
-  loadScenePool: jest.fn<any>(),
-  countFamilyMembers: jest.fn<any>(),
-  findMemberTable: jest.fn<any>(),
-  removeTransitionMembers: jest.fn<any>(),
-  runTransitionCrossfade: jest.fn<any>(),
-  runTransitionFade: jest.fn<any>(),
-};
-jest.mock('../../services/transition-designer-service', () => ({
-  MAX_TRACKS_PER_FAMILY: 16,
-  FAMILY_PLUGIN_IDS: {
-    synth: '@signalsandsorcery/synth-generator',
-    drum: '@signalsandsorcery/drum-generator',
-    instrument: '@signalsandsorcery/instrument-generator',
-    loops: '@signalsandsorcery/loops',
-  },
-  TRANSITION_FAMILIES: ['synth', 'drum', 'instrument', 'loops'],
-  readSceneRow: (...args: unknown[]) => mockService.readSceneRow(...args),
-  listTransitionScenes: (...args: unknown[]) => mockService.listTransitionScenes(...args),
-  readTransitionMetas: (...args: unknown[]) => mockService.readTransitionMetas(...args),
-  loadScenePool: (...args: unknown[]) => mockService.loadScenePool(...args),
-  countFamilyMembers: (...args: unknown[]) => mockService.countFamilyMembers(...args),
-  findMemberTable: (...args: unknown[]) => mockService.findMemberTable(...args),
-  removeTransitionMembers: (...args: unknown[]) => mockService.removeTransitionMembers(...args),
-  runTransitionCrossfade: (...args: unknown[]) => mockService.runTransitionCrossfade(...args),
-  runTransitionFade: (...args: unknown[]) => mockService.runTransitionFade(...args),
-}));
-
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
   transition_add_crossfade,
@@ -75,29 +36,6 @@ import {
 import { JobManager } from '../../services/job-manager';
 import { wait_for_job } from '../job-tools';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
-
-const TR_SCENE = {
-  dbSceneId: 'db-tr',
-  name: 'Verse → Drop',
-  sceneType: 'transition' as const,
-  fromSceneId: 'db-from',
-  toSceneId: 'db-to',
-  bars: 4,
-  timeSignature: '4/4',
-};
-
-function poolTrack(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
-  return {
-    dbId: 'src-a',
-    engineTrackId: 'eng-src-a',
-    name: 'Verse Bass',
-    role: 'bass',
-    family: 'synth',
-    pluginId: '@signalsandsorcery/synth-generator',
-    used: false,
-    ...overrides,
-  };
-}
 
 function resetJobMgr(): void {
   const mgr = JobManager.getInstance();
@@ -140,7 +78,6 @@ async function driveJob(
 beforeEach(() => {
   jest.clearAllMocks();
   resetJobMgr();
-  dbRows.clear();
   mockIsRendering.mockReturnValue(false);
 
   mockProjectBindingService.getCurrentProject.mockReturnValue({
@@ -150,54 +87,6 @@ beforeEach(() => {
   });
   mockEngine.getSceneList.mockResolvedValue({ ok: true, data: [] });
   mockEngine.getTrackList.mockResolvedValue({ ok: true, data: [] });
-
-  // Default world: the ACTIVE scene is the transition.
-  mockService.readSceneRow.mockImplementation((_db: unknown, _pid: unknown, id: unknown) =>
-    id === 'db-tr' ? TR_SCENE : null,
-  );
-  mockService.listTransitionScenes.mockReturnValue([TR_SCENE]);
-  mockService.readTransitionMetas.mockReturnValue({ pairs: [], fades: [], usedSourceDbIds: new Set() });
-  mockService.countFamilyMembers.mockReturnValue(0);
-  mockService.loadScenePool.mockImplementation((_db: unknown, _pid: unknown, sceneId: unknown) => {
-    if (sceneId === 'db-from') {
-      return [
-        poolTrack(),
-        poolTrack({ dbId: 'src-pad', engineTrackId: 'eng-src-pad', name: 'Warm Pad', role: 'pads' }),
-        poolTrack({ dbId: 'src-loop-a', engineTrackId: 'eng-loop-a', name: 'Break Loop', role: null, family: 'loops', pluginId: '@signalsandsorcery/loops' }),
-      ];
-    }
-    if (sceneId === 'db-to') {
-      return [
-        poolTrack({ dbId: 'src-b', engineTrackId: 'eng-src-b', name: 'Drop Bass' }),
-        poolTrack({ dbId: 'src-loop-b', engineTrackId: 'eng-loop-b', name: 'Drop Loop', role: null, family: 'loops', pluginId: '@signalsandsorcery/loops' }),
-      ];
-    }
-    return [];
-  });
-  mockService.runTransitionCrossfade.mockResolvedValue({
-    groupId: 'layer-o',
-    family: 'synth',
-    sliderPos: 0.5,
-    originLayer: { dbId: 'layer-o', engineTrackId: 'eng-layer-o', name: 'Verse Bass (xf out)', soundLabel: 'Sub' },
-    targetLayer: { dbId: 'layer-t', engineTrackId: 'eng-layer-t', name: 'Drop Bass (xf in)', soundLabel: 'Reese' },
-    noteCount: 12,
-    transitionSceneId: 'db-tr',
-  });
-  mockService.runTransitionFade.mockResolvedValue({
-    family: 'synth',
-    direction: 'out',
-    gesture: 'volume',
-    effect: 'fade',
-    sliderPos: 0.5,
-    layer: { dbId: 'layer-f', engineTrackId: 'eng-layer-f', name: 'Warm Pad (fade out)', soundLabel: 'Air' },
-    noteCount: 8,
-    transitionSceneId: 'db-tr',
-  });
-  mockService.findMemberTable.mockReturnValue('tracks');
-  mockService.removeTransitionMembers.mockResolvedValue({
-    removedTrackDbIds: ['layer-o', 'layer-t'],
-    freedSourceDbIds: ['src-a', 'src-b'],
-  });
 });
 
 describe('transition_add_crossfade — gates + validation matrix', () => {
@@ -235,13 +124,10 @@ describe('off a core project (the retired music DB)', () => {
     expect(queued.changes?.jobId).toBeDefined();
     expect(jobStatus).toBe('failed');
     expect(jobError).toContain(`${name}: the active transition`);
-    expect(mockService.runTransitionCrossfade).not.toHaveBeenCalled();
-    expect(mockService.runTransitionFade).not.toHaveBeenCalled();
   });
 
   it('transition_remove refuses, removing nothing', async () => {
     await expect(transition_remove.handler({ target: 'layer-o' })).rejects.toBeInstanceOf(LegacyDatabaseRetiredError);
-    expect(mockService.removeTransitionMembers).not.toHaveBeenCalled();
   });
 });
 
