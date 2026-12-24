@@ -17,40 +17,43 @@ type Lab = { electronAPI: {
 } };
 type SlowTimers = { slowTimers?: () => void; realTimeout?: (run: () => void, ms: number) => unknown };
 
-/** Scenes of two seconds, each with one bass note held all through it. */
-async function longSong(page: Page, scenes: number): Promise<void> {
+/** Scenes of two seconds, each with one bass note held all through it, on each of its tracks. */
+async function longSong(page: Page, scenes: number, tracks = 1): Promise<void> {
   await openNewProject(page, 'Long');
-  await page.evaluate(async ([bass, count]) => {
+  await page.evaluate(async ([bass, count, each]) => {
     const { deck, pluginHost, projectBinding } = (window as unknown as Lab).electronAPI;
     await deck.setGlobalBPM(240);
     for (let i = 0; i < count; i += 1) {
       const scene = i ? (await projectBinding.createScene(`Part ${i + 1}`)).sceneId : (await projectBinding.getCurrentProject()).project.activeSceneId;
-      const { id } = await pluginHost.invoke<{ id: string }>(bass, 'createTrack', [{ name: `Low ${i + 1}` }], scene);
-      await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] }], scene);
+      for (let t = 0; t < each; t += 1) {
+        const { id } = await pluginHost.invoke<{ id: string }>(bass, 'createTrack', [{ name: `Low ${i + 1}` }], scene);
+        await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: 40 + t, velocity: 110, startBeat: 0, durationBeats: 16 }] }], scene);
+      }
     }
-  }, [BASS, scenes] as const);
+  }, [BASS, scenes, tracks] as const);
   await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
-/** Plays 36 seconds of the song: each of them is heard. */
-async function heardAllThrough(page: Page): Promise<void> {
+/** Plays so many seconds of the song: each of them is heard. `meanwhile` is begun when the song plays. */
+async function heardAllThrough(page: Page, seconds = 36, meanwhile?: () => Promise<void>): Promise<void> {
   await page.getByTestId('arrangement-play').click();
   await expect(page.getByTestId('arrangement-play'), 'it does not wait for the whole song').toHaveText('Stop', { timeout: 8000 });
+  await meanwhile?.();
   /** The loudest of each second. */
-  const levels = await page.evaluate(async () => {
+  const levels = await page.evaluate(async (time) => {
     const { electronAPI: { masterMonitor }, slowTimers, realTimeout = setTimeout } = window as unknown as Lab & SlowTimers;
     slowTimers?.();
     const heard: number[] = [];
-    for (const start = performance.now(); performance.now() - start < 36_000;) {
+    for (const start = performance.now(); performance.now() - start < time;) {
       const second = Math.floor((performance.now() - start) / 1000);
       const { leftDb } = await masterMonitor.getLevels();
       heard[second] = Math.max(heard[second] ?? -120, Math.round(leftDb));
-      await new Promise((resolve) => { realTimeout(resolve, 20); });
+      await new Promise((resolve) => { realTimeout(() => resolve(undefined), 20); });
     }
     return Array.from(heard, (db) => db ?? -120);
-  });
-  expect(levels.length).toBeGreaterThan(34);
+  }, seconds * 1000);
+  expect(levels.length).toBeGreaterThan(seconds - 2);
   expect(levels.filter((db) => db < -40), `each second is heard: ${levels.join(' ')}`).toEqual([]);
 }
 
@@ -58,6 +61,35 @@ test('long-song: the parts made while it plays follow without a hole @web', asyn
   test.setTimeout(150_000);
   await longSong(page, 20);
   await heardAllThrough(page);
+});
+
+test('long-song: they follow also while a file is made of the song, on a slow computer of two cores @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Each track takes 0.16 s to make, so the song needs two thirds of the one thread that works beside the sound. The file
+  // has another rate than the song, as on many computers, so neither can use what was made for the other.
+  await page.addInitScript(() => {
+    HTMLAnchorElement.prototype.click = () => undefined;
+    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 2 });
+    const Context = window.AudioContext;
+    window.AudioContext = class extends Context { constructor(options?: AudioContextOptions) { super({ ...options, sampleRate: 44_100 }); } };
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      private turn: Promise<unknown> = Promise.resolve();
+      postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
+        const send = (): void => super.postMessage(message, transfer as Transferable[]);
+        if (typeof message !== 'object' || !message || !('job' in message)) return send();
+        this.turn = this.turn.then(() => new Promise((resolve) => { setTimeout(resolve, 160); })).then(send);
+      }
+    };
+  });
+  await longSong(page, 12, 8);
+  await heardAllThrough(page, 18, async () => {
+    await page.getByRole('button', { name: 'Export…' }).click();
+    await page.getByTestId('export-start').click();
+    await expect(page.getByTestId('export-progress')).toBeVisible();
+  });
+  await expect(page.getByTestId('export-failed')).toHaveCount(0);
+  await expect(page.getByTestId('export-done'), 'the file is made too').toBeVisible({ timeout: 30_000 });
 });
 
 test('long-song: they follow also in a hidden page, whose timers fire once a minute @web', async ({ page }) => {
