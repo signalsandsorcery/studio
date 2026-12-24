@@ -56,6 +56,14 @@ test('long-song: the parts made while it plays follow without a hole @web', asyn
 test('long-song: the export shows how far it is, and Cancel works at once @web', async ({ page }) => {
   test.setTimeout(120_000);
   await longSong(page, 20);
+  // The export writes these scenes in less than a second, before the dialog looks twice. Here each part takes a while longer.
+  await page.evaluate(() => {
+    const render = OfflineAudioContext.prototype.startRendering;
+    OfflineAudioContext.prototype.startRendering = async function (this: OfflineAudioContext) {
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      return render.call(this);
+    };
+  });
   await page.getByRole('button', { name: 'Export…' }).click();
   await page.evaluate(() => {
     const seen: string[] = [];
