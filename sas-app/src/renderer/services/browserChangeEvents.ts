@@ -16,6 +16,8 @@ export type Unsubscribe = () => void;
 export interface DomainEventMessage {
   type: string;
   timestamp: number;
+  /** Always the person at the page: nobody else can edit on Web. The page keeps its notices for others' edits. */
+  provenance: 'user';
   payload: Record<string, unknown>;
 }
 
@@ -94,12 +96,11 @@ export class BrowserChangeEvents {
   documentChanged(projectId: string, scope: readonly string[]): void {
     const fromSeq = this.seq;
     this.seq += 1;
-    const event: DomainEventMessage = {
+    this.send({
       type: CORE_DOCUMENT_CHANGED,
       timestamp: Date.now(),
       payload: { projectId, seq: this.seq, fromSeq, scope: [...scope], actor: null, actors: [], reason: 'intent' },
-    };
-    this.send(event);
+    });
   }
 
   /** A scene's level moved other than by its own fader: Undo, Redo. */
@@ -112,7 +113,8 @@ export class BrowserChangeEvents {
     this.send({ type, timestamp: Date.now(), payload: pluginId === undefined ? {} : { pluginId } });
   };
 
-  private send(event: DomainEventMessage): void {
+  private send(change: Omit<DomainEventMessage, 'provenance'>): void {
+    const event: DomainEventMessage = { ...change, provenance: 'user' };
     for (const entry of [...this.domain]) {
       if (entry.filterType && entry.filterType !== event.type) continue;
       deliver('domain event', () => entry.callback(event));

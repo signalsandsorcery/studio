@@ -63,6 +63,8 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await page.getByTestId('settings-done').click();
 
   let section = await openRecorder(page);
+  // The person who used the switch needs no notice of it.
+  await expect(page.getByText('Plugin enabled')).toHaveCount(0);
   // The panel leads to where a microphone is chosen.
   await section.getByTestId('recorder-open-audio-settings').click();
   await page.getByTestId('web-microphone-select').selectOption('desk');
