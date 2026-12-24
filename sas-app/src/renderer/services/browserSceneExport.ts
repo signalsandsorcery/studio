@@ -25,7 +25,7 @@ import type { BrowserSceneRecord } from './browserProjectPersistence';
 import { sceneShapes } from './browserSceneMix';
 import { renderOffline } from './browserLoadWatch';
 
-const RATE = 48000;
+export const SCENE_RATE = 48000;
 /** The Core measures its level over blocks of this many frames. */
 const BLOCK = 2048;
 const TARGET_DB = -14;
@@ -44,7 +44,7 @@ export function exportedTracks<T extends Pick<BrowserPluginTrack, 'muted' | 'alt
 }
 
 /** The file's bytes: the Core's level, its ceiling, then the scene's level. */
-export function sceneWav(left: Float32Array, right: Float32Array, levelDb: number, sampleRate = RATE): Uint8Array {
+export function sceneWav(left: Float32Array, right: Float32Array, levelDb: number, sampleRate = SCENE_RATE): Uint8Array {
   const levels: number[] = [];
   for (let from = 0; from < left.length; from += BLOCK) {
     for (const channel of [left, right]) {
@@ -88,18 +88,18 @@ function measured(wav: Uint8Array): { durationSeconds: number; fileSizeBytes: nu
 export async function renderScene(scene: BrowserSceneRecord, tracks: readonly BrowserPluginTrack[], bpm: number): Promise<[Float32Array, Float32Array]> {
   const barQn = barsToQn(1, scene.timeSignature);
   const bars = clampSceneBars(scene.bars);
-  const frames = Math.round(barsToSeconds(bars, bpm, scene.timeSignature) * RATE);
+  const frames = Math.round(barsToSeconds(bars, bpm, scene.timeSignature) * SCENE_RATE);
   const layers: Array<{ track: BrowserPluginTrack; sound: AudioBuffer }> = [];
   for (const track of tracks) {
-    const sound = await renderLayer(track, scene, bpm, RATE);
+    const sound = await renderLayer(track, scene, bpm, SCENE_RATE);
     if (sound) layers.push({ track, sound });
   }
   if (layers.length === 0) throw Error('This scene has nothing to hear yet.');
 
   const mixer = new BrowserMixer();
   // The effects hold the sound back a little: that much more is made, and cut from the start.
-  const wait = Math.ceil(RATE / 10);
-  const ctx = new OfflineAudioContext(2, frames + wait, RATE);
+  const wait = Math.ceil(SCENE_RATE / 10);
+  const ctx = new OfflineAudioContext(2, frames + wait, SCENE_RATE);
   try {
     mixer.attach(ctx, ctx.destination);
     mixer.build(() => {
@@ -128,7 +128,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
       }
     });
     if (!(await mixer.shapesReady())) throw Error('The ducking and curves could not be loaded. Try again.');
-    const late = Math.round(mixer.latency() * RATE);
+    const late = Math.round(mixer.latency() * SCENE_RATE);
     if (late > wait) throw Error('The effects hold the sound back too long.');
     const made = await renderOffline(ctx);
     return [made.getChannelData(0).slice(late, late + frames), made.getChannelData(1).slice(late, late + frames)];

@@ -1,0 +1,127 @@
+/** How loud sound is to the ear: ITU-R BS.1770, K-weighted. Channels are full scale at 1. */
+
+interface Biquad {
+  b: readonly [number, number, number];
+  a: readonly [number, number];
+}
+
+/** The two K-weighting filters for a sample rate: a high shelf, then a high-pass. */
+function kWeighting(rate: number): readonly [Biquad, Biquad] {
+  const section = (f0: number, q: number): { k: number; q: number; a0: number; a: readonly [number, number] } => {
+    const k = Math.tan((Math.PI * f0) / rate);
+    const a0 = 1 + k / q + k * k;
+    return { k, q, a0, a: [(2 * (k * k - 1)) / a0, (1 - k / q + k * k) / a0] };
+  };
+  const s = section(1681.974450955533, 0.7071752369554196);
+  const vh = 10 ** (3.999843853973347 / 20);
+  const vb = vh ** 0.4996667741545416;
+  const shelf: Biquad = {
+    b: [(vh + (vb * s.k) / s.q + s.k * s.k) / s.a0, (2 * (s.k * s.k - vh)) / s.a0, (vh - (vb * s.k) / s.q + s.k * s.k) / s.a0],
+    a: s.a,
+  };
+  return [shelf, { b: [1, -2, 1], a: section(38.13547087602444, 0.5003270373238773).a }];
+}
+
+function filter(x: Float64Array, f: Biquad): void {
+  let z1 = 0;
+  let z2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    const y = f.b[0] * v + z1;
+    z1 = f.b[1] * v - f.a[0] * y + z2;
+    z2 = f.b[2] * v - f.a[1] * y;
+    x[i] = y;
+  }
+}
+
+/** The K-weighted power of each frame, all channels together. */
+export function kWeightedPower(channels: readonly ArrayLike<number>[], sampleRate: number): Float64Array {
+  const filters = kWeighting(sampleRate);
+  const power = new Float64Array(channels[0]?.length ?? 0);
+  for (const channel of channels) {
+    const x = Float64Array.from(channel);
+    for (const f of filters) filter(x, f);
+    for (let i = 0; i < x.length; i++) power[i] += x[i] * x[i];
+  }
+  return power;
+}
+
+const lufs = (power: number): number => -0.691 + 10 * Math.log10(power);
+
+/** Blocks of 400 ms, a new one every 100 ms. */
+const [BLOCK_SEC, STEP_SEC] = [0.4, 0.1];
+/** Blocks quieter than this, and then those this far below the rest, are pauses and not loudness. */
+const [SILENT_LUFS, BELOW_LU] = [-70, 10];
+
+/** The integrated loudness in LUFS, or null when there is nothing but silence, or less than a block of sound. */
+export function integratedLoudness(power: Float64Array, sampleRate: number): number | null {
+  const block = Math.round(BLOCK_SEC * sampleRate);
+  const step = Math.round(STEP_SEC * sampleRate);
+  const blocks: number[] = [];
+  for (let from = 0; from + block <= power.length; from += step) {
+    let sum = 0;
+    for (let i = from; i < from + block; i++) sum += power[i];
+    if (sum > 0 && lufs(sum / block) > SILENT_LUFS) blocks.push(sum / block);
+  }
+  const mean = (all: readonly number[]): number => all.reduce((sum, x) => sum + x, 0) / all.length;
+  if (blocks.length === 0) return null;
+  const gate = lufs(mean(blocks)) - BELOW_LU;
+  return lufs(mean(blocks.filter((x) => lufs(x) > gate)));
+}
+
+const HIT_BEFORE_SEC = 0.005;
+const HIT_AFTER_SEC = 0.08;
+
+/**
+ * How loud the hits at `onsetsSec` are: the median of the loudness from 5 ms before to 80 ms after each one. That stretch
+ * holds the attack and the body, so a long tail does not count, and the median ignores a fill or a ghost hit. Null when
+ * nothing is heard at any hit.
+ */
+export function hitLoudness(power: Float64Array, sampleRate: number, onsetsSec: readonly number[]): number | null {
+  const levels: number[] = [];
+  for (const t of onsetsSec) {
+    const from = Math.max(0, Math.round((t - HIT_BEFORE_SEC) * sampleRate));
+    const to = Math.min(power.length, Math.round((t + HIT_AFTER_SEC) * sampleRate));
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += power[i];
+    if (to > from && sum > 0) levels.push(lufs(sum / (to - from)));
+  }
+  if (levels.length === 0) return null;
+  levels.sort((a, b) => a - b);
+  const mid = levels.length >> 1;
+  return levels.length % 2 === 1 ? levels[mid] : (levels[mid - 1] + levels[mid]) / 2;
+}
+
+const [OVERSAMPLED, HALF_TAPS] = [4, 12];
+/** A windowed sinc for each place between two samples. */
+const between = Array.from({ length: OVERSAMPLED - 1 }, (_, p) => {
+  const at = (p + 1) / OVERSAMPLED;
+  const taps = Array.from({ length: 2 * HALF_TAPS }, (__, i) => {
+    const x = i - HALF_TAPS + 1 - at;
+    return (Math.sin(Math.PI * x) / (Math.PI * x)) * Math.cos((Math.PI * x) / (2 * HALF_TAPS)) ** 2;
+  });
+  const sum = taps.reduce((a, b) => a + b, 0);
+  return taps.map((tap) => tap / sum);
+});
+
+/** The highest level the sound reaches, also between its samples (four times oversampled), in dBTP. Null in silence. */
+export function truePeakDb(channels: readonly ArrayLike<number>[]): number | null {
+  let peak = 0;
+  for (const x of channels) {
+    for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  }
+  if (peak === 0) return null;
+  // Between two samples it can be higher only where they are near the peak already.
+  const near = peak / 2;
+  for (const x of channels) {
+    for (let i = 0; i + 1 < x.length; i++) {
+      if (Math.abs(x[i]) < near && Math.abs(x[i + 1]) < near) continue;
+      for (const taps of between) {
+        let y = 0;
+        for (let t = 0; t < taps.length; t++) y += taps[t] * (x[i + t - HALF_TAPS + 1] ?? 0);
+        peak = Math.max(peak, Math.abs(y));
+      }
+    }
+  }
+  return 20 * Math.log10(peak);
+}

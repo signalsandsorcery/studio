@@ -18,6 +18,8 @@ export interface ArrangementPlayback {
   position(): number;
   levels(): ArrangementLevelsEvent;
   mix(silent: ReadonlySet<string>): void;
+  /** Without: the scenes play at 0 dB, whatever their own levels are. */
+  sceneLevels(without: boolean): void;
   /** Ends the notes. What the effects still hold rings on until it is silent, or until `wanted` says no. */
   end(wanted: () => boolean): void;
   /** Ends all of it at once, without a click. */
@@ -30,9 +32,24 @@ const [TAIL_FLOOR_DB, TAIL_QUIET_MS, TAIL_MOST_MS, TAIL_STEP_MS] = [-90, 1000, 2
 /** Play begins when the parts of its first seconds are made. The others are made while it plays, this long before their turn. */
 const [FIRST_SECONDS, AHEAD_SECONDS] = [2, 20];
 
+/** A stretch of the song in frames, `start` in it and `end` not. */
+interface Span { start: number; end: number }
+/** One pass over the song or over the loop: the frames `start` to `end` are heard `shift` frames later than in the song. */
+interface Pass extends Span { shift: number }
+interface Turn { part: SongPart; pass: Pass; at: number }
+
+/** The loop's bounds in whole frames inside the song, or null when nothing is left of it. */
+export function loopSpan(loop: { startBeat: number; endBeat: number }, bpm: number, sampleRate: number, frames: number): Span | null {
+  const at = (beat: number): number => Math.min(frames, Math.max(0, Math.round((beat * 60 * sampleRate) / bpm)));
+  const span = { start: at(loop.startBeat), end: at(loop.endBeat) };
+  return span.end > span.start ? span : null;
+}
+
+/** `loop`, in quarter notes, repeats once the playhead gets to its end. A Play from behind it goes on to the end of the song. */
 export async function playArrangement(
   engine: BrowserAudioEngine, project: BrowserProjectState, catalog: SceneCatalog, bpm: number,
   fromSeconds: number, signal: AbortSignal, ended: () => void, lacking: (what: string) => void,
+  loop: { startBeat: number; endBeat: number } | null = null,
 ): Promise<ArrangementPlayback> {
   const ctx = engine.ensureContext();
   if (!ctx || await engine.resume() !== 'running') throw Error('Audio is unavailable. Try Play again.');
@@ -44,6 +61,8 @@ export async function playArrangement(
   const total = plan.frames;
   const requested = Math.round(fromSeconds * sampleRate);
   const from = requested >= total ? 0 : requested;
+  const asked = loop && loopSpan(loop, bpm, sampleRate, total);
+  const again = asked && from < asked.end ? asked : null;
 
   const bus = ctx.createGain();
   const splitter = ctx.createChannelSplitter(2);
@@ -52,10 +71,24 @@ export async function playArrangement(
   splitter.connect(left, 0);
   splitter.connect(right, 1);
 
-  /** The parts that are not made yet, in order, and those in the graph now. */
-  const waiting = songParts(plan).filter(({ end: last }) => last > from);
-  const playing = new Set<{ part: SongPart; mix: SongMix }>();
+  // The passes of a short loop are many: fewer of them wait in the graph.
+  const ahead = sampleRate * (again ? Math.max(5, Math.min(AHEAD_SECONDS, (2 * (again.end - again.start)) / sampleRate)) : AHEAD_SECONDS);
+  /** What is still to come, in order, and the parts in the graph now, each with the frame at which its last pass is over. */
+  const parts = songParts(plan);
+  const waiting: Turn[] = [];
+  const playing = new Set<{ part: SongPart; mix: SongMix; until: number }>();
+  let next: Pass | null = { start: from, end: again?.end ?? total, shift: 0 };
+  /** Line up the passes that begin before `until`. */
+  const lineUp = (until: number): void => {
+    while (next && next.start + next.shift < until) {
+      const pass: Pass = next;
+      waiting.push(...parts.filter((part) => part.end > pass.start && part.start < pass.end)
+        .map((part) => ({ part, pass, at: Math.max(part.start, pass.start) + pass.shift })).sort((a, b) => a.at - b.at));
+      next = again && { ...again, shift: pass.end + pass.shift - again.start };
+    }
+  };
   let silent: ReadonlySet<string> | null = null;
+  let withoutLevels = false;
   const missing = new Map<string, TrackNotMade>();
   const making = new AbortController();
   const aborted = (): boolean => signal.aborted || making.signal.aborted;
@@ -65,36 +98,44 @@ export async function playArrangement(
   const now = (): number => Math.ceil((ctx.currentTime + 0.05) * sampleRate);
 
   /** Put a part's sound in the graph. Late, it joins where the song is by now. */
-  const put = async (part: SongPart, layers: Awaited<ReturnType<typeof makePart>>): Promise<(() => void) | null> => {
-    if (!layers.length) return null;
-    const mix = mixSong(ctx, bus, plan, layers);
-    const entry = { part, mix };
-    playing.add(entry);
-    if (silent) mix.mix(silent);
-    await mix.ready();
+  const put = async ({ part, pass }: Turn): Promise<(() => void) | null> => {
+    const until = Math.min(part.end, pass.end) + pass.shift;
+    // In a loop a part is there already: its effects ring on into the next pass.
+    let entry = [...playing].find((one) => one.part === part);
+    if (!entry) {
+      const layers = await makePart(plan, part, making.signal, lacks);
+      signal.throwIfAborted();
+      if (!layers.length) return null;
+      entry = { part, mix: mixSong(ctx, bus, plan, layers), until };
+      playing.add(entry);
+      if (silent) entry.mix.mix(silent);
+      if (withoutLevels) entry.mix.sceneLevels(true);
+      await entry.mix.ready();
+    }
+    entry.until = Math.max(entry.until, until);
+    const { mix } = entry;
     return () => {
       if (origin === null || aborted()) return;
       // What its effects hold back is taken off, so every part is heard in its place.
-      const own = origin - Math.round(mix.latency * sampleRate);
-      mix.start(own, Math.max(from, now() - own));
+      const own = origin + pass.shift - Math.round(mix.latency * sampleRate);
+      mix.start(own, Math.max(pass.start, now() - own), again ? pass.end : undefined);
     };
   };
   const clear = (all: boolean): void => {
     for (const entry of playing) {
-      const over = origin !== null && ctx.currentTime * sampleRate > origin + entry.part.end + RING_SECONDS * sampleRate;
+      const over = origin !== null && ctx.currentTime * sampleRate > origin + entry.until + RING_SECONDS * sampleRate;
       if (!all && !over) continue;
       entry.mix.close();
       playing.delete(entry);
     }
   };
-  /** Make the parts that begin before `until`, one after the other. */
+  /** Make what begins before `until`, one after the other. */
   const make = async (until: number): Promise<(() => void)[]> => {
     const starts: (() => void)[] = [];
-    while (waiting.length > 0 && waiting[0].start < until) {
-      const part = waiting.shift()!;
-      const layers = await makePart(plan, part, making.signal, lacks);
+    lineUp(until);
+    while (waiting.length > 0 && waiting[0].at < until) {
+      const start = await put(waiting.shift()!);
       signal.throwIfAborted();
-      const start = await put(part, layers);
       if (start) starts.push(start);
     }
     return starts;
@@ -135,18 +176,20 @@ export async function playArrangement(
   try {
     let starts = await make(from + FIRST_SECONDS * sampleRate);
     // A song that begins with nothing that can be heard here still says so at once when that is all there is.
-    if (!starts.length && !waiting.length) throw [...missing.values()][0] ?? Error('Add notes to an arranged layer before playing.');
+    if (!starts.length && !waiting.length && (!again || missing.size > 0)) throw [...missing.values()][0] ?? Error('Add notes to an arranged layer before playing.');
     signal.throwIfAborted();
     told = missing.size;
     origin = now() + Math.ceil(MOST_LATENCY_SECONDS * sampleRate) - from;
     for (const start of starts) start();
     starts = [];
-    last = ctx.createConstantSource();
-    last.offset.value = 0;
-    last.connect(bus);
-    last.onended = ended;
-    last.start((origin + from) / sampleRate);
-    last.stop((origin + total) / sampleRate);
+    if (!again) {
+      last = ctx.createConstantSource();
+      last.offset.value = 0;
+      last.connect(bus);
+      last.onended = ended;
+      last.start((origin + from) / sampleRate);
+      last.stop((origin + total) / sampleRate);
+    }
     if (ctx.currentTime * sampleRate > origin + from) throw Error('Arrangement preparation ran late. Try Play again.');
     bus.connect(out);
   } catch (error) {
@@ -160,8 +203,9 @@ export async function playArrangement(
     if (busy || aborted() || origin === null) return;
     busy = true;
     try {
-      const until = ctx.currentTime * sampleRate - origin + AHEAD_SECONDS * sampleRate;
-      while (waiting.length > 0 && waiting[0].start < until) for (const start of await make(waiting[0].start + 1)) start();
+      const until = ctx.currentTime * sampleRate - origin + ahead;
+      lineUp(until);
+      while (waiting.length > 0 && waiting[0].at < until) for (const start of await make(waiting[0].at + 1)) start();
       if (missing.size > told) {
         lacking([...missing.values()].slice(told).map((one) => one.message).join(' '));
         told = missing.size;
@@ -186,8 +230,11 @@ export async function playArrangement(
   lookAhead();
 
   const heardFrom = origin;
-  const position = (): number =>
-    Math.max(from, Math.min(total, Math.round(ctx.currentTime * sampleRate) - heardFrom)) / sampleRate;
+  const position = (): number => {
+    const heard = Math.max(from, Math.round(ctx.currentTime * sampleRate) - heardFrom);
+    const place = again && heard >= again.end ? again.start + ((heard - again.end) % (again.end - again.start)) : Math.min(total, heard);
+    return place / sampleRate;
+  };
   const samples = new Float32Array(left.fftSize);
   const peak = (node: AnalyserNode): number => {
     node.getFloatTimeDomainData(samples);
@@ -219,6 +266,10 @@ export async function playArrangement(
     silent = now;
     for (const one of playing) one.mix.mix(now);
   };
+  const sceneLevels = (without: boolean): void => {
+    withoutLevels = without;
+    for (const one of playing) one.mix.sceneLevels(without);
+  };
   const end = (wanted: () => boolean): void => {
     cutNotes();
     const since = performance.now();
@@ -230,5 +281,5 @@ export async function playArrangement(
     }, TAIL_STEP_MS);
   };
   const notice = [...missing.values()].slice(0, told).map((one) => one.message).join(' ') || undefined;
-  return { notice, position, levels, mix, end, stop };
+  return { notice, position, levels, mix, sceneLevels, end, stop };
 }

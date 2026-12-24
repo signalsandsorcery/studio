@@ -99,6 +99,7 @@ import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
 import { EXPORT_TOOL, runExportTool, type ExportToolHost } from './browserExportTool';
 import { exportSceneFile } from './browserSceneExport';
+import type { SceneLevelWrite } from './browserSceneMatch';
 import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
 import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
@@ -1065,7 +1066,10 @@ function createBrowserElectronAPI() {
     window.addEventListener('pagehide', storeStepsNow);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
   }
-  const arrangement = createBrowserArrangement(session, audioEngine, () => readLocalProjects().find((p) => p.id === currentId())?.name);
+  const arrangement = createBrowserArrangement(session, audioEngine, {
+    songName: () => readLocalProjects().find((p) => p.id === currentId())?.name,
+    setSceneLevels: (levels, label) => setSceneLevels(levels, label),
+  });
   /** The projects that are being opened now: a Play in the same moment is meant for the one that comes. */
   const openings = new Set<Promise<unknown>>();
   const opensProject = <A extends unknown[], T>(open: (...args: A) => Promise<T>) => (...args: A): Promise<T> => {
@@ -1321,6 +1325,26 @@ function createBrowserElectronAPI() {
       return { success: true, levelDb: set };
     });
   };
+  /** Several scenes' levels, set other than by a scene's fader, as one step. */
+  const setSceneLevels = (levels: readonly SceneLevelWrite[], label: string) => edit('scenes', () => {
+    const pid = currentId();
+    const before = cloneSnap(loadBrowserProjectState(pid));
+    for (const { sceneId, levelDb } of levels) {
+      const res = persistSceneLevel(pid, sceneId, levelDb);
+      if (!res.success || !res.state) {
+        saveBrowserProjectState(before);
+        return { success: false, error: res.error ?? 'The scene levels could not be saved.' };
+      }
+    }
+    const after = loadBrowserProjectState(pid);
+    recordMix(label, before, after);
+    for (const { sceneId } of levels) {
+      const set = toSceneLevelDb(after.scenes[sceneId]?.levelDb);
+      if (after.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
+      changes.sceneLevelChanged(sceneId, set);
+    }
+    return { success: true };
+  });
   /** The scene cards' meters: only the playing scene has sound, and a frame is sent only when it changed. */
   const sceneMeters = { listeners: new Set<(push: { levels: Record<string, StereoDb> }) => void>(), wanted: 0, timer: 0, last: '' };
   const pushSceneMeter = (): void => {
