@@ -1071,3 +1071,23 @@ button:not(:disabled):active {
     padding-block: 6px;
   }
 }
+
+/* A phone on its side has no height for a second line: the Arranger's bar goes on to the right, and the button that closes it stays. */
+@media (min-width: 640px) and (pointer: coarse) {
+  [data-testid="arrangement-header"] {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-testid="arrangement-header"] > * {
+    flex-shrink: 0;
+  }
+
+  [data-testid="arrangement-header"] [data-testid="deck-collapse-arranger"] {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #050608;
+    box-shadow: 12px 0 0 #050608, -4px 0 0 #050608;
+  }
+}

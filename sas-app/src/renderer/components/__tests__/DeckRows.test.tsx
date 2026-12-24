@@ -88,6 +88,25 @@ describe('DeckRows', () => {
     expect(mounts).toEqual({ composer: 1, arranger: 1 });
   });
 
+  it('on a phone on its side one row opens and the other folds: there is no height for two', () => {
+    const own = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes('max-height') })) as unknown as typeof window.matchMedia;
+    try {
+      render(<Harness />);
+      const opened = (): string => `${row('composition').dataset.collapsed} ${row('arrangement').dataset.collapsed}`;
+      act(() => api.toggleCollapse('bottom'));
+      expect(opened()).toBe('false true');
+      fireEvent.click(screen.getByTestId('deck-collapsed-arranger'));
+      expect(opened()).toBe('true false');
+      fireEvent.click(screen.getByTestId('deck-collapsed-composer'));
+      expect(opened()).toBe('false true');
+      act(() => api.applyMode(true));
+      expect(opened()).toBe('true false');
+    } finally {
+      window.matchMedia = own;
+    }
+  });
+
   it('⌘⌥↑ / ⌘⌥↓ move the divider a step; plain arrows do nothing', () => {
     render(<Harness />);
     fireEvent.keyDown(window, { key: 'ArrowUp' });
