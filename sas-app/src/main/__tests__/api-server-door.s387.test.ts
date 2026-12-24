@@ -124,6 +124,7 @@ describe('the S-387 door over HTTP', () => {
     const write = jest.spyOn(ApiDoor.getInstance(), 'writeDiscoveryFile').mockReturnValue('(not written)');
     process.env.SAS_API_PORT = String(port); // the running server's
     const second = new SASApiServer();
+    const timers = jest.spyOn(global, 'setInterval'), ended = jest.spyOn(global, 'clearInterval');
     second.enableDiscoveryFile();
     second.start();
     try {
@@ -131,7 +132,14 @@ describe('the S-387 door over HTTP', () => {
       await new Promise((r) => setTimeout(r, 100));
       expect(second.getPort()).toBeGreaterThan(port);
       expect(write.mock.calls.map(([door]) => door.port)).toEqual([second.getPort()]);
+      second.stop();
+      const cleanups = timers.mock.results.filter((_, i) => timers.mock.calls[i]![1] === 1_800_000).map((made) => made.value);
+      expect(cleanups.length).toBeGreaterThan(1);
+      const cleared = ended.mock.calls.map(([timer]) => timer);
+      expect(cleanups.filter((timer) => !cleared.includes(timer))).toEqual([]); // no clean-up timer stays behind
     } finally {
+      timers.mockRestore();
+      ended.mockRestore();
       second.stop();
       write.mockRestore();
     }

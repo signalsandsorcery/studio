@@ -126,6 +126,7 @@ const bindHost = (): string => process.env.SAS_API_BIND_HOST || '127.0.0.1';
 export class SASApiServer {
   private app = express();
   private server: Server | null = null;
+  private jobCleanup: NodeJS.Timeout | undefined;
   private port: number;
   private sseClients: SSEClient[] = [];
   private engineUnsubscribe: (() => void) | null = null;
@@ -261,11 +262,13 @@ export class SASApiServer {
       }
     });
 
-    // Periodic job cleanup (every 30 min)
-    setInterval(() => JobManager.getInstance().cleanup(), 1800000);
+    // Periodic job cleanup (every 30 min): one timer, also when the first ports were taken.
+    clearInterval(this.jobCleanup);
+    this.jobCleanup = setInterval(() => JobManager.getInstance().cleanup(), 1800000);
   }
 
   stop(): void {
+    clearInterval(this.jobCleanup);
     this.smoke?.proof.revoke();
     if (this.engineUnsubscribe) {
       this.engineUnsubscribe();
