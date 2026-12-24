@@ -27,6 +27,7 @@ import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
 import { BrowserAccountRequests, profileFailure, StudioApiError } from './browserAccountRequests';
 import { createByteStore } from './browserByteStore';
+import { TRIAL_PANELS } from '../trial-panels';
 import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
@@ -1086,14 +1087,16 @@ function createBrowserElectronAPI() {
     window.addEventListener('pagehide', storeStepsNow);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
   }
+  /** Signed requests of the parts that talk to the account's service themselves. */
+  const requests = {
+    signedIn: async (): Promise<boolean> => Boolean((await getAuthHeader()).Authorization),
+    request: async (path: string, init: RequestInit): Promise<Response> =>
+      account.send(await getAuthHeader(), (signIn) => gatewayFetch(path, { ...init, headers: { ...init.headers, ...signIn } })),
+  };
   const arrangement = createBrowserArrangement(session, audioEngine, {
     songName: () => readLocalProjects().find((p) => p.id === currentId())?.name,
     setSceneLevels: (levels, label) => setSceneLevels(levels, label),
-    account: {
-      signedIn: async () => Boolean((await getAuthHeader()).Authorization),
-      request: async (path, init) => account.send(await getAuthHeader(), (signIn) => gatewayFetch(path, { ...init, headers: { ...init.headers, ...signIn } })),
-      origin: () => getGatewayBase() || window.location.origin,
-    },
+    account: { ...requests, origin: () => getGatewayBase() || window.location.origin },
   });
   /** The projects that are being opened now: a Play in the same moment is meant for the one that comes. */
   const openings = new Set<Promise<unknown>>();
@@ -1895,6 +1898,33 @@ function createBrowserElectronAPI() {
       cb(state);
     });
   };
+  /** What a panel that is only being tried gets from the page. A published page has none, see trial-panels.ts. */
+  const connectTrials = (): void => {
+    if (!TRIAL_PANELS.length) return;
+    let auditioning = false;
+    onDeckPlaying(() => { if (auditioning) samples.stop(); });
+    for (const panel of TRIAL_PANELS) {
+      panel.connect({
+        ...requests, projectId: currentId, stretch: browserLoopEngine.stretch,
+        listen: async (wav, bars, ended) => {
+          const over = (): void => { auditioning = false; ended(); };
+          const started = samples.audition(wav, bars, over);
+          auditioning = true;
+          await started.catch((error: unknown) => { auditioning = false; throw error; });
+        },
+        silence: async () => samples.stop(),
+        place: async (pluginId, sceneId, name, wav) => {
+          const projectId = currentId();
+          const track = await samples.soundTrack(name, wav);
+          if (projectId !== currentId()) throw Error('The project changed; the loop was not placed.');
+          const { pluginHost } = (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI;
+          const made = await pluginHost.invoke(pluginId, 'createTrack', [track], sceneId);
+          if (typeof (made as { id?: unknown } | null)?.id !== 'string') throw Error('The loop could not be placed.');
+        },
+      });
+    }
+  };
+  connectTrials();
   const altGroups = new BrowserAltGroups({
     store: plugins,
     projectId: currentId,

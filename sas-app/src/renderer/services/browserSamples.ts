@@ -246,6 +246,7 @@ export class BrowserSamples {
   private files = new Map<string, File>();
   private fitted = new Map<string, FittedSample>();
   private preview?: AudioBufferSourceNode;
+  private previewEnded?: () => void;
   private previewRequest = 0;
 
   constructor(private readonly host: SampleHost) {}
@@ -537,31 +538,63 @@ export class BrowserSamples {
     };
   }
 
-  private async play(path: string): Promise<void> {
+  /** The track that plays this sound from the start of its scene. */
+  async soundTrack(name: string, wav: Uint8Array): Promise<Record<string, unknown>> {
+    const file = await this.named(await keepAudio(wav));
+    return { name, contentType: 'audio', volume: 0.75, pan: 0, meta: { audio: { ...file, offset: 0 } } };
+  }
+
+  /**
+   * Plays a loop of so many bars by itself, once. With the playing scene it goes round and round, each bar with the scene's.
+   * `ended` is called when it is over, or when anything else is played.
+   */
+  audition(wav: Uint8Array, bars: number, ended: () => void): Promise<void> {
+    return this.start(async () => wav.slice().buffer, (source, now, state) => {
+      const { wait, into } = loopPlace(state, bars);
+      if (state.playing) Object.assign(source, { loop: true, loopEnd: source.buffer?.duration ?? 0 });
+      source.start(now + wait, into);
+    }, ended);
+  }
+
+  private play(path: string): Promise<void> {
+    return this.start(() => readAudioPath(path), (source, now, state) => source.start(now + secondsToNextBar(state)));
+  }
+
+  private async start(
+    read: () => Promise<ArrayBuffer>, begin: (source: AudioBufferSourceNode, now: number, state: ReturnType<SampleHost['audio']['getState']>) => void,
+    ended?: () => void,
+  ): Promise<void> {
     const request = ++this.previewRequest;
     this.silence();
     const { host } = this;
     const ctx = host.audio.ensureContext();
     if (!ctx) throw new SampleError('ENGINE_ERROR', 'This browser has no audio output');
     await host.audio.resume();
-    const buffer = await ctx.decodeAudioData(await readAudioPath(path));
+    const buffer = await ctx.decodeAudioData(await read());
     const output = host.audio.previewOutput();
-    if (request !== this.previewRequest || !output) return;
+    if (request !== this.previewRequest || !output) {
+      ended?.();
+      return;
+    }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(output);
     source.onended = () => { if (this.preview === source) this.silence(); };
     this.preview = source;
-    source.start(ctx.currentTime + secondsToNextBar(host.audio.getState()));
+    this.previewEnded = ended;
+    begin(source, ctx.currentTime, host.audio.getState());
   }
 
   private silence(): void {
     const source = this.preview;
+    const ended = this.previewEnded;
     this.preview = undefined;
+    this.previewEnded = undefined;
     if (!source) return;
     source.onended = null;
     try { source.stop(); } catch { /* it never started */ }
     source.disconnect();
+    ended?.();
   }
 
   stop(): void {
@@ -591,6 +624,14 @@ export class BrowserSamples {
     const { sample } = this.trackInfo(track);
     return { sampleId: sample.id, fileName: sample.filename, ...(sample.bpm != null ? { bpm: sample.bpm } : {}) };
   }
+}
+
+/** Where a loop of so many bars joins the playing scene, and how far into the loop that is, both in seconds. */
+export function loopPlace(state: Parameters<typeof secondsToNextBar>[0], bars: number): { wait: number; into: number } {
+  const wait = secondsToNextBar(state);
+  if (!state.playing || !(state.bpm > 0) || !(state.beatsPerBar > 0)) return { wait, into: 0 };
+  const [beat, long] = [60 / state.bpm, bars * state.beatsPerBar];
+  return { wait, into: ((((state.positionBeats + wait / beat) % long) + long) % long) * beat };
 }
 
 /** A preview joins the playing scene on its next bar; within 40 ms of a bar line it starts at once. */

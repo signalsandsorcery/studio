@@ -1,0 +1,117 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { PluginUIProps } from '@signalsandsorcery/plugin-sdk';
+
+import { parseWavHeader } from '../../../../shared/audio/loop-wav';
+import type { MadeLoop } from '../../../../shared/audio/loops-from-words/cut';
+import { LoopMaker, type LoopMakerHost } from '../../../../shared/audio/loops-from-words/maker';
+import { madeWav } from '../../../../shared/audio/loops-from-words/__tests__/made-sound';
+import { createLoopsPanel, leftWords, loopLengths, type LoopsStudio } from '../LoopsPanel';
+
+const CHORDS = ['Am', 'F', 'C', 'G'];
+const short = madeWav({ chords: ['Am'], passes: 1, bpm: 240 });
+const loop = (over: Partial<MadeLoop> = {}): MadeLoop => ({
+  passes: [0, 0, 0, 0], wav: short, misses: [], unknown: [], measured: { bpm: 120, offBeatMs: 0, chordFit: 1, wrongBars: [], movedSemitones: 0 }, ...over,
+});
+
+function setup({ loops = [loop()], missed = [], refuse }: { loops?: MadeLoop[]; missed?: MadeLoop[]; refuse?: number } = {}) {
+  const [lists, files] = [new Map<string, string>(), new Map<string, Uint8Array<ArrayBuffer>>()];
+  const request = jest.fn(async (path: string, _init: RequestInit): Promise<Response> => {
+    if (path === '/v1/me/usage') return { ok: true, json: async () => ({ audio: { daily_remaining: 14, monthly_remaining: 90 } }) } as Response;
+    return { ok: !refuse, status: refuse ?? 200, json: async () => ({ audio_content: 'UklGRg==', audio_usage_info: { daily_remaining: 13 } }) } as Response;
+  });
+  const host: LoopMakerHost = {
+    signedIn: async () => true, request, harvest: async () => ({ loops, missed }),
+    store: {
+      index: async (project) => lists.get(project) ?? null, keepIndex: async (project, text) => { lists.set(project, text); },
+      write: async (name, bytes) => { files.set(name, bytes); return 'opfs'; }, read: async (name) => files.get(name)!, remove: async (name) => { files.delete(name); },
+    },
+  };
+  let over = (): void => undefined;
+  const studio = {
+    maker: new LoopMaker(host), projectId: () => 'p', place: jest.fn(async () => undefined), silence: jest.fn(async () => undefined),
+    listen: jest.fn(async (_wav: Uint8Array, _bars: number, ended: () => void) => { over = ended; }),
+  } satisfies LoopsStudio;
+  const music = { key: 'A', mode: 'minor', bpm: 120, bars: 8, timeSignature: '4/4', genre: null, chordProgression: CHORDS.map((symbol, bar) => ({ symbol, startQn: 4 * bar, endQn: 4 * bar + 4 })) };
+  const plugin = {
+    getMusicalContext: async () => ({ ...music }), getGenerationContext: async () => ({ concurrentTracks: [] }), getPluginSampleTracks: async () => [], showToast: jest.fn(),
+  } as unknown as PluginUIProps['host'];
+  const Panel = createLoopsPanel(() => studio);
+  const props = { host: plugin, activeSceneId: 's', isAuthenticated: true, isConnected: true, sceneContext: null };
+  const view = render(<Panel {...props} />);
+  return { studio, request, music, view, again: () => view.rerender(<Panel {...props} sceneContext={{} as PluginUIProps['sceneContext']} />), end: () => act(() => over()) };
+}
+async function create(): Promise<void> {
+  fireEvent.change(screen.getByTestId('word-loops-words'), { target: { value: 'warm tape strings' } });
+  await waitFor(() => expect(screen.getByTestId('word-loops-create')).toBeEnabled());
+  fireEvent.click(screen.getByTestId('word-loops-create'));
+}
+const paid = (request: jest.Mock): unknown[][] => request.mock.calls.filter(([path]) => path === '/v1/lyria/generate');
+
+it('shows what a loop is made for and what is left, and Use fills the whole scene with it', async () => {
+  const { studio, request } = setup();
+  await waitFor(() => expect(screen.getByTestId('word-loops-music')).toHaveTextContent('A minor, 120 BPM, 4/4, its chords.'));
+  await waitFor(() => expect(screen.getByTestId('word-loops-left')).toHaveTextContent("Each request uses 1 of today's audio generations. 14 left."));
+  expect(screen.getByTestId('word-loops-create')).toBeDisabled();
+  await create();
+  fireEvent.click(await screen.findByTestId('word-loop-use'));
+  await waitFor(() => expect(studio.place).toHaveBeenCalledTimes(1));
+  const [scene, name, wav] = studio.place.mock.calls[0] as unknown as [string, string, Uint8Array];
+  expect([scene, name]).toEqual(['s', 'warm tape strings 1']);
+  const { dataSize, blockAlign } = parseWavHeader(wav);
+  expect(dataSize / blockAlign).toBe(16 * 48_000);
+  expect(paid(request)).toHaveLength(1);
+});
+
+it('without a match it says so and why, one more click away, and offers none of them', async () => {
+  const { request } = setup({ loops: [], missed: [loop({ misses: ['Its tempo is 118 BPM, not 120.'] })] });
+  await create();
+  expect(await screen.findByTestId('word-loops-none')).toHaveTextContent('None of the loops that came back matches the scene.');
+  expect(screen.getByTestId('word-loops-misses')).toHaveTextContent('1 that does not match');
+  const miss = screen.getByTestId('word-loop-missed');
+  expect(miss.closest('details')!.open).toBe(false);
+  expect(miss).toHaveTextContent('Its tempo is 118 BPM, not 120.');
+  expect(within(miss).queryByTestId('word-loop-use')).toBeNull();
+  expect(paid(request)).toHaveLength(1);
+});
+
+it('says beside a loop what was not checked and what it is put together from', async () => {
+  setup({ loops: [loop({ passes: [0, 0, 1, 1], unknown: ['A voice cannot be checked.'] })] });
+  await create();
+  expect(await screen.findByTestId('word-loop-notes')).toHaveTextContent('A voice cannot be checked. Put together from two passes.');
+});
+
+it('Listen turns into Stop until the sound is over', async () => {
+  const { studio, end } = setup();
+  await create();
+  const button = await screen.findByTestId('word-loop-listen');
+  fireEvent.click(button);
+  await waitFor(() => expect(studio.listen).toHaveBeenCalledWith(short, 8, expect.any(Function)));
+  expect(button).toHaveTextContent('Stop');
+  end();
+  expect(button).toHaveTextContent('Listen');
+});
+
+it('loops made for another tempo are not offered for use', async () => {
+  const { music, again } = setup();
+  await create();
+  expect(await screen.findByTestId('word-loop-use')).toBeEnabled();
+  music.bpm = 100;
+  again();
+  await waitFor(() => expect(screen.getByTestId('word-loop-use')).toBeDisabled());
+  expect(screen.getByTestId('word-loops-outdated')).toBeInTheDocument();
+});
+
+it('a refusal is said in words, and nothing is asked again', async () => {
+  const { request } = setup({ refuse: 503 });
+  await create();
+  expect(await screen.findByRole('alert')).toHaveTextContent('this does not count for today');
+  expect(paid(request)).toHaveLength(1);
+});
+
+it('offers the lengths that fill the scene a whole number of times', () => {
+  expect(loopLengths(8, 120, '4/4')).toEqual([8, 4, 2, 1]);
+  expect(loopLengths(6, 120, '4/4')).toEqual([6, 3]);
+  expect(leftWords({ left: 14, songsLeft: 2 })).toContain('2 left.');
+  expect(leftWords({ left: 3, songsLeft: 0 })).toContain('Nothing is left');
+});

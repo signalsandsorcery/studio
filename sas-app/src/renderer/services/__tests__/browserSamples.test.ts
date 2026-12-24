@@ -26,7 +26,7 @@ jest.mock('../browserWavImport', () => ({
     .createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
 }));
 
-import { BrowserSamples, keepAudio, openedAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
+import { BrowserSamples, keepAudio, loopPlace, openedAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
 
 const LOOPS = '@signalsandsorcery/loops';
 
@@ -210,6 +210,24 @@ it('a preview waits for the next bar only while the scene plays', () => {
   expect(at(5)).toBeCloseTo(1.5);
   expect(at(4.01)).toBe(0);
   expect(at(3, false)).toBe(0);
+});
+
+it('a loop joins the playing scene at the bar the scene is in, and says when it is over', async () => {
+  // Beat 3 of 120 BPM: the next bar begins in half a second, and is the loop's second.
+  expect(loopPlace({ playing: true, positionBeats: 3, bpm: 120, beatsPerBar: 4 }, 2)).toEqual({ wait: 0.5, into: 2 });
+  expect(loopPlace({ playing: true, positionBeats: 7, bpm: 120, beatsPerBar: 4 }, 2)).toEqual({ wait: 0.5, into: 0 });
+  expect(loopPlace({ playing: false, positionBeats: 3, bpm: 120, beatsPerBar: 4 }, 2)).toEqual({ wait: 0, into: 0 });
+  const { samples, sources } = setup();
+  const [first, second] = [jest.fn(), jest.fn()];
+  await samples.audition(wav(4), 2, first);
+  expect(sources[0].start).toHaveBeenCalledWith(10.5, 2);
+  expect(sources[0]).toMatchObject({ loop: true });
+  expect(first).not.toHaveBeenCalled();
+  await samples.audition(wav(4), 2, second);
+  expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 0]);
+  samples.stop();
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(await samples.soundTrack('Loop', wav(4))).toMatchObject({ name: 'Loop', contentType: 'audio', meta: { audio: { rate: 8000, frames: 32000, offset: 0 } } });
 });
 
 describe('the sweep of audio nothing names', () => {

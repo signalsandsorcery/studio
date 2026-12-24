@@ -217,7 +217,7 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
         // A redirect to the current hash route only changes the fragment.
         // Force a fresh document so Clerk hydrates the new session before
         // Studio reads account-scoped storage. consumeReturnTo restores it.
-        const destination = new URL('/studio/', window.location.origin);
+        const destination = new URL(process.env.STUDIO_HOME || '/studio/', window.location.origin);
         destination.searchParams.set('studio_signin', 'complete');
         const redirect = destination.href;
         try {

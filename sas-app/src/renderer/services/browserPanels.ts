@@ -14,6 +14,7 @@ import pads from '../../../../sas-pad-plugin/plugin.json';
 import recorder from '../../../../sas-recorder/plugin.json';
 import synths from '../../../../sas-synth-plugin/plugin.json';
 import type { PluginInfo } from '../../shared/types/plugin-info.types';
+import { TRIAL_PANELS } from '../trial-panels';
 import { storageErrorWords } from './browserStoredRecords';
 
 interface Manifest {
@@ -25,6 +26,7 @@ const PANELS: ReadonlyArray<{ manifest: Manifest; on: boolean }> = [
   ...[drums, instruments, synths, bass, ensemble, arps, pads, loops].map((manifest) => ({ manifest: manifest as Manifest, on: true })),
   { manifest: animate as Manifest, on: false },
   { manifest: recorder as Manifest, on: false },
+  ...TRIAL_PANELS.map(({ manifest }) => ({ manifest, on: true })),
 ];
 
 type Saved = { success: boolean; error?: string };

@@ -11,9 +11,11 @@ const __dirname = dirname(__filename);
 const { studioGatewayMirrorPlugin } = createRequire(import.meta.url)('./scripts/studio-gateway-mirror.js');
 const { loopEnginePlugin, loopEngineSha256 } = createRequire(import.meta.url)('./scripts/check-loop-web.js');
 const { webPanelsPlugin } = createRequire(import.meta.url)('./scripts/web-panels.js');
+const { trialOf, trialPanelsPlugin } = createRequire(import.meta.url)('./scripts/trial-panels.js');
+const base = process.env.STUDIO_BASE || '/studio/';
 
 export default defineConfig({
-  plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
+  plugins: [trialPanelsPlugin(), webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
     name: 'studio-browser-entry',
     configurePreviewServer(server) {
       // The gateway serves the app at its base with or without the last slash,
@@ -89,17 +91,20 @@ export default defineConfig({
     exclude: ['electron', 'fs', 'path', 'crypto', 'os', 'util', 'stream', 'buffer', 'child_process'],
   },
   define: {
+    // Where a sign-in comes back to. In a folder of the site only its own index.html is this page.
+    'process.env.STUDIO_HOME': JSON.stringify(base === '/studio/' ? base : `${base.replace(/\/?$/, '/')}index.html`),
     'process.env.LOOP_ENGINE_SHA256': JSON.stringify(loopEngineSha256()),
     'process.env.VITE_ENABLE_LOOP_WORKSTATION': JSON.stringify('false'),
     'process.env.VITE_ENABLE_TEST_SERVER': JSON.stringify('false'),
     'process.env': {},
     'global': 'globalThis',
   },
-  base: process.env.STUDIO_BASE || '/studio/',
+  base,
   root: '.',
   publicDir: 'public',
   build: {
-    outDir: 'dist/browser',
+    // A page for trying a panel is never where the published one is taken from.
+    outDir: trialOf() ? 'dist/browser-try' : 'dist/browser',
     emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

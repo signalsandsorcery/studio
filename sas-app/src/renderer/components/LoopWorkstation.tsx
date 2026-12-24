@@ -112,6 +112,7 @@ import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, silentTracksNotice,
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
 import { offerCursor } from '../utils/offer-cursor';
+import { TRIAL_PANELS } from '../trial-panels';
 
 /** A scene was chosen while the project changed underneath, as when it was still opening. */
 const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
@@ -575,6 +576,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const text2voiceHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/text2voice-generator'), []);
   const freesoundPlugin = useMemo(() => new FreesoundPlugin(), []);
   const freesoundHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/freesound'), []);
+  const trialPanels = useMemo(() => TRIAL_PANELS.map(({ manifest, subtitle, plugin }) => ({
+    id: manifest.id, subtitle, plugin: plugin(), host: new RendererPluginHost(manifest.id),
+  })), []);
 
   // ── Built-in panel descriptors ────────────────────────────────────────
   // One entry per built-in PluginAccordionSection, keyed by plugin id. The
@@ -730,6 +734,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         subtitle: sceneGated('freesound.org · key/BPM-matched one-shots'),
         supportedTimeSignatures: (freesoundManifest as PluginManifest).supportedTimeSignatures,
       },
+      ...trialPanels.map(({ id, subtitle, plugin, host }) => ({
+        id, plugin, host, testId: `accordion-section-${id.split('/').pop()}`, subtitle: sceneGated(subtitle), supportedTimeSignatures: '*' as const,
+      })),
     ];
     return new Map(entries.map((e) => [e.id, e]));
   }, [
@@ -748,6 +755,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     mixAssetsPlugin, mixAssetsHost,
     text2voicePlugin, text2voiceHost,
     freesoundPlugin, freesoundHost,
+    trialPanels,
   ]);
 
   // Enabled state + display order for the built-in plugin panels, queried
