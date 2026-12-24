@@ -33,7 +33,7 @@ import { useTrackLevels, type TrackLevelsHandle } from '../hooks/useTrackLevels'
 import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
-import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits } from './track-state';
+import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows } from './track-state';
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
@@ -346,6 +346,9 @@ export function useGeneratorPanelCore({
     getId: (t) => t.handle.dbId,
   });
 
+  /** The rows on the screen now, by their stable ids. */
+  const shownRowsRef = useRef<ReadonlySet<string>>(new Set());
+
   // --- Load tracks when scene changes -------------------------------------
   const loadTracks = useCallback(
     async (incremental = false): Promise<void> => {
@@ -367,7 +370,8 @@ export function useGeneratorPanelCore({
 
       // Scene changed since the last load → clear immediately so the user
       // sees the new (empty) state, not the prior scene's tracks.
-      if (!incremental && tracksLoadedForSceneRef.current !== sceneAtStart) {
+      const switched = tracksLoadedForSceneRef.current !== sceneAtStart;
+      if (!incremental && switched) {
         setTracks([]);
         // A reload of this scene keeps the histories: a sound picked while it runs would else save a history that
         // holds only the new sound.
@@ -383,6 +387,7 @@ export function useGeneratorPanelCore({
       const soundChanged = soundEdits.beginLoad();
       const mixChanged = mixEdits.beginLoad();
       const orderChanged = orderEdits.beginLoad();
+      const shownBefore = switched && !incremental ? new Set<string>() : shownRowsRef.current;
       try {
         await host.adoptSceneTracks();
         if (isStale()) return;
@@ -464,7 +469,7 @@ export function useGeneratorPanelCore({
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
         for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
-        setTracks((prev) => keepNewerEdits(prev, carryTrackViewState(prev, trackStates), mixChanged, orderChanged('rows')));
+        setTracks((prev) => keepNewerEdits(prev, keepNewerRows(prev, carryTrackViewState(prev, trackStates), shownBefore), mixChanged, orderChanged('rows')));
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
           const persisted = sceneData[trackDataKey(ts.handle.dbId, 'soundHistory')];
@@ -519,6 +524,7 @@ export function useGeneratorPanelCore({
       map.set(t.handle.id, t.handle.dbId);
     }
     engineToDbIdRef.current = map;
+    shownRowsRef.current = new Set(map.values());
   }, [tracks]);
 
   // --- Reload tracks incrementally as individual bulk tracks complete ----
@@ -652,7 +658,8 @@ export function useGeneratorPanelCore({
         name: `${identity.trackNamePrefix}-${Date.now()}`,
         ...adapter.createTrackOptions(),
       });
-      setTracks((prev) => [...prev, newTrackState(handle)]);
+      // A load that ran meanwhile may have read it already.
+      setTracks((prev) => (prev.some((t) => t.handle.dbId === handle.dbId) ? prev : [...prev, newTrackState(handle)]));
       // Family stamping hook (e.g. arp: anchor-of-one voice-group) + reload so
       // stamped group metas resolve before the user interacts with the row.
       if (adapter.onTrackCreated) {

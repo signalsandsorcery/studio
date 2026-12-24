@@ -132,8 +132,15 @@ export function songParts({ layers, sampleRate }: Pick<SongPlan, 'layers' | 'sam
   return parts.sort((a, b) => a.start - b.start);
 }
 
-/** Lets the page draw and hear a press: the layers are made on its own thread. */
-const breathe = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+/**
+ * Lets the page draw and hear a press: the layers are made on its own thread. By a message, not a timer: a hidden page's
+ * timers wait up to a second each, and a scene of many tracks would come after its turn.
+ */
+const breathe = (): Promise<void> => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); resolve(); };
+  port2.postMessage(null);
+});
 
 /** Make the sound of a part's layers. `missing` hears of a track that cannot be made; without it the song is refused. */
 export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSignal, missing?: (error: TrackNotMade) => void): Promise<Layer[]> {

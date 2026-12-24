@@ -115,6 +115,23 @@ export function keepNewerEdits(
 }
 
 /**
+ * A load must not take away a row that was added while it read, nor bring back one that was deleted: its list is older.
+ * `shownBefore` holds the rows (stable ids) that the panel showed when the load began.
+ */
+export function keepNewerRows(
+  prev: readonly GeneratorTrackState[],
+  next: readonly GeneratorTrackState[],
+  shownBefore: ReadonlySet<string>,
+): GeneratorTrackState[] {
+  const id = ({ handle }: GeneratorTrackState): string => handle.dbId;
+  const loaded = new Set(next.map(id));
+  const shown = new Set(prev.map(id));
+  const deleted = (track: GeneratorTrackState): boolean => shownBefore.has(id(track)) && !shown.has(id(track));
+  const added = (track: GeneratorTrackState): boolean => !shownBefore.has(id(track)) && !loaded.has(id(track));
+  return [...next.filter((track) => !deleted(track)), ...prev.filter(added)];
+}
+
+/**
  * Merge a freshly loaded track list with the previous in-memory one, keyed by
  * the stable DB UUID. `loadTracks` rebuilds every row from engine/DB state
  * (`newTrackState` → `editNotes: []`, `drawerOpen: false`), so three kinds of
