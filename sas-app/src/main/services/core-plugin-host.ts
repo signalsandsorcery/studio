@@ -17,6 +17,7 @@ import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import type { CorePluginHostState } from '../../audio-engine/engine-mixins/plugin';
 import type { TrackSoundNotice } from '../../shared/types/plugin-sdk.types';
 import type { CoreTrack } from './core-document';
+import { getCurrentCoreProject } from './core-project-state';
 
 /** The engine seam: the core's two plugin host methods (the shared engine's mixin; a fake in the tests). */
 export interface CorePluginHostEngine {
@@ -169,12 +170,22 @@ export function currentPluginHostView(): PluginHostView | null {
   return last;
 }
 
+/** What a track says about a plug-in of its chain that is not on this computer, the one that makes its sound first. */
+function missingPluginNotice(track: Pick<CoreTrack, 'chain'>): TrackSoundNotice | null {
+  const issues = getCurrentCoreProject()?.playbackIssues ?? [];
+  for (const slot of track.chain) {
+    const row = slot.enabled ? issues.find((issue) => issue.row && issue.slotIds.includes(slot.id))?.row : undefined;
+    if (row) return row;
+  }
+  return null;
+}
+
 /**
  * What a track says while the plugin host is restarting or stopped, or null. All hosted plugins share that one process,
  * and the engine keeps a chain that holds one silent (its timing kept) until the host is back; every other track plays on.
  */
 export function trackSoundNotice(track: Pick<CoreTrack, 'chain'>): TrackSoundNotice | null {
-  if (last?.state !== 'backoff' && last?.state !== 'down') return null;
+  if (last?.state !== 'backoff' && last?.state !== 'down') return missingPluginNotice(track);
   if (!track.chain.some((slot) => slot.type === 'external' && slot.enabled)) return null;
   if (last.state === 'backoff') return { title: 'Plugin restarting', message: 'this track is silent until it is back.' };
   return {

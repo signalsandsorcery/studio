@@ -34,7 +34,7 @@ import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, t
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
-import { lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
+import { fadeOutWav, lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import {
@@ -47,8 +47,8 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
-import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
-import { defaultSlotName } from '../lib/resolver-source';
+import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
+import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
@@ -191,7 +191,7 @@ function silentWarning(s: CoreArrangementState): string[] {
 /** The open document's names for a warning (null: no document held). */
 function heldNoticeNames(): CoreNoticeNames | null {
   const a = activeCoreDocument();
-  return a ? noticeNamesOf(a.doc.project, (slot) => defaultSlotName(slot)) : null;
+  return a ? coreNoticeNames(a.doc.project) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ export interface CoreStemsReport {
  * document the job started with.
  */
 function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNotices']): string[] {
-  return notices.length === 0 ? [] : renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)));
+  return notices.length === 0 ? [] : renderPluginWarnings(notices, coreNoticeNames(doc.project));
 }
 
 /**
@@ -564,6 +564,8 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 // Export (Family B): the mix, the panel stems, the editable stems and the master (J10)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** How long the end fades when it is still heard at the automatic tail's limit. */
+const CAP_FADE_SECONDS = 0.25;
 /** What an export may be asked for and does not make, in words. */
 const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
 const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
@@ -1041,7 +1043,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
-            ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
+            ...renderPluginWarnings(done.data.pluginNotices, coreNoticeNames(t.doc.project)),
             ...cleanupWarnings,
           ];
           if (done.data.status !== 'done') {
@@ -1057,7 +1059,13 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             const heard = files.filter((f) => f.kind === 'mix');
             const rate = files[0]?.sampleRate ?? s.data.sampleRate;
             const end = Math.max(Math.round(s.data.lengthSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
-            for (const f of files) truncateWav(f.path, end);
+            // What still sounds where the tail must end (a drone in an effect) fades: cut there, it would click. The same
+            // curve on every file, so the stems still add up.
+            const cap = Math.round((s.data.lengthSeconds + TAIL_CAP_SECONDS) * rate);
+            for (const f of files) {
+              truncateWav(f.path, end);
+              if (end > cap - rate * 0.05) fadeOutWav(f.path, Math.round(rate * CAP_FADE_SECONDS));
+            }
             lengthSeconds = end / rate;
           }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);

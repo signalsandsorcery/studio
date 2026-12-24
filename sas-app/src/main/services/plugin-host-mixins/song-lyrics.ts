@@ -127,7 +127,7 @@ export function SongLyricsMethods<TBase extends GConstructor<PluginHostImplCore>
           offSwitched();
         };
       });
-      // NOT pushed to eventUnsubscribers: an IPC-bridge listener that must survive project switches (see onEngineReady).
+      // An IPC-bridge listener that must survive project switches (see onEngineReady).
       return (): void => {
         closed = true;
         unsubscribe?.();

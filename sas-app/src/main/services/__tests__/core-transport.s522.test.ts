@@ -5,7 +5,7 @@
  * on projects of the Rust core (sas-engine-core `parity-1` 01e82e6 + `parity-2` 3e6c031), against the S4 fake core
  * (the document) and the S-522 fake transport (the core's arrangement/render/output wire). No engine, no DB.
  */
-import { openWav } from '../arranger/wav-stream';
+import { openWav, WavReader } from '../arranger/wav-stream';
 import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
@@ -520,6 +520,34 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(await lengthOf({ tail: 'auto' }, 0.5)).toEqual({ seconds: song, frames: [Math.round(song * 48_000)], asked: 10 });
     expect(await lengthOf({ tail: '3' }, song)).toMatchObject({ seconds: song + 3, asked: 3 });
   });
+
+  it('a sound that never ends fades at the limit of the automatic tail, all files alike; one that ends by itself is left alone', async () => {
+    const lastHalfSecond = async (heardFor: (total: number) => number): Promise<Float32Array[]> => {
+      fake.onOutputWritten = (outputPath: string): void => {
+        const samples = new Float32Array(2 * Math.round(48_000 * total));
+        samples.fill(0.5, 0, 2 * Math.round(48_000 * heardFor(total)));
+        writeFloatWavSync(outputPath, samples, 2, 48_000);
+      };
+      const r = await H.arrangement_export({ path: dir, name: 'Drone', outputs: ['mix', 'stems'] });
+      const ch = ((await job((r.changes as { jobId?: string }).jobId)).result as { changes: { files: { path: string }[] } }).changes;
+      return ch.files.map((f) => {
+        const reader = new WavReader(f.path);
+        try { return reader.read(reader.info.frames - 24_000, 24_000).filter((_, i) => i % 2 === 0); } finally { reader.close(); }
+      });
+    };
+    let total = 1;
+    const plain = await H.arrangement_export({ path: dir, name: 'Length', outputs: ['mix'], tail: '0' });
+    total = ((await job((plain.changes as { jobId?: string }).jobId)).result as { changes: { lengthSeconds: number } }).changes.lengthSeconds + 10;
+    const drone = await lastHalfSecond((all) => all);
+    expect(drone.length).toBeGreaterThan(1);
+    for (const end of drone) {
+      expect(end[11_999]).toBeCloseTo(0.5, 3); // a quarter of a second before the end it is as it was
+      expect(end[18_000]).toBeCloseTo(0.25, 2);
+      expect(end[23_999]).toBe(0);
+      expect(Math.max(...end.map((v, i) => (i === 0 ? 0 : Math.abs(v - end[i - 1]!))))).toBeLessThan(0.0001); // no step: no click
+    }
+    for (const end of await lastHalfSecond((all) => all - 1)) expect(end[23_999]).toBe(0.5);
+  }, 20_000);
 
   it('editable stems: each layer alone, before its bus when it has one (preBus)', async () => {
     const r = await H.arrangement_export({ path: dir, name: 'Ed', outputs: ['mix', 'editableStems'] });
