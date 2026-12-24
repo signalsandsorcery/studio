@@ -17,7 +17,7 @@ type Lab = { electronAPI: {
 } };
 type SlowTimers = { slowTimers?: () => void; realTimeout?: (run: () => void, ms: number) => unknown };
 
-/** Scenes of two seconds, each with one bass note held all through it, on each of its tracks. */
+/** Scenes of four seconds, each with one bass note held all through it, on each of its tracks. */
 async function longSong(page: Page, scenes: number, tracks = 1): Promise<void> {
   await openNewProject(page, 'Long');
   await page.evaluate(async ([bass, count, each]) => {
@@ -64,8 +64,8 @@ test('long-song: the parts made while it plays follow without a hole @web', asyn
 });
 
 test('long-song: they follow also while a file is made of the song, on a slow computer of two cores @web', async ({ page }) => {
-  test.setTimeout(90_000);
-  // Each track takes 0.16 s to make, so the song needs two thirds of the one thread that works beside the sound. The file
+  test.setTimeout(120_000);
+  // Each track takes 0.32 s to make, so the song needs two thirds of the one thread that works beside the sound. The file
   // has another rate than the song, as on many computers, so neither can use what was made for the other.
   await page.addInitScript(() => {
     HTMLAnchorElement.prototype.click = () => undefined;
@@ -78,18 +78,18 @@ test('long-song: they follow also while a file is made of the song, on a slow co
       postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
         const send = (): void => super.postMessage(message, transfer as Transferable[]);
         if (typeof message !== 'object' || !message || !('job' in message)) return send();
-        this.turn = this.turn.then(() => new Promise((resolve) => { setTimeout(resolve, 160); })).then(send);
+        this.turn = this.turn.then(() => new Promise((resolve) => { setTimeout(resolve, 320); })).then(send);
       }
     };
   });
-  await longSong(page, 12, 8);
+  await longSong(page, 8, 8);
   await heardAllThrough(page, 18, async () => {
     await page.getByRole('button', { name: 'Export…' }).click();
     await page.getByTestId('export-start').click();
     await expect(page.getByTestId('export-progress')).toBeVisible();
   });
   await expect(page.getByTestId('export-failed')).toHaveCount(0);
-  await expect(page.getByTestId('export-done'), 'the file is made too').toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('export-done'), 'the file is made too').toBeVisible({ timeout: 45_000 });
 });
 
 test('long-song: they follow also in a hidden page, whose timers fire once a minute @web', async ({ page }) => {
