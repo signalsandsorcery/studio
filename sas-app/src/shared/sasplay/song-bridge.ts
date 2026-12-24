@@ -173,10 +173,42 @@ function levelled(context: BridgeContext, bridge: Stereo): { channels: Stereo; g
   return { channels: bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array], gainDb, quiet: false };
 }
 
+/** Hits are found in steps of 5 ms: where the sound's movement jumps to three times what it was. */
+const HOP = 240;
+const LEAST_MOVE = 0.005 * 32768;
+/** The places in frames where something is hit. */
+function hitsIn([left, right]: Stereo): number[] {
+  const power: number[] = [];
+  for (let from = 0; from + HOP < left.length; from += HOP) {
+    let sum = 0;
+    for (let i = from; i < from + HOP; i += 1) sum += ((left[i + 1] + right[i + 1] - left[i] - right[i]) / 2) ** 2;
+    power.push(sum);
+  }
+  const hits: number[] = [];
+  for (let at = 4; at < power.length; at += 1) {
+    const recent = power.slice(Math.max(0, at - 8), at).sort((a, b) => a - b);
+    if (power[at] > LEAST_MOVE ** 2 * HOP && power[at] > 3 * recent[recent.length >> 1] && at * HOP - (hits.at(-1) ?? -RATE) >= 20 * HOP) hits.push(at * HOP);
+  }
+  return hits;
+}
+
+/**
+ * How far the hits at the bar lines are off, in ms: the farthest of those that are meant for one. A hit more than a fifth of a
+ * beat away is another note of the rhythm. Null when fewer than two bar lines have a hit.
+ */
+export function offBeatMs(sound: Stereo, lines: readonly number[], beat: number): number | null {
+  const hits = hitsIn(sound);
+  const off = lines.flatMap((line) => {
+    const near = hits.map((hit) => hit - line).filter((away) => Math.abs(away) < beat / 5).sort((a, b) => Math.abs(a) - Math.abs(b));
+    return near.slice(0, 1);
+  });
+  return off.length < 2 ? null : Math.round((Math.max(...off.map(Math.abs)) / RATE) * 1000);
+}
+
 const UNREADABLE = 'The transition that came back cannot be used. Make another one.';
 
 /** Take the transition out of the service's answer, which has a bar of each side around it. */
-export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, now: Date): Promise<{ bridge: SongBridge; quiet: boolean }> {
+export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, beat: number, now: Date): Promise<{ bridge: SongBridge; quiet: boolean; offMs: number | null }> {
   const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source } = answer;
   if (typeof audio !== 'string' || !Array.isArray(place) || !place.every(Number.isInteger) || typeof model !== 'string' || typeof prompt !== 'string' || !/^[0-9a-f]{64}$/.test(String(source))) throw Error(UNREADABLE);
   let wav: Uint8Array;
@@ -191,11 +223,14 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
   const frames = context.gap[1] - context.gap[0];
   const have = Math.floor(Math.min(format.dataSize, wav.length - format.dataStart) / 4);
   if (format.audioFormat !== 1 || format.channels !== 2 || format.sampleRate !== RATE || format.bitsPerSample !== 16 || from < 0 || from + frames > have) throw Error(UNREADABLE);
-  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart + from * 4, frames * 4);
-  const cut = [0, 2].map((offset) => Int16Array.from({ length: frames }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart, have * 4);
+  const all = [0, 2].map((offset) => Int16Array.from({ length: have }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  const cut = all.map((side) => side.slice(from, from + frames)) as [Int16Array, Int16Array];
+  const lines = Array.from({ length: context.bars.gap + 1 }, (_, bar) => from + Math.round((bar * frames) / context.bars.gap));
   const { channels, gainDb, quiet } = levelled(context, cut);
   return {
     quiet,
+    offMs: offBeatMs(all, lines, beat),
     bridge: {
       channels,
       provenance: {

@@ -25,6 +25,8 @@ const TITLE_LETTERS = 200;
 const STRETCH_MS = 12;
 const SONG_ID = /^[0-9A-Za-z]{16}$/;
 const CHECK_AGAIN_SECONDS = 15;
+/** Hits farther from the beat than this are heard as late or early. */
+const MOST_OFF_MS = 20;
 
 const WORDS = {
   signIn: 'Sign in to publish a song.',
@@ -304,7 +306,7 @@ export class BrowserSongPublish implements SongPublishing {
       const { contentType, body, contextSha256 } = await bridgeRequest(context, { type: wish.type, bpm, meter: place.meter, ...chordsFor(project, place, wish.bars) });
       progress('Waiting for the transition');
       signal.throwIfAborted();
-      return await this.ask(project.projectId, place, wish, { contentType, body, contextSha256, context, tail: channels.map((side) => side.subarray(place.at, place.at + EDGE)) as Sound }, signal);
+      return await this.ask(project.projectId, place, wish, { contentType, body, contextSha256, context, bpm, tail: channels.map((side) => side.subarray(place.at, place.at + EDGE)) as Sound }, signal);
     } catch (error) {
       if (signal.aborted) return fail('No transition was made.', 'CANCELLED');
       return fail(toErrorMessage(error));
@@ -313,7 +315,7 @@ export class BrowserSongPublish implements SongPublishing {
 
   private async ask(
     projectId: string, place: Place, { join, type, bars }: TransitionWish,
-    { contentType, body, contextSha256, context, tail }: Awaited<ReturnType<typeof bridgeRequest>> & { context: ReturnType<typeof bridgeContext>; tail: Sound }, signal: AbortSignal,
+    { contentType, body, contextSha256, context, bpm, tail }: Awaited<ReturnType<typeof bridgeRequest>> & { context: ReturnType<typeof bridgeContext>; bpm: number; tail: Sound }, signal: AbortSignal,
   ): ReturnType<SongPublishing['makeTransition']> {
     let response: Response;
     try {
@@ -328,12 +330,16 @@ export class BrowserSongPublish implements SongPublishing {
       console.warn('[publish] no transition', response.status, answer.detail);
       return fail(transitionRefusal(response.status));
     }
-    const { bridge, quiet } = await readBridge(answer, context, new Date());
+    const { bridge, quiet, offMs } = await readBridge(answer, context, (60 * RATE) / bpm, new Date());
+    const notes = [
+      ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
+      ...(quiet ? ['Much quieter than its sections.'] : []),
+    ];
     this.count += 1;
     const id = `transition-${this.count}`;
     const sound = new Blob([bridgeAudition(context, bridge, tail, place.bar)], { type: 'audio/wav' });
     this.keep(projectId, join, ({ all }) => ({
-      all: [...all, { id, type, bars, sound, bridge, bar: place.bar, context: contextSha256, note: quiet ? 'Much quieter than its sections' : undefined }],
+      all: [...all, { id, type, bars, sound, bridge, bar: place.bar, context: contextSha256, note: notes.join(' ') || undefined }],
       chosen: id,
     }));
     const usage = answer.audio_usage_info as { daily_transitions_used?: unknown; daily_transition_limit?: unknown } | undefined;

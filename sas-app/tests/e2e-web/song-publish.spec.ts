@@ -148,8 +148,8 @@ test('song-publish: without an account the dialog says what to do @web', async (
   await expect(page.getByTestId('publish-start')).toBeDisabled();
 });
 
-/** The service's part: a tone in the silence it was sent, with a bar of each side around it. */
-function transition(body: Buffer): { request: Record<string, unknown>; context: Buffer; answer: object } {
+/** The service's part: a tone in the silence it was sent, with a bar of each side around it. With `late`, hits so many frames after the bar lines. */
+function transition(body: Buffer, late?: number): { request: Record<string, unknown>; context: Buffer; answer: object } {
   const wavAt = body.indexOf('RIFF');
   const size = body.readUInt32LE(wavAt + 40);
   const context = body.subarray(wavAt + 44, wavAt + 44 + size);
@@ -161,6 +161,11 @@ function transition(body: Buffer): { request: Record<string, unknown>; context: 
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.writeUInt32LE(wav.length - 44, 40);
   for (let i = request.gapFrames[0]; i < request.gapFrames[1]; i += 1) for (const side of [0, 2]) wav.writeInt16LE(Math.round(9000 * Math.sin(i / 10)), 44 + (i - clip[0]) * 4 + side);
+  if (late !== undefined) {
+    for (let line = 1; line < clip[1] / bar - clip[0] / bar; line += 1) for (let i = 0; i < 2400; i += 1) {
+      for (const side of [0, 2]) wav.writeInt16LE(Math.round(20_000 * Math.sin(i / 3) * Math.exp(-i / 600)), 44 + (line * bar + late + i) * 4 + side);
+    }
+  }
   return { request, context, answer: {
     audio_content: wav.toString('base64'), mime_type: 'audio/wav', clip_frames: clip, model: 'stand-in', prompt_used: 'Inpaint the silent bars.',
     result_sha256: 'a'.repeat(64), audio_usage_info: { daily_transitions_used: 1, daily_transition_limit: 30 },
@@ -174,7 +179,7 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   let refuse = true;
   await page.route(/\/v1\/lyria\/transitions$/, (route) => {
     if (refuse) return route.fulfill({ status: 502, json: { detail: 'no' } });
-    wishes.push(transition(route.request().postDataBuffer()!));
+    wishes.push(transition(route.request().postDataBuffer()!, wishes.length ? 40 * 48 : undefined));
     return route.fulfill({ json: wishes[wishes.length - 1].answer });
   });
   await open(page, webLabUrl);
@@ -201,10 +206,15 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   expect(context.subarray(384_000 * 4, 576_000 * 4).every((byte) => byte === 0)).toBe(true);
   for (const at of [0, 576_000]) expect(context.subarray(at * 4, (at + 24_000) * 4).some((byte) => byte > 0)).toBe(true);
 
+  // Hits 40 ms after the bar lines are named, and it can be taken all the same.
+  await page.getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
+  await expect(page.getByTestId('transition-made').nth(1).getByRole('radio')).toBeChecked();
+
   // Without it the song is as before, and with it again.
   await page.getByTestId('transition-none').check();
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
-  await page.getByTestId('transition-made').getByRole('radio').check();
+  await page.getByTestId('transition-made').first().getByRole('radio').check();
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });

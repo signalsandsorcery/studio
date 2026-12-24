@@ -4,7 +4,7 @@
  */
 import { createHash } from 'crypto';
 import { describe, expect, it } from '@jest/globals';
-import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, readBridge, stereoWav, withEdges } from '../sasplay/song-bridge';
+import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, offBeatMs, readBridge, stereoWav, withEdges } from '../sasplay/song-bridge';
 
 const RATE = 48_000;
 const BAR = 2 * RATE;
@@ -67,7 +67,7 @@ describe('the answer', () => {
   const context = bridgeContext(song, place, 2);
   it('gives exactly the bars that were silent', async () => {
     const clip = tone(4 * BAR, 6000);
-    const { bridge, quiet } = await readBridge(answer(clip, 3 * BAR), context, now);
+    const { bridge, quiet } = await readBridge(answer(clip, 3 * BAR), context, RATE / 2, now);
     expect(same(bridge.channels[0], clip[0].slice(BAR, 3 * BAR))).toBe(true);
     expect(quiet).toBe(false);
     expect(bridge.provenance).toEqual({
@@ -76,10 +76,10 @@ describe('the answer', () => {
     });
   });
   it('is lowered when it is louder than both sides, never raised, and a quiet one is named', async () => {
-    const loud = await readBridge(answer(tone(4 * BAR, 12_000), 3 * BAR), context, now);
+    const loud = await readBridge(answer(tone(4 * BAR, 12_000), 3 * BAR), context, RATE / 2, now);
     expect(loud.bridge.provenance.approveGainDb).toBeCloseTo(-6.02, 1);
     expect(loudest(loud.bridge.channels[0])).toBeCloseTo(6000, -2);
-    const soft = await readBridge(answer(tone(4 * BAR, 1500), 3 * BAR), context, now);
+    const soft = await readBridge(answer(tone(4 * BAR, 1500), 3 * BAR), context, RATE / 2, now);
     expect(soft).toMatchObject({ quiet: true });
     expect(soft.bridge.provenance.approveGainDb).toBeUndefined();
     expect(loudest(soft.bridge.channels[0])).toBe(1500);
@@ -91,7 +91,30 @@ describe('the answer', () => {
     ['no place', { clip_frames: null }],
     ['no checksum', { result_sha256: 'x' }],
   ])('with %s is refused', async (_, over) => {
-    await expect(readBridge({ ...answer(tone(4 * BAR, 100), 3 * BAR), ...over }, context, now)).rejects.toThrow('cannot be used');
+    await expect(readBridge({ ...answer(tone(4 * BAR, 100), 3 * BAR), ...over }, context, RATE / 2, now)).rejects.toThrow('cannot be used');
+  });
+});
+
+describe('the hits of a transition', () => {
+  /** A drum on every beat, `late` ms late on the bar lines, over a held tone. */
+  const drums = (late: number, more: number[] = []): [Int16Array, Int16Array] => {
+    const sound = tone(4 * BAR, 300);
+    const at = [...Array.from({ length: 16 }, (_, beat) => (beat * RATE) / 2 + (beat % 4 ? 0 : (late * RATE) / 1000)), ...more];
+    for (const from of at) for (let i = 0; i < 4000; i += 1) for (const side of sound) if (from + i >= 0 && from + i < side.length) side[from + i] += Math.round(12_000 * Math.sin(i / 5) * Math.exp(-i / 800));
+    return sound;
+  };
+  const lines = [BAR, 2 * BAR, 3 * BAR];
+  it.each([0, 12, 35, -40])('%i ms off the bar lines', (late) => {
+    expect(Math.abs(offBeatMs(drums(late), lines, RATE / 2)! - Math.abs(late))).toBeLessThanOrEqual(5);
+  });
+  it('a sixteenth before the bar line is no late hit, and a sound without hits says nothing', () => {
+    expect(offBeatMs(drums(0, lines.map((line) => line - RATE / 8)), lines, RATE / 2)).toBeLessThanOrEqual(5);
+    expect(offBeatMs(tone(4 * BAR, 6000), lines, RATE / 2)).toBeNull();
+  });
+  it('come with the answer', async () => {
+    const context = bridgeContext(song, place, 2);
+    expect((await readBridge(answer(drums(35), 3 * BAR), context, RATE / 2, now)).offMs).toBeGreaterThan(20);
+    expect((await readBridge(answer(drums(0), 3 * BAR), context, RATE / 2, now)).offMs).toBeLessThanOrEqual(5);
   });
 });
 
@@ -106,7 +129,7 @@ describe('where a transition meets the sections', () => {
   });
   it('is listened to with two bars on each side', async () => {
     const context = bridgeContext(song, place, 2);
-    const { bridge } = await readBridge(answer(tone(4 * BAR, 6000), 3 * BAR), context, now);
+    const { bridge } = await readBridge(answer(tone(4 * BAR, 6000), 3 * BAR), context, RATE / 2, now);
     expect(bridgeAudition(context, bridge, tone(96, 0), BAR)).toHaveLength(44 + 6 * BAR * 4);
   });
 });
