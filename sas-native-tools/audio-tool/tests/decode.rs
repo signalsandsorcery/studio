@@ -243,6 +243,21 @@ fn a_file_over_the_limit_is_refused_with_its_size() {
 }
 
 #[test]
+fn more_than_three_hours_are_refused_by_the_header_and_by_the_sound() {
+    // One sample a second.
+    let hours = |seconds: usize| verbatim(&vec![5; seconds], 1, 1, 16, 1_000);
+    assert_eq!(decode(&hours(10_800)).2.len(), 10_800);
+    let long = "is longer than 3 hours. Cut it into shorter pieces.";
+    let mut flac = hours(10_801);
+    // The header is enough: the sound behind it is not looked at.
+    assert_eq!(refused("a.flac", &flac[..50]), format!("\"a.flac\" {long}"));
+    // The header does not name the length.
+    flac[21] &= 0xF0;
+    flac[22..26].fill(0);
+    assert_eq!(refused("b.flac", &flac), format!("\"b.flac\" {long}"));
+}
+
+#[test]
 fn the_arguments_and_an_unwritable_output_are_checked() {
     let d = folder("arguments");
     let i = d.join("in.flac");

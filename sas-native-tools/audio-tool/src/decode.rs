@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use scriptorium_flac::{FlacError, Reader};
 
+use crate::free_space;
 use crate::wavout::{self, WavSink};
 
 /// The reader needs the whole file in memory: above this size (512 MB, over an hour of stereo) it is refused.
@@ -20,6 +21,12 @@ pub const MAX_BYTES: u64 = 512 << 20;
 
 /// The most sound a WAV can hold (its sizes have 32 bits), with room for the header.
 const MAX_WAV_BYTES: u64 = u32::MAX as u64 - 4096;
+
+/// The longest sound that is read. A few bytes of FLAC can stand for hours of silence, so what counts is what was decoded.
+const MAX_HOURS: u32 = 3;
+
+/// The room on the disk is looked at again after this much was written.
+const ROOM_STEP: u64 = 64 << 20;
 
 /// What was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +48,15 @@ pub enum Failure {
 
 /// Write the FLAC file `input` to `output` as WAV.
 pub fn flac_to_wav(input: &Path, output: &Path) -> Result<Decoded, Failure> {
+    decode(input, output, free_space::free)
+}
+
+/// `free` says how many bytes a folder's disk has room for.
+fn decode(
+    input: &Path,
+    output: &Path,
+    free: impl Fn(&Path) -> Option<u64>,
+) -> Result<Decoded, Failure> {
     let name = input
         .file_name()
         .unwrap_or(input.as_os_str())
@@ -58,17 +74,52 @@ pub fn flac_to_wav(input: &Path, output: &Path) -> Result<Decoded, Failure> {
     let full_scale = 1i32 << (bits - 1);
     let frame_bytes = channels as u64 * u64::from(bit_depth / 8);
 
+    let most = u64::from(rate) * 3_600 * u64::from(MAX_HOURS);
+    let too_long = || {
+        Failure::Input(format!(
+            "\"{name}\" is longer than {MAX_HOURS} hours. Cut it into shorter pieces."
+        ))
+    };
+    if info.total_samples > most {
+        return Err(too_long());
+    }
+    let folder = output.parent().filter(|p| !p.as_os_str().is_empty());
+    let folder = folder.unwrap_or(Path::new("."));
+    let mut look_at = 0;
+
     let part = part_of(output);
     let mut wav = WavSink::create_pcm(&part, rate, channels, bit_depth);
     let decoded = (|| {
         let mut interleaved = Vec::new();
         loop {
-            let at = reader.position() as f64 / f64::from(rate);
+            let at_frame = reader.position();
+            let at = at_frame as f64 / f64::from(rate);
             let damaged = |e: &FlacError| Failure::Input(refusal(&name, e, Some(at)));
             let Some(frame) = reader.next_frame().map_err(|e| damaged(&e))? else {
                 break;
             };
-            if reader.position() * frame_bytes > MAX_WAV_BYTES {
+            if reader.position() > most {
+                return Err(too_long());
+            }
+            let bytes = reader.position() * frame_bytes;
+            if bytes > look_at {
+                // All that is left to write, or the next step if the header does not name the length.
+                let end = match info.total_samples {
+                    0 => bytes + ROOM_STEP,
+                    total => total * frame_bytes,
+                };
+                let needs = end - (at_frame * frame_bytes);
+                if let Some(room) = free(folder).filter(|room| *room < needs) {
+                    let mb = |bytes: u64| bytes.div_ceil(1 << 20);
+                    return Err(Failure::Output(format!(
+                        "There is not enough room on the disk for \"{name}\": it needs {} MB more, and {} MB are free.",
+                        mb(needs),
+                        room >> 20
+                    )));
+                }
+                look_at = bytes + ROOM_STEP;
+            }
+            if bytes > MAX_WAV_BYTES {
                 return Err(Failure::Input(format!(
                     "\"{name}\" is too long: as WAV it would be over 4 GB. Cut it into shorter pieces."
                 )));
@@ -186,4 +237,56 @@ fn part_of(output: &Path) -> PathBuf {
     let mut name = output.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.part", std::process::id()));
     output.with_file_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Decode 100,000 stereo samples of 16 bits, 400,000 bytes as WAV, on a disk with room for `free` bytes.
+    fn with_room(names_length: bool, free: u64) -> Result<Decoded, Failure> {
+        let folder = std::env::temp_dir().join(format!(
+            "audio-tool-room-{}-{names_length}-{free}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (input, output) = (folder.join("in.flac"), folder.join("out.wav"));
+        let mut flac =
+            scriptorium_flac::encode_stereo(&vec![7; 200_000], 48_000, 16, 4_096).unwrap();
+        if !names_length {
+            flac[21] &= 0xF0;
+            flac[22..26].fill(0);
+        }
+        std::fs::write(&input, flac).unwrap();
+        let done = decode(&input, &output, |asked| {
+            assert_eq!(asked, folder);
+            Some(free)
+        });
+        let left = std::fs::read_dir(&folder).unwrap().count();
+        assert_eq!(
+            left,
+            1 + usize::from(done.is_ok()),
+            "nothing is left behind"
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+        done
+    }
+
+    #[test]
+    fn a_disk_without_room_for_the_whole_wav_is_said_before_it_is_full() {
+        assert!(with_room(true, 400_000).is_ok());
+        let Err(Failure::Output(says)) = with_room(true, 399_999) else {
+            panic!("written without room");
+        };
+        assert_eq!(
+            says,
+            "There is not enough room on the disk for \"in.flac\": it needs 1 MB more, and 0 MB are free."
+        );
+        // Without a length in the header, room for the next piece is asked for.
+        assert!(with_room(false, 65 << 20).is_ok());
+        assert!(matches!(
+            with_room(false, 60 << 20),
+            Err(Failure::Output(_))
+        ));
+    }
 }

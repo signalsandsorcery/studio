@@ -11,6 +11,7 @@ pub mod audio;
 pub mod chop;
 pub mod cli;
 pub mod decode;
+pub mod free_space;
 pub mod key;
 pub mod loudness;
 pub mod master;
