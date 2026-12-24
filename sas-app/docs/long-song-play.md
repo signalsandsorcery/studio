@@ -22,7 +22,8 @@ The musician heard nothing until then, although the first scene's four layers we
 4. A jump puts the layers at the new place first.
 5. Should the song get to a layer that is not there yet, a notice names it, and it comes in as soon as it is ready.
 
-An edit meanwhile ends that run, and the next one takes in what the edit changed. Stop does not end it. An export waits for every layer.
+An edit meanwhile ends that run, and the next one takes in what the edit changed. A scene that was edited before it was made is heard, and
+exported, with its new notes only. Stop does not end it. An export waits for every layer.
 
 ## Measured (24 December 2026, a Mac, silent output device)
 
