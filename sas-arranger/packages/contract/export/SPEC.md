@@ -816,7 +816,7 @@ node dist/bin.js info "My Song - export.json"       # a summary; --json for the 
 
 From code, `readExport(path)` validates first, then returns the tempo and meter maps, bars,
 sections, layers and notes. The contract, with the reader and every fixture, is published at
-<https://github.com/shiehn/sas-arrangement-export-contract> (MIT).
+<https://github.com/signalsandsorcery/sas-arrangement-export-contract> (MIT).
 
 With any JSON Schema 2020-12 validator:
 
