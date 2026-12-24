@@ -123,8 +123,6 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         toPluginSampleInfo(s, !!s.originalPath && libraryFiles.has(s.originalPath))
       );
     } catch (error: unknown) {
-      // The library was the retired music DB's (D-672): a panel's probe (no project open, at boot) lists nothing, quietly.
-      if (error instanceof LegacyDatabaseRetiredError) return [];
       const msg = error instanceof Error ? error.message : String(error);
       throw new PluginError('ENGINE_ERROR', `Failed to get samples: ${msg}`);
     }
