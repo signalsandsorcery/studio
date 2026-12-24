@@ -259,6 +259,11 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
     const unsubscribeSwitched = events?.onDomainEvent?.('project:switched', (): void => {
       void refreshState({ quiet: true });
     });
+    // Nor when it was closed by a command: the page went on showing the closed song until the next health poll, and for
+    // good while the setup is not complete, because nothing is polled then.
+    const unsubscribeClosed = events?.onDomainEvent?.('project:closed', (): void => {
+      void refreshState({ quiet: true });
+    });
 
     // Also subscribe to scene activation events which may affect binding state
     const unsubscribeScene = window.electronAPI.engine?.onSceneActivated?.(() => {
@@ -271,6 +276,7 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       unsubscribeScene?.();
       unsubscribeHost?.();
       unsubscribeSwitched?.();
+      unsubscribeClosed?.();
     };
   }, [refreshState]);
 
