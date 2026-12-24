@@ -157,6 +157,46 @@ describe('webSamplePackManifest & lazy OPFS pack loader', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('takes nothing half-written for whole when the tab was closed in the middle of storing', async () => {
+    const bytes = new Uint8Array([9, 8, 7, 6]);
+    const manifest = { packId: 'closed-tab', baseUrl: '/packs/', sha256: await sha256Hex(bytes), byteSize: 4, format: 'wav', category: 'drums' };
+    const storage = navigator.storage;
+    let file = new Uint8Array();
+    let closes = false;
+    const handle = {
+      // As in a browser: what is written is in the file only after close().
+      createWritable: async () => {
+        let own = new Uint8Array();
+        return {
+          write: async (what: Uint8Array) => { own = new Uint8Array(what); },
+          close: async () => { if (!closes) return new Promise<void>(() => undefined); file = own; return undefined; },
+        };
+      },
+      getFile: async () => ({ size: file.byteLength, arrayBuffer: async () => new Uint8Array(file).buffer }),
+    };
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => ({ getDirectoryHandle: async () => ({ getFileHandle: async () => handle }) }) } });
+    try {
+      const fetcher = jest.fn(async () => makeMockResponse(bytes));
+      const visit = () => fetchAndCacheSamplePack(manifest, { cache: new BrowserSamplePackCache(), fetcher, storeLater: true });
+      expect(await visit()).toMatchObject({ source: 'fetched', bytes });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(await new BrowserSamplePackCache().getStatus('closed-tab')).toEqual({ cached: false, location: 'none' });
+      closes = true;
+      let visits = 1;
+      for (const left of [[], [9, 8], [9, 8, 7, 0]]) {
+        file = new Uint8Array(left);
+        expect(await visit()).toMatchObject({ source: 'fetched', bytes });
+        visits += 1;
+        expect(fetcher).toHaveBeenCalledTimes(visits);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(await visit()).toMatchObject({ source: 'cache-hit', bytes });
+      expect(fetcher).toHaveBeenCalledTimes(visits);
+    } finally {
+      Object.defineProperty(navigator, 'storage', { value: storage, configurable: true });
+    }
+  });
+
   it('plays a pack that cannot be put away', async () => {
     const bytes = new Uint8Array([1, 1, 2]);
     const manifest = { packId: 'full-disk', baseUrl: '/packs/', sha256: await sha256Hex(bytes), byteSize: 3, format: 'wav', category: 'drums' };

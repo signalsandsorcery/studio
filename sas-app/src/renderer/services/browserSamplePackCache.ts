@@ -200,8 +200,11 @@ export class BrowserSamplePackCache {
         const dir = await root.getDirectoryHandle('sas-packs', { create: false });
         const fh = await dir.getFileHandle(`${packId}.bin`, { create: false });
         const file = await fh.getFile();
-        this.knownPackIds.add(packId);
-        return { cached: true, location: 'opfs', byteSize: file.size };
+        // A tab closed in the middle of storing leaves an empty file behind.
+        if (file.size > 0) {
+          this.knownPackIds.add(packId);
+          return { cached: true, location: 'opfs', byteSize: file.size };
+        }
       } catch {
         // Fall through
       }
