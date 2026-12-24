@@ -7,9 +7,10 @@ import { BrowserAudioEngine } from '../browserAudioEngine';
 import { loadProjectState, saveProjectState } from '../browserProjectPersistence';
 import { loadBrowserShim } from './loadBrowserShim';
 
+let position = 1;
 jest.mock('../browserArrangementPlayback', () => ({
   playArrangement: async () => ({
-    position: () => 1, levels: () => ({ positionSeconds: 1, master: { leftDb: 0, rightDb: 0 }, tracks: {}, buses: {} }),
+    position: () => position, levels: () => ({ positionSeconds: position, master: { leftDb: 0, rightDb: 0 }, tracks: {}, buses: {} }),
     setLevels() {}, sceneLevels() {}, stop() {}, end() {}, over: () => true,
   }),
 }));
@@ -27,7 +28,7 @@ interface ShimApi {
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 describe('Web: the line and the speaker', () => {
-  it('is told the delay at Play, again when the output changes, and in the view', async () => {
+  it('is told when the sound begins, with the delay, again when the output changes, and in the view', async () => {
     const speaker = { outputLatency: 0, baseLatency: 0.01 };
     jest.spyOn(BrowserAudioEngine.prototype, 'contextNow').mockReturnValue(speaker as unknown as AudioContext);
     const api = loadBrowserShim<ShimApi>();
@@ -37,18 +38,22 @@ describe('Web: the line and the speaker', () => {
     const [scene] = Object.keys(state.scenes);
     state.arrangement = seedDoc(catalogOf(state), [asSceneId(scene)], { arrangementId: asArrangementId('a1'), projectId, name: 'Song' } as Parameters<typeof seedDoc>[2]);
     saveProjectState(state);
-    const told: number[] = [];
-    api.arrangement.on('arrangement:playback-event', (event) => { if (event.type === 'latency') told.push(event.latencySeconds); });
+    const told: unknown[] = [];
+    api.arrangement.on('arrangement:playback-event', (event) => { if (event.type === 'latency' || event.type === 'advancing') told.push(event); });
     await api.arrangement.setLevelStreaming(true);
     jest.useFakeTimers();
 
     expect(await api.arrangement.play(0)).toMatchObject({ ok: true });
-    expect(told).toEqual([0.01]); // what the browser knows before sound has run
+    jest.advanceTimersByTime(50);
+    expect(told).not.toContainEqual(expect.objectContaining({ type: 'advancing' })); // it plays, but nothing has sounded yet
+    position = 1.004;
+    jest.advanceTimersByTime(50);
+    expect(told.splice(0).at(-1)).toEqual({ type: 'advancing', startSeconds: 0, positionSeconds: 1.004, latencySeconds: 0.01 }); // what the browser knows before sound has run
     speaker.outputLatency = 0.2; // measured now: wireless headphones
     jest.advanceTimersByTime(200);
     speaker.outputLatency = 0.202; // it wavers
     jest.advanceTimersByTime(200);
-    expect(told).toEqual([0.01, 0.2]);
+    expect(told).toEqual([{ type: 'latency', latencySeconds: 0.2 }]);
     expect((await api.arrangement.getView()).data.latencySeconds).toBe(0.202);
   });
 });

@@ -132,6 +132,7 @@ class BrowserArrangement {
   private streaming = false;
   private readonly lanes = new LanePeaksCache(undefined, () => this.engine.soundRate());
   private meterTimer?: ReturnType<typeof setInterval>;
+  private startTimer?: ReturnType<typeof setTimeout>;
   /** The delay that the line was told last. */
   private delay = 0;
 
@@ -422,7 +423,7 @@ class BrowserArrangement {
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
-      this.tellDelay(0);
+      this.tellStart(from, player.position());
       this.updateMeters();
       return player.notice ? { ok: true, data: true, userMessage: player.notice } : ok(true);
     } catch (error) {
@@ -514,6 +515,7 @@ class BrowserArrangement {
   }
 
   private halt(rewind: boolean): void {
+    clearTimeout(this.startTimer);
     this.renewing?.abort();
     this.pending?.abort();
     this.pending = undefined;
@@ -555,10 +557,22 @@ class BrowserArrangement {
     return ok(true);
   }
 
+  /** Play answers a moment before its first sound, and the first Play of a page waits for the speaker too. The line starts with the sound. */
+  private tellStart(startSeconds: number, waitsAt: number): void {
+    clearTimeout(this.startTimer);
+    this.startTimer = setTimeout((): void => {
+      if (!this.player) return;
+      const positionSeconds = this.player.position();
+      if (positionSeconds === waitsAt) return this.tellStart(startSeconds, waitsAt);
+      this.delay = outputDelay(this.engine.contextNow());
+      this.emit('arrangement:playback-event', { type: 'advancing', startSeconds, positionSeconds, latencySeconds: this.delay });
+    }, 10);
+  }
+
   /** The line stands where the song is heard. The browser knows the delay only once sound runs, and measures it on. */
-  private tellDelay(atLeast = 0.005): void {
+  private tellDelay(): void {
     const latencySeconds = outputDelay(this.engine.contextNow());
-    if (Math.abs(latencySeconds - this.delay) < atLeast) return;
+    if (Math.abs(latencySeconds - this.delay) < 0.005) return;
     this.delay = latencySeconds;
     this.emit('arrangement:playback-event', { type: 'latency', latencySeconds });
   }

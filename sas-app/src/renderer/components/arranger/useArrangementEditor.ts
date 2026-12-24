@@ -147,12 +147,6 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   const [prep, setPrep] = useState<PrepProgress | null>(null);
   const [starting, setStarting] = useState(false);
   // S-217 (D-092): the playhead resyncs to the engine's real position (one read at a time).
-  /**
-   * S-245: this engine says when the audio really starts moving (`advancing`): from then on the line
-   * starts THERE, not at the Play reply or the `playing` event (both 40–107 ms before the sound). Until
-   * the first one (an older engine), the line starts as before.
-   */
-  const advancingSeenRef = useRef(false);
   const playhead = useMemo(
     () =>
       createPlayheadStore(120, undefined, async () => {
@@ -333,7 +327,6 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         // S-176: Play waits for the arrangement's prep — say what's happening; it starts by itself.
         // S-245: the arrangement's audio started moving — the line starts here, drawn where it is heard.
         else if (e.type === 'advancing') {
-          advancingSeenRef.current = true;
           playhead.setLatency(e.latencySeconds);
           playhead.startAt(e.positionSeconds, e.startSeconds);
         } else if (e.type === 'latency') {
@@ -392,7 +385,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       api.on('engine:arrangementStateChanged', (e: ArrangementEngineStateEvent): void => {
         const v = viewRef.current;
         if (e.property === 'playing' && typeof e.value === 'boolean') {
-          if (!e.value || !advancingSeenRef.current) playhead.setPlaying(e.value); // S-245: a start waits for `advancing`
+          if (!e.value) playhead.setPlaying(false); // a start waits for `advancing`: the sound comes later than this
           if (e.value) setPlayPending(false);
           // S-176: the queued Play started — its "Preparing…" notice is done.
           if (e.value && pendingNoticeRef.current !== null) {
@@ -559,7 +552,6 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         } else if (unwrap(reply) !== null) {
           // S-525 (core projects): it plays, but some layers have no stem yet: say which, never a silent Play.
           if (reply?.ok && reply.userMessage) setNotice(reply.userMessage);
-          if (!advancingSeenRef.current) playhead.setPlaying(true); // S-245: else the `advancing` event starts it
           const v = viewRef.current;
           if (v) setView(patchView((cur) => ({ ...cur, playing: true, owner: 'arrangement', arrangeMode: true })));
         }
