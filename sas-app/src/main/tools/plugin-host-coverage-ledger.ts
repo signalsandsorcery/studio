@@ -649,6 +649,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   setRawCuePoints: { reason: 'panel-ui', note: 'visual beat editing (raw domain)' },
   setTrimWindow: { reason: 'panel-ui', note: 'staged drag rectangle; the agent commits directly via track_audio_trim' },
 
+  noteEdit: { reason: 'panel-ui', note: 'keeps typed words for a page that vanishes; an agent call is made at once' },
   asOneUndoStep: { reason: 'panel-ui', note: 'names the Undo step of a slider press; every agent call is already one step' },
 
   // ── dialog-shell: OS dialogs / wizards ───────────────────────────────────

@@ -778,6 +778,8 @@ export interface PluginHost {
    * otherwise each call names a new one. Optional: without it, write through the host itself.
    */
   asOneUndoStep?(): PluginHost;
+  /** Notes an edit the panel stores a moment later, for a page that is gone before then. Web only. */
+  noteEdit?(method: string, args: unknown[]): () => void;
 
   /**
    * Set/replace a time-based volume automation curve (a fade envelope) on a track,

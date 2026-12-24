@@ -252,9 +252,10 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'uiCommands.postCatalogue', 'uiCommands.reply', 'window.close', 'window.maximize',
     'window.minimize',
   ],
+  'does nothing on Desktop, whose page does not vanish under the musician; Web has the test': ['pluginHost:noteEdit'],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 224;
+const UNSEEN_COUNT = 225;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

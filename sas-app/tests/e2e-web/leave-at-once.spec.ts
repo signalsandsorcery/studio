@@ -29,6 +29,8 @@ const pull = async (page: Page): Promise<void> => {
   await page.mouse.up();
 };
 
+type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+
 const CHANGES = [
   { what: 'words', open: synths, change: (page: Page) => prompt(page).pressSequentially('warm'), shown: (page: Page) => prompt(page).inputValue() as Promise<unknown> },
   { what: 'a note', open: drawer, change: (page: Page) => grid(page).click({ position: { x: 160, y: 60 } }), shown: (page: Page) => row(page).getByTestId('sdk-pr-note').count() as Promise<unknown> },
@@ -99,6 +101,59 @@ test('leaving at once: they are there after the tab was closed, also beside a se
   await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
 });
 
+/** Ends the page's process at once: the page is told nothing. */
+const end = async (page: Page, browserName: string): Promise<void> => {
+  const ended = page.waitForEvent('crash');
+  // Playwright has no call for this in WebKit: the browser's own command.
+  if (browserName === 'webkit') void (page as unknown as { _connection: { toImpl(of: Page): { delegate: { _session: { send(command: string): Promise<unknown> } } } } })._connection.toImpl(page).delegate._session.send('Page.crash').catch(() => undefined);
+  else void page.goto('chrome://crash').catch(() => undefined);
+  await ended;
+  await page.close();
+};
+
+test('leaving at once: they are there after the browser ended the page a moment later, each one Undo step; Escape in a name leaves nothing @web', async ({ webContext, browserName }) => {
+  test.setTimeout(180_000);
+  const beside = await webContext.newPage();
+  await launchStudio(beside, { e2eTestMode: true });
+  await song(beside);
+  /** Ends the page and opens the next. WebKit makes no new tab for a while after a page's process ended, so that one is there before. */
+  const afterEnd = async (page: Page): Promise<Page> => {
+    const next = await webContext.newPage();
+    await end(page, browserName);
+    const from = Date.now();
+    await launchStudio(next, { e2eTestMode: true });
+    console.log(`MEASURED ${browserName}: the next page was ready after ${Date.now() - from} ms`);
+    return next;
+  };
+  let page = await webContext.newPage();
+  await launchStudio(page, { e2eTestMode: true });
+  expect(await lostBy(page, async (left) => { await left.waitForTimeout(300); return page = await afterEnd(left); }), 'changes that were lost').toEqual([]);
+
+  // A note drawn and not stored yet: the next page draws it, as one step that Undo takes back. The steps before went with the page.
+  const undo = () => page.evaluate(() => (window.electronAPI as unknown as Calls).undo.undo());
+  const notes = () => row(page).getByTestId('sdk-pr-note').count();
+  await drawer(page);
+  const before = await notes();
+  await grid(page).click({ position: { x: 220, y: 60 } });
+  await expect.poll(notes).toBe(before + 1);
+  page = await afterEnd(page);
+  await drawer(page);
+  await expect.poll(notes).toBe(before + 1);
+  const volume = await row(page).locator('input[type="range"]').first().inputValue();
+  expect(await undo()).toMatchObject({ ok: true });
+  await expect.poll(notes).toBe(before);
+  expect(await undo(), 'one step').toMatchObject({ ok: false });
+  expect(await row(page).locator('input[type="range"]').first().inputValue(), 'nothing else went back').toBe(volume);
+
+  await openPanel(page, 'scenes');
+  await sceneName(page).click();
+  await sceneName(page).fill('Night');
+  await sceneName(page).press('Escape');
+  page = await afterEnd(page);
+  await openPanel(page, 'scenes');
+  await expect(sceneName(page)).toHaveValue('Evening');
+});
+
 test('leaving at once: they are there when the last write of the closed page arrives after the next one has read the song @web', async ({ page }) => {
   // Between two processes that is a matter of luck. Here the project's mark changes at the moment of the next page's first own write.
   await page.addInitScript(() => {
@@ -126,7 +181,6 @@ test('leaving at once: they are there when the last write of the closed page arr
   await expect(page.getByTestId('other-tab-notice')).toHaveCount(0);
 });
 
-type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
 /** Asks for the edits in one moment, waits for none, and loads the page again in the same moment. */
 const askAndGo = async (page: Page, edits: Array<[path: string, ...args: unknown[]]>): Promise<void> => {
   const gone = page.waitForEvent('load');

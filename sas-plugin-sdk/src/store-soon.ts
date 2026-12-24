@@ -11,6 +11,9 @@ export interface StoreSoon {
   drop(): void;
 }
 
+/** Takes a note back. */
+export type Forget = () => void;
+
 interface Waiting { now(): void; within?: string }
 const waiting = new Set<Waiting>();
 
@@ -34,17 +37,22 @@ function listen(on: boolean): void {
   window[change]('sas:store-now', onStoreNow);
 }
 
-/** `within`: a selector. A press inside it goes on with the same work, so it does not store. */
-export function storeSoon(store: () => void, delayMs: number, within?: string): StoreSoon {
+/**
+ * `within`: a selector. A press inside it goes on with the same work, so it does not store.
+ * `note`: the host's note of the change (`PluginHost.noteEdit`), for the case that the page is gone before it is stored.
+ * It is taken back when the change is stored, refused or dropped.
+ */
+export function storeSoon(store: () => unknown, delayMs: number, within?: string, note?: Forget): StoreSoon {
   const leave = (): boolean => {
     clearTimeout(timer);
     const waited = waiting.delete(one);
     if (waited && waiting.size === 0) listen(false);
     return waited;
   };
-  const one: Waiting = { now: () => { if (leave()) store(); }, within };
+  const forget = (): void => { note?.(); };
+  const one: Waiting = { now: () => { if (leave()) void Promise.resolve(store()).then(forget, forget); }, within };
   const timer = setTimeout(one.now, delayMs);
   if (waiting.size === 0) listen(true);
   waiting.add(one);
-  return { now: one.now, drop: () => { leave(); } };
+  return { now: one.now, drop: () => { if (leave()) forget(); } };
 }

@@ -904,6 +904,14 @@ export interface PluginHost {
   asOneUndoStep?(): PluginHost;
 
   /**
+   * Notes an edit that the panel stores a moment later (words, drawn notes), so that it outlives a page that is gone
+   * before then: the next page makes it. `method` and `args` are the call that will store it. The result takes the note
+   * back; the call itself and a newer note about the same thing do so as well. Optional: only a host whose page can
+   * vanish needs it.
+   */
+  noteEdit?(method: string, args: unknown[]): () => void;
+
+  /**
    * Set/replace a time-based volume automation curve (a fade envelope) on a track,
    * or clear it with an empty array. Points are {time: seconds, db}; linear between
    * points. Used by crossfade tracks to fade origin↔target across the looped

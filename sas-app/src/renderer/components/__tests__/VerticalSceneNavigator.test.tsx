@@ -587,6 +587,31 @@ describe('VerticalSceneNavigator', () => {
       blurSpy.mockRestore();
     });
 
+    it('notes a name while it is typed; Escape takes the note back, and so does the save', async () => {
+      const notes: unknown[] = [];
+      const before = (window as any).electronAPI;
+      (window as any).electronAPI = { ...before, noteEdit: (path: string, args: unknown[]) => {
+        const note = [path, ...args];
+        notes.push(note);
+        return () => { if (notes.includes(note)) notes.splice(notes.indexOf(note), 1); };
+      } };
+      const saved = jest.fn(async () => true);
+      render(<VerticalSceneNavigator {...defaultProps} onSceneDisplayNameChange={saved} />);
+      const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+      input.focus();
+      for (const value of ['Ev', 'Evening']) fireEvent.change(input, { target: { value } });
+      expect(notes).toEqual([['loopProject.updateSceneDisplayName', expect.any(String), 'Evening']]);
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect([notes, saved.mock.calls]).toEqual([[], []]);
+      input.focus();
+      fireEvent.change(input, { target: { value: 'Night' } });
+      expect(notes).toHaveLength(1);
+      await act(async () => { input.blur(); });
+      expect(saved).toHaveBeenCalledTimes(1);
+      expect(notes).toEqual([]);
+      (window as any).electronAPI = before;
+    });
+
     it('should not trigger scene selection when clicking input', () => {
       const onSceneSwitch = jest.fn();
       render(

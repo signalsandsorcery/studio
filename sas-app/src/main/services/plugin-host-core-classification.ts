@@ -353,7 +353,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
     ],
     MACHINE
   ),
-  ...each(['asOneUndoStep', 'showToast', 'setProgress', 'setStatusMessage', 'reportProgress', 'confirmAction', 'showOpenDialog', 'showSaveDialog'], UI),
+  ...each(['asOneUndoStep', 'noteEdit', 'showToast', 'setProgress', 'setStatusMessage', 'reportProgress', 'confirmAction', 'showOpenDialog', 'showSaveDialog'], UI),
   ...each(
     [
       'onAfterAgentMutation',

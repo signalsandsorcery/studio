@@ -201,6 +201,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['track-mixer', 'mixer: Anchor Mix moves every fader so that the anchor peaks at the target, as one Undo step @web', [
     'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan',
   ]],
+  ['leave-at-once', 'they are there after the browser ended the page a moment later', ['pluginHost:noteEdit']],
   ['track-order', 'track-order: a row dragged to the top stays there after a reload @web', [
     'pluginHost:reorderTracks',
   ]],

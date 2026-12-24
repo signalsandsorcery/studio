@@ -159,11 +159,43 @@ export function dropNotesForRoom(): boolean {
   return some;
 }
 
+/** Edits that a panel has not asked for yet, by what they change. */
+const soon = new Map<string, { key: string; call: string }>();
+
+/** Notes an edit that the page will ask for in a moment. The last one about the same thing counts, and the call itself takes the note over. */
+export function noteEditSoon(song: SongNow, path: string, args: unknown[]): () => void {
+  if (!aboutOf(path, args)) return () => {};
+  const own = path === 'pluginHost.invoke' ? (args[2] as unknown[]) : args;
+  const about = JSON.stringify([path, song.projectId(), ...(own === args ? [] : args.slice(0, 2)), own.slice(0, own.length > 1 ? -1 : undefined)]);
+  const key = soon.get(about)?.key ?? prefix + crypto.randomUUID();
+  const entry = { key, call: JSON.stringify([path, args]) };
+  soon.set(about, entry);
+  count += 1;
+  keep(key, { projectId: song.projectId(), path, args, page: thisPage, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
+  return () => {
+    if (soon.get(about) !== entry) return;
+    soon.delete(about);
+    localStorage.removeItem(key);
+    noted.delete(key);
+  };
+}
+/** The note of exactly this call, which is the call's from now on. */
+function takeOver(path: string, args: unknown[]): string | null {
+  if (soon.size === 0) return null;
+  const call = JSON.stringify([path, args]);
+  for (const [about, entry] of soon) {
+    if (entry.call !== call) continue;
+    soon.delete(about);
+    return noted.has(entry.key) ? entry.key : null;
+  }
+  return null;
+}
+
 /** Notes an edit until it is done. Call the result with whether it was made. Other calls are let be. */
 export function holdLateEdit(song: SongNow, path: string, args: unknown[]): (made: boolean) => void {
   if (!aboutOf(path, args)) return () => {};
   const projectId = song.projectId();
-  let key: string | null = null;
+  let key = takeOver(path, args);
   const one = {
     noteNow: (): void => {
       if (key || projectId !== song.projectId()) return;
@@ -269,6 +301,7 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
     const { area, name } = call(path);
     if (typeof area?.[name] === 'function') raw.set(path, area[name].bind(area));
   }
+  (api as { noteEdit?: unknown }).noteEdit = (path: string, args: unknown[]) => noteEditSoon(song, path, args);
   let ready: Promise<void> | null = null;
   if (Object.keys(localStorage).some((name) => name.startsWith(prefix))) {
     ready = redoLateEdits(song, async (path, args) => raw.get(path)?.(...args), behind?.isBehind).catch(() => undefined).then(() => {
