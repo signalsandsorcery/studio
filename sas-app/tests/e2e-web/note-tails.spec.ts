@@ -108,3 +108,56 @@ test('note-tails: a song that plays to its end lets its last notes ring, and Sto
   expect(stopped.note, 'the note is heard').toBeGreaterThan(-40);
   expect(stopped.tail, `nothing after Stop: ${JSON.stringify(stopped)}`).toBeLessThan(stopped.note - 40);
 });
+
+test('note-tails: a frozen track rings into its next round as it does live @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  await listenAtSpeakers(page);
+  await page.reload();
+  await apiReady(page);
+  await openNewProject(page, 'Frozen');
+  /** How loud each twentieth of a second is after the scene's end, in three rounds, and at the very start. */
+  const rounds = await page.evaluate(async (synth) => {
+    const lab = window as unknown as Speakers & {
+      electronAPI: { deck: { setGlobalBPM(bpm: number): Promise<unknown> }; pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } };
+      __SAS_BROWSER_AUDIO__: { play(): Promise<{ success: boolean }>; stop(): void };
+    };
+    const { deck, pluginHost } = lab.electronAPI;
+    await deck.setGlobalBPM(240);
+    const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Pad' }]) as { id: string };
+    // The last note ends with the scene, which is four seconds long.
+    await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ pitch: 60, velocity: 110, startBeat: 12, durationBeats: 4 }] }]);
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const rate = new AudioContext().sampleRate;
+    const hear = async (): Promise<{ note: number; after: number[][] }> => {
+      if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw Error('Play was refused');
+      await wait(200);
+      const recorder = lab.record();
+      await wait(13_500);
+      recorder.close();
+      lab.__SAS_BROWSER_AUDIO__.stop();
+      await wait(1000);
+      const samples = recorder.read();
+      const begins = samples.findIndex((x) => Math.abs(x) > 1e-3);
+      const db = (seconds: number): number => {
+        let peak = 0;
+        const from = begins + Math.round(seconds * rate);
+        for (let i = from; i < from + rate / 20; i += 1) peak = Math.max(peak, Math.abs(samples[i] ?? 0));
+        return 20 * Math.log10(Math.max(1e-6, peak));
+      };
+      return { note: db(0.8), after: [1, 5, 9].map((end) => [0.02, 0.1, 0.2, 0.3, 0.4, 2].map((later) => db(end + later))) };
+    };
+    const live = await hear();
+    await pluginHost.invoke(synth, 'freezeTrack', [id]);
+    const frozen = await hear();
+    return { live, frozen, state: await pluginHost.invoke(synth, 'getTrackFreezeState', [id]) };
+  }, SYNTH);
+  const words = JSON.stringify(rounds);
+  expect(rounds.state, words).toMatchObject({ frozen: true });
+  expect(rounds.live.note, words).toBeGreaterThan(-40);
+  expect(Math.abs(rounds.frozen.note - rounds.live.note), words).toBeLessThan(1);
+  for (const [round, levels] of rounds.live.after.slice(0, 2).entries()) {
+    expect(levels[1]!, `it rings when it plays live: ${words}`).toBeGreaterThan(-60);
+    for (const [i, db] of levels.entries()) if (db > -70) expect(Math.abs(rounds.frozen.after[round]![i]! - db), words).toBeLessThan(2);
+    expect(rounds.frozen.after[round]!.at(-1), 'and is over later').toBeLessThan(-80);
+  }
+});

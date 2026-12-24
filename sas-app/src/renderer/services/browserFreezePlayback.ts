@@ -22,9 +22,12 @@ export function windowBuffer(ctx: BaseAudioContext, stem: AudioBuffer, window: L
   return cut;
 }
 
-type PreparedStem = { freezeId: string; buffer: AudioBuffer };
-type PlayingStem = PreparedStem & { loop: string; source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
+/** `ring` is what the last notes still sound after the scene's end. A track frozen before that was kept has none. */
+type PreparedStem = { freezeId: string; buffer: AudioBuffer; ring?: AudioBuffer };
+type PlayingStem = PreparedStem & { loop: string; source: AudioBufferSourceNode; rings: AudioBufferSourceNode[]; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
 type Tracks = Map<string, TrackControlState>;
+
+const framesOf = (beats: number, bpm: number, ctx: BaseAudioContext): number => Math.round((beats * 60 * ctx.sampleRate) / bpm);
 
 /** `audio` in a buffer of `frames`, from frame `at`; a negative `at` skips that many of its first frames. */
 export function placed(ctx: BaseAudioContext, audio: AudioBuffer, frames: number, at = 0): AudioBuffer {
@@ -38,6 +41,15 @@ export function placed(ctx: BaseAudioContext, audio: AudioBuffer, frames: number
   return out;
 }
 
+/** Decoding at another rate may give a few frames more or fewer: those are no ring. */
+const NO_RING_FRAMES = 64;
+
+/** A kept file again as the scene's loop of `frames` and its ring. */
+function loopAndRing(ctx: BaseAudioContext, kept: AudioBuffer, frames: number): Pick<PreparedStem, 'buffer' | 'ring'> {
+  const more = kept.length - frames;
+  return more <= NO_RING_FRAMES ? { buffer: kept } : { buffer: placed(ctx, kept, frames), ring: placed(ctx, kept, more, -frames) };
+}
+
 // Frozen tracks and sample tracks replace their live voices. Start the whole dry buffer on the
 // shared render frame and let Web Audio handle looping, including after seeks.
 export class BrowserFreezePlayback {
@@ -48,8 +60,10 @@ export class BrowserFreezePlayback {
   missing: readonly { trackId: string; error: string }[] = [];
 
   private stop(id: string, stem: PlayingStem): void {
-    stem.source.stop();
-    stem.source.disconnect();
+    for (const source of [stem.source, ...stem.rings]) {
+      source.stop();
+      source.disconnect();
+    }
     disconnectCoreFader(stem.fader);
     this.playing.delete(id);
   }
@@ -109,7 +123,9 @@ export class BrowserFreezePlayback {
       }
       try {
         const wav = await stemFile(record);
-        stems.set(id, { freezeId: record.freezeId, buffer: await ctx.decodeAudioData(await wav.arrayBuffer()) });
+        const kept = await ctx.decodeAudioData(await wav.arrayBuffer());
+        const frames = Math.round(barsToSeconds(scene.bars ?? 4, bpm, scene.timeSignature) * ctx.sampleRate);
+        stems.set(id, { freezeId: record.freezeId, ...loopAndRing(ctx, kept, frames) });
       } catch {
         // Browser eviction or a corrupt cache entry leaves the live instrument intact.
         try {
@@ -143,11 +159,24 @@ export class BrowserFreezePlayback {
       if (!bus) throw Error('The track could not be frozen. Try again.');
       // A stem is the instrument alone, so a frozen track's effects still play and can still be changed.
       const insert = this.insertOf(id, 'frozen');
-      source.connect(insert?.input ?? fader.input);
+      const input = insert?.input ?? fader.input;
+      source.connect(input);
       insert?.routeTo(fader.input);
       fader.output.connect(bus);
-      this.playing.set(id, { ...stem, source, fader, ctx, loop });
-      source.start(frame / ctx.sampleRate, (beat * 60 / bpm) % buffer.duration);
+      const offset = (beat * 60 / bpm) % buffer.duration;
+      source.start(frame / ctx.sampleRate, offset);
+      // From the second round on, the end of the one before rings over it, as when the track plays live. A ring longer than
+      // the loop goes on in the third. Between markers that end before the scene does, the notes at the end are not known.
+      const ends = !window || Math.abs(framesOf(window.startBeat + window.beats, bpm, ctx) - stem.buffer.length) <= NO_RING_FRAMES;
+      const rings = Array.from({ length: stem.ring && ends ? Math.ceil(stem.ring.length / buffer.length) : 0 }, (_, round) => {
+        const ring = ctx.createBufferSource();
+        ring.buffer = placed(ctx, stem.ring!, buffer.length, -round * buffer.length);
+        ring.loop = true;
+        ring.connect(input);
+        ring.start(frame / ctx.sampleRate - offset + (round + 1) * buffer.duration);
+        return ring;
+      });
+      this.playing.set(id, { ...stem, source, rings, fader, ctx, loop });
     }
     this.mix(tracks);
   }

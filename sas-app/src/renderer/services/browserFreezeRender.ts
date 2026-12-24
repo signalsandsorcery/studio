@@ -142,6 +142,17 @@ export async function renderRinging(
   return { loop: part(0, frames), ...(heard > frames && most > 0 ? { ring: part(frames, heard) } : {}) };
 }
 
+/** The loop with its ring behind it, as a frozen track is kept: what lies past the scene's length is the ring. */
+export function inOne({ loop, ring }: RingingSound): AudioBuffer {
+  if (!ring) return loop;
+  const whole = new AudioBuffer({ numberOfChannels: 2, sampleRate: loop.sampleRate, length: loop.length + ring.length });
+  for (const channel of [0, 1]) {
+    whole.copyToChannel(loop.getChannelData(channel), channel);
+    whole.copyToChannel(ring.getChannelData(channel), channel, loop.length);
+  }
+  return whole;
+}
+
 // Browser OPFS persists the dry stereo stem as IEEE float WAV, preserving
 // headroom and avoiding a second application of the track's gain or pan.
 export function stemWav(audio: AudioBuffer, from = 0, frames = audio.length - from): ArrayBuffer {

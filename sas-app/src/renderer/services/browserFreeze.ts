@@ -2,7 +2,7 @@ import { lazyFreezeOperation } from '../../shared/freeze/freeze-operation-state'
 import type { TrackFreezeState } from '../../shared/types/plugin-sdk.types';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
-import { renderTrackStem, stemInputs, stemWav } from './browserFreezeRender';
+import { inOne, renderRinging, stemInputs, stemWav } from './browserFreezeRender';
 import {
   discardStem, readStem, hasStem, stemFields, stemKey, stemSignature, wavePath, writeStem, type StemRecord,
 } from './browserFreezeStorage';
@@ -154,7 +154,7 @@ export class BrowserFreeze {
       const signature = await stemSignature(input, scene, bpm);
       this.rendering({ type: 'transition:render-started', kind: 'track-freeze' });
       try {
-        const audio = await renderTrackStem(track, scene, bpm, 48000, input);
+        const audio = inOne(await renderRinging(track, scene, bpm, 48000, input));
         next = { freezeId: crypto.randomUUID(), frozenAt: new Date().toISOString(), signature };
         await writeStem(next, stemWav(audio)).catch((error: unknown) => {
           throw storageErrorWords(error) === STORAGE_FULL
