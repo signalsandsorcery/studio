@@ -10,6 +10,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { HOST_CHILD_EDITOR_DYLIB, HOST_CHILD_EDITOR_DYLIBS, HOST_CHILD_NAME, checkEngineCore, checkHostChild } from '../verify-resources';
 import * as appLookup from '../../src/main/services/core-plugin-host-path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('this stage is for macOS arm64');
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const core = require('../build-native-core') as {
@@ -44,7 +47,7 @@ describe('build:native:core (T0)', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('plans the pushed l2-package tip, the shipped child, and resources/sas-core/arm64 by default', () => {
+  itOnMac('plans the pushed l2-package tip, the shipped child, and resources/sas-core/arm64 by default', () => {
     const plan = core.planCoreStage({}, HOST);
     expect(plan.supported).toBe(true);
     expect(plan.core).toEqual({
@@ -73,7 +76,7 @@ describe('build:native:core (T0)', () => {
     }
   });
 
-  it('takes the repos, refs and stage root from the env', () => {
+  itOnMac('takes the repos, refs and stage root from the env', () => {
     const plan = core.planCoreStage(
       { SAS_CORE_REPO: '/r/core', SAS_CORE_REF: 'abc123', SAS_HOST_CHILD_REPO: '/r/child', SAS_HOST_CHILD_REF: 'def456', SAS_CORE_STAGE_ROOT: '/s' },
       HOST
@@ -88,7 +91,7 @@ describe('build:native:core (T0)', () => {
     expect(core.planCoreStage({}, { ...HOST, arch: 'x64' }).supported).toBe(false);
   });
 
-  it('stages the four files beside each other, each a fresh file (never through a link)', () => {
+  itOnMac('stages the four files beside each other, each a fresh file (never through a link)', () => {
     const src = path.join(tmp, 'src');
     fs.mkdirSync(src);
     const sources: Record<string, string> = {};
@@ -261,7 +264,7 @@ describe('build:native:core (T0)', () => {
       expect(r[0].message).toContain(HOST_CHILD_NAME);
     });
 
-    it('PASSes the shipped child with its editor dylib beside it', () => {
+    itOnMac('PASSes the shipped child with its editor dylib beside it', () => {
       fs.writeFileSync(path.join(tmp, HOST_CHILD_NAME), 'shipped child bytes');
       fs.writeFileSync(path.join(tmp, HOST_CHILD_EDITOR_DYLIB), 'dylib');
       const r = checkHostChild(tmp, 'arm64', lab, 'darwin');
@@ -269,7 +272,7 @@ describe('build:native:core (T0)', () => {
       expect(r).toHaveLength(2);
     });
 
-    it('#583: PASSes a pre-rename child with libsas_hc_editor.dylib; FAILs both editor names at once', () => {
+    itOnMac('#583: PASSes a pre-rename child with libsas_hc_editor.dylib; FAILs both editor names at once', () => {
       fs.writeFileSync(path.join(tmp, HOST_CHILD_NAME), 'shipped child bytes');
       fs.writeFileSync(path.join(tmp, 'libsas_hc_editor.dylib'), 'old dylib');
       const r = checkHostChild(tmp, 'arm64', lab, 'darwin');
@@ -281,25 +284,25 @@ describe('build:native:core (T0)', () => {
       ]);
     });
 
-    it('FAILs a child without its editor dylib', () => {
+    itOnMac('FAILs a child without its editor dylib', () => {
       fs.writeFileSync(path.join(tmp, HOST_CHILD_NAME), 'shipped child bytes');
       expect(checkHostChild(tmp, 'arm64', lab, 'darwin').some((x) => x.status === 'FAIL' && x.message.includes(HOST_CHILD_EDITOR_DYLIB))).toBe(true);
     });
 
-    it('Linux: PASSes the shipped child alone (no editor dylib on Linux)', () => {
+    itOnMac('Linux: PASSes the shipped child alone (no editor dylib on Linux)', () => {
       fs.writeFileSync(path.join(tmp, HOST_CHILD_NAME), 'shipped child bytes');
       const r = checkHostChild(tmp, 'x86_64', lab, 'linux');
       expect(r).toEqual([{ status: 'PASS', message: expect.stringContaining(HOST_CHILD_NAME) }]);
       expect(r.some((x) => x.message.includes(HOST_CHILD_EDITOR_DYLIB))).toBe(false);
     });
 
-    it('FAILs a lab child (its lab root is compiled in)', () => {
+    itOnMac('FAILs a lab child (its lab root is compiled in)', () => {
       fs.writeFileSync(path.join(tmp, HOST_CHILD_NAME), `xx${lab}/home yy`);
       fs.writeFileSync(path.join(tmp, HOST_CHILD_EDITOR_DYLIB), 'dylib');
       expect(checkHostChild(tmp, 'arm64', lab).some((x) => x.status === 'FAIL' && x.message.includes('lab path'))).toBe(true);
     });
 
-    it('FAILs the retired child name', () => {
+    itOnMac('FAILs the retired child name', () => {
       fs.writeFileSync(path.join(tmp, 'sas-plugin-host'), 'old');
       expect(checkHostChild(tmp, 'arm64', lab).some((x) => x.status === 'FAIL' && x.message.includes('sas-plugin-host'))).toBe(true);
     });

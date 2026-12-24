@@ -12,6 +12,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the live proof is a macOS tool');
 
 type Rec = { pid: number; lstart: string; comm: string; role: string };
 type Ps = { lstart: string; comm: string; ppid: number } | null;
@@ -382,7 +385,7 @@ describe('compareFingerprints and stevesAppRunning (S-r3-2)', () => {
     expect(safety.MOVES_WHILE_STEVES_APP_RUNS).not.toContain(db);
   });
 
-  it("detects Steve's dev Electron or the packaged app, and excludes the harness's own processes BY PID (r5)", () => {
+  itOnMac("detects Steve's dev Electron or the packaged app, and excludes the harness's own processes BY PID (r5)", () => {
     const home = '/Users/s';
     const dev = '/Users/s/sas-platform/sas-app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron';
     expect(safety.stevesAppRunning([{ pid: 700, comm: dev }], home, new Set())).toBe(true);

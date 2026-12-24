@@ -5,6 +5,9 @@
  * how a reply is judged (a GAP only for the named typed refusal).
  */
 import * as path from 'path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the live proof is a macOS tool');
 
 interface ProofOpts {
   coreBin: string;
@@ -178,7 +181,7 @@ describe('preflightViolations', () => {
 describe('buildProofEnv', () => {
   const ports = { engine: 12480, api: 27681, mcp: 29181 };
 
-  it('is built from nothing: the isolation keys, the scratch ports, the dummy device and the core flag', () => {
+  itOnMac('is built from nothing: the isolation keys, the scratch ports, the dummy device and the core flag', () => {
     const env = plan.buildProofEnv({ scratch: '/s/run', ports, coreBuild: 'lab', nodeDir: '/opt/node/bin' });
     expect(env).toMatchObject({
       // N7: a fixed PATH plus node's own folder, never the caller's.
@@ -209,7 +212,7 @@ describe('buildProofEnv', () => {
     );
   });
 
-  it("S-553: a core run names the core's own cache under the scratch home, never the C++ engine's variable", () => {
+  itOnMac("S-553: a core run names the core's own cache under the scratch home, never the C++ engine's variable", () => {
     for (const coreBuild of ['lab', 'production'] as const) {
       const env = plan.buildProofEnv({ scratch: '/s/run', ports, coreBuild });
       expect(env.SAS_CORE_RENDER_CACHE_DIR).toBe('/s/run/home/Library/Application Support/sas-core/render-cache-core');
@@ -224,7 +227,7 @@ describe('buildProofEnv', () => {
     expect(env.SAS_ENGINE_IMPL).toBe('core-only');
   });
 
-  it("the core's --check-only gets the lab root (lab) or the app's crash-log folder (production, N3)", () => {
+  itOnMac("the core's --check-only gets the lab root (lab) or the app's crash-log folder (production, N3)", () => {
     expect(plan.coreCheckArgs({ scratch: '/s/run', ports, coreBuild: 'lab' })).toEqual(['--port', '12480', '--use-dummy-device', '--lab-root', '/s/run', '--check-only']);
     expect(plan.coreCheckArgs({ scratch: '/s/run', ports, coreBuild: 'production' })).toEqual(['--port', '12480', '--use-dummy-device', '--crash-log', path.join('/s/run', 'home', 'Library', 'Logs'), '--check-only']);
   });

@@ -296,11 +296,11 @@ it('a name with the earlier ending gets the new one in its place, for an export 
   mockExport.mockReset();
   mockExport.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/copy.sasproject' });
   await run('project_export', { outputPath: '/m/copy.sasproj' });
-  expect(mockExport).toHaveBeenCalledWith('/m/copy.sasproject');
+  expect(mockExport).toHaveBeenCalledWith(path.resolve('/m/copy.sasproject'));
   mockSaveAs.mockReset();
   mockSaveAs.mockResolvedValueOnce({ success: true, projectId: 'core:/m/copy.sasproject', filePath: '/m/copy.sasproject' });
   await run('project_save_as', { outputPath: '/m/copy.sasproj' });
-  expect(mockSaveAs.mock.calls[0][0]).toBe('/m/copy.sasproject');
+  expect(mockSaveAs.mock.calls[0][0]).toBe(path.resolve('/m/copy.sasproject'));
 });
 
 describe('a track\'s effects through its panel', () => {

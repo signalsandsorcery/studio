@@ -11,6 +11,9 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import Database from 'better-sqlite3';
 import { applySessionIntents095 as sessionIntents } from '../../src/test/helpers/v1-partial/session-intents-095';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the live proof is a macOS tool, and reads the file with macOS\'s sqlite3');
 
 type Rows = { count: number; maxSeq: number; digest: string | null };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -28,7 +31,7 @@ describe('the live proof: session_intents unchanged across a core session', () =
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('counts the rows from a copy, leaves the DB untouched, and the verdict compares them', () => {
+  itOnMac('counts the rows from a copy, leaves the DB untouched, and the verdict compares them', () => {
     const file = path.join(dir, 'sas-music-engine.db');
     const db = new Database(file);
     db.exec('CREATE TABLE projects (id TEXT PRIMARY KEY)');

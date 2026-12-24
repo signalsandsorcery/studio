@@ -4,6 +4,9 @@ import { EventEmitter } from 'events';
 import { smokeFixture } from './smoke-contract-fixture';
 import { readSmokeContract } from '../packaged-smoke-contract';
 import { runPackagedSmoke } from '../packaged-smoke-runtime';
+import { notOnWindows } from '../../test/helpers/not-on-windows';
+
+const itOnMac = notOnWindows('the packaged smoke is a macOS tool');
 
 const mockEvents: string[] = [];
 const mockExit = jest.fn();
@@ -38,7 +41,7 @@ let f: ReturnType<typeof smokeFixture>;
 beforeEach(() => { jest.clearAllMocks(); mockEvents.length = 0; mockChild.removeAllListeners(); f = smokeFixture(); });
 afterEach(() => { f.dispose(); });
 
-test('sets paths before settings, runs real orchestration, binds owned servers before secret-free ACK', async () => {
+itOnMac('sets paths before settings, runs real orchestration, binds owned servers before secret-free ACK', async () => {
   await runPackagedSmoke(readSmokeContract(f.env, f.identity));
   expect(mockEvents.slice(0, 6)).toEqual(Array(6).fill('path'));
   expect(mockEvents[6]).toBe('settings');
@@ -53,7 +56,7 @@ test('sets paths before settings, runs real orchestration, binds owned servers b
   expect(mockExit).not.toHaveBeenCalled();
 });
 
-test('listener ownership failure writes no ACK and invokes owned cleanup with unsuccessful exit', async () => {
+itOnMac('listener ownership failure writes no ACK and invokes owned cleanup with unsuccessful exit', async () => {
   mockOwnedServers.mockRejectedValueOnce(new Error('foreign listener'));
   await runPackagedSmoke(readSmokeContract(f.env, f.identity));
   expect(fs.existsSync(f.contract.ack)).toBe(false);
@@ -62,7 +65,7 @@ test('listener ownership failure writes no ACK and invokes owned cleanup with un
   expect(mockProof.revoke).toHaveBeenCalledTimes(1);
 });
 
-test('identity failure prevents later API start and acknowledgement', async () => {
+itOnMac('identity failure prevents later API start and acknowledgement', async () => {
   mockManager.verifyOwnedSmokeCore.mockImplementationOnce(async () => { throw new Error('identity failed'); });
   await runPackagedSmoke(readSmokeContract(f.env, f.identity));
   expect(mockApiStart).not.toHaveBeenCalled();
@@ -70,7 +73,7 @@ test('identity failure prevents later API start and acknowledgement', async () =
   expect(mockExit).toHaveBeenCalledWith(1);
 });
 
-test('core exit before deferred API import completes prevents dispatch server and ACK', async () => {
+itOnMac('core exit before deferred API import completes prevents dispatch server and ACK', async () => {
   mockRegister.mockImplementationOnce(() => { mockChild.emit('exit'); });
   await runPackagedSmoke(readSmokeContract(f.env, f.identity));
   expect(mockApiStart).not.toHaveBeenCalled();

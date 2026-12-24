@@ -32,6 +32,9 @@ import {
 import { canonicalJson } from '../id-remap';
 import { panelBusLabel } from '../../../../shared/utils/panel-bus-label';
 import planSchema from '../../../../shared/convert/convert-plan-1.schema.json';
+import { failsOnWindows } from '../../../../test/helpers/not-on-windows';
+
+const itConverts = failsOnWindows('the plan takes only paths that begin with /');
 
 jest.setTimeout(60_000);
 
@@ -165,7 +168,7 @@ describe('S-677: the bus Duck and Motion carry as literal slots', () => {
     expect(busDuckOf(p, sceneId(p, 'Chorus'))).toEqual({ [busOf(p, DRUM).id]: { literalOnsets: true } });
   });
 
-  it('the plan validates against convert-plan/1, and every meta patch follows its scene', () => {
+  itConverts('the plan validates against convert-plan/1, and every meta patch follows its scene', () => {
     const p = build();
     expect(new Ajv2020({ strict: false, allErrors: true }).compile(planSchema)(JSON.parse(canonicalJson(p.plan)))).toBe(true);
     const idx = (pred: (i: Intent) => boolean): number => p.plan.intents.findIndex(pred);
