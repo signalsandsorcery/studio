@@ -215,6 +215,26 @@ describe('a described scene takes its first name from the description', () => {
   });
 });
 
+it('Play in a scene that was deleted before the page has read the song again says to choose one', async () => {
+  // The app's own answer for a scene that is gone (core-deck-play.test.ts); the page still shows the scene.
+  play.mockResolvedValue({ success: false, code: 'SCENE_GONE', error: 'Scene not found in the open project: 4c1f' });
+  const view = await open();
+  fireEvent.click(view.getByTestId('deck-play-button'));
+  await settle();
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(view.getByText('Choose a scene first')).toBeTruthy();
+  expect(view.queryByText(/Playback Failed|4c1f/)).toBeNull();
+});
+
+it.each([['Engine connection retired'], [undefined]])('a Play that is refused is always told, in plain words: %s', async (error) => {
+  play.mockResolvedValue({ success: false, error });
+  const view = await open();
+  fireEvent.click(view.getByTestId('deck-play-button'));
+  await settle();
+  expect(view.getByText('Playback Failed')).toBeTruthy();
+  expect(view.queryByText(/connection retired/)).toBeNull();
+});
+
 describe('a scene that is not deleted', () => {
   it.each([
     ['refused', () => Promise.resolve({ success: false, error: "'scene_delete' refused by the project: An undo is waiting; retry the data write" })],

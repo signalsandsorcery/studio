@@ -91,11 +91,14 @@ function refusedByCore(data: unknown): boolean {
   return typeof data === 'object' && data !== null && (data as { success?: unknown }).success === false;
 }
 
+/** The scene named is not in the song any more: the page that named it has not read the song again yet. */
+export const SCENE_GONE = 'SCENE_GONE';
+
 /** loop-a's scene to play: the request's, else the deck's active one, else the first loop-a scene. */
-function sceneToPlay(doc: CoreDocument, requested: string | undefined): { id: string; lengthBars: number } | { error: string } {
+function sceneToPlay(doc: CoreDocument, requested: string | undefined): { id: string; lengthBars: number } | { error: string; code?: string } {
   if (requested) {
     const place = findCoreScene(doc.project, requested);
-    if (!place) return { error: `Scene not found in the open project: ${requested}` };
+    if (!place) return { error: `Scene not found in the open project: ${requested}`, code: SCENE_GONE };
     if (place.deckId !== 'loop-a') return { error: `The scene is on ${place.deckId}, not on deck A` };
     return { id: place.scene.id, lengthBars: place.scene.lengthBars };
   }
@@ -182,7 +185,7 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string; fr
   const doc = deps.document();
   if (!doc) return { success: false, error: 'The project document is not loaded yet.', code: 'PROJECT_NOT_LOADED' };
   const scene = sceneToPlay(doc, req.fromPage ? pagesScene(req.contentId, deps) : req.contentId);
-  if ('error' in scene) return { success: false, error: scene.error };
+  if ('error' in scene) return { success: false, error: scene.error, ...(scene.code ? { code: scene.code } : {}) };
   const { engine, current: ownsTransport, sameSession } = await acquireTransport(deps, 'play');
   const current = () => ownsTransport() && !!deps.document();
   const overtaken = () => (sameSession() && deps.document() ? superseded() : stillOpening());

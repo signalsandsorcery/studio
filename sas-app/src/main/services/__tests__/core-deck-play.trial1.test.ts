@@ -167,7 +167,7 @@ describe('coreDeckPlay', () => {
     expect(await coreDeckPlay({ deckId: 'loop-a' }, deps(f.engine))).toMatchObject({ success: false, code: 'ENGINE_BUSY' });
     expect(f.calls.slice(-1)).toEqual(['deck.stop loop-a']);
     const g = fake();
-    expect((await coreDeckPlay({ deckId: 'loop-a', contentId: '99999999-9999-4999-8999-999999999999' }, deps(g.engine))).error).toMatch(/not found/);
+    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: '99999999-9999-4999-8999-999999999999' }, deps(g.engine))).toMatchObject({ code: 'SCENE_GONE', error: expect.stringMatching(/not found/) });
     expect((await coreDeckPlay({ deckId: 'loop-a' }, deps(g.engine, null))).code).toBe('PROJECT_NOT_LOADED');
     expect(g.calls).toEqual([]);
   });
