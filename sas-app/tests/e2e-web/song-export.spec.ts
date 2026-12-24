@@ -6,6 +6,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { listen, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { project } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 const RATE = 48_000;
 const BASS = '@signalsandsorcery/bass-generator';
@@ -66,8 +67,7 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   const { id: bass } = await invoke(page, BASS, 'createTrack', [{ name: 'Low' }], second) as { id: string };
   await invoke(page, BASS, 'writeMidiClip', [bass, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
 
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   const drawn = await page.evaluate(async () => {
     const { data } = await (window as unknown as Lab).electronAPI.arrangement.getPeaks();

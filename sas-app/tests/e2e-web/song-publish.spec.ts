@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect, type WebLabDiagnostics } from '../e2e-electron/fixtures/web-fixture';
-import { launchStudio } from './helpers/studio-harness';
+import { launchStudio, startArrangement } from './helpers/studio-harness';
 
 const BASS = '@signalsandsorcery/bass-generator';
 const ID = 'abcdefghij012345';
@@ -66,8 +66,7 @@ async function open(page: Page, url: string, signedIn = true): Promise<void> {
       await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch, velocity: 110, startBeat, durationBeats: 2 })) }], scene);
     }
   }, BASS);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await page.getByTestId('arrangement-publish').click();
 }
 

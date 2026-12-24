@@ -3,7 +3,7 @@ import { fromBuffer, type Entry } from 'yauzl';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { buildSasplayZip } from '../../src/renderer/services/browserSasplayExport';
-import { launchStudio } from './helpers/studio-harness';
+import { launchStudio, startArrangement } from './helpers/studio-harness';
 import { projectCommand, expectProjectTitle } from '../flows/project-menu';
 import { arrangementView } from '../flows/arranger-flow';
 
@@ -442,8 +442,7 @@ test('Save As says what the file leaves out, leaves it out, and the copy in this
     (window as unknown as { electronAPI: { pluginHost: { invoke(p: string, m: string, a: unknown[]): Promise<unknown> } } })
       .electronAPI.pluginHost.invoke(panel, name, list), [method === 'createTrack' ? plugin : '@signalsandsorcery/animate', method, args] as const);
   const track = await invoke('createTrack', { name: 'Lead' }) as { id: string; sceneId: string };
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.locator('[data-sas-part="instance"]').first()).toBeVisible();
   await invoke('setSongDescription', 'a late confession');
   await invoke('setAnimation', track.sceneId, { id: 'pan', type: 'autopan', enabled: true, targets: [track.id], params: { amount: 1 } });

@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 const VOICE = '@signalsandsorcery/text2voice-generator';
 type Lab = { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } } };
@@ -16,8 +17,7 @@ test('song lyrics: words typed for a section are kept, repeat with their role, a
   const pane = page.getByTestId('arrangement-pane');
   const blocks = pane.locator('[data-sas-part="instance"]');
   const tab = (name: string) => pane.getByTestId(`arrangement-tab-${name}`);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await blocks.first().click();
   await page.keyboard.press('ControlOrMeta+d');
   await expect(blocks).toHaveCount(2);

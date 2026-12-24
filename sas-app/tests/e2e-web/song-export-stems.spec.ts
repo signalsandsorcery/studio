@@ -4,6 +4,7 @@ import { integratedLoudness, kWeightedPower, truePeakDb } from '../../src/shared
 import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
+import { startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -73,8 +74,7 @@ async function song(page: Page): Promise<void> {
     await pluginHost.invoke(bass, 'loadPanelBusFx', [first, 'web-compressor'], first);
     await pluginHost.invoke(drums, 'loadPanelBusFx', [first, 'web-reverb'], first);
   }, [BASS, DRUMS]);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
