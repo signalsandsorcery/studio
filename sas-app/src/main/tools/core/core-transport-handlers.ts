@@ -547,7 +547,7 @@ async function applyLoop(action: string, t: CoreArrangementTarget, startBeat: nu
       ? null
       : { startFrame: Math.max(0, Math.round(startBeat * fpb)), endFrame: Math.min(songEnd, Math.round(endBeat * fpb)) };
   if (range && range.endFrame <= range.startFrame) return invalid(action, 'The loop must end after it starts, inside the arrangement.');
-  const r = await coreArrangementSetLoop(t.arrangementId, range);
+  const r = await coreArrangementSetLoop(t.arrangementId, range, fpb);
   if (!r.ok) return coreRefusal(action, r);
   const after = await coreArrangementState();
   const view = after.ok ? loopView(t.doc, after.data, songEnd) : { looping: r.data.looping };

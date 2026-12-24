@@ -174,8 +174,8 @@ export type ArrangementPlaybackEventPayload =
   | { type: 'error'; stage: string; errorCode?: string; message: string; userMessage?: string; silentTrackIds?: string[] }
   /** S-167: an arranger M/S edit changed live mutes; a composer mute / solo changed (re-read the view). */
   | { type: 'mutes-changed'; trackKeys: string[] }
-  /** S-178: the ruler loop changed (an agent tool too) — re-read the view. */
-  | { type: 'loop-changed' }
+  /** The ruler's loop was set or cleared (null), by the ruler, an agent or the command line: nothing else changed. */
+  | { type: 'loop-changed'; loop: { startBeat: number; endBeat: number } | null }
   /** S-176: Play waits for the arrangement's prep and starts by itself — `message` in plain words. */
   | { type: 'play-pending'; message: string }
   /** S-176: a queued Play was cancelled (Stop) or gave up (`message` when it did). */

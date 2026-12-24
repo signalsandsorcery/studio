@@ -26,6 +26,14 @@ async function dropOld(dir: string): Promise<void> {
   }
 }
 
+/** What an earlier run of the app left goes with the first sound of this one, whatever kind of file that is. */
+let tidied = false;
+function tidyOnce(): void {
+  if (tidied) return;
+  tidied = true;
+  dropOld(decodedDir()).catch(() => undefined); // no folder: nothing was ever written
+}
+
 const writing = new Map<string, Promise<string>>();
 
 async function write(file: string, output: string): Promise<string> {
@@ -41,6 +49,7 @@ async function write(file: string, output: string): Promise<string> {
 
 /** The file to give to the engine or to a measurement for this sound. Throws in words for the person who chose it. */
 export async function soundFileForEngine(file: string): Promise<string> {
+  tidyOnce();
   if (!isFlac(file)) return file;
   const at = await fs.stat(file).catch(() => null);
   if (!at) return file; // not there: whoever reads it says so

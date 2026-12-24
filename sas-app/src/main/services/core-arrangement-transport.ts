@@ -449,12 +449,15 @@ function inLoopTurn<T>(work: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-/** `setLoopRange` for the project's arrangement (it cues it first); `null` clears. */
-export function coreArrangementSetLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {
+/** `setLoopRange` for the project's arrangement (it cues it first); `null` clears. `beat` is the length of a beat in frames. */
+export function coreArrangementSetLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null, beat: number): Promise<CoreTransportResult<CoreLoopApplied>> {
   return inLoopTurn(async () => {
     const set = await setLoop(arrangementId, range);
     // Whoever set it, the ruler on the page shows it; the engine tells nobody.
-    if (set.ok) broadcaster('arrangement:playback-event', { type: 'loop-changed' });
+    if (set.ok) {
+      const { looping, startFrame, endFrame } = set.data;
+      broadcaster('arrangement:playback-event', { type: 'loop-changed', loop: looping ? { startBeat: startFrame / beat, endBeat: endFrame / beat } : null });
+    }
     return set;
   });
 }

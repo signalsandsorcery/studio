@@ -395,14 +395,14 @@ describe('the transport tools', () => {
     const told: unknown[] = [];
     _setCoreTransportBroadcastForTests((channel, payload) => told.push([channel, payload]));
     try {
-      const once = ['arrangement:playback-event', { type: 'loop-changed' }];
-      expect((await H.arrangement_set_loop({ startBeat: 0, endBeat: 8 })).success).toBe(true);
-      expect(told).toEqual([once]);
+      const loops = () => told.map((one) => (one as [string, { type: string; loop?: unknown }])[1]).filter(({ type }) => type === 'loop-changed').map(({ loop }) => loop);
+      expect((await H.arrangement_set_loop({ startBeat: 0, endBeat: 6 })).success).toBe(true);
+      expect(loops()).toEqual([{ startBeat: 0, endBeat: 6 }]);
       await H.arrangement_play({});
       expect((await H.arrangement_set_loop({})).success).toBe(false);
-      expect(told.filter((one) => JSON.stringify(one) === JSON.stringify(once))).toHaveLength(1);
+      expect(loops()).toHaveLength(1);
       expect((await H.arrangement_set_loop({ enabled: false })).success).toBe(true);
-      expect(told.filter((one) => JSON.stringify(one) === JSON.stringify(once))).toHaveLength(2);
+      expect(loops().slice(1)).toEqual([null]);
     } finally {
       _setCoreTransportBroadcastForTests(null);
     }
