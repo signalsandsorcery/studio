@@ -13,6 +13,8 @@ const song = {
     listSceneTracks: () => tracks,
     getTrackInfo: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
     captureTrack: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
+    hasWaitingSteps: () => false,
+    setOnStored: () => undefined,
   },
 } as unknown as SongNow;
 
@@ -118,6 +120,52 @@ describe('browserLateWrites', () => {
     await api.pluginHost.invoke('synth', 'setSceneData', ['s', 'other', 'asked now'], 's');
     expect(made).toEqual(['left behind', 'asked now']);
     expect(localStorage).toHaveLength(0);
+  });
+
+  describe('an edit that a panel asks for a moment later', () => {
+    const api = () => {
+      const made: unknown[] = [];
+      const page = { pluginHost: { invoke: async (...args: unknown[]) => { made.push((args[2] as unknown[])[2]); } }, noteEdit: undefined as unknown as (path: string, args: unknown[]) => () => void };
+      keepLateEdits(page, song);
+      return { made, page };
+    };
+
+    it('is noted with each change, once for each thing, and made by the next page', async () => {
+      const { page } = api();
+      for (const value of ['w', 'wa', 'warm']) page.noteEdit(...words(value));
+      const other = page.noteEdit(...panel('writeMidiClip', 't', { notes: [1] }));
+      expect(localStorage).toHaveLength(2);
+      other();
+      expect(await redo()).toEqual([['setSceneData', 's', 'k', 'warm']]);
+    });
+
+    it('hands its note to the call, which takes it away when it is done', async () => {
+      const { made, page } = api();
+      const forget = page.noteEdit(...words('warm'));
+      const call = page.pluginHost.invoke('synth', 'setSceneData', ['s', 'k', 'warm'], 's');
+      expect(localStorage).toHaveLength(1);
+      forget();
+      expect(localStorage).toHaveLength(1);
+      await call;
+      expect(localStorage).toHaveLength(0);
+      expect(made).toEqual(['warm']);
+    });
+
+    it('is gone when it is taken back, but an older one takes no newer note away', () => {
+      const { page } = api();
+      const [old, last] = [page.noteEdit(...words('a')), page.noteEdit(...words('ab'))];
+      old();
+      expect(localStorage).toHaveLength(1);
+      last();
+      expect(localStorage).toHaveLength(0);
+    });
+
+    it('does not go over what another tab or an agent wrote since', async () => {
+      const { page } = api();
+      page.noteEdit(...words('mine'));
+      kept['synth:k'] = 'theirs';
+      expect(await redo()).toEqual([]);
+    });
   });
 
   it('gives the song the room its notes take', () => {

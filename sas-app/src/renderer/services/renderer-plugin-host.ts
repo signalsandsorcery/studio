@@ -131,6 +131,7 @@ import { OPEN_SAMPLE_IMPORT_WIZARD_EVENT } from '../../shared/constants/user-sam
 import { subscribeReveal } from './reveal-bus';
 import { isSongLyricsChange, isSongLyricsDoc } from '../../shared/song-lyrics/guards';
 import { coalesced, composeMetersPaused } from './compose-activity';
+import { noteEdit } from '../utils/note-edit';
 import { confirmFreezeOverRecordedClips } from '../utils/store-recording-ui';
 
 /**
@@ -280,6 +281,10 @@ export class RendererPluginHost implements PluginHost {
 
   get settings(): PluginSettingsStore {
     return this._settings;
+  }
+
+  noteEdit(method: string, args: unknown[]): () => void {
+    return noteEdit('pluginHost.invoke', [this.pluginId, method, args, this._activeSceneId]);
   }
 
   asOneUndoStep(): PluginHost {

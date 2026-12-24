@@ -54,4 +54,21 @@ describe('storeSoon', () => {
     expect(drawn).toHaveBeenCalledTimes(1);
     expect(dropped).not.toHaveBeenCalled();
   });
+
+  it('takes the note back when the change is stored or refused, or dropped, and not before', async () => {
+    jest.useRealTimers();
+    for (const end of [Promise.resolve, Promise.reject]) {
+      const note = jest.fn();
+      let settle = (): void => {};
+      storeSoon(() => new Promise<void>((resolve, reject) => { settle = end === Promise.resolve ? resolve : reject; }), 300, undefined, note).now();
+      await Promise.resolve();
+      expect(note).not.toHaveBeenCalled();
+      settle();
+      await new Promise((next) => { setTimeout(next, 0); });
+      expect(note).toHaveBeenCalledTimes(1);
+    }
+    const dropped = jest.fn();
+    storeSoon(() => undefined, 300, undefined, dropped).drop();
+    expect(dropped).toHaveBeenCalledTimes(1);
+  });
 });

@@ -46,35 +46,38 @@ test.describe('A sound changed under a playing song', () => {
       /** Reads until `done`, or for that many ms: the loudest, and the longest time without a sound. */
       const listen = async (ms: number, done: (level: number) => boolean = () => false) => {
         const begun = performance.now();
-        let loudest = -120, silent = 0, heard = begun, now = begun;
+        let loudest = -120, silent = 0, late = 0, heard = begun, now = begun;
         while (now - begun < ms) {
+          const asked = performance.now();
           const { leftDb } = await masterMonitor.getLevels();
           now = performance.now();
           if (leftDb > -100) {
-            silent = Math.max(silent, now - heard);
+            // A read that heard the tone and came late (a busy computer) is no silence: only the time before it was asked is.
+            silent = Math.max(silent, asked - heard);
+            late = Math.max(late, now - asked);
             heard = now;
             loudest = Math.max(loudest, leftDb);
             if (done(leftDb)) break;
           }
           await new Promise(resolve => setTimeout(resolve, 0));
         }
-        return { loudest, silent: Math.max(silent, now - heard), took: now - begun };
+        return { loudest, silent: Math.max(silent, now - heard), late, took: now - begun };
       };
       await listen(1500);
       let before = await listen(1000);
       const usual = before.silent;
-      const changes: { before: number; after: number; ms: number; silent: number }[] = [];
+      const changes: { before: number; after: number; ms: number; silent: number; late: number }[] = [];
       for (const clip of all) {
         void pluginHost.invoke(plugin, 'writeMidiClip', [track, clip], scene);
         const change = await listen(6000, level => level > before.loudest + 0.5);
         const after = await listen(500);
-        changes.push({ before: before.loudest, after: after.loudest, ms: Math.round(change.took), silent: Math.max(change.silent, after.silent) });
+        changes.push({ before: before.loudest, after: after.loudest, ms: Math.round(change.took), silent: Math.max(change.silent, after.silent), late: Math.max(change.late, after.late) });
         before = after;
       }
       return { changes, usual };
     }, { plugin: SYNTH, scene, track, all: [2, 3, 4, 5].map(chord) });
     await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(false));
-    console.log(`without a change at most ${usual.toFixed(1)} ms between two sounds\n${changes.map((c, i) => `change ${i + 1}: heard after ${c.ms} ms, ${c.before.toFixed(2)} to ${c.after.toFixed(2)} dB, at most ${c.silent.toFixed(1)} ms between two sounds`).join('\n')}`);
+    console.log(`without a change at most ${usual.toFixed(1)} ms between two sounds\n${changes.map((c, i) => `change ${i + 1}: heard after ${c.ms} ms, ${c.before.toFixed(2)} to ${c.after.toFixed(2)} dB, at most ${c.silent.toFixed(1)} ms between two sounds, the slowest read ${c.late.toFixed(1)} ms`).join('\n')}`);
     for (const c of changes) {
       expect(c.after, 'the new sound is heard').toBeGreaterThan(c.before + 0.5);
       expect(c.silent, 'and the old one until then').toBeLessThan(usual + 25);

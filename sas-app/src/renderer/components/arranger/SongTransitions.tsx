@@ -18,7 +18,7 @@ const Listen: React.FC<{ sound: Blob; label: string }> = ({ sound, label }) => {
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [sound]);
-  return <audio controls preload="metadata" src={url} aria-label={label} className="h-8 w-full" />;
+  return <audio controls preload="metadata" src={url} aria-label={label} className="h-8 flex-1 min-w-[12rem]" />;
 };
 
 export interface SongTransitionsProps {
@@ -134,12 +134,13 @@ export const SongTransitions: React.FC<SongTransitionsProps> = ({ publishing, si
                   {join.made.map((made: MadeTransition, index) => {
                     const name = `${index + 1}. ${KINDS[made.type]}, ${bars(made.bars)}`;
                     return (
-                      <div key={made.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 py-1" data-testid="transition-made">
+                      <div key={made.id} className="flex flex-wrap items-center gap-2 py-1" data-testid="transition-made">
                         <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap">
                           <input type="radio" name={`transition-${join.id}`} checked={join.chosen === made.id} onChange={(): void => void choose(join, made.id)} />
-                          {name}{made.note && <span className="text-yellow-300">{made.note}</span>}
+                          {name}
                         </label>
                         <Listen sound={made.sound} label={`Listen: ${name}, ${place}`} />
+                        {made.note && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-note">{made.note}</p>}
                       </div>
                     );
                   })}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { storeSoon, type StoreSoon } from '../store-soon';
+import { storeSoon, type Forget, type StoreSoon } from '../store-soon';
 import { trackDataKey } from './panel-helpers';
 
 /**
@@ -33,15 +33,16 @@ interface Draft {
 export function createPromptDrafts(
   save: (sceneId: string, dbId: string, prompt: string) => Promise<unknown>,
   delayMs = 500,
+  note?: (sceneId: string, dbId: string, prompt: string) => Forget | undefined,
 ): PromptDrafts {
   const drafts = new Map<string, Draft>();
   // Orders "this load started" and "that save was done".
   let step = 0;
 
-  const saveNow = (dbId: string, draft: Draft): void => {
+  const saveNow = (dbId: string, draft: Draft): Promise<void> => {
     draft.waiting = null;
     // A failed save leaves the draft unsaved, so the words stay on the screen.
-    save(draft.sceneId, dbId, draft.prompt).then(
+    return save(draft.sceneId, dbId, draft.prompt).then(
       () => { draft.savedAt = ++step; },
       () => {},
     );
@@ -50,9 +51,9 @@ export function createPromptDrafts(
   return {
     type(sceneId, dbId, prompt) {
       const previous = drafts.get(dbId);
-      previous?.waiting?.drop();
       const draft: Draft = { sceneId, prompt, waiting: null, savedAt: null };
-      draft.waiting = storeSoon(() => saveNow(dbId, draft), delayMs);
+      draft.waiting = storeSoon(() => saveNow(dbId, draft), delayMs, undefined, note?.(sceneId, dbId, prompt));
+      previous?.waiting?.drop();
       drafts.set(dbId, draft);
     },
     beginLoad() {
@@ -76,11 +77,15 @@ export function createPromptDrafts(
 
 /** One set of drafts for a panel. What still waits is saved when the scene changes, the panel closes or the page goes. */
 export function usePromptDrafts(
-  host: { setSceneData(sceneId: string, key: string, value: unknown): Promise<unknown> },
+  host: { setSceneData(sceneId: string, key: string, value: unknown): Promise<unknown>; noteEdit?(method: string, args: unknown[]): Forget },
   sceneId: string | null,
 ): PromptDrafts {
   const drafts = useMemo(
-    () => createPromptDrafts((scene, dbId, prompt) => host.setSceneData(scene, trackDataKey(dbId, 'prompt'), prompt)),
+    () => createPromptDrafts(
+      (scene, dbId, prompt) => host.setSceneData(scene, trackDataKey(dbId, 'prompt'), prompt),
+      undefined,
+      (scene, dbId, prompt) => host.noteEdit?.('setSceneData', [scene, trackDataKey(dbId, 'prompt'), prompt]),
+    ),
     [host],
   );
   useEffect(() => () => drafts.flush(), [drafts, sceneId]);

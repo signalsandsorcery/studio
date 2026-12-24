@@ -195,3 +195,25 @@ describe('a panel whose scene is gone for a moment', () => {
     }
   });
 });
+
+describe('the cursor after Add Track', () => {
+  afterEach(() => { document.getElementById('page')?.remove(); });
+
+  it.each([
+    ['goes into the new track\'s prompt', '', '', 'prompt'],
+    ['stays on the button that was reached since', '', 'button', 'button'],
+    ['stays in the field that is written in, also when the track came from elsewhere', 'field', '', 'field'],
+  ])('%s', async (_what, before, since, holds) => {
+    const { view, pressAdd } = renderPanel([]);
+    await waitFor(() => expect(view.queryByText('Loading tracks...')).toBeNull());
+    const page = document.createElement('div');
+    page.id = 'page';
+    page.innerHTML = '<div data-testid="rowtest-section"><input id="prompt" data-testid="sdk-prompt-input"></div><button id="button"></button><textarea id="field"></textarea>';
+    document.body.append(page);
+    if (before) document.getElementById(before)!.focus();
+    await pressAdd();
+    if (since) document.getElementById(since)!.focus();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });
+    expect(document.activeElement?.id).toBe(holds);
+  });
+});

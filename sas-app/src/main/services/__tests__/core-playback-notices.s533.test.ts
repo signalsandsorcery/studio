@@ -42,9 +42,9 @@ import { noticeBanner } from '../core-project-notices';
 import { defaultSlotName } from '../../tools/lib/resolver-source';
 import { IDS } from './fixtures/core-s3-transcripts';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
-import { FakeCoreTransport } from './fixtures/core-s522-fake-transport';
+import { everySceneOnce, FakeCoreTransport } from './fixtures/core-s522-fake-transport';
 import { activeCoreDocument } from '../core-document-runtime';
-import { _setCoreArrangementListingForTests } from '../core-arrangement-doc';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests } from '../core-arrangement-doc';
 import { _resetCoreSessionStemsForTests, _setCoreTransportEngineForTests, coreSessionStemPaths, renderCoreStems } from '../core-arrangement-transport';
 import { CORE_TRANSPORT_TOOL_HANDLERS, startCoreArrangementStems } from '../../tools/core/core-transport-handlers';
 import { JobManager } from '../job-manager';
@@ -247,6 +247,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     installFakeCore(new FakeCore());
     _setCoreArrangementListingForTests(() => [{ id: ARR, name: 'Arrangement', updatedSeq: 1 } as never]);
+    _setCoreArrangementClientForTests(everySceneOnce);
     fake = new FakeCoreTransport(() => activeCoreDocument()?.doc ?? null);
     fake.arrangements.add(ARR);
     fake.pluginNoticesOf.set(IDS.bass, [notice]);
@@ -260,6 +261,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
   afterEach(() => {
     _setCoreTransportEngineForTests(null);
     _setCoreArrangementListingForTests(null);
+    _setCoreArrangementClientForTests(null);
     uninstallFakeCore();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });

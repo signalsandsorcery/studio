@@ -136,11 +136,14 @@ function jump(from: Scene | null, to: Scene | null, frames: number): Stereo {
 
 interface Stay { scene: number; start: number; end: number; loudness: number }
 
-/** The part a listener can stay on: whole bars, or whole beats of a shorter piece, with its seam where it is quietest. */
+/**
+ * The part a listener can stay on: whole bars, or whole beats of a shorter piece, with its seam where it is quietest. In the
+ * first scene that has room for one, because a player reads the song that far before it starts.
+ */
 function findStay(scenes: readonly Scene[], beat: number, headOf: (index: number) => number, endOf: (index: number) => number): Stay {
   let best: Stay | undefined;
-  for (const unitOf of [({ bar }: Scene) => bar, () => beat, () => 0]) {
-    for (const [index, scene] of scenes.entries()) {
+  for (const [index, scene] of scenes.entries()) {
+    for (const unitOf of [({ bar }: Scene) => bar, () => beat, () => 0]) {
       const [sound, unit] = [scene.sound, unitOf(scene)];
       const [head, end] = [headOf(index) + SEAM, endOf(index) - SEAM];
       const length = unit ? Math.floor((end - head) / unit) * unit : end - head;
@@ -160,8 +163,8 @@ function findStay(scenes: readonly Scene[], beat: number, headOf: (index: number
         const loudness = near(start) + near(stop);
         if (!best || loudness < best.loudness) best = { scene: index, start, end: stop, loudness };
       }
+      if (best) return best;
     }
-    if (best) return best;
   }
   throw Error('This song is too short to publish.');
 }
@@ -213,7 +216,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       const bridge = from >= 0 && from + 1 === to ? pieces[from].bridge : undefined;
       joins.push({
         from, to, bridge, id: `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`,
-        sound: bridge ? withEdges(cut(song.channels, at, at + frames), bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        sound: bridge ? withEdges(bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
       });
     }
   }

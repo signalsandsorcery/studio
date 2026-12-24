@@ -19,6 +19,7 @@ import { parseExtractedBpm, isExtractedBpmDifferent } from '../../shared/utils/b
 import { SceneBarTrack } from './SceneBarTrack';
 import type { SceneLoopRange } from '../../shared/utils/scene-loop-range';
 import { freezeToggleView } from '../utils/freeze-toggle';
+import { noteEdit } from '../utils/note-edit';
 import { SceneLevelStrip } from './scene-level/SceneLevelStrip';
 import { isComposingKey } from '../services/edit-command-router';
 import type { SceneMeterStore } from './scene-level/scene-meter-store';
@@ -252,6 +253,14 @@ export function VerticalSceneNavigator({
   const renames = useRef(new Map<string, { value: string | null; done: Promise<boolean> }>());
   const refusedNames = useRef(new Map<string, string | null>());
   const copying = useRef<object | null>(null);
+  // A name is saved when its field is left. Until then its note keeps it, for a page that is gone before.
+  const nameNotes = useRef(new Map<string, { value: string | null; forget: () => void }>());
+  const noteName = (id: string, value?: string | null): void => {
+    const previous = nameNotes.current.get(id);
+    nameNotes.current.delete(id);
+    if (value !== undefined) nameNotes.current.set(id, { value, forget: noteEdit('loopProject.updateSceneDisplayName', [id, value]) });
+    previous?.forget();
+  };
   const lifetime = useRef<object>({});
   React.useLayoutEffect(() => () => {
     lifetime.current = {};
@@ -533,6 +542,7 @@ export function VerticalSceneNavigator({
                     onChange={(e) => {
                       refusedNames.current.delete(scene.id);
                       if (scene.id === activeSceneId) copying.current = null;
+                      noteName(scene.id, e.target.value.trim() || null);
                       setEditingDisplayNames(prev => ({
                         ...prev,
                         [scene.id]: e.target.value
@@ -541,16 +551,18 @@ export function VerticalSceneNavigator({
                     onBlur={(e) => {
                       if (cancelledRenameIdRef.current === scene.id) {
                         cancelledRenameIdRef.current = null;
+                        noteName(scene.id);
                         return;
                       }
                       const newDisplayName = e.target.value.trim() || null;
                       // Only save if there's a change
                       if (newDisplayName !== (scene.displayName ?? null) || renames.current.has(scene.id)) {
-                        void saveName(scene.id, newDisplayName);
+                        void saveName(scene.id, newDisplayName).finally(() => { if (nameNotes.current.get(scene.id)?.value === newDisplayName) noteName(scene.id); });
                         // Note: Don't clear local state here - let the useEffect handle it
                         // when the parent confirms the save by updating scene.displayName
                       } else {
                         // No change - clear local editing state immediately
+                        noteName(scene.id);
                         setEditingDisplayNames(prev => {
                           const next = { ...prev };
                           delete next[scene.id];

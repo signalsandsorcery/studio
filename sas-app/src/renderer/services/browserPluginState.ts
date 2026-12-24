@@ -181,6 +181,12 @@ export class BrowserPluginStateStore {
     }
   }
 
+  private onStored?: () => void;
+  /** Called when the song was stored, or could not be and was read again: nothing waits then. */
+  setOnStored(stored: () => void): void {
+    this.onStored = stored;
+  }
+
   hasWaitingSteps(): boolean {
     return this.waiting !== null;
   }
@@ -349,6 +355,8 @@ export class BrowserPluginStateStore {
       this.lastStepSaveAt = -Infinity; // the next step asks the storage again instead of waiting
       this.reload();
       throw new Error(storageErrorWords(err));
+    } finally {
+      this.onStored?.();
     }
   }
 

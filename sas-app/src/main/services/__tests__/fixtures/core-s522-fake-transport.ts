@@ -21,12 +21,16 @@
  * Nothing opens a socket or touches the disk.
  */
 
+import { asArrangementId, seedDoc } from '@signalsandsorcery/arranger-contract';
+import type { ArrangementDocClient } from '../../../../audio-engine/arrangement-doc-client';
 import type { BridgeResult } from '../../../../audio-engine/bridge-interface';
 import type { ArrangementLoopRange, ArrangementRenderParams } from '../../../../audio-engine/arrangement-types';
 import type { PerformanceDeckRenderOptions } from '../../../../audio-engine/engine-client';
 import type { SceneRenderRegister } from '../../../../audio-engine/engine-mixins/performance-render';
 import type { CoreTransportEngine } from '../../core-arrangement-transport';
+import { coreSceneCatalog } from '../../core-arrangement-doc';
 import { coreScenes, type CoreDocument } from '../../core-document';
+import { activeCoreDocument } from '../../core-document-runtime';
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +79,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   failRenderOf: string | null = null;
   /** How many more state reads say that the layers' files are still being loaded. */
   loadingReads = 0;
+  /** How long the last layer rings on after the last section: the engine's own length goes on to its end. */
+  ringFrames = 0;
   /** Every registered render fails (`{success: false}`). */
   failAllRenders = false;
   /** The next render of this track succeeds but is not registered (`registered: null, registerError`, render.rs). */
@@ -111,6 +117,11 @@ export class FakeCoreTransport implements CoreTransportEngine {
   }
 
   lengthFrames(): number {
+    return this.songFrames() + this.ringFrames;
+  }
+
+  /** The end of the last section: every scene once, as {@link everySceneOnce} places them. */
+  songFrames(): number {
     const d = this.doc();
     if (!d) return 0;
     let n = 0;
@@ -378,4 +389,14 @@ export class FakeCoreTransport implements CoreTransportEngine {
   methods(): string[] {
     return this.calls.map((c) => c.method);
   }
+}
+
+/** The arrangement's document as "Start arrangement" makes it: every scene of the open project once. For `_setCoreArrangementClientForTests`. */
+export async function everySceneOnce(): Promise<ArrangementDocClient> {
+  const getDoc = async (arrangementId: string): Promise<BridgeResult<unknown>> => {
+    const doc = activeCoreDocument()?.doc;
+    if (!doc) return fail('NO_PROJECT', 'no project');
+    return ok({ doc: seedDoc(coreSceneCatalog(doc.project), null, { arrangementId: asArrangementId(arrangementId), projectId: 'p', name: 'Arrangement' }), seq: 1, undoTop: null });
+  };
+  return { getDoc, knownUndoTop: () => null } as unknown as ArrangementDocClient;
 }

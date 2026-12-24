@@ -48,7 +48,7 @@ import { coreScenes, type CoreArrangementListing, type CoreDocument, type CorePr
 import { activeCoreDocument } from './core-document-runtime';
 import { getCurrentCoreProject, type CoreProjectState } from './core-project-state';
 import type { CoreWriteResult } from './core-intents';
-import { summarizeArrangement, type ArrangementSummaryView } from './arranger/arrangement-editing';
+import { summarizeArrangement, type ArrangementSummaryView, type InstanceSummary } from './arranger/arrangement-editing';
 import { placementsOf, reconcileSongLyrics } from './arranger/song-lyrics-store';
 import type { ChorusPlacement } from '../../shared/song-lyrics/chorus-rule';
 import { coreTrackRole } from './core-meta';
@@ -195,6 +195,18 @@ export function placementsFromSummary(doc: ArrangementDoc, summary: ArrangementS
   return summary.instances
     .filter((i) => i.sceneId !== '' && !!doc.variants[i.variantId as keyof typeof doc.variants])
     .map((i) => ({ instanceId: i.instanceId, sceneId: i.sceneId }));
+}
+
+/** Where a section ends, in quarter notes from the song's start. */
+export function sectionEndQn(i: Pick<InstanceSummary, 'startQn' | 'lengthBars' | 'meter'>): number {
+  const [num, den] = i.meter.split('/').map((x) => Number(x));
+  const qnPerBar = Number.isFinite(num) && Number.isFinite(den) && den > 0 ? (num * 4) / den : 4;
+  return i.startQn + i.lengthBars * qnPerBar;
+}
+
+/** Where the song ends, in quarter notes: the end of its last section. What rings on after it is not in it. */
+export function songEndQn(summary: Pick<ArrangementSummaryView, 'instances'>): number {
+  return Math.max(0, ...summary.instances.map(sectionEndQn));
 }
 
 /** The open core project's arrangement: its document from the core, the catalog from the S3 store. */

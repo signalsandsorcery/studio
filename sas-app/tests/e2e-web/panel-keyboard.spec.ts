@@ -110,3 +110,33 @@ test('a panel works by keyboard alone, and each of its controls has a name @web'
   await expect(remove).toBeFocused();
   expect(await order()).toEqual(['Two', 'One']);
 });
+
+test('after Add Track the cursor waits in the new prompt, and leaves alone who has gone on @web', async ({ page, browserName }) => {
+  test.setTimeout(60_000);
+  await openNewProject(page, 'Cursor');
+  await openPanel(page, 'synths');
+  const panel = page.getByTestId('accordion-section-synths');
+  const add = panel.getByRole('button', { name: 'Add Track', exact: true });
+  const rows = panel.getByTestId('sdk-track-row');
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByTestId('sdk-prompt-input'), 'who waits can write at once').toBeFocused();
+
+  const next = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await rows.nth(1).waitFor();
+  await page.keyboard.press(next);
+  const gone = await page.evaluateHandle(() => document.activeElement);
+  await page.waitForTimeout(700);
+  expect(await gone.evaluate((one) => one === document.activeElement && one !== document.body), 'the cursor is where Tab put it').toBe(true);
+
+  const first = rows.first().getByTestId('sdk-prompt-input');
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await rows.nth(2).waitFor();
+  await first.focus();
+  await page.keyboard.type('soft rain', { delay: 70 });
+  await expect(first, 'every letter is in the field that is written in').toHaveValue('soft rain');
+});

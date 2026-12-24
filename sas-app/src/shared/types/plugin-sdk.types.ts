@@ -778,6 +778,8 @@ export interface PluginHost {
    * otherwise each call names a new one. Optional: without it, write through the host itself.
    */
   asOneUndoStep?(): PluginHost;
+  /** Notes an edit the panel stores a moment later, for a page that is gone before then. Web only. */
+  noteEdit?(method: string, args: unknown[]): () => void;
 
   /**
    * Set/replace a time-based volume automation curve (a fade envelope) on a track,
@@ -2420,7 +2422,10 @@ export interface PluginHost {
     },
   ): Promise<PluginSampleInfo>;
 
-  /** Time-stretch a sample to a target BPM. Returns the new sample info. */
+  /**
+   * @deprecated Retired. The host refuses every call with a `PluginError` (`NOT_IMPLEMENTED`) and changes nothing. Use
+   * {@link PluginHost.fitSampleToScene}: it stretches a sample to the scene's tempo and length.
+   */
   timeStretchSample(sampleId: string, targetBpm: number): Promise<PluginSampleInfo>;
 
   /**

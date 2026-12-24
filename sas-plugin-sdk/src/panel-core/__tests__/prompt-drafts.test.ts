@@ -33,6 +33,24 @@ describe('createPromptDrafts', () => {
     expect(between('a', '')).toBe('warm pad');
   });
 
+  it('notes the words with every key, and saves them once, half a second after the last, with or without a host that notes', async () => {
+    const notes: string[] = [];
+    const note = jest.fn((_scene: string, _track: string, prompt: string) => { notes.push(prompt); return () => { notes.splice(notes.indexOf(prompt), 1); }; });
+    for (const [drafts, waiting] of [[createPromptDrafts(save, undefined, note), ['warm']], [createPromptDrafts(save), []]] as const) {
+      save.mockClear();
+      for (const words of ['w', 'wa', 'war', 'warm']) { drafts.type('s1', 'a', words); jest.advanceTimersByTime(100); }
+      jest.advanceTimersByTime(399);
+      expect(save).not.toHaveBeenCalled();
+      expect(notes).toEqual(waiting);
+      jest.advanceTimersByTime(1);
+      expect(save.mock.calls).toEqual([['s1', 'a', 'warm']]);
+      await settle();
+      await Promise.resolve();
+      expect(notes).toEqual([]);
+    }
+    expect(note).toHaveBeenCalledTimes(4);
+  });
+
   it('shows what the store says to a load that starts after the save, for instance an agent\'s newer prompt', async () => {
     const drafts = createPromptDrafts(save);
     drafts.type('s1', 'a', 'warm pad');

@@ -37,7 +37,7 @@ export class LanePeaksCache {
   private count = 0;
   private last: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly render: Render = keptLayer) {}
+  constructor(private readonly render: Render = async (...layer) => (await keptLayer(...layer))?.loop ?? null) {}
 
   clear(): void {
     this.kept.clear();

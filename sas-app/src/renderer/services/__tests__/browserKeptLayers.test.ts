@@ -1,12 +1,13 @@
 /** The layers made last are not made again, and never outlive a change of what they are made from. */
 import type { BrowserPluginTrack } from '../browserPluginState';
 import type { BrowserSceneRecord } from '../browserProjectPersistence';
+import type { RingingSound } from '../browserFreezeRender';
 import { keptLayer } from '../browserLayerSound';
 
 const track = (id: string, sha256 = 'a'): BrowserPluginTrack =>
   ({ id, sceneId: 's', pluginId: 'p', name: id, contentType: 'sample', meta: { sample: sha256 } }) as unknown as BrowserPluginTrack;
 const scene = (bars = 4): BrowserSceneRecord => ({ id: 's', bars, timeSignature: '4/4', updatedAt: '' });
-const sound = (megabytes: number): AudioBuffer => ({ numberOfChannels: 2, length: (megabytes * 1024 * 1024) / 8 }) as unknown as AudioBuffer;
+const sound = (megabytes: number): RingingSound => ({ loop: { numberOfChannels: 2, length: (megabytes * 1024 * 1024) / 8 } as unknown as AudioBuffer });
 
 it('a layer is made once, and again after a change of its sound, its scene or the tempo', async () => {
   const render = jest.fn(async () => sound(1));
@@ -30,7 +31,7 @@ it('keeps the ones used last, up to a limit, and always the newest', async () =>
   await keptLayer(track('b'), scene(), 100, 48000, render);
   expect(render).toHaveBeenCalledTimes(4);
   await keptLayer(track('huge'), scene(), 100, 48000, async () => sound(500));
-  expect((await keptLayer(track('huge'), scene(), 100, 48000, render))!.length).toBe(sound(500).length);
+  expect((await keptLayer(track('huge'), scene(), 100, 48000, render))!.loop.length).toBe(sound(500).loop.length);
 });
 
 it('a layer that could not be made is tried again', async () => {

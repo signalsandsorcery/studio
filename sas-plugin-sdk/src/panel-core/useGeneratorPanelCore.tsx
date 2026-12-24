@@ -664,6 +664,7 @@ export function useGeneratorPanelCore({
 
     isAddingTrackRef.current = true;
     setIsAddingTrack(true);
+    const before = document.activeElement;
     try {
       const handle = await host.createTrack({
         name: `${identity.trackNamePrefix}-${Date.now()}`,
@@ -687,8 +688,11 @@ export function useGeneratorPanelCore({
       }
       onExpandSelf?.();
       // Auto-focus the prompt input of the newly created track after the
-      // accordion animation.
+      // accordion animation. Not when the musician writes somewhere or has gone elsewhere since: the next key would
+      // land in this field.
       setTimeout(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && (now !== before || now.matches('input, textarea, [contenteditable="true"]'))) return;
         const inputs = document.querySelectorAll<HTMLInputElement>(
           `[data-testid="${identity.familyKey}-section"] [data-testid="sdk-prompt-input"]`,
         );
@@ -1703,24 +1707,24 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
       const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
-      unsavedNotes.current[key]?.drop();
+      const previous = unsavedNotes.current[key];
       // Asked for now, so that a save at the last moment, when the page is left, has nothing more to wait for.
       const context = host.getMusicalContext();
       context.catch(() => {}); // told by the save
-      const save = (): void => {
+      const clipOf = (mc: Awaited<typeof context>) => ({ startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes });
+      let forget: (() => void) | undefined;
+      let over = false;
+      const note = (method: string, ...args: unknown[]): void => { if (!over) forget = host.noteEdit?.(method, [trackId, ...args]); };
+      if (notes.length === 0) note('clearMidi');
+      else context.then((mc) => note('writeMidiClip', clipOf(mc)), () => {});
+      const save = (): Promise<void> => {
         delete unsavedNotes.current[key];
-        void (async (): Promise<void> => {
+        return (async (): Promise<void> => {
           try {
             if (notes.length === 0) {
               await host.clearMidi(trackId);
             } else {
-              const mc = await context;
-              await host.writeMidiClip(trackId, {
-                startTime: 0,
-                endTime: panelClipEndSeconds(mc),
-                tempo: mc.bpm,
-                notes,
-              });
+              await host.writeMidiClip(trackId, clipOf(await context));
             }
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -1732,7 +1736,8 @@ export function useGeneratorPanelCore({
         })();
       };
       // A press inside the grid goes on drawing.
-      unsavedNotes.current[key] = storeSoon(save, 300, '[data-testid="sdk-pr-grid"]');
+      unsavedNotes.current[key] = storeSoon(save, 300, '[data-testid="sdk-pr-grid"]', () => { over = true; forget?.(); });
+      previous?.drop();
     },
     [host],
   );

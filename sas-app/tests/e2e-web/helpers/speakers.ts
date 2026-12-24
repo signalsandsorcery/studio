@@ -17,7 +17,7 @@ export async function listenAtSpeakers(page: Page): Promise<void> {
     // It listens where the sound is made: a page that is busy loses no block, which would look like a cut in the sound.
     const recorderCode = URL.createObjectURL(new Blob([`registerProcessor('test-recorder', class extends AudioWorkletProcessor {
       constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
-      process([input]) { this.port.postMessage(input[0] ? input[0].slice() : new Float32Array(128)); return this.on; }
+      process([input]) { if (this.on) this.port.postMessage(input[0] ? input[0].slice() : new Float32Array(128)); return this.on; }
     });`], { type: 'text/javascript' }));
     AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode & AudioParam, ...rest: number[]) {
       if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) {
