@@ -27,7 +27,7 @@ export function registerJobCommand(program: Command): void {
     .description('List all jobs')
     .option('--status <status>', 'Filter by status')
     .action(async (opts: { status?: string }) => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const query = opts.status ? `?status=${opts.status}` : '';
       const result = await client.get<JobState[]>(`/jobs${query}`);
       printResult(result, (data) => {
@@ -47,7 +47,7 @@ export function registerJobCommand(program: Command): void {
     .command('status <jobId>')
     .description('Get job status')
     .action(async (jobId: string) => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const result = await client.get<JobState>(`/jobs/${jobId}`);
       printResult(result);
       process.exit(exitCodeFromEnvelope(result));
@@ -58,7 +58,7 @@ export function registerJobCommand(program: Command): void {
     .description('Wait for job to complete')
     .option('--timeout <seconds>', 'Timeout in seconds', '300')
     .action(async (jobId: string, opts: { timeout: string }) => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const timeoutMs = parseInt(opts.timeout, 10) * 1000;
       const result = await client.wait<JobState>(`/jobs/${jobId}/wait?timeout=${timeoutMs}`, timeoutMs);
       printResult(result);
@@ -71,7 +71,7 @@ export function registerJobCommand(program: Command): void {
     .command('cancel <jobId>')
     .description('Cancel a running job')
     .action(async (jobId: string) => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const result = await client.post(`/jobs/${jobId}/cancel`);
       printResult(result);
     });

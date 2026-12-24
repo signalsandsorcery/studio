@@ -26,7 +26,7 @@ const generated_commands_1 = require("../generated-commands");
  * a new PrereqId is added to the graph (rare, controlled change).
  */
 const PREREQ_LABELS = {
-    project_bound: 'A project is bound (sas project bind <path>)',
+    project_bound: 'A project is open in the app',
     scene_active: 'A scene is active (sas scene activate <id>)',
     scene_exists: 'The referenced scene exists (sas scene list)',
     track_exists: 'The referenced track exists (sas track list)',

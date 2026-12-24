@@ -3,7 +3,7 @@
  *
  * The group hosts the generated `sas render export` (export_audio: a scene to a WAV). The old
  * `sas render create` / `render performance` (render_to_performance, a render played on loop-b) were
- * retired with Deck B and the performance stack (D-674).
+ * retired with Deck B and the performance stack.
  *
  * `sas render status` is intentionally not implemented — render status is
  * reported via the job system. Use `sas job status <id>` after a render

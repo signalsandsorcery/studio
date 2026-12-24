@@ -26,7 +26,7 @@ export declare function discoveryFileCandidates(env?: NodeJS.ProcessEnv): string
  */
 export declare function readDiscoveryFile(env?: NodeJS.ProcessEnv): unknown;
 /**
- * S-387 (chat-to-DAW M0): the app's door discovery file. The app writes it at boot (0600) with this boot's bearer
+ * the app's door discovery file. The app writes it at boot (0600) with this boot's bearer
  * token; sending it VERIFIES the caller to the app (it never changes what the call may do). `SAS_API_DISCOVERY_FILE`
  * overrides the path (tests).
  */

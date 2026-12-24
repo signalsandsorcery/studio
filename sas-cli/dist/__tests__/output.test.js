@@ -347,7 +347,7 @@ describe('exitCodeFromToolResult', () => {
         expect((0, output_1.exitCodeFromToolResult)(env)).toBe(4);
     });
 });
-describe('printToolResult — clarification (S-335)', () => {
+describe('printToolResult — clarification', () => {
     // An ambiguous selector ("Ver" → Verse / Verse 2) fails with a question and
     // choices. Without the numbered choices the human output says only "Pick one
     // of the offered options", which an agent cannot act on.

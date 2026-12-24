@@ -15,7 +15,7 @@ function registerJobCommand(program) {
         .description('List all jobs')
         .option('--status <status>', 'Filter by status')
         .action(async (opts) => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const query = opts.status ? `?status=${opts.status}` : '';
         const result = await client.get(`/jobs${query}`);
         (0, output_1.printResult)(result, (data) => {
@@ -35,7 +35,7 @@ function registerJobCommand(program) {
         .command('status <jobId>')
         .description('Get job status')
         .action(async (jobId) => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const result = await client.get(`/jobs/${jobId}`);
         (0, output_1.printResult)(result);
         process.exit((0, output_1.exitCodeFromEnvelope)(result));
@@ -45,7 +45,7 @@ function registerJobCommand(program) {
         .description('Wait for job to complete')
         .option('--timeout <seconds>', 'Timeout in seconds', '300')
         .action(async (jobId, opts) => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const timeoutMs = parseInt(opts.timeout, 10) * 1000;
         const result = await client.wait(`/jobs/${jobId}/wait?timeout=${timeoutMs}`, timeoutMs);
         (0, output_1.printResult)(result);
@@ -59,7 +59,7 @@ function registerJobCommand(program) {
         .command('cancel <jobId>')
         .description('Cancel a running job')
         .action(async (jobId) => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const result = await client.post(`/jobs/${jobId}/cancel`);
         (0, output_1.printResult)(result);
     });

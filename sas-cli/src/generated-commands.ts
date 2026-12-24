@@ -47,10 +47,10 @@ interface ActionInfo {
     aliases?: string[];
     examples?: string[];
     flagAliases?: Record<string, string>;
-    /** S-135: former `group verb` paths (a rename) — registered hidden, with a "now …" hint. */
+    /** former `group verb` paths (a rename) — registered hidden, with a "now …" hint. */
     deprecatedCommands?: string[];
   };
-  /** S-387 manifest fields (S-392 renders them in generated `--help`). */
+  /** What the manifest says of a call's behaviour (rendered in generated `--help`). */
   readOnly?: boolean;
   consentClass?: string;
   asyncJob?: boolean;
@@ -58,7 +58,7 @@ interface ActionInfo {
 }
 
 /**
- * S-392: the manifest's behavioural facts as help lines — read-only, the consent class the user is asked under, and
+ * the manifest's behavioural facts as help lines — read-only, the consent class the user is asked under, and
  * whether the call answers with a jobId. Empty when the manifest says none of these (older apps).
  */
 export function manifestHelpLines(action: Pick<ActionInfo, 'readOnly' | 'consentClass' | 'asyncJob'>): string[] {
@@ -173,7 +173,7 @@ interface Grouping {
   group: string;
   verb: string;
   /**
-   * S-390: the words between the group and the verb of a three-or-more-word `cli.command` (`ui scene select` →
+   * the words between the group and the verb of a three-or-more-word `cli.command` (`ui scene select` →
    * group `ui`, path `['scene']`, verb `select`), registered as nested subcommands.
    */
   path?: string[];
@@ -223,7 +223,7 @@ export function inferGrouping(action: ActionInfo): Grouping | null {
   return null;
 }
 
-/** S-291: no union member matched. */
+/** no union member matched. */
 const NO_MATCH: unique symbol = Symbol('no-match');
 
 /** One union member, strictly — mirrors sas-app's input-type-coercion.ts coerceAsMember. */
@@ -251,7 +251,7 @@ function coerceAsMember(raw: string, type: string): unknown {
 
 /**
  * Coerce a string CLI argument into the shape expected by the schema —
- * boolean, integer, number, or string. S-291: a union type (`['number', 'null']` …) tries each
+ * boolean, integer, number, or string. A union type (`['number', 'null']` …) tries each
  * member in its declared order (`null` → null, a numeric string → number, …); nothing matching
  * leaves the raw string (the app's registry coerces the same way and the handler refuses it).
  */
@@ -286,7 +286,7 @@ export function coerceValue(
 }
 
 /**
- * S-135: an array / object flag's value — JSON (`--points '[{"beat":0,"db":0}]'`),
+ * an array / object flag's value — JSON (`--points '[{"beat":0,"db":0}]'`),
  * or, for an array of scalars, a comma list (`--tracks kick,bass`). Returns an
  * error message instead of guessing when it can't parse.
  */
@@ -322,7 +322,7 @@ function registerGeneratedSubcommand(
   action: ActionInfo,
   verb: string,
   programOptsAccessor: () => Record<string, unknown>,
-  /** S-135: a renamed command's old verb — hidden from help, and it says what it is called now. */
+  /** a renamed command's old verb — hidden from help, and it says what it is called now. */
   renamed?: { to: string }
 ): void {
   const props = action.inputSchema?.properties ?? {};
@@ -344,7 +344,7 @@ function registerGeneratedSubcommand(
     const enumHint = propSchema?.enum ? ` (one of: ${propSchema.enum.join(', ')})` : '';
     const desc = `${propSchema?.description ?? ''}${enumHint}`.trim() || `${propSchema?.type ?? 'value'}`;
     if (propSchema?.type === 'boolean') {
-      // S-135: --foo (true) / --foo false / --no-foo (false); default unset. A bare
+      // --foo (true) / --foo false / --no-foo (false); default unset. A bare
       // `--foo` used to be the only spelling, so false could never be sent.
       sub.option(`--${flagName} [bool]`, `${desc} (true | false)`);
       sub.option(`--no-${flagName}`, `send ${propName}: false`);
@@ -355,13 +355,13 @@ function registerGeneratedSubcommand(
     }
   }
 
-  // S-135: the registry dedupes a retry with the same key (60 s, per project); every
+  // the registry dedupes a retry with the same key (60 s, per project); every
   // generated command takes it, as the docs say.
   if (!('idempotencyKey' in props)) {
     sub.option('--idempotency-key <key>', 'retry-safe: the same key + tool + params returns the first result');
   }
 
-  // S-392: what the manifest says about the call's behaviour.
+  // what the manifest says about the call's behaviour.
   const facts = manifestHelpLines(action);
   if (facts.length > 0) sub.addHelpText('after', '\n' + facts.join('\n'));
   // Deferred-tool annotation in --help footer.
@@ -475,7 +475,7 @@ export function registerGeneratedCommands(
     handWritten.set(group, existingVerbs);
   }
 
-  // S-390: three-or-more-word commands (`ui scene select`, `ui track fader set`) nest under their group. A word
+  // three-or-more-word commands (`ui scene select`, `ui track fader set`) nest under their group. A word
   // already taken by a two-word verb in that group is left to it (the nested command stays reachable by name).
   for (const action of actions) {
     const grouping = inferGrouping(action);
@@ -498,7 +498,7 @@ export function registerGeneratedCommands(
     registerGeneratedSubcommand(parent, action, grouping.verb, programOptsAccessor);
   }
 
-  // S-135: renamed commands keep their old `group verb` as a hidden alias (after
+  // renamed commands keep their old `group verb` as a hidden alias (after
   // every current verb is claimed, so an old name never shadows a live one).
   for (const action of actions) {
     const grouping = inferGrouping(action);

@@ -6,7 +6,7 @@
  *   sas preview --track-id t-abc
  *   sas preview <scene name or id> --refresh
  *
- * S-346: the app resolves the scene like every scene tool (name or id, this
+ * the app resolves the scene like every scene tool (name or id, this
  * project's scenes only); an unknown one is a plain not-found.
  */
 Object.defineProperty(exports, "__esModule", { value: true });

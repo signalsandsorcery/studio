@@ -2,7 +2,7 @@
 /**
  * sas recording — start / stop an input recording.
  *
- * S-871 P12 (D-714): hand-written so `sas recording start` always reaches the app. The generated command came from
+ * hand-written so `sas recording start` always reaches the app. The generated command came from
  * the cached actions manifest, which leaves out tools the open project cannot run: on a project made with the new
  * engine the CLI answered "unknown command" instead of the app's typed refusal. Now the app answers either way (in
  * the 6.0.0 preview: `unsupported_in_core_project`, "Recording is coming in the next update").

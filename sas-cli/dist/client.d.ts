@@ -17,7 +17,7 @@ export interface ApiEnvelope<T = unknown> {
     manifestHash?: string;
 }
 /**
- * Default request headers. S-392: `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
+ * Default request headers. `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
  * as `X-SAS-Run-Id`; an unknown run is answered with an `X-SAS-Run-Warning` header, never refused).
  */
 export declare function requestHeaders(token: string | undefined, env?: NodeJS.ProcessEnv): Record<string, string>;
@@ -32,7 +32,10 @@ export declare class SASClient {
         host?: string;
         port?: number;
         token?: string;
+        verbose?: boolean;
     });
+    /** `--verbose`: each request and what came of it, on stderr, so the output stays as it is. */
+    private sayRequests;
     /** Extract X-Tool-Manifest-Hash from response headers + stash on this client. */
     private rememberManifestHash;
     get<T = unknown>(path: string): Promise<ApiEnvelope<T>>;

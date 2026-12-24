@@ -100,6 +100,11 @@ export class ApiClient {
     return env.data;
   }
 
+  /** One line for each part of the app: `{ api: { ok }, engine: { ok }, … }`. */
+  async status(): Promise<Record<string, { ok: boolean }>> {
+    return (await this.request<ApiEnvelope<Record<string, { ok: boolean }>>>('/api/v1/status')).data ?? {};
+  }
+
   async listActions(options: { includeDeferred?: boolean } = {}): Promise<ToolInfo[]> {
     const q = options.includeDeferred ? '?include_deferred=true' : '';
     const env = await this.request<ApiEnvelope<ToolInfo[]>>(`/api/v1/actions${q}`);

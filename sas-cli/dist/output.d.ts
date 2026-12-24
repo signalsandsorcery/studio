@@ -36,8 +36,8 @@ export interface NextStep {
 export type RemediationCategory = 'no_project_bound' | 'no_active_scene' | 'scene_not_found' | 'track_not_found' | 'engine_unreachable'
 /** The engine answered, but this build does not serve the method. Permanent: never retryable. */
  | 'engine_feature_unavailable' | 'validation_failed' | 'transition_render_in_progress' | 'freeze_in_progress' | 'render_in_progress' | 'sample_not_found' | 'fs_path_invalid' | 'unsupported_value' | 'clarification_needed' | 'transition_not_found' | 'plugin_not_enabled' | 'sample_lib_not_indexed' | 'deck_busy' | 'concurrent_mutation_rejected' | 'approval_denied'
-/** S-645: an irreversible call needed approval and no app window was attached to ask (`APPROVAL_REQUIRED`). */
- | 'approval_required' | 'consent_denied' | 'ui_unavailable' | 'unknown';
+/** an irreversible call needed approval and no app window was attached to ask (`APPROVAL_REQUIRED`). */
+ | 'approval_required' | 'consent_denied' | 'ui_unavailable' | 'audio_device_unavailable' | 'unknown';
 /**
  * Status of a single prerequisite step. Mirror of sas-app's
  * PrereqStatus union.

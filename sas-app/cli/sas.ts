@@ -64,11 +64,15 @@ USAGE
   ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
   ${PROGRAM} help [action]                    Show usage for a specific action
   ${PROGRAM} health                           Check that the API is reachable
+  ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
   ${PROGRAM} events stream                    Stream typed domain events (SSE)
   ${PROGRAM} jobs list [--status <s>]         List background jobs
   ${PROGRAM} jobs get <id>                    Get one job's state
   ${PROGRAM} jobs wait <id> [--timeout <ms>]  Long-poll until a job completes
   ${PROGRAM} jobs cancel <id>                 Cancel a running job
+
+ON EVERY ACTION
+  --idempotency-key <key>  Safe to repeat: the same key, action and parameters answer the first result
 
 GLOBAL FLAGS
   --pretty            Indent JSON output (default: compact, pipe-friendly)
@@ -238,6 +242,11 @@ async function cmdHealth(client: ApiClient, pretty: boolean): Promise<number> {
   return 0;
 }
 
+async function cmdStatus(client: ApiClient, pretty: boolean): Promise<number> {
+  printJson(await client.status(), pretty);
+  return 0;
+}
+
 async function cmdEvents(client: ApiClient, rest: string[]): Promise<number> {
   const sub = rest[0];
   if (sub !== 'stream') {
@@ -328,8 +337,10 @@ async function cmdAction(
   }
 
   // Warn about unknown flags but don't fail — schema may evolve faster than callers
-  if (parsed.unknownFlags.length > 0 && !flags.quiet) {
-    process.stderr.write(`${PROGRAM}: warning: unknown flags for ${action}: ${parsed.unknownFlags.join(' ')}\n`);
+  // Every tool takes it: the same key, tool and parameters answer the first result again.
+  const unknown = parsed.unknownFlags.filter((flag) => flag !== '--idempotency-key' && flag !== '--idempotencyKey');
+  if (unknown.length > 0 && !flags.quiet) {
+    process.stderr.write(`${PROGRAM}: warning: unknown flags for ${action}: ${unknown.join(' ')}\n`);
   }
 
   if (parsed.positionals.length > 0) {
@@ -365,6 +376,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
     if (cmd === 'health') return await cmdHealth(client, flags.pretty);
+    if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags.pretty);
     if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);
     if (cmd === 'events') return await cmdEvents(client, tail);
     if (cmd === 'jobs') return await cmdJobs(client, tail, flags.pretty);

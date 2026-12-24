@@ -228,4 +228,16 @@ describe('sas CLI dispatch', () => {
       expect(io.stderr).toBe('');
     });
   });
+
+  it('sends --idempotency-key with any action, without a warning', async () => {
+    expect(await main(['set_tempo', '--bpm', '90', '--idempotency-key', 'k1'])).toBe(0);
+    expect(execute).toHaveBeenCalledWith('set_tempo', { bpm: 90, idempotencyKey: 'k1' });
+    expect(io.stderr).toBe('');
+  });
+
+  it('status says what runs', async () => {
+    jest.spyOn(ApiClient.prototype, 'status').mockResolvedValue({ api: { ok: true }, engine: { ok: false } });
+    expect(await main(['status'])).toBe(0);
+    expect(JSON.parse(io.stdout)).toEqual({ api: { ok: true }, engine: { ok: false } });
+  });
 });

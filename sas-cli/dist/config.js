@@ -111,7 +111,7 @@ function readDiscoveryFile(env = process.env) {
     return undefined;
 }
 /**
- * S-387 (chat-to-DAW M0): the app's door discovery file. The app writes it at boot (0600) with this boot's bearer
+ * the app's door discovery file. The app writes it at boot (0600) with this boot's bearer
  * token; sending it VERIFIES the caller to the app (it never changes what the call may do). `SAS_API_DISCOVERY_FILE`
  * overrides the path (tests).
  */
@@ -139,7 +139,7 @@ function getConfig() {
     catch {
         // Use defaults
     }
-    // Token precedence (S-387): SAS_API_TOKEN env → the app's door file (this boot's token) → the legacy
+    // Token precedence: SAS_API_TOKEN env → the app's door file (this boot's token) → the legacy
     // ~/.sas/token. No token at all sends no Authorization header, exactly as before (the app's compat mode).
     const envToken = process.env.SAS_API_TOKEN;
     if (envToken && envToken.trim() !== '') {
