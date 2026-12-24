@@ -21,12 +21,13 @@ import {
   coreArrangementTarget,
   coreStemCounts,
   cueCoreArrangement,
+  framesPerBeat,
   layersNeedingStems,
   type CoreArrangementState,
   type CoreTransportResult,
 } from './core-arrangement-transport';
 import { findCoreTrack } from './core-document';
-import { readCoreArrangement } from './core-arrangement-doc';
+import { readCoreArrangement, sectionEndQn } from './core-arrangement-doc';
 import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isHandoffBusy } from '../../audio-engine/engine-busy';
 import { isPlayCancelled, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE } from './play-cancelled';
 
@@ -247,11 +248,9 @@ export async function coreIpcSetLoop(instanceId: string | null): Promise<Done> {
   if (!inst) return refused('NOT_FOUND', `No such section: ${instanceId}`, 'That section is no longer in the arrangement.');
   const s = await cueCoreArrangement(t.target.arrangementId);
   if (!s.ok) return asReply(s);
-  const fpb = (s.data.sampleRate * 60) / Math.max(1e-9, t.target.doc.project.tempo);
-  const [num, den] = inst.meter.split('/').map((x) => Number(x));
-  const qnPerBar = Number.isFinite(num) && Number.isFinite(den) && den > 0 ? (num * 4) / den : 4;
+  const fpb = framesPerBeat(t.target.doc, s.data);
   const startFrame = Math.round(inst.startQn * fpb);
-  const endFrame = Math.min(s.data.lengthFrames, Math.round((inst.startQn + inst.lengthBars * qnPerBar) * fpb));
+  const endFrame = Math.min(s.data.lengthFrames, Math.round(sectionEndQn(inst) * fpb));
   const r = await coreArrangementSetLoop(t.target.arrangementId, { startFrame, endFrame });
   if (!r.ok && r.errorCode === 'UNSUPPORTED') {
     const words = `The new engine could not loop this section: ${r.error}`;

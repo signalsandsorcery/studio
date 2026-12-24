@@ -51,7 +51,7 @@ import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, 
 import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
-import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
+import { coreSceneCatalog, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
   coreArrangementPlay,
@@ -63,6 +63,8 @@ import {
   coreArrangementState,
   coreArrangementStop,
   coreArrangementTarget,
+  coreSongEndFrames,
+  framesPerBeat,
   coreSetOutputDevice,
   coreSetTrackOutput,
   coreStemCounts,
@@ -169,11 +171,6 @@ async function cuedState(t: CoreArrangementTarget): Promise<CoreTransportResult<
   return cueCoreArrangement(t.arrangementId);
 }
 
-/** Frames per quarter note at the project tempo (the core's one bpm) and the plan's rate. */
-function framesPerBeat(doc: CoreDocument, s: CoreArrangementState): number {
-  return (s.sampleRate * 60) / Math.max(1e-9, doc.project.tempo);
-}
-
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
@@ -203,7 +200,8 @@ export interface CoreStemsReport {
   failed: Array<{ trackId: string; sceneId: string; errorCode: string; error: string }>;
   counts: ReturnType<typeof coreStemCounts>;
   planId: string | null;
-  lengthSeconds: number;
+  /** The arrangement as it was cued last. */
+  state: CoreArrangementState;
   /** r3 (red team S-5): cancelled between layers (the export's Cancel); the rest were not rendered. */
   aborted?: boolean;
   /** S-533 (D-425): the plugins this run's layer renders played bypassed (their replies' `pluginNotices`). */
@@ -266,7 +264,7 @@ export async function ensureCoreStems(
   }
   return {
     ok: true,
-    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, lengthSeconds: after.data.lengthSeconds, pluginNotices, ...(aborted ? { aborted: true } : {}) },
+    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, state: after.data, pluginNotices, ...(aborted ? { aborted: true } : {}) },
   };
 }
 
@@ -316,6 +314,7 @@ export async function startCoreArrangementStems(
     return { ok: false, error, remediation: remediationFor(first.errorCode, error, first.errorCode === 'VIEW_LAGGING' || first.errorCode === 'ENGINE_BUSY') };
   }
   const partial = r.data.failed.length > 0;
+  const end = await coreSongEndFrames(tgt.t, r.data.state);
   reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date`);
   return {
     ok: true,
@@ -326,7 +325,7 @@ export async function startCoreArrangementStems(
         created,
         instanceCount,
         planId: r.data.planId,
-        lengthSeconds: r.data.lengthSeconds,
+        ...(end.ok ? { lengthSeconds: end.data / Math.max(1, r.data.state.sampleRate) } : {}),
         stems: { total: counts.total, fresh: counts.fresh, stale: counts.stale, missing: counts.missing, rendering: 0, edgesPending: 0, treatmentsPending: 0, upToDate: counts.upToDate, rendered: r.data.rendered, served: true },
         ...(partial ? { partial: true, failedLayers: r.data.failed.map((f) => ({ sceneId: f.sceneId, trackId: f.trackId, errorCode: f.errorCode, error: f.error })) } : {}),
         ...(bypassed.length > 0 ? { bypassedPlugins: bypassed } : {}),
@@ -419,6 +418,7 @@ const status: CoreTransportToolHandler = async () => {
   if (!s.ok) return coreRefusal(action, s);
   const mine = tgt.ok && s.data.built && s.data.arrangementId === tgt.target.arrangementId;
   const pos = mine ? await coreArrangementPosition() : null;
+  const end = mine && tgt.ok ? await coreSongEndFrames(tgt.target, s.data) : null;
   const c = coreStemCounts(s.data);
   const warnings: string[] = [];
   if (!tgt.ok) warnings.push(tgt.error);
@@ -440,7 +440,7 @@ const status: CoreTransportToolHandler = async () => {
       renderLock: s.data.renderLock,
       position:
         pos && pos.ok
-          ? { seconds: round3(pos.data.positionSeconds), lengthSeconds: round3(pos.data.lengthSeconds), bar: pos.data.bar, beat: pos.data.beat, instanceId: pos.data.instanceId, instanceLabel: null }
+          ? { seconds: round3(pos.data.positionSeconds), lengthSeconds: end?.ok ? round3(end.data / Math.max(1, s.data.sampleRate)) : null, bar: pos.data.bar, beat: pos.data.beat, instanceId: pos.data.instanceId, instanceLabel: null }
           : null,
       pendingRebuild: [],
       newLayers: [],
@@ -472,14 +472,15 @@ const seek: CoreTransportToolHandler = async (params) => {
 // Loops (frames on the wire, beats in the tools)
 // ---------------------------------------------------------------------------------------------------------------
 
-function loopView(doc: CoreDocument, s: CoreArrangementState): Record<string, unknown> {
+/** `songEnd`: the frame where the song ends (null: it could not be read). */
+function loopView(doc: CoreDocument, s: CoreArrangementState, songEnd: number | null): Record<string, unknown> {
   const fpb = framesPerBeat(doc, s);
-  const totalBeats = round3(s.lengthFrames / fpb);
+  const totalBeats = songEnd === null ? null : round3(songEnd / fpb);
   const l = s.loopRange;
   return {
     loop: l ? { startBeat: round3(l.startFrame / fpb), endBeat: round3(l.endFrame / fpb), enabled: true } : null,
     looping: l !== null,
-    wholeArrangement: l !== null && l.startFrame === 0 && l.endFrame === s.lengthFrames,
+    wholeArrangement: l !== null && l.startFrame === 0 && l.endFrame === songEnd,
     totalBeats,
   };
 }
@@ -490,7 +491,9 @@ const getLoop: CoreTransportToolHandler = async () => {
   if (!tgt.ok) return tgt.fail;
   const s = await cuedState(tgt.t);
   if (!s.ok) return coreRefusal(action, s);
-  const v = loopView(tgt.t.doc, s.data);
+  const end = await coreSongEndFrames(tgt.t, s.data);
+  if (!end.ok) return coreRefusal(action, end);
+  const v = loopView(tgt.t.doc, s.data, end.data);
   return { success: true, action, message: v.looping ? 'The arrangement loops.' : 'No loop is set.', changes: { ...v } };
 };
 
@@ -498,15 +501,19 @@ async function applyLoop(action: string, t: CoreArrangementTarget, startBeat: nu
   const s = await cuedState(t);
   if (!s.ok) return coreRefusal(action, s);
   const fpb = framesPerBeat(t.doc, s.data);
+  const end = await coreSongEndFrames(t, s.data);
+  // Looping can always be switched off, also when the song's end cannot be read.
+  if (!end.ok && startBeat !== null) return coreRefusal(action, end);
+  const songEnd = end.ok ? end.data : null;
   const range =
-    startBeat === null || endBeat === null
+    startBeat === null || endBeat === null || songEnd === null
       ? null
-      : { startFrame: Math.max(0, Math.round(startBeat * fpb)), endFrame: Math.min(s.data.lengthFrames, Math.round(endBeat * fpb)) };
+      : { startFrame: Math.max(0, Math.round(startBeat * fpb)), endFrame: Math.min(songEnd, Math.round(endBeat * fpb)) };
   if (range && range.endFrame <= range.startFrame) return invalid(action, 'The loop must end after it starts, inside the arrangement.');
   const r = await coreArrangementSetLoop(t.arrangementId, range);
   if (!r.ok) return coreRefusal(action, r);
   const after = await coreArrangementState();
-  const view = after.ok ? loopView(t.doc, after.data) : { looping: r.data.looping };
+  const view = after.ok ? loopView(t.doc, after.data, songEnd) : { looping: r.data.looping };
   return {
     success: true,
     action,
@@ -548,9 +555,7 @@ async function instanceSpan(
   if (!read.ok) return { fail: refuse(action, read.errorCode, read.error) };
   const inst = read.data.summary.instances.find((i) => (byId !== null ? i.instanceId === byId : i.index === byIndex));
   if (!inst) return { fail: invalid(action, `No such section: ${byId ?? `index ${String(byIndex)}`}.`) };
-  const [num, den] = inst.meter.split('/').map((x) => Number(x));
-  const qnPerBar = Number.isFinite(num) && Number.isFinite(den) && den > 0 ? (num * 4) / den : 4;
-  return { instanceId: inst.instanceId, startBeat: inst.startQn, endBeat: inst.startQn + inst.lengthBars * qnPerBar };
+  return { instanceId: inst.instanceId, startBeat: inst.startQn, endBeat: sectionEndQn(inst) };
 }
 
 const loopInstance: CoreTransportToolHandler = async (params) => {
@@ -778,7 +783,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     if (activeCoreExport === run) activeCoreExport = null;
   };
   try {
-    // "auto", the default: what rings on after the last bar is rendered and cut where it is silent. Else exactly that long.
+    // "auto", the default: what rings on after the last bar is rendered and cut where it is silent. Else the song and
+    // exactly that much more.
     const autoTail = params.tail === undefined || params.tail === null || params.tail === '' || params.tail === 'auto';
     const tail = autoTail ? NaN : Number(params.tail);
     const tailSeconds = autoTail ? TAIL_CAP_SECONDS : Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
@@ -863,6 +869,9 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               error: `STEMS_FAILED: ${need.length} layer stem(s) could not be rendered, so the export would be missing them (${list}). Fix them, or run arrangement_start, then export again.`,
             };
           }
+          const songEnd = await coreSongEndFrames(t, s.data);
+          if (!songEnd.ok) return { ok: false, error: songEnd.error, remediation: remediationFor(songEnd.errorCode, songEnd.error, songEnd.retryable) };
+          const songSeconds = songEnd.data / Math.max(1, s.data.sampleRate);
           // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
           if (wantsPack) {
@@ -939,6 +948,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             {
               outputs: outputs.map((o) => ({ path: o.path, ...(o.busKeys ? { busKeys: o.busKeys } : {}), ...(o.trackKeys ? { trackKeys: o.trackKeys } : {}), ...(o.preBus ? { preBus: true } : {}) })),
               bitDepth: 32,
+              // Without an end the engine renders on from the end of the last ring; a fixed tail counts from the song's.
+              ...(autoTail ? {} : { endSeconds: songSeconds }),
               tailSeconds,
             },
             {
@@ -1057,12 +1068,12 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               : `The render ${done.data.status}: ${done.data.error ?? done.data.status}. ${kept} kept in ${folder}.`;
             return { ok: false, error, data: { success: false, action, error, changes: { folder, files, warnings, pluginNotices: done.data.pluginNotices, partial: true, status: done.data.status } } };
           }
-          let lengthSeconds = s.data.lengthSeconds + tailSeconds;
+          let lengthSeconds = songSeconds + tailSeconds;
           if (autoTail) {
             // One length for all, so that the stems still add up to the mix; never shorter than the song.
             const heard = files.filter((f) => f.kind === 'mix');
             const rate = files[0]?.sampleRate ?? s.data.sampleRate;
-            const end = Math.max(Math.round(s.data.lengthSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
+            const end = Math.max(Math.round(songSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
             // What still sounds where the tail must end (a drone in an effect) fades: cut there, it would click. The same
             // curve on every file, so the stems still add up.
             const cap = Math.round((s.data.lengthSeconds + TAIL_CAP_SECONDS) * rate);
