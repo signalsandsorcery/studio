@@ -33,8 +33,8 @@ import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { activeCoreDocument } from './core-document-runtime';
 import { findCoreTrack } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCatalog, readCoreArrangement } from './core-arrangement-doc';
-import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState } from './core-arrangement-transport';
-import { refreshArrangedLayers, stopRefreshingLayers } from './core-arrangement-refresh';
+import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState, type CoreLayer } from './core-arrangement-transport';
+import { refreshArrangedLayers, renderTheRest, stopRefreshingLayers, type RefreshHost } from './core-arrangement-refresh';
 import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
 
 type Reply<T> = ArrangementIpcReply<T>;
@@ -162,6 +162,22 @@ async function pushDocChanged(source: string): Promise<void> {
 
 let stopListening: (() => void) | null = null;
 
+const refreshHost: RefreshHost = {
+  arranging: () => arrangingProject,
+  changed: (projectId, state) => pushCoreStemsChanged(projectId, state),
+  late: (projectId, layers) => {
+    const project = activeCoreDocument()?.doc.project;
+    if (!project || activeCoreDocument()?.state.id !== projectId) return;
+    const names = layers.map(({ trackId }) => `"${findCoreTrack(project, trackId)?.track.name ?? trackId}"`);
+    const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+    const userMessage = `The song got to layers that are still being rendered: ${names.slice(0, 5).join(', ')}${more}. They come in as soon as they are ready.`;
+    broadcaster('arrangement:playback-event', { type: 'error', stage: 'play', message: userMessage, userMessage });
+  },
+};
+
+/** Play began without these layers of the song: they are rendered while it goes on. */
+export const renderWhilePlaying = (left: readonly CoreLayer[]): void => renderTheRest(left, refreshHost);
+
 /**
  * Agents' arrangement edits on core (the S-636 tools emit `arrangement:edited`) reach the pane as a doc-changed push,
  * as the legacy workspace's onChange does. Installed once at registration.
@@ -175,7 +191,7 @@ export async function listenForCoreArrangementEdits(): Promise<void> {
     void pushDocChanged('agent').catch(() => undefined);
   });
   const offChanges = bus.subscribe('core:document-changed', (event): void => {
-    refreshArrangedLayers(String((event.payload as { projectId?: unknown }).projectId), { arranging: () => arrangingProject, changed: pushCoreStemsChanged });
+    refreshArrangedLayers(String((event.payload as { projectId?: unknown }).projectId), refreshHost);
   });
   stopListening = (): void => {
     offEdits();
