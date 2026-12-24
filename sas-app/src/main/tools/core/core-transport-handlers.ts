@@ -43,10 +43,10 @@ import {
   stempackRoleOfLayer,
   stempackTimeline,
   stempackTitleOf,
-  writeStempack,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
-import { checkPlayerSong, writePlayerSongFile, type PlayerSongReport } from '../../services/arranger/player-song-export';
+import { checkPlayerSong, type PlayerSongReport } from '../../services/arranger/player-song-export';
+import { writeInThread } from '../../services/arranger/song-files';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { coreNoticeNames } from '../../services/core-notice-names';
@@ -1172,7 +1172,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             let packTool: AudioToolCommand | null = tool;
             run.phase = 'package';
             try {
-              const pack = await writeStempack({
+              const pack = await writeInThread('writeStempack', {
                 folder: path.join(folder, `${name} stempack`),
                 title: packTimeline.title,
                 mixWav: names.mixPath,
@@ -1224,7 +1224,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             const audioTool = tool;
             run.phase = 'package';
             try {
-              song = await writePlayerSongFile({
+              song = await writeInThread('writePlayerSongFile', {
                 file: path.join(folder, `${name}.sasplay`),
                 mixWav: names.mixPath,
                 timeline: packTimeline,

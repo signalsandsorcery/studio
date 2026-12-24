@@ -9,8 +9,8 @@ import { MASTER_PRESETS } from './arrangement-export-plan';
 import { frameOfQn, STEMPACK_RATE as RATE, type StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, openWav, WavReader } from './wav-stream';
 
-/** How long the writer works before the app gets a turn. */
-const STRETCH_MS = 12;
+/** How long the writer works before it says how far it is and hears of a stop. */
+const STRETCH_MS = 100;
 
 export interface PlayerSongInput {
   /** The file to make. */
