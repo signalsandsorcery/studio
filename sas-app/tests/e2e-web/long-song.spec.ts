@@ -14,6 +14,7 @@ type Lab = { electronAPI: {
     createScene(name: string): Promise<{ sceneId: string }>;
   };
 } };
+type SlowTimers = { slowTimers?: () => void; realTimeout?: (run: () => void, ms: number) => unknown };
 
 /** Scenes of two seconds, each with one bass note held all through it. */
 async function longSong(page: Page, scenes: number): Promise<void> {
@@ -32,25 +33,57 @@ async function longSong(page: Page, scenes: number): Promise<void> {
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
-test('long-song: the parts made while it plays follow without a hole @web', async ({ page }) => {
-  test.setTimeout(150_000);
-  await longSong(page, 20);
+/** Plays 36 seconds of the song: each of them is heard. */
+async function heardAllThrough(page: Page): Promise<void> {
   await page.getByTestId('arrangement-play').click();
   await expect(page.getByTestId('arrangement-play'), 'it does not wait for the whole song').toHaveText('Stop', { timeout: 8000 });
   /** The loudest of each second. */
   const levels = await page.evaluate(async () => {
-    const { masterMonitor } = (window as unknown as Lab).electronAPI;
+    const { electronAPI: { masterMonitor }, slowTimers, realTimeout = setTimeout } = window as unknown as Lab & SlowTimers;
+    slowTimers?.();
     const heard: number[] = [];
     for (const start = performance.now(); performance.now() - start < 36_000;) {
       const second = Math.floor((performance.now() - start) / 1000);
       const { leftDb } = await masterMonitor.getLevels();
       heard[second] = Math.max(heard[second] ?? -120, Math.round(leftDb));
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await new Promise((resolve) => { realTimeout(resolve, 20); });
     }
     return Array.from(heard, (db) => db ?? -120);
   });
   expect(levels.length).toBeGreaterThan(34);
   expect(levels.filter((db) => db < -40), `each second is heard: ${levels.join(' ')}`).toEqual([]);
+}
+
+test('long-song: the parts made while it plays follow without a hole @web', async ({ page }) => {
+  test.setTimeout(150_000);
+  await longSong(page, 20);
+  await heardAllThrough(page);
+});
+
+test('long-song: they follow also in a hidden page, whose timers fire once a minute @web', async ({ page }) => {
+  test.setTimeout(150_000);
+  // A test cannot hide its page, so its timers are slowed as a browser slows a hidden one's.
+  await page.addInitScript(() => {
+    const realTimeout = window.setTimeout.bind(window);
+    const stopped = new Set<number>();
+    let slow = false;
+    let count = 1_000_000;
+    const wait = (ms = 0): number => (slow ? Math.max(ms, 60_000) : ms);
+    Object.assign(window, {
+      realTimeout,
+      slowTimers: () => { slow = true; },
+      setTimeout: (run: () => void, ms?: number) => realTimeout(run, wait(ms)),
+      setInterval: (run: () => void, ms?: number) => {
+        const id = count += 1;
+        const again = (): void => { if (!stopped.has(id)) { run(); realTimeout(again, wait(ms)); } };
+        realTimeout(again, wait(ms));
+        return id;
+      },
+      clearInterval: (id: number) => { stopped.add(id); },
+    });
+  });
+  await longSong(page, 20);
+  await heardAllThrough(page);
 });
 
 test('long-song: the export shows how far it is, and Cancel works at once @web', async ({ page }) => {

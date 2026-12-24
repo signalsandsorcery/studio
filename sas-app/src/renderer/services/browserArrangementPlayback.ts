@@ -101,10 +101,12 @@ export async function playArrangement(
   };
 
   let last: ConstantSourceNode | null = null;
-  let ahead: ReturnType<typeof setInterval> | undefined;
+  let wake: ConstantSourceNode | null = null;
   const cutNotes = (): void => {
     making.abort();
-    clearInterval(ahead);
+    if (wake) wake.onended = null;
+    wake?.stop();
+    wake = null;
     for (const { mix } of playing) mix.endNotes();
     // An audio-clock completion event includes trailing silence and never
     // drives note timing or retriggers a layer.
@@ -170,8 +172,18 @@ export async function playArrangement(
       busy = false;
     }
   };
-  ahead = setInterval(() => void follow(), 1000);
-  void follow();
+  /** Looks ahead once a second by the clock of the sound. A hidden page's timers may stand still for a minute. */
+  const lookAhead = (): void => {
+    if (aborted()) return;
+    void follow();
+    wake = ctx.createConstantSource();
+    wake.offset.value = 0;
+    wake.connect(bus);
+    wake.onended = lookAhead;
+    wake.start();
+    wake.stop(ctx.currentTime + 1);
+  };
+  lookAhead();
 
   const heardFrom = origin;
   const position = (): number =>
