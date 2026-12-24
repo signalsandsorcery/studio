@@ -177,6 +177,9 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
         return next;
       }
 
+      // Beside another open one, the title that was pressed closes its own section and not the other one
+      if (wasExpanded) return { ...prev, [sectionId]: false };
+
       // Make this the only expanded section in the group
       const next = { ...prev, [sectionId]: true };
       for (const otherId of group) {

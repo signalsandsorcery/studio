@@ -352,6 +352,15 @@ describe('useAccordionState', () => {
       expect(result.current.isExpanded('synths')).toBe(true);
     });
 
+    it('a section beside another open one closes itself, and not the other', () => {
+      const { result } = renderHook(() =>
+        useAccordionState({ persistToStorage: false, mutuallyExclusiveGroups: [['scenes', 'chords', 'drums']] })
+      );
+      act(() => result.current.setExpanded('chords', true)); // a new song opens its Contract beside the scenes
+      act(() => result.current.toggleSection('scenes'));
+      expect(['scenes', 'chords', 'drums'].map(result.current.isExpanded)).toEqual([false, true, false]);
+    });
+
     it('clicking the sole expanded section opens the next one below', () => {
       const { result } = renderHook(() => useAccordionState(exclusiveOptions));
 
