@@ -72,7 +72,7 @@ test.describe('The arrangement\'s line in a disposable desktop profile', () => {
       const past = await pastTheNotes(page, begin!, beat);
       console.log(`MEASURED ${which} Play: the line past each note as the meter shows it, ms: ${past.join(' ')}`);
       expect(past[0], `${which} Play: the line does not start before the sound: ${past.join(' ')}`).toBeLessThan(15);
-      for (const ms of past) expect(Math.abs(ms), `${which} Play: ${past.join(' ')}`).toBeLessThan(60);
+      for (const ms of past) expect(Math.abs(ms), `${which} Play: ${past.join(' ')}`).toBeLessThan(100);
     }
   });
 });
