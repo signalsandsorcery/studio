@@ -108,8 +108,10 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
       await standsStill(listen);
       await listen.click();
       await expect.poll(() => master(page), 'the loop is heard').toBeGreaterThan(-40);
+      const pressed = Date.now();
       await listen.click();
       await silent(page, 'the loop is stopped');
+      expect(Date.now() - pressed, 'by the press, not because its twenty seconds are over').toBeLessThan(5000);
       expect(await panel(page, LOOPS, sceneId, 'getPluginTracks'), 'only listened to').toEqual([]);
     } finally {
       rmSync(library, { recursive: true, force: true });
