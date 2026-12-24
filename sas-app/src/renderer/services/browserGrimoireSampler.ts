@@ -123,7 +123,7 @@ function load(ctx: AudioContext) {
 function bytesFor(pack: WebSamplePackManifest) {
   let promise = downloads.get(pack.packId);
   if (!promise) {
-    promise = fetchAndCacheSamplePack(pack).then(r => {
+    promise = fetchAndCacheSamplePack(pack, { storeLater: true }).then(r => {
       if (!r.ok) {
         console.warn(`Sound pack ${pack.packId}: ${r.code} ${r.error}`);
         throw soundMissing();

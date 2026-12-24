@@ -138,6 +138,37 @@ describe('webSamplePackManifest & lazy OPFS pack loader', () => {
     ).toBe(false);
   });
 
+  it('hands a pack out before it is put away, and the next visit still finds it', async () => {
+    const bytes = new Uint8Array([9, 8, 7, 6]);
+    const manifest = { packId: 'slow-disk', baseUrl: '/packs/', sha256: await sha256Hex(bytes), byteSize: 4, format: 'wav', category: 'drums' };
+    const cache = new BrowserSamplePackCache();
+    const put = cache.put.bind(cache);
+    let disk = (): void => undefined;
+    const written = new Promise<void>((resolve) => { disk = resolve; });
+    let done: Promise<unknown> = Promise.resolve();
+    cache.put = (id, what) => { const own = written.then(() => put(id, what)); done = own; return own; };
+    const fetcher = jest.fn(async () => makeMockResponse(bytes));
+    const first = await fetchAndCacheSamplePack(manifest, { cache, fetcher, storeLater: true });
+    expect(first).toMatchObject({ ok: true, source: 'fetched', bytes });
+    expect(await cache.get('slow-disk')).toBeNull();
+    disk();
+    await done;
+    expect(await fetchAndCacheSamplePack(manifest, { cache, fetcher, storeLater: true })).toMatchObject({ ok: true, source: 'cache-hit' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a pack that cannot be put away', async () => {
+    const bytes = new Uint8Array([1, 1, 2]);
+    const manifest = { packId: 'full-disk', baseUrl: '/packs/', sha256: await sha256Hex(bytes), byteSize: 3, format: 'wav', category: 'drums' };
+    const cache = new BrowserSamplePackCache();
+    cache.put = async () => { throw new Error('QuotaExceededError'); };
+    const said = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await fetchAndCacheSamplePack(manifest, { cache, fetcher: async () => makeMockResponse(bytes), storeLater: true })).toMatchObject({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said).toHaveBeenCalledWith(expect.stringContaining('full-disk'), expect.any(Error));
+    said.mockRestore();
+  });
+
   it('fetches, verifies SHA-256, caches, and serves subsequent calls as cache-hit with zero egress', async () => {
     const hash = await sha256Hex(payload);
     const cache = new BrowserSamplePackCache();
