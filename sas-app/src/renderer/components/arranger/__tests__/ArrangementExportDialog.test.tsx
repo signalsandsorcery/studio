@@ -163,6 +163,14 @@ describe('ArrangementExportDialog', () => {
     expect(screen.getByTestId('export-resampled').textContent).toMatch(/48000 → 44100 Hz.*sas-native-tools/);
     fireEvent.click(screen.getByTestId('export-reveal'));
     expect(reveal).toHaveBeenCalledWith(SUMMARY.folder);
+    expect(screen.queryByTestId('export-not-shown')).toBeNull();
+
+    // A folder that the system cannot show: said, with its path to copy, and gone once it can.
+    reveal.mockResolvedValueOnce({ success: false, error: 'Windows cannot show this folder.' });
+    fireEvent.click(screen.getByTestId('export-reveal'));
+    expect((await screen.findByRole('alert')).textContent).toBe(`Windows cannot show this folder. The files are in: ${SUMMARY.folder}`);
+    fireEvent.click(screen.getByTestId('export-reveal'));
+    await waitFor(() => expect(screen.queryByTestId('export-not-shown')).toBeNull());
   });
 
   // The CANCELLED status arrives on the dialog's next 750 ms poll (real timers: the poll is a setInterval beside async

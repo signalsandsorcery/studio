@@ -192,7 +192,12 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     await cancelExport(phase.jobId);
   }, [phase]);
 
-  const reveal = (target: string): void => void window.electronAPI?.appPaths?.reveal?.(target);
+  /** The folder that the system could not show, and why. */
+  const [notShown, setNotShown] = useState<{ path: string; why: string } | null>(null);
+  const reveal = async (path: string): Promise<void> => {
+    const result = await window.electronAPI?.appPaths?.reveal?.(path);
+    setNotShown(result?.success === false ? { path, why: result.error ?? 'The folder could not be shown.' } : null);
+  };
 
   const running = phase.kind === 'running';
   const label = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
@@ -413,13 +418,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
           </div>
         )}
 
-        {phase.kind === 'done' && <ExportReport summary={phase.summary} onReveal={mixDownload ? null : reveal} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
+        {phase.kind === 'done' && <ExportReport summary={phase.summary} notShown={notShown} onReveal={mixDownload ? null : (path): void => void reveal(path)} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
       </div>
     </div>
   );
 };
 
-const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((path: string) => void) | null; onClose(): void; onAgain(): void }> = ({ summary, onReveal, onClose, onAgain }) => {
+const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { path: string; why: string } | null; onReveal: ((path: string) => void) | null; onClose(): void; onAgain(): void }> = ({ summary, notShown, onReveal, onClose, onAgain }) => {
   const m = summary.master;
   const bundle = summary.abletonBundle;
   const warnings = summaryWarnings(summary);
@@ -507,6 +512,12 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((pa
           <button className="underline hover:text-sas-text" onClick={(): void => onReveal?.(bundle)}>
             Show
           </button>
+        </p>
+      )}
+
+      {notShown && (
+        <p className="text-[11px] text-yellow-300 mb-3" role="alert" data-testid="export-not-shown">
+          {notShown.why} The files are in: <span className="select-all break-all text-sas-text">{notShown.path}</span>
         </p>
       )}
 
