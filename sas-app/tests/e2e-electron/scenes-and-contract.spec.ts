@@ -1,11 +1,12 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { tool } from './tones';
+import { type Studio, tool } from './tones';
 
 test.describe('Scenes and Contract, both open, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
 
   test('the title that is pressed folds its own section, and the other one stays as it is', async ({ page }) => {
+    expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject())).success).toBe(true);
     const { sceneId } = await tool(page, 'scene_create', { name: 'Verse' });
     await tool(page, 'scene_activate', { sceneId });
     const title = (id: string) => page.getByTestId(`accordion-header-${id}`);
