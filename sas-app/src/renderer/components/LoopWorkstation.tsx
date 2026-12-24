@@ -4014,7 +4014,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 onSceneSwitch={handleSceneSwitch}
                 onSceneCreate={handleSceneCreate}
                 onSceneDelete={handleSceneDelete}
-                undoRestoresScene={!isBrowserShimActive(window.electronAPI)}
                 onSceneDuplicate={handleSceneDuplicate}
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}
