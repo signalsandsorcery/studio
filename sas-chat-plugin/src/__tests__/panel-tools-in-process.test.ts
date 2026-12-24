@@ -64,6 +64,13 @@ beforeEach(() => {
 });
 
 describe('in-process transport (default)', () => {
+  it('says with each call which turn it belongs to and what was asked for', async () => {
+    const host = makeHost();
+    const { executor } = await buildPanelTools({ host: host as unknown as PluginHost });
+    await executor('scene_get_tracks', {}, undefined, { runId: 'run_1', request: 'a bass and a pad', askedAt: 7 });
+    expect(host.executeAppTool).toHaveBeenCalledWith('scene_get_tracks', { sceneId: 'scene-1' }, { provenance: 'agent', runId: 'run_1', request: 'a bass and a pad', askedAt: 7 });
+  });
+
   it('dispatches via host.executeAppTool with agent provenance', async () => {
     const host = makeHost();
     const { executor } = await buildPanelTools({ host: host as unknown as PluginHost });

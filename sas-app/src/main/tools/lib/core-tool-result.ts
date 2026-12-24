@@ -40,7 +40,7 @@
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { RemediationCategory } from '../../../shared/types/tool-result';
 import { mkRemediation } from '../../services/next-steps-engine';
-import { streamsPerSceneMessage, type CoreWriteFailure } from '../../services/core-intents';
+import { streamsPerSceneMessage, type CoreWriteFailure, PLUGIN_STILL_BUSY_MESSAGE } from '../../services/core-intents';
 import { isHandoffBusyDetails } from '../../../audio-engine/engine-busy';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_FIX } from '../../services/database-file-refused';
 import { recordingRefusalMessage } from '../../services/store-recording-lab';
@@ -246,7 +246,8 @@ export function coreFailureResult(action: string, f: CoreWriteFailure, target: C
   return {
     success: false,
     action,
-    message: `'${action}' refused by the project: ${f.error}`,
+    // These words are for the musician as they are: the page shows them.
+    message: f.error === PLUGIN_STILL_BUSY_MESSAGE ? f.error : `'${action}' refused by the project: ${f.error}`,
     error: m.error,
     changes: { coreErrorCode: f.errorCode, ...(f.details !== undefined ? { coreDetails: f.details } : {}) },
     remediation: mkRemediation(m.category, { reason: f.error, fix: m.fix, retryable: m.retryable }),

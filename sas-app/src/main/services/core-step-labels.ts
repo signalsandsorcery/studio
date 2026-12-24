@@ -14,6 +14,7 @@ import type { CoreIntent, CoreStepReply } from './core-intents';
 import type { CoreProjectModel } from './core-document';
 import { findCoreTrack } from './core-document';
 import { coreSceneById } from './core-alt-groups';
+import { currentCoreWrite } from './core-write-store';
 import { peekCoreDocumentStore } from './core-document-runtime';
 
 /** The name of the step that stores a scene's description, the same words on every host. */
@@ -230,6 +231,8 @@ export function nameCoreEdit(seq: number, intents: readonly CoreIntent[]): void 
 
 /** The same for a call of the panel strip, once the document holds it as `seq`. */
 export function nameCorePanelEdit(seq: number, method: string): void {
+  const { group, asked } = currentCoreWrite() ?? {};
+  if (group !== undefined && asked?.request !== undefined) noteCoreGroupWrite(group, seq);
   const name = PANEL_EDITS[method];
   if (name !== undefined && !names.get(keyOf(seq))?.given) keep(seq, { name, given: false });
 }

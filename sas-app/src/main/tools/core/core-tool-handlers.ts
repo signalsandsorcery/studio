@@ -38,7 +38,7 @@ import {
 import { randomUUID } from 'crypto';
 import { META_REGISTRY, checkMetaValue } from '../../services/core-meta';
 import { CORE_HISTORY_LIMIT_MAX, coreIntentClient, INTENT_SKIPPED, type CoreHistoryStep, type CoreIntent, type CoreWriteFailure } from '../../services/core-intents';
-import { VIEW_MAY_LAG, currentCoreWrite, stepCore, submitCoreIntents } from '../../services/core-write-context';
+import { VIEW_MAY_LAG, currentCoreWrite, stepCore, submitCoreIntents, undoIsOwnWork } from '../../services/core-write-context';
 import { takeBackNewTrack } from '../../services/core-step-take-back';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { coreFailureResult, type CoreTargetKind } from '../lib/core-tool-result';
@@ -955,7 +955,7 @@ function stepHandler(undo: boolean): CoreToolHandler {
   return async (): Promise<OperationResult> => {
     const d = docOf(action);
     if ('fail' in d) return d.fail;
-    if (currentCoreWrite()?.runId !== undefined) {
+    if (undoIsOwnWork()) {
       return {
         success: false,
         action,
@@ -964,7 +964,26 @@ function stepHandler(undo: boolean): CoreToolHandler {
         remediation: mkRemediation('unsupported_value', { reason: IN_RUN_UNDO_REFUSAL, fix: 'Make the inverse edit with the tool that made the change.', retryable: false }),
       };
     }
-    const r = await stepCore(undo);
+    // Asked to undo, a turn means what was there when it was asked. The musician may have worked on meanwhile, and that
+    // is the newest step now: it is theirs. The undo holds for the state that was looked at, so nothing slips in between.
+    const askedAt = undo ? currentCoreWrite()?.asked?.at : undefined;
+    let base: Parameters<typeof stepCore>[1];
+    if (askedAt !== undefined) {
+      const seen = await coreIntentClient().history(1);
+      if (!seen.ok) return coreFailureResult(action, seen as CoreWriteFailure);
+      const [top] = seen.data.undo;
+      if (top?.entries.some(({ at }) => at !== null && at > askedAt)) {
+        const newer = coreStepLabel({ steps: top.seqs ?? top.entries.map(({ seq }) => seq) });
+        return {
+          success: false,
+          action,
+          message: `Nothing was undone: '${newer}' was changed after this was asked, and Undo would take that back. Tell the musician; they can press Undo.`,
+          error: 'changed_since_asked',
+        };
+      }
+      if (seen.data.openEpoch !== undefined) base = { seq: seen.data.seq, openEpoch: seen.data.openEpoch };
+    }
+    const r = await stepCore(undo, base);
     if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure);
     const label = coreStepLabel(r.data);
     // N10: the depths are the store's only once it shows the step; otherwise they are left out.

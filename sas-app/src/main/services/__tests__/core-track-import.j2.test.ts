@@ -453,6 +453,14 @@ describe('J2: composeScene and the copy-track IPC', () => {
 });
 
 describe('same-scene panel copies of embedded audio', () => {
+  it('duplicateTrack says so in plain words when a plug-in is slow to hand over its settings, and leaves no copy', async () => {
+    fake.failNextFacade = { method: 'track.copyToScene', errorCode: 'ENGINE_BUSY', error: "An effect's latest edit is not captured yet", details: { retryable: true, sourceSlotIds: ['slot-1'] } };
+    const before = JSON.stringify(fake.project);
+    await expect(host(LOOPS, 'duplicateTrack', [LOOP_ID], IDS.verse)).rejects.toThrow(
+      'Failed to duplicate track: A plug-in is still handing over its latest settings, so nothing was copied. Try again in a moment.');
+    expect(JSON.stringify(fake.project)).toBe(before);
+  });
+
   it('keeps both source windows and metadata with fresh IDs and one undo step', async () => {
     const row = (sceneJson(IDS.verse).tracks as Json[]).find(t => t.id === LOOP_ID)!;
     const clips = row.audioClips as Json[];

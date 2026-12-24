@@ -525,10 +525,9 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
   async executeAppTool(
     name: string,
     params: Record<string, unknown>,
-    // S-487 (L5 S4, mgmt ruling on red team S2): `runId` names the agent turn this call belongs to, so on a core
-    // project the turn's intents undo as ONE step (`plan:<runId>`). Host side only: the SDK's `executeAppTool` opts
-    // and the chat plugin's per-turn id are a follow-up (sas-plugin-sdk + sas-chat-plugin).
-    opts?: { provenance?: 'agent' | 'user'; runId?: string }
+    // `runId` names the agent turn this call belongs to: on a core project the turn's intents undo as ONE step
+    // (`plan:<runId>`), called by `request`, the musician's words. The chat passes both with every call of a turn.
+    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
   ): Promise<PluginAppToolResult> {
     const entryGuard = getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(name)
       ? composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard('The original plugin read project was closed or reopened.')) : undefined;
@@ -569,6 +568,8 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     // S-387: the plugin is the participant (`plugin:<id>`, surface 'plugin'); its kind follows the provenance it
     // passed, so legacy provenance is unchanged ('agent' / 'user', and 'system' when it passed none). A call with no
     // provenance made INSIDE another execute (a plugin skill handler) still inherits that call's actor and intent.
+    const runId = coreRunId(opts?.runId);
+    const request = requestWords(opts?.request);
     const inheritsContext = opts?.provenance === undefined && getCurrentExecuteContext() !== undefined;
     let executionPolicy: ToolExecutionPolicy | undefined;
     const onPolicy = (policy: ToolExecutionPolicy): void => { executionPolicy = policy; };
@@ -586,8 +587,9 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
               surface: 'plugin',
               verified: true,
               // Re-read N7: honoured only on a core project and only as a valid run id (run-recorder's grammar).
-              ...(coreRunId(opts?.runId) !== undefined ? { runId: coreRunId(opts?.runId) } : {}),
+              ...(runId !== undefined ? { runId } : {}),
             },
+            ...(runId !== undefined ? { coreAsked: { ...(request ? { request } : {}), ...(Number.isFinite(opts?.askedAt) ? { at: opts?.askedAt } : {}) } } : {}),
           }
     );
 
@@ -725,6 +727,12 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     return presetCategoryOf(description);
   }
   };
+}
+
+/** What the musician asked for, short enough for a notice; empty when it is no text. */
+function requestWords(request: unknown): string {
+  const words = typeof request === 'string' ? Array.from(request.replace(/\s+/g, ' ').trim()) : [];
+  return words.length > 60 ? `${words.slice(0, 59).join('').trimEnd()}…` : words.join('');
 }
 
 /** S-487 (re-read N7): `opts.runId` from a plugin, when a core project is open and it is a valid run id. */
