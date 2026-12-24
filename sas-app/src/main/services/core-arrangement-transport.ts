@@ -35,6 +35,7 @@ import { notPlayedCause, notPlayedWords, type NotPlayedCause } from './layers-no
 import { noteLayerSeconds } from './core-arrangement-ahead';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, readCoreArrangement, songEndQn, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
+import { toEveryPage, type Broadcast } from './arrangement-page-events';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { layerIdOfTrackKey, layerTrackKey } from './arranger/arrangement-planner-keys';
 import { arrangementBusFxRef, parseRenderPluginNotices, PLUGIN_STATE_NOT_READ_CODE, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
@@ -398,10 +399,24 @@ export async function coreArrangementPlay(arrangementId: string, fromSeconds?: n
   });
 }
 
+let broadcaster: Broadcast = toEveryPage;
+
+export function _setCoreTransportBroadcastForTests(next: Broadcast | null): void {
+  broadcaster = next ?? toEveryPage;
+}
+
+/** The engine moves its position without a word, so whoever asked for it, the page's line hears it here. */
+function moved(positionSeconds: number): CoreTransportResult<{ positionSeconds: number }> {
+  broadcaster('arrangement:playback-event', { type: 'moved', positionSeconds });
+  return { ok: true, data: { positionSeconds } };
+}
+
 export async function coreArrangementStop(returnToStart: boolean): Promise<CoreTransportResult<{ positionSeconds: number }>> {
   return guarded(async () => {
     const r = await (await coreTransportEngine()).arrangementStop(returnToStart ? { returnToStart: true } : {});
-    return r.ok ? { ok: true, data: { positionSeconds: num(rec(r.data)?.positionSeconds) } } : failOf(r, 'arrangement.stop failed');
+    if (!r.ok) return failOf(r, 'arrangement.stop failed');
+    const positionSeconds = num(rec(r.data)?.positionSeconds);
+    return returnToStart ? moved(positionSeconds) : { ok: true, data: { positionSeconds } };
   });
 }
 
@@ -416,7 +431,7 @@ export function coreSeekRollIn(state: Pick<CoreArrangementState, 'seekRollIn' | 
 export async function coreArrangementSeek(seconds: number, opts: { rollIn?: boolean } = {}): Promise<CoreTransportResult<{ positionSeconds: number }>> {
   return guarded(async () => {
     const r = await (await coreTransportEngine()).arrangementSetPosition(seconds, opts.rollIn ? { rollIn: true } : undefined);
-    return r.ok ? { ok: true, data: { positionSeconds: num(rec(r.data)?.positionSeconds, seconds) } } : failOf(r, 'arrangement.setPosition failed');
+    return r.ok ? moved(num(rec(r.data)?.positionSeconds, seconds)) : failOf(r, 'arrangement.setPosition failed');
   });
 }
 

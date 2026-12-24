@@ -74,6 +74,26 @@ it.each([[2048, 2048 + 600], [512, 512 + 600], [2048, 2048]])('blocks of %i fram
   unmount();
 });
 
+it('a position set elsewhere moves the line at once, and the ruler\'s own move is told once', async () => {
+  const seek = jest.fn(() => Promise.resolve({ ok: true, data: true }));
+  Object.assign((window as unknown as { electronAPI: { arrangement: object } }).electronAPI.arrangement, { seek });
+  const { result, unmount } = renderHook(() => useArrangementEditor('song'));
+  await act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+  const moved = (positionSeconds: number): void => act(() => handlers.get('arrangement:playback-event')!({ type: 'moved', positionSeconds }));
+  const line: number[] = [];
+  result.current.playhead.subscribe((beat) => line.push(beat));
+
+  moved(3);
+  expect(line).toEqual([6]);
+  await act(() => result.current.seekBeat(4));
+  moved(2); // the engine's word for the ruler's move
+  expect(seek).toHaveBeenCalledWith(2);
+  expect(line).toEqual([6, 4]);
+  moved(0);
+  expect(line).toEqual([6, 4, 0]);
+  unmount();
+});
+
 it('a line that is made while the song plays has the delay at once', async () => {
   const { electronAPI } = window as unknown as { electronAPI: { arrangement: { getView: () => Promise<{ ok: true; data: object }> } } };
   const { data } = await electronAPI.arrangement.getView();

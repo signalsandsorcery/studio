@@ -30,6 +30,7 @@ import {
 } from './core-arrangement-transport';
 import { whilePlayWaits } from './core-arrangement-ahead';
 import { findCoreTrack } from './core-document';
+import { toEveryPage, type Broadcast } from './arrangement-page-events';
 import { notPlayedWords } from './layers-not-played';
 import { readCoreArrangement, sectionEndQn } from './core-arrangement-doc';
 import { startWait } from '../../audio-engine/engine-busy';
@@ -115,22 +116,10 @@ export function _setCorePlayLockForTests(next: (() => Promise<CorePlayLock | nul
   playLock = next ?? appRenderLock;
 }
 
-type Broadcast = (channel: string, payload: unknown) => void;
-
-function defaultBroadcast(channel: string, payload: unknown): void {
-  void import('electron')
-    .then(({ BrowserWindow }) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send(channel, payload);
-      }
-    })
-    .catch(() => undefined);
-}
-
-let broadcaster: Broadcast = defaultBroadcast;
+let broadcaster: Broadcast = toEveryPage;
 
 export function _setCorePlayBroadcastForTests(next: Broadcast | null): void {
-  broadcaster = next ?? defaultBroadcast;
+  broadcaster = next ?? toEveryPage;
 }
 
 /** How long a Play waits for the arrangement's stems job (its lock's own bound is 5 minutes; a long song, more). */
