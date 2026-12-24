@@ -206,7 +206,6 @@ export const dsl_list_tracks: ToolDefinition = {
     command: 'track list',
     examples: [
       'sas track list',
-      'sas track list --scene-id Verse',
       'sas --json track list',
     ],
   },

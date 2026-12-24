@@ -93,7 +93,7 @@ export const track_list_unowned: ToolDefinition = {
   deferLoading: true,
   cli: {
     command: 'track list-unowned',
-    examples: ['sas run track_list_unowned', 'sas run track_list_unowned -p sceneId=<scene id>'],
+    examples: ['sas run track_list_unowned', 'sas run track_list_unowned -p sceneId=<sceneId>'],
   },
   description: `List the tracks no composer panel shows: tracks with no owner, or owned by a panel that is not installed (e.g. Synth V's vocal lanes after its removal) or is disabled. They still play.
 

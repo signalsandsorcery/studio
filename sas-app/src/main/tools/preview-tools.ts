@@ -23,9 +23,9 @@ export const sas_render_preview: ToolDefinition = {
   cli: {
     command: 'preview',
     examples: [
-      'sas preview <sceneId>',
+      'sas preview --scene-id <sceneId>',
       'sas preview --track-id t-abc',
-      'sas preview <sceneId> --refresh',
+      'sas preview --scene-id <sceneId> --refresh',
     ],
   },
   description: `Render an audio preview of a scene or single track. Returns

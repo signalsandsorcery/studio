@@ -4,7 +4,7 @@
 > 1. **In-tree `sas-app` CLI (linked here):** `sas-app/cli/sas.ts` → `sas-app/dist/cli/sas.js`, mapped by `sas-app/package.json` (`"bin": { "sas": "./dist/cli/sas.js" }`) and built with `npm run build:cli` (or `npm run build:cli && npm link`). This is the binary used by Errantry tests, `/usr/local/bin/sas`, and `host.getCliPaths()`.
 > 2. **Standalone `sas-cli`:** [`../../sas-cli/`](../../sas-cli/) (`../../sas-cli/README.md`), built separately (`sas-cli/dist/index.js`). It uses different command grammar (`sas run ... -p ...`, `sas plan`, bare `key=value`, `--host`/`--port`/`--json`) and human output by default.
 >
-> **Important:** Do **not** mix their syntax. Examples in `../../sas-cli/README.md` or tool `cli.examples` using `sas run <action> -p ...`, `sas deck play ...`, `--host`/`--port`, or bare `key=value` will fail or silently drop parameters on the linked `sas-app` binary (`dist/cli/sas.js`).
+> The linked `sas` also runs the forms that a tool's `cli.examples` and the app's next steps are written in: `sas run <action> -p key=value`, a tool by its words (`sas scene create "Verse"`), and `--json-body '{…}'`. `--host`, `--port` and bare `key=value` belong to `sas-cli` only.
 
 ## Quickstart for the linked `sas-app` CLI (`dist/cli/sas.js`)
 
@@ -15,7 +15,7 @@ The linked `sas` CLI is an HTTP client for a **running Signals & Sorcery Electro
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
 - `--pretty` — pretty-print JSON output (default is compact JSON)
 - `--quiet` — Suppresses unknown-flag warnings and some error messages on stderr. Successful commands still write their results to stdout.
-- Parameter flags use `--kebab-case value` (camelCased before dispatch, e.g. `--deck-id loop-a` → `deckId`, `--from-seconds 12` → `fromSeconds`).
+- Parameter flags use `--kebab-case value` (a list or an object as JSON; camelCased before dispatch, e.g. `--deck-id loop-a` → `deckId`, `--from-seconds 12` → `fromSeconds`).
 
 ```bash
 # Verify the running app API is reachable (custom port via --api)

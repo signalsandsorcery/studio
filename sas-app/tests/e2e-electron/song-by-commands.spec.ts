@@ -1,0 +1,135 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { expect, test } from './fixtures/electron-fixture';
+import { isolated } from './isolated-profile';
+import { allow, readWav, tone } from './tones';
+
+/**
+ * A whole song made with the `sas` command that Studio installs, and nothing else: no press in the window, whose page is
+ * taken away, and no model. The files that come out are the judge.
+ */
+
+const BARS = 2;
+const BAR = 48_000 * 2; // frames at 120 BPM
+const SAS = resolve(__dirname, '../../dist/cli/sas.js');
+type Answer = Record<string, unknown>;
+
+/** Runs `sas` as a shell would and reads what it prints. */
+const run = (args: string[]): Promise<{ code: number; out: string; err: string }> => new Promise((done) => {
+  execFile(process.execPath, [SAS, ...args], { env: { ...process.env, SAS_API_URL: `http://127.0.0.1:${process.env.SAS_API_PORT}` }, timeout: 90_000, maxBuffer: 1 << 26 },
+    (error, out, err) => done({ code: error ? Number(error.code ?? 1) : 0, out, err }));
+});
+async function sas(...args: string[]): Promise<Answer> {
+  const { code, out, err } = await run(args);
+  expect(code, `sas ${args.join(' ')}\n${out}\n${err}`).toBe(0);
+  expect(err, `sas ${args.join(' ')}`).toBe('');
+  return ((JSON.parse(out) as { changes?: Answer }).changes ?? {});
+}
+/** The same for a command that goes on in the background: its result. */
+async function finished(...args: string[]): Promise<Answer> {
+  const { jobId } = await sas(...args);
+  const { code, out, err } = await run(['jobs', 'wait', String(jobId), '--timeout', '80000']);
+  const job = JSON.parse(out || '{}') as { status?: string; error?: string; result?: { changes?: Answer } };
+  expect([code, job.status], `sas ${args.join(' ')}: ${job.error ?? err}`).toEqual([0, 'completed']);
+  return job.result?.changes ?? {};
+}
+
+/** How much of one tone a stretch holds: its amplitude. */
+function amount(sound: Float64Array, hertz: number, from: number, to: number): number {
+  let sin = 0, cos = 0;
+  for (let i = from; i < to; i++) { const w = 2 * Math.PI * hertz * i / 48_000; sin += sound[i]! * Math.sin(w); cos += sound[i]! * Math.cos(w); }
+  return 2 * Math.hypot(sin, cos) / (to - from);
+}
+
+test.describe('A song made with the sas command alone, in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(175_000);
+  test('scenes, tracks, sounds, a panel effect, a drum kit, notes, a crossfade, the arrangement, the files; closed and opened again', async ({ page, electronApp }, info) => {
+    await allow(electronApp); // what can't be taken back asks its user first; that answer has no command
+    await expect.poll(async () => (await run(['health'])).code, { timeout: 30_000 }).toBe(0);
+    await page.goto('about:blank');
+    const file = (name: string, sound: Buffer): string => { const path = info.outputPath(name); writeFileSync(path, sound); return path; };
+    const folder = info.outputPath('files');
+    mkdirSync(folder);
+
+    await finished('project', 'create', '--name', 'By commands');
+    const { path } = await sas('run', 'project_get_status') as { path?: string };
+    const blank = (await sas('run', 'scene_get_all')).scenes as { id?: string; sceneId?: string }[];
+    const scene = async (name: string): Promise<string> => {
+      const { sceneId } = await sas('run', 'scene_create', '-p', `name=${name}`);
+      await sas('run', 'scene_activate', '-p', `sceneId=${sceneId}`);
+      await sas('run', 'set_musical_context', '-p', 'bpm=120', '-p', 'key=C major', '-p', 'chords=C - F', '-p', 'genre=house');
+      await sas('scene_set_bars', '--scene-id', String(sceneId), '--bar-length', String(BARS));
+      return String(sceneId);
+    };
+    const loop = async (name: string, hertz: number): Promise<void> => {
+      const { samples } = await sas('sample', 'import', '--paths', file(`${name} loop 120bpm.wav`, tone(hertz, 0.2, 4))) as { samples: { id: string }[] };
+      await sas('add_sample_track', '--sample-id', samples[0]!.id);
+    };
+
+    // Night: a synth with a sound of its own, its notes written and then changed, its panel's level chopped; and a loop.
+    const night = await scene('Night');
+    const { trackId: pad } = await sas('run', 'panel_create_track', '-p', 'panel=synths', '-p', 'name=Night pad', '-p', 'loadSynth=false');
+    await sas('dsl_set_instrument_sampler', '--track', String(pad), '--name', 'Night tone', '--zones', JSON.stringify([{ samplePath: file('Night.wav', tone(480, 0.2)), rootKey: 60, minKey: 0, maxKey: 127 }]));
+    const note = (pitch: number): string => JSON.stringify([{ pitch, startBeat: 0, durationBeats: BARS * 4, velocity: 100 }]);
+    await sas('midi_write_notes', '--track', 'Night pad', '--notes', note(60));
+    await sas('run', 'midi_write_notes', '-p', 'track=Night pad', '-p', `notes=${note(72)}`);
+    await sas('bus', 'motion', '--panel', 'synths', '--preset', 'gate-1/8', '--amount', '1');
+    await loop('Night', 600);
+    const day = await scene('Day');
+    await loop('Day', 1320);
+    const beat = await scene('Beat');
+    await sas('run', 'panel_create_track', '-p', 'panel=drums', '-p', 'name=Kick', '-p', 'role=kicks');
+    await sas('run', 'dsl_set_drum_kit', '-p', 'track=Kick', '-p', `sample=${file('knock.wav', tone(240, 0.4, 0.2))}`);
+    await sas('midi_write_notes', '--track', 'Kick', '--notes', JSON.stringify([0, 2, 4, 6].map((startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 127 }))));
+    for (const one of blank) await sas('run', 'scene_delete', '-p', `sceneId=${one.sceneId ?? one.id}`);
+
+    const bridge = String((await sas('scene', 'create-transition', '--from-scene', 'Night', '--to-scene', 'Day', '--bar-length', String(BARS))).sceneId);
+    await finished('run', 'transition_add_crossfade', '-p', 'originTrack=Night loop', '-p', 'targetTrack=Day loop', '-p', `transitionScene=${bridge}`);
+
+    await sas('run', 'arrangement_start');
+    const sections = async (): Promise<string[]> => ((await sas('run', 'arrangement_get')).instances as { sceneId: string }[]).map(({ sceneId }) => sceneId);
+    const order = [night, bridge, day, beat];
+    for (const [to, one] of order.entries()) {
+      const at = (await sections()).indexOf(one);
+      if (at !== to) await sas('run', 'arrangement_move_instance', '-p', `index=${at}`, '-p', `toIndex=${to}`);
+    }
+    expect(await sections()).toEqual(order);
+
+    const mix = async (name: string): Promise<Float64Array> => {
+      const { files } = await finished('arrangement', 'export', '--outputs', '["mix"]', '--path', folder, '--name', name, '--tail', '0') as { files: { kind: string; path: string }[] };
+      return readWav(files.find(({ kind }) => kind === 'mix')!.path).left;
+    };
+    const first = await mix('First');
+    expect(first.length).toBe(4 * BARS * BAR);
+    const eighth = BAR / 8;
+    const parts = (hertz: number, scenesIn: number): number[] => Array.from({ length: BARS * 8 }, (_, i) => amount(first, hertz, scenesIn * BARS * BAR + i * eighth + 1200, scenesIn * BARS * BAR + (i + 1) * eighth - 1200));
+    const most = (part: number[]): number => Math.max(...part), least = (part: number[]): number => Math.min(...part);
+    expect(most(parts(960, 0)), 'the pad at its new pitch').toBeGreaterThan(0.03);
+    expect(most(parts(480, 0)), 'and no more at the old one').toBeLessThan(0.005);
+    const sixteenths = Array.from({ length: 16 }, (_, i) => amount(first, 960, i * eighth / 2 + 600, (i + 1) * eighth / 2 - 600));
+    expect(Math.max(...sixteenths) / Math.max(1e-6, Math.min(...sixteenths)), 'chopped by its panel').toBeGreaterThan(4);
+    expect(least(parts(600, 0)), 'the loop of Night').toBeGreaterThan(0.05);
+    const out = parts(600, 1), into = parts(1320, 1);
+    expect(out[0]! / out.at(-1)!, 'Night leaves').toBeGreaterThan(4);
+    expect(into.at(-1)! / into[0]!, 'Day comes').toBeGreaterThan(4);
+    expect(least(parts(1320, 2)), 'Day').toBeGreaterThan(0.05);
+    expect(most(parts(600, 2))).toBeLessThan(0.005);
+    expect(parts(240, 3).map((v) => v > 0.02), 'the knock on every second beat').toEqual(Array.from({ length: BARS * 8 }, (_, i) => i % 4 === 0));
+
+    const copy = join(folder, 'Copy.sasproject');
+    await sas('project_export', '--output-path', copy);
+    await sas('project', 'save');
+    for (const [name, from] of [['Again', path!], ['From the copy', copy]] as const) {
+      await sas('project', 'close');
+      await sas('run', 'project_open', '-p', `path=${from}`);
+      expect(await sections(), name).toEqual(order);
+      const again = await mix(name);
+      expect(again.length).toBe(first.length);
+      expect(again.reduce((worst, v, i) => Math.max(worst, Math.abs(v - first[i]!)), 0), `${name}: the same song`).toBeLessThan(1e-4);
+    }
+    expect(existsSync(copy) && statSync(copy).isDirectory()).toBe(true);
+    expect(page.url(), 'no step brought the page back').toBe('about:blank');
+  });
+});

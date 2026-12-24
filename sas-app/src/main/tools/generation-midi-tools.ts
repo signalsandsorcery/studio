@@ -1428,8 +1428,8 @@ export const dsl_generate_midi: ToolDefinition = {
   cli: {
     command: 'generate midi',
     examples: [
-      'sas generate midi --track-id Bass --prompt "walking bass in Am"',
-      `sas run dsl_generate_midi -p trackId=Bass -p prompt="walking bass in Am"`,
+      'sas generate midi --track-id Bass --description "walking bass in Am"',
+      'sas run dsl_generate_midi -p trackId=Bass -p description="walking bass in Am"',
     ],
   },
   description: `Generate MIDI for an existing track using AI, inheriting the scene's musical context (key, BPM, chords). The track must already exist — this tool writes MIDI into it.
@@ -1670,8 +1670,8 @@ export const dsl_generate_drums: ToolDefinition = {
   cli: {
     command: 'generate drums',
     examples: [
-      'sas generate drums --track-id Drums --prompt "boom bap pattern"',
-      `sas run dsl_generate_drums -p trackId=Drums -p prompt="trap drums"`,
+      'sas generate drums --track-id Drums --style "boom bap"',
+      'sas run dsl_generate_drums -p trackId=Drums -p style=trap',
     ],
   },
   description: `Generate drum/percussion MIDI specifically — applies drum-specific quantization and kit mapping on top of the normal MIDI generation pipeline.

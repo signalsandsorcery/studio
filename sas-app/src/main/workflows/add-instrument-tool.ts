@@ -15,8 +15,8 @@ export const addInstrumentTool: ToolDefinition = {
   cli: {
     command: 'instrument add',
     examples: [
-      'sas instrument add --name Bass --role bass',
-      'sas run add_instrument -p name=Bass -p role=bass',
+      'sas instrument add --name Bass --role bass --prompt "walking bass"',
+      'sas run add_instrument -p name=Bass -p role=bass -p prompt="walking bass"',
     ],
   },
   description: `Add a single AI-composed track to the active scene: creates the track, generates MIDI, rolls back on failure. One round-trip for the common "add a bass" / "drop in an arp" request.
