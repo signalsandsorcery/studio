@@ -112,10 +112,14 @@ describe('Audio In / Out refusals (S-871 P12)', () => {
   });
 
   // S-903 (red team NIT): the panel asks for monitoring itself; the preview's refusal is a notice, not an error
-  it('the preview monitoring refusal on mount is a notice, never an error', async () => {
+  it('an input that was chosen earlier is not opened at the start, only for a meter on screen; the refusal is a notice, never an error', async () => {
     api.audioDevice.getCurrentInput.mockResolvedValueOnce({ deviceId: 'mic-1', label: 'Mic' });
+    api.audioDevice.startInputMonitoring.mockClear();
     api.audioDevice.startInputMonitoring.mockResolvedValueOnce(GATE_REFUSAL);
     const result = await mounted();
+    await waitFor(() => expect(result.current.config.inputDeviceId).toBe('mic-1'));
+    expect(api.audioDevice.startInputMonitoring).not.toHaveBeenCalled();
+    act(() => { result.current.subscribeInputMeter(); });
     await waitFor(() => expect(result.current.notice).toBe(RECORDING_PREVIEW_MESSAGE));
     expect(api.audioDevice.startInputMonitoring).toHaveBeenCalledWith('mic-1');
     expect(result.current.error).toBeNull();
