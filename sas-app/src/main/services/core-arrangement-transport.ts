@@ -570,7 +570,8 @@ export async function renderCoreStems(
             if (regPath !== null) {
               let m = sessionStems.get(opts.projectId);
               if (!m) sessionStems.set(opts.projectId, (m = new Map()));
-              m.set(`${l.sceneId}\u0000${l.trackId}`, regPath);
+              // A layer that rings past its scene is drawn by its first round, where the engine names it.
+              m.set(`${l.sceneId}\u0000${l.trackId}`, strOrNull(reg.cold) ?? regPath);
             }
             const notices = parseRenderPluginNotices(d.pluginNotices);
             for (const n of notices) out.pluginNotices.push({ ...l, ...n });

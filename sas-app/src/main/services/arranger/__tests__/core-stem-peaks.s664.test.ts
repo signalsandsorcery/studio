@@ -105,7 +105,7 @@ describe('the media index reader', () => {
       { ...entry('scene-1', 'track-c', `stems/${SHA_C}.wav`), kind: 'edge' },
       entry('scene-1', 'track-d', null),
     ]);
-    expect([...readCoreMediaStems(pkg, RECIPE)]).toEqual([[`scene-1\u0000track-a`, `stems/${SHA_A}.wav`]]);
+    expect([...readCoreMediaStems(pkg, RECIPE)]).toEqual([[`scene-1\u0000track-a`, { looped: `stems/${SHA_A}.wav`, drawn: `stems/${SHA_A}.wav` }]]);
     writeMedia([entry('scene-1', 'track-a', `stems/${SHA_A}.wav`)], 'sas-arrangement-media/2');
     expect(readCoreMediaStems(pkg, RECIPE).size).toBe(0);
     fs.rmSync(path.join(pkg, 'arrangement'), { recursive: true });
@@ -166,6 +166,24 @@ describe('arrangement:getPeaks on core', () => {
     expect(Object.keys(r.tracks).sort()).toEqual(['track-a', 'track-b']);
     expect((r.tracks['track-a'] as { loopFrames: number }).loopFrames).toBe(2048);
     expect((r.tracks['track-b'] as { loopFrames: number }).loopFrames).toBe(1024);
+  });
+
+  it('a layer that rings past its scene is drawn by its first round, not by the one that loops with the ring in it', async () => {
+    const [looped, first] = [`stems/${SHA_A}.wav`, `stems/${SHA_B}.wav`];
+    stem(SHA_A, 4096, 0.5);
+    stem(SHA_B, 4096, 0.25);
+    stem(SHA_C, 4096, 0.125);
+    const ringing = entry('scene-1', 'track-a', looped);
+    writeMedia([{ ...ringing, roles: { cyclic: looped, cold: first, tail: `stems/${SHA_C}.wav` } }]);
+    const drawn = async (session: Array<[string, string]>) => {
+      const { tracks } = await coreArrangementPeaks({ packagePath: pkg, recipe: RECIPE, doc, session: new Map(session), req: {}, sidecarDir: cache });
+      return (tracks['track-a'] as { levels: Array<{ max: Float32Array }> }).levels[0]?.max[0];
+    };
+    expect(await drawn([])).toBeCloseTo(0.25, 6);
+    // Rendered in this session and saved since.
+    expect(await drawn([[`scene-1\u0000track-a`, looped]])).toBeCloseTo(0.25, 6);
+    // Rendered again and not saved yet.
+    expect(await drawn([[`scene-1\u0000track-a`, `stems/${SHA_C}.wav`]])).toBeCloseTo(0.125, 6);
   });
 
   it('no arrangement, or a stem file that is gone: no peaks for it (never an error)', async () => {
