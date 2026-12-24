@@ -122,10 +122,9 @@ OUTPUTS: { changes: { path, fileCount, omitted } }. Fails with 'no_logs' when th
         const reason = 'There are no engine logs on this computer yet.';
         return { success: false, action, message: reason, error: 'no_logs', remediation: mkRemediation('validation_failed', { reason, fix: 'Use the app until the fault shows, then save the bundle.', retryable: true }) };
       }
-      const project = includeNames ? (await import('../../music-engine/services/project-binding-service')).projectBindingService.getCurrentProject() : null;
       const saved = await service.saveBundle(null, includeNames, {
         manifest: { appVersion: app.getVersion(), packaged: app.isPackaged },
-        names: project ? [project.name] : [],
+        names: includeNames ? (await import('../services/core-notice-names')).openSongLogNames() : {},
       });
       return { success: true, action, message: `Saved ${saved.path}`, changes: { path: saved.path, fileCount: saved.files.length, omitted: saved.omitted.length } };
     } catch (err: unknown) {

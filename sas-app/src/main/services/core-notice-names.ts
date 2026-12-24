@@ -4,6 +4,7 @@
  */
 import type { CoreProjectModel, CoreSlot, CoreTrack } from './core-document';
 import { noticeNamesOf, type CoreNoticeNames } from './core-playback-notices';
+import { activeCoreDocument } from './core-document-runtime';
 import { corePluginRecords, type CorePluginRecord } from './core-plugin-hosting';
 import { defaultSlotName } from '../tools/lib/resolver-source';
 
@@ -27,4 +28,15 @@ export function coreNoticeNames(model: CoreProjectModel): CoreNoticeNames {
     const name = recordOf(slot)?.name ?? defaultSlotName(slot);
     return isClassId(name) ? '' : name;
   }, (slot) => slot.type === 'external' && (bySlot.get(slot.id)?.kind ?? (first.has(slot.id) ? 'instrument' : 'fx')) === 'instrument');
+}
+
+/** What the logs scramble, as it was before that, and the name to read there: the open song and the plug-ins in it. */
+export function openSongLogNames(): Record<string, string> {
+  const model = activeCoreDocument()?.doc.project;
+  if (!model) return {};
+  const names: Record<string, string> = model.name ? { [model.name]: model.name } : {};
+  for (const track of model.decks.flatMap((deck) => deck.scenes.flatMap((scene) => scene.tracks))) {
+    for (const record of corePluginRecords(track).values()) if (record.classId) names[record.classId] = record.name;
+  }
+  return names;
 }

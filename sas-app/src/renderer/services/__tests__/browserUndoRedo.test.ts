@@ -11,7 +11,9 @@ interface ShimApi {
     canRedo: () => Promise<boolean>;
     undo: () => Promise<{ ok: boolean; success: boolean; label?: string; error?: string }>;
     redo: () => Promise<{ ok: boolean; success: boolean; label?: string; error?: string }>;
+    olderStepsGone: () => Promise<string | null>;
   };
+  binding: { newProject: (args: { name: string }) => Promise<{ success: boolean }> };
   engineState: {
     getState: () => Promise<{ transport: { bpm: number } }>;
   };
@@ -168,6 +170,33 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
     } finally {
       window.removeEventListener('edit:undo-changed', onChanged);
     }
+  });
+
+  it('says that the older steps are gone only when some were dropped, and only in that song', async () => {
+    const api = loadFreshShim();
+    const older = 'The older steps are no longer kept.';
+    const edits = async (count: number): Promise<void> => {
+      for (let n = 0; n < count; n += 1) await api.projectBinding.saveTempo(100 + n);
+    };
+    const undoAll = async (): Promise<number> => {
+      let steps = 0;
+      while ((await api.undo.undo()).ok) steps += 1;
+      return steps;
+    };
+    expect(await api.undo.undo()).toEqual({ ok: false, success: false, error: 'nothing_to_undo' });
+    expect(await api.undo.redo()).toEqual({ ok: false, success: false, error: 'nothing_to_redo' });
+    await edits(50);
+    expect(await undoAll()).toBe(50);
+    expect(await api.undo.olderStepsGone()).toBeNull();
+    await edits(51);
+    expect(await api.undo.olderStepsGone()).toBeNull(); // there are steps to take back
+    expect(await undoAll()).toBe(50);
+    expect(await api.undo.olderStepsGone()).toBe(older);
+    expect(await api.undo.undo()).toEqual({ ok: false, success: false, error: 'nothing_to_undo', notice: older });
+    expect((await api.undo.redo()).ok).toBe(true);
+    expect(await api.undo.olderStepsGone()).toBeNull();
+    await api.binding.newProject({ name: 'Another' });
+    expect([await api.undo.canUndo(), await api.undo.olderStepsGone()]).toEqual([false, null]);
   });
 
   it('records one step each for adding a track, renaming it and writing its notes, like Desktop', async () => {

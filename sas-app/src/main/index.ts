@@ -1120,11 +1120,7 @@ function setupDiagnosticsHandlers(): void {
         return pick.canceled || !pick.filePath ? null : pick.filePath;
       },
       reveal: (file: string): void => shell.showItemInFolder(file),
-      names: async (): Promise<string[]> => {
-        const { projectBindingService } = await import('../music-engine/services/project-binding-service');
-        const project = projectBindingService.getCurrentProject();
-        return project && typeof project.name === 'string' ? [project.name] : [];
-      },
+      names: async () => (await import('./services/core-notice-names')).openSongLogNames(),
       manifest: (): Record<string, unknown> => ({ appVersion: app.getVersion(), packaged: app.isPackaged }),
     });
   } catch (err: unknown) {

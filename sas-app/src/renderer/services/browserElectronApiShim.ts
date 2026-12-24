@@ -1184,6 +1184,8 @@ function createBrowserElectronAPI() {
   const FRESH_TAKE_MS = 2000;
   const undoStack: UndoEntry[] = [];
   const redoStack: UndoEntry[] = [];
+  /** The history of the open song once had more steps than it keeps. */
+  let olderDropped = false;
   const cloneSnap = (s: UndoSnap): UndoSnap => JSON.parse(JSON.stringify(s)) as UndoSnap;
   const emitUndoChanged = (): void => {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -1193,7 +1195,10 @@ function createBrowserElectronAPI() {
   const pushUndo = (entry: UndoEntry): void => {
     if (entry.projectId !== currentId()) return;
     undoStack.push(entry);
-    if (undoStack.length > MAX_BROWSER_UNDO) undoStack.shift();
+    if (undoStack.length > MAX_BROWSER_UNDO) {
+      undoStack.shift();
+      olderDropped = true;
+    }
     redoStack.length = 0;
     emitUndoChanged();
   };
@@ -1835,10 +1840,15 @@ function createBrowserElectronAPI() {
     changed: ids => ids.forEach(tellTrackState),
   });
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
+  /** Why there is no step to take back, when the history once had more. The words are Desktop's. */
+  const olderStepsGone = (): string | null => (olderDropped && !hasEntry(undoStack) ? 'The older steps are no longer kept.' : null);
   const stepHistory = (direction: 'undo' | 'redo') => {
     const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
     const entry = from.at(-1);
-    if (!entry || !hasEntry(from)) return { ok: false, success: false, error: 'Nothing to ' + direction };
+    if (!entry || !hasEntry(from)) {
+      const notice = direction === 'undo' ? olderStepsGone() : null;
+      return { ok: false, success: false, error: `nothing_to_${direction}`, ...(notice ? { notice } : {}) };
+    }
     try {
       if ('track' in entry) {
         const step = entry.track;
@@ -1975,6 +1985,7 @@ function createBrowserElectronAPI() {
   const changedDocument = (id: string): void => {
     session.adopt(id);
     undoStack.length = redoStack.length = 0;
+    olderDropped = false;
     arrangement.reset();
     audioEngine.stop();
     const seeded = ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
@@ -2070,6 +2081,7 @@ function createBrowserElectronAPI() {
       canRedo: async () => hasEntry(redoStack),
       undo: async () => stepped('undo'),
       redo: async () => stepped('redo'),
+      olderStepsGone: async () => olderStepsGone(),
     },
     capabilities: {
       isWeb: true,

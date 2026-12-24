@@ -20,7 +20,7 @@ function deps(over: Partial<DiagnosticsIpcDeps> = {}): DiagnosticsIpcDeps {
     setEngineDiagnostics: jest.fn(),
     pickSavePath: jest.fn(async () => '/x.zip'),
     reveal: jest.fn(),
-    names: async () => [],
+    names: async () => ({}),
     manifest: () => ({}),
     ...over,
   };

@@ -96,6 +96,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['functional-smoke', 'desktop 1280x800: offline contract prompt persists C minor / 140 BPM across reload', [
     'contractPrompt.generate',
   ]],
+  ['history-undo', 'history-undo: the grey Undo button and Undo in vain say that older steps are gone, only where some are @web', [
+    'undo.olderStepsGone',
+  ]],
   ['loop-markers', 'loop-markers: brackets dragged on the bar track loop only those bars, and a double-click clears them @web', [
     'pluginHost:writeMidiClip', 'scene.setLoopRange',
   ]],

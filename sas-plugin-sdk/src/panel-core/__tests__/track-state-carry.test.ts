@@ -5,7 +5,7 @@
  * agent fired onAfterAgentMutation → loadTracks, which rebuilt every row with
  * drawerOpen:false while the user had the Edit-tab piano roll open.
  */
-import { newTrackState, carryTrackViewState, keepNewerEdits, type GeneratorTrackState } from '../track-state';
+import { newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows, type GeneratorTrackState } from '../track-state';
 import type { PluginTrackHandle, PluginMidiNote } from '../../types/plugin-sdk.types';
 
 function handle(dbId: string, id = `eng-${dbId}`): PluginTrackHandle {
@@ -107,6 +107,24 @@ describe('carryTrackViewState', () => {
     carryTrackViewState(prev, next);
     expect(next[0]).toEqual(nextSnapshot);
     expect(prev[0].drawerOpen).toBe(true);
+  });
+});
+
+describe('keepNewerRows', () => {
+  const merged = (before: string[], shown: string[], read: string[]): string[] =>
+    keepNewerRows(shown.map((id) => loaded(id)), read.map((id) => loaded(id)), new Set(before)).map(({ handle: { dbId } }) => dbId);
+
+  it('keeps a row that was added while the load read, and leaves a deleted one gone', () => {
+    expect(merged([], ['new'], [])).toEqual(['new']);
+    expect(merged(['a'], ['a', 'new'], ['a'])).toEqual(['a', 'new']);
+    expect(merged(['a', 'b'], ['b'], ['a', 'b'])).toEqual(['b']);
+  });
+
+  it('takes the load for everything else', () => {
+    expect(merged(['a'], ['a'], ['a', 'elsewhere'])).toEqual(['a', 'elsewhere']);
+    expect(merged(['a', 'gone'], ['a', 'gone'], ['a'])).toEqual(['a']);
+    expect(merged(['old'], ['old'], ['b', 'c'])).toEqual(['b', 'c']);
+    expect(merged([], ['new'], ['new'])).toEqual(['new']);
   });
 });
 

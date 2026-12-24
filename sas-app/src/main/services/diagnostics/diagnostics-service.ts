@@ -43,7 +43,7 @@ import {
 import { DiagLogWriter, getAppDiagLog, installAppDiagLog } from './diag-log';
 // diag-bundle (archiver) loads only when a bundle is saved: archiver's glob cannot load under jsdom, and every
 // importer of the engine manager would pay for it
-import type { BundleFolder, BundleResult } from './diag-bundle';
+import type { BundleFolder, BundleOptions, BundleResult } from './diag-bundle';
 import { startDiagSweeper } from './diag-sweeper';
 
 export const MODE_KEY = 'diagnostics.mode';
@@ -201,7 +201,7 @@ export class DiagnosticsService {
     this.coreRequest = null;
   }
 
-  async saveBundle(outPath: string | null, includeNames: boolean, extra: { manifest?: Record<string, unknown>; names?: readonly string[] } = {}): Promise<BundleResult> {
+  async saveBundle(outPath: string | null, includeNames: boolean, extra: { manifest?: Record<string, unknown>; names?: BundleOptions['names'] } = {}): Promise<BundleResult> {
     // SHOULD 1: read-only. No folder, salt, writer or sweeper is made for a bundle.
     const folders = this.existingFolders();
     const salt = this.salt ?? readInstallSalt(this.saltFile()) ?? crypto.randomBytes(16).toString('hex');

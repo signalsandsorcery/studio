@@ -122,9 +122,9 @@ describe('the ledger', () => {
       'arranger_push',
       'arranger_create_draft',
       'arranger_status',
-      'arranger_export_ableton',
     ];
     for (const n of refused) expect(classifyToolForCore(n)).toEqual({ core: 'unsupported', family: 'arrangement' });
+    expect(classifyToolForCore('arranger_export_ableton')).toEqual({ core: 'unsupported', family: 'freeze-render' });
   });
 });
 

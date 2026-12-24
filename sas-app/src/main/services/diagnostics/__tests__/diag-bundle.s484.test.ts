@@ -80,7 +80,7 @@ describe('buildDiagBundle', () => {
   it('default: log files only, home paths and plugin stderr hashed, no salt, no names table', async () => {
     seed();
     const out = path.join(root, 'bundles', 'b.zip');
-    const r = await buildDiagBundle({ folders: folders(), outPath: out, includeNames: false, salt: SALT, homeDir: home, manifest: { appVersion: '1.0.0' }, names: ['My Secret Song'] });
+    const r = await buildDiagBundle({ folders: folders(), outPath: out, includeNames: false, salt: SALT, homeDir: home, manifest: { appVersion: '1.0.0' }, names: { 'My Secret Song': 'My Secret Song' } });
     const zip = await readZip(out);
     expect([...zip.keys()].sort()).toEqual(['app/app-20261110T000000Z-3.log', 'core/core-20261110T000000Z-1.log', 'host/host-20261110T000000Z-2.log', 'manifest.json']);
     const all = [...zip.values()].join('\n');
@@ -102,7 +102,7 @@ describe('buildDiagBundle', () => {
   it('with "Include names and paths": records as written, names.json, the home path', async () => {
     seed();
     const out = path.join(root, 'b2.zip');
-    await buildDiagBundle({ folders: folders(), outPath: out, includeNames: true, salt: SALT, homeDir: home, manifest: {}, names: ['My Secret Song'] });
+    await buildDiagBundle({ folders: folders(), outPath: out, includeNames: true, salt: SALT, homeDir: home, manifest: {}, names: { 'My Secret Song': 'My Secret Song' } });
     const zip = await readZip(out);
     expect(zip.has('host/host-20261110T000000Z-2.log.gz')).toBe(true);
     expect(zip.get('core/core-20261110T000000Z-1.log')).toContain('My Secret Song');
@@ -143,7 +143,7 @@ describe('buildDiagBundle', () => {
     fs.utimesSync(path.join(root, corrupt), older, older);
     fs.writeFileSync(path.join(root, 'core', 'salt'), SALT);
 
-    const options = { folders: folders(), salt: SALT, homeDir: windowsHome, manifest: { logInfo: { samples: [fields] } }, names: ['Private Song'] };
+    const options = { folders: folders(), salt: SALT, homeDir: windowsHome, manifest: { logInfo: { samples: [fields] } }, names: { 'Private Song': 'Private Song' } };
     const out = path.join(root, 'default.zip');
     await buildDiagBundle({ ...options, outPath: out, includeNames: false });
     const zip = await readZip(out);

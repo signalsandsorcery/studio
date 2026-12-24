@@ -19,8 +19,8 @@ export interface DiagnosticsIpcDeps {
   /** the save dialog: the chosen path, or null when cancelled */
   pickSavePath: (defaultPath: string) => Promise<string | null>;
   reveal: (file: string) => void;
-  /** names the "Include names and paths" bundle may resolve (the open project's) */
-  names: () => Promise<string[]>;
+  /** what the logs scramble → the name to read there, for an "Include names and paths" bundle */
+  names: () => Promise<Record<string, string>>;
   manifest: () => Record<string, unknown>;
 }
 
@@ -46,7 +46,7 @@ export function installDiagnosticsIpc(deps: DiagnosticsIpcDeps): boolean {
       const file = await deps.pickSavePath(service.defaultBundlePath());
       if (!file) return { ok: false, cancelled: true };
       try {
-        const names = includeNames ? await deps.names().catch((): string[] => []) : [];
+        const names = includeNames ? await deps.names().catch(() => ({})) : {};
         const r = await service.saveBundle(file, includeNames, { manifest: deps.manifest(), names });
         deps.reveal(r.path);
         return { ok: true, path: r.path, fileCount: r.files.length, omitted: r.omitted.length };

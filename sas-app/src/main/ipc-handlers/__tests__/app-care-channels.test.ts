@@ -72,7 +72,7 @@ beforeAll(() => {
       defaultBundlePath: () => bundle,
       saveBundle: async (file: string) => { fs.writeFileSync(file, 'zip'); return { path: file, files: ['a'], omitted: [] }; },
     }) as unknown as DiagnosticsService,
-    setEngineDiagnostics: () => undefined, pickSavePath: async (file) => file, reveal: () => undefined, names: async () => [], manifest: () => ({}),
+    setEngineDiagnostics: () => undefined, pickSavePath: async (file) => file, reveal: () => undefined, names: async () => ({}), manifest: () => ({}),
   });
 });
 beforeEach(() => { Object.assign(mockEngine, { runs: 1, song: true }); mockBack = mockScan = mockOpen = true; mockOpening = false; fs.rmSync(bundle, { force: true }); });
