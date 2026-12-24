@@ -8,8 +8,21 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { allowedHostNames } from '../local-hosts';
 import { SasMcpServer } from '../mcp-server';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
+
+// The discovery file goes to a folder of this test: the real one belongs to the app that may be running here.
+let mockRuntimeDir = '';
+jest.mock('../../shared/paths', () => ({
+  ...(jest.requireActual('../../shared/paths') as Record<string, unknown>),
+  getRuntimeDir: () => mockRuntimeDir,
+}));
 
 // ---- ToolRegistry mock ------------------------------------------------------
 // The MCP server is a thin protocol adapter — every dispatch funnels through
@@ -417,25 +430,70 @@ describe('Static contract', () => {
 // ----------------------------------------------------------------------------
 
 describe('Lifecycle — SSE + discovery file', () => {
-  it('start() listens on a free port and writes the discovery file; stop() removes it', async () => {
-    const fs = await import('fs');
-    const server = new SasMcpServer({ port: 0 });
+  let port = 0;
+  let server: SasMcpServer;
+  const begin = async (): Promise<void> => {
+    port = await new Promise((resolve) => {
+      const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address() as net.AddressInfo; probe.close(() => resolve(free)); });
+    });
+    server = new SasMcpServer({ port });
     await server.start();
-    try {
-      // port=0 is replaced by the OS-assigned port — but our class also reads
-      // it from the listening server below. (Express's server.address().port
-      // is the source of truth; we just confirm the discovery file exists.)
-      const discoveryPath = SasMcpServer.getDiscoveryFilePath();
-      expect(fs.existsSync(discoveryPath)).toBe(true);
-      const data = JSON.parse(fs.readFileSync(discoveryPath, 'utf-8')) as {
-        server: string;
-        transport: string;
-      };
-      expect(data.server).toBe('native-mcp');
-      expect(data.transport).toBe('sse');
-    } finally {
-      await server.stop();
+  };
+  beforeEach(() => { mockRuntimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-runtime-')); });
+  afterEach(async () => {
+    await server.stop();
+    fs.rmSync(mockRuntimeDir, { recursive: true, force: true });
+  });
+  /** The status of a request that names this host. */
+  const asked = (host: string, method: string, route: string): Promise<number> => new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, path: route, method, headers: { host, 'content-type': 'application/json' }, agent: false }, (res) => { resolve(res.statusCode ?? 0); res.destroy(); });
+    request.on('error', reject);
+    request.end(method === 'POST' ? '{}' : undefined);
+  });
+
+  it('start() writes the discovery file, in this test\'s own folder; stop() removes it', async () => {
+    await begin();
+    const file = SasMcpServer.getDiscoveryFilePath();
+    expect(file).toBe(path.join(mockRuntimeDir, 'mcp.json'));
+    expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toMatchObject({ server: 'native-mcp', transport: 'sse', port });
+    await server.stop();
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('a page that points its own name at this computer is refused on every route; the names of this computer are served', async () => {
+    await begin();
+    for (const host of [`evil.example:${port}`, 'localhost.evil.example', '192.168.1.7']) {
+      expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'POST', '/message?sessionId=x'), await asked(host, 'GET', '/health')]).toEqual([host, 403, 403, 403]);
     }
-    expect(fs.existsSync(SasMcpServer.getDiscoveryFilePath())).toBe(false);
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`, `host.docker.internal:${port}`]) {
+      expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'GET', '/health')]).toEqual([host, 200, 200]);
+    }
+  });
+
+  it('a client connects by the address in the discovery file, and its messages are taken', async () => {
+    await begin();
+    const { mcpEndpoint } = JSON.parse(fs.readFileSync(SasMcpServer.getDiscoveryFilePath(), 'utf-8')) as { mcpEndpoint: string };
+    const { host, pathname } = new URL(mcpEndpoint);
+    const stream = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: pathname, headers: { host }, agent: false }, resolve).on('error', reject);
+    });
+    const next = (): Promise<string> => new Promise((resolve) => stream.once('data', (data: Buffer) => resolve(String(data))));
+    const route = /data: (\S+)/.exec(await next())![1]!;
+    const answer = next();
+    const status = await new Promise<number>((resolve, reject) => {
+      const request = http.request({ host: '127.0.0.1', port, path: route, method: 'POST', headers: { host, 'content-type': 'application/json' }, agent: false }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+      request.on('error', reject);
+      request.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }));
+    });
+    expect(status).toBe(202);
+    expect(await answer).toContain('signals-and-sorcery');
+    stream.destroy();
+  });
+
+  it('opened to the network on purpose, it is also asked by this computer\'s own addresses and name, and by no other', () => {
+    const names = allowedHostNames('0.0.0.0');
+    for (const one of Object.values(os.networkInterfaces()).flatMap((all) => all ?? [])) expect(names).toContain(one.family === 'IPv6' ? `[${one.address}]` : one.address);
+    expect(names).toEqual(expect.arrayContaining(['localhost', os.hostname().toLowerCase()]));
+    expect(allowedHostNames('127.0.0.1')).toEqual(['localhost', '127.0.0.1', '[::1]', 'host.docker.internal', '127.0.0.1']);
   });
 });

@@ -36,9 +36,10 @@ import { smokeRequested } from './packaged-smoke-guard';
  * HTTP + CLI.
  */
 
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import type { Server as HttpServer } from 'http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -48,6 +49,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // importing from `'zod/v3'` keeps Zod schema types compatible with
 // `McpServer.registerTool` without bumping the project off v3.
 import { z } from 'zod/v3';
+import { allowedHostNames } from './local-hosts';
 import { getRuntimeDir } from '../shared/paths';
 import path from 'path';
 import fs from 'fs';
@@ -84,6 +86,9 @@ const INSPECT_RESOURCE_MAP: Record<string, string> = {
   track: 'sas_inspect_track',
   history: 'sas_inspect_history',
 };
+
+/** Localhost only by default: tools run here without a sign-in. SAS_MCP_BIND_HOST opens the port wider on purpose. */
+const bindHost = (): string => process.env.SAS_MCP_BIND_HOST || '127.0.0.1';
 
 export class SasMcpServer {
   private mcp: McpServer;
@@ -391,6 +396,9 @@ export class SasMcpServer {
         finally { this.smokeFatal?.(new Error('Unauthenticated smoke MCP request')); }
       });
     }
+    // Tools run here without a sign-in, so a web page must not reach them under a name of its own. The names are read
+    // anew for each request: a computer changes its network while the app runs.
+    app.use((req: Request, res: Response, next: NextFunction) => hostHeaderValidation(allowedHostNames(bindHost()))(req, res, next));
     app.use(express.json({ limit: '5mb' }));
 
     app.get('/health', (_req: Request, res: Response) => {
@@ -451,15 +459,12 @@ export class SasMcpServer {
         this.httpServer = null;
         reject(err);
       };
-      // Localhost-only by default: the MCP surface executes
-      // tools with no auth. SAS_MCP_BIND_HOST overrides deliberately.
-      const bindHost = process.env.SAS_MCP_BIND_HOST || '127.0.0.1';
       // Express calls this back for a failed listen too, with the error (`onError` then rejects).
-      this.httpServer = this.app.listen(this.port, bindHost, (failed?: Error) => {
+      this.httpServer = this.app.listen(this.port, bindHost(), (failed?: Error) => {
         if (failed) return;
         this.httpServer?.removeListener('error', onError);
         if (!this.smokeFatal) this.writeDiscoveryFile();
-        console.log(`[SasMcpServer] Native MCP listening on ${bindHost}:${this.port}`);
+        console.log(`[SasMcpServer] Native MCP listening on ${bindHost()}:${this.port}`);
         resolve();
       });
       this.httpServer.once('error', onError);
