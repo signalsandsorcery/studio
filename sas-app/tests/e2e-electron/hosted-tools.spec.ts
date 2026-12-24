@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,24 +6,15 @@ import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
+import { scanned, windowsOf } from './plugins';
 import { compose, heard, panel, PARTS, play, reopen, tool } from './tones';
 
-/** Tools that need an installed plug-in instrument (Surge XT), on Desktop: STUDIO_PLUGIN_FLOWS=1. */
-
-/** How many windows on the screen belong to a process, as macOS lists them. */
-const windowsOf = (pid: number): number => Number(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
-  ObjC.import('CoreGraphics');
-  ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
-    .filter(w => w.kCGWindowOwnerPID === ${pid} && w.kCGWindowBounds.Width > 100 && w.kCGWindowBounds.Height > 100).length`], { timeout: 10_000 }));
 
 async function done(page: Page, jobId: unknown): Promise<void> {
   if (!jobId) return;
   await expect.poll(async () => { const job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 }); return job.error ?? job.status; }, { timeout: 60_000 }).toBe('completed');
 }
 
-/** A new profile looks for plug-ins first; until then none can be loaded, and the tools say so. */
-const scanned = (page: Page) => expect.poll(async () => ((await tool(page, 'list_instruments', { nonce: Math.random() })).instruments as { name: string }[]).map(({ name }) => name),
-  { timeout: 60_000, message: 'the instrument these tests use is found' }).toContain('Surge XT');
 
 test.describe('Tools for a plug-in instrument in a disposable desktop profile', () => {
   test.skip(!isolatedWithPlugins, 'Dedicated isolated native runner with a plug-in scan required');
