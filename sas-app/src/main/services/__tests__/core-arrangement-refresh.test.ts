@@ -6,9 +6,12 @@ const mockTransport = {
   coreArrangementTarget: jest.fn(() => ({ ok: true, target: { projectId: PROJECT, arrangementId: 'arr' } })),
   cueCoreArrangement: jest.fn(async () => ({ ok: true, data: { cue: 1 } })),
   layersNeedingStems: jest.fn((): { sceneId: string; trackId: string }[] => []),
+  coreArrangementPosition: jest.fn(async () => ({ ok: true, data: { positionSeconds: 0, playing: false } })),
   renderCoreStems: jest.fn(async (_layers: unknown, _opts: { signal: AbortSignal }) => ({ registered: [{ sceneId: 's', trackId: 't', path: 'p' }], failed: [] as unknown[] })),
 };
 jest.mock('../core-arrangement-transport', () => mockTransport);
+let mockSong: unknown = null;
+jest.mock('../core-arrangement-doc', () => ({ readArrangedSong: async () => mockSong }));
 jest.mock('../core-document-runtime', () => ({ activeCoreDocument: () => ({ state: { id: PROJECT } }) }));
 let mockKind: string | null = null;
 let mockRelease: () => void = () => undefined;
@@ -16,12 +19,13 @@ jest.mock('../transition-render-lock', () => ({
   getTransitionRenderLock: () => ({ getActiveKind: () => mockKind, whenReleased: () => new Promise<void>(done => { mockRelease = done; }) }),
 }));
 
-import { refreshArrangedLayers, SETTLE_MS, stopRefreshingLayers } from '../core-arrangement-refresh';
+import { refreshArrangedLayers, renderTheRest, SETTLE_MS, stopRefreshingLayers } from '../core-arrangement-refresh';
 
 const LAYER = [{ sceneId: 's', trackId: 't' }];
 let arranging: string | null;
 const changed = jest.fn();
-const host = { arranging: () => arranging, changed };
+const late = jest.fn();
+const host = { arranging: () => arranging, changed, late };
 const settle = (ms = SETTLE_MS) => jest.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => {
@@ -77,6 +81,31 @@ describe('the layers of an open arranger follow the document', () => {
     await settle(0);
     expect(mockTransport.renderCoreStems).toHaveBeenCalledTimes(2);
     expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('what Play did not wait for comes in the order it is heard, each section cued when it is there, and what is late is said once', async () => {
+    const layer = (n: number) => ({ sceneId: `s${n}`, trackId: `t${n}` });
+    const variant = (n: number) => ({ variantId: `v${n}`, layers: [{ trackId: `t${n}` }] });
+    const section = (n: number) => ({ variantId: `v${n}`, startQn: 16 * n, lengthBars: 4, meter: '4/4' });
+    mockSong = { bpm: 120, loop: null, sections: { instances: [0, 1, 2, 3].map(section), variants: [0, 1, 2, 3].map(variant) } };
+    mockTransport.layersNeedingStems.mockReturnValue([layer(3), layer(1), layer(2)]);
+    mockTransport.coreArrangementPosition.mockResolvedValue({ ok: true, data: { positionSeconds: 9, playing: true } });
+    const order: string[] = [];
+    mockTransport.cueCoreArrangement.mockImplementation(async () => { order.push('cue'); return { ok: true, data: { cue: 1 } }; });
+    mockTransport.renderCoreStems.mockImplementationOnce(async (layers, opts) => {
+      const left = [...layers as { trackId: string }[]];
+      while (left.length > 0) {
+        const one = await (opts as unknown as { next(l: unknown): Promise<{ trackId: string }> }).next(left);
+        order.push(one.trackId);
+        left.splice(left.indexOf(one), 1);
+      }
+      return { registered: [{ sceneId: 's', trackId: 't', path: 'p' }], failed: [] };
+    });
+    renderTheRest([layer(1), layer(2), layer(3)], host);
+    await settle(0);
+    expect(order).toEqual(['cue', 't1', 'cue', 't2', 'cue', 't3', 'cue']);
+    expect(late.mock.calls).toEqual([[PROJECT, [layer(1)]]]);
+    mockSong = null;
   });
 
   it('waits for a render that holds the lock', async () => {

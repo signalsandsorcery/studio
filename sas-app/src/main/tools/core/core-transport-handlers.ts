@@ -51,7 +51,8 @@ import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, 
 import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
-import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
+import { inOrderHeard, layerSeconds, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
+import { coreSceneCatalog, readArrangedSong, readCoreArrangement } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
   coreArrangementPlay,
@@ -77,6 +78,7 @@ import {
   type CoreArrangementTarget,
   type CoreStemRenderOutcome,
   type CoreTransportResult,
+  type CoreLayer,
 } from '../../services/core-arrangement-transport';
 
 export type CoreTransportToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
@@ -208,6 +210,8 @@ export interface CoreStemsReport {
   aborted?: boolean;
   /** S-533 (D-425): the plugins this run's layer renders played bypassed (their replies' `pluginNotices`). */
   pluginNotices: CoreStemRenderOutcome['pluginNotices'];
+  /** Layers that a Play need not wait for: {@link renderTheRest} renders them while it plays. */
+  left: CoreLayer[];
 }
 
 /**
@@ -221,13 +225,15 @@ function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNot
 /**
  * Cue the arrangement, render and register every layer the cue reports missing or stale, cue again and count. Held
  * under the app's render lock (`arrangement-prep`): the deck starts are refused meanwhile, and the lock's engine half
- * (`arrangement.setRenderLock`) stops the arrangement while its stems render.
+ * (`arrangement.setRenderLock`) stops the arrangement while its stems render. They come in the order in which they are
+ * heard. Unless `whole`, it ends as soon as a Play waits and the rest will be there in time.
  */
 export async function ensureCoreStems(
   t: CoreArrangementTarget,
   report?: (done: number, total: number) => void,
   withLock: <T>(fn: () => Promise<T>) => Promise<T> = defaultLock,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  whole = true
 ): Promise<CoreTransportResult<CoreStemsReport>> {
   let cued = await cueCoreArrangement(t.arrangementId);
   if (!cued.ok) return cued;
@@ -244,10 +250,19 @@ export async function ensureCoreStems(
   let failed: CoreStemsReport['failed'] = [];
   let rendered = 0;
   let aborted = false;
+  let left: CoreLayer[] = [];
   let pluginNotices: CoreStemsReport['pluginNotices'] = [];
   if (need.length > 0 && signal?.aborted) aborted = true;
   else if (need.length > 0) {
-    const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, ...(signal ? { signal } : {}) }));
+    const song = await readArrangedSong(cued.data);
+    const next = async (rest: readonly CoreLayer[]): Promise<CoreLayer | null> => {
+      if (!song) return rest[0] ?? null;
+      const play = waitingPlay();
+      const ordered = inOrderHeard(rest, song, play?.from ?? 0);
+      return !whole && play && readyInTime(ordered, layerSeconds()) ? null : ordered[0]!.layer;
+    };
+    const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, next, ...(signal ? { signal } : {}) }));
+    left = out.left ?? [];
     rendered = out.registered.length;
     failed = out.failed;
     aborted = out.aborted === true;
@@ -266,8 +281,14 @@ export async function ensureCoreStems(
   }
   return {
     ok: true,
-    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, lengthSeconds: after.data.lengthSeconds, pluginNotices, ...(aborted ? { aborted: true } : {}) },
+    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, lengthSeconds: after.data.lengthSeconds, pluginNotices, left, ...(aborted ? { aborted: true } : {}) },
   };
+}
+
+/** Renders what a Play from there has to wait for; `left` is the rest. What was rendering beside the song gives way. */
+export async function prepareToPlay(t: CoreArrangementTarget, from: number): Promise<CoreTransportResult<CoreStemsReport>> {
+  (await import('../../services/core-arrangement-refresh')).stopRefreshingLayers();
+  return whilePlayWaits(from, () => ensureCoreStems(t, undefined, defaultLock, undefined, false));
 }
 
 /** True once another run's layer render has ended; false when there is none to wait for (or this run was cancelled). */
@@ -303,7 +324,7 @@ export async function startCoreArrangementStems(
   const tgt = targetOr('arrangement_start');
   if (!tgt.ok) return { ok: false, error: tgt.fail.message, remediation: tgt.fail.remediation };
   reportProgress(5, 'Reading which layer stems are missing or out of date');
-  const r = await ensureCoreStems(tgt.t, (done, total) => reportProgress(5 + Math.round((90 * done) / Math.max(1, total)), `Rendering layer stems (${done}/${total})`));
+  const r = await ensureCoreStems(tgt.t, (done, total) => reportProgress(5 + Math.round((90 * done) / Math.max(1, total)), `Rendering layer stems (${done}/${total})`), defaultLock, undefined, false);
   if (!r.ok) return { ok: false, error: r.error, remediation: remediationFor(r.errorCode, r.error, r.retryable) };
   const { counts } = r.data;
   const warnings = [...r.data.failed.map((f) => `The stem of track ${f.trackId} was not rendered: ${f.error}`), ...bypassedWarnings(tgt.t.doc, r.data.pluginNotices)];
@@ -316,7 +337,7 @@ export async function startCoreArrangementStems(
     return { ok: false, error, remediation: remediationFor(first.errorCode, error, first.errorCode === 'VIEW_LAGGING' || first.errorCode === 'ENGINE_BUSY') };
   }
   const partial = r.data.failed.length > 0;
-  reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date`);
+  reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date${r.data.left.length > 0 ? '; the rest are rendered while it plays' : ''}`);
   return {
     ok: true,
     data: {
@@ -349,16 +370,19 @@ const play: CoreTransportToolHandler = async (params) => {
   const { t } = tgt;
   // S-912 r2: an arrangement_start job still rendering the stems holds the render lock the core refuses play under;
   // the play waits for it (an agent calling start then play gets the play, not ARRANGEMENT_RENDER_LOCKED).
-  const { arrangingNow, waitForArrangementPrep } = await import('../../services/core-arrangement-ipc');
-  await waitForArrangementPrep(null);
+  const { arrangingNow, playsFrom, renderLeft, waitForArrangementPrep, without } = await import('../../services/core-arrangement-ipc');
+  const begins = await playsFrom(from);
+  await whilePlayWaits(begins, () => waitForArrangementPrep(null));
   // As the page's Play: what changed since the layers were rendered is heard, from the first bar on.
   const now = await coreArrangementState();
-  if (now.ok && !now.data.playing && !now.data.renderLock.held) await ensureCoreStems(t);
+  const made = now.ok && !now.data.playing && !now.data.renderLock.held ? await prepareToPlay(t, begins) : null;
+  const left = made?.ok ? made.data.left : [];
   const r = await coreArrangementPlay(t.arrangementId, typeof from === 'number' ? from : undefined);
+  if (r.ok) await arrangingNow(t.projectId);
+  await renderLeft(left);
   if (!r.ok) return coreRefusal(action, r);
-  await arrangingNow(t.projectId);
   const s = await coreArrangementState();
-  const warnings = s.ok ? silentWarning(s.data) : [];
+  const warnings = s.ok ? silentWarning(without(s.data, left)) : [];
   return {
     success: true,
     action,
