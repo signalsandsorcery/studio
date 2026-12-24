@@ -809,23 +809,20 @@ export async function geminiGenerateWithToolsPI(
   // Resolve the model in pi-ai's registry. If unknown, synthesize a minimal
   // Model so unfamiliar / preview ids still work — pi-ai's google provider
   // only needs id/api/baseUrl/headers/maxTokens to route a request.
-  let baseModel: Model<'google-generative-ai'>;
-  try {
-    baseModel = getModel('google', request.model) as Model<'google-generative-ai'>;
-  } catch {
-    baseModel = {
-      id: request.model,
-      name: request.model,
-      api: 'google-generative-ai',
-      provider: 'google',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      reasoning: false,
-      input: ['text', 'image'],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 1_048_576,
-      maxTokens: 8192,
-    };
-  }
+  // It answers undefined for an id it does not list, whatever its types say.
+  const listed = getModel('google', request.model) as Model<'google-generative-ai'> | undefined;
+  const baseModel: Model<'google-generative-ai'> = listed ?? {
+    id: request.model,
+    name: request.model,
+    api: 'google-generative-ai',
+    provider: 'google',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    reasoning: true, // or a thinking level that the caller sets is left out
+    input: ['text', 'image'],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 1_048_576,
+    maxTokens: 8192,
+  };
 
   // Overlay: route through the gateway, attach the user's JWT.
   const customHeaders: Record<string, string> = {
