@@ -58,6 +58,8 @@ export interface CoreDeckReply {
   /** The scene loop-a plays (play / setActiveScene). */
   sceneId?: string;
   warning?: string;
+  /** Play: how many of the scene's tracks need the synth to be heard; a frozen one does not. Absent for none. */
+  synthTracks?: number;
 }
 
 async function defaultEngine(): Promise<CoreDeckEngine> {
@@ -219,7 +221,14 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string; fr
   if (!current()) return overtaken();
   const session = deps.session ? deps.session() : doc;
   if (session && !req.fromPage) chosenByTool = { owner: session, sceneId: scene.id, at: Date.now() };
-  return { success: true, sceneId: scene.id };
+  const synthTracks = await countSynthTracks(doc, scene.id);
+  return { success: true, sceneId: scene.id, ...(synthTracks > 0 ? { synthTracks } : {}) };
+}
+
+async function countSynthTracks(doc: CoreDocument, sceneId: string): Promise<number> {
+  const { playsDefaultSurge } = await import('./core-plugin-hosting');
+  const { isCoreTrackFrozen } = await import('./core-track-freeze');
+  return (findCoreScene(doc.project, sceneId)?.scene.tracks ?? []).filter((track) => playsDefaultSurge(track) && !isCoreTrackFrozen(track)).length;
 }
 
 /** Stop a deck on a core project. A stop is never refused for a deck that is not playing. */

@@ -17,6 +17,7 @@ import {
   type CoreDeckDeps,
   type CoreDeckEngine,
 } from '../core-deck-play';
+import { CORE_FREEZE_META_KEY } from '../core-track-freeze';
 import { coreIpcRefusal, shouldGateIpcChannel } from '../project-write-gate';
 import { setCurrentCoreProject } from '../core-project-state';
 import { playbackOwnerId } from '../core-project-state';
@@ -141,8 +142,22 @@ describe('coreDeckPlay', () => {
     const active = d.session.decks['loop-a'].activeSceneId;
     expect(active).toBe(IDS.verse);
     const f = fake();
-    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(f.engine, d))).toEqual({ success: true, sceneId: IDS.verse });
+    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(f.engine, d))).toEqual({ success: true, sceneId: IDS.verse, synthTracks: 1 });
     expect(f.calls).toEqual(['deck.play loop-a', 'transport.play']);
+  });
+
+  it('says how many tracks need the synth: not one with another plug-in, a sampler, a synth that is switched off or a frozen sound', async () => {
+    const d = doc();
+    const { tracks } = d.project.decks[0].scenes.find(({ id }) => id === IDS.verse)!;
+    const lead = tracks.find(({ id }) => id === IDS.lead)!;
+    const play = async () => (await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(fake().engine, d))).synthTracks;
+    expect(tracks.length).toBe(4);
+    expect(await play()).toBe(1);
+    lead.chain[0]!.enabled = false;
+    expect(await play()).toBeUndefined();
+    lead.chain[0]!.enabled = true;
+    lead.meta[CORE_FREEZE_META_KEY] = { freezeHash: 'a', wavSha: 'b', frozenAt: 'c', clipGainDb: 0, snapshot: { disabled: [] } };
+    expect(await play()).toBeUndefined();
   });
 
   it('loop-a, another scene: scene.activate first, then its own length', async () => {
@@ -153,7 +168,7 @@ describe('coreDeckPlay', () => {
 
   it('no content: the deck plays its active scene', async () => {
     const f = fake();
-    expect(await coreDeckPlay({ deckId: 'loop-a' }, deps(f.engine))).toEqual({ success: true, sceneId: IDS.verse });
+    expect(await coreDeckPlay({ deckId: 'loop-a' }, deps(f.engine))).toMatchObject({ success: true, sceneId: IDS.verse });
   });
 
   it('a refused scene.activate (the core answers {success:false}) plays nothing', async () => {

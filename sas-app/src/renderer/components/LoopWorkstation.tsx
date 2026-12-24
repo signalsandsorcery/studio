@@ -109,7 +109,7 @@ import { contractFillMode } from '../../shared/utils/contract-fill-mode';
 import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
-import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
+import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, silentTracksNotice, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
 import { offerCursor } from '../utils/offer-cursor';
@@ -204,12 +204,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // not the synth. A provider without the rule's input answers with the one rule for every action.
   const blockedFor = (action: ReadinessAction): string | null =>
     refusalFor(action, { readiness, isAllSystemsConnected, notReady });
-  /** What `action` runs without, in words, or null when nothing it uses is missing. */
-  const missingFor = (action: ReadinessAction): string | null => {
-    if (!readiness) return null;
-    const words = degradedFor(action, readiness).map(need => needNotReady(need, readiness)?.reason).filter(Boolean);
-    return words.length > 0 ? words.join(' ') : null;
-  };
   // The first engine load waits for the engine and for anything still being set up. It does not wait for a
   // synth or presets that are missing for good: the project opens and their tracks are silent (D-1013).
   const loadMissing = readiness ? degradedFor('project.openAndLoad', readiness) : [];
@@ -3100,12 +3094,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Only warn when starting playback, not when stopping
     const currentlyPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
     if (!currentlyPlaying) {
-      // Play runs without the synth or its presets: say how many tracks will be silent, and why.
-      const missing = missingFor('transport.play');
-      const silent = getActiveSceneTracks().length;
-      if (missing && silent > 0) {
-        window.toast?.warning(`${silent} synth track${silent === 1 ? '' : 's'} will be silent`, missing, 5000);
-      }
       const ungeneratedTracks = getActiveSceneTracks().filter(
         track => track.prompt?.trim() && !track.role
       );
@@ -3126,7 +3114,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (currentlyPlaying) {
         await deckContext.stopDeck(deckId);
       } else {
-        await deckContext.playDeck(deckId);
+        // Play runs without the synth: say how many tracks are silent, and why.
+        const synthTracks = await deckContext.playDeck(deckId);
+        const notice = readiness ? silentTracksNotice(synthTracks, readiness) : null;
+        if (notice) window.toast?.warning(...notice, 5000);
       }
       return;
     }

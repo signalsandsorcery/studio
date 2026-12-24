@@ -74,7 +74,7 @@ describe('S-925 (c) Play on the active scene after a fresh open', () => {
     mockDoc = d;
     push('projectLoaded'); // the app's synthetic one, after adopt
     const f = fakeCore(d);
-    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(f.engine, d))).toEqual({ success: true, sceneId: IDS.verse });
+    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(f.engine, d))).toMatchObject({ success: true, sceneId: IDS.verse });
     expect(f.calls).toEqual(['deck.play loop-a', 'transport.play']);
     expect(tracker.snapshot()).toMatchObject({ playing: true, activeSceneId: IDS.verse, playingSceneId: IDS.verse, queuedSceneId: null });
 

@@ -32,6 +32,8 @@ export interface DeckPlayReply {
   success: boolean;
   error?: string;
   code?: string;
+  /** How many of the scene's tracks need the synth to be heard; absent for none. */
+  synthTracks?: number;
 }
 
 /** S-333: what a refused start tells the user — nothing started, the same Play works in a moment. */
@@ -113,7 +115,7 @@ export async function runDeckPlay({ deckId, contentId, contentType, fromPage }: 
         DomainEventBus.getInstance().emit(makeDomainEvent('deck:play', { deckId, ...(sceneId ? { sceneId } : {}), ...(fromPage ? { fromPage: true as const } : {}) }, userEventOptions()));
       });
     }
-    return { success: r.success, ...(r.error !== undefined ? { error: r.error } : {}), ...(r.code !== undefined ? { code: r.code } : {}) };
+    return { success: r.success, ...(r.error !== undefined ? { error: r.error } : {}), ...(r.code !== undefined ? { code: r.code } : {}), ...(r.synthTracks ? { synthTracks: r.synthTracks } : {}) };
   }
 
   const playStartTime = Date.now();

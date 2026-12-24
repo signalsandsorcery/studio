@@ -3157,7 +3157,7 @@ export interface ElectronAPI {
   deck: {
     list: () => Promise<{ success: boolean; data?: any; error?: string }>;
     getState: (deckId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
-    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) => Promise<{ success: boolean; error?: string; code?: string }>;
+    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) => Promise<{ success: boolean; error?: string; code?: string; synthTracks?: number }>;
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) => Promise<{ success: boolean; error?: string }>;
     stop: (deckId: string) => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
     stopAll: () => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;

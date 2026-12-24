@@ -68,7 +68,8 @@ export const ACTION_NEEDS = actions({
   'audio.import': { requires: ['document', 'audioTools'], degrade: [] },
   // The engine records, stores the take and puts it on its track; no synth, preset or audio tool has a part in it.
   'audio.record': { requires: ['document', 'engine'], degrade: [] },
-  'transport.play': { requires: ['document', 'engine'], degrade: ['synth', 'presets'] },
+  // A track that uses the synth has its sound in the project: Play needs no preset.
+  'transport.play': { requires: ['document', 'engine'], degrade: ['synth'] },
   'preset.audition': { requires: ['engine', 'synth', 'presets'], degrade: [] },
   'render.freezeOrBounce': { requires: ['document', 'engine', 'synth', 'presets'], degrade: [] },
   'export.audioOrPlayable': { requires: ['document', 'engine', 'synth', 'presets'], degrade: [] },
@@ -190,4 +191,10 @@ export function refusalFor(
 export function degradedFor(action: ReadinessAction, input: ReadinessInput): Need[] {
   const needs: ActionNeeds = ACTION_NEEDS[action];
   return NEED_ORDER.filter(need => needs.degrade.includes(need) && needNotReady(need, input) !== null);
+}
+
+/** After Play: how many tracks are not heard because the synth is missing, and why; null when all are. */
+export function silentTracksNotice(synthTracks: number, input: ReadinessInput): [title: string, reason: string] | null {
+  const missing = degradedFor('transport.play', input).map((need) => needNotReady(need, input)?.reason).join(' ');
+  return missing && synthTracks > 0 ? [`${synthTracks} synth track${synthTracks === 1 ? ' is' : 's are'} silent`, missing] : null;
 }
