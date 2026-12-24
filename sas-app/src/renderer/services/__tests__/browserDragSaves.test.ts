@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
-/** A fader being dragged on Web: the whole song is stored at the first step, then at most every half second, and nothing is lost. */
+/** A fader or a track effect's knob being dragged on Web: the whole song is stored at the first step, then at most every half second, and nothing is lost. */
+import { openFxEditor, showFxEditor } from '../browserFxEditor';
 import { STORAGE_FULL } from '../browserStoredRecords';
 import { loadBrowserShim } from './loadBrowserShim';
 
@@ -9,7 +10,7 @@ interface Api {
   undo: { undo(): Promise<{ ok: boolean }> };
 }
 const songKey = (): string => Object.keys(localStorage).find((key) => key.endsWith('sas-web-plugin-state-v1')) ?? '';
-type Stored = { tracks: { id: string; volume: number; muted: boolean }[] };
+type Stored = { tracks: { id: string; volume: number; muted: boolean; meta?: { fx?: { params: { mix?: number } }[] } }[]; kv: Record<string, unknown> };
 const stored = (id: string) => (JSON.parse(localStorage.getItem(songKey()) ?? '{"tracks":[]}') as Stored).tracks.find((t) => t.id === id);
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,5 +91,60 @@ describe('dragging a fader on Web', () => {
     expect(await shown()).toBe(0.7);
     // The next step asks the storage at once.
     await expect(drag(0.1)).rejects.toThrow(STORAGE_FULL);
+  });
+
+  describe('the knob of a track\'s effect', () => {
+    const turn = async (...values: number[]): Promise<boolean[]> => {
+      const saved: boolean[] = [];
+      for (const value of values) saved.push(await openFxEditor()!.set('mix', value, 'plan:page-one'));
+      return saved;
+    };
+    const mix = (): number | undefined => stored(id)?.meta?.fx?.[0]?.params.mix;
+    const held = (): number | undefined => openFxEditor()?.read()?.params.mix;
+    let first: number | undefined;
+
+    beforeEach(async () => {
+      await api.pluginHost.invoke(PLUGIN, 'writeMidiClip', [id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }] }]);
+      await api.pluginHost.invoke(PLUGIN, 'loadTrackExternalFx', [id, 'web-reverb']);
+      await api.pluginHost.invoke(PLUGIN, 'showTrackExternalFxEditor', [id, 0]);
+      first = mix();
+      await pause(550);
+      writes = 0;
+    });
+    afterEach(() => showFxEditor(null));
+
+    it('is stored as a fader is, and all of its turns are one Undo step', async () => {
+      const notes = (JSON.parse(localStorage.getItem(songKey()) ?? '') as Stored).kv;
+      expect(await turn(0.7, 0.6, 0.5, 0.4)).toEqual([true, true, true, true]);
+      expect([writes, mix(), held()]).toEqual([1, 0.7, 0.4]);
+      await pause(650);
+      expect([writes, mix()]).toEqual([2, 0.4]);
+      expect((JSON.parse(localStorage.getItem(songKey()) ?? '') as Stored).kv).toEqual(notes);
+      expect(await api.undo.undo()).toMatchObject({ ok: true });
+      expect([mix(), held()]).toEqual([first, first]);
+    });
+
+    it('is refused, and changes nothing, once another tab has saved', async () => {
+      const song = localStorage.getItem(songKey());
+      const revision = Object.keys(localStorage).find((key) => key.endsWith('sas-browser-writer-revision')) ?? '';
+      localStorage.setItem(revision, 'another tab');
+      expect(await turn(0.9)).toEqual([false]);
+      expect(held()).toBe(first);
+      await pause(650);
+      expect(localStorage.getItem(songKey())).toBe(song);
+      expect(localStorage.getItem(revision)).toBe('another tab');
+    });
+
+    it('goes back to what is stored when the storage refuses the last turn, and its open controls are told', async () => {
+      const shownNow: unknown[] = [];
+      const listen = (): void => { shownNow.push(held()); };
+      await turn(0.7, 0.2);
+      window.addEventListener('edit:undo-changed', listen);
+      full = true;
+      await pause(650);
+      window.removeEventListener('edit:undo-changed', listen);
+      expect(shownNow).toEqual([0.7]);
+      expect(mix()).toBe(0.7);
+    });
   });
 });

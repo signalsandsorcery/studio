@@ -452,6 +452,15 @@ export class BrowserPluginStateStore {
     return this.replaceSnapshot(JSON.parse(JSON.stringify(next)) as PluginSnapshot).success;
   }
 
+  /** Give one track these values in place of its own ones. Nothing else is read or copied. False when the track is gone. */
+  setTrackMeta(pluginId: string, trackId: string, sceneId: string, meta: NonNullable<BrowserPluginTrack['meta']>): boolean {
+    const at = this.tracks.findIndex(t => t.id === trackId && t.pluginId === pluginId && t.sceneId === sceneId);
+    if (at === -1) return false;
+    this.tracks[at] = { ...this.tracks[at], meta: JSON.parse(JSON.stringify(meta)) };
+    this.persist();
+    return true;
+  }
+
   restoreTrack(removed: RemovedTrack): boolean {
     if (this.tracks.some(t => t.id === removed.track.id)) return false;
     const next = this.snapshot();

@@ -1009,13 +1009,15 @@ function createBrowserElectronAPI() {
    * Commits one document edit. When it succeeded and changed the document: `core:document-changed` with what it
    * touched, then `then`. An edit that stored what was already there sends nothing, so a listener that reacts to
    * the event by writing the same value again cannot keep the page re-reading. Track edits are not compared:
-   * their store also holds every note, too much to compare on each fader move.
+   * their store also holds every note, too much to compare on each fader move. A step of a drag of a track's own knob
+   * is stored as a step of its fader is: at once or a moment later.
    */
-  const edit = <T>(scope: string, apply: () => T, then?: () => void) => {
+  const edit = <T>(scope: string, apply: () => T, then?: () => void, step = false) => {
     let id = currentId();
     let before: string | null = null;
     let timing = '';
-    return commit(() => {
+    const store = <R>(change: () => R) => (step ? session.writeStep(() => plugins.step(change)).catch(refuse) : commit(change));
+    return store(() => {
       id = currentId();
       // A project is never edited without a stored scene. What the page shows for a project that has none is a
       // default scene that exists on screen only, and an edit of it would be refused as a scene the project does
@@ -1065,9 +1067,10 @@ function createBrowserElectronAPI() {
     try {
       plugins.flushSteps();
     } catch (error) {
-      // The storage refused the steps: the faders and the sound go back to what is stored.
+      // The storage refused the steps: the faders, the knobs and the sound go back to what is stored.
       const tracks = plugins.listAllTracks();
       for (const pluginId of new Set(tracks.map(track => track.pluginId))) notifyTracks(pluginId, null);
+      emitUndoChanged(); // an effect's open controls read their values again
       throw error;
     }
   };
@@ -1525,7 +1528,7 @@ function createBrowserElectronAPI() {
       if (!fx) return { success: true, chain: null };
       const sceneId = before.track.sceneId;
       const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
-      if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+      if (!plugins.setTrackMeta(pluginId, trackId, sceneId, after.track.meta)) return { success: false, error: 'The project could not be saved' };
       const named = press ?? step;
       const key = dragged && JSON.stringify([pid, trackId, dragged]);
       const last = undoStack.at(-1);
@@ -1541,7 +1544,7 @@ function createBrowserElectronAPI() {
       notifyTracks(pluginId, sceneId);
       audioEngine.syncTracks(plugins.listAllTracks());
       return { success: true, chain: fx };
-    });
+    }, undefined, dragged !== undefined);
     if (method === 'setTrackVolumeAutomation') {
       const points = volumeLaneFrom(args[1]);
       if (typeof points === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', `setTrackVolumeAutomation: ${points}`);
@@ -1553,7 +1556,7 @@ function createBrowserElectronAPI() {
         if (JSON.stringify(toVolumeLane(held)) === JSON.stringify(points)) return { success: true };
         const { sceneId } = before.track;
         const after = { ...before, track: { ...before.track, meta: points.length > 0 ? { ...meta, volumeLane: points } : meta } };
-        if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+        if (!plugins.setTrackMeta(pluginId, trackId, sceneId, after.track.meta)) return { success: false, error: 'The project could not be saved' };
         recordTrackCurve({ pluginId, sceneId, id: trackId, before, after }, step);
         notifyTracks(pluginId, sceneId);
         audioEngine.syncTracks(plugins.listAllTracks());
