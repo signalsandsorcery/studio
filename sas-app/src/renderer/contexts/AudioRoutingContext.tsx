@@ -88,6 +88,8 @@ interface AudioRoutingContextValue {
   inputDevices: AudioInputDeviceInfo[];
   /** True while a latency-calibration probe is running. */
   isCalibratingLatency: boolean;
+  /** The saved recording offset was measured with an older engine that placed recordings late on this system. */
+  latencyIsOld: boolean;
   /** True while an auto-gain probe is running (Phase 8.8). */
   isAutoSettingGain: boolean;
   /** Live input level (dBFS), updated by the renderer's polling loop. */
@@ -207,6 +209,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   );
   const [inputDevices, setInputDevices] = useState<AudioInputDeviceInfo[]>([]);
   const [isCalibratingLatency, setIsCalibratingLatency] = useState(false);
+  const [latencyIsOld, setLatencyIsOld] = useState(false);
   const [isAutoSettingGain, setIsAutoSettingGain] = useState(false);
   const [inputLevelDb, setInputLevelDb] = useState(-120);
   const [inputClipped, setInputClipped] = useState(false);
@@ -522,6 +525,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
           throw new Error(audioReplyFailureText(result, 'The latency offset could not be set'));
         }
         setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
+        setLatencyIsOld(false);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setError(plainError(msg));
@@ -556,6 +560,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       // Main already persisted to engine + store; update local config so
       // the UI reflects the change without an extra round-trip.
       setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
+      setLatencyIsOld(false);
       return samples;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -693,6 +698,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         }
         const latency = await window.electronAPI.audioDevice.getRecordingLatencyOffset();
         if (!cancelled && !latency.error) {
+          setLatencyIsOld(latency.measureAgain === true);
           setConfig((prev) => ({
             ...prev,
             recordingLatencyOffsetSamples: latency.samples ?? 0,
@@ -728,7 +734,9 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       void window.electronAPI.audioDevice
         .getRecordingLatencyOffset()
         .then((latency) => {
-          if (live && !latency.error) setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
+          if (!live || latency.error) return;
+          setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
+          setLatencyIsOld(latency.measureAgain === true);
         })
         .catch(() => undefined);
     });
@@ -838,6 +846,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
+      latencyIsOld,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,
@@ -862,6 +871,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
+      latencyIsOld,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,

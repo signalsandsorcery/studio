@@ -1273,6 +1273,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getRecordingLatencyOffset: () =>
       ipcRenderer.invoke('audioDevice:getRecordingLatencyOffset') as Promise<{
         samples: number;
+        measureAgain?: boolean;
         error?: string;
       }>,
     setRecordingLatencyOffset: (samples: number) =>
@@ -2811,6 +2812,8 @@ export interface ElectronAPI {
     onInputDeviceChanged: (callback: (deviceId: string) => void) => (() => void);
     getRecordingLatencyOffset: () => Promise<{
       samples: number;
+      /** The saved value was measured with an older engine that placed recordings late on this system. */
+      measureAgain?: boolean;
       error?: string;
     }>;
     setRecordingLatencyOffset: (samples: number) => Promise<{
