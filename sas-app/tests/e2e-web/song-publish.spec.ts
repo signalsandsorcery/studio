@@ -256,6 +256,8 @@ test('song-publish: every way between the scenes gets its transition by command,
   expect(made).toBe(2);
 
   await page.reload();
+  await page.getByRole('button', { name: 'Show arranger' }).click();
+  await page.getByTestId('arrangement-mode').click();
   await page.getByTestId('arrangement-tab-transitions').click();
   await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 2 with a transition');
   await publishDialog(page);
