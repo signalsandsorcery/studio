@@ -67,5 +67,19 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     await tool(page, 'remove_transition_option', { option: second });
     expect((await exported('None')).transitions, 'the second is taken away').toBe(0);
     expect((await listed()).map(({ made: options, chosen }) => [options.length, chosen]), 'the first is kept, not chosen').toEqual([[1, null], [0, null]]);
+
+    // The same by hand: the tab's own buttons, judged by the song file.
+    await page.getByTestId('arrangement-tab-transitions').click();
+    const ways = page.getByTestId('transition-pair');
+    await ways.nth(0).getByTestId('transition-made').getByRole('radio').click();
+    await expect(page.getByTestId('transitions-count')).toContainText('1 with a transition');
+    expect((await exported('By hand')).transitions, 'chosen in the tab').toBe(1);
+    await ways.nth(1).getByTestId('transition-make').click();
+    await expect(ways.nth(1).getByTestId('transition-made')).toHaveCount(1, { timeout: 30_000 });
+    expect((await exported('Made by hand')).transitions, 'made in the tab').toBe(2);
+    await ways.nth(0).getByTestId('transition-remove').click();
+    await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
+    expect((await exported('Deleted by hand')).transitions, 'deleted in the tab').toBe(1);
+    await expect(page.getByTestId('transition-problem')).toHaveCount(0);
   });
 });
