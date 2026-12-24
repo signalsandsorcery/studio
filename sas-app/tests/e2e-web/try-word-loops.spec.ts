@@ -148,7 +148,16 @@ test('try-word-loops: this page and the normal one, in one browser, leave each o
         else files.push(path + name);
       }
     };
-    await look(await navigator.storage.getDirectory(), '');
+    // A browser without such files keeps the sounds in databases.
+    await navigator.storage.getDirectory().then((folder) => look(folder, ''), () => undefined);
+    const tried = location.pathname.startsWith('/studio/try/');
+    for (const { name } of await indexedDB.databases()) {
+      if (name!.startsWith('try:') !== tried) continue;
+      const answer = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      const database = await answer(indexedDB.open(name!.replace('try:', '')));
+      for (const store of Array.from(database.objectStoreNames)) files.push(...(await answer(database.transaction(store).objectStore(store).getAllKeys())).map((key) => `${name}/${store}/${String(key)}`));
+      database.close();
+    }
     return { songs: (await binding.listProjects()).projects.map(({ id, name }) => `${name} ${id}`).sort(), files: files.sort() };
   });
   const make = (name: string) => page.evaluate((name) => (window as unknown as { electronAPI: { binding: { newProject(as: { name: string }): Promise<unknown> } } }).electronAPI.binding.newProject({ name }), name);
