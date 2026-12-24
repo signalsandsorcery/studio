@@ -1267,7 +1267,7 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       return {
         severity: 'error',
         title: 'No sound: audio output lost',
-        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so the new engine plays silently. ${remedy}`,
+        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so nothing can be heard. ${remedy}`,
         sticky: false,
       };
     }

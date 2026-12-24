@@ -478,6 +478,10 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         sticky: false,
       };
     case 'repaired':
+      // Nothing was damaged here: the drive did not answer for the last save, and the project is open as it was saved.
+      if (/could not be confirmed on the disk/.test(String(n.why))) {
+        return { severity: 'warning', title: 'Last save not confirmed', message: 'The disk did not confirm the last save before the project was closed unexpectedly. The next save tries again. If this comes back, save the project on another disk.', sticky: false };
+      }
       return { severity: 'info', title: 'Project repaired', message: 'A damaged part of the project was repaired on open.', sticky: false };
     case 'historyCut':
       return { severity: 'info', title: 'Undo history shortened', message: 'Older undo steps could not be read and were dropped.', sticky: false };

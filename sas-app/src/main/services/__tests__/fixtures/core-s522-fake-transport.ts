@@ -81,6 +81,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   loadingReads = 0;
   /** How long the last layer rings on after the last section: the engine's own length goes on to its end. */
   ringFrames = 0;
+  /** Where the last section ends, as a newer engine says it by itself. */
+  saysSongFrames: number | null = null;
   /** Every registered render fails (`{success: false}`). */
   failAllRenders = false;
   /** The next render of this track succeeds but is not registered (`registered: null, registerError`, render.rs). */
@@ -227,6 +229,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
       positionSeconds: this.cued.seek / RATE,
       lengthSeconds: this.lengthFrames() / RATE,
       lengthFrames: this.lengthFrames(),
+      ...(this.saysSongFrames === null ? {} : { songFrames: this.saysSongFrames }),
       sampleRate: RATE,
       loopRange: this.cued.loopEnd !== null ? { startFrame: 0, endFrame: this.cued.loopEnd } : null,
       tracks,
