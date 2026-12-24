@@ -165,6 +165,7 @@ const mockDbGet = jest.fn() as MockFn;
 // ── Import after mocks ───────────────────────────────────────────────
 
 import { PluginHostImpl } from '../plugin-host-impl';
+import { AiServiceError } from '../ai-refusal';
 import { PluginError } from '../../../shared/types/plugin-sdk.types';
 import type { ComposeProgressEvent } from '../../../shared/types/plugin-sdk.types';
 
@@ -285,7 +286,7 @@ describe('PluginHostImpl — composeScene / onComposeProgress / onEngineReady', 
   it('handles auth errors and throws PluginError(NOT_AUTHENTICATED)', async () => {
     host._setActiveSceneId('scene-1');
 
-    mockExecuteBulkAdd.mockRejectedValueOnce(new Error('Authentication failed, please log in'));
+    mockExecuteBulkAdd.mockRejectedValueOnce(new AiServiceError('SIGNED_OUT', 'Who are you?'));
 
     await expect(
       host.composeScene({ contractPrompt: 'Tech house' })
@@ -295,7 +296,7 @@ describe('PluginHostImpl — composeScene / onComposeProgress / onEngineReady', 
   it('handles token limit errors and throws PluginError(LLM_BUDGET_EXCEEDED)', async () => {
     host._setActiveSceneId('scene-1');
 
-    mockExecuteBulkAdd.mockRejectedValueOnce(new Error('Daily token quota exceeded'));
+    mockExecuteBulkAdd.mockRejectedValueOnce(new AiServiceError('MONTHLY_LIMIT', 'Enough for this month.'));
 
     await expect(
       host.composeScene({ contractPrompt: 'Drum and bass' })

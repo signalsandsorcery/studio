@@ -37,6 +37,7 @@ import {
   piOptionsFromToolUseRequest,
   toolUseResponseFromPI,
 } from './gemini-3-shim';
+import { limitReached, neverSignedIn, refusalOf, signInExpired } from './ai-refusal';
 
 /**
  * Build the standard auth headers for any gateway call.
@@ -233,7 +234,7 @@ export async function geminiChatCompletion(
     // NOT broadcast a global session-expired (that would force the login modal
     // without any network attempt).
     console.error('[GATEWAY_PROXY Main] No auth token available');
-    throw new Error('No authentication token available. Please log in.');
+    throw neverSignedIn();
   }
 
   // Transient upstream faults (Google 5xx, timeouts) are routine on the Pro
@@ -298,7 +299,7 @@ export async function geminiChatCompletion(
       if (response.status === 401) {
         console.error('[GATEWAY_PROXY Main] 401 Unauthorized - auth expired');
         notifyAuthExpired();
-        throw new Error('Authentication expired. Please log in again.');
+        throw signInExpired();
       }
 
       if (response.status === 429) {
@@ -329,10 +330,7 @@ export async function geminiChatCompletion(
           console.error('[GATEWAY_PROXY Main] Failed to send toast notification:', ipcError);
         }
 
-        if (detail && typeof detail === 'object' && detail.error) {
-          throw new Error(detail.message || 'Token limit exceeded');
-        }
-        throw new Error('Token limit exceeded. Please try again later.');
+        throw limitReached(detail);
       }
 
       if (!response.ok) {
@@ -353,7 +351,7 @@ export async function geminiChatCompletion(
           console.error('[GATEWAY_PROXY Main] 500 with auth-related body - treating as auth failure');
           notifyAuthExpired();
           retryable = false;
-          throw new Error('Authentication expired. Please log in again.');
+          throw signInExpired();
         }
 
         throw new Error(`Request failed: ${response.status} - ${errorText}`);
@@ -562,7 +560,7 @@ export async function getUserUsage(): Promise<any> {
   const token = await getValidAuthToken();
 
   if (!token) {
-    throw new Error('No authentication token available. Please log in.');
+    throw neverSignedIn();
   }
 
   const fetchUsage = (authToken: string): Promise<Response> =>
@@ -586,7 +584,7 @@ export async function getUserUsage(): Promise<any> {
   }
 
   if (response.status === 401) {
-    throw new Error('Authentication expired. Please log in again.');
+    throw signInExpired();
   }
 
   if (!response.ok) {
@@ -621,7 +619,7 @@ export async function geminiGenerateWithTools(
   if (!token) {
     // Missing token → inline "needs login", not a global session-expired broadcast.
     console.error('[GATEWAY_PROXY Main] No auth token available (geminiGenerateWithTools)');
-    throw new Error('No authentication token available. Please log in.');
+    throw neverSignedIn();
   }
 
   const url = `${GATEWAY_URL}${geminiNativeGenerateContentPath(request.model)}`;
@@ -660,7 +658,7 @@ export async function geminiGenerateWithTools(
     if (response.status === 401) {
       console.error('[GATEWAY_PROXY Main] 401 Unauthorized (tool-use) — auth expired');
       notifyAuthExpired();
-      throw new Error('Authentication expired. Please log in again.');
+      throw signInExpired();
     }
 
     if (response.status === 429) {
@@ -690,10 +688,7 @@ export async function geminiGenerateWithTools(
         console.error('[GATEWAY_PROXY Main] Failed to send token-limit toast:', ipcError);
       }
 
-      if (detail && typeof detail === 'object' && detail.error) {
-        throw new Error(detail.message || 'Token limit exceeded');
-      }
-      throw new Error('Token limit exceeded. Please try again later.');
+      throw limitReached(detail);
     }
 
     if (!response.ok) {
@@ -705,7 +700,7 @@ export async function geminiGenerateWithTools(
 
       if (isAuthRelatedError(response.status, errorText)) {
         notifyAuthExpired();
-        throw new Error('Authentication expired. Please log in again.');
+        throw signInExpired();
       }
 
       throw new Error(`Request failed: ${response.status} - ${errorText}`);
@@ -803,7 +798,7 @@ export async function geminiGenerateWithToolsPI(
   if (!token) {
     // Missing token → inline "needs login", not a global session-expired broadcast.
     console.error('[GATEWAY_PROXY Main] No auth token available (geminiGenerateWithToolsPI)');
-    throw new Error('No authentication token available. Please log in.');
+    throw neverSignedIn();
   }
 
   // Lazy-load pi-ai via the loader shim — see top-of-section note.
@@ -943,11 +938,11 @@ export async function geminiGenerateWithToolsPI(
         ) {
           notifyAuthExpired();
           trackGatewayRequest(false);
-          throw new Error('Authentication expired. Please log in again.');
+          throw signInExpired();
         }
         if (lower.includes('429') || lower.includes('quota') || lower.includes('limit')) {
           trackGatewayRequest(false);
-          throw new Error('Token limit exceeded. Please try again later.');
+          throw limitReached({ error: /(?:daily|monthly)_limit_exceeded/.exec(errMsg)?.[0] });
         }
         if (isTransientUpstream(errMsg, observedStatus) && attempt < RETRY_BACKOFFS_MS.length) {
           const wait = RETRY_BACKOFFS_MS[attempt];
@@ -995,7 +990,7 @@ export async function geminiGenerateWithToolsPI(
       stopped?.throwIfAborted();
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Don't retry auth/quota errors — those need user intervention.
-      if (/Authentication expired|Token limit exceeded/i.test(errorMessage)) {
+      if (refusalOf(error)) {
         console.error('[GATEWAY_PROXY Main] pi-ai generateContent failed', { error: errorMessage });
         trackGatewayRequest(false);
         throw error;

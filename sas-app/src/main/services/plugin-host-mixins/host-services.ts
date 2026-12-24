@@ -30,6 +30,7 @@ import { tryParseTimeSignature } from '../../../shared/utils/time-signature';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { canAnythingSound, noteObservedLevels, takeQuietProbe } from '../../../audio-engine/sound-activity';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
+import { panelErrorOf } from '../ai-refusal';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
@@ -230,17 +231,10 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
         model: resolveModelId(undefined),
       };
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
       if (!generationSignal()?.aborted) fireAnalytics((a) =>
         a.trackGenerationFailed(this.pluginId, error instanceof Error ? error.name : 'exception')
       );
-      if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {
-        throw new PluginError('LLM_BUDGET_EXCEEDED', msg);
-      }
-      if (msg.includes('Authentication') || msg.includes('log in')) {
-        throw new PluginError('NOT_AUTHENTICATED', msg);
-      }
-      throw new PluginError('LLM_UNAVAILABLE', `LLM generation failed: ${msg}`);
+      throw panelErrorOf(error, 'LLM generation failed');
     }
   }
 
@@ -255,17 +249,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
       const ask = (): Promise<LLMToolUseResponse> => llm.generateWithTools(request);
       return await (options?.signal ? withGenerationSignal(options.signal, ask) : ask());
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {
-        throw new PluginError('LLM_BUDGET_EXCEEDED', msg);
-      }
-      if (msg.includes('monthly_limit_exceeded') || msg.includes('Monthly token quota')) {
-        throw new PluginError('LLM_BUDGET_EXCEEDED', msg);
-      }
-      if (msg.includes('Authentication') || msg.includes('log in')) {
-        throw new PluginError('NOT_AUTHENTICATED', msg);
-      }
-      throw new PluginError('LLM_UNAVAILABLE', `LLM tool-use generation failed: ${msg}`);
+      throw panelErrorOf(error, 'LLM tool-use generation failed');
     }
   }
 

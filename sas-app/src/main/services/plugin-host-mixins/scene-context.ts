@@ -9,6 +9,7 @@ import {
   type LayerFamilyTag,
 } from '../../../music-engine/services/layer-family-resolver';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
+import { panelErrorOf, refusalOf } from '../ai-refusal';
 
 export interface ImportCandidateRow {
   id: string;
@@ -451,13 +452,7 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
 
-      // Map known error patterns to appropriate PluginError codes
-      if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {
-        throw new PluginError('LLM_BUDGET_EXCEEDED', msg);
-      }
-      if (msg.includes('Authentication') || msg.includes('log in')) {
-        throw new PluginError('NOT_AUTHENTICATED', msg);
-      }
+      if (refusalOf(error)) throw panelErrorOf(error, 'Composition failed');
 
       emitProgress({ phase: 'error', error: msg });
 
