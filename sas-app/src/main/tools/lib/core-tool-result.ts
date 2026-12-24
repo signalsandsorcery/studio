@@ -41,7 +41,7 @@ import type { OperationResult } from '../../../shared/types/tool-registry.types'
 import type { RemediationCategory } from '../../../shared/types/tool-result';
 import { mkRemediation } from '../../services/next-steps-engine';
 import { streamsPerSceneMessage, type CoreWriteFailure, PLUGIN_STILL_BUSY_MESSAGE } from '../../services/core-intents';
-import { isHandoffBusyDetails } from '../../../audio-engine/engine-busy';
+import { isHandoffBusyDetails, startWait } from '../../../audio-engine/engine-busy';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_FIX } from '../../services/database-file-refused';
 import { recordingRefusalMessage } from '../../services/store-recording-lab';
 
@@ -169,6 +169,10 @@ function mapCode(f: CoreWriteFailure, target: CoreTargetKind): Mapped {
       // S-675 (core S-672 / S-673, KI-75): a playback handoff between the arrangement and the scenes was under way.
       if (isHandoffBusyDetails(d)) {
         return { category: 'concurrent_mutation_rejected', error: 'playback_handoff', fix: 'Playback was being handed between the arrangement and the scenes: wait a moment (about 2 seconds), then retry the same call.', retryable: true };
+      }
+      {
+        const wait = startWait({ ok: false, errorCode: 'ENGINE_BUSY', details: d });
+        if (wait) return { category: 'concurrent_mutation_rejected', error: wait.why === 'soundsLoading' ? 'sounds_still_loading' : 'engine_not_ready', fix: `${wait.reason} Wait a moment, then retry the same call.`, retryable: true };
       }
       return { category: 'concurrent_mutation_rejected', error: 'engine_busy', fix: 'The engine is busy; retry the same call.', retryable: true };
     case 'PROJECT_CHANGED_WHILE_WAITING':

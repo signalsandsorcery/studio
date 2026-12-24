@@ -9,8 +9,8 @@ const mockRunDeckPlay = jest.fn();
 jest.mock('../../../ipc-handlers/deck', () => ({ runDeckPlay: (...a: unknown[]) => mockRunDeckPlay(...a) }));
 
 import { CORE_DECK_TOOL_HANDLERS } from '../core-deck-handlers';
-import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE } from '../../../../audio-engine/engine-busy';
-import { handoffBusyRemediation } from '../../lib/play-takeover-remediation';
+import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, START_WAITS } from '../../../../audio-engine/engine-busy';
+import { startWaitRemediation } from '../../lib/play-takeover-remediation';
 
 const deckPlay = CORE_DECK_TOOL_HANDLERS.deck_play;
 
@@ -26,7 +26,7 @@ describe('S-675: core deck_play remediation at the handler', () => {
       action: 'deck_play',
       message: `Failed to play deck 'loop-a': ${HANDOFF_BUSY_REFUSED_MESSAGE}`,
       error: ENGINE_BUSY_HANDOFF,
-      remediation: handoffBusyRemediation(),
+      remediation: startWaitRemediation(START_WAITS[0]),
     });
     expect(r.remediation?.retryable).toBe(true);
     expect(r.remediation?.reason).not.toMatch(/plugin/i);

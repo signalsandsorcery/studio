@@ -13,7 +13,7 @@ import { scheduleProjectSave } from '../services/debounced-project-save';
 import type { DeckId } from '../../shared/types/deck.types';
 import { applyTransportLoopWindow } from './loop-bars-sync';
 import { ENGINE_BUSY_PLUGIN_LOADING, type BridgeResult } from '../../audio-engine/bridge-interface';
-import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isEngineBusy, isHandoffBusy, isRenderRefusal } from '../../audio-engine/engine-busy';
+import { isEngineBusy, isRenderRefusal, NOT_READY, startWait } from '../../audio-engine/engine-busy';
 import { isSceneRenderInFlight } from '../../audio-engine/scene-render-activity';
 import { runUserIntent, userEventOptions, userExecuteOptions, userIntentHandler, userProvenance } from '../services/user-intent';
 import { DECK_B_RETIRED_CODE, DECK_B_RETIRED_MESSAGE } from '../tools/lib/deck-b-retired';
@@ -48,9 +48,11 @@ export const PLUGIN_BUSY_REFUSED_MESSAGE = 'A plugin is still loading — press 
  */
 export function calmStartRefusal(result: BridgeResult<unknown>): DeckPlayReply | null {
   if (isRenderRefusal(result)) return { success: false, error: RENDER_REFUSED_MESSAGE, code: 'TRANSITION_RENDER_IN_PROGRESS' };
-  // S-675: the engine core's playback handoff (`details.why: "handoff"`) is not a plugin loading. The legacy engine never sends it.
-  if (isHandoffBusy(result)) return { success: false, error: HANDOFF_BUSY_REFUSED_MESSAGE, code: ENGINE_BUSY_HANDOFF };
-  if (isEngineBusy(result)) return { success: false, error: PLUGIN_BUSY_REFUSED_MESSAGE, code: ENGINE_BUSY_PLUGIN_LOADING };
+  // The engine core says what a start waits for. A plugin is named only where the engine names one.
+  const wait = startWait(result);
+  if (wait) return { success: false, error: wait.words, code: wait.code };
+  if (result.errorCode === ENGINE_BUSY_PLUGIN_LOADING) return { success: false, error: PLUGIN_BUSY_REFUSED_MESSAGE, code: ENGINE_BUSY_PLUGIN_LOADING };
+  if (isEngineBusy(result)) return { success: false, error: NOT_READY.words, code: NOT_READY.code };
   return null;
 }
 

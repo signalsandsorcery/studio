@@ -509,6 +509,16 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     expect(result.current.leftDeck).toMatchObject({ isPlaying: true, isPlayLoading: false });
   });
 
+  it('a Play that came while the sounds still load is a quiet notice, no failure', async () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    const error = 'The sounds of this song are still loading. Try again in a moment.';
+    mockElectronAPI.deck.play.mockResolvedValueOnce({ success: false, error, code: 'ENGINE_BUSY_SOUNDS_LOADING' });
+    await act(async () => { await result.current.playDeck('left'); });
+    expect(toast.info).toHaveBeenCalledWith('One moment', error, 4000);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.leftDeck).toMatchObject({ isPlaying: false, isPlayLoading: false });
+  });
+
   it('late Stop warning cannot affect the next Play', async () => {
     const stop = deferred();
     mockElectronAPI.deck.stop.mockReturnValueOnce(stop.promise);

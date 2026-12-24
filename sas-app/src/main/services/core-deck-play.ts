@@ -24,7 +24,7 @@ import { playbackOwnerId } from './core-project-state';
 import { activeCoreDocument } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreDocument } from './core-document';
 import { shortId, traceSceneSwitchDecision } from '../../audio-engine/scene-switch-trace';
-import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isHandoffBusy } from '../../audio-engine/engine-busy';
+import { startWait } from '../../audio-engine/engine-busy';
 
 /** The core deck wire the module sends (the shared engine's mixin methods; a fake in the tests). */
 export interface CoreDeckEngine {
@@ -132,12 +132,13 @@ async function activateOnLoopA(engine: CoreDeckEngine, doc: CoreDocument, scene:
 }
 
 /**
- * S-675 (core S-672 / S-673, KI-75): a start the core refused during a playback handoff (`ENGINE_BUSY`,
- * `details.why: "handoff"`) is told as such, with a code the UI and the deck tools treat calmly (retry in a moment).
+ * A start the core refused for a moment (`ENGINE_BUSY`, `details.why`: a playback handoff, sounds that are still loading)
+ * is told as such, with a code the UI and the deck tools treat calmly (retry in a moment).
  * Any other refusal keeps the core's words and code.
  */
 function startRefusal(r: { error?: string; errorCode?: string; details?: unknown }, fallback: string, sceneId: string): CoreDeckReply {
-  if (isHandoffBusy({ ...r, ok: false })) return { success: false, error: HANDOFF_BUSY_REFUSED_MESSAGE, code: ENGINE_BUSY_HANDOFF, sceneId };
+  const wait = startWait({ ...r, ok: false });
+  if (wait) return { success: false, error: wait.words, code: wait.code, sceneId };
   return { success: false, error: r.error ?? fallback, ...(r.errorCode ? { code: r.errorCode } : {}), sceneId };
 }
 
