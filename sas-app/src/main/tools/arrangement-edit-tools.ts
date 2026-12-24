@@ -13,7 +13,7 @@
  * op could not apply.
  *
  * Placed treatments (S-094): arrangement_place_treatment /
- * arrangement_remove_treatment — the editor's treatment palette for agents.
+ * arrangement_remove_treatment — the treatments the editor can place, for agents.
  *
  * Copy / paste (S-097, D-048): arrangement_copy / arrangement_paste /
  * arrangement_delete_region / arrangement_duplicate — the editor's ⌘C / ⌘V /
@@ -942,7 +942,7 @@ export const arrangement_place_treatment: ToolDefinition = {
       'sas run arrangement_place_treatment -p instance="the drop" -p asset="impact" -p bar=1',
     ],
   },
-  description: `Place a TREATMENT on one layer in one instance of a LOCAL arrangement — the editor's treatment palette: fills, stutters, reverses, gaps, filter sweeps, tape stops, bar loops, crash / impact washes, and mix-assets hits / shots / risers. It plays in the arrangement, its exports and the cloud; linked copies of the instance play it too (alsoAffects). "replace" types silence the lane under them (two on one lane can't overlap); "add" types play on top.
+  description: `Place a TREATMENT on one layer in one instance of a LOCAL arrangement — what the editor can place: fills, stutters, reverses, gaps, filter sweeps, tape stops, bar loops, crash / impact washes, and mix-assets hits / shots / risers. It plays in the arrangement, its exports and the cloud; linked copies of the instance play it too (alsoAffects). "replace" types silence the lane under them (two on one lane can't overlap); "add" types play on top.
 INPUTS:
 - ${INSTANCE_INPUT} (or variantId) — the instance;
 - track by name ("kick"), trackId, or asset (a mix-assets layer by name — its type follows from the asset: hit → asset_hit, shot → asset_shot, riser → asset_riser);
