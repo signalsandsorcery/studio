@@ -18,6 +18,7 @@ import { scheduleProjectSave } from '../debounced-project-save';
 import { reRootSamplePath } from '../drum-kit-service';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { scanInstrumentLibrary, walkAudioFiles } from '../instrument-library-scan';
+import { assertPluginMayRead, readTextUpTo } from '../plugin-reads';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -648,6 +649,7 @@ export function InstrumentMethods<TBase extends GConstructor<PluginHostImplCore>
     if (typeof rootPath !== 'string' || rootPath.length === 0) {
       throw new PluginError('VALIDATION_ERROR', 'rootPath is required');
     }
+    await assertPluginMayRead(this.pluginId, rootPath, [this.getDataDirectory(), ...this.pickedPaths]);
     // S-223: the one walker — scanInstrumentLibrary walks with it too, so both see the same order.
     return walkAudioFiles(rootPath, options?.extensions ?? ['.wav'], options?.recursive ?? false);
   }
@@ -661,6 +663,7 @@ export function InstrumentMethods<TBase extends GConstructor<PluginHostImplCore>
     if (typeof root !== 'string' || root.length === 0) {
       throw new PluginError('VALIDATION_ERROR', 'root is required');
     }
+    await assertPluginMayRead(this.pluginId, root, [this.getDataDirectory(), ...this.pickedPaths]);
     return scanInstrumentLibrary(root, { refresh: opts?.refresh === true });
   }
 
@@ -669,16 +672,8 @@ export function InstrumentMethods<TBase extends GConstructor<PluginHostImplCore>
       throw new PluginError('VALIDATION_ERROR', 'absolutePath is required');
     }
 
-    const fs = await import('fs/promises');
-    try {
-      return await fs.readFile(absolutePath, 'utf8');
-    } catch {
-      // Missing file / permission / etc. — caller treats null as "not present".
-      // No throw because this is the expected idiom for "try to read optional
-      // metadata" (manifest.json, sibling .txt prompt). Validation errors
-      // (empty path above) still throw because those are caller bugs.
-      return null;
-    }
+    await assertPluginMayRead(this.pluginId, absolutePath, [this.getDataDirectory(), ...this.pickedPaths]);
+    return readTextUpTo(absolutePath);
   }
   };
 }

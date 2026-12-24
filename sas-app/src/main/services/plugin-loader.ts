@@ -135,7 +135,7 @@ function readManifest(folder: string, installPath: string): FoundPlugin | null {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
     const error = validateManifest(parsed, 'plugin.json');
-    return error ? refusedPlugin(folder, installPath, error, (parsed ?? {}) as Partial<PluginManifest>) : { manifest: parsed as PluginManifest, installPath };
+    return error ? refusedPlugin(folder, installPath, error, (parsed ?? {}) as Partial<PluginManifest>) : { manifest: { ...(parsed as PluginManifest), builtIn: false }, installPath };
   } catch (err: unknown) {
     return refusedPlugin(folder, installPath, `plugin.json can't be read: ${err instanceof Error ? err.message : String(err)}`);
   }

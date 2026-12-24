@@ -1222,8 +1222,9 @@ export interface PluginHost {
    * lazily discover available samples without round-tripping each
    * folder through `getSamples`.
    *
-   * Plugins MUST NOT use this to read paths outside their declared
-   * sample roots — the host may add path validation in a later release.
+   * An installed plugin may read the sample packs, its own data directory and
+   * what the user picked in its `showOpenDialog` since the app started; any
+   * other path throws `VALIDATION_ERROR`.
    *
    * @since SDK 1.2.0
    */
@@ -1239,8 +1240,9 @@ export interface PluginHost {
    * (`<id>.txt`). Plugins parse the returned string themselves so the
    * host stays content-agnostic.
    *
-   * Plugins MUST NOT use this to read paths outside their declared
-   * sample roots — the host may add path validation in a later release.
+   * An installed plugin may read the sample packs, its own data directory and
+   * what the user picked in its `showOpenDialog` since the app started; any
+   * other path throws `VALIDATION_ERROR`, as does a file above 16 MB.
    *
    * @since SDK 1.4.0
    */

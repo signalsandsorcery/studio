@@ -62,6 +62,12 @@ it('loads a class, an instance and a class that is only named', async () => {
   expect(list().sort()).toEqual([['@my-org/hello-world', 'active', undefined], ['@you/instance', 'active', undefined], ['named', 'active', undefined]]);
 });
 
+it('is not built in because its own file says so', async () => {
+  put('says-so', manifest('says-so', { builtIn: true }), template('says-so'));
+  await loadAllPlugins();
+  expect(registry.get('says-so')?.manifest.builtIn).toBe(false);
+});
+
 it('keeps every plugin that can\'t run in the list, with its reason, and never turns it on', async () => {
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
   fs.writeFileSync(path.join(outside, 'plugin.json'), JSON.stringify(manifest('linked')));

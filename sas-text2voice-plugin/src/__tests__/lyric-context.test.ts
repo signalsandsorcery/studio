@@ -90,6 +90,8 @@ describe('files', () => {
     expect(await readLyricFile(h, '/x/a.md')).toEqual(expect.objectContaining({ ok: true, name: 'a.md' }));
     expect(await readLyricFile(h, '/x/b.bin')).toEqual(expect.objectContaining({ ok: false, reason: 'not-text' }));
     expect(await readLyricFile(h, '/x/gone.txt')).toEqual(expect.objectContaining({ ok: false, reason: 'missing' }));
+    h.readTextFile = jest.fn(async (_: string): Promise<string> => { throw new Error('The file is too large to read as text: 20 MB, and 16 MB is the most.'); });
+    expect(await readLyricFile(h, '/x/a.md')).toEqual(expect.objectContaining({ ok: false, message: expect.stringContaining('“a.md” could not be read: The file is too large') }));
     expect(checkTextFile('﻿hello').ok).toBe(true);
   });
 
