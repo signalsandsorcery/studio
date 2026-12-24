@@ -12,7 +12,7 @@
  * Names and paths are hashed by default (the writers already hash document names, D8). The bundle also hashes, in
  * every record, any string holding the home folder's path, and a `plugin.stderr` record's text whole. A per-bundle
  * "Include names and paths" tick keeps the records as written and adds `names.json` (hash → name for the names the
- * app can offer, the open project's) and the home path to the manifest.
+ * app can offer, the open song's and its plug-ins') and the home path to the manifest.
  */
 
 import archiver from 'archiver';
@@ -37,8 +37,8 @@ export interface BundleOptions {
   homeDir: string;
   /** extra manifest members (versions, machine, mode, core's logInfo) */
   manifest: Record<string, unknown>;
-  /** names the app can resolve (project name, …); only written with includeNames */
-  names?: readonly string[];
+  /** what the logs scramble → the name to read there (the open song, its plug-ins); only written with includeNames */
+  names?: Readonly<Record<string, string>>;
   capBytes?: number;
   now?: () => Date;
 }
@@ -193,9 +193,9 @@ export async function buildDiagBundle(opts: BundleOptions): Promise<BundleResult
     if (opts.includeNames) manifest.homeDir = opts.homeDir;
     const written = opts.includeNames ? manifest : redactValue(manifest, opts.homeDir, opts.salt);
     archive.append(JSON.stringify(written, null, 2), { name: 'manifest.json' });
-    if (opts.includeNames && opts.names && opts.names.length > 0) {
+    if (opts.includeNames && opts.names && Object.keys(opts.names).length > 0) {
       const table: Record<string, string> = {};
-      for (const n of opts.names) if (n) table[hashName(opts.salt, n)] = n;
+      for (const [written, name] of Object.entries(opts.names)) table[hashName(opts.salt, written)] = name;
       archive.append(JSON.stringify(table, null, 2), { name: 'names.json' });
     }
     void archive.finalize();

@@ -1,6 +1,7 @@
 /** A missing plug-in is told by the name it had when it was loaded: the slot holds only its class id. */
 import type { CoreProjectModel } from '../core-document';
-import { coreNoticeNames } from '../core-notice-names';
+import { coreNoticeNames, openSongLogNames } from '../core-notice-names';
+import * as runtime from '../core-document-runtime';
 import { applyPlaybackNotice } from '../core-playback-notices';
 
 const EFFECT = 'a'.repeat(32), SYNTH = 'b'.repeat(32), UNKNOWN = 'c'.repeat(32);
@@ -32,4 +33,12 @@ it('says silent of an instrument and heard without it of an effect, and never sh
   expect(said('p1', 'Pad').toast?.message).toMatch(/^A plugin on "Pad" wasn't found .*its track is silent/);
   expect(said('v1', 'Vocal').toast?.message).toMatch(/^A plugin on "Vocal" wasn't found .*passes through without it/);
   expect(said('l1', 'Lead').issues[0]?.row).toEqual({ title: 'Plugin missing', message: expect.stringMatching(/^"Old Synth" wasn't found .*: this track is silent\.$/) });
+});
+
+it('says what the scrambled words in the logs were: the song and the plug-ins in it; nothing without a song', () => {
+  const open = jest.spyOn(runtime, 'activeCoreDocument');
+  open.mockReturnValue({ doc: { project: { ...model, name: 'My Song' } } } as unknown as ReturnType<typeof runtime.activeCoreDocument>);
+  expect(openSongLogNames()).toEqual({ 'My Song': 'My Song', [EFFECT]: 'Big Echo', [SYNTH]: 'Old Synth' });
+  open.mockReturnValue(null);
+  expect(openSongLogNames()).toEqual({});
 });
