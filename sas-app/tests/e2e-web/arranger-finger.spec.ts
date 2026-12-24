@@ -28,8 +28,10 @@ test('on a phone the Arranger has its tools under the thumb, and rows a finger c
     expect(box.x + box.width).toBeLessThanOrEqual(360);
     expect(box.y + box.height).toBeLessThanOrEqual(800);
   }
-  const names = await Promise.all(['Low', 'High'].map(async (name) => (await pane.getByText(name, { exact: true }).boundingBox())!));
-  expect(names[1]!.y - names[0]!.y, 'from one row to the next').toBe(40);
+  // Both at once: the page may still be scrolling to the Arranger.
+  const high = await pane.getByText('High', { exact: true }).elementHandle();
+  const apart = await pane.getByText('Low', { exact: true }).evaluate((low, high) => high!.getBoundingClientRect().y - low.getBoundingClientRect().y, high);
+  expect(apart, 'from one row to the next').toBeCloseTo(40, 1);
 
   await expect(pane.getByText('A2', { exact: true })).toHaveCount(0);
   await tools.getByRole('button', { name: 'Add' }).click();
