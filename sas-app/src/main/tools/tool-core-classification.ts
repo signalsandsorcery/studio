@@ -28,9 +28,9 @@ import { STORE_RECORDING_TOOLS, storeRecordingLab } from '../services/store-reco
 import { CORE_UI_COMMANDS, toolNameForCommand } from '../../shared/ui-commands/catalogue';
 
 export type CoreUnsupportedFamily =
-  | 'plugin-hosting' // instrument / FX loading, presets, editors, parameters (core B4)
-  | 'freeze-render' // freeze, scene renders, stems, audio export, previews, measurement
-  | 'arrangement' // the arrangement row and the arranger cloud (S7, ADR 0002 stage 2)
+  | 'plugin-hosting' // what is left of it: the automation of a plug-in's own parameter
+  | 'freeze-render' // what is left of it: the hand-off to Ableton Live
+  | 'arrangement' // what is left of it: the arranger cloud
   | 'decks' // deck controls the core does not serve: the clip launcher, scene loop markers (S-642 follow-ups)
   | 'recording' // recording/routing app adapters still pending
   | 'app-data' // chords, keys, lyrics, notes, goals, alt tracks, sound history (S6, C-8 homes)
@@ -45,9 +45,9 @@ export type CoreToolClass =
   | { core: 'unsupported'; family: CoreUnsupportedFamily; /** S-639 B7: the precise reason, where the family's words are not enough. */ note?: string };
 
 export const CORE_FAMILY_REASON: Readonly<Record<CoreUnsupportedFamily, string>> = {
-  'plugin-hosting': 'the new engine does not host instruments or effects yet',
-  'freeze-render': 'this render is not routed to the new engine yet (scene and track exports, MIDI export, previews and freezes are)',
-  arrangement: 'the arrangement is not served by the new engine yet',
+  'plugin-hosting': 'sweeping a parameter of an instrument or effect over a scene is not available yet',
+  'freeze-render': 'sending to Ableton Live is not available yet; export the audio instead (arrangement_export, or a scene or track by itself)',
+  arrangement: 'sending the arrangement to the cloud is not available yet; it is played, edited and exported here',
   decks: 'the clip launcher and scene loop markers are not served by the new engine yet',
   // S-871 P12 (D-714): the preview's words (src/shared/preview/preview-limitations.ts), lower-cased into the sentence
   recording: 'recording is coming in the next update (this preview cannot record audio or use the microphone yet)',
@@ -653,17 +653,17 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       'ableton_export_scene',
       'ableton_export_project',
       'ableton_clear_exports',
+      'arranger_export_ableton',
     ],
     no('freeze-render')
   ),
   ...each(
     [
-      // The cloud sync / push / share / status / Ableton hand-off (no sync or push pipeline on core projects yet) stay
+      // The cloud sync / push / share / status (no sync or push pipeline on core projects yet) stay
       // refused; the rest of the row is routed (CORE_ROUTED_TOOLS)
       'arranger_push',
       'arranger_create_draft',
       'arranger_status',
-      'arranger_export_ableton',
     ],
     no('arrangement')
   ),

@@ -159,7 +159,8 @@ export function AudioRoutingPanel(): JSX.Element {
     );
   }
 
-  const showError = error || localError;
+  // The answer to the last press: an older one of the audio setup must not stand in its place.
+  const showError = localError || error;
   const hasMultiplePairs = !!deviceCapabilities && deviceCapabilities.availablePairs.length > 1;
   // The stored pair is a preference kept across device switches; on a device
   // without it the engine plays on its fallback (1-2), so show what is
