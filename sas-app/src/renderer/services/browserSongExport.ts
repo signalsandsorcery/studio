@@ -103,9 +103,12 @@ export function fadeAtLimit(audio: AudioBuffer, from: number, song: number, fram
 
 /**
  * The planned song in one buffer. `tail` in seconds, or null for as long as it sounds. It is made part by part: all scenes in one
- * go take more than the square of the song's length, and the page stands still meanwhile.
+ * go take more than the square of the song's length, and the page stands still meanwhile. At each of the `cuts`, in frames, the
+ * song begins anew: nothing of what was before rings on there, it ends over 2 ms.
  */
-export async function renderSong(plan: SongPlan, tail: number | null, signal: AbortSignal, progress: (share: number, message: string) => void): Promise<SongSound> {
+export async function renderSong(
+  plan: SongPlan, tail: number | null, signal: AbortSignal, progress: (share: number, message: string) => void, cuts: readonly number[] = [],
+): Promise<SongSound> {
   if (plan.frames > LONGEST_SECONDS * RATE) throw Error(`A browser can write a song of up to ${LONGEST_SECONDS / 60} minutes. The desktop app writes longer ones.`);
   const audio = new AudioBuffer({ numberOfChannels: 2, sampleRate: RATE, length: plan.frames + Math.round((tail ?? TAIL_SECONDS) * RATE) });
   const parts = songParts(plan);
@@ -113,7 +116,9 @@ export async function renderSong(plan: SongPlan, tail: number | null, signal: Ab
   let done = 0;
   for (const [index, part] of parts.entries()) {
     progress(done / work, `part ${index + 1} of ${parts.length}`);
-    await mixInto(audio, plan, part, signal);
+    for (const start of [part.start, ...cuts.filter((cut) => cut > part.start && cut < part.end)]) {
+      await mixInto(audio, plan, part, signal, start, cuts.find((cut) => cut > start) ?? Infinity);
+    }
     done += part.end - part.start;
   }
   if (tail !== null) return { audio, from: 0, frames: audio.length };
@@ -122,25 +127,26 @@ export async function renderSong(plan: SongPlan, tail: number | null, signal: Ab
   return { audio, from: 0, frames };
 }
 
-/** Add one part of the song, with what its effects hold after it, to `audio`. */
-async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signal: AbortSignal): Promise<void> {
+const CUT_FRAMES = 96;
+/** Add one part of the song from `start` on, with what its notes and effects hold after it, to `audio`: nothing from `end` on. */
+async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signal: AbortSignal, start: number, end: number): Promise<void> {
   const layers = await makePart(plan, part, signal);
   // The effects hold the sound back a little: that much more is made, and left out of the file.
   const wait = Math.ceil(RATE * MOST_LATENCY_SECONDS);
-  const frames = Math.min(part.end + RING_SECONDS * RATE, audio.length) - part.start;
+  const frames = Math.min(part.end + RING_SECONDS * RATE, audio.length, end) - start;
   const ctx = new OfflineAudioContext(2, LEAD + frames + wait, RATE);
-  const mix = mixSong(ctx, ctx.destination, plan, layers, LEAD - part.start);
+  const mix = mixSong(ctx, ctx.destination, plan, layers, LEAD - start);
   try {
     if (!(await mix.ready())) throw Error('The ducking and curves could not be loaded. Try again.');
     signal.throwIfAborted();
     const from = Math.round(mix.latency * RATE);
     if (from > wait) throw Error('The effects hold the sound back too long.');
-    mix.start(LEAD - part.start, part.start);
+    mix.start(LEAD - start, start);
     const made = await renderOffline(ctx);
     signal.throwIfAborted();
     for (const channel of [0, 1]) {
       const [song, sound] = [audio.getChannelData(channel), made.getChannelData(channel)];
-      for (let i = 0; i < frames; i += 1) song[part.start + i] += sound[LEAD + from + i];
+      for (let i = 0; i < frames; i += 1) song[start + i] += sound[LEAD + from + i] * Math.min(1, (end - start - i) / CUT_FRAMES);
     }
   } finally {
     mix.close();

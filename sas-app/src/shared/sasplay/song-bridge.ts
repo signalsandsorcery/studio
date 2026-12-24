@@ -33,13 +33,13 @@ export const BRIDGE_BARS = [1, 2, 4];
 export const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** Over 2 ms the sound before ends and the transition begins, and at its end the next section begins at once. */
-export const EDGE = 96;
+/** Over 2 ms the transition begins and ends, and the next section begins at once. */
+const EDGE = 96;
 const HEAD_IN = 48;
 const clip = (value: number): number => Math.max(-32768, Math.min(32767, Math.round(value)));
 
-/** The transition with its edges, then `head`. `tail` is what would have followed the section before it. */
-export function withEdges(tail: Stereo, bridge: Stereo, head: Stereo): [Int16Array, Int16Array] {
+/** The transition with its edges, then `head`. */
+export function withEdges(bridge: Stereo, head: Stereo): [Int16Array, Int16Array] {
   const length = bridge[0].length;
   return [0, 1].map((c) => {
     const out = new Int16Array(length + head[c].length);
@@ -47,7 +47,7 @@ export function withEdges(tail: Stereo, bridge: Stereo, head: Stereo): [Int16Arr
     out.set(head[c], length);
     for (let i = 0; i < EDGE; i += 1) {
       const gain = Math.sin((Math.PI / 2) * ((i + 0.5) / EDGE));
-      out[i] = clip(out[i] * gain + (tail[c][i] ?? 0) * Math.cos((Math.PI / 2) * ((i + 0.5) / EDGE)));
+      out[i] = clip(out[i] * gain);
       out[length - 1 - i] = clip(out[length - 1 - i] * gain);
     }
     for (let i = 0; i < Math.min(HEAD_IN, head[c].length); i += 1) out[length + i] = clip((head[c][i] * (i + 1)) / HEAD_IN);
@@ -173,10 +173,42 @@ function levelled(context: BridgeContext, bridge: Stereo): { channels: Stereo; g
   return { channels: bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array], gainDb, quiet: false };
 }
 
+/** Hits are found in steps of 5 ms: where the sound's movement jumps to three times what it was. */
+const HOP = 240;
+const LEAST_MOVE = 0.005 * 32768;
+/** The places in frames where something is hit. */
+function hitsIn([left, right]: Stereo): number[] {
+  const power: number[] = [];
+  for (let from = 0; from + HOP < left.length; from += HOP) {
+    let sum = 0;
+    for (let i = from; i < from + HOP; i += 1) sum += ((left[i + 1] + right[i + 1] - left[i] - right[i]) / 2) ** 2;
+    power.push(sum);
+  }
+  const hits: number[] = [];
+  for (let at = 4; at < power.length; at += 1) {
+    const recent = power.slice(Math.max(0, at - 8), at).sort((a, b) => a - b);
+    if (power[at] > LEAST_MOVE ** 2 * HOP && power[at] > 3 * recent[recent.length >> 1] && at * HOP - (hits.at(-1) ?? -RATE) >= 20 * HOP) hits.push(at * HOP);
+  }
+  return hits;
+}
+
+/**
+ * How far the hits at the bar lines are off, in ms: the farthest of those that are meant for one. A hit more than a fifth of a
+ * beat away is another note of the rhythm. Null when fewer than two bar lines have a hit.
+ */
+export function offBeatMs(sound: Stereo, lines: readonly number[], beat: number): number | null {
+  const hits = hitsIn(sound);
+  const off = lines.flatMap((line) => {
+    const near = hits.map((hit) => hit - line).filter((away) => Math.abs(away) < beat / 5).sort((a, b) => Math.abs(a) - Math.abs(b));
+    return near.slice(0, 1);
+  });
+  return off.length < 2 ? null : Math.round((Math.max(...off.map(Math.abs)) / RATE) * 1000);
+}
+
 const UNREADABLE = 'The transition that came back cannot be used. Make another one.';
 
 /** Take the transition out of the service's answer, which has a bar of each side around it. */
-export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, now: Date): Promise<{ bridge: SongBridge; quiet: boolean }> {
+export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, beat: number, now: Date): Promise<{ bridge: SongBridge; quiet: boolean; offMs: number | null }> {
   const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source } = answer;
   if (typeof audio !== 'string' || !Array.isArray(place) || !place.every(Number.isInteger) || typeof model !== 'string' || typeof prompt !== 'string' || !/^[0-9a-f]{64}$/.test(String(source))) throw Error(UNREADABLE);
   let wav: Uint8Array;
@@ -191,11 +223,14 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
   const frames = context.gap[1] - context.gap[0];
   const have = Math.floor(Math.min(format.dataSize, wav.length - format.dataStart) / 4);
   if (format.audioFormat !== 1 || format.channels !== 2 || format.sampleRate !== RATE || format.bitsPerSample !== 16 || from < 0 || from + frames > have) throw Error(UNREADABLE);
-  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart + from * 4, frames * 4);
-  const cut = [0, 2].map((offset) => Int16Array.from({ length: frames }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  const view = new DataView(wav.buffer, wav.byteOffset + format.dataStart, have * 4);
+  const all = [0, 2].map((offset) => Int16Array.from({ length: have }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
+  const cut = all.map((side) => side.slice(from, from + frames)) as [Int16Array, Int16Array];
+  const lines = Array.from({ length: context.bars.gap + 1 }, (_, bar) => from + Math.round((bar * frames) / context.bars.gap));
   const { channels, gainDb, quiet } = levelled(context, cut);
   return {
     quiet,
+    offMs: offBeatMs(all, lines, beat),
     bridge: {
       channels,
       provenance: {
@@ -207,10 +242,10 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
 }
 
 /** What the musician listens to: up to two bars before, the transition, and two bars after, as in the published song. */
-export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, tail: Stereo, bar: number): Uint8Array<ArrayBuffer> {
+export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, bar: number): Uint8Array<ArrayBuffer> {
   const around = Math.round(2 * bar);
   const head = context.channels.map((side) => side.subarray(context.gap[1], context.gap[1] + around)) as [Int16Array, Int16Array];
-  const joined = withEdges(tail, channels, head);
+  const joined = withEdges(channels, head);
   return stereoWav(joined.map((side, c) => {
     const before = context.channels[c].subarray(Math.max(0, context.gap[0] - around), context.gap[0]);
     const out = new Int16Array(before.length + side.length);

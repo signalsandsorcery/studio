@@ -213,7 +213,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       const bridge = from >= 0 && from + 1 === to ? pieces[from].bridge : undefined;
       joins.push({
         from, to, bridge, id: `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`,
-        sound: bridge ? withEdges(cut(song.channels, at, at + frames), bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        sound: bridge ? withEdges(bridge.channels, scenes[to].sound.map((side) => side.subarray(0, frames)) as Stereo) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
       });
     }
   }

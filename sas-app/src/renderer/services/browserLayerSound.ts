@@ -3,7 +3,7 @@ import { barsToSeconds } from '../../shared/utils/time-signature';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { placed } from './browserFreezePlayback';
-import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { renderRinging, stemInputs, type RingingSound } from './browserFreezeRender';
 import type { BrowserPluginTrack } from './browserPluginState';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
 import { readTrackAudio, trackAudioOf } from './browserSamples';
@@ -20,16 +20,16 @@ export function layerSource(track: BrowserPluginTrack): unknown {
   return input.midiNotes?.length ? input : null;
 }
 
-/** The sound before its fader and effects, as long as the scene's loop. Null: nothing to play. */
-export async function renderLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number): Promise<AudioBuffer | null> {
+/** The sound before its fader and effects: the scene's loop, and what its last notes still sound after it. Null: nothing to play. */
+export async function renderLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number): Promise<RingingSound | null> {
   if (layerSource(track) === null) return null;
   try {
-    if (track.contentType === 'midi') return await renderTrackStem(track, scene, bpm, rate);
+    if (track.contentType === 'midi') return await renderRinging(track, scene, bpm, rate);
     const audio = trackAudioOf(track.meta);
     const decoder = new OfflineAudioContext(2, 1, rate);
     const sound = await decoder.decodeAudioData(await readTrackAudio(audio ?? null));
     const frames = Math.round(barsToSeconds(clampSceneBars(scene.bars), bpm, scene.timeSignature) * rate);
-    return placed(decoder, sound, frames, Math.round(((audio?.offset ?? 0) / (audio?.rate ?? rate)) * rate));
+    return { loop: placed(decoder, sound, frames, Math.round(((audio?.offset ?? 0) / (audio?.rate ?? rate)) * rate)) };
   } catch (error: unknown) {
     throw new TrackNotMade({ id: track.id, name: track.name }, toErrorMessage(error));
   }
@@ -37,10 +37,10 @@ export async function renderLayer(track: BrowserPluginTrack, scene: BrowserScene
 
 /** The layers made last, so that a jump in the song, or Play again, does not make them again. 25 layers of ten seconds. */
 const KEEP_BYTES = 96 * 1024 * 1024;
-const kept = new Map<string, { from: string; sound: AudioBuffer; bytes: number }>();
+const kept = new Map<string, { from: string; sound: RingingSound; bytes: number }>();
 
 /** As renderLayer, from the layers made last when nothing it is made from has changed. */
-export async function keptLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, render = renderLayer): Promise<AudioBuffer | null> {
+export async function keptLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, render = renderLayer): Promise<RingingSound | null> {
   const from = JSON.stringify([layerSource(track), scene.bars, scene.timeSignature, bpm, rate]);
   const had = kept.get(track.id);
   kept.delete(track.id);
@@ -50,7 +50,7 @@ export async function keptLayer(track: BrowserPluginTrack, scene: BrowserSceneRe
   }
   const sound = await render(track, scene, bpm, rate);
   if (!sound) return null;
-  kept.set(track.id, { from, sound, bytes: sound.length * sound.numberOfChannels * 4 });
+  kept.set(track.id, { from, sound, bytes: [sound.loop, sound.ring].reduce((sum, one) => sum + (one ? one.length * one.numberOfChannels * 4 : 0), 0) });
   let bytes = [...kept.values()].reduce((sum, one) => sum + one.bytes, 0);
   for (const [id, one] of kept) {
     if (bytes <= KEEP_BYTES || id === track.id) break;

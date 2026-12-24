@@ -92,7 +92,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
   const layers: Array<{ track: BrowserPluginTrack; sound: AudioBuffer }> = [];
   for (const track of tracks) {
     const sound = await renderLayer(track, scene, bpm, SCENE_RATE);
-    if (sound) layers.push({ track, sound });
+    if (sound) layers.push({ track, sound: sound.loop });
   }
   if (layers.length === 0) throw Error('This scene has nothing to hear yet.');
 

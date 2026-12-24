@@ -9,7 +9,7 @@
 import type { SceneCatalog } from '@signalsandsorcery/arranger-contract';
 import { makeMaster } from '../../shared/audio/master';
 import { writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
-import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, EDGE, readBridge, sha256Hex, stereoWav, type SongBridge, type SongPlace } from '../../shared/sasplay/song-bridge';
+import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, readBridge, type BridgeContext, type SongBridge, type SongPlace } from '../../shared/sasplay/song-bridge';
 import type { ArrangementIpcReply } from '../../shared/types/arrangement-editor.types';
 import { MOST_SONG_BYTES, type PublishedSong, type MadeTransition, type PublishedSongState, type SongJoin, type SongPublishing, type SongPublishRequest, type TransitionWish } from '../../shared/types/song-publish.types';
 import { toErrorMessage } from '../../shared/utils/error-message';
@@ -17,6 +17,7 @@ import { barsToQn, tryParseTimeSignature } from '../../shared/utils/time-signatu
 import { PRESET_VALUES } from '../components/arranger/arrangement-export-form';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { browserStorageKey } from './browserClerkLoader';
+import { stemInputs } from './browserFreezeRender';
 import { renderSong } from './browserSongExport';
 import { breathe, planSong, type SongPlan } from './browserSongMix';
 
@@ -25,6 +26,8 @@ const TITLE_LETTERS = 200;
 const STRETCH_MS = 12;
 const SONG_ID = /^[0-9A-Za-z]{16}$/;
 const CHECK_AGAIN_SECONDS = 15;
+/** Hits farther from the beat than this are heard as late or early. */
+const MOST_OFF_MS = 20;
 
 const WORDS = {
   signIn: 'Sign in to publish a song.',
@@ -128,8 +131,8 @@ interface Made extends MadeTransition {
   bridge: SongBridge;
   /** One bar and the tempo it was made for: at another tempo it is off the beat. */
   bar: number;
-  /** The sound it was made for. */
-  context: string;
+  /** The two sections it was made for. */
+  around: string;
 }
 interface Place extends SongPlace { id: string; from: string; to: string; meter: string; blocked?: string; first: string; second: string }
 
@@ -148,6 +151,10 @@ function placesOf(plan: SongPlan, soundFrames: number): Place[] {
     return { id: `${before.instanceId}>${after.instanceId}`, from: pieces[index].name, to: next.name, start, at, end, bar, meter: before.meter, blocked, first: before.sceneId, second: after.sceneId };
   });
 }
+
+/** All that the two sections are made from. */
+const around = ({ project: { scenes }, layers, bpm }: SongPlan, { first, second }: Place): string =>
+  JSON.stringify([bpm, scenes[first], scenes[second], layers.filter(({ track }) => track.sceneId === first || track.sceneId === second).map(({ track }) => [track, stemInputs(track)])]);
 
 /** The first section's chords go on through the transition. */
 function chordsFor({ scenes }: BrowserProjectState, place: Place, bars: number): { keys: { from: string; to: string }; chords: string[] } {
@@ -204,9 +211,9 @@ export class BrowserSongPublish implements SongPublishing {
     }
   };
 
-  /** The song mixed and as loud as other songs, as 16-bit sound. */
-  private async sound(plan: SongPlan, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<Sound> {
-    const { audio, from, frames } = await this.render(plan, null, signal, (share, message) => progress(60 * share, `Mixing the song: ${message}`));
+  /** The song mixed and as loud as other songs, as 16-bit sound. At each of the `cuts` it begins anew. */
+  private async sound(plan: SongPlan, cuts: readonly number[], progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<Sound> {
+    const { audio, from, frames } = await this.render(plan, null, signal, (share, message) => progress(60 * share, `Mixing the song: ${message}`), cuts);
     const { targetLufs, ceilingDbtp } = PRESET_VALUES.streaming;
     const mixed = [0, 1].map((c) => audio.getChannelData(c).subarray(from, from + frames));
     const { channels } = await makeMaster(mixed, RATE, { targetLufs, ceilingDbtp, bitDepth: 32 }, this.pace(progress, signal, 60, 75, 'Making it as loud as other songs'));
@@ -226,13 +233,11 @@ export class BrowserSongPublish implements SongPublishing {
   }
 
   private async make(plan: SongPlan, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }> {
-    const channels = await this.sound(plan, progress, signal);
-    const places = placesOf(plan, channels[0].length);
+    const places = placesOf(plan, plan.frames);
     const chosen = places.map((place) => this.chosen(plan.project.projectId, place));
-    let changed = false;
-    for (const [index, one] of chosen.entries()) {
-      if (one) changed ||= one.context !== await sha256Hex(stereoWav(bridgeContext(channels, places[index], one.bars).channels));
-    }
+    const changed = chosen.some((one, index) => one && one.around !== around(plan, places[index]));
+    // A transition stands where the section before it would ring on: the one after it begins without that.
+    const channels = await this.sound(plan, places.flatMap(({ at }, index) => (chosen[index] ? [at] : [])), progress, signal);
     const pieces = songPieces(plan, channels[0].length).map((piece, index) => ({ ...piece, bridge: chosen[index]?.bridge }));
     const { bytes } = await writePlayerSong({ channels, pieces, frames: plan.frames, bpm: plan.bpm }, this.pace(progress, signal, 75, 95, 'Writing the song'));
     signal.throwIfAborted();
@@ -291,20 +296,21 @@ export class BrowserSongPublish implements SongPublishing {
       if (navigator.onLine === false) return fail('You are offline, so no transition was made.', 'OFFLINE');
       const { project, catalog, bpm } = read.data;
       const plan = this.plan(project, catalog, bpm, RATE);
-      const key = JSON.stringify([project, bpm, plan.lowered, plan.layers, plan.parts]);
+      const key = JSON.stringify([project, bpm, plan.lowered, plan.layers, plan.parts, plan.layers.map(({ track }) => stemInputs(track))]);
       if (this.finished?.key !== key) {
         this.finished = null;
-        this.finished = { key, channels: await this.sound(plan, (_, message) => progress(message), signal) };
+        const cuts = placesOf(plan, plan.frames).map(({ at }) => at);
+        this.finished = { key, channels: await this.sound(plan, cuts, (_, message) => progress(message), signal) };
       }
       const { channels } = this.finished;
       const place = placesOf(plan, channels[0].length).find(({ id }) => id === wish.join);
       if (!place) return fail('These sections do not follow each other any more.');
       if (place.blocked) return fail(place.blocked);
       const context = bridgeContext(channels, place, wish.bars);
-      const { contentType, body, contextSha256 } = await bridgeRequest(context, { type: wish.type, bpm, meter: place.meter, ...chordsFor(project, place, wish.bars) });
+      const { contentType, body } = await bridgeRequest(context, { type: wish.type, bpm, meter: place.meter, ...chordsFor(project, place, wish.bars) });
       progress('Waiting for the transition');
       signal.throwIfAborted();
-      return await this.ask(project.projectId, place, wish, { contentType, body, contextSha256, context, tail: channels.map((side) => side.subarray(place.at, place.at + EDGE)) as Sound }, signal);
+      return await this.ask(project.projectId, place, wish, { contentType, body, context, bpm, around: around(plan, place) }, signal);
     } catch (error) {
       if (signal.aborted) return fail('No transition was made.', 'CANCELLED');
       return fail(toErrorMessage(error));
@@ -313,7 +319,7 @@ export class BrowserSongPublish implements SongPublishing {
 
   private async ask(
     projectId: string, place: Place, { join, type, bars }: TransitionWish,
-    { contentType, body, contextSha256, context, tail }: Awaited<ReturnType<typeof bridgeRequest>> & { context: ReturnType<typeof bridgeContext>; tail: Sound }, signal: AbortSignal,
+    { contentType, body, context, bpm, around: sections }: { contentType: string; body: Uint8Array<ArrayBuffer>; context: BridgeContext; bpm: number; around: string }, signal: AbortSignal,
   ): ReturnType<SongPublishing['makeTransition']> {
     let response: Response;
     try {
@@ -328,12 +334,16 @@ export class BrowserSongPublish implements SongPublishing {
       console.warn('[publish] no transition', response.status, answer.detail);
       return fail(transitionRefusal(response.status));
     }
-    const { bridge, quiet } = await readBridge(answer, context, new Date());
+    const { bridge, quiet, offMs } = await readBridge(answer, context, (60 * RATE) / bpm, new Date());
+    const notes = [
+      ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
+      ...(quiet ? ['Much quieter than its sections.'] : []),
+    ];
     this.count += 1;
     const id = `transition-${this.count}`;
-    const sound = new Blob([bridgeAudition(context, bridge, tail, place.bar)], { type: 'audio/wav' });
+    const sound = new Blob([bridgeAudition(context, bridge, place.bar)], { type: 'audio/wav' });
     this.keep(projectId, join, ({ all }) => ({
-      all: [...all, { id, type, bars, sound, bridge, bar: place.bar, context: contextSha256, note: quiet ? 'Much quieter than its sections' : undefined }],
+      all: [...all, { id, type, bars, sound, bridge, bar: place.bar, around: sections, note: notes.join(' ') || undefined }],
       chosen: id,
     }));
     const usage = answer.audio_usage_info as { daily_transitions_used?: unknown; daily_transition_limit?: unknown } | undefined;
