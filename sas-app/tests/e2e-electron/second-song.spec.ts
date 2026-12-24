@@ -65,14 +65,12 @@ test.describe('The second song of a session, in the same window', () => {
   test.skip(!isolatedWithPlugins, 'Dedicated isolated native runner with a plug-in scan required');
 
   test.beforeAll(() => {
-    // Add Track and Create by hand ask for a signed-in user: the profile has none, and this stands in for one.
-    process.env.E2E_TEST_MODE = 'true';
     process.env.MOCK_LLM_BACKEND = '1'; process.env.MOCK_LLM_FIXTURE_FILE = ANSWERS;
     writeFileSync(ANSWERS, JSON.stringify({ answers: [{ when: 'Select the best Surge XT preset category', content: 'Keys' }, { when: '', content: JSON.stringify({
       meta: { role: 'keys', key: 'C', mode: 'major', bars: 1, time_signature: '4/4', swing: 0 },
       notes: Array.from({ length: 4 }, (_, beat) => ({ pitch: 60, start_qn: beat, dur_qn: 0.9, vel: 100, startBeat: beat, durationBeats: 0.9, velocity: 100 })) }) }] }));
   });
-  test.afterAll(() => { delete process.env.E2E_TEST_MODE; delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
+  test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
 
   test('everything a musician does each day works in it as in the first, and in the first again', async ({ page, electronApp }, info) => {
     test.setTimeout(170_000);
