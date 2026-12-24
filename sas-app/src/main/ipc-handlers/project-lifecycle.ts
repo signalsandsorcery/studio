@@ -16,7 +16,7 @@ import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
-import { isCoreProjectId, isSasprojectPath, isWebSongPath, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
+import { isCoreProjectId, isLegacyProjectPath, isSasprojectPath, isWebSongPath, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 /**
@@ -483,8 +483,12 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         if (opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported' as const, warnings: opened.warnings };
       }
-      // D-672: a .sas / .sasproj (or anything not a package) is refused before it is read; no converter ships.
+      // A .sas / .sasproj is refused before it is read; no converter ships. Any other folder or file is no old
+      // project, and is not called one (on Windows this window offers folders only, so a wrong one is a slip away).
       const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+      if (!isLegacyProjectPath(sourcePath)) {
+        return { success: false, errorCode: 'NOT_A_PACKAGE', error: `That is not a ${APP_DISPLAY_NAME} project. Choose a folder whose name ends in .${SASPROJECT_EXTENSION}.`, warnings: [] };
+      }
       return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY, warnings: [] };
     } catch (error: unknown) {
       console.error('[IPC] ❌ project:open error:', error);

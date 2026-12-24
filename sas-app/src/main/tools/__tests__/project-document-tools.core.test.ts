@@ -22,7 +22,7 @@ jest.mock('../../services/core-project-state', () => ({ getCurrentCoreProject: (
 
 const mockClose = jest.fn();
 jest.mock('../../services/core-project-session', () => ({
-  REFUSE_LEGACY_IN_CORE_ONLY: 'This project uses the retired engine format; open the converted copy (its .sasproject package). Nothing was opened or changed.',
+  REFUSE_LEGACY_IN_CORE_ONLY: 'This project was made with version 5.1 or earlier. This version cannot open or convert it yet. Nothing was opened or changed.',
   LEGACY_PROJECT_REFUSED_CODE: 'LEGACY_REFUSED',
   closeCoreProject: (...a: unknown[]) => mockClose(...a),
 }));
@@ -122,7 +122,7 @@ describe('project_open: the core fork', () => {
       const r = await project_open.handler({ path: file });
       expect(r.success).toBe(false);
       expect(r.error).toBe('LEGACY_REFUSED');
-      expect(r.message).toMatch(/^This project uses the retired engine format; open the converted copy/);
+      expect(r.message).toMatch(/^This project was made with version 5\.1 or earlier\. This version cannot open or convert it yet\./);
       expect(fs.readFileSync(file).equals(before)).toBe(true);
       expect(fs.statSync(file).mtimeMs).toBe(stat.mtimeMs);
     }

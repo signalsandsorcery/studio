@@ -117,13 +117,13 @@ import { adoptSavedCopy, documentSaveMark, markDocumentSaved, releaseClosedDocum
 
 /** doc 12 §1.1: a legacy project (DB row or `.sas`) under `core-only`. */
 /** D-672: the app ships no converter; a legacy project is refused, its file untouched. */
-export const REFUSE_LEGACY_IN_CORE_ONLY = 'This project uses the retired engine format; open the converted copy (its .sasproject package). Nothing was opened or changed.';
+export const REFUSE_LEGACY_IN_CORE_ONLY = 'This project was made with version 5.1 or earlier. This version cannot open or convert it yet. Nothing was opened or changed.';
 /** D-672: the error code every legacy-project refusal carries (tools, HTTP, IPC). */
 export const LEGACY_PROJECT_REFUSED_CODE = 'LEGACY_REFUSED' as const;
 /** doc 12 §1.1: the chip and tooltip of a legacy project in `core` mode. */
 export const LEGACY_ENGINE_LABEL = 'Legacy engine';
 export const LEGACY_ENGINE_TOOLTIP =
-  'This project was made before the new engine. It keeps working on the old engine. There is no converter.';
+  'This project was made with version 5.1 or earlier. This version cannot open or convert it yet.';
 
 /** doc 12 §2.2 Quit and §8.1: the close is bounded (10 s) so a wedged core can never hold the quit. */
 export const CORE_QUIT_CLOSE_BOUND_MS = 10_000;
