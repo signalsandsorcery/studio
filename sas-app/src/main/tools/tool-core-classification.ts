@@ -216,6 +216,11 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   // S-593: "Hear without" (core-ui-parity-tools.ts, core-only), the core's arrangement.setHearWithout session switch
   'arrangement_set_hear_without',
   'arrangement_export_cancel',
+  // The transitions between the arrangement's scenes (core/core-song-transitions.ts)
+  'list_transition_pairs',
+  'generate_transition_options',
+  'select_transition',
+  'remove_transition_option',
   // S-636 (D-499): the arrangement edit tools on the core's arrangement (one handler body, core-shared-route.ts), the
   // scene level (the core's scene strip) and the cloud draft feedback / remix (the gateway only)
   'arrangement_get',
@@ -480,6 +485,10 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
   'arrangement_loop_instance',
   'arrangement_set_hear_without',
   'arrangement_export_cancel',
+  // Kept beside the project. Making one is not here: it may render the layers' stems into the package.
+  'list_transition_pairs',
+  'select_transition',
+  'remove_transition_option',
   'audio_test_tone',
   'audio_list_devices',
   'audio_get_current_device',

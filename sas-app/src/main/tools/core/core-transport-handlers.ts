@@ -19,6 +19,7 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import type { TransitionRenderLock } from '../../services/transition-render-lock';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
@@ -45,7 +46,8 @@ import {
   stempackTitleOf,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
-import { checkPlayerSong, type PlayerSongReport } from '../../services/arranger/player-song-export';
+import { checkPlayerSong, type PlayerSongReport, type SceneMixes } from '../../services/arranger/player-song-export';
+import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
@@ -631,6 +633,9 @@ const defaultStempackSource: CoreStempackSource = {
 };
 let stempackSource: CoreStempackSource = defaultStempackSource;
 
+/** The open arrangement's sections and tempo. */
+export const coreSongTimeline = (t: CoreArrangementTarget): ReturnType<CoreStempackSource['timeline']> => stempackSource.timeline(t);
+
 /** Test seam: replace where the stem package reads the arrangement's timeline (null restores the core read). */
 export function _setCoreStempackSourceForTests(s: CoreStempackSource | null): void {
   stempackSource = s ?? defaultStempackSource;
@@ -902,6 +907,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           const songSeconds = songEnd.data / Math.max(1, s.data.sampleRate);
           // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
+          let transitions: Awaited<ReturnType<typeof coreSongTransitions.bridges>> | null = null;
+          let cuts: number[] = [];
           if (wantsPack || wantsSong) {
             let what = wantsPack ? 'STEMPACK_FAILED' : 'SASPLAY_FAILED';
             const tl = await stempackSource.timeline(t);
@@ -910,7 +917,13 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               // Each refuses what its format cannot carry, before the render.
               if (wantsPack) stempackTimeline(tl.data);
               what = 'SASPLAY_FAILED';
-              if (wantsSong) checkPlayerSong(tl.data);
+              if (wantsSong) {
+                const now = coreTransitionSong(t, tl.data);
+                transitions = await coreSongTransitions.bridges(now);
+                checkPlayerSong(tl.data, transitions.bridges);
+                const { inSong } = transitions;
+                cuts = now.sections.flatMap(({ sceneId, start }, index) => (inSong.some(({ from, to }) => from === now.sections[index - 1]?.sceneId && to === sceneId) ? [start] : []));
+              }
             } catch (err: unknown) {
               return { ok: false, error: `${what}: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
             }
@@ -944,7 +957,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             } catch { return false; }
           };
           // S-877: `transient` outputs are the stem package's sources the user did not ask for as files (removed after).
-          const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: ArrangementExportSummary['files'][number]['kind']; label: string; transient?: true }> = [];
+          const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: ArrangementExportSummary['files'][number]['kind']; label: string; transient?: true; sceneId?: string }> = [];
           // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
           // afterwards when it was not asked for itself), as on the legacy engine.
           // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
@@ -971,6 +984,15 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label });
             }
           }
+          // A song that begins anew at a transition is put together from its scenes. Those files are the song's only.
+          if (cuts.length) {
+            for (const { sceneId, ...output } of sceneOutputs(s.data.tracks, (index) => names.fileOf(`Scene ${index + 1} alone`))) outputs.push({ ...output, sceneId, kind: 'stem', label: 'Scene' });
+          }
+          const isScene = new Set(outputs.flatMap((o) => (o.sceneId === undefined ? [] : [path.resolve(o.path)])));
+          const dropScenes = (): void => {
+            for (const file of isScene) fs.rmSync(file, { force: true });
+            for (let at = files.length - 1; at >= 0; at -= 1) if (isScene.has(path.resolve(files[at].path))) files.splice(at, 1);
+          };
           const masterPath = masterSpec
             ? names.fileOf(`Master (${masterSpec.presetLabel} ${masterSpec.targetLufs} LUFS, ${masterSpec.bitDepth === 32 ? '32f' : `${masterSpec.bitDepth}-bit`}${masterSpec.sampleRate ? `, ${masterSpec.sampleRate / 1000} kHz` : ''})`)
             : null;
@@ -1084,6 +1106,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             sampleRate: f.sampleRate,
             peakDbfs: f.peakDb,
           }));
+          if (done.data.status !== 'done') dropScenes();
+          if (done.data.status !== 'done' && files.length === 0) {
+            discard();
+            return { ok: false, error: signal.aborted || done.data.status === 'cancelled' ? CANCELLED_RENDER : `The render ${done.data.status}: ${done.data.error ?? done.data.status}` };
+          }
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
           const warnings = [
             ...(notWritten ? [notWritten] : []),
@@ -1168,7 +1195,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               return { trackId, role: scoreRoleOf(c?.role ?? null), panelId: c?.panelId ?? null };
             };
             const sceneName = new Map(catalog.scenes.map((x) => [String(x.id), x.name]));
-            const packStems = outputs.filter((o) => o.kind === 'stem').map((o) => {
+            const packStems = outputs.filter((o) => o.kind === 'stem' && o.sceneId === undefined).map((o) => {
               if (o.busKeys) {
                 const busKey = o.busKeys[0];
                 const panel = busKey.slice(busKey.indexOf('|') + 1);
@@ -1238,6 +1265,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               song = await writeInThread('writePlayerSongFile', {
                 file: path.join(folder, `${name}.sasplay`),
                 mixWav: names.mixPath,
+                ...(cuts.length ? { scenes: { files: outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }])), cuts } satisfies SceneMixes } : {}),
+                bridges: transitions?.bridges,
                 timeline: packTimeline,
                 sceneNames: new Map(coreSceneCatalog(t.doc.project).scenes.map((x) => [String(x.id), x.name])),
                 resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
@@ -1245,6 +1274,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 signal,
                 onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
               });
+              dropScenes();
+              if (transitions?.changed) warnings.push('The music around a transition has changed since it was made. Listen to it in the song file.');
               files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
             } catch (err: unknown) {
               discard();
@@ -1275,7 +1306,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,
-                ...(song ? { sasplay: song } : {}),
+                ...(song ? { sasplay: { ...song, transitions: transitions?.bridges.size ?? 0 } } : {}),
                 nullTest: null,
                 monoContent: null,
                 abletonBundle: null,
@@ -1306,6 +1337,66 @@ const exportTool: CoreTransportToolHandler = async (params) => {
  * starts; during the render: the core job is cancelled); the job then ends failed with `CANCELLED: ...`, as the
  * legacy export's does, and its folder is removed.
  */
+/** What the engine renders so that each scene is a file of its own: together they are the mix. */
+function sceneOutputs(tracks: CoreArrangementState['tracks'], fileOf: (index: number) => string): { sceneId: string; path: string; busKeys?: string[]; trackKeys?: string[] }[] {
+  const sceneOf = (key: string): string => key.slice(0, key.indexOf('|'));
+  const ids = [...new Set(tracks.map(({ trackKey }) => sceneOf(trackKey)))];
+  return ids.map((sceneId, index) => {
+    const own = tracks.filter(({ trackKey }) => sceneOf(trackKey) === sceneId);
+    const busKeys = [...new Set(own.flatMap(({ busKey }) => (busKey === null ? [] : [busKey])))];
+    const trackKeys = own.filter(({ busKey }) => busKey === null).map(({ trackKey }) => trackKey);
+    return { sceneId, path: fileOf(index), ...(busKeys.length ? { busKeys } : {}), ...(trackKeys.length ? { trackKeys } : {}) };
+  });
+}
+
+/**
+ * The song as it is in its player's file, without writing one: what a transition is made from. It takes the export's place, so
+ * the two never render at once, and arrangement_export_cancel stops it as well. Throws in words.
+ */
+export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal): Promise<[Int16Array, Int16Array]> {
+  if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error('An export is rendering. Make the transition when it has ended.');
+  const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
+  activeCoreExport = run;
+  const stop = AbortSignal.any([signal, run.abort.signal]);
+  let folder: string | null = null;
+  try {
+    const tool = await mastering.tool();
+    if (!tool) throw Error('sas-audio-tool is not installed: restart S&S, then try again.');
+    say('Rendering the layers');
+    const stems = await ensureCoreStems(t, (done, total) => say(`Rendering the layers (${done} of ${total})`), defaultLock, stop);
+    stop.throwIfAborted();
+    if (!stems.ok) throw Error(stems.error);
+    const need = layersNeedingStems(stems.data.state);
+    if (need.length) throw Error(`${need.length} of the song's layers could not be rendered. Play the arrangement once, then try again.`);
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-song-'));
+    const here = folder;
+    const outputs = sceneOutputs(stems.data.state.tracks, (index) => path.join(here, `scene-${index + 1}.wav`));
+    run.phase = 'render';
+    say('Mixing the song');
+    const done = await runCoreRender({ outputs: outputs.map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: 0 }, {
+      signal: stop,
+      onStarted: (jobId) => { run.renderJobId = jobId; },
+      onProgress: (share) => say(`Mixing the song (${Math.round(100 * share)} percent)`),
+      pendingWaitMs: exportTiming?.pendingWaitMs ?? CORE_EXPORT_PENDING_WAIT_MS,
+      ...(exportTiming?.pollMs !== undefined ? { pollMs: exportTiming.pollMs } : {}),
+    });
+    stop.throwIfAborted();
+    if (!done.ok) throw Error(done.error);
+    if (done.data.status !== 'done') throw Error(done.data.error ?? 'The song could not be mixed.');
+    run.phase = 'master';
+    return await writeInThread('songSound', {
+      file: path.join(folder, 'song'), timeline, scenes: { files: outputs.map(({ sceneId, path: wav }) => ({ sceneId, wav })), cuts },
+      resample: (input, output, rate, sig) => mastering.resample(tool, input, output, rate, sig),
+      master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(tool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+      signal: stop,
+      onProgress: (_, what) => say(what),
+    });
+  } finally {
+    if (activeCoreExport === run) activeCoreExport = null;
+    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 const exportCancel: CoreTransportToolHandler = async (params) => {
   const action = 'arrangement_export_cancel';
   const asked = typeof params.jobId === 'string' && params.jobId !== '' ? params.jobId : null;

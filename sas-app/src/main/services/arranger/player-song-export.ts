@@ -1,30 +1,47 @@
 /**
  * The arrangement as one file for the song player (.sasplay): the printed mix, as loud as a streaming master, written by the
- * same writer as a song that the Web publishes (shared/sasplay/player-song.ts), with its limits and its words. Transitions
- * made by the account's service are the Web's own and are not in it.
+ * same writer as a song that the Web publishes (shared/sasplay/player-song.ts), with its limits and its words.
+ *
+ * A transition stands where one scene goes over into the next, so the next one begins without what rang on from before. The
+ * mix has that in it: for such a song the engine renders each scene alone, and they are put together here.
  */
 import * as fs from 'fs';
-import { fitPieces, pieceName, writePlayerSong, type SongPiece } from '../../../shared/sasplay/player-song';
+import { fitPieces, pieceName, writePlayerSong, type SongBridges, type SongPiece } from '../../../shared/sasplay/player-song';
 import { MASTER_PRESETS } from './arrangement-export-plan';
 import { frameOfQn, STEMPACK_RATE as RATE, type StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, openWav, WavReader } from './wav-stream';
+import { buildWav } from '../../../shared/audio/loop-wav';
 
 /** How long the writer works before it says how far it is and hears of a stop. */
 const STRETCH_MS = 100;
 
-export interface PlayerSongInput {
-  /** The file to make. */
-  file: string;
+/** Each scene alone: files of the same length and rate that add up to the mix. */
+export interface SceneMixes {
+  files: { sceneId: string; wav: string }[];
+  /** Where the song begins anew, in frames at 48 kHz: each is the start of a section. */
+  cuts: number[];
+}
+
+export interface SongSoundInput {
   /** The arrangement's mix, a WAV at any rate. */
-  mixWav: string;
+  mixWav?: string;
+  /** Instead of the mix. */
+  scenes?: SceneMixes;
   timeline: StempackTimelineInput;
-  /** The scenes' names by id. */
-  sceneNames: ReadonlyMap<string, string>;
+  /** Other files are made beside this one, and taken away again. */
+  file: string;
   resample(input: string, output: string, rate: number, signal?: AbortSignal): Promise<void>;
   /** Writes `output` as a 32-bit float WAV with this loudness. */
   master(input: string, output: string, targetLufs: number, ceilingDbtp: number, signal?: AbortSignal): Promise<void>;
   signal?: AbortSignal;
   onProgress?(share: number, what: string): void;
+}
+
+export interface PlayerSongInput extends SongSoundInput {
+  /** The scenes' names by id. */
+  sceneNames: ReadonlyMap<string, string>;
+  /** The transition of each way from a scene to another that has one. */
+  bridges?: SongBridges;
 }
 
 export interface PlayerSongReport { path: string; bytes: number; scenes: number; frames: number; large: boolean }
@@ -36,46 +53,96 @@ export function piecesOf({ bpm, pickupBars, sections }: StempackTimelineInput, s
     const bar = (meter.num * 4) / meter.den;
     const start = frameOfQn(qn, bpm);
     qn += (lengthBars + (index ? 0 : Math.max(0, Math.floor(pickupBars)))) * bar;
-    return { name: pieceName(label, sceneNames.get(sceneId ?? '') ?? ''), start, end: frameOfQn(qn, bpm), bar: (bar * 60 * RATE) / bpm };
+    return { name: pieceName(label, sceneNames.get(sceneId ?? '') ?? ''), enter: sceneId ?? undefined, leave: sceneId ?? undefined, start, end: frameOfQn(qn, bpm), bar: (bar * 60 * RATE) / bpm };
   });
   return { pieces, frames: frameOfQn(qn, bpm) };
 }
 
 /** Throws the writer's own words for a song that the player can't take: asked before anything is rendered. */
-export function checkPlayerSong(timeline: StempackTimelineInput): void {
-  fitPieces(piecesOf(timeline, new Map()).pieces);
+export function checkPlayerSong(timeline: StempackTimelineInput, bridges?: SongBridges): void {
+  fitPieces(piecesOf(timeline, new Map()).pieces, bridges);
 }
 
-export async function writePlayerSongFile({ file, mixWav, timeline, sceneNames, resample, master, signal, onProgress = () => undefined }: PlayerSongInput): Promise<PlayerSongReport> {
-  const [even, loud] = [`${file}.48k.wav`, `${file}.loud.wav`];
+/** One song from its scenes. At a cut every other scene is silent until its own next section. */
+export async function joinScenes({ files, cuts }: SceneMixes, sections: readonly Pick<SongPiece, 'enter' | 'start'>[], output: string, pace: (share: number) => Promise<void>): Promise<void> {
+  const readers = files.map(({ wav }) => new WavReader(wav));
+  const out = fs.openSync(output, 'w');
   try {
+    const { info } = readers[0];
+    const { frames, channels, sampleRate } = info;
+    if (readers.some((reader) => reader.info.frames !== frames || reader.info.channels !== channels || reader.info.sampleRate !== sampleRate)) throw Error('The scenes were rendered with different lengths.');
+    const at = (frame: number): number => Math.round((frame * sampleRate) / RATE);
+    const silent = files.map(({ sceneId }) => cuts.flatMap((cut) => {
+      if (sections.some(({ enter, start }) => enter === sceneId && start === cut)) return [];
+      return [[at(cut), at(sections.find(({ enter, start }) => enter === sceneId && start > cut)?.start ?? Infinity)]];
+    }));
+    const size = frames * channels * 4;
+    const head = Buffer.from(buildWav({ audioFormat: 3, channels, sampleRate, byteRate: sampleRate * channels * 4, blockAlign: channels * 4, bitsPerSample: 32, fmtChunkSize: 16, dataStart: 44, dataSize: size }, new Uint8Array(0)));
+    head.writeUInt32LE(36 + size, 4);
+    head.writeUInt32LE(size, 40);
+    fs.writeSync(out, head);
+    for (let start = 0; start < frames; start += CHUNK_FRAMES) {
+      const sum = new Float32Array(Math.min(CHUNK_FRAMES, frames - start) * channels);
+      for (const [index, reader] of readers.entries()) {
+        const block = reader.read(start, CHUNK_FRAMES);
+        for (const [from, to] of silent[index]) block.fill(0, Math.max(0, from - start) * channels, Math.max(0, Math.min(CHUNK_FRAMES, to - start)) * channels);
+        for (let i = 0; i < block.length; i += 1) sum[i] += block[i];
+      }
+      fs.writeSync(out, new Uint8Array(sum.buffer));
+      await pace(start / frames);
+    }
+  } finally {
+    fs.closeSync(out);
+    for (const reader of readers) reader.close();
+  }
+}
+
+/** The song as loud as a streaming master, in 16 bits at 48 kHz: what the player's file has in it. */
+export async function songSound({ file, mixWav, scenes, timeline, resample, master, signal, onProgress = () => undefined }: SongSoundInput): Promise<[Int16Array, Int16Array]> {
+  const [whole, even, loud] = [`${file}.whole.wav`, `${file}.48k.wav`, `${file}.loud.wav`];
+  try {
+    const { pieces, frames } = piecesOf(timeline, new Map());
+    const pace = pacer(signal, () => undefined);
     let input = mixWav;
-    if (openWav(mixWav).sampleRate !== RATE) {
+    if (scenes) await joinScenes(scenes, pieces, input = whole, pace);
+    if (!input) throw Error('There is no mix to make the song from.');
+    if (openWav(input).sampleRate !== RATE) {
       onProgress(0, 'Resampling to 48 kHz');
-      await resample(mixWav, even, RATE, signal);
+      await resample(input, even, RATE, signal);
       input = even;
     }
     onProgress(0.2, 'Making it as loud as other songs');
     const { targetLufs, ceilingDbtp } = MASTER_PRESETS.streaming;
     await master(input, loud, targetLufs, ceilingDbtp, signal);
     signal?.throwIfAborted();
-
-    const { pieces, frames } = piecesOf(timeline, sceneNames);
-    let rested = performance.now();
-    const pace = async (share: number): Promise<void> => {
-      if (performance.now() - rested < STRETCH_MS) return;
-      onProgress(0.4 + 0.6 * share, 'Writing the song');
-      await new Promise((turn) => setImmediate(turn));
-      signal?.throwIfAborted();
-      rested = performance.now();
-    };
-    const channels = await sound(loud, frames, pace);
-    const { bytes, scenes, large } = await writePlayerSong({ channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: channels[0].length }], frames, bpm: timeline.bpm }, pace);
-    fs.writeFileSync(file, bytes, { flag: 'wx' });
-    return { path: file, bytes: bytes.length, scenes, frames: channels[0].length, large };
+    return await sound(loud, frames, pace);
   } finally {
-    for (const used of [even, loud]) fs.rmSync(used, { force: true });
+    for (const used of [whole, even, loud]) fs.rmSync(used, { force: true });
   }
+}
+
+/** Now and then says how far it is, lets the thread hear of a stop, and stops. */
+function pacer(signal: AbortSignal | undefined, say: (share: number) => void): (share: number) => Promise<void> {
+  let rested = performance.now();
+  return async (share) => {
+    if (performance.now() - rested < STRETCH_MS) return;
+    say(share);
+    await new Promise((turn) => setImmediate(turn));
+    signal?.throwIfAborted();
+    rested = performance.now();
+  };
+}
+
+export async function writePlayerSongFile(input: PlayerSongInput): Promise<PlayerSongReport> {
+  const { file, timeline, sceneNames, bridges, signal, onProgress = () => undefined } = input;
+  const channels = await songSound(input);
+  const { pieces, frames } = piecesOf(timeline, sceneNames);
+  const { bytes, scenes, large } = await writePlayerSong(
+    { channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: channels[0].length }], frames, bpm: timeline.bpm, bridges },
+    pacer(signal, (share) => onProgress(0.4 + 0.6 * share, 'Writing the song')),
+  );
+  fs.writeFileSync(file, bytes, { flag: 'wx' });
+  return { path: file, bytes: bytes.length, scenes, frames: channels[0].length, large };
 }
 
 /** Left and right as 16-bit sound, at least as long as the song. */

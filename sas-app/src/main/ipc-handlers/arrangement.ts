@@ -29,6 +29,14 @@ import type { Provenance } from '../../shared/types/domain-events';
 import type { SceneLevelAnnounce } from '../services/scene-level-service';
 import { setArrangementLevelStream } from '../services/arrangement-level-stream';
 import { getCurrentCoreProject } from '../services/core-project-state';
+import type { TransitionWish } from '../../shared/types/song-transitions.types';
+
+let transitionsAnnounced = false;
+function tellWindows(channel: string, payload: unknown): void {
+  void import('electron').then(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel, payload);
+  });
+}
 
 /** S-522: the core-project fork of the transport doors (core-arrangement-ipc.ts), loaded only on a core project. */
 function coreIpc(): Promise<typeof import('../services/core-arrangement-ipc')> | null {
@@ -333,6 +341,23 @@ export function registerArrangementHandlers(): void {
     const { arrangement_export_cancel } = await import('../tools/arrangement-export-tools');
     return arrangement_export_cancel.handler(p);
   });
+
+  // The Transitions tab. What is made, chosen and removed is kept beside the project, not in its document: no Undo.
+  const transitions = async (): Promise<typeof import('../tools/core/core-song-transitions').coreSongTransitions> => {
+    const { coreSongTransitions } = await import('../tools/core/core-song-transitions');
+    if (!transitionsAnnounced) {
+      transitionsAnnounced = true;
+      coreSongTransitions.onProgress((progress) => tellWindows('arrangement:transitions-progress', progress));
+      coreSongTransitions.onChanged(() => tellWindows('arrangement:transitions-changed', null));
+    }
+    return coreSongTransitions;
+  };
+  ipcMain.handle('arrangement:transitions:list', async () => (await transitions()).list());
+  ipcMain.handle('arrangement:transitions:make', async (_e, wishes: TransitionWish[]) => (await transitions()).make(wishes));
+  ipcMain.handle('arrangement:transitions:stop', async () => (await transitions()).stop());
+  ipcMain.handle('arrangement:transitions:choose', async (_e, pair: string, option: string | null) => (await transitions()).choose(pair, option));
+  ipcMain.handle('arrangement:transitions:remove', async (_e, option: string) => (await transitions()).remove(option));
+  ipcMain.handle('arrangement:transitions:sound', async (_e, option: string) => (await transitions()).sound(option));
 
   // S-062 Export dialog: its shell (defaults + the folder picker).
   ipcMain.handle('arrangement:exportContext', async (): Promise<ArrangementIpcReply<ArrangementExportContext>> => {

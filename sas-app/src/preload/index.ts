@@ -129,6 +129,23 @@ const ARRANGEMENT_PUSH_CHANNELS: ReadonlySet<string> = new Set([
   'engine:playbackOwnerChanged',
 ]);
 
+/** Calls back for what main sends on a channel, until the returned function is called. */
+const heard = <T>(channel: string, callback: (payload: T) => void): (() => void) => {
+  const handler = (_: unknown, payload: T): void => callback(payload);
+  ipcRenderer.on(channel, handler);
+  return () => { ipcRenderer.removeListener(channel, handler); };
+};
+const sceneTransitions: SceneTransitions = {
+  list: () => ipcRenderer.invoke('arrangement:transitions:list'),
+  make: (wishes) => ipcRenderer.invoke('arrangement:transitions:make', wishes),
+  stop: () => ipcRenderer.invoke('arrangement:transitions:stop'),
+  choose: (pair, option) => ipcRenderer.invoke('arrangement:transitions:choose', pair, option),
+  remove: (option) => ipcRenderer.invoke('arrangement:transitions:remove', option),
+  sound: (option) => ipcRenderer.invoke('arrangement:transitions:sound', option),
+  onProgress: (callback) => heard('arrangement:transitions-progress', callback),
+  onChanged: (callback) => heard<null>('arrangement:transitions-changed', () => callback()),
+};
+
 /**
  * The undo step a page action names for its saves (shared/utils/page-undo-step.ts, #683 row 85): one more argument
  * when there is one, and the call exactly as before when there is none.
@@ -204,6 +221,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     export: (params: Record<string, unknown>) => ipcRenderer.invoke('arrangement:export', params),
     exportCancel: (jobId?: string) => ipcRenderer.invoke('arrangement:exportCancel', jobId ?? null),
     chooseExportFolder: (current?: string) => ipcRenderer.invoke('arrangement:chooseExportFolder', current ?? null),
+    transitions: sceneTransitions,
     on: (channel: string, callback: (payload: unknown) => void) => {
       if (!ARRANGEMENT_PUSH_CHANNELS.has(channel)) throw new Error(`not an arrangement channel: ${channel}`);
       const handler = (_: unknown, payload: unknown) => callback(payload);

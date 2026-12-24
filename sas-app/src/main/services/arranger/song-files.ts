@@ -5,12 +5,13 @@
  */
 import * as path from 'path';
 import { Worker } from 'worker_threads';
-import type { writePlayerSongFile } from './player-song-export';
+import type { songSound, writePlayerSongFile } from './player-song-export';
 import type { writeStempack } from './stempack-export';
 
 export interface SongFileWriters {
   writeStempack: typeof writeStempack;
   writePlayerSongFile: typeof writePlayerSongFile;
+  songSound: typeof songSound;
 }
 
 /** What the thread is started with: the writer, what it writes, and which of the caller's functions it may ask for. */

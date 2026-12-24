@@ -11,6 +11,8 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 jest.mock('electron', () => ({
   ipcMain: { handle: (): void => undefined, on: (): void => undefined, removeHandler: (): void => undefined },
 }));
+// No transition was made on this computer.
+jest.mock('../../../shared/paths', () => ({ ...jest.requireActual<object>('../../../shared/paths'), getConsistentUserDataPath: () => '/nowhere/studio' }));
 jest.mock('worker_threads', () => jest.requireActual<object>('../arranger/__tests__/song-files-thread-source'));
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: jest.fn(() => {

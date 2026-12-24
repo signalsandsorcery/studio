@@ -99,8 +99,6 @@ const heardName = (id: string): string => `${id}-heard`;
 
 export class TransitionBook implements SceneTransitions {
   private readonly projects = new Map<string, Promise<Pairs>>();
-  /** The last finished song, so that the next transition does not wait for it. */
-  private finished: { key: string; sound: Sound } | null = null;
   private left: number | null = null;
   private count = 0;
   private running: AbortController | null = null;
@@ -250,22 +248,19 @@ export class TransitionBook implements SceneTransitions {
     }
     if (!orders.length) return fail('Say which transitions to make.', 'NO_WISH');
     const made: { pair: string; option: string }[] = [];
+    // Mixed once for all of them. It is not kept for a later call: until then any level may have changed.
+    let mix: Promise<Sound> | undefined;
     for (const { way, type, bars } of orders) {
       const say = (message: string): void => { if (!signal.aborted) for (const watch of this.watchers) watch({ pair: way.id, message, done: made.length, of: orders.length }); };
-      const reply = await this.makeOne(song, way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
+      const reply = await this.makeOne(song, () => (mix ??= song.sound(song.sections.slice(1).map(({ start }) => start), say, signal)), way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
       if (!reply.ok) return made.length ? { ...reply, error: `${made.length} of ${orders.length} were made. ${reply.error}` } : reply;
       made.push({ pair: way.id, option: reply.data });
     }
     return { ok: true, data: { list: await this.listOf(song), made } };
   }
 
-  private async makeOne(song: TransitionSong, way: ScenePair, type: TransitionType, bars: number, say: (message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<string>> {
-    const key = JSON.stringify([song.projectId, song.bpm, song.sections, song.scenes.map(({ content }) => content)]);
-    if (this.finished?.key !== key) {
-      this.finished = null;
-      this.finished = { key, sound: await song.sound(song.sections.slice(1).map(({ start }) => start), say, signal) };
-    }
-    const context = bridgeContext(this.finished.sound, way.place, bars);
+  private async makeOne(song: TransitionSong, mixed: () => Promise<Sound>, way: ScenePair, type: TransitionType, bars: number, say: (message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<string>> {
+    const context = bridgeContext(await mixed(), way.place, bars);
     const home = way.from.key.replace(/^(\S+)\s*(min)?.*$/i, (_, tonic: string, minor?: string) => tonic + (minor ? 'm' : ''));
     const { chords } = way.from;
     const { contentType, body } = await bridgeRequest(context, {

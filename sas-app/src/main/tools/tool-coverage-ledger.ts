@@ -63,6 +63,10 @@ export interface ChannelExclusion {
 export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'audioDevice:clearInputClipIndicator': { tools: ['recording_clear_input_clip_indicator'], kind: 'mutating' },
   // ── ipc-handlers/arrangement.ts (S-061 local arrangement editor) ───────
+  'arrangement:transitions:list': { tools: ['list_transition_pairs'], kind: 'read' },
+  'arrangement:transitions:make': { tools: ['generate_transition_options'], kind: 'mutating' },
+  'arrangement:transitions:choose': { tools: ['select_transition'], kind: 'mutating' },
+  'arrangement:transitions:remove': { tools: ['remove_transition_option'], kind: 'mutating' },
   'arrangement:getView': { tools: ['arrangement_get', 'arrangement_status'], kind: 'read' },
   'arrangement:applyOps': {
     tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_instance', 'arrangement_move_row', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
@@ -484,6 +488,8 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
     note: "the Export dialog's Export button: runs arrangement_export's handler without a second approval — the click is it; agents use arrangement_export (approval-gated)",
   },
   'arrangement:exportCancel': { reason: 'dialog-shell', note: "the Export dialog's Cancel button: arrangement_export_cancel's handler" },
+  'arrangement:transitions:stop': { reason: 'pure-ui', note: 'the Stop button of the Transitions tab; an agent makes transitions in a job, which cancel_job stops' },
+  'arrangement:transitions:sound': { reason: 'pure-ui', note: 'a made transition for the tab\'s Listen button; agents get it in the song file (arrangement_export)' },
   'arrangement:chooseExportFolder': { reason: 'dialog-shell', note: 'folder picker; agents pass arrangement_export path' },
 
   // ── auth (user decision: no agent coverage) ────────────────────────────
@@ -571,7 +577,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'setup:install-surge-xt': { reason: 'dialog-shell', note: 'opens download page' },
 
   // ── renderer polling reads (UI-only; agent reads via inspect / project_document_read) ─
-  'deck:getPhase': { reason: 'renderer-poll', note: 'high-frequency loop-position poll' },
+  'deck:getPhase': { reason: 'renderer-poll', note: 'high-frequency loop-position poll; deck_get_state answers the same position' },
   'deck:getBpmLockStatus': { reason: 'renderer-poll', note: 'UI gating read' },
   'audioDevice:getCurrentInput': { reason: 'renderer-poll' },
   'audioDevice:getRecordingLatencyOffset': { reason: 'renderer-poll' },
