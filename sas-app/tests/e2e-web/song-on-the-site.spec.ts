@@ -110,6 +110,10 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
     await other.getByRole('button', { name: 'Sign in to listen' }).click();
     await expect(other.getByRole('heading', { name: 'Night Drive' })).toBeVisible();
     const heard = await listen(other, SCENES.length * SCENE_SECONDS + TRANSITION_SECONDS + 1);
+    // The listener's window leaves the page's rules out, for the recorder. The site still sends them, for the page and for the player in it.
+    for (const url of [site.url + path, other.frames().at(-1)!.url()]) {
+      expect((await page.request.get(url)).headers()['content-security-policy'], url).toMatch(/^default-src 'none'; script-src 'self'[ ;]/);
+    }
     const parts = partsHeard(heard, PITCHES);
     // Before the first sound and after the last one it is silent.
     if (parts[0]?.name === 'silence') parts.shift();
