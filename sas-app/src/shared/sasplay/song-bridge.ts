@@ -33,13 +33,13 @@ export const BRIDGE_BARS = [1, 2, 4];
 export const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** Over 2 ms the sound before ends and the transition begins, and at its end the next section begins at once. */
-export const EDGE = 96;
+/** Over 2 ms the transition begins and ends, and the next section begins at once. */
+const EDGE = 96;
 const HEAD_IN = 48;
 const clip = (value: number): number => Math.max(-32768, Math.min(32767, Math.round(value)));
 
-/** The transition with its edges, then `head`. `tail` is what would have followed the section before it. */
-export function withEdges(tail: Stereo, bridge: Stereo, head: Stereo): [Int16Array, Int16Array] {
+/** The transition with its edges, then `head`. */
+export function withEdges(bridge: Stereo, head: Stereo): [Int16Array, Int16Array] {
   const length = bridge[0].length;
   return [0, 1].map((c) => {
     const out = new Int16Array(length + head[c].length);
@@ -47,7 +47,7 @@ export function withEdges(tail: Stereo, bridge: Stereo, head: Stereo): [Int16Arr
     out.set(head[c], length);
     for (let i = 0; i < EDGE; i += 1) {
       const gain = Math.sin((Math.PI / 2) * ((i + 0.5) / EDGE));
-      out[i] = clip(out[i] * gain + (tail[c][i] ?? 0) * Math.cos((Math.PI / 2) * ((i + 0.5) / EDGE)));
+      out[i] = clip(out[i] * gain);
       out[length - 1 - i] = clip(out[length - 1 - i] * gain);
     }
     for (let i = 0; i < Math.min(HEAD_IN, head[c].length); i += 1) out[length + i] = clip((head[c][i] * (i + 1)) / HEAD_IN);
@@ -242,10 +242,10 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
 }
 
 /** What the musician listens to: up to two bars before, the transition, and two bars after, as in the published song. */
-export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, tail: Stereo, bar: number): Uint8Array<ArrayBuffer> {
+export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, bar: number): Uint8Array<ArrayBuffer> {
   const around = Math.round(2 * bar);
   const head = context.channels.map((side) => side.subarray(context.gap[1], context.gap[1] + around)) as [Int16Array, Int16Array];
-  const joined = withEdges(tail, channels, head);
+  const joined = withEdges(channels, head);
   return stereoWav(joined.map((side, c) => {
     const before = context.channels[c].subarray(Math.max(0, context.gap[0] - around), context.gap[0]);
     const out = new Int16Array(before.length + side.length);

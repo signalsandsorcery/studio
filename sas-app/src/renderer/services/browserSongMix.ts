@@ -15,7 +15,7 @@ import { trackAnimations } from './browserAnimations';
 import { songShapes, songTrackShapes, type SongLayer } from './browserArrangementShape';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 import { CUT_DONE_SECONDS, cutOut } from './browserFade';
-import { stemInputs } from './browserFreezeRender';
+import { stemInputs, type RingingSound } from './browserFreezeRender';
 import { keptLayer, layerSource, TrackNotMade } from './browserLayerSound';
 import { clipLength } from './browserLoopWindow';
 import { BrowserMixer } from './browserMixer';
@@ -30,7 +30,7 @@ interface PlannedLayer {
 }
 
 interface Layer extends PlannedLayer {
-  buffer: AudioBuffer;
+  sound: RingingSound;
 }
 
 interface ActiveLayer {
@@ -149,8 +149,8 @@ export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSign
     await breathe();
     signal.throwIfAborted();
     try {
-      const buffer = await keptLayer(track, plan.project.scenes[track.sceneId], plan.bpm, plan.sampleRate);
-      if (buffer) made.push({ track, runs, buffer });
+      const sound = await keptLayer(track, plan.project.scenes[track.sceneId], plan.bpm, plan.sampleRate);
+      if (sound) made.push({ track, runs, sound });
     } catch (error) {
       if (!missing || !(error instanceof TrackNotMade)) throw error;
       missing(error);
@@ -162,21 +162,35 @@ export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSign
 
 // Schedule each span once using the contract's absolute frame positions. The
 // browser loops a dry Grimoire render between those edges, even with a busy UI.
+// Where a round of the loop ends, its last notes ring on over what follows, as they do in the scene's own view.
 function scheduleRun(
-  ctx: BaseAudioContext, buffer: AudioBuffer, row: AudioNode, run: GeometryRun,
+  ctx: BaseAudioContext, { loop, ring }: RingingSound, row: AudioNode, run: GeometryRun,
   originFrame: number, fromFrame: number, toFrame: number, sources: AudioBufferSourceNode[],
 ): void {
   const { startFrame, sourceOffsetFrames, loopFrames } = run;
   if (startFrame === undefined || run.endFrame === undefined || sourceOffsetFrames === undefined ||
-      !loopFrames || buffer.length !== loopFrames) throw Error('Invalid arrangement stem timing.');
+      !loopFrames || loop.length !== loopFrames) throw Error('Invalid arrangement stem timing.');
   const endFrame = Math.min(run.endFrame, toFrame);
   const begin = Math.max(startFrame, fromFrame);
   if (begin >= endFrame) return;
   const time = (frame: number): number => (originFrame + frame) / ctx.sampleRate;
-  const source = ctx.createBufferSource();
   const amp = ctx.createGain();
-  source.buffer = buffer;
-  source.loop = true;
+  let playing = 0;
+  const play = (buffer: AudioBuffer): AudioBufferSourceNode => {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(amp);
+    sources.push(source);
+    playing += 1;
+    source.onended = () => {
+      const at = sources.indexOf(source);
+      if (at >= 0) sources.splice(at, 1);
+      source.disconnect();
+      playing -= 1;
+      if (playing === 0) amp.disconnect();
+    };
+    return source;
+  };
   const gain = dbToLinear(run.gainDb) * (run.crescendo ?? 1);
   amp.gain.value = gain;
   // Retain the interpolated gain when seeking into an in-progress fade.
@@ -192,16 +206,16 @@ function scheduleRun(
     else amp.gain.value = gain * point.gain;
     previous = { frame, gain: point.gain };
   }
-  source.connect(amp).connect(row);
+  amp.connect(row);
+  const source = play(loop);
+  source.loop = true;
   const offset = (sourceOffsetFrames + begin - startFrame) % loopFrames;
   source.start(time(begin), offset / ctx.sampleRate);
-  sources.push(source);
-  source.onended = () => {
-    const at = sources.indexOf(source);
-    if (at >= 0) sources.splice(at, 1);
-    amp.disconnect();
-  };
   source.stop(time(endFrame));
+  if (!ring) return;
+  for (let end = startFrame + loopFrames - (sourceOffsetFrames % loopFrames); end <= endFrame; end += loopFrames) {
+    if (end > begin) play(ring).start(time(end));
+  }
 }
 
 export function tap(ctx: BaseAudioContext): AnalyserNode {
@@ -319,8 +333,8 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
       for (const [sceneId, mixer] of mixers) mixer.setSceneLevel(without ? 0 : project.scenes[sceneId].levelDb);
     },
     start(at, from, to = Infinity) {
-      layers.forEach(({ runs, buffer }, i) => {
-        for (const run of runs) scheduleRun(ctx, buffer, gates[i], run, at, from, to, sources);
+      layers.forEach(({ runs, sound }, i) => {
+        for (const run of runs) scheduleRun(ctx, sound, gates[i], run, at, from, to, sources);
       });
       if (to === Infinity) clock(at);
       else clock(at + from, (from / ctx.sampleRate) * (bpm / 60));

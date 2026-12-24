@@ -120,8 +120,8 @@ describe('the hits of a transition', () => {
 
 describe('where a transition meets the sections', () => {
   it('it fades over 2 ms, and the next section starts on its beat', async () => {
-    const [bridge, tail, head] = [tone(BAR, 9000), tone(480, 5000), tone(480, 7000)];
-    const [left] = withEdges(tail, bridge, head);
+    const [bridge, head] = [tone(BAR, 9000), tone(480, 7000)];
+    const [left] = withEdges(bridge, head);
     expect(left).toHaveLength(BAR + 480);
     expect(same(left.subarray(96, BAR - 96), bridge[0].subarray(96, BAR - 96))).toBe(true);
     expect(same(left.subarray(BAR + 48), head[0].subarray(48))).toBe(true);
@@ -130,6 +130,6 @@ describe('where a transition meets the sections', () => {
   it('is listened to with two bars on each side', async () => {
     const context = bridgeContext(song, place, 2);
     const { bridge } = await readBridge(answer(tone(4 * BAR, 6000), 3 * BAR), context, RATE / 2, now);
-    expect(bridgeAudition(context, bridge, tone(96, 0), BAR)).toHaveLength(44 + 6 * BAR * 4);
+    expect(bridgeAudition(context, bridge, BAR)).toHaveLength(44 + 6 * BAR * 4);
   });
 });
