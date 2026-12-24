@@ -12,7 +12,8 @@
 !macroend
 
 ; The sas command: the uninstaller takes Studio's folder off the user's PATH again. By then the files are gone, so the script
-; is copied first. An update uninstalls the old version too, and leaves the PATH alone.
+; is copied first. An update uninstalls the old version too, and leaves the PATH alone; when the new version goes to another
+; folder, the installer moves the entry there. Both folders were read from the registry before anything was changed.
 !ifndef USER_PATH_KEY
   !define USER_PATH_KEY "Environment"
 !endif
@@ -20,6 +21,19 @@
 !macro customUnInit
   InitPluginsDir
   CopyFiles /SILENT "$INSTDIR\bin\user-path.ps1" "$PLUGINSDIR"
+!macroend
+
+!macro customInstall
+  !insertmacro moveUserPath "$perUserInstallationFolder"
+  !insertmacro moveUserPath "$perMachineInstallationFolder"
+!macroend
+
+!macro moveUserPath FROM
+  ${If} "${FROM}" != ""
+  ${AndIf} "${FROM}" != $INSTDIR
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\bin\user-path.ps1" replace "$INSTDIR\bin" "${USER_PATH_KEY}" "${FROM}\bin"`
+    Pop $0
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
