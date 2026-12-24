@@ -30,7 +30,8 @@ test('many-rounds: a short scene over many bars begins at once, and its later ro
     const counted = { started: 0, now: 0 };
     const { start } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...when: number[]) {
-      if (this.context instanceof AudioContext) {
+      // Not the fades of a cut, a few milliseconds long: WebKit never says that one ended which has left the graph.
+      if (this.context instanceof AudioContext && this.buffer!.duration > 0.1) {
         counted.started += 1;
         counted.now += 1;
         this.addEventListener('ended', () => { counted.now -= 1; });
