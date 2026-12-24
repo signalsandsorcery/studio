@@ -52,6 +52,19 @@ function rounds<N extends { startBeat: number; durationBeats: number }>(notes: r
   return written;
 }
 
+type Room = [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
+let work: Room | null = null;
+/** A longer room is not kept: 16 MB, 43 seconds at 48 kHz. */
+const KEEP_FRAMES = 2 * 1024 * 1024;
+
+/** Two channels of this many frames, with what was left in them. New ones for each track cost a third of the wait for Play. */
+function workRoom(frames: number): Room {
+  if (work && work[0].length >= frames) return [work[0].subarray(0, frames), work[1].subarray(0, frames)];
+  const room: Room = [new Float32Array(frames), new Float32Array(frames)];
+  if (frames <= KEEP_FRAMES) work = room;
+  return room;
+}
+
 export async function renderRinging(
   track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number,
   input = stemInputs(track), ringSeconds = RING_SECONDS,
@@ -120,8 +133,8 @@ export async function renderRinging(
   call('transport_start', 0, 0);
 
   const block = 128;
-  const left = new Float32Array(frames + most);
-  const right = new Float32Array(frames + most);
+  // No other rendering can come between here and the copies below, so all share one place to work in.
+  const [left, right] = workRoom(frames + most);
   let heard = frames;
   const pcm = new Float32Array(memory.buffer, ptr, synth ? block : 2 * block);
   for (let frame = 0; frame < left.length && frame - heard < Math.max(1, RING_REST_SECONDS * rate); frame += block) {

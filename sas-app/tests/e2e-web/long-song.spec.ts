@@ -86,6 +86,25 @@ test('long-song: they follow also in a hidden page, whose timers fire once a min
   await heardAllThrough(page);
 });
 
+test('long-song: a scene that is not made in time is named as the reason for the silence @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  await longSong(page, 4);
+  // The song waits for a message before each track: here it comes six seconds late, longer than a scene lasts.
+  await page.evaluate(() => {
+    const Real = window.MessageChannel;
+    window.MessageChannel = class extends Real {
+      constructor() {
+        super();
+        const send = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (message: unknown) => { setTimeout(() => send(message), 6000); };
+      }
+    };
+  });
+  await page.getByTestId('arrangement-play').click();
+  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 20_000 });
+  await expect(page.getByText(/makes the sound of the next scene more slowly than the song plays/)).toBeVisible({ timeout: 10_000 });
+});
+
 test('long-song: the export shows how far it is, and Cancel works at once @web', async ({ page }) => {
   test.setTimeout(120_000);
   await longSong(page, 20);
