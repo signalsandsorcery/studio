@@ -17,7 +17,7 @@ sources where noted.
 | [stb_vorbis](https://github.com/nothings/stb) | sas-stem-splitter | Public domain / MIT dual | [Vendored source](sas-stem-splitter/third_party/stb/stb_vorbis.c) |
 | [nlohmann/json](https://github.com/nlohmann/json) | sas-stem-splitter | MIT | Fetched at `v3.11.3` by [CMakeLists.txt](sas-stem-splitter/CMakeLists.txt) |
 
-The Rust audio tool comes from [sas-native-tools](sas-native-tools/). Its
+The Rust audio tool comes from [sas-native-tools](sas-native-tools/), under the [MIT licence](sas-native-tools/LICENSE). Its
 dependency versions are recorded in [the workspace lockfile](sas-native-tools/Cargo.lock).
 Engine components retain the licence and notices in their respective source repositories.
 
