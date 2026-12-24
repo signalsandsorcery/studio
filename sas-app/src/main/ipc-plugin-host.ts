@@ -14,6 +14,7 @@ import type { UnsubscribeFn } from '../shared/types/plugin-sdk.types';
 import { gateHostMethod, assertHostSceneAfterWait, projectKindKey } from './services/project-write-gate';
 import { encodePluginErrorForIpc, PLUGIN_ERROR_IPC_KEY } from '../shared/plugin-error-ipc';
 import { PluginError } from '../shared/types/plugin-sdk.types';
+import { isLegacyDatabaseRetiredError } from '../music-engine/legacy-db-retirement';
 import { pluginHostIntentHandler } from './services/user-intent';
 import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
@@ -434,6 +435,14 @@ function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: stri
   }, async () => dispatch());
 }
 
+/** What the host answers when no project is open, in each of its wordings. A refusal with a reason of its own keeps it. */
+function askedWithoutProject(error: unknown): boolean {
+  if (isLegacyDatabaseRetiredError(error)) return true;
+  const { code, message = '', details } = (error ?? {}) as { code?: unknown; message?: string; details?: { reason?: unknown } };
+  if (details?.reason !== undefined) return false;
+  return code === 'NO_PROJECT' || message.startsWith('NO_PROJECT') || (code === 'NO_ACTIVE_SCENE' && message.startsWith('No project is bound'));
+}
+
 function dispatchOnce(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
   assertCoreOperationCurrent();
   // An `as-is` method touches no project data (plugin-host-core-classification.ts), so it runs whichever project is open.
@@ -646,8 +655,11 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         // S-349: Electron passes only an Error's message across invoke, so a PluginError's code and details
         // never reached the plugin. A PluginError is answered as an envelope the renderer host turns back into
         // the SDK's PluginError; anything else rejects as before.
-        const envelope = encodePluginErrorForIpc(error);
+        // A panel that asks once more while its project closes is told so, and nothing went wrong that a log should hold.
+        const closed = !isCoreProjectOpen() && askedWithoutProject(error);
+        const envelope = encodePluginErrorForIpc(closed ? new PluginError('NO_PROJECT', 'No project is open.') : error);
         if (!envelope) throw error;
+        if (closed) return envelope;
         const { code, message } = envelope[PLUGIN_ERROR_IPC_KEY];
         // S-497 r2 (red team S2), r3 (R6): on a core project a refusal repeated for the same (plugin, method, code,
         // track) is logged once per 10 s, not per poll; on legacy projects every failure is logged as before.

@@ -96,6 +96,7 @@ import { runInExecuteContext } from '../services/execute-context';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { PLUGIN_ERROR_IPC_KEY } from '../../shared/plugin-error-ipc';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
+import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import { coreState, installFakeCore, uninstallFakeCore } from '../services/__tests__/fixtures/core-s4-fake-core';
 import { FakeHostCore } from '../services/__tests__/fixtures/core-s5-fake-host';
 import { IDS } from '../services/__tests__/fixtures/core-s3-transcripts';
@@ -234,6 +235,23 @@ describe('legacy pin: no core project open', () => {
     await expect(invokePluginHostMethod('sas-bass', 'setTrackMute', [IDS.bass, true], IDS.verse)).resolves.toBe(LEGACY);
     expect(mockHost.setTrackVolume as MockFn).toHaveBeenCalledWith(IDS.bass, 0.5);
     expect(toolHandlers.every((h) => h.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('a panel that asks once more while its project closes is told that none is open, and nothing is logged', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const read = mockHost.getPluginTracks as MockFn;
+    for (const error of [
+      new LegacyDatabaseRetiredError('rows'), new PluginError('NO_PROJECT', 'No project bound'), new Error('NO_PROJECT: No project is open'),
+      new PluginError('NO_ACTIVE_SCENE', 'No project is bound. Cannot access plugin data.'),
+    ]) {
+      read.mockRejectedValueOnce(error);
+      expect(errorOf(await invoke('sas-bass', 'getPluginTracks', []))).toMatchObject({ code: 'NO_PROJECT', message: 'No project is open.' });
+    }
+    expect(warn).not.toHaveBeenCalled();
+    // Every other failure keeps its own words and its line in the log.
+    read.mockRejectedValueOnce(new PluginError('NO_ACTIVE_SCENE', 'No active scene selected.'));
+    expect(errorOf(await invoke('sas-bass', 'getPluginTracks', []))).toMatchObject({ code: 'NO_ACTIVE_SCENE' });
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('M4/M5: dispatchUserMethod is reached only through dispatchHostMethod (no invoke path bypasses the core route)', () => {

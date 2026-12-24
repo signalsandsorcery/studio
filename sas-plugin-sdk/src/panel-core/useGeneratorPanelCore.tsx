@@ -509,7 +509,8 @@ export function useGeneratorPanelCore({
           tracksChanged.emit();
         }
       } catch (error: unknown) {
-        console.error(`[${logTag}] Failed to load tracks:`, error);
+        // Closed meanwhile: there is nothing to load, and nothing went wrong.
+        if ((error as { code?: unknown } | null)?.code !== 'NO_PROJECT') console.error(`[${logTag}] Failed to load tracks:`, error);
       } finally {
         // Only clear the loading indicator if no newer loadTracks took over.
         if (tracksLoadedForSceneRef.current === sceneAtStart) {
