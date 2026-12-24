@@ -318,6 +318,10 @@ describe('color mode', () => {
     });
 });
 describe('exitCodeFromToolResult', () => {
+    it.each([[false, 1], [true, 0]])('a plan that was looked at and is valid: %s ends with %i', (valid, code) => {
+        const data = { success: true, action: 'sas_validate_plan', changes: { validation: { valid } } };
+        expect((0, output_1.exitCodeFromToolResult)({ success: true, data })).toBe(code);
+    });
     it('returns 0 on a successful tool call', () => {
         const env = {
             success: true,
