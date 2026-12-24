@@ -114,17 +114,16 @@ export function hitLoudness(power: Float64Array, sampleRate: number, onsetsSec: 
   return levels.length % 2 === 1 ? levels[mid] : (levels[mid - 1] + levels[mid]) / 2;
 }
 
-const [OVERSAMPLED, HALF_TAPS] = [4, 12];
-/** A windowed sinc for each place between two samples. */
-const between = Array.from({ length: OVERSAMPLED - 1 }, (_, p) => {
-  const at = (p + 1) / OVERSAMPLED;
-  const taps = Array.from({ length: 2 * HALF_TAPS }, (__, i) => {
-    const x = i - HALF_TAPS + 1 - at;
-    return (Math.sin(Math.PI * x) / (Math.PI * x)) * Math.cos((Math.PI * x) / (2 * HALF_TAPS)) ** 2;
-  });
-  const sum = taps.reduce((a, b) => a + b, 0);
-  return taps.map((tap) => tap / sum);
-});
+/** The samples on each side that a value between two samples is made of. */
+export const PEAK_REACH = 8;
+/**
+ * The three places between two samples, as the desktop audio tool has them: a Hann-windowed sinc of 16 taps for each,
+ * `BETWEEN[p][t]` for sample `n + PEAK_REACH - t`.
+ */
+export const BETWEEN: readonly Float64Array[] = [1, 2, 3].map((place) => Float64Array.from({ length: 2 * PEAK_REACH }, (_, t) => {
+  const x = t - PEAK_REACH + place / 4;
+  return (Math.sin(Math.PI * x) / (Math.PI * x)) * (0.5 + 0.5 * Math.cos((Math.PI * x) / PEAK_REACH));
+}));
 
 /** The highest level the sound reaches, also between its samples (four times oversampled), in dBTP. Null in silence. */
 export function truePeakDb(channels: readonly ArrayLike<number>[]): number | null {
@@ -136,11 +135,11 @@ export function truePeakDb(channels: readonly ArrayLike<number>[]): number | nul
   // Between two samples it can be higher only where they are near the peak already.
   const near = peak / 2;
   for (const x of channels) {
-    for (let i = 0; i + 1 < x.length; i++) {
-      if (Math.abs(x[i]) < near && Math.abs(x[i + 1]) < near) continue;
-      for (const taps of between) {
+    for (let i = 0; i < x.length; i++) {
+      if (Math.abs(x[i]) < near && Math.abs(x[i + 1] ?? 0) < near) continue;
+      for (const taps of BETWEEN) {
         let y = 0;
-        for (let t = 0; t < taps.length; t++) y += taps[t] * (x[i + t - HALF_TAPS + 1] ?? 0);
+        for (let t = 0; t < taps.length; t++) y += taps[t] * (x[i + PEAK_REACH - t] ?? 0);
         peak = Math.max(peak, Math.abs(y));
       }
     }

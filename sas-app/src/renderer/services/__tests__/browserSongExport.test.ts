@@ -105,7 +105,7 @@ describe('an export', () => {
     expect(await status(changes?.jobId)).toMatchObject({ status: 'running', progress: expect.closeTo(39.6), progressMessage: 'Mixing the song: part 1 of 2' });
     expect(start()).toMatchObject({ success: false, error: expect.stringContaining('running already') });
     finish();
-    await settle();
+    for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();
     const [made] = give.mock.calls[0];
     expect(made).toMatchObject({ name: 'My song Bounce.wav', type: 'audio/wav' });
     const bytes = bytesOf(made);

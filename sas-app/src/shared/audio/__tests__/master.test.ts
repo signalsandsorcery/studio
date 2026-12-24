@@ -29,6 +29,17 @@ describe('a master', () => {
     if (bitDepth !== 32) expect(channels[0].every((x) => Number.isInteger(x * 2 ** (bitDepth - 1)))).toBe(true);
   });
 
+  it('is the one the desktop audio tool makes: its numbers and its samples', async () => {
+    const { channels: [left, right], input, output, gainReduction } = await master(programme(0.5), { targetLufs: -9, bitDepth: 32 });
+    for (const [mine, its] of [[input.lufsI, -17.21], [input.truePeakDbtp, -4.73], [output.lufsI, -8.99], [output.truePeakDbtp, -1.02], [gainReduction.peakDb, 6.32], [gainReduction.meanDb, 1.11]]) {
+      expect(Math.abs(mine! - its!)).toBeLessThan(0.006);
+    }
+    for (const [at, l, r] of [[12345, 0.5555851, 0.4272932], [24010, 0.5643309, 0.5784317], [24031, 0.6583922, 0.6357417], [150000, -0.2847361, -0.486075], [287999, -0.0170564, -0.020462]]) {
+      expect(left[at]).toBeCloseTo(l, 5);
+      expect(right[at]).toBeCloseTo(r, 5);
+    }
+  });
+
   it('of a quiet tone is that tone, only louder', async () => {
     const tone = sine(1000, 0.05, 3);
     const { channels, gainReduction } = await master([tone, tone], { bitDepth: 32 });

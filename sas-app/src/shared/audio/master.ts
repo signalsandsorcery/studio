@@ -5,7 +5,7 @@
  *
  * The one difference is the dither's random numbers: the noise is of the same kind, but not the same bits.
  */
-import { gatedLoudness, kWeighting, loudnessRange } from './loudness';
+import { BETWEEN, gatedLoudness, kWeighting, loudnessRange, PEAK_REACH as HALF } from './loudness';
 
 /** Called between two short stretches of work with how far it is, 0 to 1. It may wait, and it may throw to stop the work. */
 export type Pace = (done: number) => Promise<void> | void;
@@ -37,18 +37,11 @@ const SLICE = 1 << 13;
 const linear = (db: number): number => 10 ** (db / 20);
 const decibels = (x: number): number | null => (x > 0 ? 20 * Math.log10(x) : null);
 
-const HALF = 8;
-/** The three places between two samples: a Hann-windowed sinc of 16 taps for each, `taps[t]` for sample `n + HALF - t`. */
-const between = [1, 2, 3].map((place) => Float64Array.from({ length: 2 * HALF }, (_, t) => {
-  const x = t - HALF + place / 4;
-  return (Math.sin(Math.PI * x) / (Math.PI * x)) * (0.5 + 0.5 * Math.cos((Math.PI * x) / HALF));
-}));
-
 /** The highest value at each frame and up to the next one, of all channels. It goes on a little after the end: a sinc rings. */
 async function framePeaks(channels: readonly Float32Array[], pace: Pace): Promise<{ peaks: Float32Array; most: number }> {
   const length = channels[0].length;
   const peaks = new Float32Array(length + HALF);
-  const [a, b, c] = between;
+  const [a, b, c] = BETWEEN;
   let most = 0;
   for (let at = 0; at < peaks.length; at += SLICE) {
     await pace(at / peaks.length);

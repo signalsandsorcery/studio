@@ -37,6 +37,12 @@ it('the true peak is found between the samples', () => {
   expect(truePeakDb([between])!).toBeLessThan(0.4);
 });
 
+it('the numbers are those of the desktop audio tool for the same sound', () => {
+  const clicks = Float32Array.from({ length: RATE }, (_, i) => (i % 4801 < 3 ? 0.5 : 0));
+  expect(stereo(clicks)).toBeCloseTo(-32.36, 2);
+  expect(truePeakDb([clicks, clicks])).toBeCloseTo(-5.37, 2);
+});
+
 it('the loudness of hits is that of the middle one, not of what lies between them', () => {
   const quiet = new Float32Array(RATE / 2);
   const hit = (db: number): Float32Array => joined(tone(1000, db, 0.1), quiet);
