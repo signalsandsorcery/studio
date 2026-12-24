@@ -454,7 +454,7 @@ describe('AudioEngineManager', () => {
       jest.useFakeTimers();
       try {
         const manager = new AudioEngineManager();
-        manager['killProcessOnPort'] = jest.fn(async () => undefined);
+        manager['killProcessOnPort'] = jest.fn(async () => false);
         let release: () => void = () => undefined;
         const gate = new Promise<void>(resolve => { release = resolve; });
         const prepare = manager['checkedCoreLaunch'].bind(manager);
@@ -771,7 +771,7 @@ describe('AudioEngineManager', () => {
       jest.useFakeTimers();
       try {
         mockFsExistsSync.mockReturnValue(true);
-        mockExecSync.mockImplementation((command: string) => (command.startsWith('lsof') ? onPort : command.includes('comm=') ? 'sas-core' : ''));
+        mockExecSync.mockImplementation((command) => (String(command).startsWith('lsof') ? onPort : String(command).includes('comm=') ? 'sas-core' : ''));
         const manager = new AudioEngineManager(9998);
         const began = Date.now();
         const times = { launched: -1, ready: -1 };
