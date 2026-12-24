@@ -160,6 +160,17 @@ export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSign
   return made;
 }
 
+/** A sound in the graph: when it begins, on the context's clock, and what lets a loop fade. A ring has no such door. */
+export interface Sounding { source: AudioBufferSourceNode; frame: number; door?: GainNode }
+
+/** Where one making of the song takes over from another, their loops fade across: together they are always whole. */
+const ACROSS_SECONDS = 0.02;
+
+function fadeAcross(ctx: BaseAudioContext, { gain }: GainNode, frame: number, to: 0 | 1): void {
+  gain.setValueAtTime(1 - to, frame / ctx.sampleRate);
+  gain.linearRampToValueAtTime(to, frame / ctx.sampleRate + ACROSS_SECONDS);
+}
+
 // Schedule each span once using the contract's absolute frame positions. The
 // browser loops a dry Grimoire render between those edges, even with a busy UI.
 // Where a round of the loop ends, its last notes ring on over what follows, as they do in the scene's own view.
@@ -168,7 +179,7 @@ type When = (frame: number, start: () => void) => void;
 
 export function scheduleRun(
   ctx: BaseAudioContext, { loop, ring }: RingingSound, row: AudioNode, run: GeometryRun,
-  originFrame: number, fromFrame: number, toFrame: number, sources: AudioBufferSourceNode[], when: When = (_, start) => start(),
+  originFrame: number, fromFrame: number, toFrame: number, sources: Sounding[], across?: number, when: When = (_, start) => start(),
 ): void {
   const { startFrame, sourceOffsetFrames, loopFrames } = run;
   if (startFrame === undefined || run.endFrame === undefined || sourceOffsetFrames === undefined ||
@@ -179,16 +190,19 @@ export function scheduleRun(
   const time = (frame: number): number => (originFrame + frame) / ctx.sampleRate;
   const amp = ctx.createGain();
   let playing = 0;
-  const play = (buffer: AudioBuffer): AudioBufferSourceNode => {
+  const play = (buffer: AudioBuffer, first: number, door?: GainNode): AudioBufferSourceNode => {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(amp);
-    sources.push(source);
+    if (door) source.connect(door).connect(amp);
+    else source.connect(amp);
+    const sounding: Sounding = { source, frame: originFrame + first, door };
+    sources.push(sounding);
     playing += 1;
     source.onended = () => {
-      const at = sources.indexOf(source);
+      const at = sources.indexOf(sounding);
       if (at >= 0) sources.splice(at, 1);
       source.disconnect();
+      door?.disconnect();
       playing -= 1;
       if (playing === 0) amp.disconnect();
     };
@@ -210,7 +224,12 @@ export function scheduleRun(
     previous = { frame, gain: point.gain };
   }
   amp.connect(row);
-  const source = play(loop);
+  const door = ctx.createGain();
+  if (across !== undefined && originFrame + begin < across + ACROSS_SECONDS * ctx.sampleRate) {
+    door.gain.value = 0;
+    fadeAcross(ctx, door, across, 1);
+  }
+  const source = play(loop, begin, door);
   source.loop = true;
   const offset = (sourceOffsetFrames + begin - startFrame) % loopFrames;
   source.start(time(begin), offset / ctx.sampleRate);
@@ -219,14 +238,15 @@ export function scheduleRun(
   // The song's grid and the loop's length are rounded each on its own: up to half a frame apart after each round.
   const apart = 1 + Math.ceil((run.endFrame - startFrame) / loopFrames / 2);
   for (let end = startFrame + loopFrames - (sourceOffsetFrames % loopFrames); end <= endFrame + apart; end += loopFrames) {
-    // A round that ended where the sound begins was not heard: after a jump, or where a loop of the ruler comes round.
-    if (end <= begin + apart) continue;
     const at = Math.min(end, endFrame);
+    // A round that ended where the sound begins was not heard: after a jump, or where a loop of the ruler comes round.
+    // Where this takes over it was heard, and a ring that has begun by then is still the other's.
+    if (originFrame + begin === across ? at <= begin : end <= begin + apart) continue;
     // It is counted from now on: the gain stays connected for one that waits.
     playing += 1;
     when(originFrame + at, () => {
       playing -= 1;
-      play(ring).start(time(at));
+      play(ring, at).start(time(at));
     });
   }
 }
@@ -249,12 +269,17 @@ export interface SongMix {
   ready(): Promise<boolean>;
   /**
    * Start every span: frame 0 of the song is `origin` on the context's clock, and nothing before `from` or from `to` on is
-   * played. Another call, with a later `origin`, is another pass of a loop. Sounds whose turn is at the context's frame
-   * `until` or later wait for `more`: a short scene over many bars is thousands of them.
+   * played. Another call, with a later `origin`, is another pass of a loop. `across` is where it takes over from another
+   * making of the song, on the context's clock. Sounds whose turn is at the context's frame `until` or later wait for
+   * `more`: a short scene over many bars is thousands of them.
    */
-  start(origin: number, from: number, to?: number, until?: number): void;
+  start(origin: number, from: number, to?: number, across?: number, until?: number): void;
   /** Start the waiting sounds whose turn is before the context's frame `until`. */
   more(until: number): void;
+  /** Another making of the song takes over at `frame` of the context's clock. Notes that ring by then ring out. */
+  leave(frame: number): void;
+  /** The faders and the scenes' levels go to what they are in the song now. */
+  levels(): void;
   /** End the notes now, without a click. What the effects still hold rings on. */
   endNotes(): void;
   close(): void;
@@ -265,10 +290,11 @@ export interface SongMix {
  * before they are made: a file is written faster than a message arrives.
  */
 export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, layers: readonly Layer[], origin?: number): SongMix {
-  const { project, bpm, lowered, geometry, parts } = plan;
+  const { bpm, lowered, geometry, parts } = plan;
   const rows = new Map<string, ActiveLayer>();
   const mixers = new Map<string, BrowserMixer>();
-  const sources: AudioBufferSourceNode[] = [];
+  const sources: Sounding[] = [];
+  let bare = false;
   /** One for each layer, before its effects. */
   const gates: GainNode[] = [];
   const cuts: AudioBufferSourceNode[] = [];
@@ -287,7 +313,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
   const endNotes = (): void => {
     waiting = [];
     for (const gate of gates) cuts.push(cutOut(ctx, gate));
-    for (const source of sources) source.stop(ctx.currentTime + CUT_DONE_SECONDS);
+    for (const { source } of sources) source.stop(ctx.currentTime + CUT_DONE_SECONDS);
     sources.length = gates.length = 0;
   };
   const close = (): void => {
@@ -331,7 +357,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
     // As on Desktop, the fader is heard on top of the curve.
     const all = getBrowserPluginStateStore().listAllTracks();
     for (const [sceneId, mixer] of mixers) {
-      const { animations, timeSignature, bars } = project.scenes[sceneId];
+      const { animations, timeSignature, bars } = plan.project.scenes[sceneId];
       const barQn = barsToQn(1, timeSignature);
       // An animation may listen to a track of its scene that the song leaves out.
       const heard = new Map(all.filter((track) => track.sceneId === sceneId).map((track) => [track.id, partOf(track, barQn)]));
@@ -341,7 +367,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
   };
   try {
     for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
-      const scene = project.scenes[sceneId];
+      const scene = plan.project.scenes[sceneId];
       const mixer = new BrowserMixer();
       mixer.attach(ctx, out);
       mixer.setBuses(scene.panelBuses);
@@ -356,17 +382,42 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
     close();
     throw error;
   }
+  const setScenes = (): void => {
+    for (const [sceneId, mixer] of mixers) mixer.setSceneLevel(bare ? 0 : plan.project.scenes[sceneId].levelDb);
+  };
   return {
     rows, mixers, mix, more, endNotes, close, latency: Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency())),
     ready: async () => (await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()))).every(Boolean),
     sceneLevels(without) {
-      for (const [sceneId, mixer] of mixers) mixer.setSceneLevel(without ? 0 : project.scenes[sceneId].levelDb);
+      bare = without;
+      setScenes();
     },
-    start(at, from, to = Infinity, until = Infinity) {
+    levels() {
+      setScenes();
+      for (const { track } of layers) {
+        const row = rows.get(track.id);
+        if (!row) continue;
+        [row.volume, row.pan] = [sliderToGain(track.volume), track.pan];
+        setCoreFader(ctx, row.fader, row.volume, row.pan, row.fader.heard);
+      }
+    },
+    leave(frame) {
+      // What waits for a later turn is the other's.
+      more(frame + 1);
+      waiting = [];
+      const over = frame / ctx.sampleRate + ACROSS_SECONDS;
+      for (const { source, frame: begins, door } of sources) {
+        if (door) {
+          fadeAcross(ctx, door, frame, 0);
+          source.stop(over);
+        } else if (begins > frame) source.stop(frame / ctx.sampleRate);
+      }
+    },
+    start(at, from, to = Infinity, across, until = Infinity) {
       reached = Math.max(reached, until);
       layers.forEach(({ runs, sound }, i) => {
         for (const run of runs) {
-          when(at + Math.max(run.startFrame ?? 0, from), () => scheduleRun(ctx, sound, gates[i], run, at, from, to, sources, when));
+          when(at + Math.max(run.startFrame ?? 0, from), () => scheduleRun(ctx, sound, gates[i], run, at, from, to, sources, across, when));
         }
       });
       if (to === Infinity) clock(at);

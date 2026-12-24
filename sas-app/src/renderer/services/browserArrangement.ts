@@ -16,9 +16,10 @@ import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
-import { loopSpan, playArrangement, type ArrangementPlayback } from './browserArrangementPlayback';
+import { loopSpan, OtherTimeline, playArrangement, RanLate, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { LanePeaksCache } from './browserLanePeaks';
+import { layerSource } from './browserLayerSound';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
@@ -86,6 +87,21 @@ export function catalogOf(project: BrowserProjectState): SceneCatalog {
   return { scenes, tracks };
 }
 
+/** All that the song's sound is made from, but what `setLevels` moves while it plays, and the arrangement itself. */
+function soundOf({ scenes }: BrowserProjectState): string {
+  return JSON.stringify([
+    Object.values(scenes).map(({ id, bars, timeSignature, panelBuses, animations }) => [id, bars, timeSignature, panelBuses, animations]),
+    getBrowserPluginStateStore().listAllTracks().map((track) => [
+      track.id, track.sceneId, track.pluginId, track.role, layerSource(track), track.meta?.fx, track.meta?.volumeLane,
+    ]),
+  ]);
+}
+
+/** A change is heard this long after it, with those that came meanwhile, and a try that came too late is made again as often. */
+const [RENEW_MS, RENEW_TRIES] = [150, 3];
+/** So many earlier makings of the song may ring at once. */
+const MOST_LEFT = 4;
+
 export function copyArrangement(doc: ArrangementDoc, projectId: string): ArrangementDoc {
   return { ...doc, projectId, id: asArrangementId(crypto.randomUUID()) };
 }
@@ -104,6 +120,12 @@ class BrowserArrangement {
   private player: ArrangementPlayback | null = null;
   /** The one that ended last: its effects may still ring. */
   private ended: ArrangementPlayback | null = null;
+  /** Those that a changed song took over from: their notes and effects may still ring. */
+  private readonly left = new Set<ArrangementPlayback>();
+  /** What the player's sound was made from. */
+  private sound = '';
+  private renewing: AbortController | null = null;
+  private renewTimer?: ReturnType<typeof setTimeout>;
   private pending?: AbortController;
   private seconds = 0;
   private streaming = false;
@@ -130,9 +152,13 @@ class BrowserArrangement {
       },
     });
     // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
-    session.afterEdit = () => this.emit('arrangement:stems-status', {
-      projectId: this.activeProject(), layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
-    });
+    session.afterEdit = () => {
+      this.emit('arrangement:stems-status', {
+        projectId: this.activeProject(), layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
+      });
+      this.changed();
+    };
+    session.afterStep = () => this.setLevels();
   }
 
   private activeProject(): string { return this.session.id(); }
@@ -380,20 +406,14 @@ class BrowserArrangement {
       const read = this.read(ready.data.projectId);
       if (!read.ok) return read;
       const state = read.data;
-      const bpm = safeEngineBpm(state.bpm, this.engine.getState().bpm);
-      const loop = this.loopOf(state, state.arrangement!);
-      const player = await playArrangement(this.engine, state, catalogOf(state), bpm, from, request.signal, () => {
-        if (this.player !== player) return;
-        this.halt(true);
-        this.emit('engine:arrangementEnded', {});
-      }, (message) => {
-        window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { type: 'warning', title: 'The song plays without a part', message } }));
-      }, loop.enabled ? loop : null);
+      const sound = soundOf(state);
+      const player = await this.make(state, from, request.signal, this.loopOf(state, state.arrangement!));
       if (request.signal.aborted || this.activeProject() !== state.projectId) {
         player.stop();
         return cancelled();
       }
       this.player = player;
+      this.sound = sound;
       if (this.withoutLevels) player.sceneLevels(true);
       this.engine.arrangerStarted();
       this.mode(true);
@@ -408,7 +428,89 @@ class BrowserArrangement {
     }
   }
 
+  /** The song was changed while it plays: the levels at once, the rest a moment later. */
+  private changed(): void {
+    if (!this.player && !this.pending) return;
+    this.setLevels();
+    this.renewTimer ??= setTimeout(() => {
+      this.renewTimer = undefined;
+      void this.renew();
+    }, RENEW_MS);
+  }
+
+  private setLevels(): void {
+    if (this.player) this.player.setLevels(loadProjectState(this.activeProject()), getBrowserPluginStateStore().listAllTracks());
+  }
+
+  /** Makes the changed song while the one before plays on, then goes on with it where that one is. */
+  private async renew(tries = RENEW_TRIES): Promise<void> {
+    const before = this.player;
+    // Play is still being made: when that is done it is asked again.
+    if (this.renewing || this.pending) return this.changed();
+    if (!before) return;
+    const request = this.renewing = new AbortController();
+    try {
+      const read = this.read();
+      if (!read.ok) return;
+      const state = read.data;
+      const sound = soundOf(state);
+      if (sound === this.sound) return;
+      const loop = this.loopOf(state, state.arrangement!);
+      const song = state.projectId;
+      const player = await this.make(state, before.position(), request.signal, loop, before, () => this.activeProject() === song);
+      if (request.signal.aborted) {
+        player.stop();
+        return;
+      }
+      this.player = player;
+      this.sound = sound;
+      for (const one of this.left) if (one.over()) this.left.delete(one);
+      this.left.add(before);
+      const [oldest] = this.left;
+      if (this.left.size > MOST_LEFT) {
+        oldest.stop();
+        this.left.delete(oldest);
+      }
+      if (this.withoutLevels) player.sceneLevels(true);
+      this.setLevels();
+      // A row's Mute may have been pressed while it was made.
+      const now = this.read();
+      if (now.ok && now.data.arrangement) player.mix(new Set(lowerLiteral(now.data.arrangement, catalogOf(now.data)).silentStems));
+      if (player.notice) this.warn(player.notice);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error instanceof OtherTimeline) await this.play(this.position());
+      else if (error instanceof RanLate && tries > 1) setTimeout(() => void this.renew(tries - 1), RENEW_MS);
+      else {
+        // Not again for the same song: the next change is another try.
+        const read = this.read();
+        if (read.ok) this.sound = soundOf(read.data);
+        this.warn(toErrorMessage(error), 'The song plays on as it was before the change');
+      }
+    } finally {
+      this.renewing = null;
+    }
+  }
+
+  private warn(message: string, title = 'The song plays without a part'): void {
+    window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { type: 'warning', title, message } }));
+  }
+
+  private async make(
+    state: BrowserProjectState, from: number, signal: AbortSignal, loop: ArrangementLoop,
+    before: ArrangementPlayback | null = null, wanted?: () => boolean,
+  ): Promise<ArrangementPlayback> {
+    const bpm = safeEngineBpm(state.bpm, this.engine.getState().bpm);
+    const player: ArrangementPlayback = await playArrangement(this.engine, state, catalogOf(state), bpm, from, signal, () => {
+      if (this.player !== player) return;
+      this.halt(true);
+      this.emit('engine:arrangementEnded', {});
+    }, (message) => this.warn(message), loop.enabled ? loop : null, before, wanted);
+    return player;
+  }
+
   private halt(rewind: boolean): void {
+    this.renewing?.abort();
     this.pending?.abort();
     this.pending = undefined;
     this.seconds = rewind ? 0 : this.position();
@@ -417,7 +519,7 @@ class BrowserArrangement {
     this.cutTail();
     const song = this.activeProject();
     this.ended = this.player;
-    this.ended.end(() => this.activeProject() === song);
+    for (const one of [...this.left, this.ended]) one.end(() => this.activeProject() === song);
     this.player = null;
     this.updateMeters();
     this.emit('engine:arrangementStateChanged', { property: 'playing', value: false });
@@ -425,6 +527,8 @@ class BrowserArrangement {
   }
 
   private cutTail(): void {
+    for (const one of this.left) one.stop();
+    this.left.clear();
     this.ended?.stop();
     this.ended = null;
   }

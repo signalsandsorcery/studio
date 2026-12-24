@@ -11,6 +11,7 @@ import {
   makePart, mixSong, MOST_LATENCY_SECONDS, planSong, RING_SECONDS, songParts, tap, type SongMix, type SongPart,
 } from './browserSongMix';
 import type { TrackNotMade } from './browserLayerSound';
+import type { BrowserPluginTrack } from './browserPluginState';
 
 export interface ArrangementPlayback {
   /** What the musician should know about this Play, for example a layer whose file is not here. */
@@ -20,11 +21,28 @@ export interface ArrangementPlayback {
   mix(silent: ReadonlySet<string>): void;
   /** Without: the scenes play at 0 dB, whatever their own levels are. */
   sceneLevels(without: boolean): void;
+  /** The faders and scene levels of the song as it is now. */
+  setLevels(project: BrowserProjectState, tracks: readonly BrowserPluginTrack[]): void;
+  /** Where the song is on the context's clock, for another making of it that takes over. */
+  readonly timeline: Timeline;
+  /** Another making of the song takes over at this frame of the context's clock. What sounds by then rings out. */
+  leave(frame: number, wanted: () => boolean): void;
   /** Ends the notes. What the effects still hold rings on until it is silent, or until `wanted` says no. */
   end(wanted: () => boolean): void;
+  /** Nothing of it sounds any more. */
+  over(): boolean;
   /** Ends all of it at once, without a click. */
   stop(): void;
 }
+
+/** `origin`: the context's frame at which the song's first frame is heard, or would have been. `from`: where Play began. */
+interface Timeline { origin: number; from: number; frames: number; loop: Span | null }
+
+/** The song is longer or shorter than the one that plays, so it cannot take over in its place. */
+export class OtherTimeline extends Error {}
+
+/** The song was not ready in time to begin where it was to. */
+export class RanLate extends Error {}
 
 /** A tail is over once it stayed under this level for as long; none rings longer than the last. */
 const [TAIL_FLOOR_DB, TAIL_QUIET_MS, TAIL_MOST_MS, TAIL_STEP_MS] = [-90, 1000, 20_000, 100];
@@ -45,11 +63,15 @@ export function loopSpan(loop: { startBeat: number; endBeat: number }, bpm: numb
   return span.end > span.start ? span : null;
 }
 
-/** `loop`, in quarter notes, repeats once the playhead gets to its end. A Play from behind it goes on to the end of the song. */
+/**
+ * `loop`, in quarter notes, repeats once the playhead gets to its end. A Play from behind it goes on to the end of the song.
+ * `before` is the same song as it was before a change: it plays on until this one is made, then this one goes on in its place.
+ */
 export async function playArrangement(
   engine: BrowserAudioEngine, project: BrowserProjectState, catalog: SceneCatalog, bpm: number,
   fromSeconds: number, signal: AbortSignal, ended: () => void, lacking: (what: string) => void,
-  loop: { startBeat: number; endBeat: number } | null = null,
+  loop: { startBeat: number; endBeat: number } | null = null, before: ArrangementPlayback | null = null,
+  wanted: () => boolean = () => false,
 ): Promise<ArrangementPlayback> {
   const ctx = engine.ensureContext();
   if (!ctx || await engine.resume() !== 'running') throw Error('Audio is unavailable. Try Play again.');
@@ -60,9 +82,13 @@ export async function playArrangement(
   const plan = planSong(project, catalog, bpm, sampleRate);
   const total = plan.frames;
   const requested = Math.round(fromSeconds * sampleRate);
-  const from = requested >= total ? 0 : requested;
+  const from = before?.timeline.from ?? (requested >= total ? 0 : requested);
   const asked = loop && loopSpan(loop, bpm, sampleRate, total);
   const again = asked && from < asked.end ? asked : null;
+  if (before) {
+    const { frames, loop: was } = before.timeline;
+    if (frames !== total || was?.start !== again?.start || was?.end !== again?.end) throw new OtherTimeline('The song has another length now.');
+  }
 
   const bus = ctx.createGain();
   const splitter = ctx.createChannelSplitter(2);
@@ -78,6 +104,16 @@ export async function playArrangement(
   const waiting: Turn[] = [];
   const playing = new Set<{ part: SongPart; mix: SongMix; until: number }>();
   let next: Pass | null = { start: from, end: again?.end ?? total, shift: 0 };
+  /** How far the one before has come, in frames since the song's first. */
+  const come = (): number => (before ? Math.round(ctx.currentTime * sampleRate) - before.timeline.origin : from);
+  if (before) {
+    const heard = come();
+    if (again && heard >= again.end) {
+      const round = again.end - again.start;
+      next = { ...again, shift: (Math.floor((heard - again.end) / round) + 1) * round };
+    }
+    next.start = Math.max(next.start, heard - next.shift);
+  }
   /** Line up the passes that begin before `until`. */
   const lineUp = (until: number): void => {
     while (next && next.start + next.shift < until) {
@@ -95,6 +131,8 @@ export async function playArrangement(
   const lacks = (error: TrackNotMade): void => { missing.set(error.track.id, error); };
   /** The frame of the context at which the song's first frame is heard; null until the first parts are made. */
   let origin: number | null = null;
+  /** The context's frame at which this one takes over from the one before. */
+  let across: number | undefined;
   const now = (): number => Math.ceil((ctx.currentTime + 0.05) * sampleRate);
   /** Every sound whose turn is before this frame of the context is in the graph. */
   const reach = (): number => ctx.currentTime * sampleRate + ahead;
@@ -120,7 +158,8 @@ export async function playArrangement(
       if (origin === null || aborted()) return;
       // What its effects hold back is taken off, so every part is heard in its place.
       const own = origin + pass.shift - Math.round(mix.latency * sampleRate);
-      mix.start(own, Math.max(pass.start, now() - own), again ? pass.end : undefined, reach());
+      const at = across === undefined ? undefined : across - Math.round(mix.latency * sampleRate);
+      mix.start(own, Math.max(pass.start, (at !== undefined && now() <= at ? at : now()) - own), again ? pass.end : undefined, at, reach());
     };
   };
   const clear = (all: boolean): void => {
@@ -147,18 +186,21 @@ export async function playArrangement(
   let wake: ConstantSourceNode | null = null;
   /** The song played to its end: what its last notes still sound is heard. */
   let over = false;
-  const cutNotes = (): void => {
+  const endMaking = (): void => {
     making.abort();
     if (wake) wake.onended = null;
     wake?.stop();
     wake = null;
-    if (!over) for (const { mix } of playing) mix.endNotes();
     // An audio-clock completion event includes trailing silence and never
     // drives note timing or retriggers a layer.
     if (!last) return;
     last.onended = null;
     last.stop();
     last = null;
+  };
+  const cutNotes = (): void => {
+    if (!over) for (const { mix } of playing) mix.endNotes();
+    endMaking();
   };
   let ringing: ReturnType<typeof setInterval> | undefined;
   let stopped = false;
@@ -178,12 +220,22 @@ export async function playArrangement(
 
   let told = 0;
   try {
-    let starts = await make(from + FIRST_SECONDS * sampleRate);
+    let starts = await make(come() + FIRST_SECONDS * sampleRate);
+    // Making them took its time, and the song has gone on: what it needs next must be here too.
+    while (before && waiting.length + (next ? 1 : 0) > 0) {
+      const until = come() + FIRST_SECONDS * sampleRate;
+      lineUp(until);
+      if (!waiting.length || waiting[0].at >= until) break;
+      starts.push(...await make(until));
+    }
     // A song that begins with nothing that can be heard here still says so at once when that is all there is.
     if (!starts.length && !waiting.length && (!again || missing.size > 0)) throw [...missing.values()][0] ?? Error('Add notes to an arranged layer before playing.');
     signal.throwIfAborted();
     told = missing.size;
-    origin = now() + Math.ceil(MOST_LATENCY_SECONDS * sampleRate) - from;
+    if (before) {
+      origin = before.timeline.origin;
+      across = now() + Math.ceil(2 * MOST_LATENCY_SECONDS * sampleRate);
+    } else origin = now() + Math.ceil(MOST_LATENCY_SECONDS * sampleRate) - from;
     for (const start of starts) start();
     starts = [];
     if (!again) {
@@ -191,11 +243,13 @@ export async function playArrangement(
       last.offset.value = 0;
       last.connect(bus);
       last.onended = () => { over = true; ended(); };
-      last.start((origin + from) / sampleRate);
+      last.start((across ?? origin + from) / sampleRate);
       last.stop((origin + total) / sampleRate);
     }
-    if (ctx.currentTime * sampleRate > origin + from) throw Error('Arrangement preparation ran late. Try Play again.');
+    const late = across === undefined ? origin + from : across - MOST_LATENCY_SECONDS * sampleRate;
+    if (ctx.currentTime * sampleRate > late) throw new RanLate('Arrangement preparation ran late. Try Play again.');
     bus.connect(out);
+    if (across !== undefined) before?.leave(across, wanted);
   } catch (error) {
     stop();
     throw error;
@@ -276,8 +330,8 @@ export async function playArrangement(
     withoutLevels = without;
     for (const one of playing) one.mix.sceneLevels(without);
   };
-  const end = (wanted: () => boolean): void => {
-    cutNotes();
+  const ringOut = (wanted: () => boolean): void => {
+    clearInterval(ringing);
     const since = performance.now();
     let loud = since;
     ringing = setInterval(() => {
@@ -286,6 +340,26 @@ export async function playArrangement(
       if (!wanted() || now - loud > TAIL_QUIET_MS || now - since > TAIL_MOST_MS) stop();
     }, TAIL_STEP_MS);
   };
+  const end = (wanted: () => boolean): void => {
+    cutNotes();
+    ringOut(wanted);
+  };
+  const leave = (frame: number, wanted: () => boolean): void => {
+    endMaking();
+    for (const { mix } of playing) mix.leave(frame - Math.round(mix.latency * sampleRate));
+    ringOut(wanted);
+  };
+  const setLevels = (project: BrowserProjectState, tracks: readonly BrowserPluginTrack[]): void => {
+    plan.project = project;
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    // The parts still to be made share these.
+    for (const { track } of plan.layers) {
+      const { volume, pan } = byId.get(track.id) ?? track;
+      Object.assign(track, { volume, pan });
+    }
+    for (const one of playing) one.mix.levels();
+  };
+  const timeline: Timeline = { origin: heardFrom, from, frames: total, loop: again };
   const notice = [...missing.values()].slice(0, told).map((one) => one.message).join(' ') || undefined;
-  return { notice, position, levels, mix, sceneLevels, end, stop };
+  return { notice, position, levels, mix, sceneLevels, setLevels, timeline, leave, end, over: () => stopped, stop };
 }

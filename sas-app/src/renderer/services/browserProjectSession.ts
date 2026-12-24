@@ -68,6 +68,9 @@ export class BrowserProjectSession {
   /** Runs after every edit that was saved, but a drag's own steps. */
   afterEdit?: () => void;
 
+  /** Runs after each of a drag's own steps. */
+  afterStep?: () => void;
+
   /** The storage is full: gives back what is not the song's, and says whether that was anything. */
   makeRoom?: () => boolean;
 
@@ -107,7 +110,8 @@ export class BrowserProjectSession {
       const first = await run().catch((error: unknown) => { if (full(error)) return run(); throw error; });
       const result = rejected(first) && full((first as { error?: unknown }).error) ? await run() : first;
       if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
-      else if (!step) this.afterEdit?.();
+      else if (step) this.afterStep?.();
+      else this.afterEdit?.();
       return result;
     } catch (error) {
       const words = storageErrorWords(error);

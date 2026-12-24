@@ -16,7 +16,7 @@ function runsOf(bpm: number, blocks: object[], bars = 4): GeometryRun[] {
 }
 
 /** When each sound begins and ends, in frames of the song, as `scheduleRun` tells the browser. */
-function heard(runs: GeometryRun[], from = 0, to = Infinity): { loops: number[][]; rings: number[] } {
+function heard(runs: GeometryRun[], from = 0, to = Infinity, across?: number): { loops: number[][]; rings: number[] } {
   const [loops, rings]: [number[][], number[]] = [[], []];
   const gain = { value: 1, setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn() };
   for (const run of runs) {
@@ -27,7 +27,7 @@ function heard(runs: GeometryRun[], from = 0, to = Infinity): { loops: number[][
       createGain: () => ({ gain, connect: jest.fn(), disconnect: jest.fn() }),
       createBufferSource: () => {
         const source = {
-          buffer: null as unknown, connect: jest.fn(), disconnect: jest.fn(),
+          buffer: null as unknown, connect: (to: unknown) => to, disconnect: jest.fn(),
           start(at: number, offset = 0) {
             if (source.buffer === sound.ring) rings.push(frame(at));
             else loops.push([frame(at), frame(offset)]);
@@ -37,7 +37,7 @@ function heard(runs: GeometryRun[], from = 0, to = Infinity): { loops: number[][
         return source;
       },
     } as unknown as BaseAudioContext;
-    scheduleRun(ctx, sound, {} as AudioNode, run, 0, from, to, []);
+    scheduleRun(ctx, sound, {} as AudioNode, run, 0, from, to, [], across);
   }
   return { loops, rings: rings.sort((a, b) => a - b) };
 }
@@ -92,4 +92,13 @@ it('a repeated bar begins with the sound alone, whatever rang before it, and rol
   const slices = roll.filter((run) => run.kind === 'fill');
   expect(slices.length).toBeGreaterThan(1);
   expect(heard(slices).rings).toEqual([]);
+});
+
+it('one making of the song that takes over from another has the rounds that end after that, and no earlier one', () => {
+  const runs = runsOf(120, [section('one', 16), section('two', 4)]);
+  const over = (frame: number): number[] => barsOf(heard(runs, frame, Infinity, frame).rings, 120);
+  expect(over(at(9, 120))).toEqual([12, 16, 20]);
+  // Where a round ends just then, its ring has begun with the other one; a frame before, it has not.
+  expect(over(at(8, 120))).toEqual([12, 16, 20]);
+  expect(over(at(8, 120) - 1)).toEqual([8, 12, 16, 20]);
 });
