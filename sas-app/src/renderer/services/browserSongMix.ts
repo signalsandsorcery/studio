@@ -171,12 +171,12 @@ function fadeAcross(ctx: BaseAudioContext, { gain }: GainNode, frame: number, to
   gain.linearRampToValueAtTime(to, frame / ctx.sampleRate + ACROSS_SECONDS);
 }
 
-// Schedule each span once using the contract's absolute frame positions. The
-// browser loops a dry Grimoire render between those edges, even with a busy UI.
-// Where a round of the loop ends, its last notes ring on over what follows, as they do in the scene's own view.
 /** Starts a sound: at once, or shortly before its turn, which is at that frame of the context. */
 type When = (frame: number, start: () => void) => void;
 
+// Schedule each span once using the contract's absolute frame positions. The
+// browser loops a dry Grimoire render between those edges, even with a busy UI.
+// Where a round of the loop ends, its last notes ring on over what follows, as they do in the scene's own view.
 export function scheduleRun(
   ctx: BaseAudioContext, { loop, ring }: RingingSound, row: AudioNode, run: GeometryRun,
   originFrame: number, fromFrame: number, toFrame: number, sources: Sounding[], across?: number, when: When = (_, start) => start(),
