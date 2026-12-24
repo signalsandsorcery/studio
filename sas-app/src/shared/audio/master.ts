@@ -5,7 +5,7 @@
  *
  * The one difference is the dither's random numbers: the noise is of the same kind, but not the same bits.
  */
-import { BETWEEN, gatedLoudness, kWeighting, loudnessRange, PEAK_REACH as HALF } from './loudness';
+import { BETWEEN, FURTHEST, gatedLoudness, kWeighting, loudnessRange, PEAK_REACH as HALF, STRETCH } from './loudness';
 
 /** Called between two short stretches of work with how far it is, 0 to 1. It may wait, and it may throw to stop the work. */
 export type Pace = (done: number) => Promise<void> | void;
@@ -38,11 +38,6 @@ const SLICE = 1 << 13;
 
 const linear = (db: number): number => 10 ** (db / 20);
 const decibels = (x: number): number | null => (x > 0 ? 20 * Math.log10(x) : null);
-
-/** No value between two samples is further from the largest sample around it than this factor; a little more, for the rounding. */
-const FURTHEST = 1.001 * Math.max(...BETWEEN.map((taps) => taps.reduce((sum, tap) => sum + Math.abs(tap), 0)));
-/** So many frames are looked at together, to see whether they are too quiet for a peak. */
-const STRETCH = 32;
 
 /**
  * The highest value at each frame and up to the next one, of all channels. It goes on a little after the end: a sinc rings.
