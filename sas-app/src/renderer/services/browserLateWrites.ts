@@ -124,6 +124,9 @@ const noteAll = (): void => { for (const one of [...waiting]) one.noteNow(); };
 export function watchPageLeaving(): void {
   window.addEventListener('pagehide', () => { gone = true; noteAll(); }, true);
   window.addEventListener('pageshow', () => { gone = false; }, true);
+  // A closed tab that is busy gets half a second to run its `pagehide`, then it is ended and nothing is noted. Chrome waits
+  // longer for a page that listens to this event.
+  window.addEventListener('beforeunload', () => {});
   document.addEventListener('visibilitychange', () => { if (pageIsLeaving()) noteAll(); }, true);
 }
 
