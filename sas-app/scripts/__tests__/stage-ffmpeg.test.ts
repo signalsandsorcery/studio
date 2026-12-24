@@ -8,6 +8,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { itWith } = require('../../src/test/jest/left-out') as { itWith(files: string[], name: string, run: () => void): void };
@@ -34,7 +35,7 @@ const stage = require('../stage-ffmpeg') as {
 };
 
 const sha = (b: Buffer | string): string => crypto.createHash('sha256').update(b).digest('hex');
-const itUnix = process.platform === 'win32' ? it.skip : it;
+const itUnix = notOnWindows('it has no execute bit');
 
 let tmp: string;
 beforeEach(() => {
@@ -117,7 +118,7 @@ describe('stage-ffmpeg: verify then stage', () => {
     expect(fs.existsSync(plan.dest)).toBe(false);
   });
 
-  itUnix('refuses a pinned archive whose binary is not the pinned one, writing nothing', () => {
+  it('refuses a pinned archive whose binary is not the pinned one, writing nothing', () => {
     const { archive, pins } = fixture('bin');
     pins.platforms['darwin-arm64'].binarySha256 = sha('another build');
     const plan = stage.planStage(pins, 'darwin-arm64', { projectDir: tmp });
@@ -125,7 +126,7 @@ describe('stage-ffmpeg: verify then stage', () => {
     expect(fs.existsSync(path.dirname(plan.dest))).toBe(false);
   });
 
-  itUnix('main: --archive and --out stage another platform\'s binary into a payload folder', async () => {
+  it('main: --archive and --out stage another platform\'s binary into a payload folder', async () => {
     const { archive, pins } = fixture('linux-bin', 'linux-x64');
     const file = path.join(tmp, 'given.tar');
     fs.writeFileSync(file, archive);
@@ -230,7 +231,7 @@ describe('stage-ffmpeg: source order and fallback', () => {
     await expect(stage.acquireArchive(plan, [{ name: 'mirror', get: async () => { throw new Error('401'); } }, { name: 'upstream', get: async () => bad }], () => undefined)).rejects.toThrow(/no source delivered the pinned archive:\n {2}mirror: 401\n {2}upstream: .*SHA-256 mismatch/);
   });
 
-  itUnix('main: token in env, mirror 404, upstream serves the pinned archive -> staged from upstream', async () => {
+  it('main: token in env, mirror 404, upstream serves the pinned archive -> staged from upstream', async () => {
     const { archive, pins } = mirrored('#!/bin/sh\n');
     const seen: string[] = [];
     const fetchImpl: FetchLike = async (url) => {

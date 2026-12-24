@@ -46,7 +46,8 @@ const isWithin = (p, dirs) => dirs.some((d) => plain(p) === plain(d) || plain(p)
 
 function asPath(p) {
   if (typeof p === 'string') return p;
-  if (p instanceof URL && p.protocol === 'file:') return fileURLToPath(p);
+  // Not `instanceof URL`: the first test file of a worker sets the guard for all that follow, and a page's URL is another class.
+  if (p && p.protocol === 'file:' && typeof p.href === 'string') return fileURLToPath(p.href);
   if (Buffer.isBuffer(p)) return p.toString('utf8');
   return null;
 }

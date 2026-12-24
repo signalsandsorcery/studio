@@ -74,6 +74,7 @@ jest.mock('fs', () => {
 
 import { generateWrapperScript, getStatus } from '../cli-installer';
 import { registerCliInstallIpc } from '../../ipc-cli-install';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 function write(file: string, bytes: string, mode = 0o644) {
   actualFs.mkdirSync(path.dirname(file), { recursive: true });
@@ -104,8 +105,7 @@ afterEach(() => {
 });
 afterAll(() => actualFs.rmSync(mockRoot, { recursive: true, force: true }));
 
-/** The wrapper is a shell script with an execute bit: not on Windows. */
-const onUnix = process.platform === 'win32' ? it.skip : it;
+const onUnix = notOnWindows('the wrapper is a shell script with an execute bit');
 
 onUnix('distinguishes a runnable version-unchecked wrapper from a missing development CLI entry', async () => {
   const entry = path.join(mockRoot, 'dev', 'dist', 'cli', 'sas.js');

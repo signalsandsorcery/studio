@@ -4,11 +4,12 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
 const app = path.join(__dirname, '..', '..');
 const read = (file: string): string => fs.readFileSync(path.join(app, file), 'utf8');
 
-(process.platform === 'win32' ? it.skip : it)('runs the CLI by Studio\'s program, and gives on every word and the exit code', () => {
+notOnWindows('it is a script of the Linux package')('runs the CLI by Studio\'s program, and gives on every word and the exit code', () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sas command-'));
   try {
     const script = read('build/linux/sas');

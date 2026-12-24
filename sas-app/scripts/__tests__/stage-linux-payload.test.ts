@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { wholeAsar } from '../../src/test/helpers/whole-asar';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
 interface Native { path: string; mode: string; sha256: string; input: string }
 interface Payload {
@@ -70,7 +71,7 @@ const appimage = require('../release-linux-appimage') as AppImageModule;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const asar = require('@electron/asar') as { createPackage: (src: string, dest: string) => Promise<void> };
 
-const posixIt = process.platform === 'win32' ? it.skip : it; // the stage carries POSIX modes
+const posixIt = notOnWindows('the stage of the Linux package carries file modes');
 /** The headless server's rows in a `dpkg-deb -c` listing (an entry in `over` replaces its row; '' drops it). */
 const serverRows = (over: Record<string, string> = {}): string[] => Object.entries(deb.SERVER_FILES)
   .map(([name, mode]: [string, string]) => over[name] ?? `${mode} root/root 1 2026-12-04 00:00 ./${name}`).filter(Boolean);

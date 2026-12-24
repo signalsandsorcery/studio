@@ -5,8 +5,9 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { handOffVerifiedPackage } from '../surge-manager/linux/installer-stage';
+import { onlyOn } from '../../test/helpers/not-on-windows';
 
-const linuxTest = process.platform === 'linux' ? test : test.skip;
+const linuxTest = onlyOn('linux', 'the folder that it hands over has an owner and a mode');
 const packageName = 'surge-xt-linux-x64-1.3.4.deb';
 const contents = Buffer.from('generated installer fixture');
 const digest = createHash('sha256').update(contents).digest('hex');

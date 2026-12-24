@@ -18,6 +18,7 @@ import {
   runFfmpegCompress,
 } from '../ffmpeg-compress';
 import { getNativeBinaryArchDir } from '../../../shared/paths';
+import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 const appRoot = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -96,7 +97,7 @@ describe('ffmpeg compress: the staged binary', () => {
     warn.mockRestore();
   });
 
-  (process.platform === 'win32' ? it.skip : it)('a non-executable file is refused too', () => {
+  notOnWindows('it has no execute bit')('a non-executable file is refused too', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-noexec-'));
     try {
       const f = path.join(dir, 'ffmpeg');
