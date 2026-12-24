@@ -25,19 +25,28 @@ pub fn free(folder: &Path) -> Option<u64> {
 
 /// The bytes that this user can still write to the disk that holds `folder`. `None` if the system does not say.
 #[cfg(unix)]
-#[allow(clippy::unnecessary_cast)] // The two numbers have other widths on macOS than on Linux.
+#[allow(clippy::unnecessary_cast)] // The numbers have other widths on macOS than on Linux.
 pub fn free(folder: &Path) -> Option<u64> {
+    // On macOS `statvfs` counts blocks in 32 bits, which a disk of more than 16 TB does not fit into.
+    #[cfg(target_os = "macos")]
+    use libc::statfs as ask;
+    #[cfg(not(target_os = "macos"))]
+    use libc::statvfs as ask;
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut answer = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+    let mut answer = std::mem::MaybeUninit::<ask>::zeroed();
     // SAFETY: `name` ends in a zero, and every bit pattern of `answer` is a value.
     let answer = unsafe {
-        if libc::statvfs(name.as_ptr(), answer.as_mut_ptr()) != 0 {
+        if ask(name.as_ptr(), answer.as_mut_ptr()) != 0 {
             return None;
         }
         answer.assume_init()
     };
-    (answer.f_bavail as u64).checked_mul(answer.f_frsize as u64)
+    #[cfg(target_os = "macos")]
+    let block = answer.f_bsize;
+    #[cfg(not(target_os = "macos"))]
+    let block = answer.f_frsize;
+    (answer.f_bavail as u64).checked_mul(block as u64)
 }
 
 #[cfg(test)]
