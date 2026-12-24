@@ -96,6 +96,8 @@ export async function playArrangement(
   /** The frame of the context at which the song's first frame is heard; null until the first parts are made. */
   let origin: number | null = null;
   const now = (): number => Math.ceil((ctx.currentTime + 0.05) * sampleRate);
+  /** Every sound whose turn is before this frame of the context is in the graph. */
+  const reach = (): number => ctx.currentTime * sampleRate + ahead;
 
   /** Put a part's sound in the graph. Late, it joins where the song is by now. */
   const put = async ({ part, pass }: Turn): Promise<(() => void) | null> => {
@@ -118,7 +120,7 @@ export async function playArrangement(
       if (origin === null || aborted()) return;
       // What its effects hold back is taken off, so every part is heard in its place.
       const own = origin + pass.shift - Math.round(mix.latency * sampleRate);
-      mix.start(own, Math.max(pass.start, now() - own), again ? pass.end : undefined);
+      mix.start(own, Math.max(pass.start, now() - own), again ? pass.end : undefined, reach());
     };
   };
   const clear = (all: boolean): void => {
@@ -202,7 +204,9 @@ export async function playArrangement(
   let busy = false;
   const follow = async (): Promise<void> => {
     clear(false);
-    if (busy || aborted() || origin === null) return;
+    if (aborted() || origin === null) return;
+    for (const { mix } of playing) mix.more(reach());
+    if (busy) return;
     busy = true;
     try {
       const until = ctx.currentTime * sampleRate - origin + ahead;

@@ -21,10 +21,10 @@ export function layerSource(track: BrowserPluginTrack): unknown {
 }
 
 /** The sound before its fader and effects: the scene's loop, and what its last notes still sound after it. Null: nothing to play. */
-export async function renderLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number): Promise<RingingSound | null> {
+export async function renderLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, ringSeconds?: number): Promise<RingingSound | null> {
   if (layerSource(track) === null) return null;
   try {
-    if (track.contentType === 'midi') return await renderRinging(track, scene, bpm, rate);
+    if (track.contentType === 'midi') return await renderRinging(track, scene, bpm, rate, undefined, ringSeconds);
     const audio = trackAudioOf(track.meta);
     const decoder = new OfflineAudioContext(2, 1, rate);
     const sound = await decoder.decodeAudioData(await readTrackAudio(audio ?? null));
