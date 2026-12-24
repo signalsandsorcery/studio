@@ -17,6 +17,8 @@ path = "src/lib.rs"
 [dependencies]
 hound = "3.5"
 rustfft = "6.2"
+# Reads FLAC for `decode`; it has no dependencies of its own.
+scriptorium-flac = { git = "https://github.com/signalsandsorcery/scriptorium-audio-media.git", rev = "4a604b47801390f6fa8822c94afd7d7fe6cdeefe" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
