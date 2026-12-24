@@ -1,7 +1,6 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { getEngineForTransport } from './engine-access';
 import { store } from '../config-store';
-import { markRecordingOffset, recordingOffsetIsOld } from '../services/recording-offset-mark';
 import {
   ALLOWED_BUFFER_SIZES,
   BUFFER_SIZE_STORE_KEY,
@@ -161,7 +160,6 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
           return { success: false, error: result.error };
         }
         store.set('audioDevice.recordingLatencyOffsetSamples', samples);
-        await markRecordingOffset();
         return result.data;
       } catch (error) {
         return {
@@ -179,8 +177,7 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
       if (!result.ok) {
         return { samples: 0, error: result.error };
       }
-      const samples = result.data?.samples ?? 0;
-      return { ...result.data, samples, measureAgain: await recordingOffsetIsOld(samples) };
+      return result.data;
     } catch (error) {
       return {
         samples: 0,

@@ -19,7 +19,7 @@ const KNOWN: Readonly<Record<string, string>> = {
   // The engine client may answer "done" without data, by its type; the engine never does for these.
   'audioDevice.list': 'by type maybe nothing', 'audioDevice.listInputs': 'by type maybe nothing',
   'audioDevice.getCurrentInput': 'by type maybe nothing', 'audioDevice.setInput': 'by type maybe nothing',
-  'audioDevice.setRecordingLatencyOffset': 'by type maybe nothing',
+  'audioDevice.getRecordingLatencyOffset': 'by type maybe nothing', 'audioDevice.setRecordingLatencyOffset': 'by type maybe nothing',
   'audioDevice.setInputGain': 'by type maybe nothing', 'audioDevice.getInputGain': 'by type maybe nothing',
   'audioDevice.clearInputClipIndicator': 'by type maybe nothing', 'audioDevice.startInputMonitoring': 'by type maybe nothing',
   'audioDevice.stopInputMonitoring': 'by type maybe nothing',

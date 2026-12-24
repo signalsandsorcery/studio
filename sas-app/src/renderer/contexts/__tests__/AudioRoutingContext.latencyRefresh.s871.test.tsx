@@ -92,16 +92,6 @@ describe('the latency offset follows settings:changed', () => {
     expect(listeners.some((l) => l.type === 'settings:changed')).toBe(false);
   });
 
-  it('says that the offset is an old one until a new one is set', async () => {
-    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValueOnce({ samples: 2000, measureAgain: true });
-    const { result } = renderHook(() => useAudioRouting(), { wrapper });
-    await waitFor(() => expect(result.current.latencyIsOld).toBe(true));
-    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValueOnce({ samples: 280, measureAgain: false });
-    await act(async () => emit('settings:changed', { key: RECORDING_LATENCY_SETTING_KEY }));
-    await waitFor(() => expect(result.current.latencyIsOld).toBe(false));
-    expect(result.current.config.recordingLatencyOffsetSamples).toBe(280);
-  });
-
   it('the key is the one the main process announces', () => {
     const main = fs.readFileSync(path.join(__dirname, '../../../main/tools/core/core-recording-latency-handlers.ts'), 'utf8');
     expect(main).toContain(`RECORDING_LATENCY_SETTING_KEY = '${RECORDING_LATENCY_SETTING_KEY}'`);
