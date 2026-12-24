@@ -9,7 +9,8 @@ export function kickEventLoudness(path: string, onsetsSec: readonly number[]): n
   try {
     const { sampleRate, channels, frames } = reader.info;
     const interleaved = reader.read(0, frames);
-    const split = Array.from({ length: channels }, (_, c) => Float64Array.from({ length: frames }, (__, i) => interleaved[i * channels + c]));
+    const split = Array.from({ length: channels }, () => new Float64Array(frames));
+    split.forEach((side, c) => { for (let i = 0; i < frames; i++) side[i] = interleaved[i * channels + c]; });
     return hitLoudness(kWeightedPower(split, sampleRate), sampleRate, onsetsSec);
   } finally {
     reader.close();

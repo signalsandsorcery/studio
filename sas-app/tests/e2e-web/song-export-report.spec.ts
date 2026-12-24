@@ -16,20 +16,21 @@ async function songInArranger(page: Page, name: string): Promise<void> {
 }
 const openDialog = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Export…' }).click();
-  await expect(page.getByTestId('export-mix-download')).toBeVisible();
+  await expect(page.getByTestId('export-download')).toBeVisible();
+  await expect(page.getByTestId('export-destination'), 'a browser chooses the folder').toHaveCount(0);
 };
 
-test('export-report: Export with nothing changed gives the file and a report that can be read @web', async ({ page }) => {
+test('export-report: Export with nothing changed gives the Mix and a master, and a report that can be read @web', async ({ page }) => {
   test.setTimeout(120_000);
   await songInArranger(page, 'Plain');
   await openDialog(page);
   await expect(page.getByTestId('export-tail-mode')).toHaveValue('auto');
   const saved = page.waitForEvent('download');
   await page.getByTestId('export-start').click();
-  expect((await saved).suggestedFilename()).toBe('Plain Bounce.wav');
+  expect((await saved).suggestedFilename()).toBe('Plain Bounce.zip');
   const done = page.getByTestId('export-done');
-  await expect(done).toContainText(/Exported 1 file · \d+\.\d s/);
-  await expect(page.getByTestId('export-files').getByRole('listitem')).toHaveText([/^mix\s*Plain Bounce\.wav\s*32f$/]);
+  await expect(done).toContainText(/Exported 2 files · \d+\.\d s/);
+  await expect(page.getByTestId('export-files').getByRole('listitem')).toHaveText([/^mix\s*Mix\s*32f$/, /^master\s*Master\s*24-bit$/]);
   await expect(page.getByTestId('export-failed')).toHaveCount(0);
   await expect(done, 'no value the page could not read').not.toContainText(/undefined|NaN|null|\[object/);
   await expect(page.getByTestId('export-reveal'), 'a browser cannot show the folder').toHaveCount(0);

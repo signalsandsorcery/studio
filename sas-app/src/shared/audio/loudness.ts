@@ -1,12 +1,12 @@
 /** How loud sound is to the ear: ITU-R BS.1770, K-weighted. Channels are full scale at 1. */
 
-interface Biquad {
+export interface Biquad {
   b: readonly [number, number, number];
   a: readonly [number, number];
 }
 
 /** The two K-weighting filters for a sample rate: a high shelf, then a high-pass. */
-function kWeighting(rate: number): readonly [Biquad, Biquad] {
+export function kWeighting(rate: number): readonly [Biquad, Biquad] {
   const section = (f0: number, q: number): { k: number; q: number; a0: number; a: readonly [number, number] } => {
     const k = Math.tan((Math.PI * f0) / rate);
     const a0 = 1 + k / q + k * k;
@@ -39,7 +39,7 @@ export function kWeightedPower(channels: readonly ArrayLike<number>[], sampleRat
   const filters = kWeighting(sampleRate);
   const power = new Float64Array(channels[0]?.length ?? 0);
   for (const channel of channels) {
-    const x = Float64Array.from(channel);
+    const x = new Float64Array(channel);
     for (const f of filters) filter(x, f);
     for (let i = 0; i < x.length; i++) power[i] += x[i] * x[i];
   }
@@ -61,12 +61,34 @@ export function integratedLoudness(power: Float64Array, sampleRate: number): num
   for (let from = 0; from + block <= power.length; from += step) {
     let sum = 0;
     for (let i = from; i < from + block; i++) sum += power[i];
-    if (sum > 0 && lufs(sum / block) > SILENT_LUFS) blocks.push(sum / block);
+    blocks.push(sum / block);
   }
-  const mean = (all: readonly number[]): number => all.reduce((sum, x) => sum + x, 0) / all.length;
+  return gatedLoudness(blocks);
+}
+
+const meanOf = (all: readonly number[]): number => all.reduce((sum, x) => sum + x, 0) / all.length;
+const heard = (powers: readonly number[]): number[] => powers.filter((x) => x > 0 && lufs(x) > SILENT_LUFS);
+
+/** The integrated loudness of the powers of the 400 ms blocks. */
+export function gatedLoudness(powers: readonly number[]): number | null {
+  const blocks = heard(powers);
   if (blocks.length === 0) return null;
-  const gate = lufs(mean(blocks)) - BELOW_LU;
-  return lufs(mean(blocks.filter((x) => lufs(x) > gate)));
+  const gate = lufs(meanOf(blocks)) - BELOW_LU;
+  return lufs(meanOf(blocks.filter((x) => lufs(x) > gate)));
+}
+
+/** The loudness range in LU (EBU Tech 3342) of the powers of windows of 3 s, or null when nothing is heard. */
+export function loudnessRange(powers: readonly number[]): number | null {
+  const windows = heard(powers);
+  if (windows.length === 0) return null;
+  const gate = lufs(meanOf(windows)) - 20;
+  const kept = windows.map(lufs).filter((x) => x > gate).sort((a, b) => a - b);
+  const at = (part: number): number => {
+    const place = part * (kept.length - 1);
+    const low = Math.floor(place);
+    return kept[low] + (kept[Math.ceil(place)] - kept[low]) * (place - low);
+  };
+  return at(0.95) - at(0.1);
 }
 
 const HIT_BEFORE_SEC = 0.005;

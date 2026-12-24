@@ -136,7 +136,7 @@ export function songParts({ layers, sampleRate }: Pick<SongPlan, 'layers' | 'sam
  * Lets the page draw and hear a press: the layers are made on its own thread. By a message, not a timer: a hidden page's
  * timers wait up to a second each, and a scene of many tracks would come after its turn.
  */
-const breathe = (): Promise<void> => new Promise((resolve) => {
+export const breathe = (): Promise<void> => new Promise((resolve) => {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => { port1.close(); resolve(); };
   port2.postMessage(null);

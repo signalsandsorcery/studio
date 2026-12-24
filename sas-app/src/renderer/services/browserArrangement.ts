@@ -533,7 +533,7 @@ class BrowserArrangement {
     const catalog = catalogOf(read.data);
     const names = new Map<string, string | null | undefined>(catalog.tracks.map(track => [track.id, track.name]));
     return ok({
-      defaultFolder: '', mixDownload: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
+      defaultFolder: '', download: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
       silencedRows: (lowerLiteral(arrangement, catalog).silentStems ?? []).map(id => ({ name: names.get(id) ?? 'Track' })),
     });
   }

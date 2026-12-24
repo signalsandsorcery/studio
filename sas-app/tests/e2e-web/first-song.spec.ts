@@ -85,6 +85,7 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   const start = page.getByTestId('export-start');
   await expect(start).toBeEnabled();
   await look('export');
+  await page.getByTestId('export-master').uncheck();
   const saved = page.waitForEvent('download');
   await press(start);
   const wav = new Uint8Array(await readFile(await (await saved).path()));

@@ -6,6 +6,7 @@ describe('crc32 (shared IEEE 802.3 checksum)', () => {
     const enc = new TextEncoder();
     expect(crc32(new Uint8Array(0))).toBe(0x00000000);
     expect(crc32(enc.encode('123456789'))).toBe(0xcbf43926);
+    expect(crc32(enc.encode('6789'), crc32(enc.encode('12345')))).toBe(0xcbf43926);
     expect(crc32(enc.encode('signals-and-sorcery'))).toBe(crc32(enc.encode('signals-and-sorcery')));
   });
 
