@@ -3,8 +3,18 @@ import { readFile } from 'fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
-import { apiReady, tracks } from '../flows/studio-page';
+import { apiReady, SYNTH, tracks } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
+
+type Busy = {
+  release: () => void;
+  electronAPI: {
+    pluginHost: { invoke: (plugin: string, method: string, ...rest: unknown[]) => Promise<unknown> };
+    projectBinding: { saveTempo(bpm: number): Promise<unknown> };
+    undo: { undo(): Promise<unknown> };
+  };
+};
 
 /** The start screen, as somebody sees it who was never here before. */
 async function firstVisit(page: Page): Promise<void> {
@@ -28,7 +38,11 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   await expect(synths.getByRole('button', { name: 'Import Track' }), 'the scene is described').toBeEnabled({ timeout: 20_000 });
   await press(synths.getByRole('button', { name: 'Add Track', exact: true }));
   const row = synths.getByTestId('sdk-track-row-wrapper').first();
-  await expect(row).toBeVisible();
+  await expect(row).toBeVisible().catch(async (error: Error) => {
+    // Made and not shown, or never made? And what does the page say?
+    const said = await page.getByTestId('browser-toast-item').allTextContents().catch(() => []);
+    throw new Error(`No row. Tracks in the song: ${(await tracks(page)).length}. On the page: ${said.join(' | ') || 'no message'}.\n${error.message}`);
+  });
   await look('track');
   await press(row.getByRole('button', { name: /^Sound of/ }));
   await press(row.getByTestId('sdk-drawer-tab-edit'));
@@ -81,6 +95,44 @@ for (const [name, width, height] of [['a small phone', 360, 800], ['a phone', 39
     }, look);
   });
 }
+
+test('first song: a track added while the panel loads keeps its row @web', async ({ page }) => {
+  await firstVisit(page);
+  await openNewProject(page, 'Busy panel');
+  const synths = page.getByTestId('accordion-section-synths');
+  await expect(synths.getByRole('button', { name: 'Import Track' })).toBeEnabled();
+  // An Undo lets the panel load again. That load has read the list of tracks, and waits for the rest.
+  await page.evaluate(async (synth) => {
+    const { electronAPI: api } = window as unknown as Busy;
+    const real = api.pluginHost.invoke;
+    await api.projectBinding.saveTempo(97);
+    await new Promise<void>((resolve) => {
+      api.pluginHost.invoke = async (plugin, method, ...rest) => {
+        const answer = await real(plugin, method, ...rest);
+        if (plugin === synth && method === 'getAllSceneData' && api.pluginHost.invoke !== real) {
+          api.pluginHost.invoke = real;
+          await new Promise<void>((release) => { Object.assign(window, { release }); resolve(); });
+        }
+        return answer;
+      };
+      void api.undo.undo();
+    });
+  }, SYNTH);
+  await synths.getByRole('button', { name: 'Add Track', exact: true }).click();
+  const row = synths.getByTestId('sdk-track-row-wrapper');
+  await expect(row).toHaveCount(1);
+  // The load ends within one picture, so its list is seen before the panel's next load could mend it.
+  const after = await page.evaluate(async () => {
+    (window as unknown as Busy).release();
+    const seen: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      await new Promise((resolve) => { requestAnimationFrame(resolve); });
+      seen.push(document.querySelectorAll('[data-testid="sdk-track-row-wrapper"]').length);
+    }
+    return seen;
+  });
+  expect(after, 'the row stays').toEqual(Array(10).fill(1));
+});
 
 test('first song: with the keyboard alone @web', async ({ page, browserName }) => {
   test.setTimeout(120_000);
