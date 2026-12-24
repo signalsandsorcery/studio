@@ -64,6 +64,12 @@ sas --api http://127.0.0.1:7655 jobs get job-mock-1
 sas --api http://127.0.0.1:7655 jobs wait job-mock-1 --timeout 5000
 ```
 
+The arrangement as one file for the song player (`.sasplay`), like a song published on the Web:
+
+```bash
+sas arrangement export --outputs '["sasplay"]' --path "/path/to/folder"
+```
+
 `export_audio` queues a background job (`{ jobId, status: "queued" }`) and writes outside the app sandbox; inspect or wait on jobs with `sas jobs list`, `sas jobs get <id>`, `sas jobs wait <id>`, or `sas jobs cancel <id>`.
 
 ---

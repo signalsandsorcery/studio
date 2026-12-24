@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { _electron, type TestInfo } from '@playwright/test';
 import { resetDisposableDir } from './fixtures/disposable-dir';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { readSong, spoiled } from './player-file';
 import { allow, readWav, tone } from './tones';
 
 /**
@@ -134,6 +135,15 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
 
     const first = await mix(folder, 'First');
     judge(first);
+
+    // The song for the player: whole, as long as the mix, its scenes in their order, each with sound.
+    const { sasplay } = await finished('arrangement', 'export', '--outputs', '["sasplay"]', '--path', folder, '--name', 'Played', '--tail', '0') as { sasplay: { path: string; scenes: number; frames: number } };
+    const played = readSong(readFileSync(sasplay.path));
+    expect(spoiled(played)).toEqual([]);
+    const { scenes, arrangement } = played.manifest.song;
+    expect([sasplay.scenes, sasplay.frames]).toEqual([4, first.length]);
+    expect(arrangement.map(({ scene }) => scenes[scene]!.displayName).filter((_, i) => i !== 1)).toEqual(['Night', 'Day', 'Beat']);
+    for (const { scene } of arrangement) expect(played.files.get(played.manifest.assets[scenes[scene]!.asset]!.path)!.length).toBeGreaterThan(20_000);
 
     const copy = join(folder, 'Copy.sasproject');
     await sas('project_export', '--output-path', copy);

@@ -46,6 +46,7 @@ import {
   writeStempack,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
+import { checkPlayerSong, writePlayerSongFile, type PlayerSongReport } from '../../services/arranger/player-song-export';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { coreNoticeNames } from '../../services/core-notice-names';
@@ -596,7 +597,7 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 const CAP_FADE_SECONDS = 0.25;
 /** What an export may be asked for and does not make, in words. */
 const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
-const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
+const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack', 'sasplay']);
 
 /**
  * S-877 (D-694 / D-698): what a stem package is made from that only the arrangement knows: its sections (instance ids,
@@ -789,7 +790,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   if (params.score === true || params.scoreNotes === true) notDone.push('score');
   const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
   if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package. ${notWritten}`);
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems, the stem package and the playable song. ${notWritten}`);
   }
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
@@ -844,10 +845,13 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         return invalid(action, parsed.message);
       }
       masterSpec = { ...resolveMaster(parsed.options), bitDepth: parsed.options.masterBitDepth, sampleRate: parsed.options.sampleRate ?? null };
+    }
+    const wantsSong = doing.includes('sasplay');
+    if (masterSpec || wantsSong) {
       tool = await mastering.tool();
       if (!tool) {
         release();
-        return refuse(action, 'AUDIO_TOOL_MISSING', 'sas-audio-tool is not installed: restart S&S, then export again (or export without the master).');
+        return refuse(action, 'AUDIO_TOOL_MISSING', `sas-audio-tool is not installed: restart S&S, then export again (or export without the ${masterSpec ? 'master' : 'playable song'}).`);
       }
     }
     const name = safeName(typeof params.name === 'string' && params.name.trim() !== '' ? params.name : `${t.doc.project.name || 'Project'} Bounce`);
@@ -860,7 +864,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         try {
           // S-877 F6: with a stem package the package phase gets a real share of the bar (render ≤ 60, package 62-99)
           const wantsPack = doing.includes('stempack');
-          const P = wantsPack
+          const P = wantsPack || wantsSong
             ? { stems: [2, 20], render: [20, 60], resample: 60, master: 61, pack: [62, 99] }
             : { stems: [2, 40], render: [45, 95], resample: 96, master: 97, pack: [98, 99] };
           const span = (r: number[], f: number): number => r[0] + Math.round((r[1] - r[0]) * Math.max(0, Math.min(1, f)));
@@ -889,13 +893,17 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
-          if (wantsPack) {
+          if (wantsPack || wantsSong) {
+            let what = wantsPack ? 'STEMPACK_FAILED' : 'SASPLAY_FAILED';
             const tl = await stempackSource.timeline(t);
-            if (!tl.ok) return { ok: false, error: `STEMPACK_FAILED: ${tl.error} Nothing was exported.` };
+            if (!tl.ok) return { ok: false, error: `${what}: ${tl.error} Nothing was exported.` };
             try {
-              stempackTimeline(tl.data); // refuses what the format cannot carry, before the render
+              // Each refuses what its format cannot carry, before the render.
+              if (wantsPack) stempackTimeline(tl.data);
+              what = 'SASPLAY_FAILED';
+              if (wantsSong) checkPlayerSong(tl.data);
             } catch (err: unknown) {
-              return { ok: false, error: `STEMPACK_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+              return { ok: false, error: `${what}: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
             }
             packTimeline = tl.data;
           }
@@ -931,7 +939,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
           // afterwards when it was not asked for itself), as on the legacy engine.
           // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
-          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack, safeName);
+          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack || wantsSong, safeName);
           if (names.mixPath) outputs.push({ path: names.mixPath, kind: 'mix', label: 'Mix' });
           if (doing.includes('stems') || wantsPack) {
             const transient = doing.includes('stems') ? {} : { transient: true as const };
@@ -1134,6 +1142,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // S-877: the stem package, from the mix and the panel stems just rendered; a failed or cancelled package
           // fails the export and leaves no folder, as the master does.
           let stempack: Record<string, unknown> | null = null;
+          let song: PlayerSongReport | null = null;
           if (wantsPack && packTimeline && names.mixPath) {
             if (signal.aborted) {
               discard();
@@ -1211,7 +1220,28 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (at >= 0) files.splice(at, 1);
             }
           }
-          // The mix stays only when it was asked for (the master or the stem package needed it).
+          if (wantsSong && packTimeline && names.mixPath && tool) {
+            const audioTool = tool;
+            run.phase = 'package';
+            try {
+              song = await writePlayerSongFile({
+                file: path.join(folder, `${name}.sasplay`),
+                mixWav: names.mixPath,
+                timeline: packTimeline,
+                sceneNames: new Map(coreSceneCatalog(t.doc.project).scenes.map((x) => [String(x.id), x.name])),
+                resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
+                master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+                signal,
+                onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
+              });
+              files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `SASPLAY_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            }
+          }
+          // The mix stays only when it was asked for (the master, the stem package or the playable song needed it).
           if (!doing.includes('mix') && names.mixPath) {
             fs.rmSync(names.mixPath, { force: true });
             const at = files.findIndex((f) => f.kind === 'mix');
@@ -1234,6 +1264,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,
+                ...(song ? { sasplay: song } : {}),
                 nullTest: null,
                 monoContent: null,
                 abletonBundle: null,

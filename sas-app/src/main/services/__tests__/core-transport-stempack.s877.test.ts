@@ -27,7 +27,10 @@ import { activeCoreDocument } from '../core-document-runtime';
 import { coreScenes } from '../core-document';
 import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import { _setCoreTransportEngineForTests } from '../core-arrangement-transport';
-import { CORE_TRANSPORT_TOOL_HANDLERS, _setCoreExportMasteringForTests, _setCoreExportTimingForTests, _setCoreStempackSourceForTests } from '../../tools/core/core-transport-handlers';
+import { CORE_TRANSPORT_TOOL_HANDLERS, _setCoreExportMasteringForTests, _setCoreExportTimingForTests, _setCoreStempackSourceForTests, type CoreExportMastering } from '../../tools/core/core-transport-handlers';
+import { readSong, spoiled } from '../../../../tests/e2e-electron/player-file';
+import type { MasterArgs } from '../arranger/audio-tool-master';
+import { WavReader } from '../arranger/wav-stream';
 import { arrangement_export } from '../../tools/arrangement-export-tools';
 import { JobManager } from '../job-manager';
 import { stempackCrossMemberErrors, type StempackManifest } from '../arranger/stempack-export';
@@ -43,6 +46,7 @@ let fake: FakeCoreTransport;
 let dir: string;
 let renderRate = 48_000;
 let resampledTo: number[] = [];
+let mastering: Partial<CoreExportMastering>;
 /** S-877 F1: how many renderStart calls answer SAMPLES_PENDING (the cue's stems still loading) before one starts. */
 let pendingStarts = 0;
 const PENDING_WORDS = "The arrangement's stems are still loading; retry";
@@ -81,6 +85,7 @@ function installFakeRender(): void {
     const o = outputs[at];
     const buf = new Float32Array(frames * 2);
     const sumOf = o.busKeys || o.trackKeys ? [at] : outputs.map((x, i) => (x.busKeys || x.trackKeys) && !x.preBus ? i : -1).filter((i) => i >= 0);
+    if (outputs.length === 1) sumOf.push(0); // the mix alone, without its stems
     for (const i of sumOf) for (let f = 0; f < frames; f++) for (let c = 0; c < 2; c++) buf[f * 2 + c] += stemSignal(i, f, c, 0.15);
     writeFloatWavSync(outputPath, buf, 2, renderRate);
   };
@@ -109,7 +114,7 @@ beforeEach(() => {
     }),
   });
   resampledTo = [];
-  _setCoreExportMasteringForTests({
+  mastering = {
     tool: async () => ({ command: '/fake/sas-audio-tool' }),
     master: async () => {
       throw new Error('no master in these tests');
@@ -131,7 +136,8 @@ beforeEach(() => {
       }
       writeFloatWavSync(output, out, 2, rate);
     },
-  });
+  };
+  _setCoreExportMasteringForTests(mastering);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 's877-export-'));
   renderRate = 48_000;
   pendingStarts = 0;
@@ -269,6 +275,68 @@ describe('arrangement_export writes a stem package on the core (S-877)', () => {
     expect(props.stempack).toBeDefined();
     const { parseExportParams } = await import('../../tools/arrangement-export-tools');
     expect(parseExportParams({ outputs: ['stempack'] }, dir)).toMatchObject({ ok: true });
+  });
+});
+
+describe('arrangement_export writes the song for the player', () => {
+  /** A stand-in for the audio tool: half as loud, and it says what was asked. */
+  const master = (asked: unknown[]) => async (_tool: unknown, args: MasterArgs): Promise<never> => {
+    asked.push([args.targetLufs, args.ceilingDbtp, args.bitDepth]);
+    const reader = new WavReader(args.input);
+    const sound = reader.read(0, reader.info.frames);
+    reader.close();
+    writeFloatWavSync(args.output, sound.map((v) => v / 2), 2, reader.info.sampleRate);
+    return undefined as never;
+  };
+  const made = async (params: Record<string, unknown>) => job(((await H.arrangement_export({ path: dir, name: 'Song', outputs: ['sasplay'], ...params })).changes as { jobId?: string }).jobId);
+
+  it.each([48_000, 44_100])('one file, of the mix at the streaming loudness, a scene for each section; rendered at %i Hz', async (rate) => {
+    renderRate = rate;
+    const asked: unknown[] = [];
+    _setCoreExportMasteringForTests({ ...mastering, master: master(asked) });
+    const j = await made({});
+    expect(j.error).toBeUndefined();
+    const { folder, files, sasplay } = changesOf(j) as { folder: string; files: unknown[]; sasplay: { path: string; scenes: number; frames: number; bytes: number } };
+    expect(asked).toEqual([[-14, -1, 32]]);
+    expect(resampledTo).toEqual(rate === 48_000 ? [] : [48_000]);
+    expect(fs.readdirSync(folder)).toEqual(['Song.sasplay']);
+    expect(files).toEqual([{ kind: 'sasplay', label: 'Playable song', path: sasplay.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null }]);
+    // Verse 1 s, Chorus 1.5 s, the way back 0.5 s
+    expect(sasplay).toMatchObject({ scenes: 3, frames: 144_000, bytes: fs.statSync(sasplay.path).size });
+    const song = readSong(fs.readFileSync(sasplay.path));
+    expect(spoiled(song)).toEqual([]);
+    const { scenes, arrangement } = song.manifest.song;
+    expect(arrangement.map(({ scene }) => scenes[scene].displayName)).toEqual(['Verse', 'Chorus', 'Verse to Chorus']);
+    if (rate !== 48_000) return;
+    // The second scene is the mix from where the second section starts, at half the level.
+    const flac = path.join(dir, 'chorus.flac');
+    fs.writeFileSync(flac, song.files.get(song.manifest.assets[scenes[arrangement[1].scene].asset].path)!);
+    const heard = decodeFlac(flac).samples;
+    const at = [5000, 20_000, 60_000];
+    for (const side of [0, 1]) expect(at.map((frame) => heard[side][frame])).toEqual(at.map((frame) => Math.round(stemSignal(0, 48_000 + frame, side, 0.15) * 16_384) + 0));
+  });
+
+  it('a song the player can not take is refused in the words of the Web, before anything renders', async () => {
+    const sections = (count: number, lengthBars: number): void => _setCoreStempackSourceForTests({ timeline: async () => ({ ok: true, data: { title: 'x', bpm: 120, pickupBars: 0,
+      sections: Array.from({ length: count }, (_, i) => ({ instanceId: `i${i}`, label: `S${i}`, lengthBars, meter: { num: 4, den: 4 } })) } }) });
+    sections(0, 4);
+    expect((await made({})).error).toBe('SASPLAY_FAILED: Add a section to publish the arrangement. Nothing was exported.');
+    sections(15, 128);
+    expect((await made({})).error).toBe('SASPLAY_FAILED: This song is too long to publish. Nothing was exported.');
+    expect(fake.methods()).not.toContain('arrangement.renderStart');
+    expect(fs.readdirSync(dir)).toEqual([]);
+    _setCoreExportMasteringForTests({ tool: async () => null });
+    expect(await H.arrangement_export({ path: dir, outputs: ['sasplay'] })).toMatchObject({ success: false, error: 'AUDIO_TOOL_MISSING', message: expect.stringContaining('without the playable song') });
+  });
+
+  it('beside the mix, which stays; and nothing stays when it fails', async () => {
+    _setCoreExportMasteringForTests({ ...mastering, master: master([]) });
+    const both = changesOf(await made({ outputs: ['mix', 'sasplay'] }));
+    expect(fs.readdirSync(String(both.folder)).sort()).toEqual(['Song Mix.wav', 'Song.sasplay']);
+    fs.rmSync(String(both.folder), { recursive: true });
+    _setCoreExportMasteringForTests({ ...mastering, master: async () => { throw Error('There is nothing to master: the song is silent.'); } });
+    expect((await made({})).error).toBe('SASPLAY_FAILED: There is nothing to master: the song is silent. Nothing was exported.');
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
 });
 

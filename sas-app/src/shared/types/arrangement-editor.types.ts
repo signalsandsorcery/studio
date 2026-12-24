@@ -241,8 +241,8 @@ export interface ArrangementExportMaster {
 export interface ArrangementExportSummary {
   folder: string;
   files: Array<{
-    /** S-877 F6: a stem package's files are `stempack-manifest`, `stempack-stem` (24-bit FLAC) and `stempack-mix`. */
-    kind: 'mix' | 'master' | 'stem' | 'editable' | 'stempack-manifest' | 'stempack-stem' | 'stempack-mix';
+    /** A stem package's files are `stempack-manifest`, `stempack-stem` (24-bit FLAC) and `stempack-mix`; `sasplay` is the song for the player. */
+    kind: 'mix' | 'master' | 'stem' | 'editable' | 'stempack-manifest' | 'stempack-stem' | 'stempack-mix' | 'sasplay';
     label: string;
     path: string;
     /** Null for a file that is not audio (the stem package's manifest). */
