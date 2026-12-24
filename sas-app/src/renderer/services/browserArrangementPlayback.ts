@@ -143,7 +143,7 @@ export async function playArrangement(
     // In a loop a part is there already: its effects ring on into the next pass.
     let entry = [...playing].find((one) => one.part === part);
     if (!entry) {
-      const layers = await makePart(plan, part, making.signal, lacks);
+      const layers = await makePart(plan, part, { signal: making.signal, turn: origin === null && !before ? 'first' : 'soon' }, lacks);
       signal.throwIfAborted();
       if (!layers.length) return null;
       entry = { part, mix: mixSong(ctx, bus, plan, layers), until };

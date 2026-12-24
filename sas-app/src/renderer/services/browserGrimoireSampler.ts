@@ -102,6 +102,8 @@ async function findSound(track: TrackControlState): Promise<string | undefined> 
 
 const modules = new WeakMap<AudioContext, Promise<WebAssembly.Module>>();
 const downloads = new Map<string, Promise<Uint8Array>>();
+/** Reading a pack and checking it takes longer than making a track of it, and the next track often has the same one. */
+const KEEP_PACK_MS = 10_000;
 function load(ctx: AudioContext) {
   let promise = modules.get(ctx);
   if (!promise) {
@@ -126,8 +128,10 @@ function bytesFor(pack: WebSamplePackManifest) {
         throw soundMissing();
       }
       return r.bytes;
-    }).finally(() => downloads.delete(pack.packId));
+    });
     downloads.set(pack.packId, promise);
+    const forget = (): void => { downloads.delete(pack.packId); };
+    promise.then(() => { setTimeout(forget, KEEP_PACK_MS); }, forget);
   }
   return promise;
 }

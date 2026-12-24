@@ -1,12 +1,13 @@
 import { barsToQn, barsToSeconds } from '../../shared/utils/time-signature';
 import { normalizeMidiNotes, type TrackControlState } from './browserAudioEngine';
 import { clipLength } from './browserLoopWindow';
-import { clipLoopBeats, grimoireModule, usesGrimoire } from './browserGrimoireControl';
+import { clipLoopBeats, usesGrimoire } from './browserGrimoireControl';
 import { offlineVoice } from './browserGrimoireSampler';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import { playWebSynthNote } from './browserPolySynth';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
 import { renderOffline } from './browserLoadWatch';
+import { makeTrack, type Wanted } from './browserTrackRender';
 
 export function stemInputs(track: BrowserPluginTrack): TrackControlState {
   const clip = getBrowserPluginStateStore().get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
@@ -20,21 +21,20 @@ export function stemInputs(track: BrowserPluginTrack): TrackControlState {
   };
 }
 
-// Drive the same Rust clip transport, sampler, and Cantrips synth as the
-// worklet, in an independent instance. No realtime audio device or JS clock.
 export async function renderTrackStem(
   track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number,
   input = stemInputs(track),
 ): Promise<AudioBuffer> {
-  return (await renderRinging(track, scene, bpm, rate, input, 0)).loop;
+  return inOne({ loop: (await renderRinging(track, scene, bpm, rate, input, 0)).loop });
 }
 
 /** A sound that rings longer than this after the scene is held by its effects, not by its notes. */
 const RING_SECONDS = 10;
-const RING_FLOOR = 1e-5;
-const RING_REST_SECONDS = 0.1;
 
-/** The scene's loop, and what its notes still sound after its end. In the scene's own view that lies over the next round. */
+/**
+ * The scene's loop, and what its notes still sound after its end. In the scene's own view that lies over the next round.
+ * A synth's two channels are the same, so it has one: a song's layers are many, and take half the memory.
+ */
 export interface RingingSound { loop: AudioBuffer; ring?: AudioBuffer }
 
 /** How many notes the engine takes for one track. */
@@ -52,22 +52,9 @@ function rounds<N extends { startBeat: number; durationBeats: number }>(notes: r
   return written;
 }
 
-type Room = [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
-let work: Room | null = null;
-/** A longer room is not kept: 16 MB, 43 seconds at 48 kHz. */
-const KEEP_FRAMES = 2 * 1024 * 1024;
-
-/** Two channels of this many frames, with what was left in them. New ones for each track cost a third of the wait for Play. */
-function workRoom(frames: number): Room {
-  if (work && work[0].length >= frames) return [work[0].subarray(0, frames), work[1].subarray(0, frames)];
-  const room: Room = [new Float32Array(frames), new Float32Array(frames)];
-  if (frames <= KEEP_FRAMES) work = room;
-  return room;
-}
-
 export async function renderRinging(
   track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number,
-  input = stemInputs(track), ringSeconds = RING_SECONDS,
+  input = stemInputs(track), ringSeconds = RING_SECONDS, wanted?: Wanted,
 ): Promise<RingingSound> {
   const notes = input.midiNotes;
   if (!notes?.length) throw Error('This track has no notes yet, so there is nothing to freeze.');
@@ -76,9 +63,10 @@ export async function renderRinging(
   if (!(bpm > 0) || !Number.isSafeInteger(frames) || frames < 1 || frames > 8 * 1024 * 1024) {
     throw Error('This scene is too long to freeze in the browser. Shorten it, then try again.');
   }
-  const { synth, zones, drums } = await offlineVoice(input);
+  const voice = await offlineVoice(input);
   if (!usesGrimoire()) {
     // The standalone development build only ships the Web Audio synth.
+    const { synth } = voice;
     if (!synth || input.pluginId?.includes('drum')) throw Error('Sampler unavailable');
     const ctx = new OfflineAudioContext(2, frames, rate);
     const end = notes.reduce((value, note) => Math.max(value, note.startBeat + note.durationBeats), bar);
@@ -94,74 +82,31 @@ export async function renderRinging(
     return { loop: await renderOffline(ctx) };
   }
 
-  const api = new WebAssembly.Instance(await grimoireModule()).exports;
-  const memory = api.memory;
-  if (!(memory instanceof WebAssembly.Memory)) throw Error('The audio engine did not start. Reload the page, then try again.');
-  function call(name: string, ...args: number[]): number {
-    const fn = api[name];
-    const result: unknown = typeof fn === 'function' && fn(...args);
-    if (typeof result !== 'number' || !result) throw Error('The track could not be frozen. Try again.');
-    return result;
-  }
-  call('transport_init', rate, Number(!!synth), Number(drums));
-  let ptr: number;
-  if (synth) {
-    const wave = ['sine', 'triangle', 'sawtooth', 'square'];
-    const filter = ['lowpass', 'bandpass', 'highpass'];
-    ptr = call('synth_init', rate, wave.indexOf(synth.osc1Type), wave.indexOf(synth.osc2Type),
-      synth.osc2DetuneCents, synth.osc2OctaveOffset, synth.osc2Mix, filter.indexOf(synth.filterType),
-      synth.filterFreqHz, synth.filterQ, synth.filterEnvAmountHz, synth.attack, synth.decay, synth.sustain,
-      synth.release, synth.gain, synth.vibratoHz ?? 0, synth.vibratoDepthCents ?? 0);
-  } else {
-    call('init', rate, Number(drums));
-    for (const { low, root, high, bytes } of zones) {
-      const address = call('input', bytes.byteLength);
-      new Uint8Array(memory.buffer, address, bytes.byteLength).set(new Uint8Array(bytes));
-      call('add_zone', low, root, high);
-    }
-    ptr = call('render');
-  }
   // Each round of the clip is written out, so that the scene can end while its last notes go on.
   const written = ringSeconds > 0 ? rounds(notes, clipLength(notes, input.loopBeats, bar), barsToQn(scene.bars ?? 4, scene.timeSignature)) : null;
   // More notes than the engine takes at once: the scene as before, without its ring.
   const rings = written !== null && written.length <= MOST_NOTES;
   const most = rings ? Math.round(ringSeconds * rate) : 0;
   const loopBeats = rings ? bar * Math.ceil((((frames + most) / rate + 1) * bpm) / 60 / bar) : input.loopBeats ?? 0;
-  call('transport_plan', bpm, bar, loopBeats);
-  for (const n of rings ? written : notes) call('transport_note', n.pitch, n.velocity, n.startBeat, n.durationBeats);
-  call('transport_finalize');
-  call('transport_start', 0, 0);
-
-  const block = 128;
-  // No other rendering can come between here and the copies below, so all share one place to work in.
-  const [left, right] = workRoom(frames + most);
-  let heard = frames;
-  const pcm = new Float32Array(memory.buffer, ptr, synth ? block : 2 * block);
-  for (let frame = 0; frame < left.length && frame - heard < Math.max(1, RING_REST_SECONDS * rate); frame += block) {
-    call('transport_process', frame);
-    if (synth) call('synth_render', frame);
-    else call('render');
-    const count = Math.min(block, left.length - frame);
-    left.set(pcm.subarray(0, count), frame);
-    right.set(synth ? pcm.subarray(0, count) : pcm.subarray(block, block + count), frame);
-    if (frame + count > frames && pcm.some((value) => Math.abs(value) > RING_FLOOR)) heard = frame + count;
-  }
-  const part = (from: number, to: number): AudioBuffer => {
-    const buffer = new AudioBuffer({ numberOfChannels: 2, sampleRate: rate, length: to - from });
-    buffer.copyToChannel(left.subarray(from, to), 0);
-    buffer.copyToChannel(right.subarray(from, to), 1);
-    return buffer;
-  };
-  return { loop: part(0, frames), ...(heard > frames && most > 0 ? { ring: part(frames, heard) } : {}) };
+  return makeTrack({ ...voice, rate, bpm, bar, frames, most, loopBeats, notes: rings ? written : notes }, (left, right, heard) => {
+    const part = (from: number, to: number): AudioBuffer => {
+      const buffer = new AudioBuffer({ numberOfChannels: voice.synth ? 1 : 2, sampleRate: rate, length: to - from });
+      buffer.copyToChannel(left.subarray(from, to), 0);
+      if (!voice.synth) buffer.copyToChannel(right.subarray(from, to), 1);
+      return buffer;
+    };
+    return { loop: part(0, frames), ...(heard > frames && most > 0 ? { ring: part(frames, heard) } : {}) };
+  }, wanted);
 }
 
-/** The loop with its ring behind it, as a frozen track is kept: what lies past the scene's length is the ring. */
+/** The loop with its ring behind it, in two channels, as a frozen track is kept: what lies past the scene's length is the ring. */
 export function inOne({ loop, ring }: RingingSound): AudioBuffer {
-  if (!ring) return loop;
-  const whole = new AudioBuffer({ numberOfChannels: 2, sampleRate: loop.sampleRate, length: loop.length + ring.length });
+  if (!ring && loop.numberOfChannels === 2) return loop;
+  const whole = new AudioBuffer({ numberOfChannels: 2, sampleRate: loop.sampleRate, length: loop.length + (ring?.length ?? 0) });
   for (const channel of [0, 1]) {
-    whole.copyToChannel(loop.getChannelData(channel), channel);
-    whole.copyToChannel(ring.getChannelData(channel), channel, loop.length);
+    const from = Math.min(channel, loop.numberOfChannels - 1);
+    whole.copyToChannel(loop.getChannelData(from), channel);
+    if (ring) whole.copyToChannel(ring.getChannelData(from), channel, loop.length);
   }
   return whole;
 }

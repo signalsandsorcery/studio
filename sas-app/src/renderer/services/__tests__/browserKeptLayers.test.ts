@@ -22,6 +22,8 @@ it('a layer is made once, and again after a change of its sound, its scene or th
 });
 
 it('keeps the ones used last, up to a limit, and always the newest', async () => {
+  // Nothing plays: what is not kept is gone.
+  const gone = jest.spyOn(WeakRef.prototype, 'deref').mockReturnValue(undefined);
   const render = jest.fn(async () => sound(40));
   for (const id of ['a', 'b', 'a', 'c']) await keptLayer(track(id), scene(), 100, 48000, render);
   expect(render).toHaveBeenCalledTimes(3);
@@ -32,6 +34,17 @@ it('keeps the ones used last, up to a limit, and always the newest', async () =>
   expect(render).toHaveBeenCalledTimes(4);
   await keptLayer(track('huge'), scene(), 100, 48000, async () => sound(500));
   expect((await keptLayer(track('huge'), scene(), 100, 48000, render))!.loop.length).toBe(sound(500).loop.length);
+  gone.mockRestore();
+});
+
+it('what the song that plays still holds is not made again, however much that is', async () => {
+  const render = jest.fn(async () => sound(40));
+  const song = [];
+  for (const id of ['p', 'q', 'r', 's']) song.push(await keptLayer(track(id), scene(), 100, 48000, render));
+  for (const [i, id] of ['p', 'q', 'r', 's'].entries()) expect(await keptLayer(track(id), scene(), 100, 48000, render)).toBe(song[i]);
+  expect(render).toHaveBeenCalledTimes(4);
+  await keptLayer(track('p', 'changed'), scene(), 100, 48000, render);
+  expect(render).toHaveBeenCalledTimes(5);
 });
 
 it('a layer that could not be made is tried again', async () => {

@@ -121,7 +121,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
         setCoreFader(ctx, fader, shapes.tracks.get(track.id)?.lane ? 1 : sliderToGain(track.volume), track.pan, true, true);
         const source = ctx.createBufferSource();
         source.buffer = sound;
-        source.connect(insert.input);
+        source.connect(new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' })).connect(insert.input);
         insert.routeTo(fader.input);
         fader.output.connect(input);
         source.start(0);

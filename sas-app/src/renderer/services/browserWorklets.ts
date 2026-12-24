@@ -3,3 +3,4 @@
 export const BUS_SHAPE_WORKLET = './bus-shape/worklet.js?v=fae9e81a';
 export const LOAD_WATCH_WORKLET = './load-watch/worklet.js?v=a28bfcd5';
 export const RECORDER_WORKLET = './recorder/worklet.js?v=3c3f9153';
+export const TRACK_RENDER = './track-render/render.js?v=4739d171';
