@@ -3,7 +3,7 @@ import { openPanel, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { panel, type Studio } from './tones';
+import { panel, tool, type Studio } from './tones';
 
 /**
  * A note drawn in the piano roll is heard, also after the arrangement has played: nobody has to press Play on a scene
@@ -56,7 +56,10 @@ test.describe('A note drawn after the arrangement has played, in a disposable de
   test.setTimeout(120_000);
 
   test('it is heard without a Play on the scene', async ({ page }, info) => {
-    const song = await arrangeSong(page, (name) => info.outputPath(name));
+    // Setting a scene's length clears its chords, and without chords the panel of its synths does not open.
+    const song = await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B'], 'page', async () => {
+      await tool(page, 'set_musical_context', { key: 'C major', chords: 'C - F' });
+    });
     const pianoRoll = async (name: string): Promise<Locator> => {
       const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${song.tracks[name]}"]`);
       await openPanel(page, 'synths');
