@@ -4489,6 +4489,14 @@ function ContextMenu(props: {
   // Always fully in sight (S-269): a mouse's menu opens at the click — above / left of it near the bottom /
   // right edge; a finger's beside the finger (never under it); both inside what can be seen of the editor.
   usePopupAt(ref, props.at, { beside: props.thumb ? THUMB_GAP : undefined });
+  // On a narrow page there is no room beside the finger, and the click that a browser sends after the very tap that opened the menu
+  // would press what has come up under it. An item is pressed only by a finger that went down in the menu.
+  const pressedHere = useRef(false);
+  const onClickCapture = (event: React.MouseEvent): void => {
+    if (!props.thumb || pressedHere.current || event.detail === 0) return; // 0: a key or a screen reader
+    event.preventDefault();
+    event.stopPropagation();
+  };
   useEffect(() => {
     const away = (event: PointerEvent): void => {
       if (!(event.target instanceof Node) || !ref.current?.contains(event.target)) onClose();
@@ -4542,6 +4550,10 @@ function ContextMenu(props: {
     <div
       ref={ref}
       onKeyDown={onKeyDown}
+      onPointerDownCapture={() => {
+        pressedHere.current = true;
+      }}
+      onClickCapture={onClickCapture}
       onContextMenu={(event) => event.preventDefault()} // the key that opened it, let go: not the browser's own menu
       className={props.className}
       data-sas-part={props.part}
