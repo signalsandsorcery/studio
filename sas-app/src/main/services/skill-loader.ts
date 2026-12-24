@@ -4,6 +4,7 @@ import path from 'path';
 import type {
   AgentSkillMetadata,
   AgentSkillManifest,
+  GeneratorPlugin,
 } from '../../shared/types/plugin-sdk.types';
 
 export type SkillMetadata = AgentSkillMetadata;
@@ -24,6 +25,38 @@ interface ParsedFrontmatter {
 }
 
 const FRONTMATTER_DELIMITER = '---';
+
+/** What the active plugins bring, by plugin id. A built-in skill of the same name wins. */
+const brought = new Map<string, { skills: SkillManifest[]; issues: SkillLoadIssue[] }>();
+const fromPlugins = (): SkillManifest[] => [...brought.values()].flatMap(({ skills }) => skills);
+
+/** Takes a plugin's getAgentSkills(). One that breaks the SDK's rules is left out, and `skill_search` names it among its issues. */
+export async function contributeAgentSkills(pluginId: string, plugin: Pick<GeneratorPlugin, 'getAgentSkills' | 'getSkills'>): Promise<void> {
+  if (!plugin.getAgentSkills) return;
+  const skills: SkillManifest[] = [];
+  const issues: SkillLoadIssue[] = [];
+  const refuse = (reason: string): void => { issues.push({ skillDir: pluginId, reason: `${pluginId}: ${reason}` }); };
+  try {
+    const { AGENT_SKILL_LIMITS, resolveAgentSkillActionTokens, validatePluginAgentSkill } = await import('@signalsandsorcery/plugin-sdk');
+    const actionIds = plugin.getSkills?.().map(({ id }) => id) ?? [];
+    for (const skill of plugin.getAgentSkills()) {
+      const problems = validatePluginAgentSkill(skill, { actionIds });
+      if (skills.length >= AGENT_SKILL_LIMITS.maxSkillsPerPlugin) problems.push(`'${skill.name}': more than ${AGENT_SKILL_LIMITS.maxSkillsPerPlugin} skills`);
+      if ([...fromPlugins(), ...skills].some(({ metadata }) => metadata.name === skill.name)) problems.push(`'${skill.name}': the name is taken`);
+      problems.forEach(refuse);
+      const { body, ...metadata } = skill;
+      if (problems.length === 0) skills.push({ metadata: { ...metadata, source: 'plugin', pluginId }, body: resolveAgentSkillActionTokens(body, pluginId) });
+    }
+  } catch (error) {
+    refuse(error instanceof Error ? error.message : String(error));
+  }
+  for (const { reason } of issues) console.warn(`[SkillLoader] ${reason}`);
+  brought.set(pluginId, { skills, issues });
+}
+
+export function withdrawAgentSkills(pluginId: string): void {
+  brought.delete(pluginId);
+}
 
 export class SkillLoader {
   private cache = new Map<string, SkillManifest>();
@@ -110,19 +143,19 @@ export class SkillLoader {
 
   listSkills(): SkillMetadata[] {
     this.assertLoaded();
-    return Array.from(this.cache.values())
+    return [...this.cache.values(), ...fromPlugins().filter(({ metadata }) => !this.cache.has(metadata.name))]
       .map((m) => m.metadata)
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   readSkill(name: string): SkillManifest | null {
     this.assertLoaded();
-    return this.cache.get(name) ?? null;
+    return this.cache.get(name) ?? fromPlugins().find(({ metadata }) => metadata.name === name) ?? null;
   }
 
   getIssues(): SkillLoadIssue[] {
     this.assertLoaded();
-    return [...this.issues];
+    return [...this.issues, ...[...brought.values()].flatMap(({ issues }) => issues)];
   }
 
   private assertLoaded(): void {

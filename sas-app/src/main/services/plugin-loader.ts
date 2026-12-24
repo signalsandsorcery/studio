@@ -18,6 +18,8 @@ import { getConsistentUserDataPath, pluginsDirUnder } from '../../shared/paths';
 import { PluginRegistry } from './plugin-registry';
 import { PluginHostImpl } from './plugin-host-impl';
 import { getPersistedEnabled } from './plugin-enabled-store';
+import { giveHostModules } from './plugin-host-modules';
+import { pluginFromModule } from '../../shared/utils/plugin-from-module';
 import type {
   GeneratorPlugin,
   PluginManifest,
@@ -76,92 +78,66 @@ export function getPluginsDirectory(): string {
   return pluginsDirUnder(os.homedir(), getConsistentUserDataPath());
 }
 
-/**
- * Scan the plugins directory for plugin.json manifests.
- * Returns an array of validated manifests with their install paths.
- */
-export function discoverPlugins(): Array<{
+/** The folder each plugin of this run came from, by id. */
+const loadedFrom = new Map<string, string>();
+
+interface FoundPlugin {
   manifest: PluginManifest;
   installPath: string;
-}> {
-  const pluginsDir = getPluginsDirectory();
+  /** Why it can't be loaded. Its manifest then has only what could be read. */
+  refused?: string;
+}
 
+/** Every folder in the plugins folder that holds a plugin, also one that can't be loaded: `name` or `@scope/name`. */
+function scanPlugins(): FoundPlugin[] {
+  const pluginsDir = getPluginsDirectory();
   if (!fs.existsSync(pluginsDir)) {
     console.log(`[PluginLoader] No plugins directory at ${pluginsDir}`);
     return [];
   }
-
-  const discovered: Array<{ manifest: PluginManifest; installPath: string }> = [];
-
-  // Walk one or two levels deep: {pluginsDir}/@scope/plugin-name/ or {pluginsDir}/plugin-name/
-  const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-
-    const entryPath = path.join(pluginsDir, entry.name);
-
-    if (entry.name.startsWith('@')) {
-      // Scoped package: @scope/plugin-name
-      const scopeEntries = fs.readdirSync(entryPath, { withFileTypes: true });
-      for (const scopeEntry of scopeEntries) {
-        if (!scopeEntry.isDirectory()) continue;
-        const pluginDir = path.join(entryPath, scopeEntry.name);
-        const result = tryLoadManifest(pluginDir);
-        if (result) {
-          discovered.push(result);
-        }
-      }
-    } else {
-      // Non-scoped plugin
-      const result = tryLoadManifest(entryPath);
-      if (result) {
-        discovered.push(result);
-      }
-    }
-  }
-
-  console.log(`[PluginLoader] Discovered ${discovered.length} plugin(s) on disk`);
-  return discovered;
+  const look = (dir: string, scope: string): FoundPlugin[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry): FoundPlugin[] => {
+    const at = path.join(dir, entry.name);
+    const name = `${scope}${entry.name}`;
+    // A plugin runs with the app's rights, and no file is read through a link that leads out of this folder.
+    if (!entry.isDirectory()) return entry.isSymbolicLink?.() ? [refusedPlugin(name, at, 'This is a link to another folder, and Studio does not follow it. Copy the folder here instead.')] : [];
+    if (!scope && entry.name.startsWith('@')) return look(at, `${entry.name}/`);
+    const found = readManifest(name, at);
+    return found ? [found] : [];
+  });
+  const found = look(pluginsDir, '');
+  console.log(`[PluginLoader] Discovered ${found.length} plugin(s) on disk`);
+  return found;
 }
 
-/**
- * Try to read and validate plugin.json from a directory.
- */
-function tryLoadManifest(
-  pluginDir: string
-): { manifest: PluginManifest; installPath: string } | null {
-  const manifestPath = path.join(pluginDir, 'plugin.json');
+/** The plugins that can be loaded, with their folders. */
+export function discoverPlugins(): Array<{ manifest: PluginManifest; installPath: string }> {
+  return scanPlugins().filter(({ refused }) => refused === undefined);
+}
 
-  if (!fs.existsSync(manifestPath)) {
-    return null;
-  }
+/** A plugin that can't be loaded, under its folder's name where its manifest does not say better. */
+function refusedPlugin(folder: string, installPath: string, refused: string, known: Partial<PluginManifest> = {}): FoundPlugin {
+  const text = (value: unknown, otherwise: string): string => (typeof value === 'string' && value !== '' ? value : otherwise);
+  console.warn(`[PluginLoader] ${installPath}: ${refused}`);
+  return { installPath, refused, manifest: { id: text(known.id, folder), displayName: text(known.displayName, folder), version: text(known.version, '?'), description: text(known.description, ''), generatorType: 'midi', main: text(known.main, '') } };
+}
 
+/** Null for a folder without a plugin.json. */
+function readManifest(folder: string, installPath: string): FoundPlugin | null {
+  const manifestPath = path.join(installPath, 'plugin.json');
+  if (!fs.existsSync(manifestPath)) return null;
   try {
-    const raw = fs.readFileSync(manifestPath, 'utf-8');
-    const parsed: unknown = JSON.parse(raw);
-
-    const error = validateManifest(parsed, manifestPath);
-    if (error) {
-      console.warn(`[PluginLoader] Invalid manifest: ${error}`);
-      return null;
-    }
-
-    return {
-      manifest: parsed as PluginManifest,
-      installPath: pluginDir,
-    };
+    const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    const error = validateManifest(parsed, 'plugin.json');
+    return error ? refusedPlugin(folder, installPath, error, (parsed ?? {}) as Partial<PluginManifest>) : { manifest: parsed as PluginManifest, installPath };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`[PluginLoader] Failed to read ${manifestPath}: ${msg}`);
-    return null;
+    return refusedPlugin(folder, installPath, `plugin.json can't be read: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 /**
  * Dynamically import a plugin's main entry point and return the GeneratorPlugin instance.
  *
- * Expects the module to export a default GeneratorPlugin or a named `plugin` export.
+ * The module exports it as its default or as `plugin`: an instance, or its class.
  */
 async function importPlugin(
   manifest: PluginManifest,
@@ -174,11 +150,11 @@ async function importPlugin(
   }
 
   try {
+    giveHostModules(installPath);
     // Dynamic import for ESM/CJS modules
     const module = await import(/* webpackIgnore: true */ mainPath) as Record<string, unknown>;
 
-    // Try default export first, then named 'plugin' export
-    const pluginInstance = (module.default ?? module.plugin) as GeneratorPlugin | undefined;
+    const pluginInstance = pluginFromModule(module) ?? (module.default ?? module.plugin) as GeneratorPlugin | undefined;
 
     if (!pluginInstance) {
       throw new Error(
@@ -197,6 +173,8 @@ async function importPlugin(
       throw new Error(`Plugin "${manifest.id}" is missing required getUIComponent() method`);
     }
 
+    if (pluginInstance.id !== manifest.id) throw new Error(`its code says it is "${pluginInstance.id}", and plugin.json says "${manifest.id}"`);
+
     return pluginInstance;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -210,7 +188,7 @@ async function importPlugin(
  */
 export async function loadAllPlugins(): Promise<void> {
   const registry = PluginRegistry.getInstance();
-  const discovered = discoverPlugins();
+  const discovered = scanPlugins();
 
   if (discovered.length === 0) {
     console.log('[PluginLoader] No external plugins discovered');
@@ -219,16 +197,24 @@ export async function loadAllPlugins(): Promise<void> {
 
   // Load each plugin — use loop index for sortOrder (not indexOf on object literal)
   for (let i = 0; i < discovered.length; i++) {
-    const { manifest, installPath } = discovered[i];
+    const { installPath } = discovered[i];
+    let { manifest, refused } = discovered[i];
 
-    // Skip if already registered (e.g., a built-in with the same ID)
-    if (registry.has(manifest.id)) {
-      console.log(`[PluginLoader] Skipping already-registered plugin: ${manifest.id}`);
-      continue;
+    // Another plugin has this id, a built-in one or one from another folder: the first stays, and the list says so.
+    if (registry.has(manifest.id) && loadedFrom.get(manifest.id) !== installPath) {
+      refused = `Its id "${manifest.id}" belongs to another plugin already.`;
+      manifest = { ...manifest, id: `${manifest.id} (${path.relative(getPluginsDirectory(), installPath)})` };
     }
+    // Loaded before. One that could not be loaded is tried again: "Refresh" after a mend.
+    if (registry.has(manifest.id) && !registry.isNotLoaded(manifest.id)) continue;
+    loadedFrom.set(manifest.id, installPath);
 
     // External plugins get sortOrder starting after built-ins (offset by 100)
     const sortOrder = 100 + i;
+    if (refused !== undefined) {
+      registry.registerFailed(manifest, refused, { sortOrder });
+      continue;
+    }
     // External plugins have a DB row (written by plugin-installer at install
     // time with enabled=1). If the user has since toggled it off, that's
     // reflected here. Default to true on the rare case of a missing row.
@@ -271,6 +257,8 @@ export async function loadAllPlugins(): Promise<void> {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[PluginLoader] Failed to load plugin ${manifest.id}: ${msg}`);
+      // In the list of plugins with its reason, not only in the log.
+      registry.registerFailed(manifest, msg, { sortOrder });
     }
   }
 
@@ -305,8 +293,7 @@ export async function removePlugin(pluginId: string): Promise<void> {
   }
 
   // Find the install path by scanning
-  const discovered = discoverPlugins();
-  const match = discovered.find((d) => d.manifest.id === pluginId);
+  const match = scanPlugins().find((d) => d.manifest.id === pluginId);
 
   if (!match) {
     throw new Error(`Plugin "${pluginId}" not found on disk`);

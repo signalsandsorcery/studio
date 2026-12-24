@@ -649,6 +649,9 @@ export interface GeneratorPlugin {
    * and become available to AI agents for orchestration.
    */
   getSkills?(): PluginSkill[];
+
+  /** Know-how for agents that this plugin brings (SDK 3.20.0): listed and loaded beside the built-in skills. */
+  getAgentSkills?(): import('@signalsandsorcery/plugin-sdk').PluginAgentSkill[];
 }
 
 // ============================================================================
