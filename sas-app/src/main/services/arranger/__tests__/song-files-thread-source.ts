@@ -12,7 +12,9 @@ class SourceWorker extends threads.Worker {
   constructor(file: string, options: WorkerOptions) {
     const source = file.replace(/\.js$/, '.ts');
     if (!built.has(source)) {
-      const esbuild = require.resolve('esbuild/bin/esbuild', { paths: [path.resolve(__dirname, '../../../../..')] });
+      // On Windows `bin/esbuild` is a script, which the system does not start.
+      const program = process.platform === 'win32' ? `@esbuild/win32-${process.arch}/esbuild.exe` : 'esbuild/bin/esbuild';
+      const esbuild = require.resolve(program, { paths: [path.resolve(__dirname, '../../../../..')] });
       built.set(source, execFileSync(esbuild, [source, '--bundle', '--platform=node', '--format=cjs', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 }));
     }
     super(built.get(source)!, { ...options, eval: true });
