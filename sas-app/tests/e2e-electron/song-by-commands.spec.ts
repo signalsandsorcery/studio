@@ -132,6 +132,7 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
     mkdirSync(folder);
 
     const { path, order } = await makeSong(info, true);
+    expect(Object.keys(await sas('measure', '--render', 'false')), 'a command of one word').not.toEqual([]);
 
     const first = await mix(folder, 'First');
     judge(first);
@@ -143,7 +144,19 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
     const { scenes, arrangement } = played.manifest.song;
     expect([sasplay.scenes, sasplay.frames]).toEqual([4, first.length]);
     expect(arrangement.map(({ scene }) => scenes[scene]!.displayName).filter((_, i) => i !== 1)).toEqual(['Night', 'Day', 'Beat']);
-    for (const { scene } of arrangement) expect(played.files.get(played.manifest.assets[scenes[scene]!.asset]!.path)!.length).toBeGreaterThan(20_000);
+    for (const [i, hertz, not] of [[0, 600, 1320], [1, 600, 240], [2, 1320, 600], [3, 240, 1320]] as const) {
+      const bytes = played.files.get(played.manifest.assets[scenes[arrangement[i]!.scene]!.asset]!.path)!;
+      const sound = Float64Array.from(await page.evaluate(async (packed) => [...(await new OfflineAudioContext(1, 1, 48_000)
+        .decodeAudioData(await (await fetch(`data:;base64,${packed}`)).arrayBuffer())).getChannelData(0)], bytes.toString('base64')));
+      expect(amount(sound, hertz, 1200, 6000), `section ${i + 1} is heard`).toBeGreaterThan(0.03);
+      expect(amount(sound, not, 1200, 6000), `section ${i + 1} holds nothing of another`).toBeLessThan(0.005);
+    }
+
+    // And as stems for other programs: one lossless file for each part that sounds, which together are the mix.
+    const { stempack } = await finished('arrangement', 'export', '--outputs', '["stempack"]', '--path', folder, '--name', 'Parts', '--tail', '0') as { stempack: { folder: string; frames: number; nullTest: { pass: boolean }; stems: { file: string }[] } };
+    expect([stempack.frames, stempack.nullTest.pass]).toEqual([first.length, true]);
+    expect(stempack.stems.length).toBeGreaterThan(2);
+    for (const { file: stem } of stempack.stems) expect(readFileSync(join(stempack.folder, stem)).subarray(0, 4).toString()).toBe('fLaC');
 
     const copy = join(folder, 'Copy.sasproject');
     await sas('project_export', '--output-path', copy);
@@ -191,7 +204,7 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
       await allow(app);
       await expect.poll(async () => (await run(['health'])).code, { timeout: 30_000 }).toBe(0);
       await sas('run', 'project_open', '-p', `path=${song.path}`);
-      for (const one of song.blank) await sas('run', 'scene_delete', '-p', `sceneId=${one}`);
+      for (const one of song.blank) await sas('run', 'arrangement_delete_instance', '-p', `index=${(await sections()).indexOf(one)}`);
       expect(await sections()).toEqual(song.order);
       judge(await mix(info.outputPath('files'), 'Made without a window'));
     } finally { await app.close(); }
