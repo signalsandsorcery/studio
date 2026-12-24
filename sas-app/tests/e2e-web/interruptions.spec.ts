@@ -21,7 +21,7 @@ type Lab = {
 };
 
 /** A song that holds one tone, so its level is the same at every moment. */
-async function song(page: Page): Promise<{ id: string; volume: () => Promise<number> }> {
+async function song(page: Page): Promise<{ id: string; volume: () => Promise<number>; change: (pitch: number) => Promise<unknown> }> {
   await listenAtSpeakers(page);
   await page.addInitScript(() => {
     const Real = window.AudioContext;
@@ -34,8 +34,9 @@ async function song(page: Page): Promise<{ id: string; volume: () => Promise<num
   });
   const { plugin } = await openNewProject(page, 'Interrupted');
   const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low' }]);
-  await plugin('writeMidiClip', [id, { notes: [{ pitch: 45, velocity: 110, startBeat: 0, durationBeats: 16 }] }]);
-  return { id, volume: async () => (await plugin<{ volume: number }>('getTrackInfo', [id])).volume };
+  const change = (pitch: number): Promise<unknown> => plugin('writeMidiClip', [id, { notes: [{ pitch, velocity: 110, startBeat: 0, durationBeats: 16 }] }]);
+  await change(45);
+  return { id, change, volume: async () => (await plugin<{ volume: number }>('getTrackInfo', [id])).volume };
 }
 
 const play = (page: Page): Promise<void> => page.evaluate(async () => {
@@ -135,4 +136,34 @@ test('when the system takes the audio away, the Arranger stops and says so, as C
   });
   await page.waitForTimeout(500);
   expect(Math.abs((await level(page)) - once), 'once, not twice').toBeLessThan(1.5);
+});
+
+test('audio taken away in the moment of Play: the Arranger is heard, or it stops and says why @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { change } = await song(page);
+  await page.evaluate(async () => {
+    const { arrangement, projectBinding } = (window as unknown as Lab).electronAPI;
+    if (!(await arrangement.enterMode((await projectBinding.getCurrentProject()).project.id)).ok) throw new Error('No Arranger');
+    if (!(await arrangement.play()).ok) throw new Error('The Arranger did not play');
+  });
+  const state = () => page.evaluate(async () => (await (window as unknown as Lab).electronAPI.arrangement.getPosition()).data);
+  const words = page.getByText('the browser suspended audio').first();
+  // While the song is made, just after it, and before its first sound.
+  for (const [i, wait] of [0, 10, 25, 50, 100, 200].entries()) {
+    await change(50 + i); // another note, so that Play has to make the sound again
+    await expect(words, 'the words of the time before are gone').toBeHidden({ timeout: 15_000 });
+    await page.evaluate(async (ms) => {
+      const { sasContext, electronAPI: { arrangement } } = window as unknown as Lab;
+      await (arrangement as unknown as { stop(rewind: boolean): Promise<unknown> }).stop(true);
+      const played = arrangement.play();
+      if (ms) await new Promise((resolve) => { setTimeout(resolve, ms); });
+      await sasContext.suspend();
+      await played;
+    }, wait);
+    await page.waitForTimeout(600);
+    const { playing, positionSeconds } = await state();
+    console.log('MEASURED', wait, playing, positionSeconds);
+    if (playing) expect((await state()).positionSeconds, `heard, ${wait} ms after the press`).toBeGreaterThan(positionSeconds);
+    else await expect(words, `told, ${wait} ms after the press`).toBeVisible();
+  }
 });

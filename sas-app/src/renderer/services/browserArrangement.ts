@@ -15,6 +15,7 @@ import type { KickLevelsOutcome, KickLevelsRequest } from '../../shared/types/ki
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
+import { toPanelBus } from '../../shared/sasplay/panel-bus';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { loopSpan, OtherTimeline, playArrangement, RanLate, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
@@ -26,6 +27,7 @@ import { loadProjectState, saveProjectState, type BrowserProjectState } from './
 import type { BrowserProjectSession } from './browserProjectSession';
 import { matchScenes, type SceneLevelWrite } from './browserSceneMatch';
 import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
+import { fxDelays } from './browserSongMix';
 import { BrowserSongPublish, type PublishHost } from './browserSongPublish';
 
 type Reply<T> = ArrangementIpcReply<T>;
@@ -90,11 +92,13 @@ export function catalogOf(project: BrowserProjectState): SceneCatalog {
 
 /** All that the song's sound is made from, but what `setLevels` moves while it plays, and the arrangement itself. */
 function soundOf({ scenes }: BrowserProjectState): string {
+  const tracks = getBrowserPluginStateStore().listAllTracks();
   return JSON.stringify([
-    Object.values(scenes).map(({ id, bars, timeSignature, panelBuses, animations }) => [id, bars, timeSignature, panelBuses, animations]),
-    getBrowserPluginStateStore().listAllTracks().map((track) => [
-      track.id, track.sceneId, track.pluginId, track.role, layerSource(track), track.meta?.fx, track.meta?.volumeLane,
+    Object.values(scenes).map(({ id, bars, timeSignature, panelBuses, animations }) => [
+      id, bars, timeSignature, animations, fxDelays(panelBuses, tracks.filter((track) => track.sceneId === id)),
+      Object.entries(panelBuses ?? {}).map(([bus, raw]) => { const { duck, motion } = toPanelBus(raw); return [bus, duck, motion]; }),
     ]),
+    tracks.map((track) => [track.id, track.sceneId, track.pluginId, track.role, layerSource(track), track.meta?.volumeLane]),
   ]);
 }
 
@@ -143,6 +147,7 @@ class BrowserArrangement {
     // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
     engine.setArranger({
       plays: () => this.plays(),
+      starts: () => !!this.pending,
       cut: () => { this.halt(false); this.cutTail(); },
     });
     this.publishing = new BrowserSongPublish({
@@ -419,6 +424,7 @@ class BrowserArrangement {
       this.player = player;
       this.sound = sound;
       if (this.withoutLevels) player.sceneLevels(true);
+      this.setLevels(); // a fader or an effect may have been turned while it was made
       this.engine.arrangerStarted();
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });

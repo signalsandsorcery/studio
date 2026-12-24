@@ -8,10 +8,11 @@ import { loadProjectState, saveProjectState } from '../browserProjectPersistence
 import { loadBrowserShim } from './loadBrowserShim';
 
 let position = 1;
+const setLevels = jest.fn();
 jest.mock('../browserArrangementPlayback', () => ({
   playArrangement: async () => ({
     position: () => position, levels: () => ({ positionSeconds: position, master: { leftDb: 0, rightDb: 0 }, tracks: {}, buses: {} }),
-    setLevels() {}, sceneLevels() {}, stop() {}, end() {}, over: () => true,
+    setLevels: () => setLevels(), sceneLevels() {}, stop() {}, end() {}, over: () => true,
   }),
 }));
 
@@ -44,6 +45,8 @@ describe('Web: the line and the speaker', () => {
     jest.useFakeTimers();
 
     expect(await api.arrangement.play(0)).toMatchObject({ ok: true });
+    // A fader or an effect may have been turned after the song was read, before there was a player to tell.
+    expect(setLevels).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(50);
     expect(told).not.toContainEqual(expect.objectContaining({ type: 'advancing' })); // it plays, but nothing has sounded yet
     position = 1.004;

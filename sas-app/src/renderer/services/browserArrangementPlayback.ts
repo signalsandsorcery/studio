@@ -21,7 +21,7 @@ export interface ArrangementPlayback {
   mix(silent: ReadonlySet<string>): void;
   /** Without: the scenes play at 0 dB, whatever their own levels are. */
   sceneLevels(without: boolean): void;
-  /** The faders and scene levels of the song as it is now. */
+  /** The faders, effects and scene levels of the song as it is now. */
   setLevels(project: BrowserProjectState, tracks: readonly BrowserPluginTrack[]): void;
   /** Where the song is on the context's clock, for another making of it that takes over. */
   readonly timeline: Timeline;
@@ -364,8 +364,8 @@ export async function playArrangement(
     const byId = new Map(tracks.map((track) => [track.id, track]));
     // The parts still to be made share these.
     for (const { track } of plan.layers) {
-      const { volume, pan } = byId.get(track.id) ?? track;
-      Object.assign(track, { volume, pan });
+      const { volume, pan, meta } = byId.get(track.id) ?? track;
+      Object.assign(track, { volume, pan, meta: { ...track.meta, fx: meta?.fx } });
     }
     for (const one of playing) one.mix.levels();
   };
