@@ -18,7 +18,7 @@ import {
   resolveOutputPairForDevice,
 } from '../../shared/types/audio-routing.types';
 import { BUFFER_SIZE_NOT_YET } from '../../shared/constants/audio-buffer';
-import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
+import { LATENCY_CALIBRATION_OFF, LATENCY_MEASURE_AGAIN } from '../../shared/latency-calibration';
 import { runTool } from '../utils/run-tool';
 import { plainError } from '../../shared/plain-error';
 
@@ -35,6 +35,7 @@ export function AudioRoutingPanel(): JSX.Element {
     setInputDevice,
     inputLevelDb,
     inputClipped,
+    latencyIsOld,
     isAutoSettingGain,
     setRecordingInputGainDb,
     runAutoSetInputGain,
@@ -254,6 +255,9 @@ export function AudioRoutingPanel(): JSX.Element {
             Calibrate
           </button>
         </div>
+        {latencyIsOld && (
+          <span className="buffer-hint" role="note" data-testid="audio-routing-latency-old">{LATENCY_MEASURE_AGAIN}</span>
+        )}
         <span id="latency-calibration-off" className="buffer-hint" data-testid="audio-routing-calibrate-off">{LATENCY_CALIBRATION_OFF}</span>
 
         {/* Phase 8.8 — input gain slider + level meter + Auto-set */}

@@ -19,6 +19,7 @@ const mockSetOutputPair = jest.fn<Promise<void>, [ChannelPair]>(async () => unde
 let mockConfig: AudioRoutingConfig;
 let mockCapabilities: AudioDeviceCapabilities | null;
 let mockNotice: string | null = null;
+let mockLatencyIsOld = false;
 
 jest.mock('../../contexts/AudioRoutingContext', () => ({
   useAudioRouting: () => ({
@@ -32,6 +33,7 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
     setFollowSystemDefault: jest.fn(),
     inputDevices: [],
     isCalibratingLatency: false,
+    latencyIsOld: mockLatencyIsOld,
     setInputDevice: jest.fn(),
     runLatencyCalibration: jest.fn(),
     inputLevelDb: -120,
@@ -43,7 +45,7 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
   }),
 }));
 
-import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
+import { LATENCY_CALIBRATION_OFF, LATENCY_MEASURE_AGAIN } from '../../../shared/latency-calibration';
 import { AudioRoutingPanel } from '../AudioRoutingPanel';
 
 const CONFIG: AudioRoutingConfig = {
@@ -78,6 +80,17 @@ it('Calibrate is off, says why, and the saved delay stays shown', () => {
   const calibrate = screen.getByTestId('audio-routing-calibrate-button') as HTMLButtonElement;
   expect([calibrate.disabled, document.getElementById(calibrate.getAttribute('aria-describedby')!)?.textContent]).toEqual([true, LATENCY_CALIBRATION_OFF]);
   expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
+});
+
+it('an offset of an older version keeps its value and says that it must be measured again', () => {
+  mockConfig = { ...CONFIG, inputDeviceId: 'mic', recordingLatencyOffsetSamples: 512 };
+  mockLatencyIsOld = true;
+  const { rerender } = render(<AudioRoutingPanel />);
+  expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
+  expect(screen.getByRole('note').textContent).toBe(LATENCY_MEASURE_AGAIN);
+  mockLatencyIsOld = false;
+  rerender(<AudioRoutingPanel />);
+  expect(screen.queryByTestId('audio-routing-latency-old')).toBeNull();
 });
 
 // The words and the button follow the OS.
