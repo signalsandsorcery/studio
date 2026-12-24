@@ -485,7 +485,7 @@ function buildSceneClarification(
   const options: ClarificationOption[] = candidates.map((c) => {
     const s = c.candidate;
     return {
-      label: s.name,
+      label: s.displayName ?? s.name, // its name on a project is its id
       detail: `id=${s.id}`,
       cli: `sas run ${action} -p sceneId=${s.id}`,
       mcp: { tool: action, args: { sceneId: s.id } },

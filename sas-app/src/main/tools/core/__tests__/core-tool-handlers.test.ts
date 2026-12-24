@@ -26,6 +26,7 @@ import type { OperationResult, ToolDefinition } from '../../../../shared/types/t
 import { FakeCore, installFakeCore, uninstallFakeCore } from '../../../services/__tests__/fixtures/core-s4-fake-core';
 import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { undo as uiUndo, canUndo, canRedo, captureBefore } from '../../../services/undo-service';
+import { coreScenes } from '../../../services/core-document';
 
 let fake: FakeCore;
 const registry = ToolRegistry.getInstance();
@@ -135,6 +136,13 @@ describe('scenes (scene.insert / remove / rename / setLength / setMeter, mix.set
     expect((await run('scene_set_mute', { sceneId, mute: true })).success).toBe(true);
     const s = (await run('scene_get_all')).changes?.scenes as Array<Record<string, unknown>>;
     expect(s.find((x) => x.id === sceneId)).toEqual(expect.objectContaining({ name: 'Middle 8', bars: 16, timeSignature: '6/8', muted: true }));
+  });
+
+  it('asks which scene is meant by their names, not by their ids', async () => {
+    const [one, two] = coreScenes(doc()!.project).map(({ scene }) => scene.id);
+    for (const [sceneId, newName] of [[one, 'Chorus one'], [two, 'Chorus two']]) expect((await run('scene_rename', { sceneId, newName })).success).toBe(true);
+    const asked = (await run('scene_rename', { sceneId: 'chorus', newName: 'X' })).clarification;
+    expect(asked?.options.map((o) => o.label).sort()).toEqual(['Chorus one', 'Chorus two', 'Verse to Chorus']);
   });
 
   it('a scene with tracks keeps its meter (the legacy lock); delete maps SCENE_IN_USE to a clarification', async () => {
