@@ -3,13 +3,9 @@
  * ones are kept. They are not in the project's file: another computer does not have them. The rules are shared with Web
  * (shared/sasplay/transition-book.ts).
  */
-import * as fs from 'fs';
-import * as path from 'path';
-import { getConsistentUserDataPath } from '../../../shared/paths';
 import { hasDrums, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
-import { TransitionBook, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
+import { TransitionBook, type TransitionHost, type TransitionSong } from '../../../shared/sasplay/transition-book';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
-import { GATEWAY_URL } from '../../../shared/types/gateway-client.types';
 import type { StempackTimelineInput } from '../../services/arranger/stempack-export';
 import { piecesOf } from '../../services/arranger/player-song-export';
 import { startAsyncJob } from '../../services/async-job-helper';
@@ -18,7 +14,7 @@ import { coreSceneCatalog } from '../../services/core-arrangement-doc';
 import { coreScenes } from '../../services/core-document';
 import { coreMusicalContextFor } from '../../services/core-musical-context';
 import { generationSignal } from '../../services/generations';
-import { assertOnline } from '../../services/trial-offline';
+import { accountService, madeSoundStore } from '../../services/made-sounds';
 import { madeAnswer, runTransitionCall, transitionWishes, TRANSITION_TOOLS } from '../lib/song-transition-calls';
 
 /** The service takes up to half a minute for one. */
@@ -47,43 +43,9 @@ export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackT
   };
 }
 
-const folder = (): string => path.join(getConsistentUserDataPath(), 'song-transitions');
-const listFile = (projectId: string): string => path.join(folder(), `${encodeURIComponent(projectId)}.json`);
-const soundFile = (name: string): string => path.join(folder(), `${path.basename(name)}.wav`);
-/** Whole or not at all: an app that ends meanwhile leaves the old one. */
-async function replaceFile(file: string, content: string | Uint8Array): Promise<void> {
-  await fs.promises.mkdir(path.dirname(file), { recursive: true });
-  const fresh = `${file}.new`;
-  await fs.promises.writeFile(fresh, content);
-  await fs.promises.rename(fresh, file);
-}
-const store: TransitionStore = {
-  index: (projectId) => fs.promises.readFile(listFile(projectId), 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }),
-  keepIndex: (projectId, text) => replaceFile(listFile(projectId), text),
-  write: async (name, bytes) => { await replaceFile(soundFile(name), bytes); return 'file'; },
-  read: async (name) => {
-    const bytes = await fs.promises.readFile(soundFile(name)).catch(() => { throw Error('This transition is not on this computer any more. Make another one.'); });
-    return new Uint8Array(bytes);
-  },
-  remove: (name) => fs.promises.rm(soundFile(name), { force: true }),
-};
-
 export const coreTransitionHost: TransitionHost = {
-  store,
-  // As getValidAuthToken: the sign-in may also come with the environment.
-  signedIn: async () => !!process.env.CLERK_AUTH_TOKEN || (await import('../../auth/token-storage')).hasToken(),
-  request: async (address, init) => {
-    assertOnline('gateway transitions');
-    const token = await (await import('../../auth/clerk-oauth')).getValidAuthToken();
-    if (!token) return new Response('{}', { status: 401 });
-    return fetch(`${process.env.SAS_GATEWAY_URL || GATEWAY_URL}${address}`, {
-      ...init, headers: { ...init.headers as Record<string, string>, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(ANSWER_MS)]),
-    });
-  },
+  ...accountService('gateway transitions', ANSWER_MS),
+  store: madeSoundStore('song-transitions', 'This transition is not on this computer any more. Make another one.'),
   song: async () => {
     const target = coreArrangementTarget();
     if (!target.ok) return { ok: false, error: target.error };

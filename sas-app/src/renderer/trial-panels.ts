@@ -4,7 +4,7 @@
  */
 import type { GeneratorPlugin } from '@signalsandsorcery/plugin-sdk';
 
-/** What the page gives such a panel beside the usual plug-in host. */
+/** What the Web page gives such a panel beside the usual plug-in host. On Desktop the panel's own part of the main process does this. */
 export interface TrialStudio {
   projectId(): string;
   signedIn(): Promise<boolean>;
@@ -20,10 +20,10 @@ export interface TrialStudio {
 }
 
 export interface TrialPanel {
-  manifest: { id: string; displayName: string; version: string; description: string; generatorType: 'audio' };
+  manifest: { id: string; displayName: string; version: string; description: string; generatorType: 'audio'; supportedTimeSignatures?: '*' };
   subtitle: string;
   plugin(): GeneratorPlugin;
-  /** Called once, before the panel is drawn. */
+  /** Called once by the Web page, before the panel is drawn. */
   connect(studio: TrialStudio): void;
 }
 

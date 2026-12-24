@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.main.json",
+  "exclude": [
+    "src/renderer/**/*",
+    "**/*.test.ts",
+    "**/__tests__/**"
+  ]
+}

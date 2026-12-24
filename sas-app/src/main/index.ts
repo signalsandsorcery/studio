@@ -40,6 +40,7 @@ import { userIntentHandler } from './services/user-intent';
 import { requestSingleInstanceLockAfterPathOverrides } from './startup-single-instance';
 import { userDataDisagreement } from './user-data-agreement';
 import { isServerMode, serverModeRequested } from './server-mode';
+import { startTrialPanels } from './trial-panels';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 
 // S-242 (10-04): installed before ANY handler registers — a project-writing IPC handler waits out an in-flight
@@ -291,6 +292,7 @@ async function createWindow() {
     }
   }
 
+  startTrialPanels();
   mainWindow = new BrowserWindow({
     width: 1525,
     height: 960,

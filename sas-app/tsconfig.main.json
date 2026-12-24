@@ -13,6 +13,8 @@
   ],
   "exclude": [
     "src/renderer/**/*",
+    "src/main/trial/**",
+    "src/shared/audio/loops-from-words/**",
     "**/*.test.ts",
     "**/__tests__/**"
   ]

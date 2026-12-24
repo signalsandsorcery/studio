@@ -50,7 +50,10 @@ const TOOL_SCAN_FILES = [path.join(MAIN_DIR, 'services', 'tool-search.ts')];
 
 const discoveredChannels = new Set<string>();
 const unresolvedRegistrations: UnresolvedRegistration[] = [];
-for (const file of findTsFiles(MAIN_DIR)) {
+// A panel that is only being tried is in no published app (scripts/__tests__/trial-panels-guard.test.ts sees to it), and the
+// ledger is. Its channels are classified here when it moves out of that folder.
+const TRIAL_DIR = path.join(MAIN_DIR, 'trial') + path.sep;
+for (const file of findTsFiles(MAIN_DIR).filter((one) => !one.startsWith(TRIAL_DIR))) {
   collectIpcChannels(parse(file), discoveredChannels, unresolvedRegistrations, MAIN_DIR);
 }
 

@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+/** Compiles the main process, the preload script and what they share into dist, and looks that no panel which is only for trying is in it (trial-panels.js). */
+'use strict';
+
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { trialOf, trialFilesIn, assertNoTrial } = require('./trial-panels');
+
+const APP = path.resolve(__dirname, '..');
+const DIST = path.join(APP, 'dist');
+
+/** Takes away what a build for trying left there: tsc never deletes. */
+function clearTrial(dist) {
+  for (const file of trialFilesIn(dist)) if (!file.startsWith('renderer')) fs.rmSync(path.join(dist, file));
+}
+
+function build() {
+  const trial = trialOf('desktop');
+  clearTrial(DIST);
+  const { status } = spawnSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', trial ? 'tsconfig.main.try.json' : 'tsconfig.main.json'], { cwd: APP, stdio: 'inherit' });
+  if (status !== 0) return status ?? 1;
+  if (trial) {
+    fs.writeFileSync(path.join(DIST, 'main/trial-panels.js'), `module.exports = require(${JSON.stringify(trial.main)});\n`);
+    console.log('This app is for trying a panel. It cannot be packaged.');
+  } else {
+    assertNoTrial(DIST);
+  }
+  return 0;
+}
+
+module.exports = { clearTrial };
+if (require.main === module) process.exit(build());

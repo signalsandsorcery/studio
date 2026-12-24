@@ -13,6 +13,7 @@ const STAGED_PARTS = {
 
 module.exports = async function (context) {
   const projectDir = path.resolve(__dirname, '..');
+  require('./trial-panels').assertNoTrial(path.join(projectDir, 'dist'));
   if (context?.electronPlatformName === 'linux') {
     // The install folder is /opt/<product name>, and only the release scripts set it (release-linux-deb.js,
     // release-linux-appimage.js): a direct `electron-builder --linux` would install to '/opt/Signals & Sorcery', where

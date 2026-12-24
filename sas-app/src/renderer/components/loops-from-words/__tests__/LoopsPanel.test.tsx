@@ -2,11 +2,11 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PluginUIProps } from '@signalsandsorcery/plugin-sdk';
 
-import { parseWavHeader } from '../../../../shared/audio/loop-wav';
 import type { MadeLoop } from '../../../../shared/audio/loops-from-words/cut';
-import { LoopMaker, type LoopMakerHost } from '../../../../shared/audio/loops-from-words/maker';
+import { LoopMaker, type KeptLoop, type LoopBatch, type LoopMakerHost } from '../../../../shared/audio/loops-from-words/maker';
 import { madeWav } from '../../../../shared/audio/loops-from-words/__tests__/made-sound';
-import { createLoopsPanel, leftWords, loopLengths, type LoopsStudio } from '../LoopsPanel';
+import type { LoopsStudio } from '../../../../shared/audio/loops-from-words/studio';
+import { createLoopsPanel, leftWords, loopLengths } from '../LoopsPanel';
 
 const CHORDS = ['Am', 'F', 'C', 'G'];
 const short = madeWav({ chords: ['Am'], passes: 1, bpm: 240 });
@@ -28,9 +28,12 @@ function setup({ loops = [loop()], missed = [], refuse }: { loops?: MadeLoop[]; 
     },
   };
   let over = (): void => undefined;
+  const maker = new LoopMaker(host);
   const studio = {
-    maker: new LoopMaker(host), projectId: () => 'p', place: jest.fn(async () => undefined), silence: jest.fn(async () => undefined),
-    listen: jest.fn(async (_wav: Uint8Array, _bars: number, ended: () => void) => { over = ended; }),
+    state: () => ({ underWay: maker.underWay, left: maker.left }), watch: maker.watch, askUsage: () => maker.askUsage(), stop: maker.stop,
+    batches: (scene: string) => maker.batches('p', scene), make: (scene, wish) => maker.make('p', scene, wish), remove: (id: string) => maker.remove('p', id),
+    place: jest.fn(async () => undefined), silence: jest.fn(async () => undefined),
+    listen: jest.fn(async (_batch: LoopBatch, _loop: KeptLoop, ended: () => void) => { over = ended; }),
   } satisfies LoopsStudio;
   const music = { key: 'A', mode: 'minor', bpm: 120, bars: 8, timeSignature: '4/4', genre: null, chordProgression: CHORDS.map((symbol, bar) => ({ symbol, startQn: 4 * bar, endQn: 4 * bar + 4 })) };
   const plugin = {
@@ -48,7 +51,7 @@ async function create(): Promise<void> {
 }
 const paid = (request: jest.Mock): unknown[][] => request.mock.calls.filter(([path]) => path === '/v1/lyria/generate');
 
-it('shows what a loop is made for and what is left, and Use fills the whole scene with it', async () => {
+it('shows what a loop is made for and what is left, and Use asks for the whole scene', async () => {
   const { studio, request } = setup();
   await waitFor(() => expect(screen.getByTestId('word-loops-music')).toHaveTextContent('A minor, 120 BPM, 4/4, its chords.'));
   await waitFor(() => expect(screen.getByTestId('word-loops-left')).toHaveTextContent("Each request uses 1 of today's audio generations. 14 left."));
@@ -56,10 +59,8 @@ it('shows what a loop is made for and what is left, and Use fills the whole scen
   await create();
   fireEvent.click(await screen.findByTestId('word-loop-use'));
   await waitFor(() => expect(studio.place).toHaveBeenCalledTimes(1));
-  const [scene, name, wav] = studio.place.mock.calls[0] as unknown as [string, string, Uint8Array];
-  expect([scene, name]).toEqual(['s', 'warm tape strings 1']);
-  const { dataSize, blockAlign } = parseWavHeader(wav);
-  expect(dataSize / blockAlign).toBe(16 * 48_000);
+  const [batch] = await studio.batches('s');
+  expect(studio.place).toHaveBeenCalledWith('s', 8, 'warm tape strings 1', batch, batch.loops[0]);
   expect(paid(request)).toHaveLength(1);
 });
 
@@ -86,7 +87,7 @@ it('Listen turns into Stop until the sound is over', async () => {
   await create();
   const button = await screen.findByTestId('word-loop-listen');
   fireEvent.click(button);
-  await waitFor(() => expect(studio.listen).toHaveBeenCalledWith(short, 8, expect.any(Function)));
+  await waitFor(() => expect(studio.listen).toHaveBeenCalledWith(expect.objectContaining({ bars: 8 }), expect.objectContaining({ misses: [] }), expect.any(Function)));
   expect(button).toHaveTextContent('Stop');
   end();
   expect(button).toHaveTextContent('Listen');

@@ -15,7 +15,7 @@ const { trialOf, trialPanelsPlugin } = createRequire(import.meta.url)('./scripts
 const base = process.env.STUDIO_BASE || '/studio/';
 
 export default defineConfig({
-  plugins: [trialPanelsPlugin(), webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
+  plugins: [trialPanelsPlugin('web'), webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), {
     name: 'studio-browser-entry',
     configurePreviewServer(server) {
       // The gateway serves the app at its base with or without the last slash,
@@ -104,7 +104,7 @@ export default defineConfig({
   publicDir: 'public',
   build: {
     // A page for trying a panel is never where the published one is taken from.
-    outDir: trialOf() ? 'dist/browser-try' : 'dist/browser',
+    outDir: trialOf('web') ? 'dist/browser-try' : 'dist/browser',
     emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

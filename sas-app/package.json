@@ -29,7 +29,7 @@
     "build:loop-web": "node ./scripts/build-loop-web.js",
     "build:native:core": "node ./scripts/build-native.js --core",
     "build:renderer": "npm run clean:renderer && vite build",
-    "build:main": "npm run clean:main && tsc -p tsconfig.main.json",
+    "build:main": "npm run clean:main && node scripts/build-main.js",
     "build:utils": "tsc -p tsconfig.utils.json",
     "build:cli": "tsc -p tsconfig.cli.json && node scripts/make-executable.js dist/cli/sas.js",
     "build:prod": "node ./scripts/build-prod.js",

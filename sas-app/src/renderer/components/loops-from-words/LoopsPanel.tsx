@@ -6,21 +6,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TrackRow, WaveformView, type MusicalContext, type PluginUIProps } from '@signalsandsorcery/plugin-sdk';
 
 import { madeFrom } from '../../../shared/audio/loops-from-words/cut';
-import { IN_PAGE, musicOf, type KeptLoop, type LoopBatch, type LoopMaker, type LoopUsage } from '../../../shared/audio/loops-from-words/maker';
-import { parseWavHeader, tileWav } from '../../../shared/audio/loop-wav';
+import { IN_PAGE, musicOf, type KeptLoop, type LoopBatch, type LoopUsage } from '../../../shared/audio/loops-from-words/maker';
+import type { LoopsStudio } from '../../../shared/audio/loops-from-words/studio';
 import { MOST_WORDS, mostBars, partsAround, planLoops, type LoopWish, type PartAround } from '../../../shared/audio/loops-from-words/wish';
 import { plainError } from '../../../shared/plain-error';
-
-/** What the panel needs beside the usual plug-in host. */
-export interface LoopsStudio {
-  maker: LoopMaker;
-  projectId(): string | null;
-  /** Plays a loop by itself, or round and round with the playing scene. `ended` is called when it is over. */
-  listen(wav: Uint8Array, bars: number, ended: () => void): Promise<void>;
-  silence(): Promise<void>;
-  /** A new track of this panel that plays the loop for the whole scene: one step for Undo. */
-  place(sceneId: string, name: string, wav: Uint8Array): Promise<void>;
-}
 
 const BUTTON = 'min-h-[44px] sm:min-h-[28px] px-3 sm:px-2 py-1 rounded text-sm sm:text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
 const MAIN = 'min-h-[44px] sm:min-h-[32px] px-4 py-1 rounded text-base sm:text-xs font-semibold border border-sas-accent text-sas-accent hover:bg-sas-accent/10 disabled:opacity-40';
@@ -133,7 +122,6 @@ const UsedLoops: React.FC<{ host: PluginUIProps['host']; used: Used[]; onProblem
 export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<PluginUIProps> {
   const LoopsPanel: React.FC<PluginUIProps> = ({ host, activeSceneId, isAuthenticated, sceneContext }) => {
     const studio = studioOf();
-    const maker = studio?.maker ?? null;
     const [words, setWords] = useState('');
     const [drums, setDrums] = useState(false);
     const [voice, setVoice] = useState(false);
@@ -160,10 +148,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
         return { id: track.id, name: track.name, filePath: sample.filePath, state: { muted, solo, volume, pan } };
       }));
     }, [host, activeSceneId]);
-    const readBatches = useCallback(async (): Promise<LoopBatch[]> => {
-      const project = studio?.projectId();
-      return maker && project && activeSceneId ? maker.batches(project, activeSceneId) : [];
-    }, [maker, studio, activeSceneId]);
+    const readBatches = useCallback(async (): Promise<LoopBatch[]> => (studio && activeSceneId ? studio.batches(activeSceneId) : []), [studio, activeSceneId]);
 
     /** Reads again, and drops an answer that belongs to a scene that is no longer shown. */
     const refresh = useCallback((): void => {
@@ -177,8 +162,8 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
     }, [activeSceneId, readMusic, readUsed, readBatches]);
     useEffect(refresh, [refresh, sceneContext]);
     useEffect(() => host.onAfterAgentMutation?.(refresh), [host, refresh]);
-    useEffect(() => maker?.watch(() => { setTold((n) => n + 1); refresh(); }), [maker, refresh]);
-    useEffect(() => { if (isAuthenticated) void maker?.askUsage(); }, [maker, isAuthenticated]);
+    useEffect(() => studio?.watch(() => { setTold((n) => n + 1); refresh(); }), [studio, refresh]);
+    useEffect(() => { if (isAuthenticated) studio?.askUsage().catch((error: unknown) => console.warn('[loops] no usage', error)); }, [studio, isAuthenticated]);
 
     const silence = useCallback((): void => {
       listening.current += 1;
@@ -195,33 +180,30 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
       chords: context.chordProgression, genre: context.genre, around, drums, voice,
     }), [words, drums, voice]);
 
-    const working = maker?.underWay ?? null;
+    const { underWay: working, left } = studio?.state() ?? { underWay: null, left: null };
     const seconds = useSeconds(working?.since ?? null);
-    const usage = leftWords(maker?.left ?? null);
+    const usage = leftWords(left);
 
     const create = async (): Promise<void> => {
-      const project = studio?.projectId();
-      if (!maker || !project || !activeSceneId) return;
+      if (!studio || !activeSceneId) return;
       setProblem(null);
       silence();
       // What the other parts play is read now: they may have changed since the panel was opened.
       const now = await readMusic().catch(() => null);
       if (!now) return setProblem('The scene could not be read. Try again.');
-      const reply = await maker.make(project, activeSceneId, wishOf(now, bars));
+      const reply = await studio.make(activeSceneId, wishOf(now, bars));
       if (!reply.ok && sceneNow.current === activeSceneId) setProblem(plainError(reply.error, 'The loops could not be made. Try again.'));
     };
 
     const listen = async (batch: LoopBatch, loop: KeptLoop): Promise<void> => {
-      if (!studio || !maker) return;
+      if (!studio) return;
       const same = playing === loop.id;
       silence();
       if (same) return;
       const mine = listening.current;
       setPlaying(loop.id);
       try {
-        const wav = await maker.sound(loop);
-        if (mine !== listening.current) return;
-        await studio.listen(wav, batch.bars, () => { if (mine === listening.current) setPlaying(null); });
+        await studio.listen(batch, loop, () => { if (mine === listening.current) setPlaying(null); });
       } catch (error) {
         if (mine !== listening.current) return;
         silence();
@@ -230,12 +212,10 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
     };
 
     const use = async (batch: LoopBatch, loop: KeptLoop, label: string): Promise<void> => {
-      if (!studio || !maker || !activeSceneId || !music) return;
+      if (!studio || !activeSceneId || !music) return;
       silence();
       try {
-        const wav = await maker.sound(loop);
-        const seconds = (music.context.bars * batch.quartersPerBar * 60) / batch.bpm;
-        await studio.place(activeSceneId, label, tileWav(wav, parseWavHeader(wav), seconds));
+        await studio.place(activeSceneId, music.context.bars, label, batch, loop);
         refresh();
       } catch (error) {
         setProblem(plainError(error, 'The loop could not be placed.'));
@@ -257,7 +237,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
         .then(() => host.showToast('success', 'Details copied'), () => setProblem('The details could not be copied.'));
     };
 
-    if (!studio || !maker) return <p className={`${NOTE} p-3`}>Loops from words are not available here yet.</p>;
+    if (!studio) return <p className={`${NOTE} p-3`}>Loops from words are not available here yet.</p>;
     const blocked = !activeSceneId ? 'Choose a scene first.' : !isAuthenticated ? 'Sign in to make loops.'
       : music && !lengths.length ? 'This scene is too long for a loop, even in parts.' : null;
     const context = music?.context;
@@ -297,10 +277,10 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
               {working.stage === 'service' ? 'Waiting for the sound' : 'Cutting and measuring the loops'}
               {` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
             </span>
-            {working.stage === 'service' && <button type="button" className={BUTTON} data-testid="word-loops-stop" onClick={maker.stop}>Stop</button>}
+            {working.stage === 'service' && <button type="button" className={BUTTON} data-testid="word-loops-stop" onClick={() => studio.stop()}>Stop</button>}
           </div>
         ) : (
-          <button type="button" className={MAIN} data-testid="word-loops-create" disabled={blocked !== null || !music || !words.trim() || maker.left?.left === 0 || maker.left?.songsLeft === 0} onClick={() => void create()}>Create</button>
+          <button type="button" className={MAIN} data-testid="word-loops-create" disabled={blocked !== null || !music || !words.trim() || left?.left === 0 || left?.songsLeft === 0} onClick={() => void create()}>Create</button>
         )}
         {(blocked ?? usage) && <p className={NOTE} data-testid="word-loops-left">{blocked ?? usage}</p>}
         {problem && <p role="alert" className="text-sm sm:text-xs text-sas-danger" data-testid="word-loops-problem">{problem}</p>}
@@ -328,7 +308,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
               )}
               <div className="flex gap-2">
                 <button type="button" className={BUTTON} data-testid="word-loops-copy" onClick={() => copyDetails(batch)}>Copy details</button>
-                <button type="button" className={BUTTON} data-testid="word-loops-delete" onClick={() => { silence(); void maker.remove(studio.projectId() ?? '', batch.id); }}>Delete</button>
+                <button type="button" className={BUTTON} data-testid="word-loops-delete" onClick={() => { silence(); studio.remove(batch.id).catch(() => setProblem('These loops could not be deleted.')); }}>Delete</button>
               </div>
             </section>
           );

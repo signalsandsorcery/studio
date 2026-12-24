@@ -4,10 +4,12 @@ import electron from 'vite-plugin-electron';
 import renderer from 'vite-plugin-electron-renderer';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { createRequire } from 'node:module';
 
 // ESM equivalent of CommonJS __dirname (this file is .mts)
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+const { trialPanelsPlugin } = createRequire(import.meta.url)('./scripts/trial-panels.js');
 
 // Check if we should skip electron plugin (when we manually launch electron via concurrently)
 // SKIP_ELECTRON_PLUGIN is set by the electron:dev script
@@ -15,6 +17,7 @@ const skipElectronPlugin = process.env.SKIP_ELECTRON_PLUGIN === 'true';
 
 export default defineConfig({
   plugins: [
+    trialPanelsPlugin('desktop'),
     react(),
     // Only include electron plugin configs when NOT skipping
     // This prevents vite-plugin-electron from auto-launching electron

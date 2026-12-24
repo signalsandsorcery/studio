@@ -2,6 +2,7 @@
  * Makes loops from words for a scene, and keeps what came until it is deleted: each was paid for. One request at a time, and
  * never a second one by itself. The account, the measuring (it takes seconds of work) and the place to keep sound are the host's.
  */
+import { parseWavHeader, tileWav } from '../loop-wav';
 import type { TransitionStore } from '../../sasplay/transition-book';
 import { toErrorMessage } from '../../utils/error-message';
 import type { LoopHarvest, MadeLoop } from './cut';
@@ -79,6 +80,10 @@ export function usageOf(audio: unknown): LoopUsage | null {
 /** Loops fit as long as this is the same: tempo, meter, bars and chords. */
 export const musicOf = ({ bpm, bars, quartersPerBar, harmony }: LoopPlan): string =>
   JSON.stringify([bpm, bars, quartersPerBar, harmony.map(({ fromQn, toQn, name }) => [fromQn, toQn, name])]);
+
+/** The loop as often in a row as fills a scene of `bars` bars. */
+export const sceneLong = (wav: Uint8Array, { bpm, quartersPerBar }: Pick<LoopBatch, 'bpm' | 'quartersPerBar'>, bars: number): Uint8Array =>
+  tileWav(wav, parseWavHeader(wav), (bars * quartersPerBar * 60) / bpm);
 
 function readBatches(text: string | null): LoopBatch[] {
   try {

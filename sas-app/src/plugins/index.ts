@@ -40,6 +40,7 @@ import { InstrumentGeneratorPlugin, instrumentManifest } from '@signalsandsorcer
 import { AnimatePlugin, animateManifest } from '@signalsandsorcery/animate';
 import { MixAssetsPlugin, mixAssetsManifest } from '@signalsandsorcery/mix-assets';
 import { awaitClarification } from '../main/ipc-chat-plugin';
+import { TRIAL_BUILTINS } from '../main/trial-panels';
 import type { GeneratorPlugin, PluginManifest } from '../shared/types/plugin-sdk.types';
 
 /**
@@ -68,7 +69,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       | typeof MixAssetsPlugin
       | typeof Text2VoiceGeneratorPlugin
       | typeof FreesoundPlugin
-    >;
+    > | GeneratorPlugin;
     manifest: PluginManifest;
     sortOrder: number;
     /** Initial enabled state when no DB row exists yet. */
@@ -249,6 +250,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
     // in S-603. Rows an install still holds for it (plugins, plugin_panel_order,
     // plugin_data) stay untouched and inert: the stores above are read per
     // registered id only, and its tracks take the missing-plugin path.
+    ...TRIAL_BUILTINS,
   ];
 
   for (const { plugin, manifest, sortOrder, defaultEnabled } of builtins) {

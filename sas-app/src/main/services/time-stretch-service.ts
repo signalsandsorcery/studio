@@ -298,9 +298,10 @@ export async function timeStretchAndIngest(
 }
 
 /**
- * Spawn the audio processor binary in --time-stretch mode.
+ * Spawn the audio processor binary in --time-stretch mode: writes `inputPath` to `outputPath` at another tempo and the
+ * same pitch.
  */
-function runTimeStretch(
+export function runTimeStretch(
   binaryPath: string,
   inputPath: string,
   outputPath: string,
