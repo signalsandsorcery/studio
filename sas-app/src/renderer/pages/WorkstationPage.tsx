@@ -25,6 +25,7 @@ import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { useDocumentDirty } from '../hooks/useDocumentDirty';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { OpensWhat } from '../components/OpensWhat';
 import { isComposingKey } from '../services/edit-command-router';
 
 // Same platform derivation as useKeyboardShortcuts — Windows/Linux users get
@@ -578,6 +579,7 @@ const WorkstationPage: React.FC = () => {
                   >
                     Open...
                   </button>
+                  {isBrowserMode && <OpensWhat className="px-3 pb-2" />}
                   {/* S-527: core projects only, and only when something is set aside or the trash is large. */}
                   {boundProject?.kind === 'core' && boundProject.emptyTrash && (
                     <button

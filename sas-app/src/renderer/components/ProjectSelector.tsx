@@ -13,6 +13,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useBinding } from '../contexts/BindingContext';
 import { SamplePacksDialog } from './SamplePacksDialog';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { OpensWhat } from './OpensWhat';
 import { plainError } from '../../shared/plain-error';
 
 /**
@@ -448,9 +449,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
           </button>
         )}
         {!isBrowserShimActive(window.electronAPI) && <SamplePacksDialog disabled={isTransitioning} />}
-        {isBrowserShimActive(window.electronAPI) && (
-          <p className="text-xs text-sas-muted" data-testid="opens-what">Opens .sasplay files. Desktop projects can’t be opened in Studio Web.</p>
-        )}
+        {isBrowserShimActive(window.electronAPI) && <OpensWhat />}
       </div>
 
       {/* Cancel button - only shown when opened manually (onCancel provided) */}

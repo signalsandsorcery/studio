@@ -87,8 +87,9 @@ test('desktop-project: no form of it is opened, the reason is shown, and nothing
   expect(await open(page, 'Web song.sasplay', Buffer.from(own.bytes))).toMatchObject({ success: true });
 });
 
-test('desktop-project: the Open window says it before the choice @web', async ({ page }) => {
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+test('desktop-project: the Project menu says it at Open, before the choice @web', async ({ page }) => {
+  await openNewProject(page, 'Mine');
+  await page.getByTitle('Project options', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open...' })).toBeVisible();
   await expect(page.getByTestId('opens-what')).toHaveText('Opens .sasplay files. Desktop projects can’t be opened in Studio Web.');
 });
