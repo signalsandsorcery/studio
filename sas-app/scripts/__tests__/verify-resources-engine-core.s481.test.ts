@@ -15,8 +15,9 @@ import {
   coreBinaryBuild,
   runAllChecks,
 } from '../verify-resources';
+import { groupNotOnWindows } from '../../src/test/helpers/not-on-windows';
 
-const posix = process.platform === 'win32' ? describe.skip : describe;
+const posix = groupNotOnWindows('the check reads execute bits, which it does not have');
 
 function fakeMachO(file: string, marker: string | null): void {
   const body = Buffer.alloc(1_100_000);

@@ -36,6 +36,7 @@ import {
   emitCoreSwitch,
   preflightOpenTarget,
   coreBindingState,
+  coreProjectStatus,
   describeOpenFailure,
   isCoreTransitionInFlight,
   listCoreAwareProjects,
@@ -55,6 +56,9 @@ import { currentBindingRevision, updateCurrentCoreProject, setCurrentCoreProject
 import { __resetDocumentDirtyForTesting, getDocumentDirtyState, handleDomainEvent, isDocumentDirty } from '../document-dirty-service';
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
 import { AUTO_RETRIED_ENGINE_METHODS } from '../../../audio-engine/engine-busy';
+import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { SYSTEM_WORDS } from '../../../shared/system-words';
+import { noticeBanner } from '../core-project-notices';
 
 type Ev = { name: string; params: Record<string, unknown> };
 type Step = { method: string; params?: Record<string, unknown>; events?: Ev[]; reply: BridgeResult<unknown> | (() => Promise<BridgeResult<unknown>>) };
@@ -465,6 +469,65 @@ describe('modes, notices and banners (S2, S3)', () => {
     expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
     expect(await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'))).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
     expect(h.engine.remaining()).toBe(0);
+  });
+
+  it.each([
+    ['manifest.prev.json', 'the damaged save is still there'],
+    ['manifest.json', 'the older save is the current one again'],
+  ])('a save that was damaged: said once, with the time of the save that is open, until it is closed (%s: %s)', async (file) => {
+    const [picked, real] = pkg('F.sasproject', 'u-f');
+    const manifest = JSON.parse(fs.readFileSync(path.join(real, 'manifest.json'), 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(path.join(real, file), JSON.stringify({ ...manifest, generation: 2, savedAt: '2026-11-04T16:05:00Z' }));
+    const notice = { kind: 'fellBack', generation: 2 };
+    h = harness([
+      stop,
+      { method: 'project.open', events: [{ name: 'projectNotice', params: notice }], reply: openReply(real, { notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-f', 'F') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: false });
+    const when = new Date('2026-11-04T16:05:00Z').toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const message = expect.stringContaining(`The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it, from ${when}. `) as unknown;
+    expect(h.toasts).toEqual([expect.objectContaining({ type: 'warning', title: 'The last save was damaged', message, duration: 0 })]);
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ readOnly: false, notices: [{ kind: 'fellBack', banner: { message } }] });
+  });
+
+  it('the files of the damaged save, when the engine kept them: said with for how long, and a button shows their folder', async () => {
+    const [picked, real] = pkg('K.sasproject', 'u-k');
+    const notice = { kind: 'fellBack', generation: 2, keptAside: ['trash/project.json.1798160000', 'trash/manifest.json.1798160000'] };
+    h = harness([
+      stop,
+      { method: 'project.open', events: [{ name: 'projectNotice', params: notice }], reply: openReply(real, { notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-k', 'K') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: false });
+    const trash = path.join(real, 'trash');
+    expect(h.toasts).toEqual([expect.objectContaining({
+      title: 'The last save was damaged',
+      message: expect.stringMatching(/ Look whether your last changes are there\. What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash\.$/),
+      duration: 0,
+      action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: trash },
+    })]);
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ notices: [{ kind: 'fellBack', notice: { keptIn: trash } }] }); // an agent reads the folder there
+    for (const keptAside of [undefined, []]) {
+      const banner = noticeBanner({ kind: 'fellBack', generation: 2, keptAside });
+      expect(banner?.message).toMatch(/Look whether your last changes are there\.$/);
+      expect(banner).not.toHaveProperty('folder');
+    }
+  });
+
+  it.each([[1, '1 edit'], [12, '12 edits']])('a damaged save, and the engine took %i later edit(s) from the log: the notice says so', async (replayed, words) => {
+    const [picked, real] = pkg('K.sasproject', 'u-k');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real, { replayed, notices: [{ kind: 'fellBack', generation: 2 }, { kind: 'repaired', why: 'x' }] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-k', 'K') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true });
+    expect(h.toasts).toContainEqual(expect.objectContaining({ message: expect.stringMatching(new RegExp(`opened the one before it, and brought back ${words} made after it\\. Look whether`)) }));
+  });
+
+  it('a damaged save whose time is not known: the same sentence without one', () => {
+    expect(noticeBanner({ kind: 'fellBack', generation: 2 })?.message).toMatch(/opened the one before it\. /);
   });
 
   it('writeFailed: read-only from then on; the banner names the cause and Save As as the way out; a refused Save As is told', async () => {
@@ -1125,6 +1188,41 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     h = harness([]);
     expect(preflightOpenTarget(docs, path.join(scratch, 'home'))).toEqual({ ok: true });
     expect(preflightOpenTarget(torn, path.join(scratch, 'home'))).toEqual({ ok: true });
+  });
+
+  describe('a project whose files cannot be read now is not damaged and not missing', () => {
+    const refuse = (name: string, code: string): void => {
+      const real = jest.requireActual<typeof fs>('fs');
+      for (const how of ['readFileSync', 'statSync'] as const) {
+        const was = real[how] as (...a: unknown[]) => unknown;
+        jest.spyOn(real, how).mockImplementation(((file: unknown, ...rest: unknown[]) => {
+          if (path.basename(String(file)) === name) throw Object.assign(new Error(`${code}: ${name}`), { code });
+          return was(file, ...rest);
+        }) as never);
+      }
+    };
+    const check = (): unknown => {
+      writePackage(path.join(scratch, 'H.sasproject'), 'u-h', 'H');
+      return preflightOpenTarget(path.join(scratch, 'H.sasproject'), path.join(scratch, 'home'));
+    };
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it.each([
+      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Close the other program, .* or restart the computer\. Then try again\.$/],
+      ['manifest.json', 'EIO', 'FILE_UNREADABLE', /^The project's file manifest\.json could not be read: its drive or network folder does not answer \(EIO\)\. Nothing was changed\. Try again when it answers\. If it stays like this, move that file out .* keep it: .*\.$/],
+      ['manifest.json', 'EACCES', process.platform === 'win32' ? 'FILE_HELD' : 'FILE_UNREADABLE', process.platform === 'win32' ? /^Another program/ : /not allowed to read it\. Nothing was changed\. Give yourself the right to read it, then try again\.$/],
+      ['H.sasproject', 'ETIMEDOUT', 'FILE_UNREADABLE', /^The project folder could not be read: .*\. Nothing was changed\. Try again when it answers\.$/],
+    ])('%s answers %s: %s', (name, code, errorCode, words) => {
+      writePackage(path.join(scratch, 'H.sasproject'), 'u-h', 'H');
+      fs.copyFileSync(path.join(scratch, 'H.sasproject', 'manifest.json'), path.join(scratch, 'H.sasproject', 'manifest.prev.json'));
+      refuse(name, code);
+      expect(preflightOpenTarget(path.join(scratch, 'H.sasproject'), path.join(scratch, 'home'))).toEqual({ ok: false, errorCode, error: expect.stringMatching(words) });
+    });
+
+    it('one that is not there is still said to be missing', () => {
+      expect(preflightOpenTarget(path.join(scratch, 'Gone.sasproject'), path.join(scratch, 'home'))).toMatchObject({ errorCode: 'PROJECT_NOT_FOUND' });
+      expect(check()).toEqual({ ok: true });
+    });
   });
 
   it('N3: core to core, B answers ENGINE_BUSY while the close drains: waited out once, then B opens', async () => {

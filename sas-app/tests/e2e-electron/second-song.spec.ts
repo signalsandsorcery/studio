@@ -7,7 +7,7 @@ import { openPanel, project, standsStill, SYNTH, tracks } from '../flows/studio-
 import { engine } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolatedWithPlugins } from './isolated-profile';
-import { scanned, windowsOf } from './plugins';
+import { scanned, soundsAreHere, windowsOf } from './plugins';
 import { standIn, standInInput } from './stand-in-input';
 import { heard, master, panel, play, readWav, silent, tool, type Studio } from './tones';
 
@@ -74,6 +74,7 @@ test.describe('The second song of a session, in the same window', () => {
 
   test('everything a musician does each day works in it as in the first, and in the first again', async ({ page, electronApp }, info) => {
     test.setTimeout(170_000);
+    soundsAreHere(); // without them the Synth panel adds no track
     page.setDefaultTimeout(10_000);
     const failed: string[] = [];
     const step = async (what: string, act: () => Promise<void>): Promise<void> => {
@@ -106,8 +107,9 @@ test.describe('The second song of a session, in the same window', () => {
         await row(song).getByTestId('sdk-prompt-input').fill(`steady keys ${round}`);
         await row(song).getByTestId('sdk-generate-button').click();
         await expect.poll(async () => JSON.stringify(await panel(page, SYNTH, song.sceneId, 'readMidiNotes', song.id)).match(/pitch/g)?.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(3);
-        const mute = row(song).getByTestId('sdk-mute-button');
-        if (await mute.getAttribute('title') === 'Unmute track') await mute.click();
+        // A generated part arrives muted, a moment after its notes, and the musician lets it sound.
+        await row(song).getByTitle('Unmute track').click({ timeout: 20_000 });
+        await expect(row(song).getByTestId('sdk-mute-button')).toHaveAttribute('title', 'Mute track');
         await play(page);
         expect((await heard(page)).level, 'it is heard').toBeGreaterThan(-60);
       });

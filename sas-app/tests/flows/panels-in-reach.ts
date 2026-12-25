@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { standsStill } from './studio-page';
 
 /**
  * At the size the Desktop window opens with, with the arranger open and the list of scenes unfolded, a panel can be
@@ -9,9 +10,7 @@ export async function reachAPanel(page: Page): Promise<void> {
   const synths = page.getByTestId('accordion-section-synths');
   if ((await scenes.getAttribute('aria-expanded')) === 'false') await scenes.click();
   await expect(page.getByTestId('workstation-row-arrangement')).toHaveAttribute('data-collapsed', 'false');
-  let was = '';
-  await expect.poll(async () => { const now = JSON.stringify(await page.getByTestId('accordion-container').boundingBox()), still = now === was; was = now; return still; },
-    { message: 'the rows stand still', intervals: [300] }).toBe(true);
+  await standsStill(page.getByTestId('accordion-container'));
   await expect(scenes).toHaveAttribute('aria-expanded', 'true');
   await expect(synths.locator('[aria-expanded]').first()).toHaveAttribute('aria-expanded', 'false');
 

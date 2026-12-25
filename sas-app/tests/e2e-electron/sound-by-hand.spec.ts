@@ -121,6 +121,10 @@ test.describe('Sound changed by hand in a disposable desktop profile', () => {
     await expect(sections, 'the copied section').toHaveCount(3);
     await reopenSong(page);
     await expect.poll(async () => Object.keys((await arrangement(page)).instances).length, 'saved').toBe(3);
+    const mode = page.getByTestId('arrangement-mode');
+    await expect(mode, 'a project that opens composes').toHaveText('Arrange');
+    await mode.click(); // Export is there while arranging
+    await expect(mode).toHaveText('Arranging');
 
     // A long song's export, stopped with its Cancel: the page says so, and what is left is whole.
     for (let i = 0; i < 12; i++) await tool(page, 'arrangement_insert_instance', { scene: 'A', lengthBars: 64, nonce: i });

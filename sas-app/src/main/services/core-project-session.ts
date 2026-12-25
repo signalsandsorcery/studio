@@ -32,6 +32,7 @@
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
 import { isFolderClosedText } from '../../shared/folder-closed';
 import { withoutDeviceName } from '../../shared/path-name';
+import { SYSTEM_WORDS } from '../../shared/system-words';
 import { randomUUID } from 'crypto';
 import { newProjectScene } from './core-default-scene';
 import { clearCorePluginHostView, currentPluginHostView, seedCorePluginHostView } from './core-plugin-host';
@@ -67,6 +68,9 @@ import {
   saveAsReadOnlyMessage,
   saveReadOnlyMessage,
   stickyBanner,
+  withKeptFolder,
+  withLaterEdits,
+  withSaveTime,
   withConvertedSceneNames,
   withStemPluginNames,
   type CoreProjectBanner,
@@ -152,6 +156,7 @@ export interface CoreSessionToast {
   title: string;
   message: string;
   duration?: number;
+  action?: { label: string; id: 'show-folder'; path: string };
 }
 
 /** The in-memory legacy binding (state machine + binding cache); never a DB row. */
@@ -622,6 +627,26 @@ export function describeOpenFailure(code: string, error: string): string {
 // Preflight (B2): nothing closes until these pass
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Refusals of an open that changed nothing and may be over in a moment: the same project can be asked for again. */
+const MAY_WORK_LATER: ReadonlySet<string> = new Set(['FILE_HELD', 'FILE_UNREADABLE', 'PROJECT_LOCKED', 'ENGINE_BUSY']);
+export const openMayWorkLater = (errorCode: string | undefined): boolean => errorCode !== undefined && MAY_WORK_LATER.has(errorCode);
+
+/**
+ * A file of a project that is there but cannot be read now. That is no damage, and never a reason to take an older one.
+ * Null: it is not there, or it was read and its content is wrong. `lasts`: what helps when trying again does not;
+ * not for a held file, which Windows does not let anybody move.
+ */
+function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult | null {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (!code || code === 'ENOENT' || code === 'ENOTDIR') return null;
+  const refused = code === 'EACCES' || code === 'EPERM';
+  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && process.platform === 'win32')) {
+    return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}. Nothing was changed. Close the other program, a sync or backup program for example, or restart the computer. Then try again.` };
+  }
+  const why = refused ? 'this account is not allowed to read it' : `its drive or network folder does not answer (${code})`;
+  return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed. ${refused ? 'Give yourself the right to read it, then try again.' : `Try again when it answers.${lasts}`}` };
+}
+
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
@@ -663,18 +688,20 @@ export function preflightOpenTarget(packagePath: string, home: string): Prefligh
   let st: fs.Stats;
   try {
     st = fs.statSync(packagePath);
-  } catch {
-    return { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
+  } catch (err) {
+    return cannotBeRead('the project folder', err) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
   }
   if (!st.isDirectory()) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   let manifest: unknown;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.json'), 'utf8')) as unknown;
-  } catch {
+  } catch (err) {
+    const held = cannotBeRead('the project\'s file manifest.json', err, " If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before.");
+    if (held) return held;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.prev.json'), 'utf8')) as unknown;
-    } catch {
-      return { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
+    } catch (older) {
+      return cannotBeRead('the project\'s file manifest.prev.json', older) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
     }
   }
   const schema = typeof manifest === 'object' && manifest !== null ? (manifest as { schema?: unknown }).schema : undefined;
@@ -709,10 +736,23 @@ function keepNotices(prev: readonly CoreProjectNotice[], add: readonly CoreProje
   return all.length > MAX_KEPT_NOTICES ? all.slice(all.length - MAX_KEPT_NOTICES) : all;
 }
 
+/** When this save of a package was made, by its number: null when neither manifest is that save. Never throws. */
+function savedAtOf(packagePath: string, generation: number): string | null {
+  for (const name of ['manifest.json', 'manifest.prev.json']) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(packagePath, name), 'utf8')) as { generation?: unknown; savedAt?: unknown };
+      if (manifest.generation === generation && typeof manifest.savedAt === 'string') return manifest.savedAt;
+    } catch {
+      // The damaged one, or none: the other may be it.
+    }
+  }
+  return null;
+}
+
 function toastBanner(d: CoreProjectSessionDeps, b: CoreProjectBanner): void {
   // S-572: told in the log too (a toast leaves no trace there; Steve's trial-5 log showed the notice, not the telling).
   console.log(`[CoreProject] told (${b.severity}): ${b.title}: ${b.message}`);
-  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.sticky ? 15000 : 6000 });
+  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
 }
 
 /** S-516: the package's set-aside edits (null: none, or no reader). Never throws. */
@@ -1627,7 +1667,7 @@ async function adopt(
     // S-504 (D31 B2): only when the core sent one, so a core before track B leaves the state as it was.
     ...((head.data.openEpoch ?? reply.openEpoch) !== undefined ? { openEpoch: head.data.openEpoch ?? reply.openEpoch } : {}),
     committed: reply.committed,
-    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null)), head.data.refused)),
+    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
     setAside: readSetAsideOf(d, pkg),
     // S-533: the busy retry reopens the package in place, and the core does not send its playback notices again.
     ...(prior?.path === pkg && prior.playbackIssues && prior.playbackIssues.length > 0 ? { playbackIssues: prior.playbackIssues } : {}),

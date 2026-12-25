@@ -1042,6 +1042,33 @@ async function takeOutNewTrack(trackId: string): Promise<{ ok: true } | { ok: fa
   return { ok: true };
 }
 
+/**
+ * The default synth on a track that has none, asked for by a tool or an agent. While the first plug-in scan still runs
+ * the engine refuses the load and inserts nothing, so it waits for that scan as a new track does, then loads once more.
+ */
+async function loadInstrumentAfterScan(call: CoreHostingCall, trackId: string, plugin: string, what: string): Promise<void> {
+  try {
+    return await loadInstrumentAt0(call, trackId, plugin);
+  } catch (e: unknown) {
+    if (!(e instanceof PluginError) || e.details?.loadFailure !== 'scanNotReady') throw e;
+    const { scanning } = await beforeLoadRetry(call);
+    if (getCurrentCoreProject()?.id !== call.projectRef) throw projectChanged(what);
+    if (isCoreProjectClosing()) throw new PluginError('NO_PROJECT', `${what}: the project is closing; nothing more was written`, { reason: PROJECT_CLOSING, retryable: false });
+    if (scanning) throw e;
+  }
+  await loadInstrumentAt0(call, trackId, plugin);
+}
+
+/** A track with the default synth is there: its sound is chosen soon, so what that choice reads is read now. */
+async function warmSoundChoice(): Promise<void> {
+  try {
+    const { semanticPatchesEnabled, getPresetRetrievalService } = await import('./preset-retrieval-service');
+    if (semanticPatchesEnabled()) await getPresetRetrievalService().warm();
+  } catch {
+    /* the choice itself reads it then */
+  }
+}
+
 async function loadNewTrackInstrument(call: CoreHostingCall, trackId: string, plugin: string): Promise<void> {
   const uncertain = (): PluginError =>
     new PluginError('TIMEOUT', `The track was added, but loading "${plugin}" on it timed out; it may still finish loading (check the track before generating)`, { trackId, plugin, reason: 'INSTRUMENT_LOAD_UNCERTAIN' });
@@ -1137,6 +1164,7 @@ const createTrack: CoreHostingHandler = async (call, [raw]) => {
       if (options.loadSynth === true) {
         const plugin = instrumentPluginId ?? (typeof options.synthName === 'string' && options.synthName.length > 0 ? options.synthName : DEFAULT_SYNTH);
         await loadNewTrackInstrument(call, trackId, plugin);
+        if (DEFAULT_SURGE_IDS.has(plugin)) void warmSoundChoice();
       }
       if (instrumentPluginId) instrumentName = (await scanInstrument(instrumentPluginId))?.name ?? instrumentPluginId;
       console.log(`[CoreHosting:${call.pluginId}] Created track: ${name} (${trackId})`);
@@ -1424,7 +1452,7 @@ const loadSynthPlugin: CoreHostingHandler = async (call, args) => {
       throw new PluginError('ENGINE_ERROR', `Track ${track.id} already has an instrument; use setTrackInstrument to change it (one instrument per track)`, { trackId: track.id, plugin: pluginName, reason: 'INSTRUMENT_PRESENT' });
     }
     return hostingWrite(call, 'loadSynthPlugin', args, async () => {
-      await loadInstrumentAt0(call, track.id, pluginName);
+      await loadInstrumentAfterScan(call, track.id, pluginName, 'loadSynthPlugin');
       return 0;
     });
   }
@@ -1720,7 +1748,7 @@ const shufflePreset: CoreHostingHandler = async (call, args) => {
         throw new PluginError('INCOMPATIBLE', `Preset shuffle applies to the default Surge XT synth. "${name}" patches are changed in the plugin's own editor, not by shuffle.`, { trackId: track.id, instrument: name });
       }
       // No instrument at all (an empty or recovered track): Surge XT first, as legacy (never next to another one).
-      await loadInstrumentAt0(call, track.id, DEFAULT_SYNTH);
+      await loadInstrumentAfterScan(call, track.id, DEFAULT_SYNTH, 'shufflePreset');
       now = trackNow(track.id);
     }
     if (!(await instrumentIsSurge(docOrThrow(), now))) throw new PluginError('PLUGIN_NOT_FOUND', 'No Surge XT plugin found on track for preset shuffle', { trackId: track.id });

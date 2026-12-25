@@ -17,6 +17,7 @@ import {
   _resetCoreFirstScanForTests,
   armCoreFirstScan,
   coreFirstScanPhase,
+  noteCoreScanProgress,
   runCoreFirstScan,
   type CoreFirstScanDeps,
   type ScanReply,
@@ -123,5 +124,65 @@ describe('S-555 r4', () => {
     answer({ ok: true, data: [plugin('A')] });
     await r;
     expect(done).toBe(true);
+  });
+});
+
+describe('a scan that somebody else asked for', () => {
+  const end = (phase: string): Record<string, unknown> => ({ phase, done: 1, total: 1, probed: 1, elapsedMs: 700 });
+  const lists = { ok: true, data: [plugin('Lab Synth')] };
+  let busy: boolean;
+  let cache: PluginScanCacheServiceImpl;
+  const names = async (): Promise<string[]> => {
+    const read = cache.getAvailableInstruments();
+    await flush();
+    return (await read).map((i) => i.name);
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    _resetCoreFirstScanForTests();
+    setActiveEngineProfile(CORE_PROFILE);
+    busy = false;
+    cache = new PluginScanCacheServiceImpl();
+    // no project is open: the first scan stays armed
+    armCoreFirstScan(() => runCoreFirstScan(deps({ scan: async () => lists, populate: (d) => cache.populateFromScanResult(d as never) })), () => false, 2000, () => busy);
+  });
+  afterEach(() => {
+    _resetCoreFirstScanForTests();
+    jest.useRealTimers();
+  });
+
+  it('gives the list at once when it is done, without an open project and without the wait of half a minute', async () => {
+    expect(await names()).toEqual([]);
+    expect(cache.isCacheValid).toBe(false);
+    noteCoreScanProgress(end('done'));
+    expect(await names()).toEqual(['Lab Synth']);
+    expect(cache.isCacheValid).toBe(true);
+    expect(coreFirstScanPhase()).toBe('settled');
+  });
+
+  it('waits for a project that is being opened, and then for no more than one look', async () => {
+    busy = true;
+    noteCoreScanProgress(end('done'));
+    expect(coreFirstScanPhase()).toBe('pending');
+    busy = false;
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(coreFirstScanPhase()).toBe('settled');
+    expect(await names()).toEqual(['Lab Synth']);
+  });
+
+  it.each(['probing', 'cancelled', 'stopped', 'failed', 'refused'])('is not taken for done when it says %s', (phase) => {
+    noteCoreScanProgress(end(phase));
+    expect(coreFirstScanPhase()).toBe('pending');
+  });
+
+  it('of an engine start before says nothing about the next one', async () => {
+    busy = true;
+    noteCoreScanProgress(end('done'));
+    busy = false;
+    armCoreFirstScan(async () => 'x', () => false, 2000);
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(coreFirstScanPhase()).toBe('pending');
+    expect(jest.getTimerCount()).toBeGreaterThan(0); // still armed
   });
 });

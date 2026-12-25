@@ -236,6 +236,32 @@ describe('the phone layout (touchLayout)', () => {
     expect(onPaletteOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('a finger pulls a scene out of the sheet sideways and drops it where it lands; the browser taking the finger drops nothing', () => {
+    const { container, edits, lanes, current } = setup(seeded(), { touchLayout: true, paletteOpen: true, onPaletteOpenChange: vi.fn() });
+    const chip = container.querySelector('[data-sas-part="palette-sheet"] [data-scene-id="sc_a"]') as HTMLElement;
+    const before = Object.keys(current.doc.instances).length;
+
+    fireEvent.pointerDown(chip, touch(400, 60));
+    fireEvent.pointerMove(chip, touch(398, 90));
+    fireEvent.pointerCancel(window, touch(398, 90));
+    fireEvent.pointerUp(lanes, touch(1, 60));
+    expect(edits).toEqual([]);
+
+    fireEvent.pointerDown(chip, touch(400, 60));
+    fireEvent.pointerMove(chip, touch(370, 62));
+    fireEvent.pointerMove(lanes, touch(1, 60));
+    fireEvent.pointerUp(lanes, touch(1, 60));
+    expect(edits.map((e) => e.label)).toEqual(['Insert verse']);
+    expect(Object.keys(current.doc.instances)).toHaveLength(before + 1);
+    expect(edits[0]!.ops).not.toEqual([]);
+  });
+
+  it('the notices speak of a tap', () => {
+    const { handle, container } = setup(seeded(), { touchLayout: true });
+    act(() => handle.current!.run('split'));
+    expect(container.textContent).toContain('Select a clip or tap a bar to split at');
+  });
+
   it('restoreMode "arrangement" keeps the row\'s gain', () => {
     const doc = applyOps(
       seeded(),

@@ -7,6 +7,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const tool = require('../build-native-tool') as {
@@ -21,8 +22,7 @@ const tool = require('../build-native-tool') as {
 };
 
 const appDir = path.join(__dirname, '..', '..');
-const unix = process.platform !== 'win32';
-const itUnix = unix ? it : it.skip;
+const itUnix = notOnWindows('the stand-ins for cargo and the tool are shell scripts');
 
 const PING_OK = '{"type":"ping","success":true,"status":"ok","version":"0.1.0"}';
 

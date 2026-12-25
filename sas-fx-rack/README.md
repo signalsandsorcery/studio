@@ -105,7 +105,12 @@ Changing the *sound* of one of the five is another matter: old songs would sound
 ## Not done
 
 - A fifth delay at the same time asks the browser for memory on the sound thread.
-- What the five cost in a browser is not measured yet.
+- What the five cost is measured as wasm in Node, and not yet in a browser. The figures are of the Cantrips rack that
+  this module wraps, from its `node tools/rack-cost.mjs` at the commit named in `Cargo.toml`, `7b56e3a`: medians of
+  five runs on an Apple M1 with a load of 2.0 to 2.3. A block of 128 frames at 48 kHz takes 24 µs with all five in a
+  chain, 0.9 % of the time a block has, and 74 µs with sixteen effects, 2.8 %. Making a delay takes 16 µs at most in
+  memory that was taken at the start. In memory that is new to the program, which is the fifth delay above, the
+  slowest took 1.6 ms, 58 % of a block.
 - The sound of the five has not been judged by ear. Their ranges and starting values are first numbers.
 - Nothing here is tied to a song's tempo: a delay's time is in milliseconds.
 

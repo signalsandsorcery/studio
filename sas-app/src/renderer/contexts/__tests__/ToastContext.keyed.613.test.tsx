@@ -9,7 +9,7 @@ import React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { ToastProvider, useToast } from '../ToastContext';
 
-type MainToast = { type?: string; title: string; message?: string; duration?: number; key?: string; action?: { label: string; id: string } };
+type MainToast = { type?: string; title: string; message?: string; duration?: number; key?: string; action?: { label: string; id: string; path?: string } };
 let fromMain: ((o: MainToast) => void) | null = null;
 
 beforeEach(() => {
@@ -40,4 +40,17 @@ describe('keyed toasts from main', () => {
     });
     expect(result.current.toasts.map((t) => t.title)).toEqual(['Something else', 'Synth sounds are ready']);
   });
+});
+
+it('a button from main that shows a folder: it opens, or its place is said', async () => {
+  const reveal = jest.fn().mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'No application can open it.' });
+  Object.assign((window as unknown as { electronAPI: object }).electronAPI, { appPaths: { reveal } });
+  const { result } = renderHook(() => useToast(), { wrapper });
+  act(() => { fromMain!({ type: 'warning', title: 'The last save was damaged', duration: 0, action: { label: 'Reveal in Finder', id: 'show-folder', path: '/songs/A.sasproject/trash' } }); });
+  const press = () => act(async () => { result.current.toasts[0]!.action!.onClick(); });
+  await press();
+  expect(reveal).toHaveBeenCalledWith('/songs/A.sasproject/trash');
+  expect(result.current.toasts).toHaveLength(1);
+  await press();
+  expect(result.current.toasts[1]).toMatchObject({ type: 'warning', message: 'No application can open it. It is /songs/A.sasproject/trash', duration: 0 });
 });

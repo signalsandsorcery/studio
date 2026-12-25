@@ -62,6 +62,7 @@ interface OpenProjectResult {
   projectPath?: string;
   projectId?: string;
   projectNotFound?: boolean;
+  mayWorkLater?: true;
   switchedTab?: boolean;
 }
 

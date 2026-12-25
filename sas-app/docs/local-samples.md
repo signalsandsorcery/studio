@@ -202,7 +202,11 @@ are entirely in the **ingest/resolver** layer:
 | Instrument resolver lists **`.wav` / `.flac`** | `instrument-resolver.ts` | Slightly wider, still not universal |
 | The bundled CLI **`sas-audio-tool convert` is WAV-only** | `sas-audio-tool/src/cmd_convert.cpp` → `sas::wav::read` → **`dr_wav`** | It cannot *read* aiff/flac/mp3/ogg, so it can't transcode them |
 
-### 6.2 Why v1 is **WAV-only** (and reports the rest)
+### 6.2 WAV and FLAC are imported, the rest is reported
+
+A FLAC file is written into the pack as a WAV with the same samples (`sas-audio-tool decode`), so the resolvers' `.wav`
+filters find it. One that cannot be read is named and left out; the others are imported. What follows is why the first
+version took WAV only.
 
 The original plan assumed we'd transcode non-WAV → WAV on import via `sas-audio-tool convert`.
 **That is impossible:** the tool is built on `dr_wav` (a WAV-only decoder). And bringing in ffmpeg

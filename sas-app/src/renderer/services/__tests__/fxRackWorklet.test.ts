@@ -8,11 +8,11 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-type Data = { ready?: boolean; ms?: number; problem?: string };
+type Data = { ready?: boolean; ms?: number; compiled?: number; grew?: number; problem?: string };
 type Processor = { port: { onmessage: (event: { data: unknown }) => void }; process(input: Float32Array[][], output: Float32Array[][]): boolean };
 
 /** A program that doubles the left side and halves the right, and writes down what it is asked. */
-function fake(options: { refuses?: boolean; racks?: number } = {}) {
+function fake(options: { refuses?: boolean; racks?: number; kept?: number } = {}) {
   const calls: string[] = [];
   let memory = { buffer: new ArrayBuffer(64 * 1024) };
   let racks = 0;
@@ -22,7 +22,15 @@ function fake(options: { refuses?: boolean; racks?: number } = {}) {
     fx_buffer: (side: number) => 1024 + side * 4096,
     fx_rack_new: () => { racks += 1; return racks > (options.racks ?? 9) ? 0 : racks; },
     fx_rack_drop: (rack: number) => { calls.push(`drop ${rack}`); },
-    fx_insert: (rack: number, at: number, kind: number) => { calls.push(`insert ${rack} ${at} ${kind}`); return 1; },
+    fx_insert: (rack: number, at: number, kind: number) => {
+      calls.push(`insert ${rack} ${at} ${kind}`);
+      // A delay takes memory that was kept for it, and when none is left the memory grows.
+      if (kind === 0 && options.kept !== undefined) {
+        if (options.kept > 0) options.kept -= 1;
+        else grow();
+      }
+      return 1;
+    },
     fx_bypass: (rack: number, at: number, bypass: number) => { calls.push(`bypass ${rack} ${at} ${Number(bypass)}`); return 1; },
     fx_set: (rack: number, at: number, knob: number, value: number) => { calls.push(`set ${rack} ${at} ${knob} ${value}`); return 1; },
     fx_process: (rack: number, frames: number) => {
@@ -33,11 +41,11 @@ function fake(options: { refuses?: boolean; racks?: number } = {}) {
     },
   };
   /** The memory grows, as when a delay is made: what was in it is in the new one. */
-  const grow = (): void => {
+  function grow(): void {
     const next = new ArrayBuffer(memory.buffer.byteLength * 2);
     new Uint8Array(next).set(new Uint8Array(memory.buffer));
     memory = { buffer: next };
-  };
+  }
   return { exports, calls, grow };
 }
 
@@ -46,14 +54,18 @@ function scope(program: ReturnType<typeof fake>, rate = 48_000) {
   let Made: (new (options: unknown) => Processor) | undefined;
   const heard: Data[] = [];
   class Base { port = { onmessage: (): void => {}, postMessage: (data: Data) => { heard.push(data); } }; }
+  /** Every module that is made in this scope was compiled on the sound's thread, and is written down. */
+  class Module { constructor(readonly bytes: unknown) { program.calls.push(`module ${String(bytes)}`); } }
   const wasm = {
-    Module: class { constructor(readonly bytes: unknown) { program.calls.push(`module ${String(bytes)}`); } },
-    Instance: class { exports = program.exports; },
+    Module,
+    Instance: class { exports = program.exports; constructor(module: unknown) { if (!(module instanceof Module)) throw Error('not a module'); } },
   };
   const code = readFileSync(join(__dirname, '../../../../public/fx-rack/worklet.js'), 'utf8');
   new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', 'WebAssembly', code)(
     Base, (name: string, c: typeof Made) => { if (name === 'fx-rack') Made = c; }, rate, wasm);
-  return { node: (options: unknown): Processor => new Made!({ processorOptions: options }), heard };
+  /** A module as the page hands it over: compiled elsewhere, so nothing is written down for it. */
+  const compiled = (): unknown => Object.create(Module.prototype);
+  return { node: (options: unknown): Processor => new Made!({ processorOptions: options }), heard, compiled };
 }
 
 const block = (value: number, frames = 128): Float32Array => new Float32Array(frames).fill(value);
@@ -79,9 +91,34 @@ it('the first node with the bytes starts the program once, at the context\'s rat
   node({ wasm: 'bytes again' });
   node({});
   expect(program.calls.filter((call) => /module|start/.test(call))).toEqual(['module bytes', 'start 44100']);
-  // Each says how long it was made for, in milliseconds of the sound's thread.
-  expect(heard).toEqual([0, 1, 2].map(() => ({ ready: true, ms: expect.any(Number) })));
+  // Each says how long it was made for, in milliseconds of the sound's thread, and what it compiled there: the bytes.
+  expect(heard).toEqual([1, 0, 0].map((compiled) => ({ ready: true, ms: expect.any(Number), compiled, grew: expect.any(Number) })));
   expect(heard.every(({ ms }) => ms! >= 0 && ms! < 1000)).toBe(true);
+});
+
+it('compiles nothing on the sound\'s thread when the page hands the compiled module over', () => {
+  const program = fake();
+  const { node, heard, compiled } = scope(program);
+  node({ module: compiled(), fx: [delay] });
+  node({ fx: [tremolo] });
+  expect(program.calls.filter((call) => /module|start/.test(call))).toEqual(['start 48000']);
+  expect(heard.map((answer) => answer.compiled)).toEqual([0, 0]);
+  // The module is the first choice where both are given.
+  const both = scope(fake());
+  both.node({ module: both.compiled(), wasm: 'bytes' });
+  expect(both.heard[0].compiled).toBe(0);
+});
+
+it('says by how many bytes the memory grew while a node was made: nothing while delays find memory kept for them', () => {
+  const program = fake({ kept: 2 });
+  const { node, heard, compiled } = scope(program);
+  // The first node brings the program, and with it all of its memory.
+  node({ module: compiled() });
+  node({ fx: [delay, tremolo] });
+  node({ fx: [tremolo, delay] });
+  node({ fx: [delay] });
+  node({ fx: [tremolo] });
+  expect(heard.map((answer) => answer.grew)).toEqual([64 * 1024, 0, 0, 64 * 1024, 0]);
 });
 
 it('a node puts its effects in, in order, with every knob, before its first block', () => {

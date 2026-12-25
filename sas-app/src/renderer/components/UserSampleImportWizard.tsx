@@ -123,7 +123,7 @@ export const UserSampleImportWizard: React.FC = () => {
       setRoleByFolder(seed);
       setStep(scanned.totalImportableFiles === 0 ? 'error' : 'review');
       if (scanned.totalImportableFiles === 0) {
-        setError('No WAV files found in that folder. (Only WAV is supported in this version.)');
+        setError('There are no WAV or FLAC files in that folder. Other formats have to be made into WAV or FLAC first.');
       }
     } catch (err) {
       busyRef.current = false;
@@ -348,10 +348,10 @@ export const UserSampleImportWizard: React.FC = () => {
                   <span>
                     {scan.skipped.nonWavAudio > 0 && (
                       <>
-                        {scan.skipped.nonWavAudio} non-WAV audio file
+                        {scan.skipped.nonWavAudio} other audio file
                         {scan.skipped.nonWavAudio === 1 ? '' : 's'}
                         {scan.skipped.nonWavFormats.length > 0 && ` (${scan.skipped.nonWavFormats.join(', ')})`}{' '}
-                        can&apos;t be imported in this version — convert to WAV first.
+                        can&apos;t be imported. Make WAV or FLAC of them first.
                       </>
                     )}
                     {scan.skipped.other > 0 && ` ${scan.skipped.other} non-audio file(s) ignored.`}
@@ -388,6 +388,23 @@ export const UserSampleImportWizard: React.FC = () => {
               {result.skippedDuplicates ? (
                 <div className="text-[11px] text-sas-muted">
                   Skipped {result.skippedDuplicates} duplicate{result.skippedDuplicates === 1 ? '' : 's'}.
+                </div>
+              ) : null}
+
+              {result.unreadable?.length ? (
+                <div role="alert" className="w-full max-w-sm max-h-32 overflow-y-auto text-left text-[11px] text-yellow-500">
+                  Left out, because they could not be read:
+                  <ul className="list-disc pl-4">
+                    {result.unreadable.map((why) => <li key={why} className="break-words">{why}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              {result.notes?.length ? (
+                <div role="status" className="w-full max-w-sm max-h-32 overflow-y-auto text-left text-[11px] text-sas-muted">
+                  Imported, but look at these:
+                  <ul className="list-disc pl-4">
+                    {result.notes.map((what) => <li key={what} className="break-words">{what}</li>)}
+                  </ul>
                 </div>
               ) : null}
 

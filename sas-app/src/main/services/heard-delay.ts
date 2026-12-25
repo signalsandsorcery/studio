@@ -2,8 +2,9 @@
  * How long after the engine's position the sound leaves the speaker, told to the arrangement's line. The engine leaves the
  * device's own time out of every position and says it beside it: in `transportAdvancing`, once per Play, and in its
  * performance numbers. On the first Play after a device was opened that time is not measured yet, and a device can change
- * while the song plays; so each reading of the numbers counts too. The health monitor reads them every two seconds anyway,
- * and a second reader would take the count of drop-outs away from it.
+ * while the song plays: `outputLatencyChanged` says it then, at once. An older engine does not send that, so each reading of
+ * the numbers counts too. The health monitor reads them every two seconds anyway, and a second reader would take the count of
+ * drop-outs away from it.
  *
  * The engine renders whole blocks, and its position is the end of the last one. Read at any moment, it is half a block
  * ahead on the average: that half is part of the delay. The event comes right after the first block, when the position is
@@ -34,7 +35,12 @@ export class HeardDelay {
     this.tell({ type: 'advancing', startSeconds: Math.max(0, position - block), positionSeconds: Math.max(0, position - block / 2), latencySeconds: current });
   }
 
-  read({ outputLatencySamples, bufferSizeSamples, sampleRate }: EnginePerformanceMetrics): void {
+  /** The engine's `outputLatencyChanged`: the device's time was measured, or it is another now. */
+  changed(params: Record<string, unknown>): void {
+    this.read({ outputLatencySamples: count(params.outputLatencySamples), bufferSizeSamples: count(params.blockFrames), sampleRate: count(params.sampleRate) });
+  }
+
+  read({ outputLatencySamples, bufferSizeSamples, sampleRate }: Pick<EnginePerformanceMetrics, 'outputLatencySamples' | 'bufferSizeSamples' | 'sampleRate'>): void {
     this.rate = count(sampleRate);
     if (this.rate === 0 || outputLatencySamples === undefined) return;
     const latencySeconds = (count(outputLatencySamples) + count(bufferSizeSamples) / 2) / this.rate;

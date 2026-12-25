@@ -1787,7 +1787,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openProjectFile: () => ipcRenderer.invoke('project:open') as Promise<{
       success: boolean; projectId?: string; projectName?: string;
       outcome?: 'switched' | 'imported';
-      error?: string; warnings?: string[];
+      error?: string; mayWorkLater?: true; warnings?: string[];
       missingPlugins?: Array<{ pluginId: string; displayName: string; version: string; sourceUrl: string | null; generatorType: string }>;
     }>,
     /**
@@ -3159,7 +3159,7 @@ export interface ElectronAPI {
     openProjectFile: () => Promise<{
       success: boolean; projectId?: string; projectName?: string;
       outcome?: 'switched' | 'imported';
-      error?: string; warnings?: string[];
+      error?: string; mayWorkLater?: true; warnings?: string[];
       missingPlugins?: Array<{ pluginId: string; displayName: string; version: string; sourceUrl: string | null; generatorType: string }>;
     }>;
     onSaveProgress: (callback: (data: { active: boolean; projectId?: string; filePath?: string }) => void) => () => void;

@@ -1,3 +1,4 @@
+import { PAGE_HOME } from './browserWorklets';
 import { buildWav, decodeSamples, parseWavHeader } from '../../shared/audio/loop-wav';
 import pin from './browserLoopEngine.pin.json';
 import { sha256Hex } from './browserWavImport';
@@ -19,7 +20,7 @@ type Reply = {
 type Call = { call: 'read'; file: Uint8Array }
   | { call: 'bpm' | 'stretch'; samples: Float32Array; channels: number; rate: number; speed: number };
 
-const FOLDER = '/studio/loop-web/';
+const FOLDER = `${PAGE_HOME}loop-web/`;
 const TIMEOUT_MS = 60_000;
 
 /** The module this page was built with: the pinned one, or one that was built from the same source on another computer. */

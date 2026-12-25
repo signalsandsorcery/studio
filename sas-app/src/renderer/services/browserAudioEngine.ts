@@ -13,6 +13,7 @@ import {
   toggleMetronomeState,
   writeMetronomePreference,
 } from './browserMetronome';
+import { fetchFxRackAhead, loadFxRack, prepareFxRack } from './browserFxRack';
 import { BrowserNoteAudition } from './browserNoteAudition';
 import { playWebSynthNote } from './browserPolySynth';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -436,6 +437,7 @@ export class BrowserAudioEngine {
   public async resume(): Promise<AudioContextState | 'unsupported'> {
     const ctx = this.ensureContext();
     if (!ctx) return 'unsupported';
+    const ran = ctx.state === 'running';
     if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       try {
         await ctx.resume();
@@ -443,7 +445,41 @@ export class BrowserAudioEngine {
         // Ignore gesture-blocked resume until next user interaction
       }
     }
+    if (!ran) this.startFxRackWhileSilent(); // it begins to run: nothing rings in it yet
     return ctx.state;
+  }
+
+  /** The contexts on which the effects' program was started from here. */
+  private readonly fxRackStarted = new WeakSet<AudioContext>();
+  /** Plays that were asked for and have not begun or failed yet. */
+  private playsOnTheWay = 0;
+
+  /** Nothing plays, and nothing is about to: no scene, no arrangement, and no Play on its way. */
+  private silent(): boolean {
+    return !this.playing && this.playsOnTheWay === 0 && !this.arranger?.plays() && !this.arranger?.starts();
+  }
+
+  /**
+   * Starts the program that plays delay, chorus, filter, drive and tremolo at a moment when nothing plays, whether the
+   * song has such an effect or not. Starting takes the program's memory on the sound's own thread, which plays nothing
+   * meanwhile: a part of a block on a fast machine, and maybe a whole one on a slow one. So it is done where no one can
+   * hear it: when a context begins to run and nothing plays, and when the voices are let go after a Pause or Stop, by
+   * which time a reverb has rung out. Never while it plays, and never between a press on Play and its sound. Nothing
+   * waits for it. What is left for a song that plays is the effect that is added before any of this came about: it
+   * starts the program then, as it always did (browserFxInsert.ts).
+   * If the program cannot start, nothing is said here: the effect that needs it asks again and tells the musician.
+   */
+  private startFxRackWhileSilent(): void {
+    const ctx = this.ctx;
+    const now = (): boolean => !!ctx && ctx.state === 'running' && !this.fxRackStarted.has(ctx) && this.silent();
+    if (!ctx || !now()) return;
+    // Fetching and reading the script take a while, and a Play may come meanwhile: so it is looked at again, and the
+    // first node is made in the same turn of the page as that look. The next rest after a stop asks again.
+    void prepareFxRack(ctx).then(() => {
+      if (!now()) return undefined;
+      this.fxRackStarted.add(ctx);
+      return loadFxRack(ctx);
+    }).catch(() => undefined);
   }
 
   private anchor?: RenderAnchor;
@@ -938,6 +974,15 @@ export class BrowserAudioEngine {
   }
 
   public async play(): Promise<PlayResult> {
+    this.playsOnTheWay += 1;
+    try {
+      return await this.begin();
+    } finally {
+      this.playsOnTheWay -= 1;
+    }
+  }
+
+  private async begin(): Promise<PlayResult> {
     const version = ++this.transportVersion;
     const ctx = this.ensureContext();
     if (!ctx) return playFailure('unsupported');
@@ -997,7 +1042,9 @@ export class BrowserAudioEngine {
     const version = ++this.transportVersion;
     clearTimeout(this.restTimer);
     this.restTimer = setTimeout(() => {
-      if (version === this.transportVersion) this.samplers.rest();
+      if (version !== this.transportVersion) return;
+      this.samplers.rest();
+      this.startFxRackWhileSilent(); // the tails have rung out
     }, REST_AFTER_MS);
     this.syncRevision++;
     this.tellWraps();
@@ -1755,12 +1802,18 @@ export class BrowserAudioEngine {
   }
 }
 
+/** The effects' program is fetched when the page is idle, and after this time if it never is. */
+const FX_RACK_FETCH_MS = 5_000;
+
 let singleton: BrowserAudioEngine | null = null;
 
 export function getBrowserAudioEngine(): BrowserAudioEngine {
   if (!singleton) {
     singleton = new BrowserAudioEngine();
     if (typeof window !== 'undefined') {
+      // Fetched and compiled ahead, so that starting the program waits for neither (startFxRackWhileSilent).
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => fetchFxRackAhead(), { timeout: FX_RACK_FETCH_MS });
+      else setTimeout(fetchFxRackAhead, FX_RACK_FETCH_MS);
       (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {
         play: () => singleton!.play(),
         pause: () => singleton!.pause(),

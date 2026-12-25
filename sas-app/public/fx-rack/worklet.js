@@ -3,13 +3,21 @@
  * from ../../../sas-fx-rack; this file only carries the sound to it and back.
  *
  * One program serves every node of an audio context: each node has a rack of its own in it. The first node brings the
- * program's bytes. A node made before that, or after the program failed to start, lets the sound pass as it came.
+ * program: as a module that the page has compiled, or as its bytes. A node made before that, or after the program failed
+ * to start, lets the sound pass as it came.
+ *
+ * Everything in this file runs on the sound's own thread, and what takes long here can be heard as a gap. So the page
+ * compiles the program and this thread only starts it. Bytes are compiled here: that way is for a browser that cannot
+ * hand a module over. Starting still takes the program's memory here, 5.6 MB at once, and so does a delay that finds
+ * none kept for it: a program's memory can only grow on the thread that runs it.
  *
  * The page says what a node plays: { fx: [{ bypass, values }] } sets the knobs of the effects it was made with, in
  * their order. { close: true } ends the node and gives its rack back.
  *
- * A new node answers once: { ready: true, ms } or { problem }. `ms` is how long it was made for, on the sound's own
- * thread: a delay that finds no memory kept for it asks the browser for more, and that can take longer than a block.
+ * A new node answers once: { ready: true, ms, compiled, grew } or { problem }. `ms` is how long it was made for, on the
+ * sound's own thread. `compiled` is how many programs it compiled there: 1 for the node that brought bytes, else 0.
+ * `grew` is by how many bytes the program's memory grew meanwhile: a delay that finds no memory kept for it asks the
+ * browser for more, and that can take longer than a block.
  */
 'use strict';
 
@@ -21,11 +29,16 @@ let program = null;
 let left = null;
 let right = null;
 
-function start(bytes) {
-  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+/** Starts the program from a compiled module or from its bytes. Returns how many programs were compiled for it here. */
+function start(from) {
+  const whole = from instanceof WebAssembly.Module;
+  const { exports } = new WebAssembly.Instance(whole ? from : new WebAssembly.Module(from), {});
   if (!exports.fx_start(sampleRate)) throw new Error(`the effects do not run at ${sampleRate} Hz`);
   program = exports;
+  return whole ? 0 : 1;
 }
+
+const size = () => (program ? program.memory.buffer.byteLength : 0);
 
 function views(frames) {
   const { buffer } = program.memory;
@@ -41,8 +54,11 @@ class FxRack extends AudioWorkletProcessor {
     this.open = true;
     this.rack = 0;
     let problem = '';
+    let compiled = 0;
+    const before = size();
+    const from = processorOptions.module || processorOptions.wasm;
     try {
-      if (!program && processorOptions.wasm) start(processorOptions.wasm);
+      if (!program && from) compiled = start(from);
       if (program) this.rack = program.fx_rack_new();
       if (!this.rack) problem = program ? 'there is no room for one more chain of effects' : 'the effects have not been loaded';
     } catch (error) {
@@ -58,7 +74,7 @@ class FxRack extends AudioWorkletProcessor {
       if (data.fx) this.set(data.fx);
       if (data.close) this.close();
     };
-    this.port.postMessage(problem ? { problem } : { ready: true, ms: Date.now() - began });
+    this.port.postMessage(problem ? { problem } : { ready: true, ms: Date.now() - began, compiled, grew: size() - before });
   }
 
   set(effects) {

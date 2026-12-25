@@ -582,6 +582,8 @@ async function doGetSharedEngine(): Promise<EngineClient> {
 
 /** S-555 r3 (N1): the heal listener on the instance the first scan was armed for (one at a time). */
 let coreFirstScanHealUnsub: (() => void) | null = null;
+/** The listener for scans that somebody else asked for (one at a time, on the shared event bus). */
+let coreScanEndUnsub: (() => void) | null = null;
 
 /** T3: the engine core's first-run plugin scan (core-first-scan.ts), with the app's toast and the scan cache. */
 async function startCoreFirstScan(engine: EngineClient): Promise<void> {
@@ -589,7 +591,7 @@ async function startCoreFirstScan(engine: EngineClient): Promise<void> {
     // S-700 (dev-only, never packaged): SAS_TRIAL_NO_CORE_PLUGIN_SCAN: the core's first scan is never armed (connect and
     // heal alike)
     if ((await import('../main/services/trial-core-guards')).suppressCorePluginScan('first scan after open, not armed')) return;
-    const [{ runCoreFirstScan, armCoreFirstScan }, { pluginScanCache }, { toast, sendPluginScanView }, coreState, guard] = await Promise.all([
+    const [{ runCoreFirstScan, armCoreFirstScan, noteCoreScanProgress }, { pluginScanCache }, { toast, sendPluginScanView }, coreState, guard] = await Promise.all([
       import('../main/services/core-first-scan'),
       import('../main/services/plugin-scan-cache'),
       import('../main/toast-helper'),
@@ -606,6 +608,10 @@ async function startCoreFirstScan(engine: EngineClient): Promise<void> {
     coreFirstScanHealUnsub?.();
     coreFirstScanHealUnsub = engine.onLinkHealed(() => {
       void startCoreFirstScan(engine);
+    });
+    coreScanEndUnsub?.();
+    coreScanEndUnsub = onSharedEngineEvent((ev) => {
+      if (ev.eventName === 'pluginScanProgress') noteCoreScanProgress(ev.params);
     });
     armCoreFirstScan(() => runCoreFirstScan({
       canScan: () => hasEngineCapability('pluginScan'),

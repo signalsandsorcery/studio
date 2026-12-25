@@ -10,10 +10,14 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 import { promisify } from 'util';
 import Database from 'better-sqlite3';
 
-const REAL = path.join(os.userInfo().homedir, 'Library', 'Application Support', 'signals-and-sorcery');
+const HOME = os.userInfo().homedir;
+const REAL = process.platform === 'win32'
+  ? path.join(HOME, 'AppData', 'Roaming', 'signals-and-sorcery')
+  : path.join(HOME, 'Library', 'Application Support', 'signals-and-sorcery');
 const NOWHERE = path.join(REAL, `no-such-file-${process.pid}.db`);
 const guard = /\[real-data-guard\]/;
 
@@ -26,9 +30,21 @@ describe('S-246b: the real-data guard (driver level)', () => {
 
   it('fs refuses reads, writes and copies there (sync and promises)', async () => {
     expect(() => fs.readFileSync(NOWHERE)).toThrow(guard);
+    // An address made by a page's own URL class: Node takes it, so the guard has to know it.
+    const { href, protocol } = pathToFileURL(NOWHERE);
+    expect(() => fs.readFileSync({ href, protocol } as unknown as URL)).toThrow(guard);
     expect(() => fs.copyFileSync(path.join(os.tmpdir(), 'x'), NOWHERE)).toThrow(guard);
     await expect(fs.promises.readFile(NOWHERE)).rejects.toThrow(guard);
   });
+
+  if (process.platform === 'win32') {
+    it('knows the folder in other letters, by an address and in the local data too', () => {
+      expect(() => fs.readFileSync(NOWHERE.toUpperCase())).toThrow(guard);
+      expect(() => fs.readFileSync(pathToFileURL(NOWHERE))).toThrow(guard);
+      expect(() => fs.readFileSync(NOWHERE.replace('Roaming', 'Local'))).toThrow(guard);
+      expect(() => childProcess.spawnSync('true', [NOWHERE.toLowerCase()])).toThrow(guard);
+    });
+  }
 
   it('child processes whose command line names the folder are refused', () => {
     expect(() => childProcess.spawnSync('true', [NOWHERE])).toThrow(guard);
@@ -71,7 +87,8 @@ describe('a test leaves the computer it runs on as it is', () => {
       expect(() => fs.readFileSync(place)).toThrow('ENOENT');
       expect(() => fs.openSync(place, 'r')).toThrow('ENOENT');
     }
-    const own = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-'));
+    // Windows' TEMP can have a short name (SOMEBO~1), and what runs a test may use the long one.
+    const own = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')));
     fs.copyFileSync(__filename, path.join(own, 'copy'));
     fs.rmSync(own, { recursive: true });
     expect(fs.existsSync(own)).toBe(false);

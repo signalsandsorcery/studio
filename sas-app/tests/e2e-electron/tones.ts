@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
+import { FlacFileWriter } from '../../src/main/services/arranger/flac-encoder';
 
 /** Steady tones on Desktop, through the real IPC and the real engine: a tone file in the sampler, since a blank profile has no instrument. */
 
@@ -189,4 +190,21 @@ export function pitchOf(path: string, start = 0): number {
   const heard = left.subarray(from - 1, from + rate);
   expect(heard.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0), 'the track is heard').toBeGreaterThan(0.01);
   return heard.reduce((rises, v, n) => rises + (n > 0 && heard[n - 1]! < 0 && v >= 0 ? 1 : 0), 0);
+}
+
+/** Two bars at 120 BPM of one tone, in a FLAC at a rate that is not the device's. */
+export function flac(file: string, hertz: number): string {
+  const rate = 44_100, frames = rate * 4, sound = new Float32Array(frames * 2);
+  for (let n = 0; n < frames; n++) sound[n * 2] = sound[n * 2 + 1] = 0.2 * Math.sin((2 * Math.PI * hertz * n) / rate);
+  const writer = new FlacFileWriter(file, { sampleRate: rate, channels: 2, totalFrames: frames });
+  writer.write(sound);
+  writer.close();
+  return file;
+}
+
+/** Two saves with different songs: the second one is the close's, since a save and a close without an edit between hold the same song. */
+export async function twoSaves(page: Page, trackId: string): Promise<void> {
+  await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the older save' });
+  await tool(page, 'project_save', { nonce: Math.random() });
+  await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the last save' });
 }

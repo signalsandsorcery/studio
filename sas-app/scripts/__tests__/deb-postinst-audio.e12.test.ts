@@ -10,8 +10,9 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { notOnWindows } from '../../src/test/helpers/not-on-windows';
 
-const posixIt = process.platform === 'win32' ? it.skip : it;
+const posixIt = notOnWindows('it is a script of the Linux package');
 const TEMPLATE = path.join(__dirname, '..', '..', 'build', 'linux', 'after-install.tpl');
 const MARK = '# --- Signals & Sorcery (E12)';
 

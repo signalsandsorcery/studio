@@ -164,7 +164,7 @@ export class BrowserOwnSamples {
     const add = (file: Picked, folders: string[]): void => {
       if ([...folders, file.name].some(part => /^[._]/.test(part))) return;
       const extension = extractAudioExtension(file.name);
-      if (extension === '.wav') {
+      if (extension === '.wav' || extension === '.flac') {
         if (folders.length || !loose) picked.push({ file, sourceFolder: folders.join('/') || '.', folderName: folders.at(-1) ?? from });
         else {
           const { role } = suggest(stem(file.name), {});
@@ -183,7 +183,7 @@ export class BrowserOwnSamples {
       catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) }; }
     }
     if (loose && !picked.length) {
-      return { success: false, error: 'There is no WAV file among them. Choose WAV files, or a ZIP with WAV files in it. MP3 and other formats have to be made into WAV first.' };
+      return { success: false, error: 'There is no WAV or FLAC file among them. Choose WAV or FLAC files, or a ZIP with them in it. MP3 and other formats have to be made into WAV or FLAC first.' };
     }
     this.folder = undefined;
     const files: ScannedFile[] = [];
@@ -241,7 +241,7 @@ export class BrowserOwnSamples {
         const root = kind === 'drums' ? undefined
           : resolveRootNoteFromChunks(readWavChunks(bytes))?.rootMidi ?? parseRootNoteFromFilename(file.name) ?? 60;
         const sha = (await keepAudio(wav)).split('/').at(-1) ?? '';
-        files.push({ sha, role, name: unique(used, role, file.name), folder: one.role === undefined ? folderName : scan.from, bytes: file.size, ...(root === undefined ? {} : { root }) });
+        files.push({ sha, role, name: unique(used, role, file.name.replace(/\.flac$/iu, '.wav')), folder: one.role === undefined ? folderName : scan.from, bytes: file.size, ...(root === undefined ? {} : { root }) });
         if (i % 25 === 24) this.tell(kind, 'installing', (i + 1) / planned.length * 100, `Copying ${i + 1}/${planned.length}…`);
       }
       if (!files.length) return { success: false, error: `This browser could not read: ${left.join(', ')}.` };

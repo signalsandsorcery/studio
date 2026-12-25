@@ -59,6 +59,9 @@ function wav(opts: { smplNote?: number; unique: string }): Buffer {
   fmt.writeUInt16LE(1, 0);
   fmt.writeUInt16LE(1, 2);
   fmt.writeUInt32LE(44100, 4);
+  fmt.writeUInt32LE(44100, 8);
+  fmt.writeUInt16LE(1, 12);
+  fmt.writeUInt16LE(8, 14);
   const chunks = [chunk('fmt ', fmt)];
   if (opts.smplNote !== undefined) chunks.push(chunk('smpl', smplData(opts.smplNote)));
   // Unique data bytes so each file's md5 differs.

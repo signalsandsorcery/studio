@@ -756,6 +756,8 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
   /** The wave edit view (S-102): which run it shows. */
   const [waveEdit, setWaveEdit] = useState<WaveEditTarget | null>(null);
   // The phone's sheets follow what can be seen of the editor (S-269).
+  /** A chip is being pulled out of the sheet: the sheet is out of sight, but stays until the finger is up, for the browser sends the finger's moves to it. */
+  const [pulling, setPulling] = useState(false);
   const paletteSheetRef = useRef<HTMLDivElement | null>(null);
   const waveSheetRef = useRef<HTMLDivElement | null>(null);
   useDockInView(paletteSheetRef, !!(props.touchLayout && props.paletteOpen));
@@ -1182,9 +1184,15 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     const drag = dragRef.current;
     if (!drag) return;
     if ((drag.kind === 'palette-scene' || drag.kind === 'palette-variant' || drag.kind === 'palette-treatment') && !drag.moved) {
+      // A finger pulls a chip out sideways; up and down scrolls the sheet, and a tap may tremble.
+      const [dx, dy] = [Math.abs(event.clientX - drag.x), Math.abs(event.clientY - drag.y)];
+      if (event.pointerType === 'touch' && (dx < TOUCH_SLOP_PX || dx < dy)) return;
       // The phone's palette sheet gets out of the way once a chip is being dragged onto the timeline.
       const p = latest.current.props;
-      if (p.touchLayout && p.paletteOpen && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= DRAG_THRESHOLD) p.onPaletteOpenChange?.(false);
+      if (p.touchLayout && p.paletteOpen && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= DRAG_THRESHOLD) {
+        setPulling(true);
+        p.onPaletteOpenChange?.(false);
+      }
     }
     const { model: m, pxPerBeat: ppb } = latest.current;
     const point = contentPoint(event.clientX, event.clientY);
@@ -1316,6 +1324,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     if (dragRef.current?.kind === 'row') placeRowMarker(null);
     if (rowScrollFrameRef.current !== null && typeof window !== 'undefined') window.cancelAnimationFrame(rowScrollFrameRef.current);
     rowScrollFrameRef.current = null;
+    setPulling(false);
     const loopDrag = dragRef.current?.kind === 'loop-edge' || dragRef.current?.kind === 'loop-range';
     dragRef.current = null;
     if (loopDrag) {
@@ -1326,6 +1335,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     window.removeEventListener('pointermove', onWindowMove);
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
     window.removeEventListener('pointerup', onWindowUp);
+    window.removeEventListener('pointercancel', endDrag);
     showMarker(null);
     repaint();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1806,28 +1816,37 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     dragRef.current = drag;
     window.addEventListener('pointermove', onWindowMove);
     window.addEventListener('pointerup', onWindowUp);
+    window.addEventListener('pointercancel', endDrag); // the browser took the finger, to scroll: nothing is dropped
   };
 
   useEffect(() => () => {
     window.removeEventListener('pointermove', onWindowMove);
     window.removeEventListener('pointerup', onWindowUp);
-  }, [onWindowMove, onWindowUp]);
+    window.removeEventListener('pointercancel', endDrag);
+  }, [onWindowMove, onWindowUp, endDrag]);
 
   // --- handlers -----------------------------------------------------------------------
+  /** A finger's moves belong to what it pressed; let go, they tell what lies under it. */
+  const letGo = (event: ReactPointerEvent): void => {
+    if (event.pointerType === 'touch') (event.target as Element).releasePointerCapture?.(event.pointerId);
+  };
   const onPaletteScenePointerDown = (event: ReactPointerEvent, sceneId: SceneId): void => {
     if (event.button !== 0 || !can('insert')) return;
     event.preventDefault();
+    letGo(event);
     startDrag({ kind: 'palette-scene', sceneId, x: event.clientX, y: event.clientY, moved: false });
   };
   const onPaletteVariantPointerDown = (event: ReactPointerEvent, variantId: VariantId): void => {
     if (event.button !== 0 || !can('library')) return;
     event.preventDefault();
+    letGo(event);
     startDrag({ kind: 'palette-variant', variantId, x: event.clientX, y: event.clientY, moved: false });
   };
 
   const onPaletteTreatmentPointerDown = (event: ReactPointerEvent, type: TreatmentType, assetTrackId?: TrackId): void => {
     if (event.button !== 0 || !can('treatments')) return;
     event.preventDefault();
+    letGo(event);
     startDrag({ kind: 'palette-treatment', type, assetTrackId, x: event.clientX, y: event.clientY, moved: false, at: null });
   };
 
@@ -2088,7 +2107,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
       if (!can('paint')) return;
       const at = pasteAt();
       if (at === null) {
-        notify(['Click a bar to paste at']);
+        notify([`${props.touchLayout ? 'Tap' : 'Click'} a bar to paste at`]);
         return;
       }
       const edit = pasteRegionOps(doc, catalog, clipboard, at.bar, { newId: () => ids.treatment(), treatments: can('treatments'), atBeat: at.beat });
@@ -2126,7 +2145,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
       }
     }
     if (points.length === 0) {
-      notify(['Select a clip or click a bar to split at']);
+      notify([`Select a clip or ${props.touchLayout ? 'tap' : 'click'} a bar to split at`]);
       return;
     }
     runEdit(splitOps(doc, catalog, points));
@@ -2975,7 +2994,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
   };
   /** The palette's chips, at the top (desktop) or in the phone's side sheet (bigger, one per line). */
   const paletteItems = (sheet: boolean): JSX.Element => {
-    const sheetChip: CSSProperties = sheet ? { display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: 44, margin: '0 0 6px', fontSize: 14, boxSizing: 'border-box' } : {};
+    const sheetChip: CSSProperties = sheet ? { display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: 44, margin: '0 0 6px', fontSize: 14, boxSizing: 'border-box', touchAction: 'pan-y' } : {};
     return (
       <>
           {catalog.scenes.map((scene) => (
@@ -3116,14 +3135,14 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
         </div>
       )}
       {/* The phone's palette (S-197, D-087): a side sheet, so the timeline stays visible to drop onto; tap adds at the end. */}
-      {showPalette && props.touchLayout && props.paletteOpen && (
+      {showPalette && props.touchLayout && (props.paletteOpen || pulling) && (
         <div
           ref={paletteSheetRef}
           className={classNames.palette}
           data-sas-part="palette-sheet"
           role="dialog"
           aria-label="Add to the arrangement"
-          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 'min(340px, 86%)', zIndex: 6, boxSizing: 'border-box', padding: '10px 14px', overflowY: 'auto', background: theme.surfaceRaised, borderLeft: `1px solid ${theme.boundary}`, boxShadow: '-12px 0 32px rgba(0,0,0,0.45)' }}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 'min(340px, 86%)', zIndex: 6, boxSizing: 'border-box', padding: '10px 14px', overflowY: 'auto', background: theme.surfaceRaised, borderLeft: `1px solid ${theme.boundary}`, boxShadow: '-12px 0 32px rgba(0,0,0,0.45)', ...(props.paletteOpen ? {} : { opacity: 0, pointerEvents: 'none' }) }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <strong style={{ color: theme.textStrong, fontSize: 15 }}>Add</strong>

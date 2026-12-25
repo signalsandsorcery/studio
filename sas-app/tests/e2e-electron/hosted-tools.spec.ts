@@ -6,7 +6,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
-import { scanned, windowsOf } from './plugins';
+import { scanned, soundsAreHere, windowsOf } from './plugins';
 import { compose, heard, panel, PARTS, play, reopen, tool } from './tones';
 
 
@@ -21,6 +21,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
   test.setTimeout(170_000);
 
   test('a sound chosen by name is the plug-in\'s own, comes back when it is chosen again, and a shuffle takes another; heard and saved', async ({ page }) => {
+    soundsAreHere();
     await scanned(page);
     const { sceneId } = await compose(page, name => name, []);
     const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
@@ -128,6 +129,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     }
 
     test('a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', async ({ page }) => {
+      soundsAreHere();
       const { sceneId } = await compose(page, name => name, []);
       await done(page, (await tool(page, 'generate_track', { role: 'keys', prompt: 'steady keys', name: 'Part' })).jobId);
       await tool(page, 'dsl_generate_fill', { family: 'snare-roll', density: 'dense', bars: 4, seed: 'one' });

@@ -86,9 +86,9 @@ export interface ScanFolderGroup {
 
 /** What the scan skipped, so the wizard can tell the user (no silent drops). */
 export interface ScanSkipReport {
-  /** Audio files in a format v1 cannot import (non-WAV). */
+  /** Audio files in a format that cannot be imported (neither WAV nor FLAC). */
   nonWavAudio: number;
-  /** Distinct non-WAV audio extensions seen ("aiff", "flac", …). */
+  /** Their distinct extensions ("aiff", "mp3", …). */
   nonWavFormats: string[];
   /** Everything else ignored (.DS_Store, .asd, images, …). */
   other: number;
@@ -133,6 +133,10 @@ export interface UserSampleImportResult {
   displayName?: string;
   importedFiles?: number;
   skippedDuplicates?: number;
+  /** One sentence for each file that could not be read; the others are in the pack. */
+  unreadable?: string[];
+  /** One sentence for each file that is in the pack although something is wrong with it: it is cut short. */
+  notes?: string[];
   error?: string;
 }
 

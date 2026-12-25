@@ -3,13 +3,10 @@
  * commit them into `<userData>/user-samples/<kind>/<slug>/` in the exact layout
  * the plugin resolvers read.
  *
- * v1 is **WAV-only**. The bundled `sas-audio-tool` decodes WAV only (dr_wav), so
- * there is no in-app transcoder for aiff/flac/mp3/ogg and the project forbids
- * pulling in ffmpeg/python. Rather than silently drop non-WAV files, the scan
- * REPORTS them (count + formats) so the wizard can tell the user exactly what
- * was excluded. (The legacy engine itself decodes those formats at playback,
- * so a future version can support them by widening the resolver's listing
- * filter — no transcode needed; see docs/local-samples.md.)
+ * WAV files are copied, and a FLAC file is written into the pack as a WAV with
+ * the same samples, because the plugins list WAV files. Any other audio is
+ * REPORTED by the scan (count + formats), so nothing drops silently. A file
+ * that cannot be read is named in the result, and the others are imported.
  *
  * Atomicity: a commit stages the whole pack in a sibling `.staging-*` dir and
  * `fs.rename`s it into place only once fully written. A failure before the
@@ -21,7 +18,9 @@ import { retryOnBusy } from '../../shared/retry-fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { computeMD5 } from './sample-ingestion-service';
+import { isFlac, writeFlacAsWav } from './sound-file-for-engine';
 import { UserSampleLibraryService } from './user-sample-library-service';
+import { wavDamage } from './wav-damage';
 import {
   normalizeFolderToken,
   suggestDrumRole,
@@ -49,16 +48,30 @@ import type {
   UserPackVersionMarker,
 } from '../../shared/types/user-samples.types';
 
-/** Only these audio formats can be imported in v1. */
-const IMPORTABLE_EXTS: ReadonlySet<string> = new Set(['.wav']);
-/** Non-WAV audio we recognise but cannot import yet — reported, not imported. */
+const IMPORTABLE_EXTS: ReadonlySet<string> = new Set(['.wav', '.flac']);
+/** Other audio we recognise but cannot import: reported, not imported. */
 const KNOWN_AUDIO_EXTS: ReadonlySet<string> = new Set([
-  '.aif', '.aiff', '.flac', '.mp3', '.ogg', '.m4a', '.aac', '.wv', '.caf',
+  '.aif', '.aiff', '.mp3', '.ogg', '.m4a', '.aac', '.wv', '.caf',
 ]);
 const MAX_WALK_DEPTH = 10;
 const COPY_CONCURRENCY = 8;
 const VERSION_MARKER_NAME = '_pack-version.json';
 const IMPORT_MANIFEST_NAME = '_import-manifest.json';
+
+/** Refusals of the audio tool that are about the one file. Any other, such as a full disk, ends the import. */
+const ABOUT_THE_FILE: ReadonlySet<unknown> = new Set(['AUDIO_FILE_ERROR', 'TIMEOUT']);
+
+/** The file as the WAV `dest` of the pack; its size there. What the person should know of a file that is used goes to `notes`. */
+async function putAsWav(source: string, dest: string, notes: string[]): Promise<number> {
+  if (isFlac(source)) await writeFlacAsWav(source, dest);
+  else {
+    const { refused, note } = await wavDamage(source);
+    if (refused) throw Object.assign(new Error(refused), { code: 'AUDIO_FILE_ERROR' });
+    await fs.promises.copyFile(source, dest);
+    if (note) notes.push(note);
+  }
+  return (await fs.promises.stat(dest)).size;
+}
 
 /** Per-file detail held main-side between scan and commit (never serialized). */
 interface ScannedFile {
@@ -313,14 +326,27 @@ export class UserSampleImportService {
       const used = new Map<string, Set<string>>();
       const manifestFiles: UserImportManifestFile[] = [];
       const analyzePitch = !!commit.analyzePitch;
+      const unreadable: string[] = [];
+      const notes: string[] = [];
       let copied = 0;
+      // What ends the import. No copy may still run when the staging folder is removed: it would make it again.
+      let ended: { why: unknown } | null = null;
 
       await mapWithConcurrency(planned, COPY_CONCURRENCY, async ({ file, role }) => {
-        const entry =
-          kind === 'instruments'
-            ? await this.materializeInstrumentFile(stagingRoot, file, role, used, analyzePitch)
-            : await this.materializeDrumFile(stagingRoot, file, role, used);
-        manifestFiles.push(entry);
+        if (ended) return;
+        try {
+          manifestFiles.push(
+            kind === 'instruments'
+              ? await this.materializeInstrumentFile(stagingRoot, file, role, used, notes, analyzePitch)
+              : await this.materializeDrumFile(stagingRoot, file, role, used, notes),
+          );
+        } catch (err) {
+          if (!ABOUT_THE_FILE.has((err as { code?: unknown } | null)?.code)) {
+            ended ??= { why: err };
+            return;
+          }
+          unreadable.push(err instanceof Error ? err.message : String(err));
+        }
 
         copied += 1;
         if (copied % 25 === 0) {
@@ -331,6 +357,16 @@ export class UserSampleImportService {
           );
         }
       });
+
+      const stopped = ended as { why: unknown } | null; // the compiler does not see that the copies set it
+      if (stopped) throw stopped.why;
+      if (manifestFiles.length === 0) throw new Error(`Nothing was imported. ${unreadable.join(' ')}`);
+      // A role whose files could all not be read has no folder in the pack.
+      if (unreadable.length > 0) {
+        for (const role of new Set(planned.map((p) => p.role))) {
+          if (!manifestFiles.some((f) => f.target === role)) await fs.promises.rm(path.join(stagingRoot, role), { recursive: true, force: true });
+        }
+      }
 
       // Build the folder→role mapping actually used (for the manifest).
       const mapping: Record<string, string> = {};
@@ -384,6 +420,8 @@ export class UserSampleImportService {
         displayName,
         importedFiles: manifestFiles.length,
         skippedDuplicates,
+        ...(unreadable.length > 0 ? { unreadable } : {}),
+        ...(notes.length > 0 ? { notes } : {}),
       };
     } catch (err) {
       // Roll back the half-built staging dir; the library is untouched.
@@ -435,17 +473,18 @@ export class UserSampleImportService {
     return candidate;
   }
 
-  /** A drum one-shot: copy into `<role>/` + write a `.txt` prompt sidecar. */
+  /** A drum one-shot: put into `<role>/` as WAV + write a `.txt` prompt sidecar. */
   private static async materializeDrumFile(
     stagingRoot: string,
     file: ScannedFile,
     role: string,
     used: Map<string, Set<string>>,
+    notes: string[],
   ): Promise<UserImportManifestFile> {
     const roleDir = path.join(stagingRoot, role);
     await fs.promises.mkdir(roleDir, { recursive: true });
-    const safeName = this.uniqueName(used, role, file.filename);
-    await fs.promises.copyFile(file.absPath, path.join(roleDir, safeName));
+    const safeName = this.uniqueName(used, role, isFlac(file.filename) ? file.filename.replace(/\.[^.]+$/u, '.wav') : file.filename);
+    const sizeBytes = await putAsWav(file.absPath, path.join(roleDir, safeName), notes);
     const sidecarName = safeName.replace(/\.[^.]+$/u, '.txt');
     const prompt = buildDrumSidecarPrompt(role, file.folderName, file.filename);
     await fs.promises.writeFile(path.join(roleDir, sidecarName), `${prompt}\n`, 'utf-8');
@@ -453,13 +492,13 @@ export class UserSampleImportService {
       relPath: `${role}/${safeName}`,
       originalPath: `${file.sourceFolder}/${file.filename}`,
       md5: file.md5,
-      sizeBytes: file.sizeBytes,
+      sizeBytes,
       target: role,
     };
   }
 
   /**
-   * A pitched instrument: copy into `<category>/<instrument-id>/<id>.wav` and
+   * A pitched instrument: put into `<category>/<instrument-id>/<id>.wav` and
    * write a single-zone `manifest.json` (exactly the shape the instrument
    * resolver reads), with a root note resolved from the WAV chunks / filename /
    * optional detect-key.
@@ -469,6 +508,7 @@ export class UserSampleImportService {
     file: ScannedFile,
     category: string,
     used: Map<string, Set<string>>,
+    notes: string[],
     analyzePitch: boolean,
   ): Promise<UserImportManifestFile> {
     const baseName = file.filename.replace(/\.[^.]+$/u, '');
@@ -477,9 +517,16 @@ export class UserSampleImportService {
     await fs.promises.mkdir(instDir, { recursive: true });
 
     const sampleName = `${instrumentId}.wav`;
-    await fs.promises.copyFile(file.absPath, path.join(instDir, sampleName));
+    const samplePath = path.join(instDir, sampleName);
+    let sizeBytes: number;
+    try {
+      sizeBytes = await putAsWav(file.absPath, samplePath, notes);
+    } catch (err) {
+      await fs.promises.rm(instDir, { recursive: true, force: true });
+      throw err;
+    }
 
-    const root = await this.detectRootNote(file.absPath, file.filename, analyzePitch);
+    const root = await this.detectRootNote(samplePath, file.filename, analyzePitch);
 
     const manifest = {
       schema_version: 1 as const,
@@ -502,7 +549,7 @@ export class UserSampleImportService {
       relPath: `${category}/${instrumentId}/${sampleName}`,
       originalPath: `${file.sourceFolder}/${file.filename}`,
       md5: file.md5,
-      sizeBytes: file.sizeBytes,
+      sizeBytes,
       target: category,
       rootMidi: root.rootMidi,
       rootSource: root.source,

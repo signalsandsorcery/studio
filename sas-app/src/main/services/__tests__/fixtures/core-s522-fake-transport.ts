@@ -68,6 +68,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   treatmentsFailed: Json[] = [];
   /** Rendered layers that the engine has no sound for, and the cause it names; it refuses a render with them. */
   readonly causeOf = new Map<string, string>();
+  /** An engine whose export reads a layer from the disk that is too long to be played. */
+  exportsFromDisk = false;
   /** Layers with placed treatments: each has one more track, never fresh, as the engine reports it. */
   readonly treated = new Set<string>();
   levelStreaming = false;
@@ -287,7 +289,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
     if (this.treatmentsFailed.some((f) => f.notYet !== true)) {
       return { ok: false, errorCode: 'TREATMENTS_FAILED', error: '1 placed treatment(s) cannot be played', details: this.treatmentsFailed } as unknown as BridgeResult<unknown>;
     }
-    if (this.causeOf.size > 0) {
+    if (this.causeOf.size > 0 && !this.exportsFromDisk) {
       const details = this.layers().filter((l) => this.causeOf.has(l.trackId)).map((l) => ({ trackKey: `${l.sceneId}|${l.trackId}`, stemPath: 'stems/x.wav', cause: this.causeOf.get(l.trackId) }));
       return { ok: false, errorCode: 'STEMS_MISSING', error: 'In the words of the engine', details } as unknown as BridgeResult<unknown>;
     }

@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { PatchIndexService } from '../patch-index-service';
+import { getPatchIndexService, PatchIndexService, resetPatchIndexServiceForTests } from '../patch-index-service';
 import { buildFxp, decodePluginStateB64 } from '../surge-state-wrapper';
 
 const DIMS = 4;
@@ -185,5 +185,60 @@ describe('PatchIndexService', () => {
     });
     await second.initialize();
     expect(second.getStatus().availablePatchCount).toBe(3);
+  });
+});
+
+const mockSampleRoot = jest.fn<string | null, [string]>();
+jest.mock('../pack-download-service', () => ({ PackDownloadService: { getSampleRoot: (id: string) => mockSampleRoot(id) } }));
+
+describe('the kept list of hashes', () => {
+  let userData: string;
+  let fixture: Fixture;
+  const list = (): string => path.join(userData, 'patch-index-cache', 'fxp-hash-cache.json');
+  const start = async (): Promise<PatchIndexService> => {
+    resetPatchIndexServiceForTests();
+    const service = getPatchIndexService();
+    await service.initialize();
+    return service;
+  };
+
+  beforeEach(() => {
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-index-kept-'));
+    fixture = buildFixture(path.join(userData, 'sample-packs'));
+    mockSampleRoot.mockReturnValue(fixture.packDir);
+    process.env.SAS_SURGE_LIBRARY_DIRS = fixture.libDir;
+  });
+  afterEach(() => {
+    delete process.env.SAS_SURGE_LIBRARY_DIRS;
+    resetPatchIndexServiceForTests();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
+  it('lies in the folder of the app, outside the pack, and is not written again when nothing changed', async () => {
+    await start();
+    expect(Object.keys(JSON.parse(fs.readFileSync(list(), 'utf8')))).toHaveLength(3);
+    fs.utimesSync(list(), 1, 1);
+    await start();
+    expect(fs.statSync(list()).mtimeMs).toBe(1000);
+  });
+
+  it('has a new hash for a sound that changed, and none for one that is gone', async () => {
+    const [a, b] = ['A', 'B'].map((n) => path.join(fixture.libDir, 'patches_factory', 'Basses', `${n}.fxp`));
+    await start();
+    const before = JSON.parse(fs.readFileSync(list(), 'utf8'));
+    fs.writeFileSync(a, buildFxp(Buffer.from('sub3 another sound'), 'Patch A'));
+    fs.rmSync(b);
+    expect((await start()).getStatus().availablePatchCount).toBe(1); // the one that the pack carries
+    const after = JSON.parse(fs.readFileSync(list(), 'utf8'));
+    expect(after[a].sha256).toBe(crypto.createHash('sha256').update(fs.readFileSync(a)).digest('hex'));
+    expect(after[a].sha256).not.toBe(before[a].sha256);
+    expect(after[b]).toBeUndefined();
+  });
+
+  it.each(['null', '3', '{"cut'])('is made again when it is damaged: %s', async (text) => {
+    await start();
+    fs.writeFileSync(list(), text);
+    expect((await start()).getStatus().availablePatchCount).toBe(3);
+    expect(Object.keys(JSON.parse(fs.readFileSync(list(), 'utf8')))).toHaveLength(3);
   });
 });

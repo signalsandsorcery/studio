@@ -69,7 +69,7 @@ test.describe('Layers and levels in the Arranger, in a disposable desktop profil
     await without.click();
     expect(Math.abs(apart(await levels(page, song))), 'and with it').toBeLessThan(0.5);
     await reopen(page);
-    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+    await expect(page.getByTestId('arrangement-mode'), 'a project that opens composes').toHaveText('Arrange');
     expect(Math.abs(apart(await levels(page, song))), 'after a reopen').toBeLessThan(0.5);
   });
 });

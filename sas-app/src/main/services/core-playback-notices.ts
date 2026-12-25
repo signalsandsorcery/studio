@@ -1330,7 +1330,7 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       return {
         severity: 'warning',
         title: "Recording can't be reached",
-        message: `A recording interrupted last time (${file(n.filePath)}) is on a drive or in a folder that can't be reached now. Connect it, then quit and reopen ${APP_DISPLAY_NAME} to recover it.`,
+        message: `A recording interrupted last time (${file(n.filePath)}) can't be reached now: its drive isn't connected, or another program is using the file. After that is put right, quit and reopen ${APP_DISPLAY_NAME} to recover it.`,
         sticky: false,
       };
     case 'takeJournalUnreadable':

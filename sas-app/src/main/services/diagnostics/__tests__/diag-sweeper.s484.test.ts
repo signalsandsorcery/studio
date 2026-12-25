@@ -11,6 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
 import { sweepDiagFolders } from '../diag-sweeper';
+import { notOnWindows } from '../../../../test/helpers/not-on-windows';
 
 const slash = (p: string): string => p.replace(/\\/g, '/');
 
@@ -111,8 +112,7 @@ describe('sweepDiagFolders', () => {
     expect(fs.existsSync(path.join(core, 'core-20261109T000000Z-100.log'))).toBe(true);
   });
 
-  // Windows has no bit that keeps the owner from reading.
-  (process.platform === 'win32' ? it.skip : it)('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
+  notOnWindows('it has no bit that keeps the owner from reading')('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const f = put(core, 'core-20261109T000000Z-100.log', 'x\n');
     fs.chmodSync(f, 0o000);

@@ -86,6 +86,16 @@ describe('UserSampleImportWizard — role mapping dropdowns', () => {
     ).toContain('— skip —');
   });
 
+  it('names what was left out, and what came in cut short', async () => {
+    render(<UserSampleImportWizard />);
+    await openToReview();
+    const { invoke } = (window as unknown as { electronAPI: { invoke: jest.Mock } }).electronAPI;
+    invoke.mockResolvedValue({ success: true, importedFiles: 5, displayName: 'Kit', unreadable: ['"a.flac" is damaged.'], notes: ['"b.wav" is shorter than its header says.'] });
+    fireEvent.click(screen.getByRole('button', { name: /^Import \d+|^Import$/ }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Left out, because they could not be read:"a.flac" is damaged.');
+    expect(screen.getByRole('status').textContent).toBe('Imported, but look at these:"b.wav" is shorter than its header says.');
+  });
+
   it('mapping an unmapped folder through the dropdown updates the planned-files footer', async () => {
     render(<UserSampleImportWizard />);
     await openToReview();

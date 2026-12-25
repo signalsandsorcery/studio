@@ -72,10 +72,33 @@ describe('a Web song file opened on Desktop', () => {
     const bytes = write();
     const r = await openWebSong(file, undefined, deps());
     expect(r).toMatchObject({ success: true, projectId: 'core:/m/My song.sasproject', projectName: 'My song' });
-    expect(calls).toEqual(['new My song', 'step[', 'project.setTempo', 'scene Verse', 'scene Chorus', 'prompt warm lofi',
-      'panel panelTrackOrder', `sound ${SYNTH}`, `sound ${SYNTH}`, ']', 'activate']);
+    expect(calls).toEqual(['new My song', 'step[', 'project.setTempo', 'scene Chorus', 'activate', 'scene Verse', 'prompt warm lofi',
+      'panel panelTrackOrder', `sound ${SYNTH}`, `sound ${SYNTH}`, ']']);
     expect(Buffer.compare(fs.readFileSync(file), Buffer.from(bytes))).toBe(0);
     expect(fs.readdirSync(dir)).toEqual(['My song.sasplay']);
+  });
+
+  // The page chooses the first scene of a project that has none chosen, so there must be no moment with scenes and none chosen but the song's own.
+  it.each([['chorus', ['Verse', 'Chorus', 'Outro']], ['outro', ['Verse', 'Chorus', 'Outro']], ['verse', ['Verse', 'Chorus', 'Outro']]])('the scene that was open (%s) is chosen before another one is there, and all keep their order', async (activeSceneId, order) => {
+    write({ activeSceneId, scenes: [verse, chorus, { ...chorus, id: 'outro', name: 'Outro' }] });
+    const names: string[] = [];
+    const ids: string[] = [];
+    let chosen: string | null = null;
+    const withoutOne: string[][] = [];
+    await openWebSong(file, undefined, deps({
+      submit: async ({ command, params }) => {
+        if (command !== 'scene.insert') return { ok: true };
+        if (ids.length > 0 && chosen === null) withoutOne.push([...names]);
+        const { id, name } = params.scene as { id: string; name: string };
+        names.splice(params.index as number, 0, name);
+        ids.splice(params.index as number, 0, id);
+        return { ok: true };
+      },
+      activate: async (id) => { chosen = names[ids.indexOf(id)] ?? null; return { ok: true }; },
+    }));
+    expect(names).toEqual(order);
+    expect(withoutOne).toEqual([]);
+    expect(String(chosen).toLowerCase()).toBe(activeSceneId);
   });
 
   const DUCK = { amount: 0.8, presetId: 'hard', source: 'four-floor', length: '1/4' };
@@ -92,7 +115,7 @@ describe('a Web song file opened on Desktop', () => {
     expect(calls).toContain('setTrackVolumeAutomation [[{"time":0,"db":0},{"time":2,"db":-30}]]');
     expect(calls[at('setPanelBusMotion')]).toContain('"amount":0.5');
     for (const call of ['setPanelBusSidechain', 'setPanelBusMotion', 'setTrackVolumeAutomation']) {
-      expect(at(call)).toBeGreaterThan(at('scene Chorus'));
+      expect(at(call)).toBeGreaterThan(at('scene Verse'));
       expect(at(call)).toBeLessThan(at(']'));
     }
   });
@@ -195,6 +218,6 @@ describe('a Web song file opened on Desktop', () => {
     const base = deps();
     const r = await openWebSong(file, undefined, { ...base, stillOpen: () => open, submit: async (i, ...rest) => { const out = await base.submit(i, ...rest); open = i.command !== 'scene.insert'; return out; } });
     expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED_WHILE_WAITING' });
-    expect(calls).toEqual(['new My song', 'step[', 'project.setTempo', 'scene Verse', ']']);
+    expect(calls).toEqual(['new My song', 'step[', 'project.setTempo', 'scene Chorus', ']']);
   });
 });

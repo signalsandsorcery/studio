@@ -55,13 +55,43 @@ jest.mock('../sample-ingestion-service', () => ({
     }),
 }));
 
+/** What a copy that takes long finds when it writes. */
+const mockSlowOnes: string[] = [];
+jest.mock('../audio-tool-installer', () => ({ AudioToolInstallerService: { getBinaryPath: () => 'the-tool' } }));
+jest.mock('../arranger/audio-tool-master', () => ({
+  ...(jest.requireActual('../arranger/audio-tool-master') as object),
+  // The tool: a WAV at the output, or its refusal.
+  runAudioTool: async (_tool: unknown, [, , input, , output]: string[]) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const f = require('fs'), name = require('path').basename(input);
+    const sound = f.readFileSync(input, 'utf8');
+    const refuse = (code: string, message: string) => ({ code: 1, stdout: '', stderr: JSON.stringify({ type: 'error', code, message }), timedOut: false, aborted: false });
+    if (sound === 'broken') return refuse('AUDIO_FILE_ERROR', `"${name}" is damaged at 1.5 seconds.`);
+    if (sound === 'no room') return refuse('OUTPUT_WRITE_ERROR', `There is not enough room on the disk for "${name}".`);
+    if (sound === 'slow') {
+      await new Promise(done => setTimeout(done, 100));
+      mockSlowOnes.push(f.existsSync(require('path').dirname(output)) ? 'its folder is there' : 'its folder is gone');
+    }
+    f.writeFileSync(output, `wav of ${sound}`);
+    return { code: 0, stdout: '{}', stderr: '', timedOut: false, aborted: false };
+  },
+}));
+
 import { UserSampleImportService } from '../user-sample-import-service';
 import { UserSampleLibraryService } from '../user-sample-library-service';
 
-/** Write a tiny file with unique bytes so md5s differ per file. */
+/** Write a tiny file with unique bytes so md5s differ per file. A WAV holds them as its sound. */
 function writeFile(abs: string, contents: string): void {
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, contents);
+  fs.writeFileSync(abs, abs.endsWith('.wav') && contents !== 'broken' ? wavOf(contents) : contents);
+}
+function wavOf(sound: string): Buffer {
+  const head = Buffer.alloc(44);
+  head.write('RIFF\0\0\0\0WAVEfmt ', 0, 'latin1');
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(8000, 24);
+  head.writeUInt32LE(8000, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34); head.write('data', 36, 'latin1');
+  head.writeUInt32LE(sound.length, 40);
+  return Buffer.concat([head, Buffer.from(sound)]);
 }
 
 /** Build the synthetic source pack. Returns the root the user would pick. */
@@ -114,6 +144,76 @@ describe('UserSampleImportService.scanSource', () => {
     expect(scan.validTargets).toContain('kick');
     expect(scan.suggestedPackName).toBe('My Drum Pack');
   });
+});
+
+describe('a folder with FLAC files among the WAV files', () => {
+  const folder = (files: Record<string, string>): string => {
+    for (const [name, sound] of Object.entries(files)) writeFile(path.join(tmpSource, 'Mixed', name), sound);
+    return path.join(tmpSource, 'Mixed');
+  };
+  const take = async (kind: 'drums' | 'instruments', files: Record<string, string>, folderRoles: Record<string, string>) => {
+    const scan = await UserSampleImportService.scanSource(folder(files), kind);
+    expect([scan.totalImportableFiles, scan.skipped.nonWavAudio]).toEqual([Object.keys(files).length, 0]);
+    const result = await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Mixed', folderRoles, skipDuplicates: true });
+    const root = path.join(tmpUserData, 'user-samples', kind, 'mixed');
+    const there = fs.existsSync(root) ? (fs.readdirSync(root, { recursive: true }) as string[]).map(f => f.split(path.sep).join('/')).filter(f => !path.basename(f).startsWith('_')).sort() : [];
+    return { scan, result, root, there };
+  };
+
+  it('a FLAC is a WAV in the pack, a damaged one is named and left out, and all the others are in', async () => {
+    const { result, root, there } = await take('drums',
+      { 'Kicks/dry.wav': 'one', 'Kicks/dry.flac': 'two', 'Kicks/hurt.flac': 'broken', 'Kicks/cut.wav': 'broken', 'Claps/bad.flac': 'broken' }, { Kicks: 'kick', Claps: 'clap' });
+    expect(result).toMatchObject({ success: true, importedFiles: 2 });
+    expect([...result.unreadable!].sort()).toEqual(['"bad.flac" is damaged at 1.5 seconds.', expect.stringMatching(/^"cut\.wav" is damaged: /), '"hurt.flac" is damaged at 1.5 seconds.']);
+    expect(there).toEqual(['kick', 'kick/dry (2).txt', 'kick/dry (2).wav', 'kick/dry.txt', 'kick/dry.wav']);
+    expect(['kick/dry.wav', 'kick/dry (2).wav'].map(f => fs.readFileSync(path.join(root, f), 'latin1').replace(/^RIFF[^]{40}/, '')).sort()).toEqual(['one', 'wav of two']);
+    // The same folder again: what is in the pack is known by the file it came from.
+    const again = await UserSampleImportService.scanSource(path.join(tmpSource, 'Mixed'), 'drums');
+    expect(again.groups.find(g => g.sourceFolder === 'Kicks')).toMatchObject({ fileCount: 4, duplicateCount: 2 });
+  });
+
+  it('a WAV that is cut short comes in, with a word about it', async () => {
+    const source = folder({ 'Kicks/cut.wav': 'one sound', 'Kicks/dry.wav': 'two' });
+    const cut = path.join(source, 'Kicks', 'cut.wav');
+    const bytes = fs.readFileSync(cut);
+    bytes.writeUInt32LE(4000, 40);
+    fs.writeFileSync(cut, bytes);
+    const scan = await UserSampleImportService.scanSource(source, 'drums');
+    const result = await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Mixed', folderRoles: { Kicks: 'kick' }, skipDuplicates: true });
+    expect(result).toMatchObject({ success: true, importedFiles: 2, notes: [expect.stringMatching(/^"cut\.wav" is shorter than its header says: /)] });
+    expect(result.unreadable).toBeUndefined();
+    expect(fs.readFileSync(path.join(tmpUserData, 'user-samples', 'drums', 'mixed', 'kick', 'cut.wav'))).toEqual(bytes);
+  });
+
+  it('an instrument from a FLAC names its WAV, and a damaged one leaves no folder', async () => {
+    const { result, root, there } = await take('instruments', { 'Pianos/Bell C3.flac': 'bell', 'Pianos/hurt.flac': 'broken' }, { Pianos: 'pianos' });
+    expect(result).toMatchObject({ success: true, importedFiles: 1, unreadable: [expect.stringContaining('hurt.flac')] });
+    const wav = there.filter(f => f.endsWith('.wav'));
+    expect([wav.length, there.length]).toEqual([1, 4]);
+    expect(fs.readFileSync(path.join(root, wav[0]), 'utf8')).toBe('wav of bell');
+    const { zones } = JSON.parse(fs.readFileSync(path.join(root, path.dirname(wav[0]), 'manifest.json'), 'utf8'));
+    expect(zones).toMatchObject([{ sample: path.basename(wav[0]), root_midi: 48 }]);
+  });
+
+  it.each([
+    ['none can be read', 'broken', /^Nothing was imported\. "a\.flac" is damaged/],
+    ['the disk is full', 'no room', /not enough room on the disk/],
+  ])('%s: the library stays as it was', async (_what, sound, words) => {
+    const { result, there } = await take('drums', { 'Kicks/a.flac': sound, ...(sound === 'no room' ? Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Kicks/b${i}.wav`, `b${i}`])) : {}) }, { Kicks: 'kick' });
+    expect(result).toEqual({ success: false, error: expect.stringMatching(words) });
+    expect(there).toEqual([]);
+    expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums')).filter(f => f.startsWith('.staging'))).toEqual([]);
+  });
+});
+
+it('an import that ends early waits for the copies that still run before it clears its folder away', async () => {
+  const source = path.join(tmpSource, 'Full');
+  writeFile(path.join(source, 'Kicks', 'a.flac'), 'slow');
+  writeFile(path.join(source, 'Kicks', 'b.flac'), 'no room');
+  const scan = await UserSampleImportService.scanSource(source, 'drums');
+  expect(await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Full', folderRoles: { Kicks: 'kick' }, skipDuplicates: true })).toMatchObject({ success: false });
+  expect(mockSlowOnes).toEqual(['its folder is there']);
+  expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums'))).toEqual([]);
 });
 
 describe('UserSampleImportService.commitImport', () => {

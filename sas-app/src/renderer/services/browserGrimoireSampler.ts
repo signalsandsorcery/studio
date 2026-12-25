@@ -9,9 +9,12 @@ import { parseOwnSound } from '../../shared/audio/own-sounds';
 import { readTrackAudio } from './browserSamples';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
+import { PAGE_HOME } from './browserWorklets';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
-const base = '/studio/sampler/';
+const base = `${PAGE_HOME}sampler/`;
+/** What a list of sounds calls the folder it lies in. The lists name the page's first address, also where the page has moved. */
+const BESIDE_THE_LIST = [base, '/studio/sampler/'];
 const prefix = 'grimoire:';
 type Zone = SamplePackSlice & { root: number; low: number; high: number };
 /** A sound of a stock pack, or (without one) of the musician's own file, named by its digest. */
@@ -55,8 +58,9 @@ export async function initSamplerCatalog() {
   });
   if (came.length > 0) keepList(came);
   const packs = came.length > 0 ? came : keptList();
-  for (const pack of packs) {
-    if (pack.baseUrl !== base || pack.format !== 'wav') continue;
+  for (const listed of packs) {
+    if (!BESIDE_THE_LIST.includes(listed.baseUrl) || listed.format !== 'wav') continue;
+    const pack = { ...listed, baseUrl: base };
     if (pack.category === 'drums') {
       for (const [id, slice] of Object.entries(pack.slices ?? {})) {
         if (!slice.label || !/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(slice.label)) continue;

@@ -17,6 +17,7 @@ import { scheduleProjectSave } from '../debounced-project-save';
 // instrument-sampler path, which stays in this mixin.
 import { reRootSamplePath } from '../drum-kit-service';
 import type { PluginHostImplCore } from '../plugin-host-impl';
+import { stillLooking } from './bus';
 import { scanInstrumentLibrary, walkAudioFiles } from '../instrument-library-scan';
 import { assertPluginMayRead, readTextUpTo } from '../plugin-reads';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
@@ -357,6 +358,8 @@ export function InstrumentMethods<TBase extends GConstructor<PluginHostImplCore>
   async getAvailableInstruments(): Promise<InstrumentDescriptor[]> {
     const { pluginScanCache } = await import('../plugin-scan-cache');
     const instruments = await pluginScanCache.getAvailableInstruments();
+    // As the lists of effects do: empty because nothing was looked at yet is not "none installed".
+    if (instruments.length === 0 && pluginScanCache.isCacheValid === false) throw stillLooking();
 
     // Sort recently used instruments to the top
     let recentIds: string[] = [];

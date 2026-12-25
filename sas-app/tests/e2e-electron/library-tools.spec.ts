@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, compose, heard, panel, PARTS, pitchOf, play, tone, tool, type Studio } from './tones';
+import { allow, compose, flac, heard, panel, PARTS, pitchOf, play, tone, tool, type Studio } from './tones';
 
 /** An agent with the files of a musician on Desktop: their own sounds as a library, and samples for one project. Heard, or read from the disk. */
 
@@ -43,7 +43,14 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
       await allow(electronApp);
       const name = `Mine ${kind} ${Date.now()}`, source = info.outputPath(name), first = info.outputPath('first.wav'), zip = info.outputPath('mine.zip');
       mkdirSync(join(source, folder), { recursive: true });
-      writeFileSync(join(source, folder, 'Own C4.wav'), tone(480, 0.1));
+      if (kind === 'drums') {
+        const damaged = readFileSync(flac(join(source, folder, 'Own C4.flac'), 480));
+        damaged[Math.floor(damaged.length / 2)] ^= 0xff;
+        writeFileSync(join(source, folder, 'Hurt.flac'), damaged);
+      } else {
+        writeFileSync(join(source, folder, 'Own C4.wav'), tone(480, 0.1));
+        writeFileSync(join(source, folder, 'Hurt.wav'), tone(480, 0.1).subarray(0, 30)); // not even its header
+      }
       writeFileSync(first, tone(240, 0.1));
       const { sceneId } = await compose(page, file => file, []);
       const { id } = await panel(page, plugin, sceneId, 'createTrack', { name: 'Low', role: kind === 'drums' ? 'kick' : 'bass' }) as { id: string };
@@ -53,11 +60,12 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
       const before = await pitch(page, id);
 
       const scan = await tool(page, 'user_sample_scan', { sourcePath: source, kind }) as { scanId: string; groups: { sourceFolder: string; suggestedRole: string | null; fileCount: number }[]; validTargets: string[] };
-      expect(scan.groups).toMatchObject([{ fileCount: 1 }]);
+      expect(scan.groups).toMatchObject([{ fileCount: 2 }]);
       const role = scan.groups[0]!.suggestedRole ?? '';
       expect(scan.validTargets, 'the folder is known by its name').toContain(role);
       expect((await packs(page)).map(pack => pack.displayName), 'looking changes nothing').not.toContain(name);
-      await tool(page, 'user_sample_import', { scanId: scan.scanId, packName: name, folderRoles: { [scan.groups[0]!.sourceFolder]: role } });
+      const { warnings } = await tool(page, 'user_sample_import', { scanId: scan.scanId, packName: name, folderRoles: { [scan.groups[0]!.sourceFolder]: role } });
+      expect(warnings, 'only the damaged file is left out, by its name').toEqual([expect.stringMatching(/^Left out: "Hurt\.(flac|wav)" is damaged/)]);
       const own = async () => (await packs(page)).filter(pack => pack.displayName === name);
       expect(await own()).toMatchObject([{ fileCount: 1 }]);
       const { packId } = (await own())[0]!;

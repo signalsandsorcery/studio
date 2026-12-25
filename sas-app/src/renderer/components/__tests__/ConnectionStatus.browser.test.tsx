@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { describe, it, beforeEach, jest } from '@jest/globals';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('../../hooks/useTransitionRenderState', () => ({
   useTransitionRenderState: () => ({ isRendering: false }),
@@ -87,6 +87,20 @@ describe('ConnectionStatus in browser shim mode', () => {
     const desktopLabel = screen.getByText('All Systems Connected');
     expect(desktopLabel.className).toContain('hidden');
     expect(desktopLabel.className).toContain('sm:inline');
+  });
+
+  it('its details name only what a browser tab has: no plug-in, no presets, no agent port, no download that is refused', async () => {
+    render(
+      <ConnectionProvider>
+        <ConnectionStatus onOpenAgentWorkflows={() => {}} />
+      </ConnectionProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'All Systems Connected' }));
+    expect(screen.getByText('Audio Engine')).toBeTruthy();
+    expect(screen.getByText('Account')).toBeTruthy();
+    expect(await screen.findByText('Not signed in')).toBeTruthy();
+    const words = document.body.textContent ?? '';
+    for (const desktop of [/Surge/, /Presets/, /Audio Tool/, /Agent/, /19100/, /Download/, /Settings →/, /LLM/]) expect(words).not.toMatch(desktop);
   });
 
   it('does not say All Systems Connected when the synth presets are missing: it says what is missing', async () => {

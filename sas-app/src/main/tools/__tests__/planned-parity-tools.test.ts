@@ -47,9 +47,11 @@ jest.mock('../../services/debounced-project-save', () => ({
 }));
 
 const mockGetAvailableInstruments = jest.fn();
+let mockLooked = true;
 jest.mock('../../services/plugin-scan-cache', () => ({
   pluginScanCache: {
     getAvailableInstruments: (...args: unknown[]) => mockGetAvailableInstruments(...args),
+    get isCacheValid() { return mockLooked; },
   },
 }));
 
@@ -179,6 +181,20 @@ describe('list_instruments', () => {
     const result = await list_instruments.handler({ query: 'modartt' });
     expect(result.success).toBe(true);
     expect(result.changes).toMatchObject({ count: 1, total: 2 });
+  });
+
+  it('an empty list says that the plug-ins are still being looked for, and only then', async () => {
+    mockGetAvailableInstruments.mockResolvedValue([]);
+    mockLooked = false;
+    try {
+      for (const params of [{}, { query: 'serum' }]) {
+        const early = await list_instruments.handler(params);
+        expect(early).toMatchObject({ success: true, message: expect.stringContaining('still looking for plug-ins'), changes: { count: 0, notReady: true } });
+      }
+    } finally {
+      mockLooked = true;
+    }
+    expect(await list_instruments.handler({})).toMatchObject({ message: 'No instrument plugins found in the scan cache', changes: { notReady: false } });
   });
 
   it('empty scan cache is a success with count 0, never a failure', async () => {

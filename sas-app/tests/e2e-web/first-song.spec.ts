@@ -81,6 +81,12 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   const open = page.locator('button[data-testid="arrangement-export"]');
   await expect(open).toBeEnabled({ timeout: 20_000 });
   await look('arranger');
+  // On a narrow page Export is behind the button for more.
+  const more = page.getByTestId('arrangement-more');
+  if (await more.isVisible()) {
+    await press(more);
+    await look('more of the Arranger');
+  }
   await press(open);
   const start = page.getByTestId('export-start');
   await expect(start).toBeEnabled();

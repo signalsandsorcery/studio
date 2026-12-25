@@ -46,12 +46,40 @@ export interface CoreProjectBanner {
   message: string;
   /** A banner that stays until the project closes (read-only, unsaved edits); others are toasts. */
   sticky: boolean;
+  /** Its toast stays until somebody closes it: what it says must not be missed. */
+  untilClosed?: true;
   /** S-614: copyable details of a refusal (code, path, why) for "Copy details"; absent when there are none. */
   details?: string;
+  /** Its toast has a button that shows this folder. */
+  folder?: string;
 }
 
 function count(v: unknown): number {
   return Array.isArray(v) ? v.length : 0;
+}
+
+/** ", from December 24, 4:05 PM", or nothing for a time that is not known. */
+function savedAt(at: unknown): string {
+  const when = new Date(typeof at === 'string' ? at : NaN);
+  if (Number.isNaN(when.getTime())) return '';
+  return `, from ${when.toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+}
+
+/** The notice of an open that went back one save, with the time of the save that is open now (`timeOf` its number). */
+export function withSaveTime(n: CoreProjectNotice, timeOf: (generation: number) => string | null): CoreProjectNotice {
+  if (n.kind !== 'fellBack' || typeof n.generation !== 'number') return n;
+  const at = timeOf(n.generation);
+  return at === null ? n : { ...n, savedAt: at };
+}
+
+/** The same notice with how many later edits the engine took from the log of edits onto that save. */
+export function withLaterEdits(n: CoreProjectNotice, replayed: number | undefined): CoreProjectNotice {
+  return n.kind === 'fellBack' && replayed ? { ...n, laterEdits: replayed } : n;
+}
+
+/** The same notice with the folder of the damaged save's files, when the engine kept them (in the project's trash). */
+export function withKeptFolder(n: CoreProjectNotice, trash: string): CoreProjectNotice {
+  return n.kind === 'fellBack' && count(n.keptAside) > 0 ? { ...n, keptIn: trash } : n;
 }
 
 function edits(n: number): string {
@@ -472,10 +500,12 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       };
     case 'fellBack':
       return {
-        severity: 'info',
-        title: 'Project restored',
-        message: 'The last save was incomplete, so the project opened at the save before it.',
+        severity: 'warning',
+        title: 'The last save was damaged',
+        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}${typeof n.laterEdits === 'number' ? `, and brought back ${n.laterEdits === 1 ? '1 edit' : `${n.laterEdits} edits`} made after it` : ''}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
         sticky: false,
+        untilClosed: true,
+        ...(typeof n.keptIn === 'string' ? { folder: n.keptIn } : {}),
       };
     case 'repaired':
       // Nothing was damaged here: the drive did not answer for the last save, and the project is open as it was saved.

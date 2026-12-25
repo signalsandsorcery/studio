@@ -222,6 +222,13 @@ describe('where the action is offered', () => {
       "This deletes 1 file (1 KB) for good. Set-aside edits can't be restored after this. Nothing else in the project changes."
     );
   });
+
+  it('the files of a damaged last save in it are named before they are deleted', () => {
+    fs.writeFileSync(path.join(pkg, 'trash', 'manifest.json.1798160000'), '{}');
+    const totals = readCoreTrashTotals(pkg)!;
+    expect(totals).toMatchObject({ files: 3, damagedSave: true });
+    expect(emptyTrashQuestion(totals, null).detail).toContain('for good. The files of the last save, which was damaged, are among them: look first whether the project has your last changes. ');
+  });
 });
 
 describe('the IPC door: user approval only', () => {
