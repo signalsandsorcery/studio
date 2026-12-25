@@ -5,8 +5,8 @@
  *
  * WAV files are copied, and a FLAC file is written into the pack as a WAV with
  * the same samples, because the plugins list WAV files. Any other audio is
- * REPORTED by the scan (count + formats), so nothing drops silently. A FLAC
- * that cannot be read is named in the result, and the others are imported.
+ * REPORTED by the scan (count + formats), so nothing drops silently. A file
+ * that is damaged or cannot be read is named in the result, and the others are imported.
  *
  * Atomicity: a commit stages the whole pack in a sibling `.staging-*` dir and
  * `fs.rename`s it into place only once fully written. A failure before the
@@ -20,6 +20,7 @@ import * as crypto from 'crypto';
 import { computeMD5 } from './sample-ingestion-service';
 import { isFlac, writeFlacAsWav } from './sound-file-for-engine';
 import { UserSampleLibraryService } from './user-sample-library-service';
+import { wavDamage } from './wav-damage';
 import {
   normalizeFolderToken,
   suggestDrumRole,
@@ -63,7 +64,11 @@ const ABOUT_THE_FILE: ReadonlySet<unknown> = new Set(['AUDIO_FILE_ERROR', 'TIMEO
 /** The file as the WAV `dest` of the pack; its size there. */
 async function putAsWav(source: string, dest: string): Promise<number> {
   if (isFlac(source)) await writeFlacAsWav(source, dest);
-  else await fs.promises.copyFile(source, dest);
+  else {
+    const damage = await wavDamage(source);
+    if (damage) throw Object.assign(new Error(damage), { code: 'AUDIO_FILE_ERROR' });
+    await fs.promises.copyFile(source, dest);
+  }
   return (await fs.promises.stat(dest)).size;
 }
 

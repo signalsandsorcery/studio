@@ -74,10 +74,18 @@ jest.mock('../arranger/audio-tool-master', () => ({
 import { UserSampleImportService } from '../user-sample-import-service';
 import { UserSampleLibraryService } from '../user-sample-library-service';
 
-/** Write a tiny file with unique bytes so md5s differ per file. */
+/** Write a tiny file with unique bytes so md5s differ per file. A WAV holds them as its sound. */
 function writeFile(abs: string, contents: string): void {
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, contents);
+  fs.writeFileSync(abs, abs.endsWith('.wav') && contents !== 'broken' ? wavOf(contents) : contents);
+}
+function wavOf(sound: string): Buffer {
+  const head = Buffer.alloc(44);
+  head.write('RIFF\0\0\0\0WAVEfmt ', 0, 'latin1');
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(8000, 24);
+  head.writeUInt32LE(8000, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34); head.write('data', 36, 'latin1');
+  head.writeUInt32LE(sound.length, 40);
+  return Buffer.concat([head, Buffer.from(sound)]);
 }
 
 /** Build the synthetic source pack. Returns the root the user would pick. */
@@ -148,14 +156,14 @@ describe('a folder with FLAC files among the WAV files', () => {
 
   it('a FLAC is a WAV in the pack, a damaged one is named and left out, and all the others are in', async () => {
     const { result, root, there } = await take('drums',
-      { 'Kicks/dry.wav': 'one', 'Kicks/dry.flac': 'two', 'Kicks/hurt.flac': 'broken', 'Claps/bad.flac': 'broken' }, { Kicks: 'kick', Claps: 'clap' });
+      { 'Kicks/dry.wav': 'one', 'Kicks/dry.flac': 'two', 'Kicks/hurt.flac': 'broken', 'Kicks/cut.wav': 'broken', 'Claps/bad.flac': 'broken' }, { Kicks: 'kick', Claps: 'clap' });
     expect(result).toMatchObject({ success: true, importedFiles: 2 });
-    expect([...result.unreadable!].sort()).toEqual(['"bad.flac" is damaged at 1.5 seconds.', '"hurt.flac" is damaged at 1.5 seconds.']);
+    expect([...result.unreadable!].sort()).toEqual(['"bad.flac" is damaged at 1.5 seconds.', expect.stringMatching(/^"cut\.wav" is damaged: /), '"hurt.flac" is damaged at 1.5 seconds.']);
     expect(there).toEqual(['kick', 'kick/dry (2).txt', 'kick/dry (2).wav', 'kick/dry.txt', 'kick/dry.wav']);
-    expect(['kick/dry.wav', 'kick/dry (2).wav'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).sort()).toEqual(['one', 'wav of two']);
+    expect(['kick/dry.wav', 'kick/dry (2).wav'].map(f => fs.readFileSync(path.join(root, f), 'latin1').replace(/^RIFF[^]{40}/, '')).sort()).toEqual(['one', 'wav of two']);
     // The same folder again: what is in the pack is known by the file it came from.
     const again = await UserSampleImportService.scanSource(path.join(tmpSource, 'Mixed'), 'drums');
-    expect(again.groups.find(g => g.sourceFolder === 'Kicks')).toMatchObject({ fileCount: 3, duplicateCount: 2 });
+    expect(again.groups.find(g => g.sourceFolder === 'Kicks')).toMatchObject({ fileCount: 4, duplicateCount: 2 });
   });
 
   it('an instrument from a FLAC names its WAV, and a damaged one leaves no folder', async () => {
