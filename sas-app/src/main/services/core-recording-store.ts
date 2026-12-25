@@ -28,6 +28,7 @@ import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
 import type { RecordedPass } from '../../shared/recording-gap';
 import { currentCoreWrite } from './core-write-store';
+import { TAKE_KEPT, TAKE_NO_MORE_CHANGES } from '../../shared/take-refused';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -510,7 +511,6 @@ async function call<T>(method: RecStoreMethod, params: Record<string, unknown>, 
   return engine.recStoreCall<T>(method, params, timeoutMs);
 }
 
-const KEPT = 'It is kept under "Recorded takes".';
 /** The attach was sent and the song's drive went away before it was written: the clip may be on its track. */
 const PENDING = 'ATTACH_PENDING';
 
@@ -521,17 +521,17 @@ const NO_CHANGES = 'READ_ONLY';
 function refusedWords(code: string): string {
   switch (code) {
     case NO_CHANGES:
-      return `The take could not be added, because this project takes no more changes. ${KEPT} Save As… keeps everything in a copy, and the take can be added there.`;
+      return TAKE_NO_MORE_CHANGES;
     case 'ATTACH_OTHER_PROJECT':
       return 'This take was recorded in another project.';
     case NO_SPACE_WHY:
-      return `${diskSpaceMessage('add the take to the project')} ${KEPT}`;
+      return `${diskSpaceMessage('add the take to the project')} ${TAKE_KEPT}`;
     case 'ATTACH_ALREADY_CLAIMED':
       return 'This take is on a track already.';
     case 'IMPORT_FAILED':
-      return `The take could not be written into the project. ${KEPT} Make sure that the project's disk is connected and may be written, then add it from there.`;
+      return `The take could not be written into the project. ${TAKE_KEPT} Make sure that the project's disk is connected and may be written, then add it from there.`;
     default:
-      return `The take could not be added to the track. ${KEPT} Try to add it from there.`;
+      return `The take could not be added to the track. ${TAKE_KEPT} Try to add it from there.`;
   }
 }
 

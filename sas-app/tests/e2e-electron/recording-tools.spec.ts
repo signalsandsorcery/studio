@@ -58,7 +58,7 @@ async function refusedTake(page: Page, app: ElectronApplication, info: TestInfo)
     if ((await heard(page)).level < -60) await play(page);
     expect(Math.abs((await heard(page)).level - plain), 'and is heard as it was played').toBeLessThan(2);
   };
-  return { path, song, open, addTo, refusal, sings, noMoreChanges: result?.error === 'READ_ONLY' };
+  return { path, song, open, addTo, refusal, sings, noMoreChanges: /^read_only/i.test(result?.error ?? '') };
 }
 
 test.describe('Recording by tools in a disposable desktop profile', () => {

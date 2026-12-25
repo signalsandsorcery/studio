@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { storeRecordingLabInRenderer } from './RecordingPreviewNotice';
 import { readRecordingTracks, runStoreTool, type RecordingTrack, type StoreToolAnswer } from '../utils/store-recording-ui';
 import { plainError } from '../../shared/plain-error';
+import { TAKE_NO_MORE_CHANGES } from '../../shared/take-refused';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
 
 interface Part {
@@ -191,6 +192,8 @@ function OpeningTakes(): React.ReactElement | null {
       setPicking(null);
       const r = await runStoreTool('recording_attach', { sessionId: sid, chunkIndex, trackId, ...(crossProject ? { crossProject } : {}) });
       if (r.ok) return null;
+      // Studio's own door closes after the engine's first refusal: the same words and the same way on.
+      if (r.code === 'read_only_project') return { ...r, code: 'READ_ONLY', message: TAKE_NO_MORE_CHANGES };
       // An attach whose end is not known is not retryable: it may be on the track already.
       const elsewhere = r.code === 'ATTACH_OTHER_PROJECT';
       if ((r.retryable || elsewhere) && mounted.current) setAgain({ sid, chunkIndex, trackId, elsewhere: elsewhere || crossProject });

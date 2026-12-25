@@ -364,12 +364,22 @@ describe('PendingTakesPanel', () => {
     delete w.electronAPI.events;
   });
 
-  it('a project that can only be read says so without its path', async () => {
+  it('a project that Studio itself knows takes no more changes: the same words and Save As…, without its path', async () => {
     answers.recording_attach = () => ({ success: false, message: "'recording_attach' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
     await mounted();
     fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
     await act(async () => {
       fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('The take could not be added, because this project takes no more changes. It is kept under "Recorded takes". Save As… keeps everything in a copy, and the take can be added there.Save As…');
+  });
+
+  it('a take that is not thrown away because the project can only be read says so without its path', async () => {
+    answers.recording_session_retire = () => ({ success: false, message: "'recording_session_retire' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
     });
     expect(screen.getByTestId('pending-takes-refusal').textContent).toMatch(/^This project can only be read just now, so nothing was changed\. [^/]+$/);
   });
