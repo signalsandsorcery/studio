@@ -151,13 +151,15 @@ test('beside the panels too, what a finger has to hit is big enough, and nothing
   test.setTimeout(120_000);
   await open(page, 360);
   const seen = async (where: string) => {
-    const all = (await page.evaluate(() => [...document.querySelectorAll('button, select')]
+    const seenNow = () => page.evaluate(() => [...document.querySelectorAll('button, select')]
       .filter(one => one.checkVisibility({ visibilityProperty: true }) && !one.closest('.arranger-timeline'))
       .map(one => { const { x, y, width, height } = one.getBoundingClientRect(); return { name: one.getAttribute('data-testid') || one.getAttribute('aria-label') || one.textContent?.trim() || '?', x, y, width, height }; })
-      .filter(one => one.width > 0)));
+      .filter(one => one.width > 0));
+    // A notice slides in from beside the window; what stays there is a fault.
+    await expect.poll(async () => (await seenNow()).filter(one => one.x < -1 || one.x + one.width > 361).map(one => one.name), { message: `${where}: on the screen`, timeout: 3_000 }).toEqual([]);
+    const all = await seenNow();
     expect(all.length, where).toBeGreaterThan(5);
     expect(all.filter(one => one.height < 35.5 || one.width < 35.5).map(one => `${one.name} ${one.width}x${one.height}`), `${where}: big enough`).toEqual([]);
-    expect(all.filter(one => one.x < -1 || one.x + one.width > 361).map(one => one.name), `${where}: on the screen`).toEqual([]);
     expect((await sideways(page)).filter(over => over > 0), `${where}: nothing goes sideways`).toEqual([]);
     // An iPhone zooms into a field with smaller letters.
     expect(await page.evaluate(() => [...document.querySelectorAll('input[type="text"], textarea')].filter(one => parseFloat(getComputedStyle(one).fontSize) < 16).length), `${where}: letters`).toBe(0);

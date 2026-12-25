@@ -816,6 +816,16 @@ button:not(:disabled):active {
     min-height: 36px;
   }
 
+  /* Safari gives a selector its own height, whatever is asked for, unless the page draws it. */
+  select:not(.arranger-timeline *) {
+    appearance: none;
+    padding-right: 20px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23AAB8C7' stroke-width='1.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
+    background-size: 10px 6px;
+  }
+
   :where(button:not(.arranger-timeline *):has(> svg:only-child)) {
     display: inline-flex;
     align-items: center;
@@ -1069,5 +1079,25 @@ button:not(:disabled):active {
   [data-testid="arrangement-header"] {
     height: auto;
     padding-block: 6px;
+  }
+}
+
+/* A phone on its side has no height for a second line: the Arranger's bar goes on to the right, and the button that closes it stays. */
+@media (min-width: 640px) and (pointer: coarse) {
+  [data-testid="arrangement-header"] {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-testid="arrangement-header"] > * {
+    flex-shrink: 0;
+  }
+
+  [data-testid="arrangement-header"] [data-testid="deck-collapse-arranger"] {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #050608;
+    box-shadow: 12px 0 0 #050608, -4px 0 0 #050608;
   }
 }

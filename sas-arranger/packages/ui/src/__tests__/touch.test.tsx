@@ -189,6 +189,20 @@ describe('the phone layout (touchLayout)', () => {
     expect(edits.at(-1)).toEqual({ ops: [{ op: 'set_track_solo', trackId: 't_a_bass', soloed: true }], label: 'Solo bass1 alone' });
   });
 
+  it('the click after the tap that opened a menu presses nothing in it; the next tap does', () => {
+    const { row, edits } = setup(seeded(), { touchLayout: true });
+    fireEvent.pointerDown(row('t_a_bass'), touch(20, 52));
+    fireEvent.pointerUp(window, touch(20, 52));
+    const solo = screen.getByRole('menuitem', { name: 'Solo bass1' });
+    fireEvent.click(solo, { detail: 1 });
+    expect(edits).toEqual([]);
+    expect(screen.getByRole('menu', { name: 'bass1' })).toBeTruthy();
+    fireEvent.pointerDown(solo, touch(40, 90));
+    fireEvent.pointerUp(solo, touch(40, 90));
+    fireEvent.click(solo, { detail: 1 });
+    expect(edits.at(-1)?.label).toBe('Solo bass1');
+  });
+
   it('the wave editor opens as a full-screen sheet', () => {
     const { lanes, cell, hold, container } = setup(seeded(), { touchLayout: true });
     const p = cell('t_a_kick', 0, 2);

@@ -6,6 +6,9 @@ const query = (): MediaQueryList | undefined => window.matchMedia?.('(max-width:
 /** For words that are said once. What stays on the screen uses the hook. */
 export const isFingerPage = (): boolean => query()?.matches ?? false;
 
+/** A phone on its side: there is height for one half of the page, not for two. */
+export const isLowFingerPage = (): boolean => window.matchMedia?.('(pointer: coarse) and (max-height: 480px)')?.matches ?? false;
+
 function subscribe(changed: () => void): () => void {
   const list = query();
   list?.addEventListener?.('change', changed);
