@@ -7,6 +7,21 @@ export interface OrderHost {
   reload(): Promise<void>;
 }
 
+/** What the page sees of a drag, in order, each with the row it was on: a red run then tells whether the drag began at all. */
+async function watchDrag(page: Page): Promise<() => Promise<string>> {
+  await page.evaluate(() => {
+    const seen: string[] = (window as unknown as { dragSeen: string[] }).dragSeen = [];
+    for (const type of ['pointerdown', 'dragstart', 'dragenter', 'drop', 'dragend', 'pointerup', 'pointercancel']) {
+      window.addEventListener(type, ({ target }) => {
+        const row = target instanceof Element ? target.closest('[data-testid="sdk-track-row-wrapper"]') : null;
+        const at = row ? `row ${[...document.querySelectorAll('[data-testid="sdk-track-row-wrapper"]')].indexOf(row) + 1}` : 'no row';
+        if (seen.at(-1) !== `${type} on ${at}`) seen.push(`${type} on ${at}`);
+      }, true);
+    }
+  });
+  return () => page.evaluate(() => (window as unknown as { dragSeen: string[] }).dragSeen.join(', ') || 'nothing');
+}
+
 /**
  * Start from a new project with one empty scene. The musician drags the last row's grip onto the first row: the rows
  * and the panel's track list agree on the new order, and it is still there after a reload.
@@ -19,8 +34,9 @@ export async function exerciseTrackOrder(page: Page, host: OrderHost) {
 
   await openPanel(page, 'synths');
   const row = page.getByTestId('sdk-track-row-wrapper');
+  const seen = await watchDrag(page);
   await row.nth(2).getByTestId('sdk-drag-handle').dragTo(row.nth(0));
-  await expect.poll(shown, 'the dragged row is first').toEqual(['Three', 'One', 'Two']);
+  await expect.poll(shown, `the dragged row is first; the page saw: ${await seen()}`).toEqual(['Three', 'One', 'Two']);
   await expect.poll(listed, 'the order is saved').toEqual(['Three', 'One', 'Two']);
 
   await host.reload();
