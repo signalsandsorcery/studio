@@ -298,6 +298,38 @@ describe('PendingTakesPanel', () => {
     expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
   });
 
+  it('a project that takes no more changes: Save As… is the button, and not Try again', async () => {
+    answers.recording_attach = () => ({ success: false, message: 'It is kept.', error: 'READ_ONLY', remediation: { retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Save As…');
+    const asked = jest.fn();
+    window.addEventListener('project:save-as-shortcut', asked, { once: true });
+    fireEvent.click(screen.getByTestId('pending-takes-save-as'));
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('a take of another project is added here too when the musician says so, and not before', async () => {
+    answers.recording_attach = (p) => (p.crossProject ? ok({ clipId: 'c-9' }) : { success: false, message: 'Recorded in another project.', error: 'ATTACH_OTHER_PROJECT', remediation: { retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('Recorded in another project.Add it here too');
+    const { trackId } = calls().find(([name]) => name === 'recording_attach')![1] as { trackId: string };
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-takes-add-again'));
+    });
+    expect(calls().filter(([name]) => name === 'recording_attach').map(([, params]) => params)).toEqual([
+      { sessionId: SID, chunkIndex: 2, trackId }, { sessionId: SID, chunkIndex: 2, trackId, crossProject: true },
+    ]);
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+  });
+
   it('a take that may be on its track already is not offered once more', async () => {
     const message = "The project's disk went away while the take was being added.";
     answers.recording_attach = () => ({ success: false, message, error: 'ATTACH_PENDING', remediation: { category: 'engine_unreachable', retryable: false } });

@@ -514,9 +514,16 @@ const KEPT = 'It is kept under "Recorded takes".';
 /** The attach was sent and the song's drive went away before it was written: the clip may be on its track. */
 const PENDING = 'ATTACH_PENDING';
 
+/** Every change is refused until the project is saved elsewhere or opened again, whatever an engine says of trying again. */
+const NO_CHANGES = 'READ_ONLY';
+
 /** Why a take is not on its track, as the person who sang it reads it. The code goes beside it. */
 function refusedWords(code: string): string {
   switch (code) {
+    case NO_CHANGES:
+      return `The take could not be added, because this project takes no more changes. ${KEPT} Save As… keeps everything in a copy, and the take can be added there.`;
+    case 'ATTACH_OTHER_PROJECT':
+      return 'This take was recorded in another project.';
     case NO_SPACE_WHY:
       return `${diskSpaceMessage('add the take to the project')} ${KEPT}`;
     case 'ATTACH_ALREADY_CLAIMED':
@@ -536,7 +543,7 @@ function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   if (r.kind === 'refused') {
     const code = typeof r.code === 'string' ? r.code : 'ATTACH_REFUSED';
     console.warn(`[CoreRecordingStore] attach refused: ${code}${typeof r.reason === 'string' ? ` (${r.reason})` : ''}`);
-    return { ok: false, error: refusedWords(code), errorCode: code, retryable: r.retryable === true, uncertain: false };
+    return { ok: false, error: refusedWords(code), errorCode: code, retryable: r.retryable === true && code !== NO_CHANGES, uncertain: false };
   }
   if (r.kind === 'abandoned') {
     return { ok: false, error: `the attach was abandoned (${typeof r.why === 'string' ? r.why : 'unknown'})`, errorCode: 'ATTACH_ABANDONED', retryable: true, uncertain: false };
@@ -595,6 +602,9 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
     result = await readBack(operationId, clipId);
   } else if (r.errorCode === PENDING) {
     result = { ok: false, error: "The project's disk went away while the take was being added. Connect it again, then look at the track before you add the take once more.", errorCode: PENDING, retryable: false, uncertain: true };
+  } else if (r.errorCode === NO_CHANGES || r.errorCode === 'ATTACH_OTHER_PROJECT') {
+    console.warn(`[CoreRecordingStore] attach refused: ${r.errorCode} (${r.error})`);
+    result = { ok: false, error: refusedWords(r.errorCode), errorCode: r.errorCode, retryable: false, uncertain: false };
   } else {
     const why = record(r.details)?.why;
     result = { ok: false, error: r.error ?? 'the attach failed', errorCode: r.errorCode, retryable: r.retryable, uncertain: false, ...(typeof why === 'string' ? { why } : {}) };

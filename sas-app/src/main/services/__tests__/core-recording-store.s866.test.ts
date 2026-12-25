@@ -278,6 +278,19 @@ describe('attach and settle', () => {
     expect(await attachStoreChunk(take, TRACK, 0)).toMatchObject({ ok: true });
   });
 
+  it.each([
+    ['as the outcome', { ok: true, data: { outcome: { kind: 'refused', code: 'READ_ONLY', reason: 'rename x: Permission denied (os error 13)', retryable: true } } }],
+    ['at the door', { ok: false, error: 'the package is read-only: rename x (os error 13)', errorCode: 'READ_ONLY', retryable: true }],
+  ])('a project that takes no more changes, told %s: the way on is Save As, and not the same once more', async (_, answer) => {
+    happyCore({ 'recStore.attach': () => answer });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    expect(await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0)).toEqual({
+      ok: false, errorCode: 'READ_ONLY', retryable: false, uncertain: false,
+      error: 'The take could not be added, because this project takes no more changes. It is kept under "Recorded takes". Save As… keeps everything in a copy, and the take can be added there.',
+    });
+  });
+
   it('a take whose project went away while it was added may be on its track: the outcome is not known', async () => {
     happyCore({ 'recStore.attach': () => ({ ok: false, error: 'append intents.jsonl: (os error 21); the next open of the project settles it', errorCode: 'ATTACH_PENDING', retryable: false }) });
     await startStoreTake('core:/p', '', {});
@@ -292,7 +305,7 @@ describe('attach and settle', () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 1);
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
-    expect(r).toMatchObject({ ok: false, errorCode: 'ATTACH_OTHER_PROJECT', uncertain: false });
+    expect(r).toEqual({ ok: false, errorCode: 'ATTACH_OTHER_PROJECT', retryable: false, uncertain: false, error: 'This take was recorded in another project.' });
     expect(methods()).not.toContain('recStore.readIntent');
   });
 });

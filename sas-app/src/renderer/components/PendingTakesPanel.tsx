@@ -84,8 +84,8 @@ function OpeningTakes(): React.ReactElement | null {
   const [hidden, setHidden] = useState(false);
   const [refusal, setRefusal] = useState<(StoreToolAnswer & { ofRead?: true }) | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The part whose refusal is shown, when adding it once more may help. */
-  const [again, setAgain] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
+  /** The part whose refusal is shown, when adding it once more may help; `elsewhere`: it is another project's, and is added here too when the musician says so. */
+  const [again, setAgain] = useState<{ sid: string; chunkIndex: number; trackId: string; elsewhere: boolean } | null>(null);
   const [picking, setPicking] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
   const [discarding, setDiscarding] = useState<PendingTake | null>(null);
 
@@ -186,13 +186,14 @@ function OpeningTakes(): React.ReactElement | null {
     }
   };
 
-  const attach = (sid: string, chunkIndex: number, trackId: string): Promise<void> =>
+  const attach = (sid: string, chunkIndex: number, trackId: string, crossProject = false): Promise<void> =>
     act(async () => {
       setPicking(null);
-      const r = await runStoreTool('recording_attach', { sessionId: sid, chunkIndex, trackId });
+      const r = await runStoreTool('recording_attach', { sessionId: sid, chunkIndex, trackId, ...(crossProject ? { crossProject } : {}) });
       if (r.ok) return null;
       // An attach whose end is not known is not retryable: it may be on the track already.
-      if (r.retryable && mounted.current) setAgain({ sid, chunkIndex, trackId });
+      const elsewhere = r.code === 'ATTACH_OTHER_PROJECT';
+      if ((r.retryable || elsewhere) && mounted.current) setAgain({ sid, chunkIndex, trackId, elsewhere: elsewhere || crossProject });
       return r;
     });
 
@@ -237,8 +238,13 @@ function OpeningTakes(): React.ReactElement | null {
           <p>{refusal.code === 'read_only_project' ? plainError(refusal.message) : refusal.message}</p>
           {out && <p data-testid="pending-takes-way-out">{out}</p>}
           {again && refusal.why !== 'storeBlocked' && (
-            <button type="button" className="underline" disabled={busy} onClick={() => void attach(again.sid, again.chunkIndex, again.trackId)} data-testid="pending-takes-add-again">
-              Try again
+            <button type="button" className="underline" disabled={busy} onClick={() => void attach(again.sid, again.chunkIndex, again.trackId, again.elsewhere)} data-testid="pending-takes-add-again">
+              {refusal.code === 'ATTACH_OTHER_PROJECT' ? 'Add it here too' : 'Try again'}
+            </button>
+          )}
+          {refusal.code === 'READ_ONLY' && (
+            <button type="button" className="underline" disabled={busy} onClick={() => window.dispatchEvent(new CustomEvent('project:save-as-shortcut'))} data-testid="pending-takes-save-as">
+              Save As…
             </button>
           )}
           {refusal.why === 'storeBlocked' && (

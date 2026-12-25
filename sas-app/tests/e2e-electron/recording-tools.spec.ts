@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady, project, openPanel } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
@@ -14,6 +14,52 @@ type Api = Studio & { electronAPI: {
   audioDevice: { getRecordingLatencyOffset(): Promise<unknown>; setRecordingLatencyOffset(frames: number): Promise<unknown> };
 } };
 type Meter = { active: boolean; peakDb: number };
+
+/** A song with a tone, and a take of it that the project's folder for sounds, closed, does not take. The take was added by hand, in the panel. */
+async function refusedTake(page: Page, app: ElectronApplication, info: TestInfo) {
+  test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'Here a folder can not be closed to its owner');
+  await allow(app);
+  expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
+  const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+  const { path, id: song } = await project(page) as unknown as { path: string; id: string };
+  await tool(page, 'audio_set_input_device', { deviceId: 'simulated-input' });
+  await play(page);
+  const plain = (await heard(page)).level;
+  await tool(page, 'recording_start', {});
+  await page.waitForTimeout(3000);
+  const { sessionId } = await tool(page, 'recording_stop', {}) as { sessionId: string };
+  const { id: take } = await panel(page, RECORDER, sceneId, 'createTrack', { name: 'Take' }) as { id: string };
+  await tool(page, 'project_save', {});
+  await openPanel(page, 'recorder');
+  const add = page.getByTestId(`pending-take-add-${sessionId}-1`), refusal = page.getByTestId('pending-takes-refusal');
+  await page.getByTestId('pending-takes-refresh').click();
+  /** By hand: the take, its track in the scene, Add. */
+  const addTo = async (): Promise<void> => {
+    await expect(add, 'it waits under "Recorded takes"').toHaveText('Add to track');
+    await add.click();
+    await page.getByTestId('pending-take-track-select').selectOption({ label: 'Mix · Take' });
+    await page.getByTestId('pending-take-add-confirm').click();
+  };
+  const sounds = `${path}/audio`;
+  mkdirSync(sounds, { recursive: true });
+  const open = (): void => chmodSync(sounds, 0o755);
+  chmodSync(sounds, 0o555);
+  try {
+    await addTo();
+    await expect(refusal).toContainText('It is kept under "Recorded takes".', { timeout: 20_000 });
+    expect(await refusal.textContent(), 'nothing of the system').not.toMatch(/os error|denied|IMPORT_FAILED|READ_ONLY/i);
+  } catch (error) { open(); throw error; }
+  // An engine that refuses only the sound goes on with the song; one that does not says so of every change.
+  const { result } = await page.evaluate(([session, trackId]) => (window as unknown as Api).electronAPI.tools.execute('recording_attach', { sessionId: session, chunkIndex: 1, trackId }), [sessionId, take] as const);
+  /** The take is on its one track, and sounds as it was played. */
+  const sings = async (): Promise<void> => {
+    await expect.poll(async () => ((await tool(page, 'recording_tracks', { nonce: Math.random() })).tracks as { name: string; recordedClips: number }[]).filter(({ name }) => name === 'Take').map(({ recordedClips }) => recordedClips), 'it is on its track').toEqual([1]);
+    await tool(page, 'dsl_track_mute', { trackId: synth, mute: true });
+    if ((await heard(page)).level < -60) await play(page);
+    expect(Math.abs((await heard(page)).level - plain), 'and is heard as it was played').toBeLessThan(2);
+  };
+  return { path, song, open, addTo, refusal, sings, noMoreChanges: result?.error === 'READ_ONLY' };
+}
 
 test.describe('Recording by tools in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
@@ -78,6 +124,50 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await reopen(page, sceneId);
     await play(page);
     expect(Math.abs((await heard(page)).level - alone), 'the song keeps the take').toBeLessThan(1);
+  });
+
+  test('a take that a closed folder does not take, and the project takes no more changes: Save As… keeps the song, and the take is added to the copy', async ({ page, electronApp }, info) => {
+    const { path, open, addTo, refusal, sings, noMoreChanges } = await refusedTake(page, electronApp, info);
+    try {
+      test.skip(!noMoreChanges, 'This engine refuses only the sound: the test after the next one is for it');
+      await expect(refusal).toContainText('this project takes no more changes');
+      await expect(page.getByTestId('pending-takes-add-again'), 'the same once more would not help').toHaveCount(0);
+      const copy = info.outputPath('Copy.sasproject');
+      await electronApp.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, copy);
+      await page.getByTestId('pending-takes-save-as').click();
+      await expect.poll(async () => (await project(page) as unknown as { path: string }).path, { timeout: 30_000 }).toBe(copy);
+      expect(copy).not.toBe(path);
+      await openPanel(page, 'recorder');
+      await addTo();
+      await expect(refusal).toContainText('This take was recorded in another project.');
+      await page.getByTestId('pending-takes-add-again').click();
+      await expect(refusal).toHaveCount(0);
+      await sings();
+    } finally { open(); }
+  });
+
+  test('a take that a closed folder does not take is still there when the project was opened again, and is added then', async ({ page, electronApp }, info) => {
+    const { path, open, addTo, refusal, sings, noMoreChanges } = await refusedTake(page, electronApp, info);
+    open();
+    test.skip(!noMoreChanges, 'This engine refuses only the sound: the next test is for it');
+    await tool(page, 'project_close', { nonce: Math.random() });
+    await tool(page, 'project_open', { path, nonce: Math.random() });
+    await page.reload();
+    await apiReady(page);
+    await openPanel(page, 'recorder');
+    await addTo();
+    await expect(refusal).toHaveCount(0);
+    await sings();
+  });
+
+  test('a take that a closed folder does not take, in a song that goes on: when the folder is open again, Try again puts it on its track', async ({ page, electronApp }, info) => {
+    const { open, refusal, sings, noMoreChanges } = await refusedTake(page, electronApp, info);
+    open();
+    test.skip(noMoreChanges, 'This engine takes no more changes after it: the two tests before are for it');
+    await expect(refusal).toContainText('The take could not be written into the project.');
+    await page.getByTestId('pending-takes-add-again').click();
+    await expect(refusal).toHaveCount(0);
+    await sings();
   });
 
   test('a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', async ({ page, electronApp }, info) => {
