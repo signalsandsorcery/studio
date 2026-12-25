@@ -145,6 +145,18 @@ it('fetches and compiles ahead when asked, with no context and no node, and the 
   expect([net.fetched.length, compiles.length, FakeNode.made.length]).toEqual([1, 1, 1]);
 });
 
+it('prepares a context without making a node, and the start then makes its node in the same turn', async () => {
+  const ctx = context();
+  await outcome(rack.prepareFxRack(as(ctx)));
+  expect([net.fetched.length, compiles.length, ctx.modules.length, FakeNode.made.length]).toEqual([1, 1, 1, 0]);
+  const starting = rack.loadFxRack(as(ctx));
+  await Promise.resolve(); // no timer, no fetch: only the promise that is already kept
+  await Promise.resolve();
+  expect(FakeNode.made).toHaveLength(1);
+  expect(await outcome(starting)).toBe('ready');
+  expect([net.fetched.length, ctx.modules.length]).toEqual([1, 1]);
+});
+
 it('says nothing when it cannot fetch ahead: the start fetches again', async () => {
   net.down = true;
   rack.fetchFxRackAhead();

@@ -13,7 +13,7 @@ import {
   toggleMetronomeState,
   writeMetronomePreference,
 } from './browserMetronome';
-import { fetchFxRackAhead, loadFxRack } from './browserFxRack';
+import { fetchFxRackAhead, loadFxRack, prepareFxRack } from './browserFxRack';
 import { BrowserNoteAudition } from './browserNoteAudition';
 import { playWebSynthNote } from './browserPolySynth';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -444,27 +444,40 @@ export class BrowserAudioEngine {
         // Ignore gesture-blocked resume until next user interaction
       }
     }
-    if (ctx.state === 'running') this.startFxRackSoon(ctx);
+    this.startFxRackWhileSilent();
     return ctx.state;
   }
 
-  /** The contexts on which the effects' program was asked to start. */
-  private readonly fxRackAsked = new WeakSet<AudioContext>();
+  /** The contexts on which the effects' program was started from here. */
+  private readonly fxRackStarted = new WeakSet<AudioContext>();
+  /** Plays that were asked for and have not begun or failed yet. */
+  private playsOnTheWay = 0;
+
+  /** Nothing plays, and nothing is about to: no scene, no arrangement, and no Play on its way. */
+  private silent(): boolean {
+    return !this.playing && this.playsOnTheWay === 0 && !this.arranger?.plays() && !this.arranger?.starts();
+  }
 
   /**
-   * Starts the program that plays delay, chorus, filter, drive and tremolo a moment after a context first runs, whether
-   * the song has such an effect or not. Starting takes the program's memory on the sound's own thread, which plays
-   * nothing meanwhile. So it happens once and early, and not at the moment a musician adds the first such effect to a
-   * song that plays. Nothing waits for it: Play goes on at once, and the first sound is out before the start comes.
-   * An effect that is there sooner starts the program sooner (browserFxInsert.ts). If the program cannot start, nothing
-   * is said here: the effect that needs it asks again and tells the musician.
+   * Starts the program that plays delay, chorus, filter, drive and tremolo at a moment when nothing plays, whether the
+   * song has such an effect or not. Starting takes the program's memory on the sound's own thread, which plays nothing
+   * meanwhile: a part of a block on a fast machine, and maybe a whole one on a slow one. So it is done where no one can
+   * hear it: when a context runs and nothing plays, and when the music is stopped. Never while it plays, and never
+   * between a press on Play and its sound. Nothing waits for it. What is left for a song that plays is the effect that
+   * is added before any of this came about: it starts the program then, as it always did (browserFxInsert.ts).
+   * If the program cannot start, nothing is said here: the effect that needs it asks again and tells the musician.
    */
-  private startFxRackSoon(ctx: AudioContext): void {
-    if (this.fxRackAsked.has(ctx)) return;
-    this.fxRackAsked.add(ctx);
-    setTimeout(() => {
-      if (ctx.state !== 'closed') void loadFxRack(ctx).catch(() => undefined);
-    }, FX_RACK_START_MS);
+  private startFxRackWhileSilent(): void {
+    const ctx = this.ctx;
+    const now = (): boolean => !!ctx && ctx.state === 'running' && !this.fxRackStarted.has(ctx) && this.silent();
+    if (!ctx || !now()) return;
+    // Fetching and reading the script take a while, and a Play may come meanwhile: so it is looked at again, and the
+    // first node is made in the same turn of the page as that look. The next stop asks again.
+    void prepareFxRack(ctx).then(() => {
+      if (!now()) return undefined;
+      this.fxRackStarted.add(ctx);
+      return loadFxRack(ctx);
+    }).catch(() => undefined);
   }
 
   private anchor?: RenderAnchor;
@@ -959,6 +972,16 @@ export class BrowserAudioEngine {
   }
 
   public async play(): Promise<PlayResult> {
+    this.playsOnTheWay += 1;
+    try {
+      return await this.begin();
+    } finally {
+      this.playsOnTheWay -= 1;
+      this.startFxRackWhileSilent(); // a Play that failed leaves silence
+    }
+  }
+
+  private async begin(): Promise<PlayResult> {
     const version = ++this.transportVersion;
     const ctx = this.ensureContext();
     if (!ctx) return playFailure('unsupported');
@@ -1032,6 +1055,7 @@ export class BrowserAudioEngine {
     }
     this.stopActiveSources();
     this.emitState();
+    this.startFxRackWhileSilent();
     return { success: true };
   }
 
@@ -1776,8 +1800,6 @@ export class BrowserAudioEngine {
   }
 }
 
-/** How long after a context first runs the effects' program is started: the first sound is out by then. */
-export const FX_RACK_START_MS = 1_000;
 /** The effects' program is fetched when the page is idle, and after this time if it never is. */
 const FX_RACK_FETCH_MS = 5_000;
 
@@ -1787,7 +1809,7 @@ export function getBrowserAudioEngine(): BrowserAudioEngine {
   if (!singleton) {
     singleton = new BrowserAudioEngine();
     if (typeof window !== 'undefined') {
-      // Fetched and compiled ahead, so that starting the program waits for neither (startFxRackSoon).
+      // Fetched and compiled ahead, so that starting the program waits for neither (startFxRackWhileSilent).
       if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => fetchFxRackAhead(), { timeout: FX_RACK_FETCH_MS });
       else setTimeout(fetchFxRackAhead, FX_RACK_FETCH_MS);
       (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {

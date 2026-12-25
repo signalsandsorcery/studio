@@ -59,13 +59,34 @@ const ready = new WeakSet<BaseAudioContext>();
 /** Whether this context can play the rack's effects now. */
 export const fxRackReady = (ctx: BaseAudioContext): boolean => ready.has(ctx);
 
+/** What a context needs before the program can start in it: the program on the page, and the worklet's script in the context. */
+const brought = new WeakMap<BaseAudioContext, Promise<Program>>();
+function bring(ctx: BaseAudioContext): Promise<Program> {
+  const held = brought.get(ctx);
+  if (held) return held;
+  const bringing = (async () => {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') throw Error('this browser has no AudioWorklet');
+    const [fetched] = await Promise.all([program(), ctx.audioWorklet.addModule(FX_RACK_WORKLET)]);
+    return fetched;
+  })();
+  brought.set(ctx, bringing);
+  bringing.catch(() => { if (brought.get(ctx) === bringing) brought.delete(ctx); });
+  return bringing;
+}
+
+/**
+ * Everything before the start, for one context: the program fetched and compiled, the worklet's small script read. The
+ * sound's thread reads that script and does nothing else. After this, loadFxRack makes its first node in the same turn
+ * of the page, so one who looked that nothing plays can start the program before anything else happens.
+ */
+export const prepareFxRack = (ctx: BaseAudioContext): Promise<void> => bring(ctx).then(() => undefined);
+
 /** Brings the program to a context: once, and again after it could not be brought. */
 export function loadFxRack(ctx: BaseAudioContext): Promise<void> {
   const held = loading.get(ctx);
   if (held) return held;
   const load = (async () => {
-    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') throw Error('this browser has no AudioWorklet');
-    const [{ wasm, module }] = await Promise.all([program(), ctx.audioWorklet.addModule(FX_RACK_WORKLET)]);
+    const { wasm, module } = await bring(ctx);
     // The first node starts the program for all that follow. It plays nothing and is closed when it has answered.
     const start = async (from: { module: WebAssembly.Module } | { wasm: ArrayBuffer }): Promise<void> => {
       let first: AudioWorkletNode;
