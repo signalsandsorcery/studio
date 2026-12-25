@@ -58,19 +58,27 @@ const WORDS = {
   used: 'You have made as many transitions as one day allows. Try again tomorrow.',
   refused: 'The service did not make this transition. Try another kind.',
   onlySinging: (scene: string): string => `${scene} has nothing but singing here, and the service that makes transitions does not take singing.`,
-  heardSinging: (files: readonly string[]): string => `The service refused this music. It does not take singing, so singing in a sound file or a recording is the likely reason.${
-    files.length ? ` Mute ${files.length > 1 ? 'the one that sings' : 'it'} in the Arranger, then try again: ${files.slice(0, 4).join(', ')}.` : ''} This try counts as one of your day.`,
+  heardSinging: (files: readonly string[], counted: unknown): string => `The service refused this music. It does not take singing, so singing in a sound file or a recording is the likely reason.${
+    files.length ? ` Mute ${files.length > 1 ? 'the one that sings' : 'it'} in the Arranger, then try again: ${files.slice(0, 4).join(', ')}.` : ''} This try ${counted === true ? 'counts' : counted === false ? 'does not count' : 'may count'} as one of your day.`,
   stopped: 'You stopped waiting. The transition may still count as one of your day.',
   busy: 'Transitions are being made already. Wait for them, or stop them.',
 };
 
 /** Did the service refuse what it heard? The wrong form of a request is a 422, too, and that one says so with a code. */
-const isContentRefusal = (status: number, answer: unknown): boolean =>
-  status === 422 && isObject(answer) && typeof answer.detail === 'string' && /content filter/i.test(answer.detail);
+const isContentRefusal = (status: number, answer: unknown): answer is Record<string, unknown> =>
+  status === 422 && isObject(answer) && (answer.error === 'content_filter' || typeof answer.detail === 'string' && /content filter/i.test(answer.detail));
+
+/** How many more the account can have made today, when the answer says so. */
+function leftToday(answer: unknown): number | null {
+  const usage = [answer, isObject(answer) ? answer.audio_usage_info : null, isObject(answer) ? answer.detail : null].find((one) => isObject(one) && 'daily_transition_limit' in one);
+  if (!isObject(usage)) return null;
+  const left = Number(usage.daily_transition_limit) - Number(usage.daily_transitions_used);
+  return Number.isFinite(left) ? Math.max(0, left) : null;
+}
 
 /** What an answer without a transition means. */
 export function transitionRefusal(status: number, answer?: unknown, files: readonly string[] = []): string {
-  if (isContentRefusal(status, answer)) return WORDS.heardSinging(files);
+  if (isContentRefusal(status, answer)) return WORDS.heardSinging(files, answer.counted);
   if (status === 401 || status === 403) return WORDS.signIn;
   if (status === 429) return WORDS.used;
   return status >= 500 || status === 404 ? WORDS.noService : WORDS.refused;
@@ -320,14 +328,14 @@ export class TransitionBook implements SceneTransitions {
     if (!response.ok || !isObject(answer)) {
       console.warn('[transitions] none made', response.status);
       if (isContentRefusal(response.status, answer)) {
-        if (this.left !== null) this.left = Math.max(0, this.left - 1);
+        // Whether it was counted is the service's to say. Without its word the number is not known until the next answer.
+        this.left = leftToday(answer);
         return fail(transitionRefusal(response.status, answer, [...new Set([way.from, way.to].flatMap(({ files = [] }) => files))]), 'CONTENT_REFUSED');
       }
+      this.left = leftToday(answer) ?? this.left;
       return fail(transitionRefusal(response.ok ? 502 : response.status, answer), response.status === 429 ? 'DAILY_LIMIT' : undefined);
     }
-    const usage = isObject(answer.audio_usage_info) ? answer.audio_usage_info : {};
-    const left = Number(usage.daily_transition_limit) - Number(usage.daily_transitions_used);
-    if (Number.isFinite(left)) this.left = Math.max(0, left);
+    this.left = leftToday(answer) ?? this.left;
     const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date());
     const notes = [
       ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),

@@ -313,12 +313,28 @@ describe('singing, which the service refuses', () => {
     expect(await runTransitionCall(calls, 'generate_transition_options', { missing: true, count: 2 })).toMatchObject({ success: true, changes: { missing: 0 } });
   });
 
-  it('that nobody has named: the refusal says so, with the files it may be in, and the try is counted', async () => {
+  /** The service's sentence as it is, letter by letter: by it an answer without a code is known. */
+  const DECLINED = { detail: 'Lyria declined this prompt (content filter)' };
+  const today = (used: number) => ({ audio_usage_info: { daily_transition_limit: 30, daily_transitions_used: used } });
+  it.each([
+    ['nothing about the day', DECLINED, 'may count', null],
+    ['that it counts', { ...DECLINED, error: 'content_filter', counted: true, ...today(2) }, 'counts', 28],
+    ['that it does not count', { ...DECLINED, error: 'content_filter', counted: false, ...today(1) }, 'does not count', 29],
+    ['only the code', { detail: 'Something else', error: 'content_filter' }, 'may count', null],
+  ])('that nobody has named: the refusal says so, with the files it may be in, and about the day what the service says: %s', async (_, refusal, counts, left) => {
     sungDrop();
-    const calls = book(disk(), service([undefined, 422], { detail: 'Lyria declined this prompt (content filter)' }));
+    const calls = book(disk(), service([undefined, 422], refusal));
     await calls.make([{ pair: 'v>d' }]);
-    expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringMatching(/does not take singing.*Mute it in the Arranger, then try again: Old record\. This try counts/) });
-    expect(await calls.list()).toMatchObject({ data: { left: 28 } });
+    expect(await calls.list()).toMatchObject({ data: { left: 29 } });
+    expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringContaining(`does not take singing, so singing in a sound file or a recording is the likely reason. Mute it in the Arranger, then try again: Old record. This try ${counts} as one of your day.`) });
+    expect(await calls.list()).toMatchObject({ data: { left } });
+  });
+
+  it('a day that is used up says that none is left, whatever was known before', async () => {
+    const calls = book(disk(), service([undefined, 429], { detail: { error: 'daily_transition_limit_exceeded', message: '', daily_transitions_used: 30, daily_transition_limit: 30 } }));
+    await calls.make([{ pair: 'v>d' }]);
+    await calls.make([{ pair: 'v>d' }]);
+    expect(await calls.list()).toMatchObject({ data: { left: 0 } });
   });
 
   it('is not blamed for a request of the wrong form', () => {
