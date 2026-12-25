@@ -134,7 +134,7 @@ export const recording_stop: ToolDefinition = {
   },
   description: `Stop the active recording session and wait until the take is written (5 seconds at most).
 
-OUTPUTS: success → { changes: { sessionId, chunks, durationMs, finished } } plus the next steps: recording_sessions to review the take, recording_attach to put a chunk on a track. finished=false: the take is still being written; ask recording_sessions with the sessionId until its state is "stopped".`,
+OUTPUTS: success → { changes: { sessionId, chunks, durationMs, finished } } plus the next steps: recording_sessions to review the take, recording_attach to put a chunk on a track. finished=false: the take is still being written; ask recording_sessions with the sessionId until its state is "stopped". lostFrames, lostAtFrame, lostCount (only when sound is missing in the take): silence stands in its place.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const projectCheck = await requireProjectAsync('recording_stop');

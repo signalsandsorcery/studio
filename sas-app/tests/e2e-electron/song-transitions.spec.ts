@@ -1,4 +1,5 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
 import { arrangement, arrangeSong } from './arranged';
 import { decodeFlac } from '../../src/main/services/arranger/__tests__/flac-decode-fixture';
@@ -51,6 +52,8 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     const listed = async (): Promise<Pair[]> => (await tool(page, 'list_transition_pairs', { nonce: Math.random() })).pairs as Pair[];
     const exported = async (name: string) => {
       const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name, outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
+      // To be played in the player afterwards, sample for sample.
+      if (process.env.SAS_KEEP_SONG) copyFileSync(sasplay.path, path.join(process.env.SAS_KEEP_SONG, `desktop-${name}.sasplay`));
       const song = readSong(readFileSync(sasplay.path));
       expect(spoiled(song)).toEqual([]);
       // Between any two scenes lies a bridge, a hundredth of a second if nothing was made for it.
