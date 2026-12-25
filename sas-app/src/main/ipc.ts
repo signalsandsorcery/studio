@@ -101,7 +101,7 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
         .catch(() => undefined);
     }
     if (event.eventName === 'projectNotice' && noticeKind === 'deviceLost') {
-      void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onLost()).catch(() => undefined);
+      void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onLost(event.params?.reason)).catch(() => undefined);
     }
     if (event.eventName === 'projectNotice' && event.params && typeof noticeKind === 'string') {
       const notice = { ...event.params, kind: noticeKind };
@@ -131,6 +131,13 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
       // S-374: likewise the scene cards' meter stream — scene-level-stream relays it as `scene:levels`
       // with DB scene ids; the raw engine ids would be spam the renderer can't use.
       if (event.eventName === 'sceneLevels') {
+        return;
+      }
+
+      // The window follows the system's default output. After a device was taken away in the middle of a song it must not.
+      if (event.eventName === 'systemDefaultDeviceChanged') {
+        const follow = (): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, event.params); };
+        void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onDefaultChanged(follow)).catch(follow);
         return;
       }
 

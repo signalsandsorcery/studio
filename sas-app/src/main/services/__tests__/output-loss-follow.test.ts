@@ -1,4 +1,4 @@
-import { OutputLossFollow, SETTLED_MS, TRY_AFTER_MS, type OutputLossFollowDeps } from '../output-loss-follow';
+import { LOSS_FOLLOWS_WITHIN_MS, OutputLossFollow, SETTLED_MS, TRY_AFTER_MS, type OutputLossFollowDeps } from '../output-loss-follow';
 
 /** An engine that lost its output: silent until it takes the default. */
 function world(over: Partial<OutputLossFollowDeps> = {}): { d: OutputLossFollowDeps; clock: { t: number }; toasts: string[]; playsOn: () => string | null } {
@@ -11,6 +11,8 @@ function world(over: Partial<OutputLossFollowDeps> = {}): { d: OutputLossFollowD
       playing = 'Speakers';
       return { ok: true as const, data: { success: true, switched: true, deviceName: 'Speakers' } };
     }),
+    playing: async () => false,
+    defaultName: async () => 'Speakers',
     switched: jest.fn(),
     toast: (t) => toasts.push(t.message),
     wait: async (ms) => {
@@ -79,5 +81,69 @@ describe('after the output was lost, a user who follows the system default hears
     const w = world({ useSystemDefault: async () => ({ ok: true, data: { success: true, switched: false, deviceName: 'Speakers' } }) });
     expect(await new OutputLossFollow(w.d).onLost()).toBe(false);
     expect(w.toasts).toEqual([]);
+  });
+});
+
+describe('a device taken away while something plays', () => {
+  const held = (over: Partial<OutputLossFollowDeps> = {}) => {
+    const told: Array<Parameters<OutputLossFollowDeps['toast']>[0]> = [];
+    const w = world({ playing: async () => true, toast: (t) => void told.push(t), ...over });
+    return { w, told, f: new OutputLossFollow(w.d) };
+  };
+
+  it.each([
+    ['headphones that share the device of the speaker', 'headphonesUnplugged', 'Play on the speaker'],
+    ['a USB or Bluetooth device', 'notAlive', 'Play on Speakers'],
+  ])('stays silent, with one button that says where it goes on: %s', async (_what, reason, label) => {
+    const { w, told, f } = held();
+    expect(await f.onLost(reason)).toBe(false);
+    expect(w.d.useSystemDefault).not.toHaveBeenCalled();
+    expect(told).toEqual([expect.objectContaining({ type: 'warning', duration: 0, action: { label, id: 'use-system-output' } })]);
+  });
+
+  it('does not follow the default that the system moves meanwhile, whichever is told first', async () => {
+    const after = held();
+    await after.f.onLost('notAlive');
+    const follow = jest.fn();
+    await after.f.onDefaultChanged(follow);
+    expect(follow).not.toHaveBeenCalled();
+    expect(after.told).toHaveLength(2);
+
+    // The move comes first, the loss while it waits.
+    const before: ReturnType<typeof held> = held({ wait: async (ms) => { if (ms === LOSS_FOLLOWS_WITHIN_MS) void before.f.onLost('notAlive'); } });
+    await before.f.onDefaultChanged(follow);
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  it('follows a default that the user moved, and again once the user has chosen after a loss', async () => {
+    const { told, f } = held();
+    const follow = jest.fn();
+    await f.onDefaultChanged(follow);
+    expect(follow).toHaveBeenCalledTimes(1);
+    await f.onLost('notAlive');
+    f.chosen('Speakers');
+    expect(told.at(-1)).toMatchObject({ type: 'info', message: 'The output is now Speakers.', key: told[0].key });
+    await f.onDefaultChanged(follow);
+    expect(follow).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing more when the user chose before the notice came', async () => {
+    const { told, f } = held({ wait: async () => f.chosen() });
+    await f.onLost('headphonesUnplugged');
+    expect(told.map((t) => t.title)).toEqual(['Sound is back']);
+  });
+
+  it('goes on by itself when nothing played, and when another program only changed the device', async () => {
+    const quiet = held({ playing: async () => false });
+    expect(await quiet.f.onLost('notAlive')).toBe(true);
+    const changed = held();
+    expect(await changed.f.onLost('changed')).toBe(true);
+  });
+
+  it('leaves an output picked by name to its own notice', async () => {
+    const { w, told, f } = held({ follows: async () => false });
+    expect(await f.onLost('headphonesUnplugged')).toBe(false);
+    expect(w.d.useSystemDefault).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
   });
 });

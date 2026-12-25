@@ -12,7 +12,7 @@ export interface ToastOptions {
   message?: string;
   duration?: number;
   /** #613: a button on the toast, named (main cannot send a function): the renderer maps the id to its call. */
-  action?: { label: string; id: 'surge-rescan' | 'engine-restart' } | { label: string; id: 'show-folder'; path: string } | { label: string; id: 'save-as' };
+  action?: { label: string; id: 'surge-rescan' | 'engine-restart' | 'use-system-output' } | { label: string; id: 'show-folder'; path: string } | { label: string; id: 'save-as' };
   /** #613: a toast slot: a later toast with the same key replaces the one shown (e.g. "ready" replaces "aren't ready"). */
   key?: string;
 }

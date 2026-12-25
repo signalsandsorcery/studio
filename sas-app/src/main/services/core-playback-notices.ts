@@ -1279,6 +1279,14 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
     }
     case 'deviceLost': {
       // The engine takes the output back when the user picks it again.
+      if (str(n.reason) === 'headphonesUnplugged') {
+        return {
+          severity: 'warning',
+          title: 'Headphones unplugged',
+          message: 'The song is silent, so that it does not play on the speaker by itself. To hear it again, plugged in or not, pick the output in Settings → Audio.',
+          sticky: false,
+        };
+      }
       const remedy = 'Reconnect the device if it was unplugged, then pick the output again in Settings → Audio.';
       return {
         severity: 'error',

@@ -97,6 +97,10 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
               if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Studio and open it again.'), duration: 0 });
             });
           },
+          'use-system-output': () => {
+            const failed = (why: unknown): string => showToast({ type: 'error', title: 'The sound is not back', message: plainError(why, 'Pick an output in Settings → Audio.'), duration: 0 });
+            void window.electronAPI?.audioRouting?.useSystemDefault().then((done) => { if (!done.success) failed(done.error); }, failed);
+          },
           'save-as': () => { window.dispatchEvent(new CustomEvent('project:save-as-shortcut')); },
           'show-folder': () => {
             void window.electronAPI?.appPaths?.reveal(action?.path ?? '').then((shown) => {

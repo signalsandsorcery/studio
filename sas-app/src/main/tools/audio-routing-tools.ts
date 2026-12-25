@@ -29,6 +29,7 @@ import type {
   ToolDefinition,
 } from '../../shared/types/tool-registry.types';
 import { requireProjectAsync } from './lib/prerequisites';
+import { outputLossFollow } from '../services/output-loss-follow';
 import { engineFailureRemediation, mkRemediation, remediationToSuggestion } from '../services/next-steps-engine';
 import { playRefusalRemediation } from './lib/play-takeover-remediation';
 import { makeDomainEvent } from '../../shared/types/domain-events';
@@ -929,6 +930,7 @@ PREREQUISITES: none. Needs the new engine. Refused while recording, on the virtu
       const switched = result.data.switched ?? false;
       if (switched) invalidateEngineSampleRateCache();
       const deviceName = result.data.deviceName;
+      outputLossFollow().chosen(deviceName);
       return {
         success: true,
         action,
