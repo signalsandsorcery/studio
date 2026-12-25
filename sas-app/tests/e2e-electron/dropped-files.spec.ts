@@ -17,7 +17,9 @@ async function letGo(page: Page, files: string[], at: { x: number; y: number }):
     let shown = false;
     const watch = new MutationObserver(() => {
       const now = document.body.textContent!.includes('Files cannot be dropped here');
-      if (now !== shown) note((shown = now) ? 'notice shown' : 'notice gone');
+      if (now === shown) return;
+      shown = now;
+      note(now ? 'notice shown' : 'notice gone');
     });
     watch.observe(document.body, { childList: true, subtree: true });
     setTimeout(() => watch.disconnect(), 70_000);
