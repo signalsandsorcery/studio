@@ -32,6 +32,7 @@ import type { CoreDocumentMode, CoreProjectNotice } from './core-project-state';
 import { IDENTITY_NOTICE_KINDS, identityNoticeBanner } from './core-identity';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isDiskFullText } from '../../shared/disk-space-message';
+import { isDriveGoneText } from '../../shared/drive-gone';
 import type { CoreNoticeNames } from './core-playback-notices';
 import { lastPathPart } from '../../shared/path-name';
 
@@ -446,7 +447,7 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return checkpointDeferredBanner(n);
     case 'writeFailed': {
       const edits = count(n.unsaved);
-      const cause = isDiskFullText(n.why) ? 'The disk is full' : "The project's folder can't be written";
+      const cause = writeFailedCause(n.why);
       const kept = edits === 0 ? '' : ` ${edits === 1 ? 'Your last change is' : `Your last ${edits} changes are`} still here, but not saved.`;
       return {
         severity: 'error',
@@ -795,8 +796,19 @@ export function isWriteFailedReadOnly(mode: CoreDocumentMode, why: string | null
   return mode === 'readWrite' && (why ?? '').startsWith('a write failed');
 }
 
+/** Why the project's own file could not be written, as the start of a sentence. */
+function writeFailedCause(why: unknown): string {
+  if (isDiskFullText(why)) return 'The disk is full';
+  if (isDriveGoneText(why, process.platform)) return 'The drive or folder with this project was not there when a change was to be written';
+  return "The project's folder can't be written";
+}
+
 /** S-572: Save refused on a read-only project, in words: why, then Save As when it may write a copy. */
 export function saveReadOnlyMessage(why: string | null, saveAsMayCopy: boolean): string {
+  // The system's own refusal: its line holds folders and a number, and says nothing that a musician can act on.
+  if (saveAsMayCopy && /^a write failed: .*\(os error \d+\)/s.test(why ?? '')) {
+    return `${writeFailedCause(why)}, and this project takes no more changes. Use Save As… to write a copy: it gets everything you see here.`;
+  }
   const because = `This project can't be saved: it is read-only${why ? ` (${why})` : ''}.`;
   return saveAsMayCopy ? `${because} Use Save As… to write a copy.` : `${because} Save As can't copy it either.`;
 }
