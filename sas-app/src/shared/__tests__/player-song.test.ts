@@ -216,6 +216,21 @@ describe('the song in the player', () => {
     }
   });
 
+  it('no way between two loud scenes is louder than the louder of them; the song’s own ways are as they were', async () => {
+    const { manifest, pcm, channels } = await written(scenes(['Intro', 'Verse', 'Outro']), 120, 5000, (all) => {
+      for (const side of all) for (let i = 0; i < side.length; i += 1) side[i] = Math.round(30_000 * Math.sin(i / 60));
+    });
+    const peak = (sides: Stereo): number => sides.reduce((most, side) => side.reduce((m, value) => Math.max(m, Math.abs(value)), most), 0);
+    let jumps = 0;
+    for (const { from, to, overlapAsset } of manifest.edits.treatments) {
+      if (!from.sceneId || !to.sceneId) continue;
+      expect(peak(pcm(overlapAsset))).toBeLessThanOrEqual(30_000);
+      if (Number(to.sceneId.slice(6)) !== Number(from.sceneId.slice(6)) + 1) jumps += 1;
+      else expect(pcm(overlapAsset)[0]).toEqual([...channels[0].subarray(Number(from.sceneId.slice(6)) * BAR, Number(from.sceneId.slice(6)) * BAR + pcm(overlapAsset)[0].length)]);
+    }
+    expect(jumps).toBe(4);
+  });
+
   it.each([3, 4])('of %i scenes with a transition: it stands between its two sections, which stay as they are', async (count) => {
     const bridge = { channels: sound(BAR, (i) => [Math.round(9000 * Math.sin(i / 9)), 0]), provenance: { model: 'm', prompt: 'p', generatedAt: '2026-01-02T03:04:05Z', sourceOptionSha256: 'a'.repeat(64), approvedBridgeSha256: 'b'.repeat(64) } };
     const pieces = inBars(['A', 'B', 'C', 'D'].slice(0, count));

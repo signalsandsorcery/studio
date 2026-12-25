@@ -6,6 +6,7 @@
 import { crc32 } from '../utils/crc32';
 import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
+import { joinOver, peakOf } from './scene-join';
 import { sha256Hex, withEdges, type SongBridge } from './song-bridge';
 
 const RATE = 48_000;
@@ -13,7 +14,6 @@ const RATE = 48_000;
 const TICK = 3000;
 /** The shortest join: 10 ms. */
 const JOIN = 480;
-const FADE_IN = 48;
 /** The player's own limits. A song past the smaller ones is written as a large song. */
 const SMALL_SCENE = 1_536_000;
 const SMALL_ROUTE = 5_000_000;
@@ -118,6 +118,7 @@ interface Scene {
   id: string;
   name: string;
   sound: Stereo;
+  peak: number;
   /** Frames that go on into the next piece. */
   over: number;
   ticks: number;
@@ -138,25 +139,8 @@ function makeScene(song: FinishedSong, piece: SongPiece, index: number, tempo: n
   // The player wants every scene as long as a whole number of ticks.
   const ticks = Math.ceil(((length + JOIN) * tempo) / TICK);
   const frames = Math.round((ticks * TICK) / tempo);
-  return {
-    id: `scene-${index + 1}`, name: piece.name, bar: piece.bar,
-    sound: cut(song.channels, piece.start, piece.start + frames), over: frames - length, ticks,
-  };
-}
-
-/** From any scene to any other: the first fades out over the join, and the start of the second is as it is. */
-function jump(from: Scene | null, to: Scene | null, frames: number): Stereo {
-  const out = stereo(frames);
-  out.forEach((side, c) => {
-    const tail = from?.sound[c].subarray(from.sound[c].length - frames);
-    const head = to?.sound[c];
-    for (let i = 0; i < frames; i += 1) {
-      const left = tail ? tail[i] * (1 - (i + 1) / frames) : 0;
-      const right = head ? head[i] * Math.min(1, (i + 1) / FADE_IN) : 0;
-      side[i] = Math.max(-32768, Math.min(32767, Math.round(left + right)));
-    }
-  });
-  return out;
+  const sound = cut(song.channels, piece.start, piece.start + frames);
+  return { id: `scene-${index + 1}`, name: piece.name, bar: piece.bar, sound, peak: peakOf(sound), over: frames - length, ticks };
 }
 
 interface Stay { scene: number; start: number; end: number; loudness: number }
@@ -228,6 +212,10 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const pieces = fitPieces(song.pieces, bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
 
+  /** From any scene to any other, or from and to silence. */
+  const jump = (from: Scene | undefined, to: Scene | undefined, frames: number): Stereo => joinOver(
+    from ? from.sound.map((side) => side.subarray(side.length - frames)) as Stereo : null, to?.sound ?? null, frames, Math.max(from?.peak ?? 0, to?.peak ?? 0));
+
   /** A join is as long as what the scene before it has over; the way in from silence is the shortest. */
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
   const stay = findStay(scenes, (60 * RATE) / song.bpm, (index) => joinFrames(index - 1), (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start);
@@ -251,7 +239,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       }
       joins.push({
         from, to, bridge, asset,
-        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from], scenes[to], frames),
       });
     }
   }
