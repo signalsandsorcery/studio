@@ -51,7 +51,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const [songsUnread, setSongsUnread] = useState(false);
   const [switchedTo, setSwitchedTo] = useState<string | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
-  const [states, setStates] = useState<Record<string, string>>({});
+  const [states, setStates] = useState<Record<string, { words: string; unasked: boolean }>>({});
   /** The song whose Take down asks once more. */
   const [asking, setAsking] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -97,8 +97,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const look = useCallback(async (id: string): Promise<void> => {
     const reply = await publishing.state(id);
     if (!mounted.current) return;
-    const words = reply.ok ? STATE_WORDS[reply.data.state as PublishedSongState] : reply.error;
-    setStates((all) => ({ ...all, [id]: words }));
+    const told = reply.ok ? { words: STATE_WORDS[reply.data.state as PublishedSongState], unasked: false } : { words: reply.error, unasked: true };
+    setStates((all) => ({ ...all, [id]: told }));
     if (!reply.ok || reply.data.state !== 'checking') return;
     const wait = setTimeout(() => {
       waits.current.delete(wait);
@@ -216,7 +216,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
               <button className={BUTTON} data-testid="publish-copy" onClick={(): void => void copy(phase.song.link)}>{copied ? 'Copied' : 'Copy'}</button>
               <a className={PRIMARY} data-testid="publish-open" href={phase.song.link} target="_blank" rel="noopener noreferrer">Open</a>
             </div>
-            <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-state" role="status">{states[phase.song.id] ?? ''}</p>
+            <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-state" role="status">{states[phase.song.id]?.words ?? ''}</p>
+            {states[phase.song.id]?.unasked && <button className={`${BUTTON} mb-2`} data-testid="publish-ask-again" onClick={(): void => void look(phase.song.id)}>Ask again</button>}
             {phase.note && <p className="text-[11px] text-yellow-300 mb-2">{phase.note}</p>}
             <div className="flex justify-end">
               <button className={BUTTON} onClick={onClose}>Close</button>

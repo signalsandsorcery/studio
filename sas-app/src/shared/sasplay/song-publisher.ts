@@ -10,8 +10,8 @@ import { toErrorMessage } from '../utils/error-message';
 const TITLE_LETTERS = 200;
 const SONG_ID = /^[0-9A-Za-z]{16}$/;
 const CHECK_AGAIN_SECONDS = 15;
-/** How long the site may take to say how a song is. */
-const ANSWER_MS = 8_000;
+/** How long the site may take to answer about a song that it has. */
+const ANSWER_MS = 5_000;
 
 const WORDS = {
   signIn: 'Sign in to publish a song.',
@@ -30,6 +30,7 @@ const WORDS = {
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
   notAsked: 'The music site could not be asked about this song just now.',
   notTakenDown: 'The song was not taken down. Try again in a moment.',
+  notToldDown: 'The music site did not answer, so it is not known whether the song was taken down. Check your connection, then try again.',
   notThere: 'The music site has no song of yours with this id.',
   notListed: 'It could not be added to the list of your published songs here. Keep its link.',
   stillListed: 'The song is taken down. It could not be taken from the list here just now.',
@@ -150,7 +151,7 @@ export class SongPublisher implements SongPublishing {
 
   state: SongPublishing['state'] = async (id) => {
     try {
-      const response = await this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method: 'GET', signal: AbortSignal.timeout(this.answerMs) });
+      const response = await this.ask(id, 'GET');
       const { error } = await bodyOf(response);
       const states: Record<number, PublishedSongState | undefined> = { 200: 'live', 404: 'gone', 422: 'refused' };
       const state = response.status === 503 && error === 'song_checking' ? 'checking' : states[response.status];
@@ -166,7 +167,7 @@ export class SongPublisher implements SongPublishing {
     const read = await this.host.song();
     if (!read.ok) return read;
     try {
-      const response = await this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const response = await this.ask(id, 'DELETE');
       if (response.status === 401 || response.status === 403) return fail(WORDS.signIn, 'SIGNED_OUT');
       if (!response.ok && response.status !== 404) return fail(WORDS.notTakenDown);
       const { projectId } = read.data;
@@ -175,9 +176,16 @@ export class SongPublisher implements SongPublishing {
       const listed = await this.relist(projectId, (songs) => songs.filter((song) => song.id !== id));
       return { ok: true, data: true, ...together(!listed && WORDS.stillListed) };
     } catch {
-      return fail(WORDS.notTakenDown, 'CONNECTION');
+      return fail(WORDS.notToldDown, 'CONNECTION');
     }
   };
+
+  /** About one song. On a dead line it fails after a few seconds, whatever the host waits for: also the sign-in is asked for there. */
+  private ask(id: string, method: 'GET' | 'DELETE'): Promise<Response> {
+    const signal = AbortSignal.timeout(this.answerMs);
+    const late = new Promise<never>((_, no) => { signal.addEventListener('abort', () => no(signal.reason as Error), { once: true }); });
+    return Promise.race([this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method, signal }), late]);
+  }
 
   private async songs(projectId: string): Promise<{ songs: PublishedSong[]; songsUnread?: true }> {
     try {

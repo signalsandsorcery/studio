@@ -129,6 +129,15 @@ describe('how a published song is', () => {
     expect(await ask(request)).toMatchObject({ ok: false, error: 'The music site could not be asked about this song just now.' });
   });
 
+  it('is given up after its time also when the host itself waits for something else, and so is Take down, which does not say that the song is still there', async () => {
+    const publisher = new SongPublisher({
+      song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song' } as never }), signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
+      request: () => new Promise(() => undefined), list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+    }, 20);
+    expect(await publisher.state(ID)).toMatchObject({ ok: false, errorCode: 'CONNECTION' });
+    expect(await publisher.takeDown(ID)).toMatchObject({ ok: false, errorCode: 'CONNECTION', error: expect.stringContaining('it is not known whether the song was taken down') });
+  });
+
   it('is gone only when the site says so', async () => {
     expect(await ask(async () => Response.json({}, { status: 404 }))).toMatchObject({ ok: true, data: { state: 'gone' } });
     expect(await ask(async () => Response.json({}, { status: 401 }))).toMatchObject({ ok: false, errorCode: 'SIGNED_OUT' });
