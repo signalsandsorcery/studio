@@ -11,7 +11,6 @@ import * as path from 'path';
 
 import { abletonLayerOf, uniqueTrackNames, writeAbletonBundle, type AbletonCoreSource } from '../ableton-core-export';
 import type { CoreDocument, CoreScene, CoreTrack } from '../core-document';
-import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { WavReader } from '../arranger/wav-stream';
 import type { AbletonExportManifest } from '../../../shared/types/ableton-export.types';
 import { planMaterialization } from '../../../../../sas-ableton-extension/src/plan';
@@ -56,6 +55,36 @@ interface Fake extends AbletonCoreSource {
   rendered: string[];
 }
 
+/** A 24-bit integer PCM WAV matching what the engine's track bounce writes (applyMasteringChain rejects float WAV). */
+function writePcm24WavSync(file: string, interleaved: Float32Array, channels: number, sampleRate: number): void {
+  const bytesPerSample = 3;
+  const data = Buffer.alloc(interleaved.length * bytesPerSample);
+  for (let i = 0; i < interleaved.length; i++) {
+    const scaled = Math.round(interleaved[i] * 0x800000);
+    const clamped = Math.max(-0x800000, Math.min(0x7fffff, scaled));
+    const unsigned = clamped < 0 ? clamped + 0x1000000 : clamped;
+    const off = i * bytesPerSample;
+    data[off] = unsigned & 0xff;
+    data[off + 1] = (unsigned >> 8) & 0xff;
+    data[off + 2] = (unsigned >> 16) & 0xff;
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'ascii');
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVE', 8, 'ascii');
+  head.write('fmt ', 12, 'ascii');
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(channels, 22);
+  head.writeUInt32LE(sampleRate, 24);
+  head.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
+  head.writeUInt16LE(channels * bytesPerSample, 32);
+  head.writeUInt16LE(24, 34);
+  head.write('data', 36, 'ascii');
+  head.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+}
+
 /** Every render writes a small WAV at half scale; `refuse` names tracks whose render fails, `resting` alternatives not chosen, `notes` gives MIDI, `gone` ends the project's turn at a refused render. */
 function fake(d: CoreDocument | (() => CoreDocument | null), opts: { refuse?: string[]; why?: string; resting?: string[]; gone?: string; notes?: Record<string, number[]> } = {}): Fake {
   const dir = tmp();
@@ -71,7 +100,7 @@ function fake(d: CoreDocument | (() => CoreDocument | null), opts: { refuse?: st
       if (opts.refuse?.includes(id)) throw new Error(opts.why ?? 'its plug-in is not installed');
       rendered.push(id);
       const f = path.join(dir, `${id}.wav`);
-      writeFloatWavSync(f, new Float32Array(2 * 480).fill(0.5), 2, 48_000);
+      writePcm24WavSync(f, new Float32Array(2 * 480).fill(0.5), 2, 48_000);
       return { wavPath: f };
     },
     trackNotes: async (t) => {
