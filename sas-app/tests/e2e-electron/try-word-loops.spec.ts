@@ -2,9 +2,9 @@
  * The panel for loops from words, in a Desktop app built for trying it (STUDIO_TRY=loops-from-words). The service is this
  * test's own: it sends made sounds. Any other app skips these.
  */
-import type { ElectronApplication } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { madeWav } from '../../src/shared/audio/loops-from-words/__tests__/made-sound';
-import { openPanel, project, tracks } from '../flows/studio-page';
+import { apiReady, openPanel, project, tracks } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { allow, heard, master, play, silent, tool, type Studio } from './tones';
@@ -29,15 +29,22 @@ const service = (app: ElectronApplication, sounds: string[]): Promise<void> => a
   }) as typeof fetch;
 }, sounds);
 
+/** A new project with one described scene. */
+async function newSong(page: Page): Promise<void> {
+  await apiReady(page);
+  expect((await page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject())).success).toBe(true);
+  const { sceneId } = await tool(page, 'scene_create', { name: 'Loops' });
+  await tool(page, 'scene_activate', { sceneId });
+  await tool(page, 'set_musical_context', { bpm: 120, key: 'A minor', chords: 'Am - F - C - G', genre: 'house' });
+}
+
 test.describe('Loops from words, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
 
   test('with nobody standing in for the service, nothing is asked of it', async ({ page, electronApp }) => {
     await allow(electronApp);
     await electronApp.evaluate(() => { process.env.CLERK_AUTH_TOKEN = 'no-real-one'; });
-    const { sceneId } = await tool(page, 'scene_create', { name: 'Loops' });
-    await tool(page, 'scene_activate', { sceneId });
-    await tool(page, 'set_musical_context', { bpm: 120, key: 'A minor', chords: 'Am - F - C - G', genre: 'house' });
+    await newSong(page);
     const { result, error } = await page.evaluate((name) => (window as unknown as Studio).electronAPI.tools.execute(name, { words: 'warm tape strings' }), `plugin:${PANEL}:make_loops`);
     test.skip(/not found|unknown/i.test(String(error ?? result?.error)), 'This app was not built for trying the panel.');
     expect(`${result?.message}`).toContain('This test build is not connected');
@@ -49,9 +56,7 @@ test.describe('Loops from words, in a disposable desktop profile', () => {
     await service(electronApp, [sound(CHORDS), sound(['Eb', 'Bbm', 'Gb', 'Db'])]);
     await page.addInitScript(() => { Object.assign(window, { __E2E_TEST_MODE__: true }); });
     await page.reload();
-    const { sceneId } = await tool(page, 'scene_create', { name: 'Loops' });
-    await tool(page, 'scene_activate', { sceneId });
-    await tool(page, 'set_musical_context', { bpm: 120, key: 'A minor', chords: 'Am - F - C - G', genre: 'house' });
+    await newSong(page);
     const section = page.getByTestId('accordion-section-prompted-loops');
     const present = await section.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false);
     test.skip(!present, 'This app was not built for trying the panel.');
