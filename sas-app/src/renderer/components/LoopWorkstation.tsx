@@ -42,6 +42,7 @@ import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
 import { ContractWords } from './loop-workstation/contract-input-restore';
+import { describedWords } from './loop-workstation/contract-notice';
 import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
@@ -3540,7 +3541,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (window.toast) {
       if (engineUpdateFailed) {
         window.toast.success('Tempo Saved', `BPM set to ${newBpm} (will sync to engine on reconnect)`);
-      } else {
+      } else if (undoStep === undefined) {
+        // A description says its tempo in the one notice at its end.
         window.toast.success('Tempo Updated', `BPM set to ${newBpm}`);
       }
     }
@@ -3636,11 +3638,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         return;
       }
 
-      // Warn user when LLM extraction failed and random defaults were used
-      if (result.usedDefaults && window.toast) {
-        window.toast.info('Using Defaults', 'Could not extract from prompt — using random key/chords');
-      }
-
       const { parameters, chords } = result;
       console.log('[LoopWorkstation] Generated contract:', parameters);
       if (fillMode !== 'free') {
@@ -3689,9 +3686,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ),
           };
         });
-        if (window.toast) {
-          window.toast.info('Bars Updated', `Updated to ${effectiveBars} bars (from prompt)`);
-        }
       }
 
       // Meter twin of the bars block above (Migration 078): when the prompt
@@ -3739,9 +3733,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ),
           };
         });
-        if (window.toast) {
-          window.toast.info('Time Signature Updated', `Updated to ${effectiveMeter} (from prompt)`);
-        }
       }
 
       // BPM conformance: detect if another concurrent contract already changed BPM
@@ -3903,11 +3894,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // Show success toast with generated parameters
       if (window.toast) {
         const displayBpm = bpmIsLocked ? (project?.tempo ?? parameters.bpm) : parameters.bpm;
-        const displayStyle = parameters.genre ?? parameters.style;
-        window.toast.success(
-          'Contract Generated',
-          `${parameters.key.tonic} ${parameters.key.mode} at ${displayBpm} BPM (${displayStyle})`
-        );
+        window.toast.success('Contract Generated', describedWords({ parameters, usedDefaults: result.usedDefaults }, {
+          bpm: displayBpm,
+          ...(effectiveBars !== sceneBars ? { bars: effectiveBars } : {}),
+          ...(effectiveMeter !== sceneMeter ? { meter: effectiveMeter } : {}),
+        }));
       }
     } catch (error) {
       if (!current()) return;
