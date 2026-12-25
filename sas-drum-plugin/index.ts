@@ -136,7 +136,7 @@ export { applyFillSoundFollow } from './src/fills/fill-sound-follow';
 export class DrumGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/drum-generator';
   readonly displayName = 'Drums';
-  readonly version = '1.0.0';
+  readonly version = drumManifest.version;
   readonly description = drumManifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';

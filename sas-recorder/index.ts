@@ -28,7 +28,7 @@ export { recorderManifest };
 export class RecorderPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/recorder';
   readonly displayName = 'Recorder';
-  readonly version = '1.0.0';
+  readonly version = recorderManifest.version;
   readonly description = recorderManifest.description;
   readonly generatorType = 'audio' as const;
   readonly minHostVersion = '2.3.0';

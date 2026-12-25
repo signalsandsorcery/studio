@@ -22,7 +22,7 @@ import manifest from './plugin.json';
 class EnsembleGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/ensemble-generator';
   readonly displayName = 'Ensemble';
-  readonly version = '1.3.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';

@@ -24,7 +24,7 @@ export { loopsManifest };
 export class LoopsPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/loops';
   readonly displayName = 'Loops';
-  readonly version = '1.0.0';
+  readonly version = loopsManifest.version;
   readonly description = loopsManifest.description;
   readonly generatorType = 'sample' as const;
   readonly minHostVersion = '1.0.0';

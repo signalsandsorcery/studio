@@ -26,7 +26,7 @@ export { synthManifest };
 export class SynthGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/synth-generator';
   readonly displayName = 'Synths';
-  readonly version = '1.0.0';
+  readonly version = synthManifest.version;
   readonly description = synthManifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';

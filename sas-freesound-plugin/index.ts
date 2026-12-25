@@ -19,7 +19,7 @@ import manifest from './plugin.json';
 class FreesoundPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/freesound';
   readonly displayName = 'Freesound';
-  readonly version = '0.1.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   /** 'midi' so createTrack births MIDI tracks for the sampler route. */
   readonly generatorType = 'midi' as const;

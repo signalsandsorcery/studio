@@ -469,7 +469,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             </span>
           )}
         </div>
-        <div className="text-[10px] text-sas-muted truncate">
+        <div className="text-[10px] text-sas-muted">
           {plugin.description}
         </div>
         <div className="flex items-center gap-2 mt-0.5">

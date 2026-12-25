@@ -20,7 +20,7 @@ import manifest from './plugin.json';
 class BassGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/bass-generator';
   readonly displayName = 'Bass';
-  readonly version = '1.6.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';

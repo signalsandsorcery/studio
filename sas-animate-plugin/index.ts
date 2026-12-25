@@ -27,7 +27,7 @@ export const ANIMATE_PLUGIN_ID = '@signalsandsorcery/animate';
 class AnimatePlugin implements GeneratorPlugin {
   readonly id = ANIMATE_PLUGIN_ID;
   readonly displayName = 'Animate';
-  readonly version = '1.0.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   readonly generatorType = 'hybrid' as const;
   readonly minHostVersion = '2.64.0';

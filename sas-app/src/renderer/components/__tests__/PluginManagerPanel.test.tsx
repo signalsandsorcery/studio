@@ -120,6 +120,8 @@ describe('PluginManagerPanel', () => {
       render(<PluginManagerPanel />);
     });
     expect(screen.getByText('Synth Generator')).toBeTruthy();
+    // The whole sentence is there to read, on as many lines as it needs.
+    expect(screen.getByText('Generate synth tracks').className).not.toContain('truncate');
     expect(screen.getByText('My Plugin')).toBeTruthy();
   });
 

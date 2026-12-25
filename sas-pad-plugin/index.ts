@@ -23,7 +23,7 @@ import manifest from './plugin.json';
 class PadGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/pad-generator';
   readonly displayName = 'Pads';
-  readonly version = '1.2.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';

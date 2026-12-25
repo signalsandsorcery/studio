@@ -22,7 +22,7 @@ import { RENDER_VOCAL_LINE_SKILL } from './src/sing-text';
 class Text2VoiceGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/text2voice-generator';
   readonly displayName = 'Text2Voice';
-  readonly version = '0.2.0';
+  readonly version = manifest.version;
   readonly description = manifest.description;
   readonly generatorType = 'audio' as const;
   readonly minHostVersion = '3.4.0';
