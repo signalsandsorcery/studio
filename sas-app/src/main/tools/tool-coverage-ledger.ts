@@ -67,6 +67,10 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'arrangement:transitions:make': { tools: ['generate_transition_options'], kind: 'mutating' },
   'arrangement:transitions:choose': { tools: ['select_transition'], kind: 'mutating' },
   'arrangement:transitions:remove': { tools: ['remove_transition_option'], kind: 'mutating' },
+  'arrangement:publish:context': { tools: ['list_published_songs'], kind: 'read' },
+  'arrangement:publish:state': { tools: ['list_published_songs'], kind: 'read' },
+  'arrangement:publish:start': { tools: ['publish_song'], kind: 'mutating' },
+  'arrangement:publish:takeDown': { tools: ['take_down_song'], kind: 'mutating' },
   'arrangement:getView': { tools: ['arrangement_get', 'arrangement_status'], kind: 'read' },
   'arrangement:applyOps': {
     tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_instance', 'arrangement_move_row', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
@@ -489,6 +493,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   },
   'arrangement:exportCancel': { reason: 'dialog-shell', note: "the Export dialog's Cancel button: arrangement_export_cancel's handler" },
   'arrangement:transitions:stop': { reason: 'pure-ui', note: 'the Stop button of the Transitions tab; an agent makes transitions in a job, which cancel_job stops' },
+  'arrangement:publish:stop': { reason: 'dialog-shell', note: "the Publish dialog's Cancel button; an agent publishes in a job, which cancel_job stops" },
   'arrangement:transitions:sound': { reason: 'pure-ui', note: 'a made transition for the tab\'s Listen button; agents get it in the song file (arrangement_export)' },
   'arrangement:chooseExportFolder': { reason: 'dialog-shell', note: 'folder picker; agents pass arrangement_export path' },
 

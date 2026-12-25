@@ -1,5 +1,5 @@
 /**
- * "Publish…" in the Arranger on Web: the song's title and who may hear it, how far it is, then the link. Below: the songs that
+ * "Publish…" in the Arranger: the song's title and who may hear it, how far it is, then the link. Below: the songs that
  * were published from this project, and Take down.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';

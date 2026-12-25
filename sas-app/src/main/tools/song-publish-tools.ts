@@ -1,0 +1,43 @@
+/** The arrangement on the music site by command. The work is done by the core handlers (core/core-song-publish.ts). */
+import type { ToolDefinition } from '../../shared/types/tool-registry.types';
+import { legacyArrangementRefusal } from './lib/legacy-arrangement-refusal';
+import { requireProjectAsync } from './lib/prerequisites';
+
+/** What an older project answers. */
+const older = (name: string): ToolDefinition['handler'] => async () => {
+  const project = await requireProjectAsync(name);
+  return project.ok ? legacyArrangementRefusal(name) : project.errorResult;
+};
+const common = { scope: 'project', deferLoading: true } as const;
+
+export const songPublishTools: ToolDefinition[] = [
+  {
+    ...common, name: 'list_published_songs', readOnly: true, handler: older('list_published_songs'),
+    description: `The songs that were published to the music site from this project on this computer, each with its link and whether it plays.
+OUTPUTS: { changes: { songs: [{ id, title, link, publishedAt, listed, state: live | checking | refused | gone }], signedIn, now: { seconds, transitions } (the song as it would be published now) } }.`,
+    inputSchema: { type: 'object', properties: {} },
+    cli: { command: 'list-published-songs', examples: ['sas run list_published_songs'] },
+  },
+  {
+    ...common, name: 'publish_song', irreversible: true, asyncJob: true, uiReload: false, emits: [], handler: older('publish_song'),
+    emitsNone: 'The song goes to the music site and the list of songs is kept beside the project: no project state changes.',
+    description: `Publish the arrangement to the Signals & Sorcery music site, as it sounds, with the chosen transitions. The user is asked first. A job: wait_for_job, cancel_job.
+INPUTS: title (default: the project's name), everybody (default false: only people with the link; true: shown to everybody on the music site).
+OUTPUTS: { changes: { song: { id, title, link, publishedAt, listed }, again (the same song was published before and keeps its link) } }.
+The site takes 16 MB, about two minutes of full music. Nothing is sent before the song is whole.`,
+    inputSchema: { type: 'object', properties: {
+      title: { type: 'string', description: "The song's title on the site" },
+      everybody: { type: 'boolean', description: 'Show it to everybody on the music site. Without: only people with the link' },
+    } },
+    cli: { command: 'publish-song', examples: ['sas run publish_song', 'sas run publish_song -p title="Night Drive" -p everybody=true'] },
+  },
+  {
+    ...common, name: 'take_down_song', irreversible: true, uiReload: false, emits: [], handler: older('take_down_song'),
+    emitsNone: 'The song goes away from the music site and from the list beside the project: no project state changes.',
+    description: `Take a published song down from the music site: its link stops working. The user is asked first. There is no Undo; publishing the song again gives it a link.
+INPUTS: id (from list_published_songs).
+OUTPUTS: { changes: { removed } }.`,
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id of a published song' } }, required: ['id'] },
+    cli: { command: 'take-down-song', examples: ['sas run take_down_song -p id=<id>'] },
+  },
+];

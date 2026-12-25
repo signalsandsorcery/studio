@@ -43,6 +43,10 @@ export interface TransitionStore {
   remove(name: string, place: string): Promise<void>;
 }
 
+/** Where the song begins anew: a transition stands where the scene before it would ring on, so the one after it begins without that. */
+export const songCuts = (sections: readonly Pick<TransitionSection, 'sceneId' | 'start'>[], inSong: readonly { from: string; to: string }[]): number[] =>
+  sections.flatMap(({ sceneId, start }, index) => (inSong.some(({ from, to }) => from === sections[index - 1]?.sceneId && to === sceneId) ? [start] : []));
+
 export interface TransitionHost {
   song(): Promise<ArrangementIpcReply<TransitionSong>>;
   signedIn(): Promise<boolean>;

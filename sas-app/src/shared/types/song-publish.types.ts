@@ -1,4 +1,4 @@
-/** Publishing the arrangement to the music site, on Web. */
+/** Publishing the arrangement to the music site. */
 import type { ArrangementIpcReply } from './arrangement-editor.types';
 
 export interface PublishedSong {
@@ -32,4 +32,11 @@ export interface SongPublishing {
   /** `retryAfter`: seconds the song site asks to wait before the next question. */
   state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number }>>;
   takeDown(id: string): Promise<ArrangementIpcReply<true>>;
+}
+
+/** The same through Desktop's bridge, which carries no signal: `stop` ends the one that is being made. */
+export interface SongPublishBridge extends Pick<SongPublishing, 'context' | 'state' | 'takeDown'> {
+  start(request: SongPublishRequest): ReturnType<SongPublishing['publish']>;
+  stop(): Promise<void>;
+  onProgress(callback: (progress: { percent: number; message: string }) => void): () => void;
 }

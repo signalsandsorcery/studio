@@ -200,6 +200,7 @@ describe('the emitsNone opt-out (S-871 ruling)', () => {
     'generate_transition_options', // makes sounds beside the project; its job says how far it is
     'select_transition', // the choice is kept beside the project
     'remove_transition_option', // takes away what was kept beside the project
+    'publish_song', 'take_down_song', // the music site, and a list beside the project
   ];
 
   test('only the pinned tools use emitsNone', () => {

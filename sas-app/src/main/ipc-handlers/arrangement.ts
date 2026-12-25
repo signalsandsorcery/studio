@@ -29,6 +29,7 @@ import type { Provenance } from '../../shared/types/domain-events';
 import type { SceneLevelAnnounce } from '../services/scene-level-service';
 import { setArrangementLevelStream } from '../services/arrangement-level-stream';
 import { getCurrentCoreProject } from '../services/core-project-state';
+import type { SongPublishRequest } from '../../shared/types/song-publish.types';
 import type { TransitionWish } from '../../shared/types/song-transitions.types';
 
 let transitionsAnnounced = false;
@@ -358,6 +359,15 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:transitions:choose', userIntentHandler('arrangement:transitions:choose', async (_e, pair: string, option: string | null) => (await transitions()).choose(pair, option)));
   ipcMain.handle('arrangement:transitions:remove', userIntentHandler('arrangement:transitions:remove', async (_e, option: string) => (await transitions()).remove(option)));
   ipcMain.handle('arrangement:transitions:sound', async (_e, option: string) => (await transitions()).sound(option));
+
+  // The Publish dialog: the user's click there is the approval that publish_song and take_down_song ask for.
+  const publisher = async (): Promise<typeof import('../tools/core/core-song-publish').coreSongPublisher> => (await import('../tools/core/core-song-publish')).coreSongPublisher;
+  ipcMain.handle('arrangement:publish:context', async () => (await publisher()).context());
+  ipcMain.handle('arrangement:publish:start', userIntentHandler('arrangement:publish:start', async (_e, request: SongPublishRequest) =>
+    (await publisher()).start(request, (percent, message) => tellWindows('arrangement:publish-progress', { percent, message }))));
+  ipcMain.handle('arrangement:publish:stop', async () => (await publisher()).stop());
+  ipcMain.handle('arrangement:publish:state', async (_e, id: string) => (await publisher()).state(id));
+  ipcMain.handle('arrangement:publish:takeDown', userIntentHandler('arrangement:publish:takeDown', async (_e, id: string) => (await publisher()).takeDown(id)));
 
   // S-062 Export dialog: its shell (defaults + the folder picker).
   ipcMain.handle('arrangement:exportContext', async (): Promise<ArrangementIpcReply<ArrangementExportContext>> => {

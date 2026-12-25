@@ -11,16 +11,15 @@ import { retryOnBusy } from '../../../shared/retry-fs';
 import { hasDrums, singingOf, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
 import { TransitionBook, TransitionHeld, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
-import { GATEWAY_URL } from '../../../shared/types/gateway-client.types';
 import type { StempackTimelineInput } from '../../services/arranger/stempack-export';
 import { piecesOf } from '../../services/arranger/player-song-export';
+import { accountRequest, accountSignedIn } from '../../services/account-request';
 import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget, type CoreArrangementTarget } from '../../services/core-arrangement-transport';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
 import { coreScenes } from '../../services/core-document';
 import { coreMusicalContextFor } from '../../services/core-musical-context';
 import { generationSignal } from '../../services/generations';
-import { assertOnline } from '../../services/trial-offline';
 import { madeAnswer, runTransitionCall, transitionWishes, TRANSITION_TOOLS } from '../lib/song-transition-calls';
 
 /** The service takes up to half a minute for one. */
@@ -54,7 +53,7 @@ const folder = (): string => path.join(getConsistentUserDataPath(), 'song-transi
 const listFile = (projectId: string): string => path.join(folder(), `${encodeURIComponent(projectId)}.json`);
 const soundFile = (name: string): string => path.join(folder(), `${path.basename(name)}.wav`);
 /** Whole or not at all: an app that ends meanwhile leaves the old one. A program that holds the old one for a moment is waited for. */
-async function replaceFile(file: string, content: string | Uint8Array): Promise<void> {
+export async function replaceFile(file: string, content: string | Uint8Array): Promise<void> {
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
   const fresh = `${file}.new`;
   await fs.promises.writeFile(fresh, content);
@@ -80,17 +79,8 @@ const store: TransitionStore = {
 
 export const coreTransitionHost: TransitionHost = {
   store,
-  // As getValidAuthToken: the sign-in may also come with the environment.
-  signedIn: async () => !!process.env.CLERK_AUTH_TOKEN || (await import('../../auth/token-storage')).hasToken(),
-  request: async (address, init) => {
-    assertOnline('gateway transitions');
-    const token = await (await import('../../auth/clerk-oauth')).getValidAuthToken();
-    if (!token) return new Response('{}', { status: 401 });
-    return fetch(`${process.env.SAS_GATEWAY_URL || GATEWAY_URL}${address}`, {
-      ...init, headers: { ...init.headers as Record<string, string>, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(ANSWER_MS)]),
-    });
-  },
+  signedIn: accountSignedIn,
+  request: (address, init) => accountRequest(address, init, { what: 'gateway transitions', answerMs: ANSWER_MS }),
   song: async () => {
     const target = coreArrangementTarget();
     if (!target.ok) return { ok: false, error: target.error };

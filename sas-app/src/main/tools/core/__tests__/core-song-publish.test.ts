@@ -1,0 +1,196 @@
+/**
+ * @jest-environment node
+ *
+ * The arrangement on a made-up music site, from Desktop: by the dialog's calls and by command, from the engine's render to the
+ * bytes that arrive. The fake engine lets every scene ring through the whole song.
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+const mockHome = { dir: '' };
+const mockLine = { online: true };
+const mockToken: { now: string | null } = { now: null };
+jest.mock('../../../../shared/paths', () => ({ ...jest.requireActual<object>('../../../../shared/paths'), getConsistentUserDataPath: () => mockHome.dir }));
+jest.mock('electron', () => ({ ipcMain: { handle: (): void => undefined, on: (): void => undefined, removeHandler: (): void => undefined }, net: { isOnline: () => mockLine.online } }));
+jest.mock('worker_threads', () => jest.requireActual<object>('../../../services/arranger/__tests__/song-files-thread-source'));
+jest.mock('../../../auth/token-storage', () => ({ hasToken: () => mockToken.now !== null, getToken: () => mockToken.now }));
+jest.mock('../../../auth/clerk-oauth', () => ({
+  getValidAuthToken: async () => mockToken.now, decodeJWT: (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()) as unknown,
+}));
+
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { readSong } from '../../../../../tests/e2e-electron/player-file';
+import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
+import type { OperationResult } from '../../../../shared/types/tool-registry.types';
+import { JobManager } from '../../../services/job-manager';
+import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublisher as publisher } from '../core-song-publish';
+import { coreSongTransitions } from '../core-song-transitions';
+import { CORE_TRANSPORT_TOOL_HANDLERS } from '../core-transport-handlers';
+import { songRig, transitionService, type SongRig } from './fixtures/core-song-rig';
+
+const signedInAs = (sub: string): string => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
+const realFetch = global.fetch;
+let rig: SongRig;
+/** The made-up site: what it has, by id, and what it was asked. */
+let site: Map<string, { bytes: Buffer; title: string; visibility: string }>;
+let asked: { method: string; path: string; token: string | null }[];
+/** What the site answers instead, once. */
+let instead: (() => Response | Promise<Response>) | null;
+
+beforeEach(() => {
+  rig = songRig();
+  mockHome.dir = path.join(rig.dir, 'app');
+  mockToken.now = signedInAs('ann');
+  mockLine.online = true;
+  site = new Map();
+  asked = [];
+  instead = null;
+  const transition = transitionService();
+  global.fetch = (async (url: string, init: RequestInit) => {
+    const { pathname } = new URL(url);
+    const headers = new Headers(init.headers);
+    asked.push({ method: init.method ?? 'GET', path: pathname, token: headers.get('Authorization') });
+    if (pathname === '/v1/lyria/transitions') return transition(init.body);
+    if (init.method === 'POST') {
+      const bytes = Buffer.from(init.body as Uint8Array);
+      const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+      const known = site.has(id);
+      if (!known) site.set(id, { bytes, title: headers.get('X-Song-Title') ?? '', visibility: headers.get('X-Song-Visibility') ?? '' });
+      const special = instead;
+      instead = null;
+      return special ? special() : Response.json({ id }, { status: known ? 200 : 201 });
+    }
+    const id = pathname.split('/').pop()!;
+    const song = site.get(id);
+    if (!song) return Response.json({}, { status: 404 });
+    if (init.method === 'DELETE') site.delete(id);
+    if (init.method === 'PATCH') Object.assign(song, JSON.parse(init.body as string));
+    return Response.json({});
+  }) as typeof fetch;
+});
+afterEach(() => {
+  global.fetch = realFetch;
+  rig.end();
+});
+
+const publish = (request: { title?: string; listed?: boolean } = {}, signal: AbortSignal | null = null, progress: (percent: number, message: string) => void = () => undefined) =>
+  publisher.start({ title: 'Night Drive', listed: false, ...request }, progress, signal);
+const songs = async (): Promise<string[]> => {
+  const context = await publisher.context();
+  if (!context.ok) throw Error(context.error);
+  return context.data.songs.map(({ title, listed }) => `${title}${listed ? ' for everybody' : ''}`);
+};
+async function ended(answer: OperationResult): Promise<{ status: string; result?: unknown; error?: string }> {
+  const { jobId } = (answer.changes ?? {}) as { jobId?: string };
+  if (!jobId) throw Error(answer.message ?? 'no job');
+  for (;;) {
+    const job = JobManager.getInstance().getJob(jobId);
+    if (job && ['completed', 'failed', 'cancelled'].includes(job.status)) return job;
+    await new Promise((turn) => { setTimeout(turn, 10); });
+  }
+}
+
+const exported = async () => ended(await CORE_TRANSPORT_TOOL_HANDLERS.arrangement_export({ path: path.join(rig.dir, 'out'), name: 'Song', outputs: ['sasplay'] }));
+
+describe('publishing the open song', () => {
+  it('sends the file that an export writes, tells the link, and leaves nothing on the way', async () => {
+    const said: number[] = [];
+    const reply = await publish({}, null, (percent) => said.push(percent));
+    expect(reply).toMatchObject({ ok: true, data: { again: false, song: { title: 'Night Drive', listed: false, link: expect.stringMatching(/^https:.*\/s\/[0-9a-f]{16}$/) } } });
+    const [[id, sent]] = [...site];
+    expect(sent).toMatchObject({ title: 'Night Drive', visibility: 'unlisted' });
+    expect(rig.outputs).toHaveLength(1);
+    expect(said).toEqual([...said].sort((a, b) => a - b));
+    expect(said[said.length - 1]).toBe(95);
+    expect(asked.every(({ token }) => token === `Bearer ${mockToken.now}`)).toBe(true);
+
+    const { changes } = (await exported()).result as { changes: { sasplay: { path: string } } };
+    expect(sent.bytes.equals(fs.readFileSync(changes.sasplay.path))).toBe(true);
+    // Nothing of this computer or of the plug-ins that made the sound.
+    const { manifest } = readSong(sent.bytes);
+    expect(JSON.stringify(manifest)).not.toMatch(/VST3|\.vst|\.component|\/private|\/Users/i);
+    expect(sent.bytes.includes(rig.dir)).toBe(false);
+    expect(await publisher.state(id)).toMatchObject({ ok: true, data: { state: 'live' } });
+    expect(await songs()).toEqual(['Night Drive']);
+  });
+
+  it('with a chosen transition the song has it', async () => {
+    const list = await coreSongTransitions.list();
+    if (!list.ok) throw Error(list.error);
+    const way = list.data.pairs.find(({ inSong }) => inSong > 0)!;
+    expect(await coreSongTransitions.make([{ pair: way.id }])).toMatchObject({ ok: true });
+    expect(await publisher.context()).toMatchObject({ ok: true, data: { transitions: 1 } });
+    expect(await publish()).toMatchObject({ ok: true });
+    // From each scene alone, and the very file that an export writes with it (core-song-transitions.test.ts listens to that).
+    expect(rig.outputs).toHaveLength(2);
+    const { changes } = (await exported()).result as { changes: { sasplay: { path: string; transitions: number } } };
+    expect([changes.sasplay.transitions, [...site.values()][0].bytes.equals(fs.readFileSync(changes.sasplay.path))]).toEqual([1, true]);
+  });
+
+  it('a connection that breaks after the song arrived: sent again it is the same song with the same link', async () => {
+    instead = () => { throw new TypeError('fetch failed'); };
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'CONNECTION', error: expect.stringContaining('you get the same link') });
+    expect(await songs()).toEqual([]);
+    expect(await publish()).toMatchObject({ ok: true, data: { again: true } });
+    expect([site.size, await songs()]).toEqual([1, ['Night Drive']]);
+  });
+
+  it('a title in other letters and a song for everybody are written after it arrived', async () => {
+    await publish({ title: 'Ночь', listed: true });
+    expect([...site.values()]).toMatchObject([{ title: 'Ночь', visibility: 'public' }]);
+    expect(await songs()).toEqual(['Ночь for everybody']);
+  });
+
+  it('without an account, without a line, or cancelled on the way, nothing arrives', async () => {
+    mockToken.now = null;
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'SIGNED_OUT' });
+    expect(rig.outputs).toEqual([]);
+    mockToken.now = signedInAs('ann');
+    mockLine.online = false;
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'OFFLINE' });
+    mockLine.online = true;
+    expect(await publish({}, null, (percent) => { if (percent > 60) publisher.stop(); })).toMatchObject({ ok: false, errorCode: 'CANCELLED' });
+    expect([asked, site.size]).toEqual([[], 0]);
+    expect(await publish()).toMatchObject({ ok: true });
+  });
+
+  it('a song larger than the site takes is not sent', async () => {
+    const read = fs.promises.readFile;
+    jest.spyOn(fs.promises, 'readFile').mockImplementation((async (...args: Parameters<typeof read>) => (String(args[0]).endsWith('song') ? Buffer.alloc(MOST_SONG_BYTES + 1) : read(...args))) as typeof read);
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'TOO_LARGE', error: expect.stringMatching(/16\.0 MB.*Take away about 1 seconds/) });
+    expect(asked).toEqual([]);
+  });
+
+  it('one song at a time', async () => {
+    const [first, second] = await Promise.all([publish(), publish()]);
+    expect([first.ok, second]).toEqual([true, expect.objectContaining({ ok: false, errorCode: 'BUSY' })]);
+  });
+
+  it('each account has its own list: nobody loses a song that somebody else took a look at', async () => {
+    await publish();
+    mockToken.now = signedInAs('ben');
+    expect(await songs()).toEqual([]);
+    mockToken.now = signedInAs('ann');
+    expect(await songs()).toEqual(['Night Drive']);
+  });
+});
+
+describe('by command', () => {
+  it('publishes in a job, only for people with the link unless it is asked for, lists it and takes it down', async () => {
+    const job = await ended(await H.publish_song({ title: 'Night Drive' }));
+    expect(job).toMatchObject({ status: 'completed', result: { message: expect.stringMatching(/^Published: https.*Only people with the link/) } });
+    const listed = await H.list_published_songs({});
+    expect(listed).toMatchObject({ success: true, changes: { songs: [{ title: 'Night Drive', state: 'live', listed: false }], signedIn: true } });
+    const [{ id }] = (listed.changes as { songs: { id: string }[] }).songs;
+    expect(await H.take_down_song({ id: 'abcdefghij012345' })).toMatchObject({ success: false, error: 'song_not_found' });
+    expect(site.size).toBe(1);
+    expect(await H.take_down_song({ id })).toMatchObject({ success: true, changes: { removed: id } });
+    expect([site.size, (await H.list_published_songs({})).changes]).toEqual([0, expect.objectContaining({ songs: [] })]);
+  });
+
+  it('starts nothing when nobody is signed in', async () => {
+    mockToken.now = null;
+    expect(await H.publish_song({})).toMatchObject({ success: false, error: 'SIGNED_OUT' });
+  });
+});

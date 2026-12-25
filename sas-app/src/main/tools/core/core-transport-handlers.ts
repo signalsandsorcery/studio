@@ -35,7 +35,7 @@ import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, t
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
-import { fadeOutWav, lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
+import { fadeOutWav, lastAudibleFrame, openWav, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import { notPlayedWords, type NotPlayedCause } from '../../services/layers-not-played';
@@ -47,7 +47,7 @@ import {
   stempackTitleOf,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
-import { checkPlayerSong, type PlayerSongReport, type SceneMixes } from '../../services/arranger/player-song-export';
+import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import { clearAway } from '../../services/clear-away';
@@ -59,6 +59,8 @@ import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { inOrderHeard, layerSeconds, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
 import { isSinging } from '../../../shared/sasplay/scene-pairs';
+import type { SongBridges } from '../../../shared/sasplay/player-song';
+import { songCuts } from '../../../shared/sasplay/transition-book';
 import { coreSceneCatalog, readArrangedSong, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
@@ -646,6 +648,8 @@ const defaultStempackSource: CoreStempackSource = {
 };
 let stempackSource: CoreStempackSource = defaultStempackSource;
 
+const sceneNames = (t: CoreArrangementTarget): Map<string, string> => new Map(coreSceneCatalog(t.doc.project).scenes.map((x) => [String(x.id), x.name]));
+
 /** The open arrangement's sections and tempo. */
 export const coreSongTimeline = (t: CoreArrangementTarget): ReturnType<CoreStempackSource['timeline']> => stempackSource.timeline(t);
 
@@ -936,8 +940,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 const now = coreTransitionSong(t, tl.data);
                 transitions = await coreSongTransitions.bridges(now);
                 checkPlayerSong(tl.data, transitions.bridges);
-                const { inSong } = transitions;
-                cuts = now.sections.flatMap(({ sceneId, start }, index) => (inSong.some(({ from, to }) => from === now.sections[index - 1]?.sceneId && to === sceneId) ? [start] : []));
+                cuts = songCuts(now.sections, transitions.inSong);
               }
             } catch (err: unknown) {
               return { ok: false, error: `${what}: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
@@ -1149,18 +1152,9 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           let lengthSeconds = songSeconds + tailSeconds;
           if (autoTail) {
-            // One length for all, so that the stems still add up to the mix; never shorter than the song.
-            const heard = files.filter((f) => f.kind === 'mix');
+            const mix = files.filter((f) => f.kind === 'mix');
             const rate = files[0]?.sampleRate ?? s.data.sampleRate;
-            const end = Math.max(Math.round(songSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
-            // What still sounds where the tail must end (a drone in an effect) fades: cut there, it would click. The same
-            // curve on every file, so the stems still add up.
-            const cap = Math.round((s.data.lengthSeconds + TAIL_CAP_SECONDS) * rate);
-            for (const f of files) {
-              // Both fail before they change anything when a program has the new file open (Windows), so they can wait.
-              await retryOnBusy(() => truncateWav(f.path, end));
-              if (end > cap - rate * 0.05) await retryOnBusy(() => fadeOutWav(f.path, Math.round(rate * CAP_FADE_SECONDS)));
-            }
+            const end = await cutRing(files.map((f) => f.path), (mix.length > 0 ? mix : files).map((f) => f.path), rate, songSeconds, s.data.lengthSeconds);
             lengthSeconds = end / rate;
           }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);
@@ -1289,7 +1283,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 ...(cuts.length ? { scenes: { files: outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }])), cuts } satisfies SceneMixes } : {}),
                 bridges: transitions?.bridges,
                 timeline: packTimeline,
-                sceneNames: new Map(coreSceneCatalog(t.doc.project).scenes.map((x) => [String(x.id), x.name])),
+                sceneNames: sceneNames(t),
                 resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
                 master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
                 signal,
@@ -1379,11 +1373,43 @@ const singingInTheWay = (names: readonly string[]): string => {
 };
 
 /**
- * The song as it is in its player's file, without writing one: what a transition is made from. It takes the export's place, so
- * the two never render at once, and arrangement_export_cancel stops it as well. Throws in words.
+ * Ends the files of a render where what rings on after the song is over in the `heard` ones. One length for all, so that they
+ * still add up; never shorter than the song. Answers that length in frames.
  */
-export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung: ReadonlySet<string> = new Set()): Promise<[Int16Array, Int16Array]> {
-  if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error('An export is rendering. Make the transition when it has ended.');
+async function cutRing(files: readonly string[], heard: readonly string[], rate: number, songSeconds: number, lengthSeconds: number): Promise<number> {
+  const end = Math.max(Math.round(songSeconds * rate), ...heard.map((file) => lastAudibleFrame(file, TAIL_FLOOR_DBFS)));
+  // What still sounds where the tail must end (a drone in an effect) fades: cut there, it would click. The same curve on
+  // every file, so they still add up.
+  const cap = Math.round((lengthSeconds + TAIL_CAP_SECONDS) * rate);
+  for (const file of files) {
+    // Both fail before they change anything when a program has the new file open (Windows), so they can wait.
+    await retryOnBusy(() => truncateWav(file, end));
+    if (end > cap - rate * 0.05) await retryOnBusy(() => fadeOutWav(file, Math.round(rate * CAP_FADE_SECONDS)));
+  }
+  return end;
+}
+
+/** How far it is, in percent, for whoever waits for the song. */
+export type SongSay = (message: string, percent: number) => void;
+
+interface SongMixWish {
+  timeline: StempackTimelineInput;
+  /** Where the song begins anew. Without any, and with all its singing, it is rendered in one piece. */
+  cuts: number[];
+  /** The scenes without their singing. */
+  unsung?: ReadonlySet<string>;
+  /** With what rings on after the last bar. */
+  tail?: boolean;
+  /** What the musician is told when an export renders already. */
+  busy: string;
+}
+
+/**
+ * The song mixed for its player, and `finish` with that: its files are gone afterwards. It takes the export's place, so the two
+ * never render at once, and arrangement_export_cancel stops it as well. Throws in words.
+ */
+async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), tail = false, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
+  if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error(busy);
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
   const stop = AbortSignal.any([signal, run.abort.signal]);
@@ -1391,8 +1417,8 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
   try {
     const tool = await mastering.tool();
     if (!tool) throw Error('sas-audio-tool is not installed: restart S&S, then try again.');
-    say('Rendering the layers');
-    const stems = await ensureCoreStems(t, (done, total) => say(`Rendering the layers (${done} of ${total})`), defaultLock, stop);
+    say('Rendering the layers', 0);
+    const stems = await ensureCoreStems(t, (done, total) => say(`Rendering the layers (${done} of ${total})`, (20 * done) / Math.max(1, total)), defaultLock, stop);
     stop.throwIfAborted();
     if (!stems.ok) throw Error(stems.error);
     const need = layersNeedingStems(stems.data.state);
@@ -1405,36 +1431,55 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
     const voices = new Map(coreSceneCatalog(t.doc.project).tracks.filter((track) => unsung.has(track.homeSceneId) && isSinging(track)).map(({ homeSceneId, id, name }) => [`${homeSceneId}|${id}`, name]));
     // A row that is muted in the Arranger is not in the mix.
     const singing = new Set(tracks.flatMap(({ trackKey, muted }) => (voices.has(trackKey) && !muted ? [trackKey] : [])));
-    const outputs = sceneOutputs(tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
-    if (!outputs.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
-    const inTheWay = outputs.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
+    const whole = !cuts.length && !unsung.size ? path.join(here, 'mix.wav') : null;
+    const scenes = whole ? [] : sceneOutputs(tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
+    if (!whole && !scenes.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
+    const inTheWay = scenes.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
     // An engine that does not know the wish would leave the singing in without a word.
     if (inTheWay.length && !renderExcept) throw Error(singingInTheWay([...new Set(inTheWay.map((key) => voices.get(key)!))]));
     run.phase = 'render';
-    say('Mixing the song');
-    const done = await runCoreRender({ outputs: outputs.map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: 0 }, {
+    say('Mixing the song', 20);
+    const done = await runCoreRender({ outputs: whole ? [{ path: whole }] : scenes.map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: tail ? TAIL_CAP_SECONDS : 0 }, {
       signal: stop,
       onStarted: (jobId) => { run.renderJobId = jobId; },
-      onProgress: (share) => say(`Mixing the song (${Math.round(100 * share)} percent)`),
+      onProgress: (share) => say(`Mixing the song (${Math.round(100 * share)} percent)`, 20 + 40 * share),
       pendingWaitMs: exportTiming?.pendingWaitMs ?? CORE_EXPORT_PENDING_WAIT_MS,
       ...(exportTiming?.pollMs !== undefined ? { pollMs: exportTiming.pollMs } : {}),
     });
     stop.throwIfAborted();
     if (!done.ok) throw Error(done.error);
     if (done.data.status !== 'done') throw Error(done.data.error ?? 'The song could not be mixed.');
+    if (tail) {
+      const end = await coreSongEndFrames(t, stems.data.state);
+      if (!end.ok) throw Error(end.error);
+      const { sampleRate, lengthSeconds } = stems.data.state;
+      const files = whole ? [whole] : scenes.map(({ path: file }) => file);
+      await cutRing(files, files, openWav(files[0]).sampleRate, end.data / Math.max(1, sampleRate), lengthSeconds);
+    }
     run.phase = 'master';
-    return await writeInThread('songSound', {
-      file: path.join(folder, 'song'), timeline, scenes: { files: outputs.map(({ sceneId, path: wav }) => ({ sceneId, wav })), cuts },
+    return await finish({
+      file: path.join(folder, 'song'), timeline, ...(whole ? { mixWav: whole } : { scenes: { files: scenes.map(({ sceneId, path: wav }) => ({ sceneId, wav })), cuts } }),
       resample: (input, output, rate, sig) => mastering.resample(tool, input, output, rate, sig),
       master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(tool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
       signal: stop,
-      onProgress: (_, what) => say(what),
+      onProgress: (share, what) => say(what, 60 + 35 * share),
     });
   } finally {
     if (activeCoreExport === run) activeCoreExport = null;
     if (folder) await clearAway([folder]);
   }
 }
+
+/** The song as it is in its player's file, without writing one: what a transition is made from. */
+export const renderCoreSongSound = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>): Promise<[Int16Array, Int16Array]> =>
+  withSongMix(t, { timeline, cuts, unsung, busy: 'An export is rendering. Make the transition when it has ended.' }, say, signal, (input) => writeInThread('songSound', input));
+
+/** The song's player file as bytes, the same one that an export writes. Nothing of it stays on this computer. */
+export const renderCoreSongFile = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], bridges: SongBridges, say: SongSay, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> =>
+  withSongMix(t, { timeline, cuts, tail: true, busy: 'An export is rendering. Publish the song when it has ended.' }, say, signal, async (input) => {
+    const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, sceneNames: sceneNames(t) });
+    return new Uint8Array(await fs.promises.readFile(file));
+  });
 
 const exportCancel: CoreTransportToolHandler = async (params) => {
   const action = 'arrangement_export_cancel';
