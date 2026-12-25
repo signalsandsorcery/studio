@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { tool } from './tones';
@@ -14,3 +16,7 @@ export const windowsOf = (pid: number): number => Number(execFileSync('/usr/bin/
 /** A new profile looks for plug-ins first; until then none can be loaded, and the tools say so. */
 export const scanned = (page: Page) => expect.poll(async () => ((await tool(page, 'list_instruments', { nonce: Math.random() })).instruments as { name: string }[]).map(({ name }) => name),
   { timeout: 60_000, message: 'the instrument these tests use is found' }).toContain('Surge XT');
+
+/** The sounds of Surge XT that every release carries. Git does not hold them: a build folder gets them by a copy. */
+export const soundsAreHere = (): void => expect(existsSync(join(__dirname, '../../resources/synth-presets/SurgeXT/manifest.json')),
+  'resources/synth-presets with the sounds of Surge XT is in this build folder').toBe(true);
