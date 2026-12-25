@@ -25,7 +25,7 @@
  */
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { CONTRACT_VERSION, type Op, type TrackId } from '@signalsandsorcery/arranger-contract';
+import { CONTRACT_VERSION, type Op } from '@signalsandsorcery/arranger-contract';
 import { ArrangerTimeline, buildTimelineModel, composerSilencedRows, type ArrangerFlash } from '@signalsandsorcery/arranger-ui';
 
 import {
@@ -282,7 +282,6 @@ export function ArrangementPage(): JSX.Element {
   const unavailable = useMemo(() => unavailableFrom(availability, resolved.catalog), [availability, resolved.catalog]);
   // Rows the desktop composer silences (S-198): shown silenced, with the reason.
   const externallyMuted = useMemo(() => composerSilencedRows(resolved.catalog), [resolved.catalog]);
-  const composerSilenced = useMemo(() => Object.keys(externallyMuted ?? {}) as TrackId[], [externallyMuted]);
 
   const versionMismatch =
     !!contractInfo.data && contractInfo.data.contract_version !== null && contractInfo.data.contract_version !== CONTRACT_VERSION;
@@ -321,7 +320,6 @@ export function ArrangementPage(): JSX.Element {
     stemRefs: draft.data?.contract?.stem_refs,
     mix: draft.data?.contract?.mix,
     sources: stemSources,
-    composerSilenced,
     loop: timeline,
     positionStore,
   });
