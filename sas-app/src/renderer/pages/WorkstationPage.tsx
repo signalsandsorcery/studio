@@ -415,7 +415,10 @@ const WorkstationPage: React.FC = () => {
   useEffect(() => {
     const onSave = (): void => { void handleSaveProject(); };
     const onSaveAs = (): void => { void handleSaveProjectAs(); };
-    const onOpen = (): void => { void handleOpenProject(); };
+    const onOpen = (): void => {
+      if (isBrowserMode) handleSwitchProject();
+      else void handleOpenProject();
+    };
     window.addEventListener('project:save-shortcut', onSave);
     window.addEventListener('project:save-as-shortcut', onSaveAs);
     window.addEventListener('project:open-shortcut', onOpen);
@@ -573,14 +576,35 @@ const WorkstationPage: React.FC = () => {
                   >
                     Save As...
                   </button>
-                  <button
-                    onClick={handleOpenProject}
-                    className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
-                    title={`Open… (${MOD}O)`}
-                  >
-                    Open...
-                  </button>
-                  {isBrowserMode && <OpensWhat className="px-3 pb-2" />}
+                  {isBrowserMode ? (
+                    <>
+                      <button
+                        onClick={handleSwitchProject}
+                        data-testid="project-menu-open"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                        title={`Open saved project (${MOD}O)`}
+                      >
+                        Open...
+                      </button>
+                      <button
+                        onClick={handleOpenProject}
+                        data-testid="project-menu-import-sasplay"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                        title="Import a .sasplay file from your device"
+                      >
+                        Import .sasplay file...
+                      </button>
+                      <OpensWhat className="px-3 pb-2" />
+                    </>
+                  ) : (
+                    <button
+                      onClick={handleOpenProject}
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                      title={`Open… (${MOD}O)`}
+                    >
+                      Open...
+                    </button>
+                  )}
                   {/* S-527: core projects only, and only when something is set aside or the trash is large. */}
                   {boundProject?.kind === 'core' && boundProject.emptyTrash && (
                     <button
@@ -607,12 +631,14 @@ const WorkstationPage: React.FC = () => {
                     </>
                   )}
                   <div className="border-t border-sas-border" />
-                  <button
-                    onClick={handleSwitchProject}
-                    className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
-                  >
-                    Switch Project...
-                  </button>
+                  {!isBrowserMode && (
+                    <button
+                      onClick={handleSwitchProject}
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                    >
+                      Switch Project...
+                    </button>
+                  )}
                   <button
                     onClick={(): void => void handleNewProject()}
                     className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"

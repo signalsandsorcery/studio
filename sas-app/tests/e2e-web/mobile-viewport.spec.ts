@@ -42,4 +42,60 @@ test.describe('Web Lab mobile viewport @mobile', () => {
       await errors.assertClean();
     });
   }
+
+  test('floating footer, Open modal (no file picker), no Instruments panel, and Drums bus 0 dB at 360x800', async ({ page }) => {
+    const errors = await launchStudio(page, {
+      viewport: { width: 360, height: 800 },
+      e2eTestMode: true,
+    });
+
+    // 1. Floating footer stays fixed near the bottom of the viewport even after scrolling the panel rail.
+    const footer = page.getByTestId('workstation-floating-footer');
+    await expect(footer).toBeVisible();
+    const position = await footer.evaluate((el) => getComputedStyle(el).position);
+    expect(position).toBe('fixed');
+
+    await page.getByTestId('accordion-panel-rail').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const footerBox = await footer.boundingBox();
+    expect(footerBox).not.toBeNull();
+    if (footerBox) {
+      expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(801);
+      expect(footerBox.y).toBeGreaterThanOrEqual(650);
+    }
+
+    // 2. Instruments panel is dropped from Studio Web.
+    await expect(page.getByTestId('accordion-section-instruments')).toHaveCount(0);
+
+    // 3. Project -> Open... opens the saved-projects modal (ProjectSelector), NOT a file picker.
+    let fileChooserOpened = false;
+    page.on('filechooser', () => { fileChooserOpened = true; });
+    await page.getByRole('button', { name: /Project/i }).first().click();
+    await page.getByTestId('project-menu-open').click();
+    await expect(page.locator('.project-selector-actions')).toBeVisible();
+    expect(fileChooserOpened).toBe(false);
+    await page.keyboard.press('Escape');
+    if (await page.locator('.project-selector-actions').isVisible().catch(() => false)) {
+      await page.locator('.binding-modal button[aria-label*="Close" i], .project-selector-cancel-btn, button:has-text("Cancel")').first().click().catch(() => {});
+    }
+
+    // 4. Create a contract, add a drum track, and confirm Drums BUS strip defaults to 0 dB (slider 0.75), not off/0.
+    const contractInput = page.getByTestId('contract-description-input');
+    await contractInput.fill('4 bars minor funk 112 bpm');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
+
+    const drumsSection = page.getByTestId('accordion-section-drums');
+    await drumsSection.getByTestId('add-drum-track-button').first().click();
+    const strip = drumsSection.getByTestId('panel-master-strip').first();
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId('bus-volume-readout')).toHaveText('0 dB');
+    const slider = strip.getByRole('slider', { name: 'Panel volume' });
+    await expect(slider).toHaveValue('0.75');
+
+    await assertMobileBounds(page, { maxWidth: 360 });
+    await assertNoErrorBoundary(page);
+    await errors.assertClean();
+  });
 });

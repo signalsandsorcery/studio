@@ -259,11 +259,16 @@ function mapRemoteProjectMeta(raw: StudioProjectMeta): BrowserProjectRecord {
   };
 }
 
+function isRecordObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function buildRemoteCommitBody(
   pid: string,
   expectedGeneration: number,
   summary: string,
   overrideBpm?: number,
+  pluginSnapshot?: { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> },
 ): Record<string, unknown> {
   const snap = loadBrowserProjectState(pid);
   const activeProject = readLocalProjects().find((p) => p.id === pid);
@@ -273,9 +278,48 @@ function buildRemoteCommitBody(
     expected_generation: expectedGeneration,
     summary: summary.slice(0, 500),
     project: { title, bpm },
-    scenes: { active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? [] },
-    mixer_graph: { master: { eq_cutoff_hz: 20000, delay_mix: 0.0, gain: 1.0 }, tracks: [] },
+    scenes: { active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? {} },
+    mixer_graph: {
+      master: { eq_cutoff_hz: 20000, delay_mix: 0.0, gain: 1.0 },
+      tracks: [],
+      ...(pluginSnapshot ? { plugin_snapshot: pluginSnapshot } : {}),
+    },
   };
+}
+
+function extractRemoteHydration(detail: StudioProjectDetail, projectId: string): {
+  state: ReturnType<typeof loadBrowserProjectState> | null;
+  pluginSnapshot: { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> } | null;
+} {
+  const rawScenesBlock = isRecordObject(detail.scenes) ? detail.scenes : null;
+  const rawScenes = rawScenesBlock && isRecordObject(rawScenesBlock.scenes) ? rawScenesBlock.scenes : null;
+  const hasScenes = rawScenes !== null && Object.keys(rawScenes).length > 0;
+  const rawProject = isRecordObject(detail.project) ? detail.project : null;
+  const rawBpm = rawProject && typeof rawProject.bpm === 'number' && Number.isFinite(rawProject.bpm) ? rawProject.bpm : undefined;
+  const rawActiveSceneId =
+    rawScenesBlock && typeof rawScenesBlock.active_scene_id === 'string' && rawScenesBlock.active_scene_id.trim()
+      ? rawScenesBlock.active_scene_id
+      : null;
+
+  const rawMixer = isRecordObject(detail.mixer_graph) ? detail.mixer_graph : null;
+  const rawSnap = rawMixer && isRecordObject(rawMixer.plugin_snapshot) ? rawMixer.plugin_snapshot : null;
+  const pluginSnapshot =
+    rawSnap && Array.isArray(rawSnap.tracks) && isRecordObject(rawSnap.kv)
+      ? { tracks: rawSnap.tracks as BrowserPluginTrack[], kv: rawSnap.kv }
+      : null;
+
+  const state = hasScenes
+    ? {
+        projectId,
+        ...(rawBpm !== undefined ? { bpm: rawBpm } : {}),
+        activeSceneId: rawActiveSceneId && Object.hasOwn(rawScenes!, rawActiveSceneId)
+          ? rawActiveSceneId
+          : Object.keys(rawScenes!)[0] ?? null,
+        scenes: rawScenes as ReturnType<typeof loadBrowserProjectState>['scenes'],
+        updatedAt: detail.meta?.updated_at ?? new Date().toISOString(),
+      }
+    : null;
+  return { state, pluginSnapshot };
 }
 
 function createBrowserStore() {
@@ -2430,7 +2474,21 @@ function createBrowserElectronAPI() {
             }
             const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
               readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Studio Project';
-            return commit(() => adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request));
+            const hasLocalState = localStorage.getItem(projectStateKey(id)) !== null;
+            const hydration = !hasLocalState && detail ? extractRemoteHydration(detail, id) : null;
+            const hydrateFromRemote = hydration && (hydration.state || hydration.pluginSnapshot)
+              ? () => {
+                  if (hydration.state) {
+                    const savedState = saveBrowserProjectState(hydration.state);
+                    if (!savedState.success) return { success: false, error: savedState.error };
+                  }
+                  if (hydration.pluginSnapshot) {
+                    return plugins.replaceSnapshot(hydration.pluginSnapshot, id);
+                  }
+                  return { success: true };
+                }
+              : undefined;
+            return commit(() => adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request, hydrateFromRemote));
           } catch (err) {
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
@@ -2476,26 +2534,58 @@ function createBrowserElectronAPI() {
         saveListeners.add(listener);
         return () => { saveListeners.delete(listener); };
       },
-      saveProject: async () => commitSave(currentId(), () => {
+      saveProject: async () => {
         const activeId = currentId();
-        const projects = checkedProjects();
-        const active = projects.find((p) => p.id === activeId);
-        const now = new Date().toISOString();
-        return plugins.transition([BROWSER_PROJECTS_KEY, pluginSnapshotKey(activeId)], () => {
-          plugins.checkpoint(activeId);
-          if (active) {
-            const saved = writeLocalProjects(projects.map(p =>
-              p.id === activeId ? { ...p, updatedAt: now } : p));
-            if (!saved.ok) return { success: false, error: saved.error };
-          }
-          return {
-            success: true,
-            projectId: activeId,
-            projectName: active?.name ?? 'Untitled Studio Project',
-            filePath: active?.fileName ?? 'browser storage',
-          };
+        const localResult = await commitSave(activeId, () => {
+          const projects = checkedProjects();
+          const active = projects.find((p) => p.id === activeId);
+          const now = new Date().toISOString();
+          return plugins.transition([BROWSER_PROJECTS_KEY, pluginSnapshotKey(activeId)], () => {
+            plugins.checkpoint(activeId);
+            if (active) {
+              const saved = writeLocalProjects(projects.map(p =>
+                p.id === activeId ? { ...p, updatedAt: now } : p));
+              if (!saved.ok) return { success: false, error: saved.error };
+            }
+            return {
+              success: true,
+              projectId: activeId,
+              projectName: active?.name ?? 'Untitled Studio Project',
+              filePath: active?.fileName ?? 'browser storage',
+            };
+          });
         });
-      }),
+        if (!localResult.success) return localResult;
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization && !isLocalOnlyProjectId(activeId)) {
+          try {
+            let expectedGen = remoteProjectGenerations.get(activeId);
+            if (!expectedGen) {
+              const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(activeId)}`);
+              recordRemoteGeneration(activeId, detail?.meta?.current_generation);
+              expectedGen = remoteProjectGenerations.get(activeId);
+            }
+            if (expectedGen) {
+              const committed = await studioFetch<{ generation?: number }>(
+                `/v1/studio/projects/${encodeURIComponent(activeId)}/commit`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify(buildRemoteCommitBody(activeId, expectedGen, 'Save project', undefined, plugins.snapshot())),
+                },
+              );
+              if (typeof committed?.generation === 'number') {
+                recordRemoteGeneration(activeId, committed.generation);
+              }
+            }
+          } catch (err) {
+            console.warn('[studio-shim] remote saveProject commit failed, keeping local save', {
+              projectId: activeId,
+              error: toErrorMessage(err),
+            });
+          }
+        }
+        return localResult;
+      },
       saveProjectAs: async (projectId?: string) => {
         const targetId = projectId || currentId();
         if (targetId !== currentId()) return superseded;

@@ -273,6 +273,14 @@ export function PanelMasterStrip({
           </div>
         </div>
 
+        <span
+          data-testid="bus-volume-readout"
+          className="text-[9px] font-mono text-sas-muted tabular-nums w-9 text-right select-none shrink-0"
+          title="Panel bus volume"
+        >
+          {bus.volume <= -60 ? '-∞' : `${bus.volume > 0 ? '+' : ''}${Math.round(bus.volume)} dB`}
+        </span>
+
         <button
           data-testid="bus-mute-button"
           onClick={onMuteToggle}

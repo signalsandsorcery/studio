@@ -12,9 +12,9 @@ describe('Web: the panels', () => {
   const open = () => new BrowserPanels('t-', changed);
   beforeEach(() => { localStorage.clear(); changed.mockClear(); jest.restoreAllMocks(); });
 
-  it('are Desktop\'s own, with Animate and the Recorder off until they are turned on', async () => {
+  it('are Desktop\'s own (without Instruments), with Animate and the Recorder off until they are turned on', async () => {
     const list = await open().list();
-    expect(list.map(({ displayName }) => displayName)).toEqual(['Drums', 'Instruments', 'Synths', 'Bass', 'Ensemble', 'Arpeggiator', 'Pads', 'Loops', 'Animate', 'Recorder']);
+    expect(list.map(({ displayName }) => displayName)).toEqual(['Drums', 'Synths', 'Bass', 'Ensemble', 'Arpeggiator', 'Pads', 'Loops', 'Animate', 'Recorder']);
     expect(list.filter(({ enabled }) => !enabled).map(({ id }) => id)).toEqual(['@signalsandsorcery/animate', RECORDER]);
     expect(list.every(({ builtIn, version, description }) => builtIn && version && description)).toBe(true);
   });
@@ -26,8 +26,8 @@ describe('Web: the panels', () => {
     expect(changed.mock.calls).toEqual([['plugin:enabled', RECORDER], ['plugin:disabled', DRUMS], ['panel:order-changed']]);
     const list = await open().list();
     // A panel the saved order does not name stays, after those it names.
-    expect(list.slice(0, 3).map(({ id, enabled }) => [id, enabled])).toEqual([[RECORDER, true], [DRUMS, false], ['@signalsandsorcery/instrument-generator', true]]);
-    expect(list).toHaveLength(10);
+    expect(list.slice(0, 3).map(({ id, enabled }) => [id, enabled])).toEqual([[RECORDER, true], [DRUMS, false], ['@signalsandsorcery/synth-generator', true]]);
+    expect(list).toHaveLength(9);
   });
 
   it('say nothing back to the person who used the switch: a notice is for somebody else\'s change', async () => {
@@ -53,6 +53,6 @@ describe('Web: the panels', () => {
     jest.restoreAllMocks();
     localStorage.setItem('t-browser-plugin-enabled', '[1');
     localStorage.setItem('t-browser-plugin-order', '{"a":1}');
-    expect((await open().list()).map(({ enabled }) => enabled)).toEqual([...Array.from({ length: 8 }, () => true), false, false]);
+    expect((await open().list()).map(({ enabled }) => enabled)).toEqual([...Array.from({ length: 7 }, () => true), false, false]);
   });
 });

@@ -87,6 +87,7 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
     // The list maps each remote meta to the app's project record.
     expect(await api.binding.listProjects()).toEqual({
       success: true,
+      firstVisit: false,
       projects: [{ id: 'remote-proj-2', name: 'Schema Audit', kind: 'core', updatedAt: '2026-12-21T00:00:00Z' }],
     });
 

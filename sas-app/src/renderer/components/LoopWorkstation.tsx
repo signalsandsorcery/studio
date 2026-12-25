@@ -758,6 +758,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Defaults mirror src/plugins/index.ts so first paint matches the
   // persisted state of an uncustomized install and there's no flicker
   // before the IPC resolves.
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [builtinEnabled, setBuiltinEnabled] = useState<Record<string, boolean>>({
     '@signalsandsorcery/synth-generator': true,
     '@signalsandsorcery/bass-generator': true,
@@ -765,7 +766,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     '@signalsandsorcery/arp-generator': true,
     '@signalsandsorcery/pad-generator': true,
     '@signalsandsorcery/drum-generator': true,
-    '@signalsandsorcery/instrument-generator': true,
+    '@signalsandsorcery/instrument-generator': !isBrowserMode,
     '@signalsandsorcery/animate': false,
     // S-600: off, as src/plugins/index.ts ships it (defaultEnabled: false). `true` here mounted the panel before
     // plugin:list answered, and every one of its pluginHost:* calls hit a registration with no host ("No active
@@ -4063,7 +4064,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               collapsed sections (in-flight generation progress must survive). */}
           <div
             data-testid="accordion-panel-rail"
-            className="flex-auto min-h-0 flex flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+            className="flex-auto min-h-0 flex flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-28 sm:pb-0"
           >
           {/* Contract Section (formerly Chords) */}
         <AccordionSection
@@ -4289,6 +4290,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             src/plugins/index.ts). Panel identity (plugin, host, testId,
             subtitle) lives in the builtinPanelById table above. */}
         {builtinOrder.map((panelId: string) => {
+          if (isBrowserMode && panelId === '@signalsandsorcery/instrument-generator') return null;
           const panel = builtinPanelById.get(panelId);
           if (!panel || !builtinEnabled[panelId]) return null;
           return (
@@ -4388,6 +4390,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         </div>{/* /non-Scenes wrapper (solo-mode overlay anchor) */}
       </div>{/* /accordion-container */}
 
+      <div
+        data-testid="workstation-floating-footer"
+        className="fixed bottom-0 inset-x-0 z-30 bg-sas-panel/95 backdrop-blur-sm shadow-[0_-4px_16px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)] sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none sm:shadow-none sm:pb-0 flex-shrink-0"
+      >
       {/* Scene Tab - shows selected scene above transport bar */}
       {deckId && (
         <SceneTab
@@ -4500,6 +4506,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             onToggleDrawer={handleToggleMasterFxDrawer}
           />
         )}
+      </div>
       </div>
 
     </div>

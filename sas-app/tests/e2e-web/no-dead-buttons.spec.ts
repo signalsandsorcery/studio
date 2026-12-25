@@ -8,7 +8,7 @@ test('the page offers no Ableton export, which Web cannot do @web', async ({ pag
   if ((await scenes.getAttribute('aria-expanded')) !== 'true') await scenes.click();
   // The scene's other buttons are there, and so is each panel's own Add.
   await expect(page.getByTestId('vertical-scene-nav-duplicate-btn').first()).toBeVisible();
-  for (const add of ['add-drum-track-button', 'add-instrument-track-button', 'add-synth-track-button', 'add-bass-track-button']) {
+  for (const add of ['add-drum-track-button', 'add-synth-track-button', 'add-bass-track-button']) {
     await expect(page.getByTestId(add).first()).toBeVisible();
   }
   await expect(page.locator('[data-testid*="-export-ableton-btn-"]')).toHaveCount(0);
@@ -44,7 +44,7 @@ test('Settings and Switch Project offer no plug-in install, sample backup or pac
   await page.getByRole('button', { name: 'Close', exact: true }).first().click();
 
   await page.getByTitle('Project options').click();
-  await page.getByRole('button', { name: 'Switch Project...' }).click();
+  await page.getByTestId('project-menu-open').click();
   await expect(page.getByText('Select a different project to open.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Install sample packs/ })).toHaveCount(0);
 });

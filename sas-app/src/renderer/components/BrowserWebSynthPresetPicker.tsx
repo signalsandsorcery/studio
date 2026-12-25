@@ -15,7 +15,6 @@ const SYNTH_CAPABLE_PLUGINS = new Set([
   '@signalsandsorcery/synth-generator',
   '@signalsandsorcery/bass-generator',
   '@signalsandsorcery/pad-generator',
-  '@signalsandsorcery/instrument-generator',
   '@signalsandsorcery/arp-generator',
   '@signalsandsorcery/ensemble-generator',
 ]);
