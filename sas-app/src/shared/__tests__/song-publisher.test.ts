@@ -36,14 +36,14 @@ describe('the link of a published song', () => {
 
 describe('the list of published songs', () => {
   const older = ['olderolderolder1', 'olderolderolder2'].map((id) => ({ id, title: id, link: `https://music.test/s/${id}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: true }));
-  let text: string | null, aside: string[], reads: () => void, site: { title: string; visibility: string } | null, status: number;
+  let text: string | null, aside: string[], reads: () => void, site: { title: string; visibility: string } | null, status: number, gone: boolean;
   const make = (): SongPublisher => new SongPublisher({
     song: async () => ({ ok: true, data: { projectId: 'p', name: 'Project', length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
     signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
     request: async (_, init) => {
       const headers = new Headers(init.headers);
       if (init.method === 'PATCH') { Object.assign(site!, JSON.parse(init.body as string)); return Response.json({}); }
-      if (init.method === 'DELETE') return new Response(null, { status: 204 });
+      if (init.method === 'DELETE') return new Response(null, { status: gone ? 404 : 204 });
       if (status === 201) site = { title: headers.get('X-Song-Title') ?? '', visibility: headers.get('X-Song-Visibility') ?? '' };
       return Response.json({ id: ID }, { status });
     },
@@ -58,7 +58,7 @@ describe('the list of published songs', () => {
 
   beforeEach(() => {
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    [text, aside, reads, site, status] = [JSON.stringify(older), [], () => undefined, null, 201];
+    [text, aside, reads, site, status, gone] = [JSON.stringify(older), [], () => undefined, null, 201, false];
   });
 
   it('that cannot be read is not written: the link is shown, and it is said', async () => {
@@ -78,6 +78,16 @@ describe('the list of published songs', () => {
     expect(await make().context()).toMatchObject({ data: { songs: [], songsUnread: true } });
     expect(await send(make())).toMatchObject({ ok: true });
     expect([aside, ids()]).toEqual([[damaged], [ID]]);
+  });
+
+  it('tells a song that is gone already from an id that the site does not know', async () => {
+    gone = true;
+    reads = () => { throw Error('held'); };
+    const publisher = make();
+    expect(await publisher.takeDown('mistypedmistype1')).toMatchObject({ ok: false, error: 'The music site has no song of yours with this id.', errorCode: 'song_not_found' });
+    reads = () => undefined;
+    expect(await publisher.takeDown(older[0].id)).toMatchObject({ ok: true });
+    expect(ids()).toEqual([older[1].id]);
   });
 
   it('loses nothing when two songs change it at once', async () => {

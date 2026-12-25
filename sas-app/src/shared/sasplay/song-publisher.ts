@@ -30,6 +30,7 @@ const WORDS = {
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
   notAsked: 'The music site could not be asked about this song just now.',
   notTakenDown: 'The song was not taken down. Try again in a moment.',
+  notThere: 'The music site has no song of yours with this id.',
   notListed: 'It could not be added to the list of your published songs here. Keep its link.',
   stillListed: 'The song is taken down. It could not be taken from the list here just now.',
   notChanged: 'The song is published, but the site did not take its title or who may see it. Change them on the site.',
@@ -168,8 +169,9 @@ export class SongPublisher implements SongPublishing {
       const response = await this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (response.status === 401 || response.status === 403) return fail(WORDS.signIn, 'SIGNED_OUT');
       if (!response.ok && response.status !== 404) return fail(WORDS.notTakenDown);
-      // Not found: it is gone already. The list is this account's own, so it is nobody else's song.
       const { projectId } = read.data;
+      // Not found: a song of the list, which is this account's own, is gone already. Any other id may be a wrong one.
+      if (response.status === 404 && !(await this.songs(projectId)).songs.some((song) => song.id === id)) return fail(WORDS.notThere, 'song_not_found');
       const listed = await this.relist(projectId, (songs) => songs.filter((song) => song.id !== id));
       return { ok: true, data: true, ...together(!listed && WORDS.stillListed) };
     } catch {
