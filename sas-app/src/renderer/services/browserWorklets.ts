@@ -1,5 +1,5 @@
 /** Where the page and its files live on the server. Never relative: the page also opens without its last slash. */
-export const PAGE_HOME = process.env.STUDIO_HOME || '/studio/';
+export const PAGE_HOME = process.env.STUDIO_HOME || '/lab/';
 
 // The page's own sound files. The server names no time for them, so a browser may keep an old one for a while after a publish:
 // each address carries the start of its file's sha256 (a test holds them together), and a new file has a new address.

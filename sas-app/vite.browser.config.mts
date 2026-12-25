@@ -14,7 +14,7 @@ const { fxRackPlugin, fxRackSha256 } = createRequire(import.meta.url)('./scripts
 const { webPanelsPlugin } = createRequire(import.meta.url)('./scripts/web-panels.js');
 
 /** Where the server keeps the page. */
-const HOME = process.env.STUDIO_BASE || '/studio/';
+const HOME = process.env.STUDIO_BASE || '/lab/';
 
 export default defineConfig({
   plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), fxRackPlugin(), {

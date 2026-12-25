@@ -293,7 +293,7 @@ async function getCachedSlice(sliceKey: string): Promise<Uint8Array | null> {
   if (typeof caches !== 'undefined') {
     try {
       const cache = await caches.open(SLICE_CACHE_NAME);
-      const res = await cache.match(`/studio/__pack-slices/${encodeURIComponent(sliceKey)}`);
+      const res = await cache.match(`/lab/__pack-slices/${encodeURIComponent(sliceKey)}`);
       if (res) {
         const bytes = new Uint8Array(await res.arrayBuffer());
         memorySliceCache.set(sliceKey, bytes);
@@ -313,7 +313,7 @@ async function putCachedSlice(sliceKey: string, bytes: Uint8Array): Promise<void
     try {
       const cache = await caches.open(SLICE_CACHE_NAME);
       await cache.put(
-        new Request(`/studio/__pack-slices/${encodeURIComponent(sliceKey)}`),
+        new Request(`/lab/__pack-slices/${encodeURIComponent(sliceKey)}`),
         new Response(copy, { headers: { 'Content-Type': 'application/octet-stream' } }),
       );
     } catch {
@@ -378,7 +378,7 @@ export class BrowserSamplePackCache {
       try {
         const cache = await caches.open(CACHE_NAME);
         await cache.put(
-          new Request(`/studio/__packs/${encodeURIComponent(packId)}`),
+          new Request(`/lab/__packs/${encodeURIComponent(packId)}`),
           new Response(copy, { headers: { 'Content-Type': 'application/octet-stream' } }),
         );
         this.knownPackIds.add(packId);
@@ -411,7 +411,7 @@ export class BrowserSamplePackCache {
     if (typeof caches !== 'undefined') {
       try {
         const cache = await caches.open(CACHE_NAME);
-        const res = await cache.match(`/studio/__packs/${encodeURIComponent(packId)}`);
+        const res = await cache.match(`/lab/__packs/${encodeURIComponent(packId)}`);
         if (res) {
           this.knownPackIds.add(packId);
           return new Uint8Array(await res.arrayBuffer());
@@ -445,7 +445,7 @@ export class BrowserSamplePackCache {
     if (typeof caches !== 'undefined') {
       try {
         const cache = await caches.open(CACHE_NAME);
-        if (await cache.delete(`/studio/__packs/${encodeURIComponent(packId)}`)) {
+        if (await cache.delete(`/lab/__packs/${encodeURIComponent(packId)}`)) {
           removed = true;
         }
       } catch {
@@ -489,7 +489,7 @@ export class BrowserSamplePackCache {
     if (typeof caches !== 'undefined') {
       try {
         const cache = await caches.open(CACHE_NAME);
-        const res = await cache.match(`/studio/__packs/${encodeURIComponent(packId)}`);
+        const res = await cache.match(`/lab/__packs/${encodeURIComponent(packId)}`);
         if (res) {
           const buf = await res.arrayBuffer();
           this.knownPackIds.add(packId);

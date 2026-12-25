@@ -423,8 +423,8 @@
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
-      "shortcutName": "Signals & Sorcery Studio",
-      "uninstallDisplayName": "Signals & Sorcery Studio"
+      "shortcutName": "Signals & Sorcery Lab",
+      "uninstallDisplayName": "Signals & Sorcery Lab"
     },
     "linux": {
       "target": [

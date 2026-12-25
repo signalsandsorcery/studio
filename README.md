@@ -1,22 +1,22 @@
-# Signals & Sorcery Studio
+# Signals & Sorcery Lab
 
 <p align="center">
   <img src="docs/images/studio.png" alt="A mixing desk and keyboard beneath a crescent moon and an oscilloscope" width="540">
 </p>
 
-Signals & Sorcery Studio is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Studio download and system requirements](https://signalsandsorcery.com/downloads/)
+Signals & Sorcery Lab is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Lab download and system requirements](https://signalsandsorcery.com/downloads/)
 
-Studio is part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. It is the desktop authoring app: set a key, chords and tempo, generate MIDI and audio parts that fit, then arrange and export the song.
+Lab is part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. It is the desktop authoring app: set a key, chords and tempo, generate MIDI and audio parts that fit, then arrange and export the song.
 
 [Compile from source](#compile-from-source) · [Run synthetic tests](#run-synthetic-tests) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
 
 For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/runepact-contract).
 
-## From Studio to Lab
+## From Lab to Lab
 
-Studio currently exports fixed performances and stems. The first Lab phase keeps the familiar Track Arranger for scene order and adds a dedicated Transitions view for fades and other joins. Define every directed scene pair plus entrances from silence and exits to silence. Interactive export renders the scenes and transitions into a `.sasplay` bundle for Minstrel.
+Lab currently exports fixed performances and stems. The first Lab phase keeps the familiar Track Arranger for scene order and adds a dedicated Transitions view for fades and other joins. Define every directed scene pair plus entrances from silence and exits to silence. Interactive export renders the scenes and transitions into a `.sasplay` bundle for Minstrel.
 
-The second phase will let a Lab project hold multiple songs, with transitions between songs and, where authored, direct links between scenes in different songs. [Planned authoring workflow](https://signalsandsorcery.com/app/#from-studio-to-lab)
+The second phase will let a Lab project hold multiple songs, with transitions between songs and, where authored, direct links between scenes in different songs. [Try Web Lab](https://signalsandsorceryapi.com/lab/) · [Lab overview](https://signalsandsorcery.com/app/)
 
 ## Compile from source
 
@@ -34,7 +34,7 @@ npm run build
 
 Check the four outputs in `sas-app/dist`: `main/main-entry.js`, `preload/index.js`, `renderer/index.html` and `cli/sas.js`. The compile has been verified on Linux x64 and Windows x64. It uses the npm registry and the platform archive of the pinned Electron release. A native build may obtain headers for the running Node version and, separately, for the pinned Electron version. For a compile-only run on macOS, setting `SKIP_PLATFORM_DEV_DEPS=true` before `npm ci` skips the optional DMG development tool while retaining native dependency setup.
 
-Source compilation and the synthetic tests below work without a Studio account. For playback, recording, plugin hosting and project audio workflows, use a matching Studio installation with its native runtime and resources. Some cloud and generation workflows require a configured account. Stem separation requires compatible model weights. The optional Ableton extension needs the vendor SDK, and the Gateway render worker needs a separately supplied Linux audio-tool artifact.
+Source compilation and the synthetic tests below work without a Lab account. For playback, recording, plugin hosting and project audio workflows, use a matching Lab installation with its native runtime and resources. Some cloud and generation workflows require a configured account. Stem separation requires compatible model weights. The optional Ableton extension needs the vendor SDK, and the Gateway render worker needs a separately supplied Linux audio-tool artifact.
 
 ### Linux x64 first clone
 
@@ -75,6 +75,6 @@ On Windows, native add-on builds need Python and the **Desktop development with 
 
 ## Releases and source provenance
 
-Start with the version for your platform on the [Studio downloads page](https://signalsandsorcery.com/downloads/). Use the platform, version and SHA-256 in the [download manifest](https://signalsandsorcery.com/downloads.json) to identify the installer. When a release lists a corresponding-source archive, use the link for that exact installer. The component repositories above have independent release histories and are useful for component development.
+Start with the version for your platform on the [Lab downloads page](https://signalsandsorcery.com/downloads/). Use the platform, version and SHA-256 in the [download manifest](https://signalsandsorcery.com/downloads.json) to identify the installer. When a release lists a corresponding-source archive, use the link for that exact installer. The component repositories above have independent release histories and are useful for component development.
 
-The source tree records build inputs in its lockfiles, the included workspace source, and [FFmpeg pins](sas-app/scripts/ffmpeg-pins.json). For license and attribution information, see [Studio's GPL-3.0-only license](LICENSE), the [MIT license of the Rust audio tools](sas-native-tools/LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and the [plugin licensing policy](PLUGIN-LICENSING.md). For contributions and security reports, see the [contributor guide](sas-app/CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [security policy](SECURITY.md).
+The source tree records build inputs in its lockfiles, the included workspace source, and [FFmpeg pins](sas-app/scripts/ffmpeg-pins.json). For license and attribution information, see [Lab's GPL-3.0-only license](LICENSE), the [MIT license of the Rust audio tools](sas-native-tools/LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and the [plugin licensing policy](PLUGIN-LICENSING.md). For contributions and security reports, see the [contributor guide](sas-app/CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [security policy](SECURITY.md).

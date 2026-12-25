@@ -27,7 +27,7 @@ import {
 
 const base = `${PAGE_HOME}sampler/`;
 /** What a list of sounds calls the folder it lies in. The lists name the page's first address, also where the page has moved. */
-const BESIDE_THE_LIST = [base, '/studio/sampler/'];
+const BESIDE_THE_LIST = [base, '/lab/sampler/', '/studio/sampler/'];
 const prefix = 'grimoire:';
 type Zone = SamplePackSlice & { root: number; low: number; high: number };
 /** A sound of a stock pack, or (without one) of the musician's own file, named by its digest. */
