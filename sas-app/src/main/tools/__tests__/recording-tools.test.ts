@@ -61,7 +61,6 @@ jest.mock('../../index', () => ({
   store: { set: (...args: unknown[]) => mockStoreSet(...args) },
 }));
 
-import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
 import * as path from 'path';
 import {
   recording_start,
@@ -317,6 +316,10 @@ describe('input_set_gain', () => {
 });
 
 describe('input_set_latency direct core manual handler', () => {
+  it('asks for approval to play and to listen, not for a number', () => {
+    expect(input_set_latency.irreversible).toBe(true);
+    expect([{ probe: true }, { probe: 'true' }, { samples: 5 }, { samples: 5, probe: false }].map((p) => input_set_latency.irreversibleWhen!(p))).toEqual([true, true, false, false]);
+  });
   beforeEach(() => { mockCoreProject = { id: 'core:test', openedAt: 1, openEpoch: 1 }; });
   afterEach(() => {
     expect(mockRequireProjectAsync).not.toHaveBeenCalled();
@@ -338,8 +341,8 @@ describe('input_set_latency direct core manual handler', () => {
     expect(await input_set_latency.handler({ samples })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
     expect(mockGetEngine).not.toHaveBeenCalled();
   });
-  it.each([{ probe: true }, { probe: 'true', captureMs: 400 }, { probe: true, threshold: 0.1 }])('refuses probe %p without capture', async params => {
-    expect(await input_set_latency.handler(params)).toMatchObject({ success: false, error: 'NOT_AVAILABLE', message: expect.stringContaining(LATENCY_CALIBRATION_OFF) as string });
+  it.each([{ probe: true }, { probe: 'true', captureMs: 400 }, { probe: true, threshold: 0.1 }])('refuses probe %p without capture while recording is off', async params => {
+    expect(await input_set_latency.handler(params)).toMatchObject({ success: false, error: 'NOT_AVAILABLE' });
     expect(mockGetEngine).not.toHaveBeenCalled();
   });
   it.each([{}, { samples: 64, probe: true }, { samples: 64, probe: 'false' }])('rejects invalid mode %p', async params => {

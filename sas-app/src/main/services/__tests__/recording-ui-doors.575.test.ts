@@ -57,7 +57,8 @@ describe('#575: the Settings input door', () => {
   });
   it('the other input doors stay refused with the switch on', () => {
     lab(true);
-    for (const door of ['audioDevice:setInputGain', 'audioDevice:autoSetInputGain', 'audioRouting:probeMicLatency']) {
+    expect(coreIpcRefusal('audioRouting:probeMicLatency')).toBeNull();
+    for (const door of ['audioDevice:setInputGain', 'audioDevice:autoSetInputGain']) {
       expect(coreIpcRefusal(door)).not.toBeNull();
     }
   });

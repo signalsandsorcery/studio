@@ -35,6 +35,7 @@ import {
   normalizeAudioRoutingConfig,
 } from '../../shared/types/audio-routing.types';
 import { plainError } from '../../shared/plain-error';
+import type { StaleLatency } from '../../shared/latency-calibration';
 
 /**
  * S-871 P12: the words of a failed audio-device reply. A refusal carries them in `message` (and in `error` for the
@@ -88,8 +89,8 @@ interface AudioRoutingContextValue {
   inputDevices: AudioInputDeviceInfo[];
   /** True while a latency-calibration probe is running. */
   isCalibratingLatency: boolean;
-  /** The saved recording offset was measured with an older engine that placed recordings late on this system. */
-  latencyIsOld: boolean;
+  /** Why the saved recording offset should be measured again, or null. */
+  staleLatency: StaleLatency | null;
   /** True while an auto-gain probe is running (Phase 8.8). */
   isAutoSettingGain: boolean;
   /** Live input level (dBFS), updated by the renderer's polling loop. */
@@ -135,13 +136,10 @@ interface AudioRoutingContextValue {
   setRecordingLatencyOffsetSamples: (samples: number) => Promise<void>;
 
   /**
-   * Run a one-shot latency-calibration probe against the configured
-   * input device. Captures audio for ~250ms while the loop is playing,
-   * decodes the resulting WAV, finds the first sample exceeding a
-   * noise-floor threshold, and stores that offset. Resolves with the
-   * measured value (also returned via `config.recordingLatencyOffsetSamples`).
+   * Measure the recording delay with three clicks of the engine and save it (`input_set_latency` with probe=true).
+   * Resolves with the measured delay in words; the value is in `config.recordingLatencyOffsetSamples`.
    */
-  runLatencyCalibration: () => Promise<number>;
+  runLatencyCalibration: () => Promise<string>;
 
   /**
    * Set the recording input gain in dB (Phase 8.8). Persisted in
@@ -209,7 +207,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   );
   const [inputDevices, setInputDevices] = useState<AudioInputDeviceInfo[]>([]);
   const [isCalibratingLatency, setIsCalibratingLatency] = useState(false);
-  const [latencyIsOld, setLatencyIsOld] = useState(false);
+  const [staleLatency, setStaleLatency] = useState<StaleLatency | null>(null);
   const [isAutoSettingGain, setIsAutoSettingGain] = useState(false);
   const [inputLevelDb, setInputLevelDb] = useState(-120);
   const [inputClipped, setInputClipped] = useState(false);
@@ -480,6 +478,20 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
    * Phase 8.9: also (re)starts pre-record monitoring on the new device
    * so the level meter starts animating immediately.
    */
+  /** The saved offset as the engine has it, and whether it belongs to the devices in use. */
+  const readLatency = useCallback(async (still: () => boolean = () => true): Promise<void> => {
+    const latency = await window.electronAPI.audioDevice.getRecordingLatencyOffset();
+    if (!still() || latency.error) return;
+    setStaleLatency(latency.measureAgain ?? null);
+    setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
+  }, []);
+  // Read at the start, and again for another input or output: the offset belongs to the devices it was measured with.
+  useEffect(() => {
+    let live = true;
+    void readLatency(() => live).catch((err) => console.warn('[AudioRoutingContext] The recording offset could not be read:', err));
+    return () => { live = false; };
+  }, [config.inputDeviceId, config.outputDeviceId, readLatency]);
+
   const setInputDevice = useCallback(
     async (deviceId: string): Promise<void> => {
       setError(null);
@@ -525,7 +537,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
           throw new Error(audioReplyFailureText(result, 'The latency offset could not be set'));
         }
         setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
-        setLatencyIsOld(false);
+        setStaleLatency(null);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setError(plainError(msg));
@@ -535,41 +547,20 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
     []
   );
 
-  /**
-   * Run a one-shot latency-calibration probe. The main process records
-   * ~250ms from the configured input, decodes the WAV in-process via
-   * wav-internals, finds the first sample exceeding the noise-floor
-   * threshold, and persists the result. We just update local state.
-   *
-   * Lives in the platform context (not the recorder plugin) so any
-   * input-using plugin gets the calibrated offset for free.
-   */
-  const runLatencyCalibration = useCallback(async (): Promise<number> => {
-    if (isCalibratingLatency) return config.recordingLatencyOffsetSamples;
-    if (!config.inputDeviceId) {
-      throw new Error('Configure an input device before calibrating');
-    }
+  /** Calibrate: the main process measures, saves and checks; here only what it says is taken over. */
+  const runLatencyCalibration = useCallback(async (): Promise<string> => {
     setIsCalibratingLatency(true);
     setError(null);
     try {
-      const result = await window.electronAPI.audioRouting.probeMicLatency({});
-      if (result.error) {
-        throw new Error(audioReplyFailureText(result, 'Latency calibration failed'));
-      }
-      const samples = result.samples ?? 0;
-      // Main already persisted to engine + store; update local config so
-      // the UI reflects the change without an extra round-trip.
-      setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
-      setLatencyIsOld(false);
-      return samples;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(plainError(msg));
-      throw err;
+      const result = await window.electronAPI.audioRouting.probeMicLatency();
+      if (result.error) throw new Error(audioReplyFailureText(result, 'The delay was not measured'));
+      setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: result.samples }));
+      setStaleLatency(null);
+      return result.message ?? '';
     } finally {
       setIsCalibratingLatency(false);
     }
-  }, [config.inputDeviceId, config.recordingLatencyOffsetSamples, isCalibratingLatency]);
+  }, []);
 
   /**
    * Set the recording input gain in dB (Phase 8.8). Persists in the
@@ -696,14 +687,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
           setConfig((prev) => ({ ...prev, inputDeviceId: current.deviceId ?? '' }));
           setMeterInput(current.deviceId);
         }
-        const latency = await window.electronAPI.audioDevice.getRecordingLatencyOffset();
-        if (!cancelled && !latency.error) {
-          setLatencyIsOld(latency.measureAgain === true);
-          setConfig((prev) => ({
-            ...prev,
-            recordingLatencyOffsetSamples: latency.samples ?? 0,
-          }));
-        }
         const gain = await window.electronAPI.audioDevice.getInputGain();
         if (!cancelled && !gain.error) {
           setConfig((prev) => ({
@@ -731,20 +714,13 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
     let live = true;
     const off = subscribe('settings:changed', (event) => {
       if (event?.payload?.key !== RECORDING_LATENCY_SETTING_KEY) return;
-      void window.electronAPI.audioDevice
-        .getRecordingLatencyOffset()
-        .then((latency) => {
-          if (!live || latency.error) return;
-          setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
-          setLatencyIsOld(latency.measureAgain === true);
-        })
-        .catch(() => undefined);
+      void readLatency(() => live).catch(() => undefined);
     });
     return () => {
       live = false;
       off();
     };
-  }, []);
+  }, [readLatency]);
 
   // The main process gives a new engine the chosen input back, also after this page has read it.
   useEffect(() => window.electronAPI.audioDevice.onInputDeviceChanged?.((deviceId) => {
@@ -846,7 +822,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
-      latencyIsOld,
+      staleLatency,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,
@@ -871,7 +847,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
-      latencyIsOld,
+      staleLatency,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,

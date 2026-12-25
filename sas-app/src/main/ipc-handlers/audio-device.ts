@@ -1,13 +1,14 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { getEngineForTransport } from './engine-access';
 import { store } from '../config-store';
-import { markRecordingOffset, recordingOffsetIsOld } from '../services/recording-offset-mark';
+import { markRecordingOffset, staleRecordingOffset } from '../services/recording-offset-mark';
 import {
   ALLOWED_BUFFER_SIZES,
   BUFFER_SIZE_STORE_KEY,
   isAllowedBufferSize,
 } from '../../shared/constants/audio-buffer';
-import { userExecuteOptions, userIntentHandler } from '../services/user-intent';
+import { DomainEventBus } from '../services/domain-event-bus';
+import { userEventOptions, userExecuteOptions, userIntentHandler } from '../services/user-intent';
 import { coreIpcViaTool } from '../services/core-ipc-tool-fork';
 import { getCurrentCoreProject } from '../services/core-project-state';
 import { previewInputLevelRefusal } from '../services/project-write-gate';
@@ -180,7 +181,12 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
         return { samples: 0, error: result.error };
       }
       const samples = result.data?.samples ?? 0;
-      return { ...result.data, samples, measureAgain: await recordingOffsetIsOld(samples) };
+      const stale = await staleRecordingOffset(samples, {
+        input: async () => (await engine.getCurrentAudioInputDevice()).data?.deviceId ?? null,
+        // The device itself: getCurrentAudioDevice names its pair of channels, which is the same for all devices with two.
+        output: async () => (await engine.listOutputDevices()).data?.current ?? null,
+      });
+      return { ...result.data, samples, ...(stale ? { measureAgain: stale } : {}) };
     } catch (error) {
       return {
         samples: 0,
@@ -309,24 +315,17 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
   );
 
   /**
-   * Phase 8.3 — probe mic-to-output round-trip latency.
-   *
-   * Records a short window from the configured input device, finds the
-   * first sample exceeding the noise-floor threshold, and persists the
-   * offset via the same path as audioDevice:setRecordingLatencyOffset.
-   *
-   * Phase 4 (chat/UI parity): the probe body lives in
-   * input-calibration-service.ts, shared with the `input_set_latency`
-   * agent tool's probe mode. Behavior is unchanged.
+   * Calibrate: the body of `input_set_latency` with probe=true, so the button and the command measure and save alike. Not
+   * the tool itself: that asks the person first, who has just pressed the button that says what will be heard.
    */
   ipcMain.handle(
     'audioRouting:probeMicLatency',
-    userIntentHandler('audioRouting:probeMicLatency', async (_, opts: { captureMs?: number; threshold?: number } = {}) => {
-      // J17 (S-871): on a core project the probe is input_set_latency's core body in probe mode, which refuses it in
-      // its own words (no probing on the core route; set a known manual offset instead): the Calibrate button shows them
-      if (isCoreProjectOpenNow()) return await coreIpcViaTool('input_set_latency', { probe: true }, userExecuteOptions());
-      const { probeMicLatency } = await import('../services/input-calibration-service');
-      return probeMicLatency(opts);
+    userIntentHandler('audioRouting:probeMicLatency', async () => {
+      const { recordingLatencyResult } = await import('../tools/core/core-recording-latency-handlers');
+      const { success, error, message, changes, events } = await recordingLatencyResult({ probe: true });
+      if (!success) return { success, samples: 0, error: message, errorCode: error };
+      for (const event of events ?? []) DomainEventBus.getInstance().emit({ ...event, ...userEventOptions() });
+      return { success, samples: Number(changes?.samples ?? 0), message };
     })
   );
 }

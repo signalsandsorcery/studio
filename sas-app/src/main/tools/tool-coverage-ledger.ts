@@ -293,7 +293,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'audioRouting:probeMicLatency': {
     tools: ['input_set_latency'],
     kind: 'mutating',
-    note: 'input_set_latency probe=true mode — per-call requireConsent() gates the mic capture',
+    note: 'input_set_latency probe=true: it plays and listens, so the tool asks for approval; a click in the settings needs none',
   },
 
   // ── ipc-handlers/project-lifecycle.ts ──────────────────────────────────

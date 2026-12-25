@@ -18,7 +18,8 @@ import {
   resolveOutputPairForDevice,
 } from '../../shared/types/audio-routing.types';
 import { BUFFER_SIZE_NOT_YET } from '../../shared/constants/audio-buffer';
-import { LATENCY_CALIBRATION_OFF, LATENCY_MEASURE_AGAIN } from '../../shared/latency-calibration';
+import { CALIBRATE_ABOUT, LATENCY_MEASURE_AGAIN, LATENCY_OTHER_DEVICES } from '../../shared/latency-calibration';
+import { recordingOffMessage, storeRecordingLabInRenderer } from './RecordingPreviewNotice';
 import { runTool } from '../utils/run-tool';
 import { plainError } from '../../shared/plain-error';
 
@@ -35,7 +36,9 @@ export function AudioRoutingPanel(): JSX.Element {
     setInputDevice,
     inputLevelDb,
     inputClipped,
-    latencyIsOld,
+    staleLatency,
+    isCalibratingLatency,
+    runLatencyCalibration,
     isAutoSettingGain,
     setRecordingInputGainDb,
     runAutoSetInputGain,
@@ -47,6 +50,8 @@ export function AudioRoutingPanel(): JSX.Element {
   useEffect((): (() => void) => subscribeInputMeter(), [subscribeInputMeter]);
 
   const [localError, setLocalError] = useState<string | null>(null);
+  const [measured, setMeasured] = useState<{ text: string; failed: boolean } | null>(null);
+  const records = storeRecordingLabInRenderer();
 
   // The size the engine plays with, as it says itself; null while it has not said one.
   const [bufferSize, setBufferSize] = useState<number | null>(null);
@@ -245,16 +250,31 @@ export function AudioRoutingPanel(): JSX.Element {
             type="button"
             className="calibrate-button"
             data-testid="audio-routing-calibrate-button"
-            disabled
-            aria-describedby="latency-calibration-off"
+            disabled={!records || !config.inputDeviceId || isCalibratingLatency}
+            aria-describedby="latency-calibration-about"
+            onClick={async () => {
+              setMeasured(null);
+              try {
+                setMeasured({ text: await runLatencyCalibration(), failed: false });
+              } catch (err) {
+                setMeasured({ text: plainError(err), failed: true });
+              }
+            }}
           >
-            Calibrate
+            {isCalibratingLatency ? 'Listening…' : 'Calibrate'}
           </button>
         </div>
-        {latencyIsOld && (
-          <span className="buffer-hint" role="note" data-testid="audio-routing-latency-old">{LATENCY_MEASURE_AGAIN}</span>
+        {measured && (
+          <span className="buffer-hint" role={measured.failed ? 'alert' : 'status'} data-testid="audio-routing-calibrate-result">{measured.text}</span>
         )}
-        <span id="latency-calibration-off" className="buffer-hint" data-testid="audio-routing-calibrate-off">{LATENCY_CALIBRATION_OFF}</span>
+        {staleLatency && (
+          <span className="buffer-hint" role="note" data-testid="audio-routing-latency-old">
+            {staleLatency === 'oldEngine' ? LATENCY_MEASURE_AGAIN : LATENCY_OTHER_DEVICES}
+          </span>
+        )}
+        <span id="latency-calibration-about" className="buffer-hint" data-testid="audio-routing-calibrate-about">
+          {!records ? recordingOffMessage() : config.inputDeviceId ? CALIBRATE_ABOUT : `Choose an input device first. ${CALIBRATE_ABOUT}`}
+        </span>
 
         {/* Phase 8.8 — input gain slider + level meter + Auto-set */}
         <div className="gain-section">

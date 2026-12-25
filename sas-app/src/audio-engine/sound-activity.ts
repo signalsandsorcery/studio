@@ -74,7 +74,8 @@ function startedSource(method: string, params: Record<string, unknown>): string 
 
 /** A call is about to go to the engine (before the reply). */
 export function noteSoundCallSent(method: string, params: Record<string, unknown>, now: number = Date.now()): void {
-  if (method === 'audio.testTone') {
+  // The probe plays a click of its own.
+  if (method === 'audio.testTone' || method === 'audio.probeInputOnset') {
     quietAfterMs = Math.max(quietAfterMs, now + TEST_TONE_HOLD_MS);
     return;
   }
