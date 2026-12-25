@@ -7,6 +7,11 @@ jest.mock('../../../shared/paths', () => ({ ...jest.requireActual<object>('../..
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { coreArrangementTarget } from '../core-arrangement-transport';
+import { _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
+import { activeCoreDocument } from '../core-document-runtime';
+import { setCurrentCoreProject } from '../core-project-state';
+import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 import { copyTransitions, placeKey, songTransitionFiles as files } from '../song-transition-files';
 
 let dir: string;
@@ -25,11 +30,11 @@ function project(name: string, uuid: string): { uuid: string; folder: string } {
 }
 type Place = ReturnType<typeof project>;
 const list = (...ids: string[]): string => JSON.stringify({ version: 1, pairs: { 'a>b': { chosen: ids[0] ?? null, all: ids.map((id) => ({ id })) } } });
-const has = async (place: Place): Promise<string[]> => {
+const has = async (place: Place & { known?: boolean }): Promise<string[]> => {
   const { pairs } = JSON.parse(await files.index(placeKey(place)) ?? '{"pairs":{}}') as { pairs: Record<string, { all: { id: string }[] }> };
   return Object.values(pairs).flatMap(({ all }) => all.map(({ id }) => id));
 };
-const keep = (place: Place, ...ids: string[]): Promise<void> => files.keepIndex(placeKey(place), list(...ids));
+const keep = (place: Place & { known?: boolean }, ...ids: string[]): Promise<void> => files.keepIndex(placeKey(place), list(...ids));
 const sound = (id: string): Promise<string> => files.write(id, new Uint8Array([1, 2]));
 /** As the tab does it: out of the list, then the sound. */
 async function remove(place: Place, id: string): Promise<void> {
@@ -83,6 +88,41 @@ describe('a project’s transitions on this computer', () => {
     await remove(here, 't-1');
     project('disk/Song', 'one');
     expect([await has(here), await has(away), await plays('t-1')]).toEqual([[], ['t-1'], true]);
+  });
+
+  it('a stick that comes back under another letter: where the engine knows the project there is one list, on the way back too', async () => {
+    const e = { uuid: 'one', folder: path.join(dir, 'stick E', 'Song'), known: true };
+    const f = { uuid: 'one', folder: path.join(dir, 'stick F', 'Song'), known: true };
+    await keep(e, 't-1');
+    expect(await has(f)).toEqual(['t-1']);
+    await keep(f, 't-1', 't-2');
+    expect(await has(e)).toEqual(['t-1', 't-2']);
+    expect(fs.readdirSync(path.join(mockHome.dir, 'song-transitions'))).toEqual(['one.json']);
+  });
+
+  it('the engine is sure only when it says so: not for a copy, nor for a disk that it cannot name', () => {
+    installFakeCore(new FakeCore());
+    _setCoreArrangementListingForTests(() => [arrangementListing('77777777-7777-4777-8777-777777777777')]);
+    try {
+      const { state } = activeCoreDocument()!;
+      const known = (now: 'ok' | 'unverified' | null): boolean | undefined => {
+        setCurrentCoreProject({ ...state, identity: now && { state: now, why: null, copiedFrom: null, retryable: false, otherPath: null, errno: null } });
+        const target = coreArrangementTarget();
+        return target.ok ? target.target.place?.known : undefined;
+      };
+      expect([known('ok'), known('unverified'), known(null)]).toEqual([true, false, false]);
+    } finally {
+      _setCoreArrangementListingForTests(null);
+      uninstallFakeCore();
+    }
+  });
+
+  it('a list that another program holds for a moment is waited for', async () => {
+    const song = project('Song', 'one');
+    await keep(song, 't-1');
+    const read = jest.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(Object.assign(Error('held'), { code: 'EBUSY' }));
+    await expect(has(song)).resolves.toEqual(['t-1']);
+    read.mockRestore();
   });
 
   it('a list that cannot be read may have the sound: it stays', async () => {
