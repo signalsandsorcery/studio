@@ -1,6 +1,7 @@
 /**
  * A song saved to a file and opened in an emptied browser sounds as it did: each scene in Compose, and the whole song in
- * the Arranger. With the bundled sample library its drums and its sampled instrument are compared too.
+ * the Arranger. With the bundled sample library its drums and its sampled instrument are compared too: the drums in the
+ * song as it is exported, sample by sample, because level messages read a short hit now louder and now quieter.
  */
 import type { Page } from '@playwright/test';
 import type { ArrangementLevelsEvent } from '../../src/shared/types/arrangement-editor.types';
@@ -26,6 +27,7 @@ type Lab = {
       exitMode?(): Promise<unknown>;
       play(): Promise<Reply<unknown>>;
       stop(): Promise<unknown>;
+      export(params: object): Promise<{ success: boolean }>;
       setLevelStreaming(on: boolean): Promise<unknown>;
       on(channel: 'engine:arrangementLevels', cb: (event: ArrangementLevelsEvent) => void): () => void;
     };
@@ -37,6 +39,7 @@ type Lab = {
     getLevels(): { leftDb: number; rightDb: number };
   };
   savedSong?: Blob;
+  exported?: Blob;
 };
 /** The mean power of each track and of the output, in dB. */
 type Heard = Record<string, number>;
@@ -189,6 +192,40 @@ async function saveToFile(page: Page): Promise<Buffer> {
     Array.from(new Uint8Array(await (window as unknown as { savedSong: Blob }).savedSong.arrayBuffer()))));
 }
 
+/** The Arranger's song as it is exported: each stem's bytes, by its name. The files of a ZIP without compression, by the list at its end. */
+async function stems(page: Page): Promise<Map<string, Buffer>> {
+  await page.evaluate(async () => {
+    const lab = window as unknown as Lab;
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (made: Blob | MediaSource) => {
+      if (made instanceof Blob) lab.exported = made;
+      return make(made);
+    };
+    const { arrangement, projectBinding } = lab.electronAPI;
+    await arrangement.enterMode((await projectBinding.getCurrentProject()).project.id);
+    if (!(await arrangement.export({ name: 'Stems', outputs: ['mix', 'stems'] })).success) throw new Error('No export');
+  });
+  await page.waitForFunction(() => 'exported' in window, undefined, { timeout: 60_000 });
+  const zip = Buffer.from(await page.evaluate(async () => {
+    const reader = new FileReader();
+    await new Promise((done) => { reader.onload = done; reader.readAsDataURL((window as unknown as Lab).exported!); });
+    return String(reader.result).split(',')[1];
+  }), 'base64');
+  const end = zip.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  const files = new Map<string, Buffer>();
+  let at = zip.readUInt32LE(end + 16);
+  for (let n = zip.readUInt16LE(end + 10); n > 0; n -= 1) {
+    const [size, title, local] = [zip.readUInt32LE(at + 20), zip.readUInt16LE(at + 28), zip.readUInt32LE(at + 42)];
+    const from = local + 30 + zip.readUInt16LE(local + 26);
+    files.set(zip.toString('utf8', at + 46, at + 46 + title).split(' ').pop()!, zip.subarray(from, from + size));
+    at += 46 + title;
+  }
+  return files;
+}
+
+/** A sound whose hits are short and rare: compared in the exported song. */
+const HITS = /, (Kick|Snare)$/;
+
 test('a saved song sounds the same from its file: every scene, and the song in the Arranger @web', async ({ page }) => {
   test.setTimeout(300_000);
   await bootstrapWorkstation(page);
@@ -201,6 +238,7 @@ test('a saved song sounds the same from its file: every scene, and the song in t
   expect(open['scene 1, left'] - open['scene 2, left']).toBeGreaterThan(5);
   expect(open['section 1, left'] - open['section 2, left'], 'the Arranger plays the scene levels').toBeGreaterThan(5);
 
+  const drawn = await stems(page);
   const buffer = await saveToFile(page);
   await page.evaluate(() => localStorage.clear());
   await bootstrapWorkstation(page);
@@ -211,10 +249,15 @@ test('a saved song sounds the same from its file: every scene, and the song in t
     (await (window as unknown as Lab).electronAPI.projectBinding.getCurrentProject()).project.scenes.length)).toBe(2);
   const file = { ...(await songHeard(page)), ...(await scenesHeard(page)) };
 
+  const again = await stems(page);
   const table = Object.keys(open).map((key) => `${key}: ${open[key].toFixed(1)} open, ${file[key]?.toFixed(1)} from the file`);
   console.log(table.join('\n'));
   expect(Object.keys(file).sort()).toEqual(Object.keys(open).sort());
   // Two readings of the same sound differ by up to half a dB.
-  const apart = Object.keys(open).filter((key) => Math.abs(open[key] - file[key]) > 1);
+  const apart = Object.keys(open).filter((key) => !HITS.test(key) && Math.abs(open[key] - file[key]) > 1);
   expect(apart, table.join('\n')).toEqual([]);
+  // Every stem is the same bytes, the drums with them. The Mix is their sum, in an order that is not kept.
+  expect([...again.keys()]).toEqual([...drawn.keys()]);
+  expect([...drawn.keys()]).toEqual(expect.arrayContaining(['Mix.wav', 'Synths.wav', 'Bass.wav', ...(process.env.WEB_STUDIO_SAMPLER === '1' ? ['Drums.wav', 'Instruments.wav'] : [])]));
+  for (const [name, bytes] of drawn) if (name !== 'Mix.wav') expect(again.get(name)!.equals(bytes), `${name} is the same from the file`).toBe(true);
 });
