@@ -10,7 +10,8 @@ import type { ElectronApplication } from '@playwright/test';
  * recording store. A take is a tone, each half as loud as the one before; it is put on its track by the engine's ordinary
  * "add a clip", so the clip does not carry the name of its recording.
  */
-export interface StandIn { calls: string[]; sessions: { sid: string; state: string; chunks: number }[] }
+/** `opened`: every call that opens the input, by the engine's name for it (OPENS_INPUT). */
+export interface StandIn { calls: string[]; opened: string[]; sessions: { sid: string; state: string; chunks: number }[] }
 
 /**
  * `slow`: how many ms the input takes to open. `clicks`: the input hears a click on every beat at 120, at the moment the
@@ -24,7 +25,10 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
   type Session = { sid: string; state: string; from: number; chunks: Map<number, { filePath: string; durationMs: number }> };
   const { Socket } = process.getBuiltinModule('node:net'), fs = process.getBuiltinModule('node:fs'), { join } = process.getBuiltinModule('node:path');
   const RATE = 48_000, DEVICE = { deviceId: 'stand-in', label: 'Stand-in input', isDefault: true, channelCount: 1 };
-  const calls: string[] = [], sessions = new Map<string, Session>(), attaching = new Map<unknown, { operationId: unknown }>();
+  // Of the engine's calls that need an input device, those that open it: for the level meter, for a take, to measure the
+  // delay. The others list the devices, read the level, clear the clip light, or close it again. Choosing one opens nothing.
+  const OPENS_INPUT = ['audio.startInputMonitoring', 'audio.startRecording', 'audio.probeInputOnset'];
+  const calls: string[] = [], opened: string[] = [], sessions = new Map<string, Session>(), attaching = new Map<unknown, { operationId: unknown }>();
   let live: Session | undefined, made = 0, refusing = false;
   /** An event of the engine, on the connection that the recording calls came by. */
   let tellApp = (_event: string, _params: unknown): void => {};
@@ -36,7 +40,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
     else tellApp('recording.chunkFinalized', { ...cut(live), interrupted: why });
     live.state = 'stopped'; live = undefined;
   };
-  Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
+  Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, opened, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
 
   /** The moment at which the deck was at the scene's start (or would have been), and where it is at another, in frames. */
   let began = 0;
@@ -87,6 +91,9 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
         live.state = 'stopped'; live = undefined;
         return { result: { finalChunkPath: filePath, ...last } };
       }
+      // Never the engine's own answer: on a computer with an input it would listen.
+      case 'audio.probeInputOnset':
+        return { error: { code: -32000, message: 'No output', data: { code: 'NOT_AVAILABLE', details: { why: 'noOutput' } } } };
       case 'recStore.status': return { result: { state: 'ready' } };
       case 'recStore.inventory': return { result: { sessions: [...sessions.values()].map(({ sid, state }) => ({ sid, state })) } };
       case 'recStore.readSession': {
@@ -113,6 +120,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
     const onward = data.split('\n').filter(line => {
       if (!line) return false;
       const { id, method = '', params = {} } = JSON.parse(line) as Message;
+      if (OPENS_INPUT.includes(method)) opened.push(method);
       if (method === 'recStore.attach') {
         calls.push('attach');
         if (!refusing) return true;
