@@ -1,9 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import type { ElectronApplication } from '@playwright/test';
 import { arrangement, arrangeSong } from './arranged';
 import { decodeFlac } from '../../src/main/services/arranger/__tests__/flac-decode-fixture';
 import { expect, test } from './fixtures/electron-fixture';
 import { howMuch } from '../e2e-web/helpers/song-by-ear';
+import { project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { readSong, spoiled } from './player-file';
 import { allow, panel, settled, tone, tool } from './tones';
@@ -88,6 +89,44 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
     expect((await exported('Deleted by hand')).transitions, 'deleted in the tab').toBe(1);
     await expect(page.getByTestId('transition-problem')).toHaveCount(0);
+  });
+
+  test('a copy has them too, by Save As or of its folder; one that is removed there stays in the first song, with its sound', async ({ page, electronApp }, info) => {
+    test.setTimeout(180_000);
+    await allow(electronApp);
+    await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
+    await tool(page, 'set_musical_context', { bpm: 120 });
+    await service(electronApp);
+    await settled(page, 'generate_transition_options', { from: 'A', to: 'B' });
+    await tool(page, 'project_save', {});
+    const here = async (): Promise<string> => (await project(page) as unknown as { path: string }).path;
+    const made = async () => ((await tool(page, 'list_transition_pairs', { nonce: Math.random() })).pairs as Pair[])[0]!.made;
+    const inFile = async (name: string): Promise<number> => (await settled(page, 'arrangement_export', { path: info.outputDir, name, outputs: ['sasplay'] }) as { sasplay: { transitions: number } }).sasplay.transitions;
+    const open = async (path: string): Promise<void> => {
+      await tool(page, 'project_open', { path, nonce: Math.random() });
+      await expect.poll(here).toBe(path);
+    };
+    const first = await here();
+
+    await tool(page, 'project_save_as', { outputPath: info.outputPath('By Save As.sasproject') });
+    expect(await here()).not.toBe(first);
+    // The tab reads the list for the project that is open.
+    await page.getByTestId('arrangement-tab-transitions').click();
+    await expect(page.getByTestId('transitions-count')).toContainText('1 with a transition');
+    expect(await inFile('Copy')).toBe(1);
+    await tool(page, 'remove_transition_option', { option: (await made())[0]!.id });
+    expect(await inFile('Copy without')).toBe(0);
+    await open(first);
+    expect([(await made()).length, await inFile('First')]).toEqual([1, 1]);
+
+    await tool(page, 'project_close', {});
+    const folder = info.outputPath('Of its folder.sasproject');
+    cpSync(first, folder, { recursive: true });
+    await open(folder);
+    expect([(await made()).length, await inFile('Folder')]).toEqual([1, 1]);
+    await tool(page, 'remove_transition_option', { option: (await made())[0]!.id });
+    await open(first);
+    expect([(await made()).length, await inFile('First again')], 'untouched by what was done in the copies').toEqual([1, 1]);
   });
 
   test('the singing of a scene is not in what the service hears, and is in the song file', async ({ page, electronApp }, info) => {

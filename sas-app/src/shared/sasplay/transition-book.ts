@@ -17,6 +17,8 @@ type Sound = readonly [Int16Array, Int16Array];
 
 export interface TransitionSong {
   projectId: string;
+  /** What its list is filed under, when that is not `projectId`. */
+  place?: string;
   bpm: number;
   sections: TransitionSection[];
   /** All scenes of the project. */
@@ -125,6 +127,7 @@ function readPairs(text: string | null): Pairs {
 const fail = (error: string, errorCode?: string): { ok: false; error: string; errorCode?: string } => ({ ok: false, error, errorCode });
 /** The scene of the two that would be silent without its singing. */
 const voiceAlone = ({ from, to }: ScenePair): TransitionScene | undefined => [from, to].find(({ singing }) => singing === 'only');
+const filed = ({ place, projectId }: Pick<TransitionSong, 'place' | 'projectId'>): string => place ?? projectId;
 const heardName = (id: string): string => `${id}-heard`;
 
 export class TransitionBook implements SceneTransitions {
@@ -171,7 +174,7 @@ export class TransitionBook implements SceneTransitions {
   }
 
   private async listOf(song: TransitionSong): Promise<TransitionPairList> {
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     const list = await Promise.all(scenePairs(song.sections, song.scenes, song.bpm).map(async (pair): Promise<TransitionPair> => {
       const { all, chosen } = this.fitting(pairs, pair);
       const now = all.length ? await around(song, pair) : '';
@@ -195,38 +198,38 @@ export class TransitionBook implements SceneTransitions {
   list = (): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => ({ ok: true, data: await this.listOf(song) }));
 
   choose = (pair: string, option: string | null): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => {
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     const way = scenePairs(song.sections, song.scenes, song.bpm).find(({ id }) => id === pair);
     if (!way) return fail('The song has no such way from one scene to another.', 'NO_PAIR');
     if (option !== null && !this.fitting(pairs, way).all.some(({ id }) => id === option)) return fail('This transition is not there any more, or it was made for another tempo.', 'NO_OPTION');
     const now = pairs.get(pair);
     if (now && now.chosen !== option) {
       pairs.set(pair, { ...now, chosen: option });
-      await this.keep(song.projectId, pairs);
+      await this.keep(filed(song), pairs);
     }
     return { ok: true, data: await this.listOf(song) };
   });
 
   remove = (option: string): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => {
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     const [pair, now] = [...pairs].find(([, { all }]) => all.some(({ id }) => id === option)) ?? [];
     const gone = now?.all.find(({ id }) => id === option);
     if (!pair || !now || !gone) return fail('This transition is not there any more.', 'NO_OPTION');
     pairs.set(pair, { all: now.all.filter((one) => one !== gone), chosen: now.chosen === option ? null : now.chosen });
-    await this.keep(song.projectId, pairs);
+    await this.keep(filed(song), pairs);
     // Its sound is only space now: a file that cannot be deleted does no harm.
     await Promise.allSettled([this.host.store.remove(gone.id, gone.places[0]), this.host.store.remove(heardName(gone.id), gone.places[1])]);
     return { ok: true, data: await this.listOf(song) };
   });
 
-  sound = (option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>> => this.read(async ({ projectId }) => {
-    const kept = [...(await this.of(projectId)).values()].flatMap(({ all }) => all).find(({ id }) => id === option);
+  sound = (option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>> => this.read(async (song) => {
+    const kept = [...(await this.of(filed(song))).values()].flatMap(({ all }) => all).find(({ id }) => id === option);
     return kept ? { ok: true, data: await this.host.store.read(heardName(option), kept.places[1]) } : fail('This transition is not there any more.', 'NO_OPTION');
   });
 
   /** What goes into the song file: the chosen ones with their sound. `changed`: the music around one of them has changed since. */
   async bridges(song: Omit<TransitionSong, 'sound'>): Promise<{ bridges: Map<string, SongBridge>; inSong: { from: string; to: string; frames: number; times: number }[]; changed: boolean }> {
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     const bridges = new Map<string, SongBridge>();
     const inSong: { from: string; to: string; frames: number; times: number }[] = [];
     let changed = false;
@@ -250,7 +253,7 @@ export class TransitionBook implements SceneTransitions {
 
   /** How many are chosen, and how much longer the song gets by them. Reads no sound. */
   async chosen(song: Omit<TransitionSong, 'sound'>): Promise<{ count: number; frames: number }> {
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     const all = scenePairs(song.sections, song.scenes, song.bpm).flatMap((pair) => {
       const { chosen } = this.fitting(pairs, pair);
       return chosen ? [pair.inSong * Math.round(chosen.bars * chosen.bar)] : [];
@@ -349,12 +352,12 @@ export class TransitionBook implements SceneTransitions {
     const id = `transition-${Date.now().toString(36)}-${this.count}`;
     const { store } = this.host;
     const places: [string, string] = [await store.write(id, stereoWav(bridge.channels)), await store.write(heardName(id), bridgeAudition(heard, bridge, way.place.bar))];
-    const pairs = await this.of(song.projectId);
+    const pairs = await this.of(filed(song));
     pairs.set(way.id, {
       all: [...pairs.get(way.id)?.all ?? [], { id, type, bars, bar: way.place.bar, around: await around(song, way), note: notes.join(' ') || undefined, provenance: bridge.provenance, places }],
       chosen: id,
     });
-    await this.keep(song.projectId, pairs);
+    await this.keep(filed(song), pairs);
     return { ok: true, data: id };
   }
 }

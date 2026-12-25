@@ -16,9 +16,10 @@ import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget } from '../../services/core-arrangement-transport';
 import { getCurrentCoreProject } from '../../services/core-project-state';
 import { generationSignal } from '../../services/generations';
+import { replaceFile } from '../../services/song-transition-files';
 import { trialOffline } from '../../services/trial-offline';
 import { songCuts } from '../../../shared/sasplay/transition-book';
-import { coreSongTransitions, coreTransitionSong, projectKey, replaceFile } from './core-song-transitions';
+import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 
 const RATE = 48_000;
 /** A large song on a slow line. */
@@ -76,7 +77,8 @@ export const coreSongPublishHost: SongPublisherHost = {
     const song = coreTransitionSong(t, timeline);
     const songSeconds = (song.sections[song.sections.length - 1]?.end ?? 0) / RATE;
     return { ok: true, data: {
-      projectId: projectKey(t), name: getCurrentCoreProject()?.name ?? 'Song',
+      // The id in the package: its folder may be moved. Copies outside the app share the list, which harms nobody.
+      projectId: t.place?.uuid ?? t.projectId, name: getCurrentCoreProject()?.name ?? 'Song',
       length: async () => {
         const { count, frames } = await coreSongTransitions.chosen(song);
         return { seconds: songSeconds + frames / RATE, transitions: count };

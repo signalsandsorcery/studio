@@ -38,6 +38,7 @@ import { PLAY_CANCELLED } from './play-cancelled';
 import { toEveryPage, type Broadcast } from './arrangement-page-events';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { layerIdOfTrackKey, layerTrackKey } from './arranger/arrangement-planner-keys';
+import type { ProjectPlace } from './song-transition-files';
 import { arrangementBusFxRef, parseRenderPluginNotices, PLUGIN_STATE_NOT_READ_CODE, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -144,6 +145,8 @@ export interface CoreArrangementTarget {
   projectId: string;
   arrangementId: string;
   doc: CoreDocument;
+  /** The id in the package and its folder: what is kept beside the project is filed by them. */
+  place?: ProjectPlace;
 }
 
 /** The open core project's ONE arrangement, or why there is none. */
@@ -152,7 +155,7 @@ export function coreArrangementTarget(): { ok: true; target: CoreArrangementTarg
   if (!active) return { ok: false, absence: 'not-loaded', error: 'The project document is not loaded yet.' };
   const which = coreProjectArrangementId(active.doc);
   if (!which.ok) return { ok: false, absence: which.absence, error: CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence] };
-  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc } };
+  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc, place: { uuid: active.state.uuid, folder: active.state.path } } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

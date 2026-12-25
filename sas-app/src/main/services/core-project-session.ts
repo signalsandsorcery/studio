@@ -117,6 +117,7 @@ import {
 } from './core-project-state';
 import { NEW_ENGINE_FOLDER_NAME } from './new-project-engine';
 import { enginesEnded } from './engine-gone';
+import type { ProjectPlace } from './song-transition-files';
 import { chooseCopyQuestion, IDENTITY_BUSY_REOPEN_DELAYS_MS, identityRow, resolveIdentityRefusal, type CoreIdentity, type IdentityRow } from './core-identity';
 import { coreAppDataBeforeClose, coreAppDataClient, coreAppDataOnClose, coreAppDataOnEvent } from './core-app-data';
 import { onFreshCoreDocumentId, type PushGateDeps } from './core-cloud-identity';
@@ -221,6 +222,8 @@ export interface CoreProjectSessionDeps {
   deferBusyRetry?(): boolean;
   /** S-496: a fresh cloud documentId (reidentified, Save As, resolveIdentity keep:false): drop its sync state. */
   freshDocumentId?(documentId: string): void;
+  /** The same moment, for what is kept beside a project on this computer: the copy begins with what its original had. */
+  copiedProject?(from: ProjectPlace, to: ProjectPlace): void;
   /**
    * S-502 (S7): the arrangement session moved (an open adopted, or a close finished): the arrangement client forgets
    * its heads, and after an open the in-flight remote chunk is re-sent and the song lyrics reconciled (D28).
@@ -1045,7 +1048,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     patch.uuid = notice.projectId as string;
     // N6: a re-identified copy holds its id alone: the identity block says `ok` (the next snapshot confirms it).
     patch.identity = { state: 'ok', why: null, copiedFrom: typeof notice.copiedFrom === 'string' ? notice.copiedFrom : cur.uuid, retryable: false, otherPath: null, errno: null };
-    freshDocumentId(d, notice.projectId as string);
+    freshDocumentId(d, notice.projectId as string, cur.path, { uuid: patch.identity.copiedFrom ?? cur.uuid, folder: cur.path });
   }
   updateCurrentCoreProject(patch);
   if (reidentified) {
@@ -1260,12 +1263,13 @@ function cancelCommitRefresh(): void {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** A fresh cloud documentId for the open project: its cloud sync state starts empty (never the original's). */
-function freshDocumentId(d: CoreProjectSessionDeps, documentId: string): void {
+function freshDocumentId(d: CoreProjectSessionDeps, documentId: string, folder: string, from: ProjectPlace): void {
   try {
     d.freshDocumentId?.(documentId);
   } catch (err) {
     d.warn(`[CoreProject] dropping the cloud sync state of ${documentId} failed: ${message(err)}`);
   }
+  d.copiedProject?.(from, { uuid: documentId, folder });
 }
 
 function cancelBusyReopen(): void {
@@ -1401,7 +1405,7 @@ export function adoptResolvedIdentity(projectId: string, identity: CoreIdentity 
   const patch: Partial<CoreProjectState> = { identity };
   if (projectId !== cur.uuid) {
     patch.uuid = projectId;
-    freshDocumentId(d, projectId);
+    freshDocumentId(d, projectId, cur.path, { uuid: cur.uuid, folder: cur.path });
   }
   updateCurrentCoreProject(patch);
   try {
@@ -1745,7 +1749,7 @@ async function adopt(
   // S-496 (§8.3): the open re-identified a copy (`reidentified` in its notices): the fresh id starts with no cloud
   // sync state, exactly like a Save As. `identityUnavailable` among them is engine-wide.
   for (const n of reply.notices) {
-    if (n.kind === 'reidentified') freshDocumentId(d, state.uuid);
+    if (n.kind === 'reidentified') freshDocumentId(d, state.uuid, pkg, { uuid: typeof n.copiedFrom === 'string' ? n.copiedFrom : state.uuid, folder: pkg });
     if (n.kind === 'identityUnavailable' && coreIdentityUnavailable() === null) {
       setCoreIdentityUnavailable(typeof n.why === 'string' && n.why !== '' ? n.why : 'no project registry');
     }
@@ -2220,7 +2224,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   }
   d.document?.movedTo(newId, full?.ok ? full.data.raw : undefined);
   // S-496 (§8.2): the copy is a new cloud document: it starts with no cloud sync state (the source keeps its own).
-  if (r.data.projectId !== cur.uuid) freshDocumentId(d, r.data.projectId);
+  if (r.data.projectId !== cur.uuid) freshDocumentId(d, r.data.projectId, newPath, { uuid: cur.uuid, folder: cur.path });
   d.applyBinding({ projectId: newId, projectName: next?.name ?? cur.name, path: newPath });
   adoptSavedCopy(newId, mark);
   d.emitSwitched(newId, true);
@@ -2787,6 +2791,10 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
       } catch (err) {
         console.warn(`[CoreProject] could not drop the in-flight arrangement chunks of ${documentId}: ${message(err)}`);
       }
+    },
+    copiedProject: (from, to): void => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      void (require('./song-transition-files') as typeof import('./song-transition-files')).copyTransitions(from, to).catch((err: unknown) => console.warn(`[CoreProject] the copy ${to.uuid} begins without its transitions: ${message(err)}`));
     },
     intentSession: (kind: 'opened'): void => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
