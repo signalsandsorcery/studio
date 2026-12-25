@@ -28,7 +28,7 @@ import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
 import type { RecordedPass } from '../../shared/recording-gap';
 import { currentCoreWrite } from './core-write-store';
-import { TAKE_KEPT, TAKE_NO_MORE_CHANGES } from '../../shared/take-refused';
+import { TAKE_KEPT, TAKE_NO_MORE_CHANGES, TAKE_NOT_WRITTEN } from '../../shared/take-refused';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -529,11 +529,14 @@ function refusedWords(code: string): string {
     case 'ATTACH_ALREADY_CLAIMED':
       return 'This take is on a track already.';
     case 'IMPORT_FAILED':
-      return `The take could not be written into the project. ${TAKE_KEPT} Make sure that the project's disk is connected and may be written, then add it from there.`;
+      return TAKE_NOT_WRITTEN;
     default:
       return `The take could not be added to the track. ${TAKE_KEPT} Try to add it from there.`;
   }
 }
+
+/** A folder that may not be written is opened again by a person, so the take can go in then, whatever the engine expects. */
+const mayTryAgain = (retryable: unknown, details: unknown): boolean => retryable === true || record(details)?.cause === 'notAllowed';
 
 /** An attach outcome (`inserted` / `refused` / `abandoned`) as a result. */
 function outcome(o: unknown, clipId: string): StoreAttachResult | null {
@@ -543,7 +546,7 @@ function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   if (r.kind === 'refused') {
     const code = typeof r.code === 'string' ? r.code : 'ATTACH_REFUSED';
     console.warn(`[CoreRecordingStore] attach refused: ${code}${typeof r.reason === 'string' ? ` (${r.reason})` : ''}`);
-    return { ok: false, error: refusedWords(code), errorCode: code, retryable: r.retryable === true && code !== NO_CHANGES, uncertain: false };
+    return { ok: false, error: refusedWords(code), errorCode: code, retryable: code !== NO_CHANGES && mayTryAgain(r.retryable, r.details), uncertain: false };
   }
   if (r.kind === 'abandoned') {
     return { ok: false, error: `the attach was abandoned (${typeof r.why === 'string' ? r.why : 'unknown'})`, errorCode: 'ATTACH_ABANDONED', retryable: true, uncertain: false };
@@ -602,9 +605,9 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
     result = await readBack(operationId, clipId);
   } else if (r.errorCode === PENDING) {
     result = { ok: false, error: "The project's disk went away while the take was being added. Connect it again, then look at the track before you add the take once more.", errorCode: PENDING, retryable: false, uncertain: true };
-  } else if (r.errorCode === NO_CHANGES || r.errorCode === 'ATTACH_OTHER_PROJECT') {
+  } else if (r.errorCode === NO_CHANGES || r.errorCode === 'ATTACH_OTHER_PROJECT' || r.errorCode === 'IMPORT_FAILED') {
     console.warn(`[CoreRecordingStore] attach refused: ${r.errorCode} (${r.error})`);
-    result = { ok: false, error: refusedWords(r.errorCode), errorCode: r.errorCode, retryable: false, uncertain: false };
+    result = { ok: false, error: refusedWords(r.errorCode), errorCode: r.errorCode, retryable: r.errorCode === 'IMPORT_FAILED' && mayTryAgain(r.retryable, r.details), uncertain: false };
   } else {
     const why = record(r.details)?.why;
     result = { ok: false, error: r.error ?? 'the attach failed', errorCode: r.errorCode, retryable: r.retryable, uncertain: false, ...(typeof why === 'string' ? { why } : {}) };

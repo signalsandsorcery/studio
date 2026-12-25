@@ -245,7 +245,7 @@ function OpeningTakes(): React.ReactElement | null {
               {refusal.code === 'ATTACH_OTHER_PROJECT' ? 'Add it here too' : 'Try again'}
             </button>
           )}
-          {refusal.code === 'READ_ONLY' && (
+          {(refusal.code === 'READ_ONLY' || refusal.code === 'IMPORT_FAILED') && (
             <button type="button" className="underline" disabled={busy} onClick={() => window.dispatchEvent(new CustomEvent('project:save-as-shortcut'))} data-testid="pending-takes-save-as">
               Save As…
             </button>

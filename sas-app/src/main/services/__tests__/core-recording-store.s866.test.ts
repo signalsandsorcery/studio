@@ -291,6 +291,23 @@ describe('attach and settle', () => {
     });
   });
 
+  it.each([
+    ['as the outcome', { ok: true, data: { outcome: { kind: 'refused', code: 'IMPORT_FAILED', reason: 'audio: Permission denied (os error 13)', retryable: false, details: { cause: 'notAllowed' } } } }],
+    ['at the door', { ok: false, error: 'audio: Permission denied (os error 13)', errorCode: 'IMPORT_FAILED', retryable: false, details: { cause: 'notAllowed' } }],
+  ])('a folder that is closed, told %s: the take can be added again once it is open, and Save As is a way on now', async (_, answer) => {
+    let closed = true;
+    happyCore({ 'recStore.attach': (p) => (closed ? answer : { ok: true, data: { operationId: p.operationId, outcome: { kind: 'inserted', clipId: p.clipId } } }) });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    const take = storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!;
+    expect(await attachStoreChunk(take, TRACK, 0)).toEqual({
+      ok: false, errorCode: 'IMPORT_FAILED', retryable: true, uncertain: false,
+      error: 'The take could not be written into the project. It is kept under "Recorded takes". Make sure that the project\'s disk is connected and may be written, then try again. Or Save As… keeps everything in another place, and the take can be added there.',
+    });
+    closed = false;
+    expect(await attachStoreChunk(take, TRACK, 0)).toMatchObject({ ok: true });
+  });
+
   it('a take whose project went away while it was added may be on its track: the outcome is not known', async () => {
     happyCore({ 'recStore.attach': () => ({ ok: false, error: 'append intents.jsonl: (os error 21); the next open of the project settles it', errorCode: 'ATTACH_PENDING', retryable: false }) });
     await startStoreTake('core:/p', '', {});

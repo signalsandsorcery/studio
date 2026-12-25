@@ -285,6 +285,7 @@ describe('PendingTakesPanel', () => {
       fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
     });
     expect(screen.getByTestId('pending-takes-refusal').textContent).toContain(message);
+    expect(screen.getByTestId('pending-takes-save-as').textContent).toBe('Save As…');
     if (!retryable) {
       expect(screen.queryByTestId('pending-takes-add-again')).toBeNull();
       return;
@@ -357,7 +358,7 @@ describe('PendingTakesPanel', () => {
     // Not even a list that can not be read just now hides them.
     answers.recording_sessions = () => ({ success: false, message: 'busy', error: 'X' });
     await changed();
-    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try again');
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try againSave As…');
     answers.recording_sessions = (p) => (p.sessionId ? ok({ sid: SID, state: 'stopped', chunks: [{ chunkIndex: 2, attached: true, trackName: 'Pad' }] }) : real(p));
     await changed();
     expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
