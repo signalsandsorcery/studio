@@ -1,0 +1,117 @@
+{
+ "about": "How loud a scene's own file is: brought to -14 dB, never so far that its peak passes -0.3 dB. The same cases hold for every engine that writes the file. Each case is one sound on both channels.",
+ "rule": "gain = min(100, 10^(-14/20) / (level + 2/32768), 10^(-0.3/20) / peak); level = the mean over blocks of 2048 frames (the last one shorter) of each block's root mean square; nothing is cut",
+ "sampleRate": 48000,
+ "frames": 96000,
+ "tone": "amplitude * sin(2 * pi * (i + 0.5) / 48), i = the frame within the note; notes add up",
+ "toleranceDb": 0.05,
+ "cases": [
+  {
+   "name": "one short note in two seconds of silence",
+   "notes": [
+    {
+     "start": 0,
+     "frames": 4800,
+     "amplitude": 0.5
+    }
+   ],
+   "heldByPeak": true,
+   "gainDb": 5.74,
+   "peakDb": -0.3,
+   "before": {
+    "gainDb": 20.19,
+    "framesCut": 4400
+   }
+  },
+  {
+   "name": "a short loud note over a quiet one",
+   "notes": [
+    {
+     "start": 0,
+     "frames": 96000,
+     "amplitude": 0.05
+    },
+    {
+     "start": 48000,
+     "frames": 2400,
+     "amplitude": 0.6
+    }
+   ],
+   "heldByPeak": true,
+   "gainDb": 3.46,
+   "peakDb": -0.3,
+   "before": {
+    "gainDb": 12.21,
+    "framesCut": 1800
+   }
+  },
+  {
+   "name": "a note that is louder than full scale",
+   "notes": [
+    {
+     "start": 24000,
+     "frames": 4800,
+     "amplitude": 1.5
+    }
+   ],
+   "heldByPeak": true,
+   "gainDb": -3.8,
+   "peakDb": -0.3,
+   "before": {
+    "gainDb": 10.05,
+    "framesCut": 4000
+   }
+  },
+  {
+   "name": "half of the scene is sound",
+   "notes": [
+    {
+     "start": 0,
+     "frames": 48000,
+     "amplitude": 0.2
+    }
+   ],
+   "heldByPeak": false,
+   "gainDb": 8.94,
+   "peakDb": -5.05,
+   "before": {
+    "gainDb": 8.94,
+    "framesCut": 0
+   }
+  },
+  {
+   "name": "quiet from start to end",
+   "notes": [
+    {
+     "start": 0,
+     "frames": 96000,
+     "amplitude": 0.01
+    }
+   ],
+   "heldByPeak": false,
+   "gainDb": 28.94,
+   "peakDb": -11.08,
+   "before": {
+    "gainDb": 28.94,
+    "framesCut": 0
+   }
+  },
+  {
+   "name": "loud from start to end",
+   "notes": [
+    {
+     "start": 0,
+     "frames": 96000,
+     "amplitude": 0.9
+    }
+   ],
+   "heldByPeak": false,
+   "gainDb": -10.08,
+   "peakDb": -11.01,
+   "before": {
+    "gainDb": -10.08,
+    "framesCut": 0
+   }
+  }
+ ]
+}

@@ -3,7 +3,7 @@
  * - the scene's own bars, once, from silence: the loop markers are not read and no tail is added;
  * - every track and panel, muted or not, with its effects, curves, ducking and Motion; of alternatives, the first unmuted;
  * - the master's effects and volume are left out;
- * - brought to -14 dB (RMS) and held under -0.3 dB, then the scene's own level on top; 24-bit stereo.
+ * - brought to -14 dB (RMS), or as near to it as its own peak allows: nothing goes over -0.3 dB and nothing is cut; then the scene's own level on top; 24-bit stereo.
  */
 import { buildWav, decodeSamples, encodeSamples, parseWavHeader } from '../../shared/audio/loop-wav';
 import { toAnimations } from '../../shared/audio/animations';
@@ -53,14 +53,17 @@ export function sceneWav(left: Float32Array, right: Float32Array, levelDb: numbe
     }
   }
   const rms = levels.reduce((sum, x) => sum + x, 0) / Math.max(1, levels.length);
-  const gain = Math.min(100, dbToLinear(TARGET_DB) / (rms + 2 / 32768));
   const ceiling = dbToLinear(CEILING_DB);
+  let peak = 0;
+  for (const channel of [left, right]) for (const x of channel) peak = Math.max(peak, Math.abs(x));
+  // A sparse scene has a small level and a high peak. Brought to the level all the same, its top would be cut off, and it buzzes.
+  const gain = Math.min(100, dbToLinear(TARGET_DB) / (rms + 2 / 32768), peak > 0 ? ceiling / peak : Infinity);
   const level = dbToLinear(levelDb);
   const samples = new Float64Array(left.length * 2);
   for (let i = 0; i < left.length; i += 1) {
     [left[i], right[i]].forEach((x, c) => {
       if (!Number.isFinite(x)) throw Error('The sound could not be worked out.');
-      samples[i * 2 + c] = Math.min(ceiling, Math.max(-ceiling, x * gain)) * level;
+      samples[i * 2 + c] = x * gain * level;
     });
   }
   const fmt = { audioFormat: 1, channels: 2, sampleRate, byteRate: sampleRate * 6, blockAlign: 6, bitsPerSample: 24, dataStart: 44, dataSize: samples.length * 3, fmtChunkSize: 16 };
