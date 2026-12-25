@@ -72,6 +72,11 @@ export function withSaveTime(n: CoreProjectNotice, timeOf: (generation: number) 
   return at === null ? n : { ...n, savedAt: at };
 }
 
+/** The same notice with how many later edits the engine took from the log of edits onto that save. */
+export function withLaterEdits(n: CoreProjectNotice, replayed: number | undefined): CoreProjectNotice {
+  return n.kind === 'fellBack' && replayed ? { ...n, laterEdits: replayed } : n;
+}
+
 /** The same notice with the folder of the damaged save's files, when the engine kept them (in the project's trash). */
 export function withKeptFolder(n: CoreProjectNotice, trash: string): CoreProjectNotice {
   return n.kind === 'fellBack' && count(n.keptAside) > 0 ? { ...n, keptIn: trash } : n;
@@ -497,7 +502,7 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return {
         severity: 'warning',
         title: 'The last save was damaged',
-        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
+        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}${typeof n.laterEdits === 'number' ? `, and brought back ${n.laterEdits === 1 ? '1 edit' : `${n.laterEdits} edits`} made after it` : ''}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
         sticky: false,
         untilClosed: true,
         ...(typeof n.keptIn === 'string' ? { folder: n.keptIn } : {}),

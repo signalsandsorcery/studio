@@ -515,6 +515,17 @@ describe('modes, notices and banners (S2, S3)', () => {
     }
   });
 
+  it.each([[1, '1 edit'], [12, '12 edits']])('a damaged save, and the engine took %i later edit(s) from the log: the notice says so', async (replayed, words) => {
+    const [picked, real] = pkg('K.sasproject', 'u-k');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real, { replayed, notices: [{ kind: 'fellBack', generation: 2 }, { kind: 'repaired', why: 'x' }] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-k', 'K') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true });
+    expect(h.toasts).toContainEqual(expect.objectContaining({ message: expect.stringMatching(new RegExp(`opened the one before it, and brought back ${words} made after it\\. Look whether`)) }));
+  });
+
   it('a damaged save whose time is not known: the same sentence without one', () => {
     expect(noticeBanner({ kind: 'fellBack', generation: 2 })?.message).toMatch(/opened the one before it\. /);
   });

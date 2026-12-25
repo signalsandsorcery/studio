@@ -69,6 +69,7 @@ import {
   saveReadOnlyMessage,
   stickyBanner,
   withKeptFolder,
+  withLaterEdits,
   withSaveTime,
   withConvertedSceneNames,
   withStemPluginNames,
@@ -1666,7 +1667,7 @@ async function adopt(
     // S-504 (D31 B2): only when the core sent one, so a core before track B leaves the state as it was.
     ...((head.data.openEpoch ?? reply.openEpoch) !== undefined ? { openEpoch: head.data.openEpoch ?? reply.openEpoch } : {}),
     committed: reply.committed,
-    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withKeptFolder(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), path.join(pkg, 'trash'))), head.data.refused)),
+    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
     setAside: readSetAsideOf(d, pkg),
     // S-533: the busy retry reopens the package in place, and the core does not send its playback notices again.
     ...(prior?.path === pkg && prior.playbackIssues && prior.playbackIssues.length > 0 ? { playbackIssues: prior.playbackIssues } : {}),
