@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { SongPublisher } from '../sasplay/song-publisher';
+import { refusalWords, SongPublisher } from '../sasplay/song-publisher';
+import { MOST_SONG_BYTES, MOST_SONG_SECONDS } from '../types/song-publish.types';
 
 const ID = 'abcdefghij012345';
 const publish = async (answer: object): Promise<string> => {
@@ -141,5 +142,47 @@ describe('how a published song is', () => {
   it('is gone only when the site says so', async () => {
     expect(await ask(async () => Response.json({}, { status: 404 }))).toMatchObject({ ok: true, data: { state: 'gone' } });
     expect(await ask(async () => Response.json({}, { status: 401 }))).toMatchObject({ ok: false, errorCode: 'SIGNED_OUT' });
+  });
+});
+
+describe('size and duration limits', () => {
+  const publisherFor = (plannedSeconds: number, make: () => Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }>) => {
+    const request = jest.fn(async () => Response.json({ id: ID }, { status: 201 }));
+    const publisher = new SongPublisher({
+      song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', length: async () => ({ seconds: plannedSeconds, transitions: 0 }), make } }),
+      signedIn: async () => true, online: () => true, origin: () => 'https://service.test', request,
+      list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+    });
+    return { publisher, request };
+  };
+
+  it('refuses a song longer than 30 minutes before rendering it', async () => {
+    const make = jest.fn(async () => ({ bytes: new Uint8Array(3), seconds: MOST_SONG_SECONDS + 1, changed: false }));
+    const { publisher, request } = publisherFor(MOST_SONG_SECONDS + 1, make);
+    const reply = await publisher.publish({ title: 'Long', listed: false }, () => undefined, new AbortController().signal);
+    expect(reply).toMatchObject({ ok: false, errorCode: 'TOO_LONG', error: expect.stringContaining('30 minutes') });
+    expect(make).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('accepts a song between 16 MB and 64 MB and under 30 minutes', async () => {
+    const fakeBytes = { length: 20 * 1024 ** 2 } as Uint8Array<ArrayBuffer>;
+    const { publisher, request } = publisherFor(180, async () => ({ bytes: fakeBytes, seconds: 180, changed: false }));
+    const reply = await publisher.publish({ title: 'Medium', listed: false }, () => undefined, new AbortController().signal);
+    expect(reply).toMatchObject({ ok: true, data: { song: { id: ID } } });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a song larger than 64 MB without sending it', async () => {
+    const fakeBytes = { length: MOST_SONG_BYTES + 1 } as Uint8Array<ArrayBuffer>;
+    const { publisher, request } = publisherFor(600, async () => ({ bytes: fakeBytes, seconds: 600, changed: false }));
+    const reply = await publisher.publish({ title: 'Huge', listed: false }, () => undefined, new AbortController().signal);
+    expect(reply).toMatchObject({ ok: false, errorCode: 'TOO_LARGE', error: expect.stringContaining('64 MB') });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('explains server size and length refusals in plain words', () => {
+    expect(refusalWords(422, 'song_too_long')).toContain('30 minutes');
+    expect(refusalWords(413, 'song_too_large')).toContain('64 MB');
   });
 });

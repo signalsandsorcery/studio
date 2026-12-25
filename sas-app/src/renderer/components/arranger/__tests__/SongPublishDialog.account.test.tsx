@@ -39,3 +39,11 @@ it('a site that could not be asked after publishing can be asked again', async (
   await waitFor(() => expect(screen.getByTestId('publish-state').textContent).toBe('It plays now.'));
   expect(screen.queryByTestId('publish-ask-again')).toBeNull();
 });
+it('shows both the 64 MB and 30 minute limits and warns above 30 minutes', async () => {
+  const context = async () => ({ ok: true as const, data: { title: 'Long Song', seconds: 1860, transitions: 0, signedIn: true, songs: [] } });
+  render(<SongPublishDialog publishing={{ context } as unknown as SongPublishing} arrangementName="Long Song" onClose={jest.fn()} />);
+  const size = await screen.findByTestId('publish-size');
+  expect(size.textContent).toContain('64 MB');
+  expect(size.textContent).toContain('30 minutes');
+  expect(size.textContent).toContain('longer than 30 minutes');
+});
