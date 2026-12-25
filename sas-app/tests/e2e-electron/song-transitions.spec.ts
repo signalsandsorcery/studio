@@ -5,7 +5,7 @@ import { arrangement, arrangeSong } from './arranged';
 import { decodeFlac } from '../../src/main/services/arranger/__tests__/flac-decode-fixture';
 import { expect, test } from './fixtures/electron-fixture';
 import { howMuch } from '../e2e-web/helpers/song-by-ear';
-import { project } from '../flows/studio-page';
+import { project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { readSong, spoiled } from './player-file';
 import { allow, panel, settled, tone, tool } from './tones';
@@ -132,18 +132,20 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     expect([(await made()).length, await inFile('First again')], 'untouched by what was done in the copies').toEqual([1, 1]);
   });
 
-  test('the singing of a scene is not in what the service hears, and is in the song file', async ({ page, electronApp }, info) => {
+  for (const [where, singers] of [['in a panel of its own', SINGERS], ['on one bus with the band', SYNTH]] as const) test(`the singing of a scene, ${where}, is not in what the service hears, and is in the song file`, async ({ page, electronApp }, info) => {
     test.setTimeout(120_000);
     await allow(electronApp);
     const [BAND, VOICE] = [600, 1700];
-    await tool(page, 'plugin_enable', { pluginId: SINGERS });
+    if (singers === SINGERS) await tool(page, 'plugin_enable', { pluginId: SINGERS });
     await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool', async (name, sceneId) => {
       if (name !== 'B') return;
       const file = info.outputPath('voice.wav');
       writeFileSync(file, tone(VOICE, 0.1));
-      const { id } = await panel(page, SINGERS, sceneId, 'createTrack', { name: 'Ann', role: 'lead' }) as { id: string };
-      await panel(page, SINGERS, sceneId, 'setTrackInstrumentSampler', id, { name: 'Ann', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
-      await panel(page, SINGERS, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] });
+      const { id } = await panel(page, singers, sceneId, 'createTrack', { name: 'Ann', role: singers === SYNTH ? 'vocals' : 'lead' }) as { id: string };
+      await panel(page, singers, sceneId, 'setTrackInstrumentSampler', id, { name: 'Ann', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+      await panel(page, singers, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] });
+      // Its own level gives the panel a bus, which all its tracks go through.
+      if (singers === SYNTH) await panel(page, SYNTH, sceneId, 'setPanelBusVolume', sceneId, -1);
     });
     await tool(page, 'set_musical_context', { bpm: 120 });
     await service(electronApp);
