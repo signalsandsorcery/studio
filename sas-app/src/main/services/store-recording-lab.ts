@@ -50,6 +50,14 @@ export const STORE_RECORDING_TOOLS: readonly string[] = [
   'recording_get_input_level',
 ];
 
+/** Those that only read. They answer on a read-only project too: a take that the project could not take is looked for there. */
+export const STORE_RECORDING_READS: ReadonlySet<string> = new Set([
+  'recording_get_input_level',
+  'recording_sessions',
+  'recording_store_status',
+  'recording_tracks',
+]);
+
 /** The Settings IPC doors the switch serves on a core project (refused in the preview's words otherwise). */
 export const STORE_RECORDING_IPC_CHANNELS: readonly string[] = [
   'audioDevice:setInput',

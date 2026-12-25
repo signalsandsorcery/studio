@@ -12,6 +12,7 @@ import { useBinding } from '../contexts/BindingContext';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { storeRecordingLabInRenderer } from './RecordingPreviewNotice';
 import { readRecordingTracks, runStoreTool, type RecordingTrack, type StoreToolAnswer } from '../utils/store-recording-ui';
+import { plainError } from '../../shared/plain-error';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
 
 interface Part {
@@ -81,7 +82,7 @@ function OpeningTakes(): React.ReactElement | null {
   const [takes, setTakes] = useState<PendingTake[] | null>(null);
   const [tracks, setTracks] = useState<RecordingTrack[]>([]);
   const [hidden, setHidden] = useState(false);
-  const [refusal, setRefusal] = useState<StoreToolAnswer | null>(null);
+  const [refusal, setRefusal] = useState<(StoreToolAnswer & { ofRead?: true }) | null>(null);
   const [busy, setBusy] = useState(false);
   /** The part whose refusal is shown, when adding it once more may help. */
   const [again, setAgain] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
@@ -104,7 +105,8 @@ function OpeningTakes(): React.ReactElement | null {
       if (request !== latestRead.current) return null;
       if (!inv.ok) {
         if (inv.code === 'UNSUPPORTED_IN_LEGACY_PROJECT') setHidden(true);
-        else setRefusal(inv);
+        // What was refused to the musician stays: it says where the take is.
+        else setRefusal((now) => now ?? { ...inv, ofRead: true });
         return null;
       }
       for (const s of Array.isArray(inv.data.sessions) ? inv.data.sessions : []) {
@@ -143,7 +145,7 @@ function OpeningTakes(): React.ReactElement | null {
     // #575: read again when the project's document changes (it opened, a take was attached, a session changed): the
     // first read can run before the project is open, and its refusal would stay on screen (an action's own refusal is
     // kept: that path never clears it).
-    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => { setRefusal(null); setAgain(null); void load(); });
+    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => { setRefusal((now) => (now?.ofRead ? null : now)); void load(); });
     // #575: a take that just stopped (from the Recorder, an agent or the CLI) shows without pressing Refresh. The event
     // comes when the stop is accepted, before the store has finished the session, so the first read can still say
     // "Still recording": read again, about once a second, until no take is still recording (bounded).
@@ -161,6 +163,14 @@ function OpeningTakes(): React.ReactElement | null {
     const offStop = windowDomainEvents()?.onDomainEvent?.('recording:stopped', () => void settle()) ?? ((): void => undefined);
     return () => { alive = false; latestRead.current = null; window.removeEventListener('sas:freeze-changed', onFreeze); offDoc(); offStop(); };
   }, [lab, load]);
+
+  // Added meanwhile, by a command perhaps: there is nothing left to say or to try.
+  useEffect(() => {
+    if (!again || !takes) return;
+    if (takes.some(({ sid, parts }) => sid === again.sid && parts.some((p) => p.chunkIndex === again.chunkIndex && !p.attached))) return;
+    setAgain(null);
+    setRefusal(null);
+  }, [again, takes]);
 
   const act = async (step: () => Promise<StoreToolAnswer | null>): Promise<void> => {
     setBusy(true);
@@ -224,7 +234,7 @@ function OpeningTakes(): React.ReactElement | null {
       ))}
       {refusal && (
         <div role="alert" className="text-xs text-red-300 space-y-1" data-testid="pending-takes-refusal">
-          <p>{refusal.message}</p>
+          <p>{refusal.code === 'read_only_project' ? plainError(refusal.message) : refusal.message}</p>
           {out && <p data-testid="pending-takes-way-out">{out}</p>}
           {again && refusal.why !== 'storeBlocked' && (
             <button type="button" className="underline" disabled={busy} onClick={() => void attach(again.sid, again.chunkIndex, again.trackId)} data-testid="pending-takes-add-again">

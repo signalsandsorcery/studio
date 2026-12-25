@@ -309,6 +309,39 @@ describe('PendingTakesPanel', () => {
     expect(screen.getByTestId('pending-takes-refusal').textContent).toBe(message);
   });
 
+  it('a refused take keeps its words and Try again when the project changes, until it is on its track', async () => {
+    const subs = new Map<string, () => void>();
+    const w = window as unknown as { electronAPI: { tools: unknown; events?: unknown } };
+    w.electronAPI.events = { onDomainEvent: (type: string, cb: () => void) => { subs.set(type, cb); return () => subs.delete(type); } };
+    const changed = () => act(async () => { subs.get('core:document-changed')?.(); });
+    const { recording_sessions: real } = answers;
+    answers.recording_attach = () => ({ success: false, message: 'It is kept.', error: 'IMPORT_FAILED', remediation: { retryable: true } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    await changed();
+    // Not even a list that can not be read just now hides them.
+    answers.recording_sessions = () => ({ success: false, message: 'busy', error: 'X' });
+    await changed();
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try again');
+    answers.recording_sessions = (p) => (p.sessionId ? ok({ sid: SID, state: 'stopped', chunks: [{ chunkIndex: 2, attached: true, trackName: 'Pad' }] }) : real(p));
+    await changed();
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+    delete w.electronAPI.events;
+  });
+
+  it('a project that can only be read says so without its path', async () => {
+    answers.recording_attach = () => ({ success: false, message: "'recording_attach' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toMatch(/^This project can only be read just now, so nothing was changed\. [^/]+$/);
+  });
+
   it('a storeFull refusal shows its way out', async () => {
     answers.recording_attach = () => ({ success: false, message: 'the store is full', error: 'RECORDING_REFUSED', details: { why: 'storeFull' } });
     await mounted();

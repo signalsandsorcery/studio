@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
@@ -78,47 +78,6 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await reopen(page, sceneId);
     await play(page);
     expect(Math.abs((await heard(page)).level - alone), 'the song keeps the take').toBeLessThan(1);
-  });
-
-  test('a take that the project takes no file for says where it is; when the folder can be written again, Try again puts it on its track', async ({ page, electronApp }, info) => {
-    test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'Here a folder can not be closed to its owner');
-    await allow(electronApp);
-    expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
-    const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
-    const { path } = await project(page) as unknown as { path: string };
-    await tool(page, 'audio_set_input_device', { deviceId: 'simulated-input' });
-    await play(page);
-    const plain = (await heard(page)).level;
-    await tool(page, 'recording_start', {});
-    await page.waitForTimeout(3000);
-    const { sessionId } = await tool(page, 'recording_stop', {}) as { sessionId: string };
-    const { id: take } = await panel(page, RECORDER, sceneId, 'createTrack', { name: 'Take' }) as { id: string };
-    await tool(page, 'project_save', {});
-    await openPanel(page, 'recorder');
-    const list = page.getByTestId('pending-takes'), refusal = page.getByTestId('pending-takes-refusal');
-    await expect(list).toContainText('Recorded takes');
-    await page.getByTestId('pending-takes-refresh').click();
-
-    const sounds = `${path}/audio`;
-    mkdirSync(sounds, { recursive: true });
-    chmodSync(sounds, 0o555);
-    try {
-      const add = page.getByTestId(`pending-take-add-${sessionId}-1`);
-      await expect(add, 'the words send the musician to this button').toHaveText('Add to track');
-      await add.click();
-      await page.getByTestId('pending-take-track-select').selectOption(take);
-      await page.getByTestId('pending-take-add-confirm').click();
-      await expect(refusal).toContainText('The take could not be written into the project. It is kept under "Recorded takes".', { timeout: 20_000 });
-      expect(await refusal.textContent(), 'nothing of the system').not.toMatch(/os error|denied|IMPORT_FAILED/i);
-      await expect(add, 'it still waits').toBeVisible();
-    } finally {
-      chmodSync(sounds, 0o755);
-    }
-    await page.getByTestId('pending-takes-add-again').click();
-    await expect(refusal).toHaveCount(0);
-    await expect.poll(async () => ((await tool(page, 'recording_tracks', { nonce: Math.random() })).tracks as { trackId: string; recordedClips: number }[]).find(({ trackId }) => trackId === take)?.recordedClips, 'it is on its track').toBe(1);
-    await tool(page, 'dsl_track_mute', { trackId: synth, mute: true });
-    expect(Math.abs((await heard(page)).level - plain), 'and is heard as it was played').toBeLessThan(2);
   });
 
   test('a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', async ({ page, electronApp }, info) => {

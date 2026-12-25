@@ -96,6 +96,16 @@ describe('the store tools through the registry', () => {
     for (const name of READS) expect(listed).toContain(name);
   });
 
+  it('a project that can only be read still says which takes wait; adding one is refused', async () => {
+    process.env[STORE_RECORDING_ENV] = '1';
+    process.env.SAS_REQUIRE_ISOLATED_HOME = '1';
+    registry.register({ name: 'recording_attach', description: 'x', inputSchema: { type: 'object', properties: {}, required: [] }, handler: legacy } as ToolDefinition);
+    setCurrentCoreProject({ ...coreState(), readOnly: true, readOnlyWhy: 'a write failed' });
+    for (const name of READS) expect(await registry.execute(name, {}, { provenance: 'agent' })).toMatchObject({ success: true });
+    expect(await registry.execute('recording_attach', {}, { provenance: 'agent' })).toMatchObject({ success: false, error: 'read_only_project' });
+    expect(mockRan).toEqual(READS);
+  });
+
   it('on, no project open: refused, saying to open a project (D-878, D-872), and listed as unavailable', async () => {
     process.env[STORE_RECORDING_ENV] = '1';
     process.env.SAS_REQUIRE_ISOLATED_HOME = '1';
