@@ -79,7 +79,8 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     const bytes = Buffer.from(sent!.bytes, 'base64');
     const song = readSong(bytes);
     expect(spoiled(song)).toEqual([]);
-    expect(Object.values(song.manifest.song.scenes).map(({ displayName }) => displayName).sort()).toEqual(['A', 'B']);
+    // A scene that the arrangement plays twice has a number the second time.
+    expect([...new Set(Object.values(song.manifest.song.scenes).map(({ displayName }) => displayName.replace(/ \(\d\)$/, '')))].sort()).toEqual(['A', 'B']);
     expect(Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR)).toHaveLength(1);
     const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'Night Drive', outputs: ['sasplay'] }) as { sasplay: { path: string } };
     expect(bytes.equals(readFileSync(sasplay.path)), 'the very file that an export writes').toBe(true);
@@ -94,14 +95,14 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     await page.getByTestId('arrangement-publish').click();
     await expect(page.getByTestId('publish-songs')).toContainText('Night Drive');
     await expect(page.getByTestId('publish-account')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
 
     // Somebody else at this computer sees whose songs these are, and not the songs.
     await signInAs(electronApp, 'ben');
     await page.getByTestId('arrangement-publish').click();
     await expect(page.getByTestId('publish-account')).toContainText('You are signed in as ben@example.com.');
     await expect(page.getByTestId('publish-songs')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await signInAs(electronApp, 'ann');
 
     await page.getByTestId('arrangement-publish').click();
@@ -126,7 +127,7 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     await expect.poll(async () => (await site(electronApp)).posts, { timeout: 90_000 }).toBe(2);
     await page.getByTestId('publish-cancel').click();
     await expect(page.getByTestId('publish-failed')).toContainText('Publishing was cancelled.');
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
 
     await hold(electronApp, false);
     await publish(page, 'Night Drive');

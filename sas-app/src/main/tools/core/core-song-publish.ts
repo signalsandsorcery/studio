@@ -145,7 +145,7 @@ const publish: Handler = async (params) => {
       const reply = await coreSongPublisher.start({ title, listed }, (percent, message) => report(Math.round(percent), message), generationSignal());
       if (!reply.ok) return { ok: false, error: reply.error };
       const { song, again } = reply.data;
-      return { ok: true, data: { message: [`${again ? 'This song was published before. It keeps its link' : 'Published'}: ${song.link}. ${who(song)}`, ...(reply.userMessage ? [reply.userMessage] : [])].join(' '), song, again } };
+      return { ok: true, data: { message: [`${again ? 'This song was published before. It keeps its link' : 'Published'}: ${song.link}. ${who(song)}`, ...(reply.userMessage ? [reply.userMessage] : [])].join(' '), changes: { song, again } } };
     },
   );
 };

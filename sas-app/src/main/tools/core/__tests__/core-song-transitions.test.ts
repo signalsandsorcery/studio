@@ -88,6 +88,7 @@ describe('transitions between the scenes, by command', () => {
 
     const made = await ended(await H.generate_transition_options({ missing: true, count: 6 }));
     expect([made.error, made.status]).toEqual([undefined, 'completed']);
+    expect(made.result).toMatchObject({ changes: { missing: 0, made: Array(6).fill({ pair: expect.any(String), option: expect.any(String) }) } });
     expect(service).toHaveBeenCalledTimes(6);
     expect(service.mock.calls[0]).toEqual([expect.stringMatching(/\/v1\/lyria\/transitions$/), expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer a-token' }) })]);
     expect(fake.methods().filter((method) => method === 'arrangement.renderStart')).toHaveLength(1);

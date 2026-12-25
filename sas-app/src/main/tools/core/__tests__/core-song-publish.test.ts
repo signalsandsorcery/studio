@@ -266,7 +266,7 @@ describe('by command', () => {
 
   it('publishes in a job, only for people with the link unless it is asked for, lists it and takes it down', async () => {
     const job = await ended(await H.publish_song({ title: 'Night Drive' }));
-    expect(job).toMatchObject({ status: 'completed', result: { message: expect.stringMatching(/^Published: https.*Only people with the link/) } });
+    expect(job).toMatchObject({ status: 'completed', result: { message: expect.stringMatching(/^Published: https.*Only people with the link/), changes: { song: { title: 'Night Drive', listed: false }, again: false } } });
     const listed = await H.list_published_songs({});
     expect(listed).toMatchObject({ success: true, changes: { songs: [{ title: 'Night Drive', state: 'live', listed: false }], signedIn: true } });
     const [{ id }] = (listed.changes as { songs: { id: string }[] }).songs;

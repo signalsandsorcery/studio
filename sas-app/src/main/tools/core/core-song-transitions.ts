@@ -82,7 +82,7 @@ const generate: Handler = async (params) => {
       const quiet = coreSongTransitions.onProgress(({ done, of, message }) => report(Math.round((100 * done) / of), of > 1 ? `${done + 1} of ${of}: ${message}` : message));
       try {
         const answer = madeAnswer(await coreSongTransitions.make(wishes));
-        return answer.success ? { ok: true, data: { message: answer.message, ...answer.changes } } : { ok: false, error: answer.message ?? 'No transition was made.' };
+        return answer.success ? { ok: true, data: { message: answer.message, changes: answer.changes } } : { ok: false, error: answer.message ?? 'No transition was made.' };
       } finally {
         quiet();
         signal?.removeEventListener('abort', stop);
