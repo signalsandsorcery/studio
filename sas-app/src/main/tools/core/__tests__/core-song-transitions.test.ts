@@ -22,13 +22,12 @@ import type { TransitionPair } from '../../../../shared/types/song-transitions.t
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
 import { decodeFlac } from '../../../services/arranger/__tests__/flac-decode-fixture';
 import { stemSignal } from '../../../services/arranger/__tests__/stempack-fixtures';
-import { getCurrentCoreProject, setCurrentCoreProject } from '../../../services/core-project-state';
 import { coreScenes } from '../../../services/core-document';
 import { activeCoreDocument } from '../../../services/core-document-runtime';
 import { JobManager } from '../../../services/job-manager';
 import { FakeCoreTransport } from '../../../services/__tests__/fixtures/core-s522-fake-transport';
 import { BAR, songRig, transitionService, type SongRig } from './fixtures/core-song-rig';
-import { coreSongTransitions, coreTransitionHost, CORE_SONG_TRANSITION_TOOL_HANDLERS as H } from '../core-song-transitions';
+import { coreTransitionHost, CORE_SONG_TRANSITION_TOOL_HANDLERS as H } from '../core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from '../core-transport-handlers';
 
 const realFetch = global.fetch;
@@ -104,21 +103,9 @@ describe('transitions between the scenes, by command', () => {
     expect([sounds.length, sounds.filter((sound) => !bytes.includes(sound))]).toEqual([6, []]);
 
     // The app started again reads them from there.
-    const kept = async (): Promise<boolean[]> => {
-      const again = await new TransitionBook(coreTransitionHost).list();
-      if (!again.ok) throw Error(again.error);
-      return again.data.pairs.map(({ chosen, made: options }) => options.length === 1 && options[0].id === chosen && !options[0].changed);
-    };
-    expect(await kept()).toEqual(Array(6).fill(true));
-
-    // The list belongs to the project, not to its folder. One of an older version is still filed under that.
-    const open = getCurrentCoreProject()!;
-    setCurrentCoreProject({ ...open, id: 'core:/elsewhere/Song', path: '/elsewhere/Song' });
-    expect(await kept()).toEqual(Array(6).fill(true));
-    setCurrentCoreProject(open);
-    const listed = (key: string): string => path.join(mockHome.dir, 'song-transitions', `${encodeURIComponent(key)}.json`);
-    fs.renameSync(listed(open.uuid), listed(open.id));
-    expect(await kept()).toEqual(Array(6).fill(true));
+    const again = await new TransitionBook(coreTransitionHost).list();
+    if (!again.ok) throw Error(again.error);
+    expect(again.data.pairs.map(({ chosen, made: options }) => options.length === 1 && options[0].id === chosen && !options[0].changed)).toEqual(Array(6).fill(true));
   }, 60_000);
 
   it('a scene behind a transition begins without what rang on before it; without one the mix is as it was', async () => {

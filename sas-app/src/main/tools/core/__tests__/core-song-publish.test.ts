@@ -24,11 +24,13 @@ import { readSong } from '../../../../../tests/e2e-electron/player-file';
 import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
 import { JobManager } from '../../../services/job-manager';
-import { getCurrentCoreProject, setCurrentCoreProject } from '../../../services/core-project-state';
 import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublisher as publisher } from '../core-song-publish';
 import { coreSongTransitions } from '../core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from '../core-transport-handlers';
-import { songRig, transitionService, type SongRig } from './fixtures/core-song-rig';
+import { openAs, songRig, transitionService, type SongRig } from './fixtures/core-song-rig';
+
+// A song is mixed, mastered and written here, some two seconds each time.
+jest.setTimeout(60_000);
 
 const signedInAs = (sub: string): string => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
 const realFetch = global.fetch;
@@ -125,10 +127,12 @@ describe('publishing the open song', () => {
     expect(await coreSongTransitions.make([{ pair: way.id }])).toMatchObject({ ok: true });
     expect(await publisher.context()).toMatchObject({ ok: true, data: { transitions: 1 } });
     expect(await publish()).toMatchObject({ ok: true });
-    // From each scene alone, and the very file that an export writes with it (core-song-transitions.test.ts listens to that).
+    // From each scene alone, in the pieces that an export writes. The fake engine gives each output of a render another sound, and
+    // an export has the mix among them: tests/e2e-electron/song-publish.spec.ts compares the bytes.
     expect(rig.outputs).toHaveLength(2);
     const { changes } = (await exported()).result as { changes: { sasplay: { path: string; transitions: number } } };
-    expect([changes.sasplay.transitions, [...site.values()][0].bytes.equals(fs.readFileSync(changes.sasplay.path))]).toEqual([1, true]);
+    const pieces = (bytes: Buffer): string[] => Object.entries(readSong(bytes).manifest.assets).map(([name, { frames }]) => `${name} ${frames}`);
+    expect([changes.sasplay.transitions, pieces([...site.values()][0].bytes)]).toEqual([1, pieces(fs.readFileSync(changes.sasplay.path))]);
   });
 
   it('a connection that breaks after the song arrived: sent again it is the same song with the same link', async () => {
@@ -203,10 +207,9 @@ describe('publishing the open song', () => {
 
   it('the list belongs to the project, not to its folder: it is there after the folder has moved', async () => {
     await publish();
-    const open = getCurrentCoreProject()!;
-    setCurrentCoreProject({ ...open, id: 'core:/elsewhere/Song', path: '/elsewhere/Song' });
+    openAs({ folder: '/elsewhere/Song.sasproject' });
     expect(await songs()).toEqual(['Night Drive']);
-    setCurrentCoreProject({ ...open, uuid: '99999999-9999-4999-8999-999999999999' });
+    openAs({ uuid: '99999999-9999-4999-8999-999999999999' });
     expect(await songs()).toEqual([]);
   });
 });

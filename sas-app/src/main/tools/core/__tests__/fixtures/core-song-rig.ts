@@ -13,7 +13,9 @@ import { stemSignal, writeFloatWavSync } from '../../../../services/arranger/__t
 import { WavReader } from '../../../../services/arranger/wav-stream';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../../../../services/core-arrangement-doc';
 import { _setCoreTransportEngineForTests } from '../../../../services/core-arrangement-transport';
+import { coreProjectId } from '../../../../../shared/types/project-ref';
 import { coreScenes } from '../../../../services/core-document';
+import { setCurrentCoreProject } from '../../../../services/core-project-state';
 import { activeCoreDocument } from '../../../../services/core-document-runtime';
 import { FakeCore, installFakeCore, uninstallFakeCore } from '../../../../services/__tests__/fixtures/core-s4-fake-core';
 import { everySceneOnce, FakeCoreTransport } from '../../../../services/__tests__/fixtures/core-s522-fake-transport';
@@ -77,6 +79,14 @@ export function songRig(): SongRig {
     jest.restoreAllMocks();
   } };
   return rig;
+}
+
+/** The open project is in another folder now, or has another id in its package. */
+export function openAs(patch: { folder?: string; uuid?: string }): void {
+  const { state, store } = activeCoreDocument()!;
+  const path = patch.folder ?? state.path;
+  setCurrentCoreProject({ ...state, path, id: coreProjectId(path), uuid: patch.uuid ?? state.uuid });
+  store.movedTo(coreProjectId(path));
 }
 
 /** The service's part that makes transitions. */

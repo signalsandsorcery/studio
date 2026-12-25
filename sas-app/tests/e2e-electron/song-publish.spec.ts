@@ -1,5 +1,6 @@
 /** Publish… in the Arranger on Desktop: what arrives at the music site, the list, Take down, and a window that is loaded again. Both services are this test's own. */
 import type { ElectronApplication, Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
@@ -80,6 +81,8 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     expect(spoiled(song)).toEqual([]);
     expect(Object.values(song.manifest.song.scenes).map(({ displayName }) => displayName).sort()).toEqual(['A', 'B']);
     expect(Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR)).toHaveLength(1);
+    const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'Night Drive', outputs: ['sasplay'] }) as { sasplay: { path: string } };
+    expect(bytes.equals(readFileSync(sasplay.path)), 'the very file that an export writes').toBe(true);
     // Nothing of this computer or of what made the sound.
     expect(JSON.stringify(song.manifest)).not.toMatch(/VST3|\.vst|\.component|\/private|\/Users|tone.*\.wav/i);
     for (const place of [homedir(), info.outputDir]) expect(bytes.includes(place), place).toBe(false);
