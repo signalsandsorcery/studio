@@ -117,6 +117,7 @@ function renderWarningsSuffix(warnings: readonly string[] | undefined): string {
 
 function writeFailure(msg: string, writable: string): string {
   if (isDiskFullText(msg)) return diskSpaceMessage('write this file');
+  if (/ is open in another program, so it was not replaced\b/.test(msg)) return msg;
   if (/\bENOENT\b/.test(msg)) return 'The folder for this file is not there any more, so nothing was written. Choose another folder and export again.';
   // Windows words a refused write in the user's language; its number is 5 (on macOS and Linux 5 is another error).
   return /permission|EACCES/i.test(msg) || (process.platform === 'win32' && /os error 5\b/.test(msg))
@@ -389,6 +390,7 @@ const exportMidiBundle: Handler = async (params) => {
     fileSizeBytes = await writeMidiBundleZip(outputPath, bundle.tracks, bpm, `${scene.meter.num}/${scene.meter.den}`);
   } catch (err: unknown) {
     const msg = errorText(err);
+    if (/ is open in another program, so it was not replaced\b/.test(msg)) return { success: false, action, message: msg, error: msg, suggestion: 'Close the file in the other program, or choose a different output path.' };
     return { success: false, action, message: `Failed to write MIDI bundle: ${msg}`, error: msg, suggestion: 'Check that the destination is writable and retry.' };
   }
   const n = bundle.tracks.length;

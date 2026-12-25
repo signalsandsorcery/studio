@@ -50,6 +50,8 @@ import {
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes } from '../../services/arranger/player-song-export';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
+import { clearAway } from '../../services/clear-away';
+import { retryOnBusy } from '../../../shared/retry-fs';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { coreNoticeNames } from '../../services/core-notice-names';
@@ -1001,8 +1003,13 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             for (const { sceneId, ...output } of sceneOutputs(s.data.tracks, (index) => names.fileOf(`Scene ${index + 1} alone`))) outputs.push({ ...output, sceneId, kind: 'stem', label: 'Scene' });
           }
           const isScene = new Set(outputs.flatMap((o) => (o.sceneId === undefined ? [] : [path.resolve(o.path)])));
-          const dropScenes = (): void => {
-            for (const file of isScene) fs.rmSync(file, { force: true });
+          const warnings: string[] = [];
+          /** Takes away what was only needed on the way; what another program keeps open is named, and the export stands. */
+          const drop = async (paths: Iterable<string>): Promise<void> => {
+            for (const file of await clearAway(paths)) warnings.push(`Another program has ${path.basename(file)} open, so it is still in the export's folder. The song does not need it: you can delete it.`);
+          };
+          const dropScenes = async (): Promise<void> => {
+            await drop(isScene);
             for (let at = files.length - 1; at >= 0; at -= 1) if (isScene.has(path.resolve(files[at].path))) files.splice(at, 1);
           };
           const masterPath = masterSpec
@@ -1118,20 +1125,20 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             sampleRate: f.sampleRate,
             peakDbfs: f.peakDb,
           }));
-          if (done.data.status !== 'done') dropScenes();
+          if (done.data.status !== 'done') await dropScenes();
           if (done.data.status !== 'done' && files.length === 0) {
             discard();
             return { ok: false, error: signal.aborted || done.data.status === 'cancelled' ? CANCELLED_RENDER : `The render ${done.data.status}: ${done.data.error ?? done.data.status}` };
           }
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
-          const warnings = [
+          warnings.push(
             ...(notWritten ? [notWritten] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
             ...renderPluginWarnings(done.data.pluginNotices, coreNoticeNames(t.doc.project)),
             ...cleanupWarnings,
-          ];
+          );
           if (done.data.status !== 'done') {
             const kept = files.length === 1 ? '1 finished file was' : `${files.length} finished files were`;
             const error = done.data.status === 'cancelled'
@@ -1149,8 +1156,9 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             // curve on every file, so the stems still add up.
             const cap = Math.round((s.data.lengthSeconds + TAIL_CAP_SECONDS) * rate);
             for (const f of files) {
-              truncateWav(f.path, end);
-              if (end > cap - rate * 0.05) fadeOutWav(f.path, Math.round(rate * CAP_FADE_SECONDS));
+              // Both fail before they change anything when a program has the new file open (Windows), so they can wait.
+              await retryOnBusy(() => truncateWav(f.path, end));
+              if (end > cap - rate * 0.05) await retryOnBusy(() => fadeOutWav(f.path, Math.round(rate * CAP_FADE_SECONDS)));
             }
             lengthSeconds = end / rate;
           }
@@ -1185,7 +1193,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
               return { ok: false, error: `MASTER_FAILED: ${err instanceof Error ? err.message : String(err)}; nothing was exported.` };
             } finally {
-              if (input !== names.mixPath) fs.rmSync(input, { force: true });
+              if (input !== names.mixPath) await drop([input]);
             }
             files.push({ kind: 'master', label: 'Master', path: masterPath, bitDepth: masterSpec.bitDepth, sampleRate: master.output.sampleRate || (masterSpec.sampleRate ?? mixRate), peakDbfs: masterPeak });
           }
@@ -1265,7 +1273,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
             // the package's sources the user did not ask for as files
             for (const o of outputs.filter((x) => x.transient)) {
-              fs.rmSync(o.path, { force: true });
+              await drop([o.path]);
               const at = files.findIndex((f) => path.resolve(f.path) === path.resolve(o.path));
               if (at >= 0) files.splice(at, 1);
             }
@@ -1286,7 +1294,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 signal,
                 onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
               });
-              dropScenes();
+              await dropScenes();
               if (transitions?.changed) warnings.push('The music around a transition has changed since it was made. Listen to it in the song file.');
               files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
             } catch (err: unknown) {
@@ -1297,7 +1305,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           // The mix stays only when it was asked for (the master, the stem package or the playable song needed it).
           if (!doing.includes('mix') && names.mixPath) {
-            fs.rmSync(names.mixPath, { force: true });
+            await drop([names.mixPath]);
             const at = files.findIndex((f) => f.kind === 'mix');
             if (at >= 0) files.splice(at, 1);
           }
@@ -1407,7 +1415,7 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
     });
   } finally {
     if (activeCoreExport === run) activeCoreExport = null;
-    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+    if (folder) await clearAway([folder]);
   }
 }
 

@@ -355,15 +355,37 @@ export async function writeExportBeside<T>(target: string, write: (staged: strin
   const staged = path.join(dir, `export${path.extname(target)}`);
   try {
     const result = await write(staged);
-    await retryOnBusy(() => {
-      beforeCommit?.();
-      fs.renameSync(staged, target);
-    });
+    try {
+      await retryOnBusy(() => {
+        beforeCommit?.();
+        fs.renameSync(staged, target);
+      });
+    } catch (err: unknown) {
+      throw isHeldOpen(err, target) ? new Error(heldOpenMessage(target)) : err;
+    }
     return result;
   } finally {
     await fsp.unlink(staged).catch(() => undefined);
     await fsp.rmdir(dir).catch(() => undefined);
   }
+}
+
+/** Whether `err` came from replacing `target` while another program has it open. Only Windows refuses that. */
+function isHeldOpen(err: unknown, target: string): boolean {
+  if (process.platform !== 'win32' || !/^(EBUSY|EPERM|EACCES)$/.test((err as NodeJS.ErrnoException | null)?.code ?? '')) return false;
+  try {
+    if (!fs.statSync(target).isFile()) return false;
+    // A player lets others read and perhaps write, but not replace. A file that is only protected cannot be opened to write.
+    fs.closeSync(fs.openSync(target, 'r+'));
+    return true;
+  } catch (probe: unknown) {
+    return (probe as NodeJS.ErrnoException).code === 'EBUSY';
+  }
+}
+
+/** What the musician reads when the earlier export stays open in another program. */
+export function heldOpenMessage(target: string): string {
+  return `${path.basename(target)} is open in another program, so it was not replaced: the earlier file is still there. Close it in that program and export again, or choose another name.`;
 }
 
 /** For `writeExportBeside`: the export was told not to replace a file, and one took the name while it rendered. */
