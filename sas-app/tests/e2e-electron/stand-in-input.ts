@@ -14,7 +14,7 @@ import type { ElectronApplication } from '@playwright/test';
 export interface StandIn { calls: string[]; opened: string[]; closed: number; sessions: { sid: string; state: string; chunks: number }[] }
 
 /**
- * `slow`: how many ms the input takes to open. `clicks`: the input hears a click on every beat at 120, at the moment the
+ * `slow`: how many ms the input takes to open, by whichever call opens it; an open one answers at once. `clicks`: the input hears a click on every beat at 120, at the moment the
  * deck plays it, in place of the tone; `loop` is the part of the scene that goes round then, in seconds. `tellsPlace`: a
  * take says where the deck was at its first frame, as an engine does that knows it.
  */
@@ -131,7 +131,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
         return false;
       }
       const tell = (event: string, told: unknown) => reply({ jsonrpc: '2.0', method: `event.${event}`, params: told });
-      if (slow && method === 'audio.startRecording') {
+      if (slow && !open && (method === 'audio.startRecording' || method === 'audio.startInputMonitoring')) {
         setTimeout(() => reply({ jsonrpc: '2.0', id, ...answer(method, params, tell) }), slow);
         return false;
       }

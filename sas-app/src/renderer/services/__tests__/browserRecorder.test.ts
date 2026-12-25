@@ -24,6 +24,7 @@ function studio(change: Partial<RecorderHost> = {}) {
   const opened: unknown[] = [];
   const asked: MediaTrackConstraints[] = [];
   let refuse: DOMException | null = null;
+  let opensAfter = 0;
   const node = (): object => ({ connect: jest.fn(), disconnect: jest.fn() });
   const ctx = {
     sampleRate: RATE, currentTime: 0, baseLatency: 0.01, outputLatency: 0.02, destination: {},
@@ -37,6 +38,7 @@ function studio(change: Partial<RecorderHost> = {}) {
   const media = Object.assign(new EventTarget(), {
     enumerateDevices: async () => inputs,
     getUserMedia: async ({ audio }: { audio: MediaTrackConstraints & { deviceId?: { exact: string } } }) => {
+      if (opensAfter) await new Promise((done) => { setTimeout(done, opensAfter); });
       if (refuse) throw refuse;
       opened.push(audio.deviceId?.exact);
       asked.push(audio);
@@ -57,6 +59,7 @@ function studio(change: Partial<RecorderHost> = {}) {
   return {
     ctx, recorder, ports, tracks, saved, modules, opened, asked, events, media,
     hear: (frame: number, length: number, peak = 0.5) => ports.at(-1)!.say({ frame, samples: new Int16Array(length).fill(7), peak }),
+    opensAfter: (ms: number) => { opensAfter = ms; },
     refuse: (name: string) => { refuse = new DOMException('no', name); },
     setInputs: (next: typeof inputs) => { inputs = next; media.dispatchEvent(new Event('devicechange')); },
   };
@@ -360,5 +363,59 @@ describe('recording in a browser', () => {
     ctx.outputLatency = 0;
     recorder.setLatencySamples(300);
     expect(recorder.latencyKnown()).toBe(true);
+  });
+});
+
+describe('a take whose scene starts only when the microphone is open', () => {
+  const pass = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
+  it('has the microphone that was opened for it', async () => {
+    const s = studio();
+    expect(await s.recorder.prepare('desk')).toEqual({ active: true });
+    await pass(8000);
+    expect(s.tracks.map((t) => t.stopped)).toEqual([false]);
+    await s.recorder.start('panel', 'desk');
+    await pass(20_000);
+    s.hear(0, 480);
+    await expect(s.recorder.stop()).resolves.toMatchObject({ finalChunkPath: 'file-1' });
+    expect(s.opened).toEqual(['desk']);
+  });
+
+  it('gives it back when the scene did not start: that is no failure, and leaves no file', async () => {
+    const s = studio();
+    await s.recorder.prepare('desk');
+    await expect(s.recorder.stop()).resolves.toEqual({ finalChunkPath: '', durationMs: 0 });
+    await pass(3000);
+    expect([s.tracks.map((t) => t.stopped), s.saved]).toEqual([[true], []]);
+    await expect(s.recorder.stop()).rejects.toThrow('No recording is running.');
+  });
+
+  it('that never comes leaves the microphone open for ten seconds', async () => {
+    const s = studio();
+    await s.recorder.prepare('desk');
+    await pass(9000);
+    expect(s.tracks[0].stopped).toBe(false);
+    await pass(3000);
+    expect(s.tracks[0].stopped).toBe(true);
+  });
+
+  it('is refused when the microphone is not open after a second, and one that opens later is closed', async () => {
+    const s = studio();
+    s.opensAfter(1500);
+    const answer = s.recorder.prepare('desk');
+    await pass(1000);
+    expect(await answer).toEqual({ active: false, reason: expect.stringMatching(/^The microphone was not open after a second\. /) });
+    await pass(5000);
+    expect(s.tracks.map((t) => t.stopped)).toEqual([true]);
+  });
+
+  it('is refused in words: no microphone chosen, one the browser forbids, a recording that runs', async () => {
+    const s = studio();
+    expect(await s.recorder.prepare()).toEqual({ active: false, reason: expect.stringContaining('No microphone is chosen.') });
+    s.refuse('NotAllowedError');
+    expect(await s.recorder.prepare('desk')).toEqual({ active: false, reason: expect.stringContaining('does not let this page use the microphone') });
+    const other = studio();
+    await other.recorder.start('panel', 'desk');
+    expect(await other.recorder.prepare('desk')).toEqual({ active: false, reason: 'A recording is already running.' });
   });
 });

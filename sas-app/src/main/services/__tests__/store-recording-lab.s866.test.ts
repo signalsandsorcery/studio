@@ -9,10 +9,19 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 const mockStore = { starts: [] as unknown[][] };
+/** The engine's input: what was asked of it, and whether it opens. */
+const mockInput = { calls: [] as unknown[][], opens: true, open: false };
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
     getEngineSampleRate: async () => ({ ok: true, data: { sampleRate: 44_100 } }),
     listInputDevices: async () => ({ ok: true, data: { devices: [] } }),
+    getRecordingInputLevel: async () => ({ ok: true, data: { peakDb: -120, peakLinear: 0, clipped: false, active: mockInput.open } }),
+    startInputMonitoring: async (deviceId: string) => {
+      mockInput.calls.push(['open', deviceId]);
+      mockInput.open = mockInput.opens;
+      return mockInput.opens ? { ok: true } : { ok: false, error: 'Another app is using the microphone.' };
+    },
+    stopInputMonitoring: async () => { mockInput.calls.push(['close']); mockInput.open = false; return { ok: true }; },
   }),
   onSharedEngineEvent: () => () => undefined,
 }));
@@ -29,6 +38,7 @@ jest.mock('../../../music-engine/services/project-binding-service', () => ({
   projectBindingService: { getCurrentProject: jest.fn(() => null), listScenesInCurrentProject: jest.fn(() => []) },
 }));
 
+import { __resetInputUseForTesting } from '../../../audio-engine/input-use';
 import { classifyHostMethodForCore } from '../plugin-host-core-classification';
 import { dispatchCoreHostMethod, type CoreHostCall } from '../core-host-methods';
 import { gateHostMethod } from '../project-write-gate';
@@ -48,6 +58,8 @@ function call(patch: Partial<CoreHostCall> = {}): CoreHostCall {
 beforeEach(() => {
   process.env[STORE_RECORDING_ENV] = '0';
   mockStore.starts = [];
+  Object.assign(mockInput, { calls: [], opens: true, open: false });
+  __resetInputUseForTesting();
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -114,6 +126,25 @@ describe('on (SAS_STORE_RECORDING=1, a lab run)', () => {
     await expect(dispatchCoreHostMethod(noCheck, 'startTrackRecording', [])).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
     await expect(dispatchCoreHostMethod(call({ assertAudioCapture: () => { throw new Error('denied'); } }), 'stopTrackRecording', [])).rejects.toThrow('denied');
     expect(mockStore.starts).toEqual([]);
+  });
+
+  it('the input opens before the take; given back without one, it is closed and no take is stopped', async () => {
+    setCurrentCoreProject(coreState());
+    await expect(dispatchCoreHostMethod(call(), 'prepareTrackRecording', ['mic'])).resolves.toEqual({ active: true });
+    expect([mockInput.calls, mockStore.starts]).toEqual([[['open', 'mic']], []]);
+    await expect(dispatchCoreHostMethod(call(), 'stopTrackRecording', [])).resolves.toEqual({ finalChunkPath: '', durationMs: 0 });
+    await new Promise((done) => { setImmediate(done); });
+    expect(mockInput.calls).toEqual([['open', 'mic'], ['close']]);
+    await expect(dispatchCoreHostMethod(call(), 'stopTrackRecording', [])).resolves.toMatchObject({ durationMs: 1000 });
+  });
+
+  it("an input that does not open is an answer with the engine's reason, and the audioCapture check stays", async () => {
+    setCurrentCoreProject(coreState());
+    mockInput.opens = false;
+    await expect(dispatchCoreHostMethod(call(), 'prepareTrackRecording', [])).resolves.toEqual({ active: false, reason: 'Another app is using the microphone.' });
+    const before = mockInput.calls.length;
+    await expect(dispatchCoreHostMethod(call({ assertAudioCapture: () => { throw new Error('denied'); } }), 'prepareTrackRecording', [])).rejects.toThrow('denied');
+    expect(mockInput.calls).toHaveLength(before);
   });
 
   it('stopTrackRecording answers the legacy shape', async () => {

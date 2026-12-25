@@ -3,7 +3,10 @@ const engine = { startInputMonitoring: jest.fn(), stopInputMonitoring: jest.fn()
 jest.mock('../engine-client', () => ({ getSharedEngine: async () => engine }));
 
 import { EngineClientCore } from '../engine-client-core';
-import { __resetInputUseForTesting, CLOSES_AFTER_MS, followTakes, look as panelLooks, lookAtInput, openInputForMeter } from '../input-use';
+import {
+  __resetInputUseForTesting, CLOSES_AFTER_MS, followTakes, giveBackInput, HELD_FOR_MS, look as panelLooks, lookAtInput, OPENS_WITHIN_MS, openInputForMeter,
+  openInputForTake,
+} from '../input-use';
 
 /** Every call goes the engine client's own way; only the wire is not there. */
 const calls: string[] = [];
@@ -160,4 +163,97 @@ it('an engine that does not close it is asked again', async () => {
   refuses = null;
   await pass(CLOSES_AFTER_MS + 1000);
   expect(calls).toEqual([OPEN, CLOSE, CLOSE]);
+});
+
+describe('a take whose scene starts only when the input is open', () => {
+  let open: boolean;
+  /** The engine opens the input after so many ms. */
+  const opensAfter = (ms: number) => engine.startInputMonitoring.mockImplementation(async () => {
+    if (ms) await new Promise((done) => { setTimeout(done, ms); });
+    const answer = await send(OPEN);
+    open = true;
+    return answer;
+  });
+  const prepare = () => openInputForTake('mic', async () => open);
+  beforeEach(() => { open = false; opensAfter(0); });
+
+  it('has the input from then on, until it is stopped', async () => {
+    expect(await prepare()).toEqual({ active: true });
+    expect(engine.startInputMonitoring).toHaveBeenCalledWith('mic');
+    await pass(5_000);
+    take('starting'); take('live');
+    await pass(60_000);
+    expect(calls).toEqual([OPEN]);
+    take('idle');
+    await pass(CLOSES_AFTER_MS + 500);
+    expect(calls).toEqual([OPEN, CLOSE]);
+  });
+
+  it('gives it back at once, and once, when the scene did not start', async () => {
+    await prepare();
+    expect(giveBackInput()).toBe(true);
+    await pass(0);
+    expect(calls).toEqual([OPEN, CLOSE]);
+    expect(giveBackInput()).toBe(false);
+    await pass(60_000);
+    expect(calls).toEqual([OPEN, CLOSE]);
+  });
+
+  it('that never comes leaves the input open for ten seconds', async () => {
+    await prepare();
+    await pass(HELD_FOR_MS - 10);
+    expect(calls).toEqual([OPEN]);
+    await pass(20);
+    expect(calls).toEqual([OPEN, CLOSE]);
+  });
+
+  it('is refused when the input is not open after a second, and an input that opens later is closed', async () => {
+    opensAfter(OPENS_WITHIN_MS + 500);
+    const answer = prepare();
+    await pass(OPENS_WITHIN_MS);
+    expect(await answer).toEqual({ active: false, reason: expect.stringMatching(/^The input was not open after a second\. /) });
+    expect(calls).toEqual([]);
+    await pass(600);
+    expect(calls).toEqual([OPEN, CLOSE]);
+  });
+
+  it('is refused when the engine says yes and the input gives nothing', async () => {
+    engine.startInputMonitoring.mockImplementation(() => send(OPEN));
+    const answer = prepare();
+    await pass(OPENS_WITHIN_MS + 100);
+    expect(await answer).toMatchObject({ active: false });
+    await pass(0);
+    expect(calls).toEqual([OPEN, CLOSE]);
+  });
+
+  it("is refused in the engine's words, and nothing is closed that was not open", async () => {
+    engine.startInputMonitoring.mockResolvedValue({ ok: false, error: 'Another app is using the microphone.' });
+    expect(await prepare()).toEqual({ active: false, reason: 'Another app is using the microphone.' });
+    await pass(20_000);
+    expect(calls).toEqual([]);
+  });
+
+  it('leaves an input open that was open before: for the settings page while it looks, for a command until a command closes it', async () => {
+    await settingsOpens();
+    open = true;
+    await prepare();
+    giveBackInput();
+    await lookFor(5_000);
+    expect(calls).toEqual([OPEN, OPEN]);
+    await pass(CLOSES_AFTER_MS + 500);
+    expect(calls).toEqual([OPEN, OPEN, CLOSE]);
+
+    calls.length = 0;
+    await send(OPEN);
+    await prepare();
+    giveBackInput();
+    await pass(20_000);
+    expect(calls).toEqual([OPEN, OPEN]);
+  });
+
+  it('is refused while another one runs', async () => {
+    take('live');
+    expect(await prepare()).toEqual({ active: false, reason: 'A recording is already running.' });
+    expect([calls, giveBackInput()]).toEqual([[], false]);
+  });
 });

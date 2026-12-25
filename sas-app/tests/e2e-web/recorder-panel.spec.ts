@@ -20,6 +20,9 @@ async function simulateMicrophone(page: Page): Promise<void> {
     Object.assign(devices, {
       enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'desk', label: 'Desk microphone', groupId: '' }],
       getUserMedia: async () => {
+        const lab = window as unknown as Lab & { opensAfter?: number; playedAtOpening?: boolean };
+        if (lab.opensAfter) await new Promise((done) => setTimeout(done, lab.opensAfter));
+        lab.playedAtOpening = lab.__SAS_BROWSER_AUDIO__?.getState().playing;
         const ctx = new AudioContext();
         const tone = new OscillatorNode(ctx, { frequency: 220 });
         const level = new GainNode(ctx, { gain: 0.3 });
@@ -235,6 +238,47 @@ test('recorder panel: a microphone that is pulled out ends the recording, and it
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
   await page.waitForTimeout(500);
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
+});
+
+test('recorder panel: the scene waits for the microphone, and does not start without one @web', async ({ page }) => {
+  test.setTimeout(60_000);
+  await simulateMicrophone(page);
+  await bootstrapWorkstation(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  section = await openRecorder(page);
+  const playing = () => page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getState().playing);
+  /** The microphone is away, and takes so long to come back. */
+  const away = (ms: number) => page.evaluate((after) => {
+    const lab = window as unknown as { opensAfter: number; playedAtOpening?: boolean; unplug: () => void };
+    lab.opensAfter = after;
+    delete lab.playedAtOpening;
+    lab.unplug();
+  }, ms);
+  // The panel's meter has it open.
+  await expect.poll(() => page.evaluate(() => 'unplug' in window)).toBe(true);
+
+  await away(3000);
+  await section.getByTestId('recorder-record-button').click();
+  await expect(section.getByTestId('recorder-error')).toHaveText(/^Recording did not work: The microphone was not open after a second\./);
+  expect(await playing(), 'nothing plays').toBe(false);
+  await expect.poll(() => page.evaluate(() => 'playedAtOpening' in window), { timeout: 10_000 }).toBe(true);
+  expect(await playing(), 'nor when it comes after all').toBe(false);
+
+  await away(700);
+  await section.getByTestId('recorder-record-button').click();
+  await expect(section.getByTestId('recorder-status')).toContainText('Recording');
+  expect(await page.evaluate(() => (window as unknown as { playedAtOpening?: boolean }).playedAtOpening), 'the scene stood still until it was open').toBe(false);
+  expect(await playing()).toBe(true);
+  await expect(section.getByTestId('recorder-error')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await section.getByTestId('recorder-stop-button').click();
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(1);
 });
 
 test('recorder panel: one Undo takes back all that one Stop placed, and Redo brings it back as it was @web', async ({ page }) => {

@@ -127,6 +127,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['diagnostics', 'the bundle holds each call of a verbose hour and no name or folder', [
     'diagnostics.saveBundle', 'diagnostics.setMode',
   ]],
+  ['take-place', 'a short take from an input that opens late has its clicks on the beats', [
+    'pluginHost:prepareTrackRecording',
+  ]],
   ['recorder-clicks', 'every take of a recording lies on the song it was played to', [
     'audioDevice.setInput', 'audioDevice.setRecordingLatencyOffset',
   ]],

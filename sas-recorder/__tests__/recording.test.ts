@@ -423,3 +423,97 @@ describe('the input level', () => {
     expect(often).toBeLessThanOrEqual(3);
   });
 });
+
+describe('Record on a host that can open the input first', () => {
+  const OPEN = async (): Promise<object> => ({ active: true });
+  /** What the panel asked for, in order. */
+  let did: string[];
+  const noted = async (name: string, word: string): Promise<void> => {
+    const method = (studio.host as Record<string, (...args: never[]) => Promise<unknown>>)[name];
+    studio.instead(name, (...args) => { did.push(word); return method(...args); });
+  };
+  async function host(prepare?: () => Promise<object>): Promise<void> {
+    did = [];
+    await noted('deckPlay', 'scene');
+    await noted('startTrackRecording', 'take');
+    if (prepare) {
+      const { stopTrackRecording } = studio.host as Record<string, () => Promise<unknown>>;
+      studio.instead('stopTrackRecording', async () => {
+        if (studio.recording) return stopTrackRecording();
+        did.push('given back');
+        return { finalChunkPath: '', durationMs: 0 };
+      });
+      studio.instead('prepareTrackRecording', () => { did.push('input'); return prepare(); });
+    }
+    await studio.sceneChanged(Panel);
+  }
+  /** The input opens when the test says so. */
+  function slowly(): { prepare: () => Promise<object>; open: () => Promise<void> } {
+    let go: (answer: object) => void = () => undefined;
+    return { prepare: () => new Promise((done) => { go = done; }), open: async () => { go({ active: true }); await studio.settle(); } };
+  }
+
+  it('the input, then the scene, then the take; an older host has the scene, then the take', async () => {
+    await host(OPEN);
+    await studio.record();
+    expect([did, studio.recording, studio.said()]).toEqual([['input', 'scene', 'take'], true, '']);
+    await studio.stop();
+    expect(studio.takes()).toHaveLength(1);
+
+    await studio.close();
+    studio = new RecordingStudio();
+    await studio.open(Panel);
+    await host();
+    await studio.record();
+    expect([did, studio.recording]).toEqual([['scene', 'take'], true]);
+  });
+
+  it('says that the input opens, plays nothing until it is open, and a second press is none', async () => {
+    const { prepare, open } = slowly();
+    await host(prepare);
+    await studio.press('recorder-record-button');
+    expect([studio.at('recorder-status').textContent, studio.playing]).toEqual(['Opening the input…', false]);
+    await studio.press('recorder-record-button');
+    expect(did).toEqual(['input']);
+    await open();
+    expect([did, studio.recording]).toEqual([['input', 'scene', 'take'], true]);
+  });
+
+  it('an input that does not open: its reason is shown and nothing plays; the next press tries again', async () => {
+    let answer: object = { active: false, reason: 'Another app is using the microphone.' };
+    await host(async () => answer);
+    await studio.record();
+    expect([did, studio.playing, studio.said()]).toEqual([['input'], false, 'Recording did not work: Another app is using the microphone.']);
+    studio.refuse.add('prepareTrackRecording');
+    await studio.record();
+    expect([studio.playing, studio.said()]).toEqual([false, 'Recording did not work: prepareTrackRecording refused']);
+    studio.refuse.clear();
+    answer = { active: true };
+    await studio.record();
+    expect([studio.recording, studio.said()]).toEqual([true, '']);
+  });
+
+  it('a scene that does not start: the input is given back, there is no take, and the panel says why', async () => {
+    await host(OPEN);
+    studio.instead('deckPlay', async () => { did.push('scene'); return { success: false, error: 'The engine is busy.' }; });
+    await studio.sceneChanged(Panel);
+    await studio.record();
+    expect([did, studio.recording, studio.said()]).toEqual([['input', 'scene', 'given back'], false, 'Recording did not work: the scene did not start. The engine is busy.']);
+  });
+
+  it('another scene is opened, or the panel is closed, before the input is open: it is given back and nothing plays', async () => {
+    const { prepare, open } = slowly();
+    await host(prepare);
+    await studio.press('recorder-record-button');
+    studio.scene = 'chorus';
+    await studio.sceneChanged(Panel);
+    await open();
+    expect([did, studio.playing, studio.said()]).toEqual([['input', 'given back'], false, '']);
+
+    did.length = 0;
+    await studio.press('recorder-record-button');
+    await studio.close();
+    await open();
+    expect([did, studio.playing]).toEqual([['input', 'given back'], false]);
+  });
+});

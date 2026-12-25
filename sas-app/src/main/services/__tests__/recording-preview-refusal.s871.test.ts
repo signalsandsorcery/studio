@@ -186,7 +186,7 @@ describe('recording IPC refuses in words, the code in errorCode', () => {
 
 describe('recording host methods', () => {
   it('S-903 LOW-2: the gate refuses them with no project open too, before any body runs', async () => {
-    for (const method of ['startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
+    for (const method of ['prepareTrackRecording', 'startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
       await expect(gateHostMethod('@signalsandsorcery/recorder', method)).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
         message: RECORDING_PREVIEW_MESSAGE,
@@ -198,7 +198,7 @@ describe('recording host methods', () => {
   });
 
   it('answer PluginError NOT_IMPLEMENTED in the preview words, with the typed reason', () => {
-    for (const method of ['startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
+    for (const method of ['prepareTrackRecording', 'startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
       const err = coreHostUnsupportedError('@signalsandsorcery/recorder', method);
       expect(err.code).toBe('NOT_IMPLEMENTED');
       expect(err.message).toBe(RECORDING_PREVIEW_MESSAGE);
