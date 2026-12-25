@@ -1,5 +1,5 @@
 const path = require('path');
-const { privateReleaseStep } = require('./private-release-step');
+const { hasPayloadList, privateReleaseStep } = require('./private-release-step');
 const { assertStagePath, regular } = require('./stage-files');
 
 function assertPackagedNotices(resources) {
@@ -17,7 +17,7 @@ module.exports = async function (context) {
     // Linux x64 (electron-builder Arch.x64 = 1): the packed resources must hold exactly the reviewed payload.
     if (context.arch !== 1) throw new Error('The Linux package is x64 only');
     const resources = path.join(context.appOutDir, 'resources');
-    require('./stage-linux-payload').assertLinuxStage({ resources });
+    if (hasPayloadList('linux')) require('./stage-linux-payload').assertLinuxStage({ resources });
     assertPackagedNotices(resources);
     return;
   }
@@ -25,10 +25,12 @@ module.exports = async function (context) {
     // Windows x64 (unsigned for now): the packed resources must hold exactly the reviewed payload, and no other arch.
     if (context.arch !== 1) throw new Error('The Windows package is x64 only');
     const resources = path.join(context.appOutDir, 'resources');
-    require('./stage-windows-payload').assertWindowsStage({ resources });
-    const fs = require('fs');
-    const arches = fs.readdirSync(path.join(resources, 'sas-core'));
-    if (arches.length !== 1 || arches[0] !== 'win32-x64') throw new Error(`The Windows package carries other sas-core folders: ${arches.join(', ')}`);
+    if (hasPayloadList('windows')) {
+      require('./stage-windows-payload').assertWindowsStage({ resources });
+      const fs = require('fs');
+      const arches = fs.readdirSync(path.join(resources, 'sas-core'));
+      if (arches.length !== 1 || arches[0] !== 'win32-x64') throw new Error(`The Windows package carries other sas-core folders: ${arches.join(', ')}`);
+    } // public source: release-before-pack.js said what is not in it
     assertPackagedNotices(resources);
     return;
   }
