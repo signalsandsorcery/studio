@@ -72,7 +72,7 @@ describe('audio_engine_restart', () => {
   });
 
   it('does not empty an engine that alone has the last changes, unless they may go; one that hangs has nothing to keep', async () => {
-    mockLeft = { projectName: 'Song', changes: 1, diskFull: true };
+    mockLeft = { projectName: 'Song', changes: 1, cause: 'disk-full' };
     mockRestart.mockResolvedValue({ status: 'running' });
     expect(await audio_engine_restart.handler({})).toMatchObject({ success: false, error: 'OUTGOING_UNSAVED', remediation: { fix: expect.stringContaining('discardUnsaved: true') } });
     expect(mockRestart).not.toHaveBeenCalled();

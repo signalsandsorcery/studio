@@ -2261,7 +2261,7 @@ function createBrowserElectronAPI() {
         }
         try {
           // The service wraps the tokens beside the audio; Settings reads them flat, as Desktop's main process gives them.
-          const { tier, tier_display_name, tokens } = await studioFetch('/v1/me/usage');
+          const { tier, tier_display_name, tokens } = await studioFetch<{ tier: string; tier_display_name: string; tokens: Record<string, unknown> }>('/v1/me/usage');
           return { success: true, data: { tier, tier_display_name, ...tokens } };
         } catch (err) {
           return {

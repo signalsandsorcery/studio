@@ -203,13 +203,13 @@ describe('transitions between the scenes, by command', () => {
     await store.write('one', new Uint8Array([1, 2, 3]));
     expect(rename).toHaveBeenCalledTimes(2);
     const read = jest.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(busy());
-    expect([...await store.read('one')]).toEqual([1, 2, 3]);
+    expect([...await store.read('one', '')]).toEqual([1, 2, 3]);
     read.mockRejectedValue(busy());
-    await expect(store.read('one')).rejects.toThrow(/cannot be read now: .*Try again/);
+    await expect(store.read('one', '')).rejects.toThrow(/cannot be read now: .*Try again/);
     read.mockRestore();
     rename.mockRestore();
-    await store.remove('one');
-    await expect(store.read('one')).rejects.toThrow('This transition is not on this computer any more. Make another one.');
+    await store.remove('one', '');
+    await expect(store.read('one', '')).rejects.toThrow('This transition is not on this computer any more. Make another one.');
   }, 20_000);
 
   it('a job that is cancelled waits for nothing more, and signed out none is asked for', async () => {

@@ -52,6 +52,7 @@ import {
   type CoreProjectSessionDeps,
   type CoreSessionToast,
 } from '../core-project-session';
+import { heldByAnotherProgram } from './fixtures/held-file';
 import { currentBindingRevision, updateCurrentCoreProject, setCurrentCoreProject, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpenOrOpening } from '../core-project-state';
 import { __resetDocumentDirtyForTesting, getDocumentDirtyState, handleDomainEvent, isDocumentDirty } from '../document-dirty-service';
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
@@ -318,6 +319,21 @@ describe('openCoreProject: the order (core mode)', () => {
     expect(h.toasts.map((t) => t.title)).toEqual(['Project repaired']);
   });
 
+  // Windows: a virus scanner has the manifest open, with no sharing. For a moment it is waited for; for good it is named.
+  (process.platform === 'win32' ? it : it.skip).each([700, 0])('a manifest that another program has open (%i ms; 0: for good)', async (ms) => {
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    const held = await heldByAnotherProgram(path.join(real, 'manifest.json'), 'None');
+    try {
+      h = harness(ms ? [stop, { method: 'project.open', params: { path: picked }, reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') }] : []);
+      if (ms) setTimeout(() => void held.letGo(), ms);
+      const r = await openCoreProject({ kind: 'core', path: picked });
+      expect(r).toMatchObject(ms ? { success: true, projectPath: real } : { success: false, errorCode: 'FILE_HELD', error: expect.stringMatching(/^Another program is using the project's file manifest\.json/) });
+      expect(h.engine.remaining()).toBe(0);
+    } finally {
+      await held.letGo();
+    }
+  }, 20_000);
+
   it('core to core: closes the open core project (its commit event), cleans up, no engine swap', async () => {
     const [a, ra] = pkg('A.sasproject', 'u-a');
     const [b, rb] = pkg('B.sasproject', 'u-b');
@@ -554,7 +570,7 @@ describe('modes, notices and banners (S2, S3)', () => {
     const NOTE = { name: 'projectNotice', params: { kind: 'writeFailed', op: 'append', why: 'No space left on device (os error 28)', unsaved: [{ seq: 10, command: 'track.setVolume' }] } };
     const stuck = (readOnly: string | null = 'a write failed: No space left on device (os error 28)'): Step => ({ method: 'project.snapshot', reply: snapshotReply('u-w', 'W', { readOnly }) });
     const REFUSED = { success: false, errorCode: 'OUTGOING_UNSAVED', error: 'The last change to "W" is not saved, because the disk is full. Nothing was closed. Save As… keeps it: choose a place with free space. Or make room on this disk first, then Save As… works here too.' };
-    const DROPPED = { projectName: 'W', changes: 1, diskFull: true };
+    const DROPPED = { projectName: 'W', changes: 1, cause: 'disk-full' };
     const opened = async (...then: Step[]): Promise<{ there: string; other: string }> => {
       const [picked, real] = pkg('W.sasproject', 'u-w');
       const [other, otherReal] = pkg('Other.sasproject', 'u-o');
@@ -581,6 +597,23 @@ describe('modes, notices and banners (S2, S3)', () => {
       const { other } = await opened(stuck(), stop, { method: 'project.close', reply });
       expect(await openCoreProject({ kind: 'core', path: other }, { discardUnsaved: true })).toMatchObject({ success: true, projectName: 'Other', dropped: DROPPED });
       expect(h.engine.remaining()).toBe(0);
+    });
+
+    it('an engine that tries again: Save reaches it, and once it could write the project is as before', async () => {
+      await opened({ method: 'project.save', reply: fail('SAVE_WRITE_FAILED', 'raw words') });
+      expect(await saveCoreProject()).toMatchObject({ errorCode: 'READ_ONLY' });
+      expect(h.engine.calls.slice(3)).toEqual([]);
+      h.engine.emit({ ...NOTE, params: { ...NOTE.params, retryable: true } });
+      expect(h.toasts.at(-1)).toMatchObject({ key: 'project-write', message: expect.stringContaining('Studio tries again every few seconds.') });
+      expect(await saveCoreProject()).toMatchObject({ success: false, error: expect.stringMatching(/^The disk is full, and this project/) });
+      expect(getCurrentCoreProject()?.readOnly).toBe(true);
+      h.engine.emit({ name: 'projectNotice', params: { kind: 'writeResumed' } });
+      expect(getCurrentCoreProject()).toMatchObject({ readOnly: false, readOnlyWhy: null, notices: [] });
+      expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.banner ?? null).toBeNull();
+      expect(h.toasts.at(-1)).toMatchObject({ key: 'project-write', type: 'success', title: 'Saved now' });
+      const told = h.toasts.length;
+      h.engine.emit({ name: 'projectNotice', params: { kind: 'writeResumed' } });
+      expect(h.toasts).toHaveLength(told);
     });
 
     it('a close that may give them up says so', async () => {

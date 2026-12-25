@@ -109,11 +109,6 @@ const fill = (disk: string): void => {
 };
 const makeRoom = (disk: string): void => rmSync(path.join(disk, 'filler'));
 
-/** The first track's take, in whichever project is open. */
-async function firstTake(page: Page): Promise<number> {
-  const sceneId = await sceneOf(page);
-  return takeOf(page, sceneId, (await invoke(page, sceneId, 'getPluginTracks') as { id: string }[])[0]!.id);
-}
 const FULL = /The disk is full\. Your last change is still here, but not saved\./;
 const QUESTION = (name: string, why: string, way: string, without: string) =>
   `Your last change is not saved | The last change to "${name}" is not saved, because ${why}.\n\nSave As… keeps it: ${way} | Save As… / ${without} / Cancel`;
@@ -253,7 +248,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
   });
 
   test('the disk is full while the song is worked on: another project does not open over the change unasked, and Save As keeps it', async ({ page, electronApp }, info) => {
-    const { project } = await newSong(page);
+    const { sceneId, ids: [id], project } = await newSong(page);
     await onSmallDisk(info, async disk => {
       const save = (to: string) => pick(electronApp, to).then(() => page.evaluate(async () => {
         const { electronAPI: api } = window as unknown as Studio;
@@ -263,10 +258,9 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
       const kept = path.join(disk, `Kept${EXT}`);
       expect(await save(song)).toMatchObject({ success: true });
       await expect.poll(() => projectId(page)).toBe(`core:${song}`);
-      const write = async (take: number) => invoke(page, await sceneOf(page), 'writeMidiClip', (await invoke(page, await sceneOf(page), 'getPluginTracks') as { id: string }[])[0]!.id, part(take));
 
       fill(disk);
-      await write(1);
+      await invoke(page, sceneId, 'writeMidiClip', id, part(1));
       await expect(page.getByText(FULL).first()).toBeVisible();
 
       // Cancel: everything stays, and the question says both ways to keep the change.
@@ -274,7 +268,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
       expect(await askToOpen(page, project)).toMatchObject({ success: false, cancelled: true });
       expect(await asked(electronApp)).toEqual([QUESTION('Song', 'the disk is full', ROOM, 'Open without the last change')]);
       expect(await projectId(page)).toBe(`core:${song}`);
-      expect(await firstTake(page)).toBe(1);
+      expect(await takeOf(page, sceneId, id!)).toBe(1);
 
       // A command asks nothing: it refuses, with a code.
       const refused = await sas('run', 'project_switch', '-p', `projectId=${project}`);
@@ -288,49 +282,48 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
       await pick(electronApp, kept);
       expect(await askToOpen(page, project)).toMatchObject({ success: true });
       await expect.poll(() => projectId(page)).toBe(project);
-      expect(await firstTake(page)).toBe(0);
+      expect(await takeOf(page, sceneId, id!)).toBe(0);
       await press(electronApp);
       await open(page, `core:${kept}`);
-      expect(await firstTake(page), 'the copy has the change').toBe(1);
+      expect(await takeOf(page, sceneId, id!), 'the copy has the change').toBe(1);
       await open(page, `core:${song}`);
-      expect(await firstTake(page), 'the full disk never had it').toBe(0);
+      expect(await takeOf(page, sceneId, id!), 'the full disk never had it').toBe(0);
       expect(await asked(electronApp), 'nothing is asked when all is saved').toEqual([]);
 
       // Without the change, when the person says so.
       fill(disk);
-      await write(2);
+      await invoke(page, sceneId, 'writeMidiClip', id, part(2));
       await expect(page.getByText(FULL).first()).toBeVisible();
       await press(electronApp, 'Open without the last change');
-      expect(await askToOpen(page, project)).toMatchObject({ success: true, dropped: { projectName: 'Song', changes: 1, diskFull: true } });
+      expect(await askToOpen(page, project)).toMatchObject({ success: true, dropped: { projectName: 'Song', changes: 1, cause: 'disk-full' } });
       makeRoom(disk);
       await open(page, `core:${song}`);
-      expect(await firstTake(page)).toBe(0);
+      expect(await takeOf(page, sceneId, id!)).toBe(0);
       await open(page, project); // let go of the small disk
     });
   });
 
   test('Quit with a change that the full disk did not take: Cancel stays, `sas quit` refuses, and Save As keeps it', async ({ page, electronApp }, info) => {
-    const { project } = await newSong(page);
+    const { sceneId, ids: [id], project } = await newSong(page);
     await onSmallDisk(info, async disk => {
       const song = path.join(disk, `Song${EXT}`);
       const kept = info.outputPath(`Kept${EXT}`);
       await pick(electronApp, song);
       expect(await page.evaluate(id => (window as unknown as Studio).electronAPI.binding.saveProjectAs(id), project)).toMatchObject({ success: true });
       await expect.poll(() => projectId(page)).toBe(`core:${song}`);
-      const sceneId = await sceneOf(page);
       fill(disk);
-      await invoke(page, sceneId, 'writeMidiClip', (await invoke(page, sceneId, 'getPluginTracks') as { id: string }[])[0]!.id, part(1));
+      await invoke(page, sceneId, 'writeMidiClip', id, part(1));
       await expect(page.getByText(FULL).first()).toBeVisible();
 
       await press(electronApp, 'Cancel');
       await electronApp.evaluate(({ app }) => { setTimeout(() => app.quit(), 0); });
       await expect.poll(() => asked(electronApp)).toEqual([QUESTION('Song', 'the disk is full', ROOM, 'Quit without it')]);
-      expect(await firstTake(page), 'Studio goes on').toBe(1);
+      expect(await takeOf(page, sceneId, id!), 'Studio goes on').toBe(1);
 
       const refused = await sas('quit');
       expect(refused.code).toBe(1);
       expect(refused.err).toContain('sas quit --discard-unsaved');
-      expect(await firstTake(page)).toBe(1);
+      expect(await takeOf(page, sceneId, id!)).toBe(1);
 
       await press(electronApp, 'Save As…');
       await pick(electronApp, kept);
@@ -339,7 +332,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
         await apiReady(newPage);
         await expect(newPage.getByText('Closed without a last save')).toHaveCount(0);
         await open(newPage, `core:${kept}`);
-        expect(await firstTake(newPage), 'the copy has the change').toBe(1);
+        expect(await takeOf(newPage, sceneId, id!), 'the copy has the change').toBe(1);
       } finally { await newApp.close(); }
     });
   });
@@ -347,6 +340,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
   test('a project folder that takes no file for a moment: the song stays open with its change, and nothing is lost', async ({ page, electronApp }, info) => {
     test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'Here a folder can not be closed to its owner');
     const { sceneId, ids, project } = await newSong(page);
+    const id = ids[0]!;
     const other = info.outputPath(`Other${EXT}`);
     await pick(electronApp, other);
     expect(await page.evaluate(id => (window as unknown as Studio).electronAPI.binding.saveProjectAs(id), project)).toMatchObject({ success: true });
@@ -355,11 +349,11 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
     await open(page, project);
     chmodSync(folder, 0o555);
     try {
-      await invoke(page, sceneId, 'writeMidiClip', ids[0], part(3));
+      await invoke(page, sceneId, 'writeMidiClip', id, part(3));
       await expect(page.getByText(/The project's folder can't be written\. Your last (change is|\d+ changes are) still here, but not saved\./).first()).toBeVisible({ timeout: 20_000 });
       // Nothing more is taken, and nothing that was there goes away.
-      expect(await invoke(page, sceneId, 'writeMidiClip', ids[1], part(4)).then(() => 'taken', String)).toContain('read-only');
-      expect(await takeOf(page, sceneId, ids[0]!)).toBe(3);
+      expect(await invoke(page, sceneId, 'writeMidiClip', ids[1], part(4))).toMatchObject({ __sasPluginError: { details: { reason: 'read_only_project' } } });
+      expect(await takeOf(page, sceneId, id)).toBe(3);
       expect(await takeOf(page, sceneId, ids[1]!)).toBe(0);
       await press(electronApp, 'Cancel');
       expect(await askToOpen(page, `core:${other}`)).toMatchObject({ success: false, cancelled: true });
@@ -370,8 +364,8 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
     await pick(electronApp, info.outputPath(`Kept${EXT}`));
     expect(await askToOpen(page, `core:${other}`)).toMatchObject({ success: true });
     await open(page, `core:${info.outputPath(`Kept${EXT}`)}`);
-    expect(await firstTake(page)).toBe(3);
+    expect(await takeOf(page, sceneId, id!)).toBe(3);
     await open(page, project);
-    expect(await takeOf(page, sceneId, ids[0]!), 'its log took the change although the folder took no file').toBe(3);
+    expect(await takeOf(page, sceneId, id), 'its log took the change although the folder took no file').toBe(3);
   });
 });

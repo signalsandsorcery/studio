@@ -82,7 +82,7 @@ describe('project_switch identity', () => {
 
 describe('the open project has changes that could not be saved', () => {
   const error = 'The last change to "Song" is not saved, because the disk is full. Nothing was closed.';
-  const dropped = { projectName: 'Song', changes: 1, diskFull: true };
+  const dropped = { projectName: 'Song', changes: 1, cause: 'disk-full' };
   const refused = { success: false, error: 'OUTGOING_UNSAVED', message: error, remediation: { fix: expect.stringContaining('discardUnsaved: true') } };
 
   it('switch, open and close are refused with a code, and nothing goes on by itself', async () => {

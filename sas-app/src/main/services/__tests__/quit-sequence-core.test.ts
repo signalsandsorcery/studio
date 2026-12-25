@@ -1,5 +1,5 @@
 /**
- * S-483 (doc 12 §2.2 Quit): with a core project open the quit asks first (the gate answers at once when all is saved), then has no pending-save flush, no capture and
+ * With a core project open the quit asks first (the gate answers at once when all is saved), then has no pending-save flush, no capture and
  * no engine save; it closes the core project (the core commits) before the engine stops, and the DB still closes
  * last. With no core project open (or without the core deps, as before S2) the legacy order is unchanged.
  */

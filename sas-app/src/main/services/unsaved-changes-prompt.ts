@@ -5,6 +5,7 @@
  */
 import { dialog, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import { isServerMode } from '../server-mode';
+import { onCoreWriteResumed } from './core-project-state';
 import { keepUnsavedAdvice, unsavedInMemoryMessage, type UnsavedInMemory } from './core-project-notices';
 import type { SaveGateReason, SaveGateResult } from './save-prompt-service';
 
@@ -29,36 +30,48 @@ export function unsavedQuestion(left: UnsavedInMemory, reason: SaveGateReason): 
   };
 }
 
-let asking: AbortController | null = null;
+let shutDown: (() => void) | null = null;
 
 /** The computer shuts down or signs the user out: a question that stands open must not hold it up. */
 export function endUnsavedQuestion(): void {
-  asking?.abort();
+  shutDown?.();
 }
 
 export async function askAboutUnsaved(mainWindow: BrowserWindow, reason: SaveGateReason): Promise<SaveGateResult> {
   const { unsavedInMemory } = await import('./core-project-session');
-  // A window that is hidden shows no sheet: the question stands alone then.
-  const ask = (options: MessageBoxOptions): ReturnType<typeof dialog.showMessageBox> =>
-    mainWindow.isVisible() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options);
-  const { signal } = (asking = new AbortController());
+  let ending = false;
+  let close = new AbortController();
+  shutDown = () => { ending = true; close.abort(); };
+  // Everything is saved after all while the question stands: it goes away, and the door opens.
+  const offSaved = onCoreWriteResumed(() => close.abort());
+  /** The button that was pressed, or null when the question went away by itself. */
+  const ask = async (options: MessageBoxOptions): Promise<number | null> => {
+    const { signal } = (close = new AbortController());
+    const all = { ...options, signal };
+    // macOS closes only a question that hangs on a window by itself, so the wait ends here in any case.
+    const gone = new Promise<null>((resolve) => signal.addEventListener('abort', () => resolve(null)));
+    // A window that is hidden shows no sheet: the question stands alone then.
+    const answer = mainWindow.isVisible() ? dialog.showMessageBox(mainWindow, all) : dialog.showMessageBox(all);
+    return Promise.race([answer.then(({ response }) => (signal.aborted ? null : response)), gone]);
+  };
   try {
     for (;;) {
       const left = await unsavedInMemory();
       if (!left) return 'clean';
       // Nobody looks at a server without a window: it quits as it is told, and its next start says what was not saved.
-      if (signal.aborted || (isServerMode() && !mainWindow.isVisible())) return 'skipped';
-      const { response } = await ask({ ...unsavedQuestion(left, reason), signal });
-      if (signal.aborted) return 'skipped';
-      if (response === 1) return 'discarded';
-      if (response !== 0) return 'cancelled';
+      if (ending || (isServerMode() && !mainWindow.isVisible())) return 'skipped';
+      const pressed = await ask(unsavedQuestion(left, reason));
+      if (pressed === null) continue;
+      if (pressed === 1) return 'discarded';
+      if (pressed !== 0) return 'cancelled';
       const { saveOpenProjectAs } = await import('../ipc-handlers/project-lifecycle');
       const saved = await saveOpenProjectAs(mainWindow);
       if (saved.success) return 'saved';
       // Back at the file window, or a copy that did not work: the question again, never a way on.
-      if (!saved.cancelled) await ask({ type: 'error', message: 'Save As did not work', detail: saved.error, buttons: ['OK'], signal });
+      if (!saved.cancelled) await ask({ type: 'error', message: 'Save As did not work', detail: saved.error, buttons: ['OK'] });
     }
   } finally {
-    asking = null;
+    offSaved();
+    shutDown = null;
   }
 }

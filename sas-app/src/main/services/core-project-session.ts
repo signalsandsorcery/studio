@@ -65,6 +65,7 @@ import {
   READ_ONLY_NOTICE_KINDS,
   isWriteFailedReadOnly,
   keepUnsavedAdvice,
+  unsavedCause,
   unsavedInMemoryMessage,
   type UnsavedInMemory,
   saveAsAfterWriteFailedMessage,
@@ -108,6 +109,7 @@ import {
   setCurrentCoreProject,
   setCoreSessionListening,
   takeHeldEngineNotices,
+  tellCoreWriteResumed,
   updateCurrentCoreProject,
   notifyCoreProjectMoved,
   type CoreProjectNotice,
@@ -656,6 +658,17 @@ function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult |
   return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed. ${refused ? 'Give yourself the right to read it, then try again.' : `Try again when it answers.${lasts}`}` };
 }
 
+/** Another program often holds a file for less than a second. The engine waits about two seconds for one, and so does this. */
+async function preflightOpenTargetWaiting(packagePath: string, home: string): Promise<PreflightResult> {
+  let target = preflightOpenTarget(packagePath, home);
+  for (const ms of [100, 200, 400, 600, 700]) {
+    if (target.ok || target.errorCode !== 'FILE_HELD') break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    target = preflightOpenTarget(packagePath, home);
+  }
+  return target;
+}
+
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
@@ -758,10 +771,13 @@ function savedAtOf(packagePath: string, generation: number): string | null {
   return null;
 }
 
-function toastBanner(d: CoreProjectSessionDeps, b: CoreProjectBanner): void {
+/** One place on the page for "can't be saved" and "saved now": the later one replaces the earlier. */
+const WRITE_TOAST = 'project-write';
+
+function toastBanner(d: CoreProjectSessionDeps, b: Omit<CoreProjectBanner, 'severity'> & { severity: CoreProjectBanner['severity'] | 'success' }, key?: string): void {
   // S-572: told in the log too (a toast leaves no trace there; Steve's trial-5 log showed the notice, not the telling).
   console.log(`[CoreProject] told (${b.severity}): ${b.title}: ${b.message}`);
-  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
+  d.toast({ ...(key ? { key } : {}), type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
 }
 
 /** S-516: the package's set-aside edits (null: none, or no reader). Never throws. */
@@ -980,6 +996,10 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     }
   }
   const cur = getCurrentCoreProject();
+  if (params.kind === 'writeResumed') {
+    if (cur) onWriteResumed(d, cur);
+    return;
+  }
   // S-533: a playback notice of the project being opened (the core sends it once, after the open's reply): kept for
   // the adoption.
   // S-761 (red team F4): never a one-off event (it may be the outgoing document's: a bus edit dropped there).
@@ -1034,7 +1054,15 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     }
   }
   const banner = noticeBanner(notice);
-  if (banner) toastBanner(d, banner);
+  if (banner) toastBanner(d, banner, notice.kind === 'writeFailed' ? WRITE_TOAST : undefined);
+}
+
+/** The engine could write again, and everything that was not saved is: the project is as before the failure. */
+function onWriteResumed(d: CoreProjectSessionDeps, cur: CoreProjectState): void {
+  if (!isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return;
+  updateCurrentCoreProject({ readOnly: false, readOnlyWhy: null, notices: cur.notices.filter(({ kind }) => kind !== 'writeFailed') });
+  toastBanner(d, { severity: 'success', title: 'Saved now', message: `"${cur.name}" can be saved again, and every change is.`, sticky: false }, WRITE_TOAST);
+  tellCoreWriteResumed();
 }
 
 /**
@@ -1799,7 +1827,7 @@ export async function unsavedInMemory(): Promise<UnsavedInMemory | null> {
   if (unsaved === 0) return null;
   const head = await deps().client.snapshotHead();
   if (!head.ok || !isWriteFailedReadOnly(head.data.mode, head.data.readOnly)) return null;
-  return { projectName: cur.name, changes: unsaved, diskFull: isDiskFullText(cur.readOnlyWhy) };
+  return { projectName: cur.name, changes: unsaved, cause: unsavedCause(cur.readOnlyWhy) };
 }
 
 /** The refusal to leave them, for every door that was not told to go on without them. */
@@ -1823,7 +1851,8 @@ async function establish(
     const dropped = await unsavedInMemory();
     if (dropped && !hooks?.discardUnsaved) return leavingRefusal(dropped);
     if (!how.create) {
-      const target = preflightOpenTarget(packagePath, d.homeDir());
+      const target = await preflightOpenTargetWaiting(packagePath, d.homeDir());
+      checkNotQuitting('the open');
       if (!target.ok) return { success: false, errorCode: target.errorCode, error: target.error };
     }
     if (how.create) {
@@ -2005,7 +2034,8 @@ export async function saveCoreProject(): Promise<CoreSaveResult> {
   const d = deps();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
-  if (cur.readOnly) {
+  // An engine that tries again is asked to: Save is the person's own "now".
+  if (cur.readOnly && !writeIsRetried(cur)) {
     // S-572: why, and the way out when there may be one (Save As), in place of silence.
     const error = saveReadOnlyMessage(cur.readOnlyWhy, saveAsMayCopy(cur));
     console.warn(`[CoreProject] Save refused (read-only): ${error}`);
@@ -2026,7 +2056,7 @@ export async function saveCoreProject(): Promise<CoreSaveResult> {
       console.warn(`[CoreProject] Save refused (${code ?? '?'}): ${why ?? ''}`);
       return { success: false, errorCode: r.errorCode, error, refused: true, code };
     }
-    return { success: false, errorCode: r.errorCode, error: r.error };
+    return { success: false, errorCode: r.errorCode, error: writeIsRetried(cur) ? saveReadOnlyMessage(cur.readOnlyWhy, saveAsMayCopy(cur)) : r.error };
   }
   markDocumentSaved(mark);
   return { success: true, projectId: cur.id, filePath: cur.path, nothingToSave: r.data.nothingToSave, ...tellSaveWarnings(d, r.data.warnings, 'Save') };
@@ -2054,6 +2084,10 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
 /** The words for a copy that could not be written. A full disk and a folder that may not be written are said as such; the engine's own text names its temporary files. */
 export function copyFailedMessage(error: string, platform: NodeJS.Platform = process.platform): string {
   if (isDiskFullText(error)) return diskSpaceMessage('save this copy');
+  if (platform === 'win32' && /\(os error (32|33)\)/.test(error)) {
+    const file = /^clone (.+?) -> /.exec(error)?.[1];
+    return `Nothing was saved: another program is using ${file ? `the project's file ${path.win32.basename(file)}` : 'a file of the project'}. Close the other program, a sync or backup program for example, or restart the computer. Then try again.`;
+  }
   return isFolderClosedText(error, platform) ? 'Nothing was saved: you may not write to that folder. Choose another one.' : error;
 }
 
@@ -2075,6 +2109,10 @@ function saveAsMayCopy(cur: CoreProjectState): boolean {
 }
 
 /** S-572: the edits a failed write left in memory only (its notice's `unsaved`). */
+/** After a failed write: whether the engine tries again by itself (it says so with the failure). */
+const writeIsRetried = (cur: CoreProjectState): boolean =>
+  isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy) && [...cur.notices].reverse().find((x) => x.kind === 'writeFailed')?.retryable === true;
+
 function unsavedAfterWriteFailed(cur: CoreProjectState): number {
   const n = [...cur.notices].reverse().find((x) => x.kind === 'writeFailed');
   return n && Array.isArray(n.unsaved) ? n.unsaved.length : 0;

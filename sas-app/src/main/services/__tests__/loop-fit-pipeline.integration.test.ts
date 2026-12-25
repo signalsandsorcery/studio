@@ -16,6 +16,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { getNativeBinaryArchDir, withExecutableExtension } from '../../../shared/paths';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -23,8 +24,7 @@ import { makeWavBuffer } from './wav-fixture';
 import { probeWavDurationSec, parseWavHeader, decodeSamples, type WavFmt } from '../wav-loop-trim';
 import type { DbSample } from '../../../shared/types/sample-library.types';
 
-const ARCH = process.arch === 'arm64' ? 'arm64' : 'x86_64';
-const mockBinary = path.resolve(__dirname, '../../../../resources/audio-tool', ARCH, 'sas-audio-tool');
+const mockBinary = path.resolve(__dirname, '../../../../resources/audio-tool', getNativeBinaryArchDir(), withExecutableExtension('sas-audio-tool'));
 const HAS_BINARY = fs.existsSync(mockBinary);
 
 const mockRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-loopfit-'));

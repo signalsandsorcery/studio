@@ -11,9 +11,10 @@ jest.mock('../core-project-session', () => ({ unsavedInMemory: () => mockLeft() 
 const mockSaveAs = jest.fn();
 jest.mock('../../ipc-handlers/project-lifecycle', () => ({ saveOpenProjectAs: () => mockSaveAs() }));
 
+import { tellCoreWriteResumed } from '../core-project-state';
 import { askAboutUnsaved, endUnsavedQuestion, unsavedQuestion } from '../unsaved-changes-prompt';
 
-const one = { projectName: 'Song', changes: 1, diskFull: true };
+const one = { projectName: 'Song', changes: 1, cause: 'disk-full' as const };
 let visible = true;
 const win = { isVisible: () => visible } as unknown as BrowserWindow;
 const press = (...answers: number[]): void => { for (const response of answers) mockAsk.mockResolvedValueOnce({ response }); };
@@ -37,12 +38,13 @@ it('names the project, the cause and both ways to keep the change; Save As is th
     detail: 'The last change to "Song" is not saved, because the disk is full.\n\nSave As… keeps it: choose a place with free space. Or make room on this disk first, then Save As… works here too.',
     buttons: ['Save As…', 'Quit without it', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
   });
-  const three = { projectName: 'Song', changes: 3, diskFull: false };
+  const three = { projectName: 'Song', changes: 3, cause: 'not-writable' as const };
   expect(unsavedQuestion(three, 'open')).toMatchObject({
     message: 'Your last 3 changes are not saved',
     detail: 'The last 3 changes to "Song" are not saved, because the project\'s folder can\'t be written.\n\nSave As… keeps them: choose a folder that can be written.',
     buttons: ['Save As…', 'Open without the last 3 changes', 'Cancel'],
   });
+  expect(unsavedQuestion({ ...one, cause: 'drive-gone' }, 'open').detail).toBe('The last change to "Song" is not saved, because the project\'s drive or folder is not there.\n\nSave As… keeps it: choose another place.');
   expect((['switch', 'new', 'restart'] as const).map((reason) => unsavedQuestion(one, reason).buttons![1]))
     .toEqual(['Open without the last change', 'New project without the last change', 'Restart without it']);
 });
@@ -74,12 +76,21 @@ it('stands alone when the window is hidden, and is not asked where nobody can lo
   expect(mockAsk).toHaveBeenCalledTimes(2);
 });
 
-it('does not hold up a computer that shuts down', async () => {
+it('does not hold up a computer that shuts down, also where the system leaves the question standing', async () => {
+  mockAsk.mockReturnValueOnce(new Promise(() => undefined));
+  const answer = askAboutUnsaved(win, 'quit');
+  await new Promise((next) => setTimeout(next, 5));
+  endUnsavedQuestion();
+  expect(await answer).toBe('skipped');
+});
+
+it('goes away and on by itself when the engine could save after all', async () => {
   mockAsk.mockImplementationOnce((_win: unknown, { signal }: MessageBoxOptions) => new Promise((resolve) => {
     signal!.addEventListener('abort', () => resolve({ response: 2 }));
   }));
   const answer = askAboutUnsaved(win, 'quit');
   await new Promise((next) => setTimeout(next, 5));
-  endUnsavedQuestion();
-  expect(await answer).toBe('skipped');
+  mockLeft.mockResolvedValue(null);
+  tellCoreWriteResumed();
+  expect(await answer).toBe('clean');
 });

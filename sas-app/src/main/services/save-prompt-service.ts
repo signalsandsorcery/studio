@@ -3,7 +3,7 @@
  * creating / switching to a different project.
  *
  * One question only: when a write failed, the last changes are in the engine's memory and leaving loses them
- * (unsaved-changes-prompt.ts). Else no dialog is ever shown. A core (.sasproject) project commits itself (S-483: the core commits within its
+ * (unsaved-changes-prompt.ts). Else no dialog is ever shown. A core (.sasproject) project commits itself (it commits within its
  * debounce, and project.close commits the rest), and the legacy prompt for the bound legacy project could not show:
  * the Rust-only app never binds one (D-672). The gate keeps its shape (callers abort on 'cancelled') and its answers:
  * 'skipped' with no window, 'clean' otherwise.
