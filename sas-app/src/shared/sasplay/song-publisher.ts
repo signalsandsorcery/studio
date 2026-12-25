@@ -27,6 +27,9 @@ const WORDS = {
   unclear: 'The music site gave an answer that Studio does not know. Look at your songs on the site before you publish again.',
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
   notTakenDown: 'The song was not taken down. Try again in a moment.',
+  notListed: 'It could not be added to the list of your published songs here. Keep its link.',
+  stillListed: 'The song is taken down. It could not be taken from the list here just now.',
+  notChanged: 'The song is published, but the site did not take its title or who may see it. Change them on the site.',
 };
 
 /** What a refusal of the site means for the musician. */
@@ -64,8 +67,8 @@ export interface SongPublisherHost {
   origin(): string;
   /** Who is signed in, when songs of this project belong to another account ('' without a name). Null: nobody changed it. */
   switchedTo?(projectId: string): Promise<string | null>;
-  /** The project's list of published songs, as text. */
-  list: { read(projectId: string): Promise<string | null>; write(projectId: string, text: string): Promise<void> };
+  /** The project's list of published songs, as text. Null: there is none. `putAside` keeps one that is damaged under another name. */
+  list: { read(projectId: string): Promise<string | null>; write(projectId: string, text: string): Promise<void>; putAside(projectId: string): Promise<void> };
 }
 
 function isSong(value: unknown): value is PublishedSong {
@@ -89,7 +92,24 @@ function linkOf(told: unknown, id: string, origin: string): string {
 const bodyOf = (response: Response): Promise<Record<string, unknown>> => response.json().then((body: unknown) => (typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}), () => ({}));
 const fail = (error: string, errorCode?: string): { ok: false; error: string; errorCode?: string } => ({ ok: false, error, errorCode });
 
+/** The songs in a list. Null: it is damaged. */
+function songsIn(text: string): PublishedSong[] | null {
+  try {
+    const kept: unknown = JSON.parse(text);
+    return Array.isArray(kept) ? kept.filter(isSong) : null;
+  } catch {
+    return null;
+  }
+}
+const together = (...notes: (string | false | undefined)[]): { userMessage?: string } => {
+  const said = notes.filter(Boolean).join(' ');
+  return said ? { userMessage: said } : {};
+};
+
 export class SongPublisher implements SongPublishing {
+  /** The list is read, changed and written by one at a time: two songs at once would lose one. */
+  private lastChange: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly host: SongPublisherHost) {}
 
   context: SongPublishing['context'] = async () => {
@@ -99,7 +119,7 @@ export class SongPublisher implements SongPublishing {
     try {
       const { seconds, transitions } = await read.data.length();
       const switchedTo = await this.host.switchedTo?.(projectId) ?? null;
-      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), songs: await this.songs(projectId), ...(switchedTo === null ? {} : { switchedTo }) } };
+      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), ...(await this.songs(projectId)), ...(switchedTo === null ? {} : { switchedTo }) } };
     } catch (error) {
       return fail(toErrorMessage(error));
     }
@@ -110,13 +130,14 @@ export class SongPublisher implements SongPublishing {
       const read = await this.host.song();
       if (!read.ok) return read;
       if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
-      const title = [...request.title.trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
+      const short = (title: string): string => [...title.trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
+      const title = request.title === undefined ? undefined : short(request.title);
       const { bytes, seconds, changed } = await read.data.make(progress, signal);
       signal.throwIfAborted();
       if (bytes.length > MOST_SONG_BYTES) return fail(WORDS.tooLarge(bytes.length, seconds), 'TOO_LARGE');
       progress(95, 'Sending the song');
-      const sent = await this.send(read.data.projectId, bytes, { ...request, title }, signal);
-      return sent.ok && changed && !sent.userMessage ? { ...sent, userMessage: WORDS.aroundChanged } : sent;
+      const sent = await this.send(read.data.projectId, bytes, { title, listed: request.listed }, short(read.data.name), signal);
+      return sent.ok ? { ...sent, ...together(sent.userMessage, changed && WORDS.aroundChanged) } : sent;
     } catch (error) {
       if (signal.aborted) return fail('Publishing was cancelled.', 'CANCELLED');
       return fail(toErrorMessage(error));
@@ -146,40 +167,50 @@ export class SongPublisher implements SongPublishing {
       if (!response.ok && response.status !== 404) return fail(WORDS.notTakenDown);
       // Not found: it is gone already. The list is this account's own, so it is nobody else's song.
       const { projectId } = read.data;
-      await this.keep(projectId, (await this.songs(projectId)).filter((song) => song.id !== id));
-      return { ok: true, data: true };
+      const listed = await this.relist(projectId, (songs) => songs.filter((song) => song.id !== id));
+      return { ok: true, data: true, ...together(!listed && WORDS.stillListed) };
     } catch {
       return fail(WORDS.notTakenDown, 'CONNECTION');
     }
   };
 
-  private async songs(projectId: string): Promise<PublishedSong[]> {
+  private async songs(projectId: string): Promise<{ songs: PublishedSong[]; songsUnread?: true }> {
     try {
-      const kept: unknown = JSON.parse(await this.host.list.read(projectId) ?? '[]');
-      return Array.isArray(kept) ? kept.filter(isSong) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  /** The song is on the site already: a host that cannot keep the list any more must not hide the link. */
-  private async keep(projectId: string, songs: readonly PublishedSong[]): Promise<void> {
-    try {
-      await this.host.list.write(projectId, JSON.stringify(songs));
+      const text = await this.host.list.read(projectId);
+      const songs = text === null ? [] : songsIn(text);
+      return songs ? { songs } : { songs: [], songsUnread: true };
     } catch (error) {
-      console.warn('[publish] the list of published songs could not be kept', error);
+      console.warn('[publish] the list of published songs could not be read', error);
+      return { songs: [], songsUnread: true };
     }
   }
 
-  private async send(projectId: string, bytes: Uint8Array<ArrayBuffer>, { title, listed }: SongPublishRequest, signal: AbortSignal): ReturnType<SongPublishing['publish']> {
+  /** Changes the list, or leaves it as it is: one that cannot be read is not written, for its links would be gone. */
+  private async relist(projectId: string, change: (songs: PublishedSong[]) => PublishedSong[]): Promise<boolean> {
+    const mine = this.lastChange.then(async () => {
+      const text = await this.host.list.read(projectId);
+      const songs = text === null ? [] : songsIn(text);
+      if (!songs) await this.host.list.putAside(projectId);
+      await this.host.list.write(projectId, JSON.stringify(change(songs ?? [])));
+      return true;
+    }).catch((error: unknown) => {
+      console.warn('[publish] the list of published songs could not be kept', error);
+      return false;
+    });
+    this.lastChange = mine;
+    return mine;
+  }
+
+  private async send(projectId: string, bytes: Uint8Array<ArrayBuffer>, wish: SongPublishRequest, name: string, signal: AbortSignal): ReturnType<SongPublishing['publish']> {
     if (!this.host.online()) return fail(WORDS.offline, 'OFFLINE');
     // A header holds western letters only. Any other title is written right after.
+    const title = wish.title ?? name;
     const plainTitle = /^[\x20-\x7e]*$/.test(title);
     let response: Response;
     try {
       response = await this.host.request('/v1/songs', {
         method: 'POST', signal, body: bytes,
-        headers: { 'Content-Type': 'application/vnd.sasplay', 'X-Song-Visibility': listed && plainTitle ? 'public' : 'unlisted', ...(plainTitle ? { 'X-Song-Title': title } : {}) },
+        headers: { 'Content-Type': 'application/vnd.sasplay', 'X-Song-Visibility': wish.listed && plainTitle ? 'public' : 'unlisted', ...(plainTitle ? { 'X-Song-Title': title } : {}) },
       });
     } catch (error) {
       if (signal.aborted) throw error;
@@ -193,14 +224,24 @@ export class SongPublisher implements SongPublishing {
     const { id } = body;
     if (typeof id !== 'string' || !SONG_ID.test(id)) return fail(WORDS.unclear);
     const again = response.status === 200;
-    // The same song sent once more keeps what the site has, so its title and who sees it are said again.
-    const said = plainTitle && !again || await this.change(id, { title, visibility: listed ? 'public' : 'unlisted' });
-    const song: PublishedSong = { id, title, link: linkOf(body.pageUrl, id, this.host.origin()), publishedAt: new Date().toISOString(), listed };
-    await this.keep(projectId, [song, ...(await this.songs(projectId)).filter((one) => one.id !== id)]);
-    return { ok: true, data: { song, again }, ...(said ? {} : { userMessage: 'The song is published, but the site did not take its title or who may see it. Change them on the site.' }) };
+    const visibility = (listed: boolean): 'public' | 'unlisted' => (listed ? 'public' : 'unlisted');
+    let song: PublishedSong = { id, title, link: linkOf(body.pageUrl, id, this.host.origin()), publishedAt: new Date().toISOString(), listed: wish.listed ?? false };
+    let taken = true;
+    if (again) {
+      // The site keeps what it has, so only what was asked for is said again, and the rest is not touched.
+      const values = { ...(wish.title === undefined ? {} : { title }), ...(wish.listed === undefined ? {} : { visibility: visibility(wish.listed) }) };
+      taken = !Object.keys(values).length || await this.change(id, values);
+      const known = (await this.songs(projectId)).songs.find((one) => one.id === id);
+      song = { ...song, title: (taken ? wish.title : undefined) ?? known?.title ?? title, listed: (taken ? wish.listed : undefined) ?? known?.listed ?? null };
+    } else if (!plainTitle) {
+      taken = await this.change(id, { title, visibility: visibility(song.listed === true) });
+      if (!taken) song.listed = false;
+    }
+    const listed = await this.relist(projectId, (songs) => [song, ...songs.filter((one) => one.id !== id)]);
+    return { ok: true, data: { song, again }, ...together(!taken && WORDS.notChanged, !listed && WORDS.notListed) };
   }
 
-  private async change(id: string, values: { title: string; visibility: 'public' | 'unlisted' }): Promise<boolean> {
+  private async change(id: string, values: { title?: string; visibility?: 'public' | 'unlisted' }): Promise<boolean> {
     try {
       return (await this.host.request(`/v1/songs/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })).ok;
     } catch {

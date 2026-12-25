@@ -22,12 +22,12 @@ OUTPUTS: { changes: { songs: [{ id, title, link, publishedAt, listed, state: liv
     ...common, name: 'publish_song', irreversible: true, asyncJob: true, uiReload: false, emits: [], handler: older('publish_song'),
     emitsNone: 'The song goes to the music site and the list of songs is kept beside the project: no project state changes.',
     description: `Publish the arrangement to the Signals & Sorcery music site, as it sounds, with the chosen transitions. The user is asked first. A job: wait_for_job, cancel_job.
-INPUTS: title (default: the project's name), everybody (default false: only people with the link; true: shown to everybody on the music site).
+INPUTS: title (default: the project's name), everybody (true: shown to everybody on the music site; false: only people with the link, as a new song is without it). A song that was published before keeps what you do not name.
 OUTPUTS: { changes: { song: { id, title, link, publishedAt, listed }, again (the same song was published before and keeps its link) } }.
 The site takes 16 MB, about two minutes of full music. Nothing is sent before the song is whole.`,
     inputSchema: { type: 'object', properties: {
       title: { type: 'string', description: "The song's title on the site" },
-      everybody: { type: 'boolean', description: 'Show it to everybody on the music site. Without: only people with the link' },
+      everybody: { type: 'boolean', description: 'true: show it to everybody on the music site; false: only people with the link. Name it only when the user said so' },
     } },
     cli: { command: 'publish-song', examples: ['sas run publish_song', 'sas run publish_song -p title="Night Drive" -p everybody=true'] },
   },

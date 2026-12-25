@@ -214,7 +214,55 @@ describe('publishing the open song', () => {
   });
 });
 
+describe('the list with two older songs in it', () => {
+  const older = ['olderolderolder1', 'olderolderolder2'].map((id) => ({ id, title: id, link: `https://music.test/s/${id}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: false }));
+  let file: string;
+  beforeEach(async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await publish();
+    const folder = path.join(mockHome.dir, 'published-songs', 'ann');
+    file = path.join(folder, fs.readdirSync(folder)[0]);
+    fs.writeFileSync(file, JSON.stringify(older));
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+  /** Another program holds the list for so many reads. */
+  const held = (times: number): void => {
+    const { readFile } = fs.promises;
+    jest.spyOn(fs.promises, 'readFile').mockImplementation((async (name: string, how: 'utf8') => {
+      if (name === file && times-- > 0) throw Object.assign(Error('held'), { code: 'EBUSY' });
+      return readFile(name, how);
+    }) as typeof readFile);
+  };
+
+  it('is waited for when a program holds it for a moment', async () => {
+    held(1);
+    expect(await publish()).not.toHaveProperty('userMessage');
+    expect(await songs()).toEqual(['Night Drive', 'olderolderolder1', 'olderolderolder2']);
+  });
+
+  it('is left as it is when it cannot be read', async () => {
+    const before = fs.readFileSync(file, 'utf8');
+    held(Infinity);
+    expect(await publish()).toMatchObject({ ok: true, userMessage: expect.stringMatching(/could not be added to the list/) });
+    expect(await H.list_published_songs({})).toMatchObject({ success: false, error: 'list_unreadable' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('is kept under another name when it is damaged', async () => {
+    fs.writeFileSync(file, '[{"id":"older');
+    expect(await publish()).not.toHaveProperty('userMessage');
+    expect(fs.readdirSync(path.dirname(file)).filter((name) => name.includes('.damaged-')).map((name) => fs.readFileSync(path.join(path.dirname(file), name), 'utf8'))).toEqual(['[{"id":"older']);
+    expect(await songs()).toEqual(['Night Drive']);
+  });
+});
+
 describe('by command', () => {
+  it('leaves a song that everybody can find as it is when it is published again without a word about it', async () => {
+    await publish({ title: 'Night Drive', listed: true });
+    expect(await ended(await H.publish_song({}))).toMatchObject({ result: { message: expect.stringMatching(/was published before.* Everybody can find it/) } });
+    expect([...site.values()]).toEqual([expect.objectContaining({ title: 'Night Drive', visibility: 'public' })]);
+  });
+
   it('publishes in a job, only for people with the link unless it is asked for, lists it and takes it down', async () => {
     const job = await ended(await H.publish_song({ title: 'Night Drive' }));
     expect(job).toMatchObject({ status: 'completed', result: { message: expect.stringMatching(/^Published: https.*Only people with the link/) } });

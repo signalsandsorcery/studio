@@ -91,6 +91,7 @@ export class BrowserSongPublish extends SongPublisher {
       list: {
         read: async (projectId) => localStorage.getItem(storageKey(projectId)),
         write: async (projectId, text) => localStorage.setItem(storageKey(projectId), text),
+        putAside: async (projectId) => localStorage.setItem(`${storageKey(projectId)}.damaged`, localStorage.getItem(storageKey(projectId)) ?? ''),
       },
       song: async () => {
         const read = await host.read();

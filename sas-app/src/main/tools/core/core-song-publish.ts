@@ -7,8 +7,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { net } from 'electron';
 import { getConsistentUserDataPath } from '../../../shared/paths';
+import { retryOnBusy } from '../../../shared/retry-fs';
 import { SongPublisher, type SongPublisherHost } from '../../../shared/sasplay/song-publisher';
-import type { PublishedSong } from '../../../shared/types/song-publish.types';
+import type { PublishedSong, SongPublishRequest } from '../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { accountId, accountName, accountOrigin, accountRequest, accountSignedIn } from '../../services/account-request';
 import { checkPlayerSong } from '../../services/arranger/player-song-export';
@@ -56,7 +57,7 @@ export const coreSongPublishHost: SongPublisherHost = {
   list: {
     read: async (projectId) => {
       const file = await listFile(projectId);
-      return file && fs.promises.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      return file && retryOnBusy(() => fs.promises.readFile(file, 'utf8')).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return null;
         throw error;
       });
@@ -64,6 +65,10 @@ export const coreSongPublishHost: SongPublisherHost = {
     write: async (projectId, text) => {
       const file = await listFile(projectId);
       if (file) await replaceFile(file, text);
+    },
+    putAside: async (projectId) => {
+      const file = await listFile(projectId);
+      if (file) await retryOnBusy(() => fs.promises.rename(file, `${file}.damaged-${Date.now()}`));
     },
   },
   song: async () => {
@@ -101,7 +106,7 @@ export const coreSongPublishHost: SongPublisherHost = {
 class CoreSongPublisher extends SongPublisher {
   private running: { stop: AbortController; signal: AbortSignal; over: Promise<void> } | null = null;
 
-  start = async (request: { title: string; listed: boolean }, progress: (percent: number, message: string) => void, outer?: AbortSignal | null): ReturnType<SongPublisher['publish']> => {
+  start = async (request: SongPublishRequest, progress: (percent: number, message: string) => void, outer?: AbortSignal | null): ReturnType<SongPublisher['publish']> => {
     const before = this.running;
     if (before && !before.signal.aborted) return { ok: false, error: 'A song is being published already. Wait for it, or cancel it.', errorCode: 'BUSY' };
     const stop = new AbortController();
@@ -125,17 +130,17 @@ export const coreSongPublisher = new CoreSongPublisher(coreSongPublishHost);
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 const refused = (action: string, error: string, message: string): OperationResult => ({ success: false, action, error, message });
-const who = ({ listed }: PublishedSong): string => (listed ? 'Everybody can find it on the music site.' : 'Only people with the link can listen.');
+const who = ({ listed }: PublishedSong): string => (listed === null ? 'Who can hear it was not changed, and is not known here: look on the music site.' : listed ? 'Everybody can find it on the music site.' : 'Only people with the link can listen.');
 
 const publish: Handler = async (params) => {
   const action = 'publish_song';
   const context = await coreSongPublisher.context();
   if (!context.ok) return refused(action, context.errorCode ?? 'song_unreadable', context.error);
   if (!context.data.signedIn) return refused(action, 'SIGNED_OUT', 'Sign in to publish a song.');
-  const title = typeof params.title === 'string' && params.title.trim() ? params.title : context.data.title;
-  const listed = params.everybody === true;
+  const title = typeof params.title === 'string' && params.title.trim() ? params.title : undefined;
+  const listed = typeof params.everybody === 'boolean' ? params.everybody : undefined;
   return startAsyncJob<Record<string, unknown>>(
-    { toolName: action, metadata: { title, everybody: listed }, etaSeconds: { min: 10, max: 60 + context.data.seconds }, blockingDownstream: [], resultLabel: 'published song' },
+    { toolName: action, metadata: { title: title ?? context.data.title, ...(listed === undefined ? {} : { everybody: listed }) }, etaSeconds: { min: 10, max: 60 + context.data.seconds }, blockingDownstream: [], resultLabel: 'published song' },
     async (report) => {
       const reply = await coreSongPublisher.start({ title, listed }, (percent, message) => report(Math.round(percent), message), generationSignal());
       if (!reply.ok) return { ok: false, error: reply.error };
@@ -149,6 +154,7 @@ const list: Handler = async () => {
   const action = 'list_published_songs';
   const context = await coreSongPublisher.context();
   if (!context.ok) return refused(action, context.errorCode ?? 'song_unreadable', context.error);
+  if (context.data.songsUnread) return refused(action, 'list_unreadable', 'The list of the songs that were published from this project cannot be read just now. The songs are still on the music site.');
   const { songs, signedIn, seconds, transitions } = context.data;
   // One after the other: the site counts questions.
   const states: Record<string, unknown>[] = [];
@@ -166,10 +172,11 @@ const takeDown: Handler = async (params) => {
   const context = await coreSongPublisher.context();
   if (!context.ok) return refused(action, context.errorCode ?? 'song_unreadable', context.error);
   const song = context.data.songs.find((one) => one.id === id);
-  if (!song) return refused(action, 'song_not_found', `No song ${id} was published from this project on this computer. See list_published_songs.`);
+  // Without the list the site decides: it lets an account take down its own songs only.
+  if (!song && !context.data.songsUnread) return refused(action, 'song_not_found', `No song ${id} was published from this project on this computer. See list_published_songs.`);
   const reply = await coreSongPublisher.takeDown(id);
   if (!reply.ok) return refused(action, reply.errorCode ?? 'not_taken_down', reply.error);
-  return { success: true, action, message: `“${song.title}” is taken down. Its link does not work any more.`, changes: { removed: id } };
+  return { success: true, action, message: [`${song ? `“${song.title}”` : 'The song'} is taken down. Its link does not work any more.`, ...(reply.userMessage ? [reply.userMessage] : [])].join(' '), changes: { removed: id } };
 };
 
 /** Spread into CORE_TOOL_HANDLERS. */

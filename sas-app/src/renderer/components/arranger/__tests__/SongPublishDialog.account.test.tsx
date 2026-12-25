@@ -20,3 +20,8 @@ it('says so without a name when the service does not tell it', async () => {
 it('says nothing when nobody changed the account', async () => {
   expect(await shown()).toBeNull();
 });
+it('does not call an unreadable list empty', async () => {
+  const context = async () => ({ ok: true as const, data: { title: 'Song', seconds: 60, transitions: 0, signedIn: true, songs: [], songsUnread: true as const } });
+  render(<SongPublishDialog publishing={{ context } as unknown as SongPublishing} arrangementName="Song" onClose={jest.fn()} />);
+  expect((await screen.findByTestId('publish-songs-unread')).textContent).toMatch(/cannot be read just now/);
+});
