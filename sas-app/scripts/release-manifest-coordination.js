@@ -61,7 +61,7 @@ function compare(a, b) {
   return a.localeCompare(b, 'en', { numeric: true });
 }
 
-const artifactFields = ['url', 'bytes', 'sha256', 'releaseNotesUrl'];
+const artifactFields = ['url', 'bytes', 'sha256', 'releaseNotesUrl', 'sourceUrl'];
 function selectEntry(current, incoming) {
   if (!record(incoming) || (incoming.version !== undefined && !version(incoming.version))) {
     throw new Error('Malformed platform release entry');
@@ -138,16 +138,20 @@ function manifestForRelease(base, platform, entry, arch = publication.releaseArc
   // Older interrupted runs may reconcile already-published bytes, but cannot move this platform backwards.
   if (version(current?.version) && compare(current.version, entry.version) > 0) return base;
   const note = entry.releaseNotesUrl;
+  const source = entry.sourceUrl;
   const history = {
     version: entry.version, date: entry.date, downloads: { [platform]: { [arch]: entry.url } },
     changelog: `Version ${entry.version} release${note ? `. Release notes: ${note}` : ''}`,
     ...(note ? { releaseNotesUrl: note } : {}),
+    ...(source ? { sourceUrl: source } : {}),
   };
   const prior = base.versions?.find(item => item.version === entry.version);
   const candidate = {
     platforms: { [platform]: { [arch]: entry } },
     versions: [{ ...history, ...prior, ...(note && !prior?.releaseNotesUrl ? {
       releaseNotesUrl: note, changelog: history.changelog,
+    } : {}), ...(source && !prior?.sourceUrl ? {
+      sourceUrl: source,
     } : {}), downloads: history.downloads }],
   };
   // Preserve the existing verified entry and timestamp on exact retries.
@@ -240,6 +244,9 @@ async function verifyCloudView({ store, request, publicUrl, merged, expected, pl
     if (winner.releaseNotesUrl != null && winner.releaseNotesUrl !== publication.releaseNotesPageUrl(winner.version)) {
       throw new Error('Invalid release notes URL on superseding manifest');
     }
+    if (winner.sourceUrl != null && winner.sourceUrl !== publication.releaseSourceUrl(winner.version)) {
+      throw new Error('Invalid source URL on superseding manifest');
+    }
     publication.assertManifest(publicDoc, winner, platform, winner.version, true);
     return { generation, winner };
   }
@@ -329,7 +336,7 @@ function gitManifestDocs(repo, relativePath, assertPath, waitForDeploy = publica
   function workflowForManifest(sha, platform, entry) {
     if (!entry) return undefined;
     const arch = publication.releaseArch(platform);
-    const identity = record => [record?.version, record?.url, record?.sha256, record?.bytes, record?.releaseNotesUrl ?? null];
+    const identity = record => [record?.version, record?.url, record?.sha256, record?.bytes, record?.releaseNotesUrl ?? null, record?.sourceUrl ?? null];
     const expected = identity(entry);
     const history = git(['log', '--first-parent', '--format=%H', sha, '--', relativePath]).trim().split(/\s+/);
     let writer;

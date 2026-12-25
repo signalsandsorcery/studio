@@ -66,6 +66,9 @@ async function waitForDocsDeploy(sha, { run = (cmd, args) => execFileSync(cmd, a
   throw new Error(`Timed out waiting for matching Deploy Docs push ${sha}`);
 }
 const SITE = 'https://signalsandsorcery.com';
+const STUDIO_PUBLIC_REPO = 'https://github.com/signalsandsorcery/studio';
+function releaseSourceTag(version) { return `v${version}`; }
+function releaseSourceUrl(version, repo = STUDIO_PUBLIC_REPO) { return `${repo}/tree/${releaseSourceTag(version)}`; }
 /** S-903 (review MED-2): the page people read for `version`'s release notes; downloads.json names it (releaseNotesUrl). */
 function releaseNotesPageUrl(version, site = SITE) { return `${site}/release-notes/${version}.html`; }
 /** S-903 (review NIT): a fetch that refuses any redirect, so a check can never pass off another host's answer. */
@@ -127,11 +130,13 @@ function assertManifest(remote, expected, platform = 'mac', latestVersion = expe
   if (!latestMatches || !actual || actual.version !== expected.version || actual.url !== expected.url || actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes) throw new Error('Published manifest differs from release artifact');
   // S-903 (review MED-2): the release notes link the update reads is the one this release wrote
   if ((actual.releaseNotesUrl ?? null) !== (expected.releaseNotesUrl ?? null)) throw new Error('Published manifest release notes link differs from the release');
+  if ((actual.sourceUrl ?? null) !== (expected.sourceUrl ?? null)) throw new Error('Published manifest source link differs from the release');
 }
 async function verifyPublication(expected, bucket, { request = fetch, sleep = pause, attempts = 18, requireReleaseNotes = false, platform = 'mac', latestVersion = expected.version, latestMayAdvance = false, format = 'deb' } = {}) {
   assertArtifact(expected, bucket, platform, format);
   if (expected.releaseNotesUrl !== undefined && expected.releaseNotesUrl !== releaseNotesPageUrl(expected.version)) throw new Error('Unexpected release notes URL');
   if (requireReleaseNotes && expected.releaseNotesUrl !== releaseNotesPageUrl(expected.version)) throw new Error('Manifest entry must link this version\'s release notes (releaseNotesUrl)');
+  if (expected.sourceUrl !== undefined && expected.sourceUrl !== releaseSourceUrl(expected.version)) throw new Error('Unexpected source URL');
   let last;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -291,4 +296,4 @@ async function verifyReleaseNotesPublication(version, expectedSha256, { request 
   }
   throw last;
 }
-module.exports = { DOCS_ACTIONS, DocsDeployError, latestDocsRun, LINUX_FORMATS, manifestArch, canonicalArtifactBasename, canonicalArtifactUrl, releaseArch, versionAtLeast, assertArtifact, bundleInventory, fileDigest, waitForDocsDeploy, assertManifest, verifyPublication, verifyArtifactDownload, verifyReleaseNotesPublication, releaseNotesPageUrl, releaseNotesPageFragments, missingReleaseNotesFragments, NOTES_PAGE_FRAGMENTS };
+module.exports = { DOCS_ACTIONS, DocsDeployError, latestDocsRun, LINUX_FORMATS, manifestArch, canonicalArtifactBasename, canonicalArtifactUrl, releaseArch, versionAtLeast, assertArtifact, bundleInventory, fileDigest, waitForDocsDeploy, assertManifest, verifyPublication, verifyArtifactDownload, verifyReleaseNotesPublication, releaseNotesPageUrl, STUDIO_PUBLIC_REPO, releaseSourceTag, releaseSourceUrl, releaseNotesPageFragments, missingReleaseNotesFragments, NOTES_PAGE_FRAGMENTS };

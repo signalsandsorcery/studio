@@ -86,12 +86,23 @@ function assertHomepageMacButton(html, manifest) {
   }
 }
 
-/** /downloads/ links each of these platforms' installers (every entry with a URL). */
+/** A platform's own source-tag URLs in a manifest (only entries that declare `sourceUrl`), by key. */
+function platformSourceUrls(manifest, platform) {
+  if (!Object.hasOwn(PLATFORM_KEYS, platform)) throw new Error(`Unknown download platform: ${platform}`);
+  return PLATFORM_KEYS[platform]
+    .map(arch => [arch, manifest?.platforms?.[platform]?.[arch]?.sourceUrl])
+    .filter(([, url]) => typeof url === 'string' && url !== '');
+}
+
+/** /downloads/ links each of these platforms' installers (every entry with a URL) and any declared sourceUrl. */
 function assertDownloadsPage(html, manifest, platforms = Object.keys(PLATFORM_KEYS)) {
   const hrefs = new Set(reachableLinks(html).map(link => attr(link, 'href')));
   for (const platform of platforms) {
     for (const [arch, url] of platformUrls(manifest, platform)) {
       if (!hrefs.has(url)) throw new Error(`Downloads page does not link ${platform}.${arch} (${url})`);
+    }
+    for (const [arch, sourceUrl] of platformSourceUrls(manifest, platform)) {
+      if (!hrefs.has(sourceUrl)) throw new Error(`Downloads page does not link source for ${platform}.${arch} (${sourceUrl})`);
     }
   }
 }
@@ -102,4 +113,4 @@ function assertSiteDownloads({ homepage, downloads }, manifest, platform) {
   assertDownloadsPage(downloads, manifest, [platform]);
 }
 
-module.exports = { assertSiteDownloads, assertHomepageMacButton, assertDownloadsPage, downloadChoices, platformArch, PLATFORM_KEYS, MAC_HERO_LABEL };
+module.exports = { assertSiteDownloads, assertHomepageMacButton, assertDownloadsPage, platformSourceUrls, downloadChoices, platformArch, PLATFORM_KEYS, MAC_HERO_LABEL };
