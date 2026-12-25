@@ -82,6 +82,7 @@ import {
   withStemPluginNames,
   type CoreProjectBanner,
 } from './core-project-notices';
+import { LOST_TOAST_KEY } from './output-loss-follow';
 import { insideStudio, insideStudioRefusal } from './studio-folder';
 import {
   applyPlaybackNotice,
@@ -1190,7 +1191,8 @@ function tellEngineNotice(d: CoreProjectSessionDeps, n: CoreProjectNotice, opts:
     engineAudioNotices.push({ kind: n.kind, title: banner.title, message: banner.message, at: d.now().toISOString() });
   }
   d.warn(`[CoreProject] engine notice ${n.kind}: ${banner.title}`);
-  toastBanner(d, banner);
+  // What comes of a lost output is told in the same place (output-loss-follow.ts): one notice, not two.
+  toastBanner(d, banner, n.kind === 'deviceLost' ? LOST_TOAST_KEY : undefined);
 }
 
 /**

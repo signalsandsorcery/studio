@@ -3,7 +3,7 @@
  * played stays silent until the user says where to go on; for any other loss, one try to go on by itself.
  *
  * **Taken away while something played** (headphones pulled out, a USB or Bluetooth device gone): as on a phone, the music
- * must not come out of the speaker by itself. A notice stays, with one button that names where it goes on. Until it is
+ * must not come out of the speaker by itself. A notice stays (it takes the place of the engine's), with one button that names where it goes on. Until it is
  * pressed, or an output is chosen in Settings, the window does not hear that the system moved its default, so it cannot
  * follow. The system often moves its default before the engine misses the device: a move while something plays therefore
  * waits {@link LOSS_FOLLOWS_WITHIN_MS} for the loss.
@@ -27,8 +27,13 @@ export const TRY_AFTER_MS = 1_000;
 /** An output that held this long after a try is followed again when it is lost. */
 export const SETTLED_MS = 60_000;
 
-/** A default that moves while something plays may be the first word of a lost device; the engine's own word comes within this. */
-export const LOSS_FOLLOWS_WITHIN_MS = 500;
+/**
+ * Only to tell a pull from a change. The system moves its default at once when a device goes, and the engine looks every
+ * 50 ms, at its device and at the default: its word of the loss comes at the next look, or after the request it is
+ * answering. A default that somebody moved during a song is followed this much later.
+ */
+export const LOSS_FOLLOWS_WITHIN_MS = 250;
+/** One place for all that is told about one loss: the engine's notice, then what comes of it, in its stead. */
 export const LOST_TOAST_KEY = 'output-lost';
 
 type SwitchReply = BridgeResult<{ success: boolean; switched?: boolean; deviceName?: string; error?: string }>;
@@ -91,6 +96,7 @@ export class OutputLossFollow {
         title: 'Sound is back',
         message: `The output is now ${r.data.deviceName ?? 'the system default'}.`,
         duration: 6000,
+        key: LOST_TOAST_KEY,
       });
       return true;
     } catch (err) {
