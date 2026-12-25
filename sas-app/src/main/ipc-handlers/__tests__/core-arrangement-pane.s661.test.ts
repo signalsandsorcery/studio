@@ -394,6 +394,16 @@ describe('S-661: arrange mode and stems on a core project run arrangement_start\
     expect(pushes.filter((p) => p.channel === 'arrangement:playback-event')).toEqual([]);
   });
 
+  it('a project that closes while it is arranged: the page is told that nothing is arranged', async () => {
+    recordTools();
+    dataOf(await invoke('arrangement:enterMode', PROJECT_REF_ID));
+    const modes = () => pushes.filter((p) => p.channel === 'arrangement:mode-changed').map((p) => p.payload);
+    pushes.length = 0;
+    noteCorePaneSessionChanged();
+    noteCorePaneSessionChanged();
+    expect(modes()).toEqual([{ projectId: null, arrangeMode: false }]);
+  });
+
   it('leaveMode stops a playing arrangement (arrangement_stop)', async () => {
     const ran = recordTools();
     transportState = { ...transportState, playing: true };

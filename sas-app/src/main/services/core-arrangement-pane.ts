@@ -114,10 +114,13 @@ export function _resetCorePaneForTests(): void {
   stopRefreshingLayers();
 }
 
-/** A core project closed or another opened: the pane's session state is that project's. */
+/**
+ * A core project closed or another opened: the pane's session state is that project's. The page is told that nothing is
+ * arranged any more: when the same project is open again at once, it does not read its view again by itself.
+ */
 export function noteCorePaneSessionChanged(): void {
   stopRefreshingLayers();
-  arrangingProject = null;
+  setArranging(null);
   redoDepth.clear();
   sessionGen += 1;
 }
