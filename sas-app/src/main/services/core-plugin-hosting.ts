@@ -533,7 +533,7 @@ async function instrumentSlot(doc: CoreDocument, track: CoreTrack): Promise<Core
  * instrument (a duplicate: the core's `plugin.load` inserts an External wherever it is asked, ADR 0006's chain rule
  * covers samplers only). The legacy path's one-instrument-per-track sweep (S-040, S-042, 4b) reads this.
  */
-async function instrumentsIn(doc: CoreDocument, track: CoreTrack): Promise<number[]> {
+export async function instrumentsIn(doc: CoreDocument, track: CoreTrack): Promise<number[]> {
   const out: number[] = [];
   if (await instrumentSlot(doc, track)) out.push(0);
   for (let i = 1; i < track.chain.length; i++) {

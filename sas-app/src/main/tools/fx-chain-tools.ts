@@ -36,7 +36,7 @@ export const dsl_load_fx_chain: ToolDefinition = {
 
 WHEN TO USE: User points at a specific .RfxChain file they want on a track ("load this FX chain onto drums"). Also used internally by dsl_get_random_fx_chain and rack_apply_random_fx.
 WHEN NOT TO USE: For adding a single plugin by id, use fx_add_plugin. For a random curated chain, use rack_apply_random_fx.
-INPUTS: track="Drums" (name or engine id, required), chainPath="~/FXChains/MyChain.RfxChain" (tilde-expanded, required), clearExisting=false (optional boolean — wipes existing plugins before loading when true).
+INPUTS: track="Drums" (name or engine id, required), chainPath="~/FXChains/MyChain.RfxChain" (tilde-expanded, required), clearExisting=false (optional boolean — takes the track's effects away first; its instrument stays).
 OUTPUTS: success → { changes: { track, preset, clearExisting } }. Failure → { suggestion, changes.availableTracks } (bad track) or { suggestion } pointing at the path format (file missing).`,
   inputSchema: {
     type: 'object',
@@ -183,16 +183,16 @@ export const dsl_get_random_fx_chain: ToolDefinition = {
   cli: {
     command: 'fx random',
     examples: [
-      'sas fx random --category-path reverb',
-      'sas run dsl_get_random_fx_chain -p categoryPath=reverb',
+      'sas fx random --category-path "<a path from sas fx categories>"',
+      'sas run dsl_get_random_fx_chain -p categoryPath="<a path from sas fx categories>"',
     ],
   },
   description: `Pick a random .RfxChain preset file from a preset-map category. Returns the file path; the caller (usually rack_apply_random_fx) then loads it.
 
 WHEN TO USE: Rarely called by agents directly — exists primarily for the rack_apply_random_fx internal flow. Useful if you want to inspect what would be loaded without actually loading it.
 WHEN NOT TO USE: To load a random preset, use rack_apply_random_fx instead (single call). For a specific preset by name or path, use dsl_load_fx_chain.
-INPUTS: category="bass" (required — one of the SAS_Preset_Map categories; call dsl_get_preset_categories to list them).
-OUTPUTS: success → { changes: { category, presetPath } }. Failure → { error } when the category is empty or the preset map dir is missing.`,
+INPUTS: categoryPath (required: a folder with chain files, as in the effects that dsl_get_preset_categories answers with). excludePreset (optional): the name of one not to pick.
+OUTPUTS: success → { changes: { filePath, fileName, presetName, totalFiles, availableFiles } }; filePath is what dsl_load_fx_chain takes as chainPath. Failure → { error } when the folder is empty or is not there.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -256,23 +256,24 @@ export const dsl_get_preset_categories: ToolDefinition = {
       'sas --json fx categories',
     ],
   },
-  description: `List the preset categories available under SAS_Preset_Map — the directories that rack_apply_random_fx and dsl_get_random_fx_chain pick from.
+  description: `List what the preset map (SAS_Preset_Map) has: the categories of its instrument presets, and the folders with effect chains that rack_apply_random_fx and dsl_get_random_fx_chain pick from.
 
 WHEN TO USE: Before calling rack_apply_random_fx or dsl_get_random_fx_chain when you're unsure which categories are installed. Also useful for answering "what instrument types are available?" from the user.
-WHEN NOT TO USE: For preset NAMES within a category, this tool doesn't expose that; call dsl_get_random_fx_chain (which picks one and returns its path). For synth presets inside Surge XT, use shuffle_preset. These are FX-CHAIN categories — for Surge XT SYNTH preset names/categories use dsl_list_presets + dsl_set_preset instead (a DIFFERENT preset universe).
+WHEN NOT TO USE: For preset NAMES within a category, this tool doesn't expose that; call dsl_get_random_fx_chain (which picks one and returns its path). For synth presets inside Surge XT, use shuffle_preset. For Surge XT SYNTH preset names/categories use dsl_list_presets + dsl_set_preset instead (a DIFFERENT preset universe).
 INPUTS: No parameters.
-OUTPUTS: success → { changes: { categories: [...names] } }. Failure → { error } if the preset map directory is missing (reinstall SAS_Preset_Map).`,
+OUTPUTS: success → { changes: { categories: [...names], count, effects: [{ category, path }] } }. Without a preset map on this computer both lists are empty.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     try {
       // Import from the shared services location
       const { rfxChainPresetService } = await import('../../services/rfxchain-preset-service') as { rfxChainPresetService: { getAllUniqueCategories(): string[] } };
       const categories = rfxChainPresetService.getAllUniqueCategories();
+      const effects = (await import('./rack-operations')).effectChainFolders();
       return {
         success: true,
         action: 'get_preset_categories',
-        message: `Found ${categories.length} preset categories`,
-        changes: { categories, count: categories.length },
+        message: `Found ${categories.length} preset categories and ${effects.length} folders with effect chains`,
+        changes: { categories, count: categories.length, effects },
       };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);

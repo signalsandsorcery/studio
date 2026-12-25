@@ -18,6 +18,13 @@ import { presetMapDir } from '../../shared/paths';
 // imports rackTools (the settings-tools precedent: rack-operations.test.ts
 // runs without a DB mock and must stay that way).
 
+/** The folders with effect chains in the preset map: what kind of effect, and where. */
+export function effectChainFolders(): { category: string; path: string }[] {
+  const folders = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name) : []);
+  const base = path.join(presetMapDir(), 'FX');
+  return folders(base).flatMap((bundle) => folders(path.join(base, bundle)).map((category) => ({ category, path: path.join(base, bundle, category) })));
+}
+
 /**
  * Get a random .RfxChain file from a category directory
  */

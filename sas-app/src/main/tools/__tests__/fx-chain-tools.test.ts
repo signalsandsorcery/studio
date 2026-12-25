@@ -250,10 +250,15 @@ describe('FX Chain Tools', () => {
         },
       }));
 
+      mockFs.existsSync.mockReturnValue(true);
+      mockFs.readdirSync.mockImplementation((dir: string) => (/FX$/.test(dir) ? ['Mine'] : ['Reverb']).map((name) => ({ name, isDirectory: () => true })));
+
       const result = await dsl_get_preset_categories.handler({});
 
       expect(result.success).toBe(true);
       expect(result.changes?.count).toBe(3);
+      // Where dsl_get_random_fx_chain can look.
+      expect(result.changes?.effects).toEqual([{ category: 'Reverb', path: expect.stringMatching(/FX.Mine.Reverb$/) }]);
     });
   });
 });

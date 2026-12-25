@@ -179,7 +179,7 @@ describe('dsl_fx_remove / dsl_fx_set_bypass', () => {
 });
 
 describe('dsl_load_fx_chain / rack_apply_random_fx', () => {
-  it('clears the chain from its end, then loads the plugin the file is named after (an async job)', async () => {
+  it('takes the effects away from the end of the chain and leaves the instrument, then loads the plugin the file is named after (an async job)', async () => {
     const chain = path.join(dir, 'Warm Room.RfxChain');
     fs.writeFileSync(chain, '<chain/>');
     const r = await job(await run('dsl_load_fx_chain', { track: IDS.lead, chainPath: chain, clearExisting: true }));
@@ -188,7 +188,7 @@ describe('dsl_load_fx_chain / rack_apply_random_fx', () => {
       ['removePlugin', IDS.lead, 3],
       ['removePlugin', IDS.lead, 2],
       ['removePlugin', IDS.lead, 1],
-      ['removePlugin', IDS.lead, 0],
+      // 0 is the instrument: it stays, or the track is silent
       // the scan's id for the name (C++ loaded by name; the core's load takes the scan id)
       ['loadTrackExternalFx', IDS.lead, 'VST3-Warm Room-1a2b3c4d-5e6f7a8b'],
     ]);
@@ -251,8 +251,8 @@ describe('dsl_load_fx_chain / rack_apply_random_fx', () => {
     fs.writeFileSync(chain, '<chain/>');
     const r = await job(await run('dsl_load_fx_chain', { track: IDS.lead, chainPath: chain, clearExisting: true }));
     expect(r.success).toBe(true);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['removePlugin', 'removePlugin', 'removePlugin', 'removePlugin', 'loadTrackExternalFx']);
-    expect(mockHost.groups).toHaveLength(5);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['removePlugin', 'removePlugin', 'removePlugin', 'loadTrackExternalFx']);
+    expect(mockHost.groups).toHaveLength(4);
     expect(mockHost.groups[0]).toMatch(/^plan:/);
     expect(new Set(mockHost.groups).size).toBe(1);
   });
