@@ -60,7 +60,7 @@ async function arrange(page: Page, sceneId: string, scenes = SCENES, before?: ()
     if (id !== sceneId) expect(await page.evaluate(scene => (window as unknown as Api).electronAPI.projectBinding.deleteScene(scene), id)).toMatchObject({ success: true });
   }
   while ((await project(page)).scenes.length < scenes) await tool(page, 'scene_duplicate', { sceneId, nonce: Math.random() });
-  expect((await project(page)).tracks).toHaveLength(scenes * 4);
+  expect((await project(page) as unknown as { tracks: unknown[] }).tracks).toHaveLength(scenes * 4);
   await before?.();
   await page.getByRole('button', { name: 'Show arranger' }).click();
   await page.getByTestId('arrangement-start').click();
@@ -161,7 +161,18 @@ test.describe('A long song in the Arranger, in a disposable desktop profile', ()
     const { sceneId } = await compose(page, name => info.outputPath(name), [...PARTS, ...PARTS]);
     await tool(page, 'dsl_set_tempo', { bpm: 60 });
     await tool(page, 'scene_set_bars', { sceneId, barLength: seconds / 4 });
-    await arrange(page, sceneId, scenes);
+    await arrange(page, sceneId, scenes, async () => {
+      // Layers that sound the same are kept once, so each has its own pitch: in every scene the same chord, a semitone higher.
+      for (const [i, { id: scene }] of (await project(page)).scenes.entries()) {
+        for (const [p, [name]] of PARTS.entries()) {
+          const own = await panel(page, `@signalsandsorcery/${name}-generator`, scene, 'getPluginTracks') as { id: string }[];
+          expect(own).toHaveLength(2);
+          for (const [k, { id }] of own.entries()) {
+            await panel(page, `@signalsandsorcery/${name}-generator`, scene, 'writeMidiClip', id, { notes: [{ pitch: 55 + i + [0, 4, 7, 11][2 * p + k]!, startBeat: 0, durationBeats: 16, velocity: 100 }] });
+          }
+        }
+      }
+    });
     await playAndFollow(page, 30_000, { to: 3 });
     await expect.poll(async () => (await engine('arrangement.getState')).missingStems.map((one: { cause?: string }) => one.cause), { timeout: 60_000 }).toEqual(expect.arrayContaining(['noRoom']));
     await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(true));
