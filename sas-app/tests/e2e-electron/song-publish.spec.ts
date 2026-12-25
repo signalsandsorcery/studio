@@ -111,6 +111,15 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     await page.getByTestId('publish-take-down-yes').click();
     await expect(page.getByTestId('publish-songs')).toHaveCount(0);
     expect((await site(electronApp)).songs).toEqual({});
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+    // By command alone: the whole song stands on the site for everybody, and is gone again.
+    const { song: byCommand } = await settled(page, 'publish_song', { title: 'By Command', everybody: true }) as { song: { id: string } };
+    const there = Object.entries((await site(electronApp)).songs);
+    expect(there.map(([key, { title, visibility }]) => [key, title, visibility])).toEqual([[byCommand.id, 'By Command', 'public']]);
+    expect(Buffer.from(there[0]![1].bytes, 'base64').equals(bytes), 'the same sound as before').toBe(true);
+    await tool(page, 'take_down_song', { id: byCommand.id });
+    expect((await site(electronApp)).songs).toEqual({});
   });
 
   test('song-publish: a window that is loaded again while the song is sent leaves room for the next one, and so does Cancel', async ({ page, electronApp }, info) => {
