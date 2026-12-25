@@ -340,19 +340,12 @@ export async function generateArp(
       loopStep('create-tracks', 'CREATING VOICE TRACKS', ++createDone, createTotal, 60, 10);
     }
 
-    // Clips FIRST (preset range-analysis reads real pitches), then role + mute.
+    // Clips FIRST (preset range-analysis reads real pitches), then role.
     loopStep('write-clips', 'WRITING MIDI', 0, filled.length, 70, 5);
     for (let i = 0; i < filled.length; i++) {
       const member = memberByBucket.get(i)!;
       await host.writeMidiClip(member.engineId, clipFor(filled[i].notes));
       await host.setTrackRole(member.engineId, ARP_TRACK_ROLE).catch(() => {});
-      await host.setTrackMute(member.engineId, true).catch(() => {});
-      if (!member.isNew) {
-        services.updateTrack(member.engineId, (t) => ({
-          ...t,
-          runtimeState: { ...t.runtimeState, muted: true },
-        }));
-      }
       loopStep('write-clips', 'WRITING MIDI', i + 1, filled.length, 70, 5);
     }
 
