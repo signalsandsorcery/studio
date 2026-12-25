@@ -630,14 +630,14 @@ export function PanelMasterStrip({
       {/* FX picker (TrackDrawer Synth-tab grid idiom, over FX descriptors) */}
       {fxPickerOpen && (
         <div data-testid="bus-fx-picker" className="flex flex-col gap-2 pt-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="text"
               value={search}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
               placeholder="Search FX..."
               aria-label="Search FX"
-              className="sas-input flex-1 px-2 py-1 text-xs"
+              className="sas-input flex-1 min-w-0 px-2 py-1 text-xs"
             />
             {onRefreshFx && (
               <button
@@ -654,7 +654,7 @@ export function PanelMasterStrip({
           {fxLoading && availableFx.length === 0 ? (
             <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
           ) : (
-            <div className="grid grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
               {filtered.map((fx: InstrumentDescriptor) => (
                 <button
                   key={fx.pluginId}
@@ -670,7 +670,7 @@ export function PanelMasterStrip({
                 </button>
               ))}
               {filtered.length === 0 && (
-                <div className="col-span-3 text-xs text-sas-muted/60 text-center py-2">
+                <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
                   {search.trim() ? 'No matches' : 'No FX plugins found'}
                 </div>
               )}

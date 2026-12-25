@@ -222,6 +222,21 @@ describe('core projects', () => {
     expect(session.prepareLegacyOpen).not.toHaveBeenCalled();
   });
 
+  it('only "without the last change" goes on without it, at New and at both ways to open', async () => {
+    const { promptSaveIfDirty } = jest.requireMock('../../services/save-prompt-service') as { promptSaveIfDirty: jest.Mock };
+    const pkg = path.join(scratch, 'Beat.sasproject'); fs.mkdirSync(pkg);
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [pkg] } as never);
+    for (const [answer, discardUnsaved] of [['discarded', true], ['clean', false], ['saved', false]] as const) {
+      promptSaveIfDirty.mockResolvedValueOnce(answer as never).mockResolvedValueOnce(answer as never).mockResolvedValueOnce(answer as never);
+      await call('binding:newProject');
+      expect(session.newCoreProject).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ discardUnsaved }));
+      for (const open of [() => call('binding:openProject', `core:${pkg}`), () => call('project:open')]) {
+        await open();
+        expect(switchToProjectById).toHaveBeenLastCalledWith(`core:${pkg}`, expect.objectContaining({ discardUnsaved }));
+      }
+    }
+  });
+
   it('failed core New reports the failure without trying legacy fallback', async () => {
     (session.newCoreProject as unknown as jest.Mock).mockResolvedValueOnce({ success: false, errorCode: 'ENGINE_UNAVAILABLE', error: 'Rust core unavailable' } as never);
     expect(await call('binding:newProject')).toMatchObject({ success: false, errorCode: 'ENGINE_UNAVAILABLE' });

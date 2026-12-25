@@ -284,6 +284,9 @@ describe('the pieces of a song', () => {
     expect(fitPieces(many)).toHaveLength(15);
     expect(joined(many)).toBe(true);
     expect(names(many)[0]).toBe('S1, S2');
+    // A button has room for the first and the last.
+    expect(names(inBars(Array.from({ length: 60 }, (_, i) => `Part ${i + 1}`))).slice(0, 2)).toEqual(['Part 1 to Part 4', 'Part 5 to Part 8']);
+    expect(names(inBars(Array.from({ length: 60 }, (_, i) => ['A', 'B', 'C', 'A'][i % 4])))[0]).toBe('A and 2 more');
   });
   it('two sections with a transition between them stay apart, and a cut one keeps it at its end', () => {
     const ways = (count: number): SongBridges => new Map(Array.from({ length: count }, (_, i) => [`S${i + 1}>S${i + 2}`, {} as never]));

@@ -64,6 +64,10 @@ export class FakeCoreTransport implements CoreTransportEngine {
   lockHolders = 0;
   /** `capabilities.seekRollIn` (S-632: the core seeks with rollIn); false = an older core. */
   seekRollIn = false;
+  /** `capabilities.renderExcept`; false = an older engine. */
+  renderExcept = false;
+  /** Tracks whose row is silent in the Arranger. */
+  readonly mutedRows = new Set<string>();
   /** The placed treatments the engine could not play (`treatmentsFailed`); one without `notYet` refuses a render. */
   treatmentsFailed: Json[] = [];
   /** Rendered layers that the engine has no sound for, and the cause it names; it refuses a render with them. */
@@ -204,7 +208,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
     const base: Json = {
       owner: this.cued?.running ? 'arrangement' : 'composition',
       renderLock: { held: this.lockHolders > 0, holders: this.lockHolders, kinds: this.lockHolders > 0 ? ['unspecified'] : [] },
-      capabilities: { seekRollIn: this.seekRollIn },
+      capabilities: { seekRollIn: this.seekRollIn, ...(this.renderExcept ? { renderExcept: true } : {}) },
       ...(this.treatmentsFailed.length > 0 ? { treatmentsFailed: this.treatmentsFailed } : {}),
       deviceSampleRate: RATE,
       building: false,
@@ -217,7 +221,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
     for (const l of this.layers()) {
       const trackKey = `${l.sceneId}|${l.trackId}`;
       if (this.stems.has(trackKey)) {
-        tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, clips: 1, missingStem: this.causeOf.has(l.trackId), stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, muted: false, clipGainDb: 0 });
+        tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, muted: this.mutedRows.has(l.trackId), clips: 1, missingStem: this.causeOf.has(l.trackId), stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, clipGainDb: 0 });
         if (this.causeOf.has(l.trackId)) missing.push({ trackKey, stemPath: 'stems/x.wav', role: 'loop', cause: this.causeOf.get(l.trackId) });
         if (this.treated.has(l.trackId)) tracks.push({ ...tracks[tracks.length - 1], trackKey: `${trackKey}#treatments`, stemFresh: false });
       } else {

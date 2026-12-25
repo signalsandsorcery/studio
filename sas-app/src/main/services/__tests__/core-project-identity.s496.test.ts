@@ -120,6 +120,7 @@ let library: LibraryIndex;
 let engine: TranscriptEngine;
 let toasts: CoreSessionToast[];
 let fresh: string[];
+let copied: unknown[] = [];
 let asked: string[];
 let answers: number[];
 let resolveCalls: boolean[];
@@ -166,6 +167,7 @@ function harness(steps: Step[]): CoreProjectSessionDeps {
       return answers.shift() ?? q.buttons.length - 1;
     },
     freshDocumentId: (id) => fresh.push(id),
+    copiedProject: (from, to) => copied.push([from, to]),
     deferBusyRetry: () => deferRetry,
   };
   setCoreProjectSessionDeps(deps);
@@ -179,6 +181,7 @@ function pkg(name: string, id: string): string {
 }
 
 beforeEach(() => {
+  copied = [];
   scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 's496-ident-')));
   fs.mkdirSync(path.join(scratch, 'home'), { recursive: true });
   answers = [];
@@ -505,6 +508,7 @@ describe('the identity block and its rows', () => {
     await openCoreProject({ kind: 'core', path: real });
     expect(getCurrentCoreProject()?.uuid).toBe('u-fresh');
     expect(fresh).toEqual(['u-fresh']);
+    expect(copied).toEqual([[{ uuid: 'u-orig', folder: real }, { uuid: 'u-fresh', folder: real }]]);
     expect(toasts.some((t) => t.title === 'Copy identified')).toBe(true);
   });
 
@@ -515,6 +519,7 @@ describe('the identity block and its rows', () => {
     engine.emit({ name: 'projectNotice', params: { kind: 'reidentified', projectId: 'u-l2', copiedFrom: 'u-l', why: 'fallbackReapplied' } });
     expect(getCurrentCoreProject()?.uuid).toBe('u-l2');
     expect(fresh).toEqual(['u-l2']);
+    expect(copied).toEqual([[{ uuid: 'u-l', folder: real }, { uuid: 'u-l2', folder: real }]]);
   });
 
   it('Save As: the copy\'s fresh id starts with no cloud sync state; its identity is the reply\'s', async () => {
@@ -532,6 +537,7 @@ describe('the identity block and its rows', () => {
     const r = await saveCoreProjectAs(copy);
     expect(r.success).toBe(true);
     expect(fresh).toEqual(['u-s2']);
+    expect(copied).toEqual([[{ uuid: 'u-s', folder: real }, { uuid: 'u-s2', folder: getCurrentCoreProject()?.path }]]);
     expect(effectiveDocumentId(getCurrentCoreProject()!)).toBe('u-s2');
     expect(getCurrentCoreProject()?.identity).toMatchObject({ state: 'ok', copiedFrom: 'u-s' });
   });

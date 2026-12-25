@@ -1,4 +1,4 @@
-/** Publishing the arrangement to the music site, on Web. */
+/** Publishing the arrangement to the music site. */
 import type { ArrangementIpcReply } from './arrangement-editor.types';
 
 export interface PublishedSong {
@@ -7,8 +7,8 @@ export interface PublishedSong {
   link: string;
   /** ISO time. */
   publishedAt: string;
-  /** Shown to everybody on the music site. Without: only who has the link. */
-  listed: boolean;
+  /** Shown to everybody on the music site; false: only who has the link; null: not known. */
+  listed: boolean | null;
 }
 
 /** What the music site takes. */
@@ -19,17 +19,29 @@ export const USUAL_BYTES_PER_SECOND = 125_000;
 /** `checking`: the song site still reads the whole file. The link plays after that. */
 export type PublishedSongState = 'live' | 'checking' | 'refused' | 'gone';
 
+/** What is not named stays as it is for a song that the site has already. A new one gets the project's name, for the link only. */
 export interface SongPublishRequest {
-  title: string;
-  listed: boolean;
+  title?: string;
+  listed?: boolean;
 }
 
 export interface SongPublishing {
-  /** The name to begin with, how many ways between two scenes have a transition, and the songs that were published from this project in this browser. */
-  context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; transitions: number; signedIn: boolean; songs: PublishedSong[] }>>;
+  /**
+   * The name to begin with, how many ways between two scenes have a transition, and the songs that this account published from
+   * this project here. `switchedTo`: who is signed in ('' without a name), when another account has songs of this project.
+   * `songsUnread`: that list cannot be read just now, so nobody can say that there are none.
+   */
+  context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; transitions: number; signedIn: boolean; songs: PublishedSong[]; songsUnread?: true; switchedTo?: string }>>;
   /** `progress` hears how far it is, in percent. Nothing is sent before the song is whole. */
   publish(request: SongPublishRequest, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<{ song: PublishedSong; again: boolean }>>;
   /** `retryAfter`: seconds the song site asks to wait before the next question. */
   state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number }>>;
   takeDown(id: string): Promise<ArrangementIpcReply<true>>;
+}
+
+/** The same through Desktop's bridge, which carries no signal: `stop` ends the one that is being made. */
+export interface SongPublishBridge extends Pick<SongPublishing, 'context' | 'state' | 'takeDown'> {
+  start(request: SongPublishRequest): ReturnType<SongPublishing['publish']>;
+  stop(): Promise<void>;
+  onProgress(callback: (progress: { percent: number; message: string }) => void): () => void;
 }

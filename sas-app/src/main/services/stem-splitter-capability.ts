@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { openStemModelHttpsSource, validModelHttpsSource, type StemModelHttpsSource } from './stem-model-source';
+import { retryOnBusy } from '../../shared/retry-fs';
 import type { StemModelInstallResult, StemModelStatus } from '../../shared/types/stem-model-setup.types';
 
 const FILENAME = 'ggml-model-htdemucs-4s-f16.bin';
@@ -194,7 +195,8 @@ export class StemSplitterCapability {
         throw new Error('The stem model could not be verified.');
       }
       signal.throwIfAborted();
-      renameSync(pending, path.join(directory, FILENAME));
+      // A virus scanner may still read what was just written: it is waited for, not downloaded again.
+      await retryOnBusy(() => renameSync(pending, path.join(directory, FILENAME)));
       return { state: 'ready', source: 'installed' };
     } catch (error) {
       if (signal.aborted) return { state: 'cancelled' };

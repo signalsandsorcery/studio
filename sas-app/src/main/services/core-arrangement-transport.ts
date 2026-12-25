@@ -38,6 +38,7 @@ import { PLAY_CANCELLED } from './play-cancelled';
 import { toEveryPage, type Broadcast } from './arrangement-page-events';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { layerIdOfTrackKey, layerTrackKey } from './arranger/arrangement-planner-keys';
+import type { ProjectPlace } from './song-transition-files';
 import { arrangementBusFxRef, parseRenderPluginNotices, PLUGIN_STATE_NOT_READ_CODE, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -144,6 +145,8 @@ export interface CoreArrangementTarget {
   projectId: string;
   arrangementId: string;
   doc: CoreDocument;
+  /** The id in the package and its folder: what is kept beside the project is filed by them. */
+  place?: ProjectPlace;
 }
 
 /** The open core project's ONE arrangement, or why there is none. */
@@ -152,7 +155,7 @@ export function coreArrangementTarget(): { ok: true; target: CoreArrangementTarg
   if (!active) return { ok: false, absence: 'not-loaded', error: 'The project document is not loaded yet.' };
   const which = coreProjectArrangementId(active.doc);
   if (!which.ok) return { ok: false, absence: which.absence, error: CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence] };
-  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc } };
+  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc, place: { uuid: active.state.uuid, folder: active.state.path } } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -167,6 +170,8 @@ export interface CoreArrangementTrackState {
   busKey: string | null;
   missingStem: boolean;
   stemFresh: boolean;
+  /** Its row is silent in the Arranger, by its own Mute or another's Solo. */
+  muted: boolean;
 }
 
 export interface CoreMissingStem {
@@ -199,6 +204,8 @@ export interface CoreArrangementState {
   renderLock: { held: boolean; holders: number };
   /** `capabilities.seekRollIn` (S-632): a seek with `rollIn` respects the loop (C++'s seekRespectingLoop). */
   seekRollIn: boolean;
+  /** `capabilities.renderExcept`: a render's output can leave single layers of a bus out (`exceptTrackKeys`). */
+  renderExcept: boolean;
   /** `capabilities.treatments`: the placed treatments this engine plays; an engine without the list plays bar loops only. */
   treatments: readonly string[];
   /** The placed treatments the cued arrangement plays without. */
@@ -234,7 +241,7 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     if (!r || !key || !ids) continue;
     const treatments = key !== played;
     if (treatments && layers.has(key)) continue;
-    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true || (treatments && noStem.has(key)), stemFresh: treatments || r.stemFresh === true });
+    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true || (treatments && noStem.has(key)), stemFresh: treatments || r.stemFresh === true, muted: r.muted === true });
   }
   const missingStems: CoreMissingStem[] = [];
   const seen = new Set<string>();
@@ -280,6 +287,7 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     stemsLoading: o.stemsLoading === true,
     renderLock: { held: lock?.held === true, holders: num(lock?.holders) },
     seekRollIn: rec(o.capabilities)?.seekRollIn === true,
+    renderExcept: rec(o.capabilities)?.renderExcept === true,
     treatments: playable(rec(o.capabilities)?.treatments),
     treatmentsFailed: parseFailedTreatments(o.treatmentsFailed),
     busFx,

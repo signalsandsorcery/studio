@@ -36,8 +36,8 @@ export { parseLLMInstrumentResponse } from './src/parse-llm-response';
 export class InstrumentGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/instrument-generator';
   readonly displayName = 'Instruments';
-  readonly version = '0.1.0';
-  readonly description = 'Pitched, polyphonic sample-based instruments (walking skeleton)';
+  readonly version = instrumentManifest.version;
+  readonly description = instrumentManifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';
 

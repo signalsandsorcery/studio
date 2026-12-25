@@ -3,6 +3,7 @@
  * bundle, each as its button does it, and empty the log.
  */
 
+import { DISCARD_UNSAVED, droppedFields, droppedWords, unsavedRefusal } from './leaving-unsaved';
 import { app } from 'electron';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { mkRemediation } from '../services/next-steps-engine';
@@ -22,10 +23,10 @@ export const audio_engine_restart: ToolDefinition = {
 
 WHEN TO USE: after a change that needs it (the buffer size), or when the engine no longer answers and the user agrees.
 WHEN NOT TO USE: only the plug-ins are down: plugin_host_restart.
-INPUTS: none.
+INPUTS: discardUnsaved (optional).
 OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the project is open in it. Playing stops. Refused while something renders and while a recording runs, unless the engine no longer answers.`,
-  inputSchema: NO_INPUT,
-  async handler(): Promise<OperationResult> {
+  inputSchema: { type: 'object', properties: { discardUnsaved: DISCARD_UNSAVED }, required: [] },
+  async handler(params): Promise<OperationResult> {
     const action = 'audio_engine_restart';
     const manager = (await import('../services/audio-engine-manager')).getAudioEngineManager();
     const lock = await requireTransitionNotRendering(action);
@@ -39,6 +40,9 @@ OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the p
       const reason = 'A recording is running or just starting: a restart would cut it off.';
       return { success: false, action, message: reason, error: 'recording_in_progress', remediation: mkRemediation('validation_failed', { reason, fix: 'Stop it first (recording_stop, or Stop in the Recorder).', retryable: true }) };
     }
+    const { unsavedInMemory, leavingRefusal } = await import('../services/core-project-session');
+    const dropped = await unsavedInMemory();
+    if (dropped && params?.discardUnsaved !== true) return unsavedRefusal(action, leavingRefusal(dropped).error);
     try {
       const { status, error } = await manager.restart({ reloadProject: true });
       if (status !== 'running') throw new Error(error ?? `the engine is ${status}`);
@@ -46,7 +50,7 @@ OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the p
         const reason = 'The audio engine runs again, but the project did not open in it. Open it from the project list; nothing in it was changed.';
         return { success: false, action, message: reason, error: 'project_not_reopened', remediation: mkRemediation('no_project_bound', { reason, fix: 'Open the project again (project_open).', retryable: false }) };
       }
-      return { success: true, action, message: 'The audio engine runs again', changes: { status } };
+      return { success: true, action, message: `The audio engine runs again.${droppedWords(dropped ?? undefined)}`, changes: { status, ...droppedFields(dropped ?? undefined) } };
     } catch (err: unknown) {
       return { success: false, action, message: `The audio engine did not start again: ${text(err)}`, error: text(err), remediation: mkRemediation('engine_unreachable', { retryable: true }) };
     }

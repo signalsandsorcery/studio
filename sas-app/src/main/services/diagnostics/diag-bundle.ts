@@ -20,6 +20,7 @@ import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'zlib';
+import { retryOnBusy } from '../../../shared/retry-fs';
 import { hashName, parseDiagFileName } from './diag-common';
 
 export const BUNDLE_CAP_BYTES = 100 * 1024 * 1024;
@@ -210,7 +211,7 @@ export async function buildDiagBundle(opts: BundleOptions): Promise<BundleResult
   });
   try {
     await write;
-    fs.renameSync(tmp, opts.outPath);
+    await retryOnBusy(() => fs.renameSync(tmp, opts.outPath));
   } catch (err: unknown) {
     // A disk that is full, a folder that is gone: nothing half written stays beside the user's files.
     fs.rmSync(tmp, { force: true });

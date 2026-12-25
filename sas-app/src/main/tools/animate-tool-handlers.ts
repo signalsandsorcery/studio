@@ -7,6 +7,7 @@ import type { AnimateState, AnimationInfo, AnimationSpec, AnimationType } from '
 import { SUPPORTED_ANIMATION_TYPES } from '../../shared/audio/animations';
 import { rateTokenToQn } from '../../shared/utils/note-rates';
 import { mkRemediation } from '../services/remediation-strings';
+import { PanelNotActiveError } from '../services/panel-not-active';
 
 const SUPPORTED_TYPES_TEXT = [...SUPPORTED_ANIMATION_TYPES].join(' | ');
 
@@ -23,7 +24,7 @@ export interface AnimateToolEnv extends AnimateToolScene {
 
 function hostFailure(action: string, err: unknown): OperationResult {
   const msg = err instanceof Error ? err.message : String(err);
-  const inactive = msg.includes('No active PluginHost');
+  const inactive = err instanceof PanelNotActiveError;
   return {
     success: false,
     action,

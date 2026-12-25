@@ -13,6 +13,8 @@ jest.mock('electron-store', () => class { get(_key: string, other: unknown): unk
 
 const mockRestart = jest.fn(), mockReopened = jest.fn();
 let mockHung = false;
+let mockLeft: object | null = null;
+jest.mock('../../services/core-project-session', () => ({ ...(jest.requireActual('../../services/core-project-session') as object), unsavedInMemory: async () => mockLeft }));
 jest.mock('../../services/audio-engine-manager', () => ({ getAudioEngineManager: () => ({ restart: mockRestart, projectReopened: mockReopened, noLongerAnswers: async () => mockHung }) }));
 let mockBusy = false;
 jest.mock('../../services/transition-render-lock', () => ({ isTransitionRenderInProgress: () => mockBusy }));
@@ -67,6 +69,19 @@ describe('audio_engine_restart', () => {
     mockBusy = true;
     expect((await audio_engine_restart.handler({})).success).toBe(false);
     expect(mockRestart).not.toHaveBeenCalled();
+  });
+
+  it('does not empty an engine that alone has the last changes, unless they may go; one that hangs still has them', async () => {
+    mockLeft = { projectName: 'Song', changes: 1, cause: 'disk-full' };
+    mockRestart.mockResolvedValue({ status: 'running' });
+    expect(await audio_engine_restart.handler({})).toMatchObject({ success: false, error: 'OUTGOING_UNSAVED', remediation: { fix: expect.stringContaining('discardUnsaved: true') } });
+    expect(mockRestart).not.toHaveBeenCalled();
+    expect(await audio_engine_restart.handler({ discardUnsaved: true })).toMatchObject({ success: true, message: 'The audio engine runs again. The last change to "Song" could not be saved.', changes: { dropped: mockLeft } });
+    mockHung = true;
+    mockBusy = true;
+    expect(await audio_engine_restart.handler({})).toMatchObject({ success: false, error: 'OUTGOING_UNSAVED' });
+    expect(await audio_engine_restart.handler({ discardUnsaved: true })).toMatchObject({ success: true });
+    mockLeft = null;
   });
 
   it('is not refused for that when the engine no longer answers', async () => {

@@ -32,11 +32,13 @@ interface Note {
     told?: WhyLeft;
   };
 }
-/** The open project, its scene now, and what places a take there. `latency` is how late the microphone hears the loop, in frames. */
-export type RecordingPlace = { projectId: string; sceneId: string | null; bars: number; bpm: number; timeSignature: string; latency: number };
+/** The open project, its scene now, and what places a take there. */
+export type RecordingPlace = { projectId: string; sceneId: string | null; bars: number; bpm: number; timeSignature: string };
 
 export interface LostTakesHost {
   place(): RecordingPlace;
+  /** How late the microphone hears the loop, in frames. A browser may say it only once its sound has run for a moment: until then it is not known. */
+  latency(): { frames: number; known: boolean };
   hasScene(sceneId: string): boolean;
   invoke(pluginId: string, method: string, args: unknown[], sceneId: string): Promise<unknown>;
   tell(count: number): void;
@@ -60,7 +62,12 @@ const failed = (answer: unknown): boolean => answer !== null && typeof answer ==
 const noRoom = (error: unknown): boolean => (error instanceof DOMException && error.name === 'QuotaExceededError')
   || (error as { code?: unknown } | null)?.code === 'STORAGE_FULL';
 
-interface Running { key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null; pass: BrowserRunningPass | null }
+interface Running {
+  key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null; pass: BrowserRunningPass | null;
+  latency: { frames: number; known: boolean };
+  /** Where in the scene the pass that no take holds yet begins, in frames, as it was played. */
+  from: number;
+}
 
 export class BrowserLostTakes {
   /** The notes of this page's recordings, by their key. */
@@ -76,7 +83,7 @@ export class BrowserLostTakes {
   constructor(private readonly host: LostTakesHost) {}
 
   begin(recording?: object): void {
-    this.running.set(recording, { key: PREFIX + crypto.randomUUID(), place: this.host.place(), last: null, pass: null });
+    this.running.set(recording, { key: PREFIX + crypto.randomUUID(), place: this.host.place(), last: null, pass: null, latency: this.host.latency(), from: 0 });
   }
 
   /** The recording's sound, as it comes in. `place`: where in the scene it began, in frames. */
@@ -86,11 +93,25 @@ export class BrowserLostTakes {
     if (!running.pass) {
       const { note, held } = this.noteOf(running, pluginId);
       if (!note) return;
-      note.running = { from: 0, offset: place - running.place.latency || 0 };
+      running.from = place;
+      note.running = { from: 0, offset: place - this.latencyOf(running) || 0 };
       this.write(running.key, note);
       running.pass = new BrowserRunningPass(this.host.pieces.store, running.key.slice(PREFIX.length), rate, held);
+    } else if (!running.latency.known) {
+      const latency = this.latencyOf(running);
+      const note = this.notes.get(running.key);
+      if (running.latency.known && note?.running) {
+        note.running.offset = running.from - latency || 0;
+        this.write(running.key, note);
+      }
     }
     running.pass.add(samples);
+  }
+
+  /** The delay this recording is placed by: the browser's first true word holds for all of it. */
+  private latencyOf(running: Running): number {
+    if (!running.latency.known) running.latency = this.host.latency();
+    return running.latency.frames;
   }
 
   /** The recording is over: its takes are all told, and the pieces are not needed. */
@@ -125,12 +146,14 @@ export class BrowserLostTakes {
   keep(pluginId: string, take: RecordingChunkFinalizedEvent, nextPlace = 0, recording?: object): void {
     const running = this.running.get(recording);
     if (!running) return;
-    const { key, last, pass, place: { bars, bpm, timeSignature, latency } } = running;
+    const { key, last, pass, place: { bars, bpm, timeSignature } } = running;
+    const latency = this.latencyOf(running);
     const { note } = this.noteOf(running, pluginId);
     if (!note) return;
     note.takes.push({ filePath: take.filePath, offset: takeOffset(take, last, barsToSeconds(bars, bpm, timeSignature), latency) });
     running.last = take;
     // In one write with the take: a crash finds the pass in the one or in the other.
+    running.from = nextPlace;
     if (note.running) note.running = { from: take.recorderSampleEnd ?? 0, offset: nextPlace - latency || 0 };
     this.write(key, note);
     pass?.passed(take.recorderSampleEnd ?? 0);

@@ -15,7 +15,7 @@ jest.mock('../../../shared/paths', () => ({ ...(jest.requireActual('../../../sha
 jest.mock('electron', () => ({
   app: { getVersion: () => '1.0.0', isPackaged: false, getPath: () => mockDir, getName: () => 'test' },
   ipcMain: { handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => void mockHandlers.set(channel, fn), removeHandler: () => undefined, on: () => undefined },
-  BrowserWindow: { getAllWindows: () => [] },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
 }));
 const mockStore = new Map<string, unknown>();
 jest.mock('electron-store', () => class {

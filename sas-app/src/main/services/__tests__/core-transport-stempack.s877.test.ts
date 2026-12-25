@@ -26,6 +26,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 import { everySceneOnce, FakeCoreTransport } from './fixtures/core-s522-fake-transport';
+import { heldByAnotherProgram } from './fixtures/held-file';
 import { activeCoreDocument } from '../core-document-runtime';
 import { coreScenes } from '../core-document';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
@@ -332,6 +333,29 @@ describe('arrangement_export writes the song for the player', () => {
     expect(fs.readdirSync(dir)).toEqual([]);
     _setCoreExportMasteringForTests({ tool: async () => null });
     expect(await H.arrangement_export({ path: dir, outputs: ['sasplay'] })).toMatchObject({ success: false, error: 'AUDIO_TOOL_MISSING', message: expect.stringContaining('without the playable song') });
+  });
+
+  // A virus scanner reads the new mix, and has it open for good or for a moment. Only Windows then refuses to delete it.
+  (process.platform === 'win32' ? it : it.skip).each(['for good', 'for a moment'])('a mix that another program has open %s: the song is exported all the same', async (how) => {
+    let held: Awaited<ReturnType<typeof heldByAnotherProgram>> | null = null;
+    const plain = master([]);
+    _setCoreExportMasteringForTests({ ...mastering, master: async (tool, args) => {
+      held = await heldByAnotherProgram(args.input);
+      if (how === 'for a moment') setTimeout(() => void held?.letGo(), 700);
+      return plain(tool, args);
+    } });
+    try {
+      const j = await made({});
+      expect(j.error).toBeUndefined();
+      const { folder, files, warnings } = changesOf(j) as { folder: string; files: Array<{ kind: string; path: string }>; warnings: string[] };
+      expect(files.map((f) => f.kind)).toEqual(['sasplay']);
+      expect(spoiled(readSong(fs.readFileSync(files[0].path)))).toEqual([]);
+      const said = "Another program has Song Mix.wav open, so it is still in the export's folder. The song does not need it: you can delete it.";
+      expect(warnings.filter((w) => /Another program/.test(w))).toEqual(how === 'for good' ? [said] : []);
+      expect(fs.readdirSync(folder).sort()).toEqual(how === 'for good' ? ['Song Mix.wav', 'Song.sasplay'] : ['Song.sasplay']);
+    } finally {
+      await (held as { letGo: () => Promise<void> } | null)?.letGo();
+    }
   });
 
   it('beside the mix, which stays; and nothing stays when it fails', async () => {

@@ -67,6 +67,7 @@ import { arrangementEditTools } from './arrangement-edit-tools';
 import { arrangementKickTools } from './arrangement-kick-tools';
 import { lyricsTools } from './lyrics-tools';
 import { arrangementExportTools } from './arrangement-export-tools';
+import { songPublishTools } from './song-publish-tools';
 import { songTransitionTools } from './song-transition-tools';
 // .sas document model: save / save-as / delete (approval-gated) — Phase 4.1b.
 import { projectDocumentTools } from './project-document-tools';
@@ -325,6 +326,7 @@ export function registerAllTools(): void {
   registry.registerAll(withCategory(arrangementExportTools, 'arrangementExport'), { scope: 'project' });
   // The transitions between the arrangement's scenes, which go into its song file.
   registry.registerAll(withCategory(songTransitionTools, 'songTransition'), { scope: 'project' });
+  registry.registerAll(withCategory(songPublishTools, 'songPublish'), { scope: 'project' });
   // S-065: the LOCAL arrangements' cloud sync (status, toggle, import a proposal, share).
   registry.registerAll(withCategory(projectDocumentTools, 'projectDocument'), { scope: 'project' });
   registry.registerAll(withCategory(projectIntegrityTools, 'projectIntegrity'), { scope: 'project' });

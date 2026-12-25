@@ -45,7 +45,7 @@ import type {
   ArrangementClipboardChangedEvent,
 } from '../shared/types/arrangement-editor.types';
 import type { SceneTransitions } from '../shared/types/song-transitions.types';
-import type { SongPublishing } from '../shared/types/song-publish.types';
+import type { SongPublishBridge, SongPublishing } from '../shared/types/song-publish.types';
 import type { InstrumentDescriptor } from '../shared/types/plugin-sdk.types';
 import type { UiCataloguePost, UiReply, UiRequest } from '../shared/ui-commands/protocol';
 
@@ -145,6 +145,14 @@ const sceneTransitions: SceneTransitions = {
   onProgress: (callback) => heard('arrangement:transitions-progress', callback),
   onChanged: (callback) => heard<null>('arrangement:transitions-changed', () => callback()),
 };
+const songPublish: SongPublishBridge = {
+  context: () => ipcRenderer.invoke('arrangement:publish:context'),
+  start: (request) => ipcRenderer.invoke('arrangement:publish:start', request),
+  stop: () => ipcRenderer.invoke('arrangement:publish:stop'),
+  state: (id) => ipcRenderer.invoke('arrangement:publish:state', id),
+  takeDown: (id) => ipcRenderer.invoke('arrangement:publish:takeDown', id),
+  onProgress: (callback) => heard('arrangement:publish-progress', callback),
+};
 
 /**
  * The undo step a page action names for its saves (shared/utils/page-undo-step.ts, #683 row 85): one more argument
@@ -222,6 +230,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     exportCancel: (jobId?: string) => ipcRenderer.invoke('arrangement:exportCancel', jobId ?? null),
     chooseExportFolder: (current?: string) => ipcRenderer.invoke('arrangement:chooseExportFolder', current ?? null),
     transitions: sceneTransitions,
+    publish: songPublish,
     on: (channel: string, callback: (payload: unknown) => void) => {
       if (!ARRANGEMENT_PUSH_CHANNELS.has(channel)) throw new Error(`not an arrangement channel: ${channel}`);
       const handler = (_: unknown, payload: unknown) => callback(payload);
@@ -1273,7 +1282,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getRecordingLatencyOffset: () =>
       ipcRenderer.invoke('audioDevice:getRecordingLatencyOffset') as Promise<{
         samples: number;
-        measureAgain?: boolean;
+        measureAgain?: 'oldEngine' | 'otherDevices';
         error?: string;
       }>,
     setRecordingLatencyOffset: (samples: number) =>
@@ -1482,11 +1491,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * via wav-internals, and finds the first sample exceeding the
      * noise-floor threshold. Persists the result + returns it.
      */
-    probeMicLatency: (opts: { captureMs?: number; threshold?: number } = {}) =>
-      ipcRenderer.invoke('audioRouting:probeMicLatency', opts) as Promise<{
+    probeMicLatency: () =>
+      ipcRenderer.invoke('audioRouting:probeMicLatency') as Promise<{
         samples: number;
-        sampleRate?: number;
-        channels?: number;
+        message?: string;
         error?: string;
       }>,
     /**
@@ -2243,8 +2251,9 @@ export interface ArrangementEditorAPI {
   exportCancel: (jobId?: string) => Promise<{ success: boolean; message?: string; error?: string; changes?: Record<string, unknown> }>;
   /** The transitions between the scenes, for the song file. */
   transitions?: SceneTransitions;
-  /** On Web only: the song on the music site. */
+  /** The song on the music site: `publishing` on Web, `publish` on Desktop. */
   publishing?: SongPublishing;
+  publish?: SongPublishBridge;
   /** The session clipboard (S-097), shared with the agent tools across the project's arrangements. */
   clipboardGet: () => Promise<ArrangementIpcReply<ArrangementClipboard | null>>;
   clipboardSet: (clipboard: ArrangementClipboard | null) => Promise<ArrangementIpcReply<true>>;
@@ -2812,8 +2821,8 @@ export interface ElectronAPI {
     onInputDeviceChanged: (callback: (deviceId: string) => void) => (() => void);
     getRecordingLatencyOffset: () => Promise<{
       samples: number;
-      /** The saved value was measured with an older engine that placed recordings late on this system. */
-      measureAgain?: boolean;
+      /** Measured with an older engine that placed recordings late on this system, or with another input or output. */
+      measureAgain?: 'oldEngine' | 'otherDevices';
       error?: string;
     }>;
     setRecordingLatencyOffset: (samples: number) => Promise<{
@@ -2928,10 +2937,10 @@ export interface ElectronAPI {
       data?: import('../shared/types/audio-routing.types').AudioRoutingConfig;
       error?: string;
     }>;
-    probeMicLatency: (opts?: { captureMs?: number; threshold?: number }) => Promise<{
+    probeMicLatency: () => Promise<{
       samples: number;
-      sampleRate?: number;
-      channels?: number;
+      /** The measured delay in words. */
+      message?: string;
       error?: string;
     }>;
     useSystemDefault: () => Promise<{

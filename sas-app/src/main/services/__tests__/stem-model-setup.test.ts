@@ -368,7 +368,7 @@ describe('verified stem model setup', () => {
     expect(fs.readFileSync(path.join(finalDir(), filename))).toEqual(payload);
   });
 
-  it('retries the same headless model pin after Windows-style final rename refusal', async () => {
+  it('waits for a program that holds the new model on Windows, and retries the same headless model pin when it does not let go', async () => {
     const client = (capability: StemSplitterCapability) => ({
       checkModel: () => capability.status(),
       installModel: () => capability.install(),
@@ -381,7 +381,7 @@ describe('verified stem model setup', () => {
     const observed: Array<{ staged: Buffer; destinationExisted: boolean }> = [];
     const sharingViolation = Object.assign(new Error('Synthetic Windows rename refusal'), { code: 'EPERM' });
     const rename = jest.spyOn(fileSystem, 'renameSync').mockImplementation((from, to) => {
-      if (observed.length === 0 && typeof from === 'string' && to === destination
+      if (typeof from === 'string' && to === destination
         && path.basename(from) === filename
         && path.dirname(path.dirname(from)) === finalDir()
         && path.basename(path.dirname(from)).startsWith('.install-')) {
@@ -396,7 +396,7 @@ describe('verified stem model setup', () => {
       result: { state: 'failed', error: sharingViolation.message },
       exitCode: 1,
     });
-    expect(observed).toEqual([{ staged: payload, destinationExisted: false }]);
+    expect(observed).toEqual(Array(process.platform === 'win32' ? 6 : 1).fill({ staged: payload, destinationExisted: false }));
     expect(fs.readdirSync(finalDir())).toEqual([]);
     expect(signals.listenerCount('SIGINT')).toBe(0);
     expect(signals.listenerCount('SIGTERM')).toBe(0);
@@ -422,7 +422,7 @@ describe('verified stem model setup', () => {
       result: { state: 'ready', source: 'installed' },
       exitCode: 0,
     });
-  });
+  }, 15_000);
 
   it('supports headless status, interrupt, cleanup and retry through the same installer', async () => {
     expect(stemModelCommand(['studio', '--stem-model=status'])).toBe('status');

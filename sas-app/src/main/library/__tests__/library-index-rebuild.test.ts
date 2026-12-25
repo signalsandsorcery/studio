@@ -4,12 +4,12 @@
  * Scratch folders only; no real user data.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { LibraryIndex, readPackageSummary, scanForPackages } from '../library-index';
+import { COMMIT_JOURNAL, LibraryIndex, readPackageSummary, scanForPackages } from '../library-index';
 
 let scratch: string;
 const open: LibraryIndex[] = [];
@@ -193,6 +193,63 @@ describe('rebuild is identical to the live index (09 §7 item 5)', () => {
     expect(r.removed).toEqual([a]);
     expect(r.unreadable).toEqual([{ path: b, error: expect.any(String) }]);
     expect(idx.list().map((x) => x.path)).toEqual([b]);
+  });
+
+  /** The newest save, `Song`, over an older one, `Old name`. */
+  const twice = (dir: string): void => {
+    writePackage(dir, { id: 'u', name: 'Old name', tempo: 90 }, 't1', 1);
+    const [manifest, project] = ['manifest.json', 'project.json'].map((f) => fs.readFileSync(path.join(dir, f)));
+    writePackage(dir, { id: 'u', name: 'Song', tempo: 120 }, 't2');
+    fs.writeFileSync(path.join(dir, 'manifest.prev.json'), manifest);
+    fs.mkdirSync(path.join(dir, COMMIT_JOURNAL), { recursive: true });
+    fs.writeFileSync(path.join(dir, COMMIT_JOURNAL, sha(project)), project);
+  };
+  /** `name` is there, and the system does not give it out. */
+  const refuse = (name: string, code: string): void => {
+    const real = jest.requireActual<typeof fs>('fs');
+    for (const how of ['readFileSync', 'statSync'] as const) {
+      const was = real[how] as (...a: unknown[]) => unknown;
+      jest.spyOn(real, how).mockImplementation(((file: unknown, ...rest: unknown[]) => {
+        if (path.basename(String(file)) === name) throw Object.assign(new Error(`${code}: ${name}`), { code });
+        return was(file, ...rest);
+      }) as never);
+    }
+  };
+
+  it.each([['manifest.json', 'EBUSY'], ['manifest.json', 'EIO'], ['A.sasproject', 'ETIMEDOUT'], ['A.sasproject', 'EACCES']])(
+    '%s answers %s: the row keeps the newest name, time and last opening', (name, code) => {
+      const root = path.join(scratch, 'r');
+      const a = path.join(root, 'A.sasproject');
+      twice(a);
+      const idx = index('i.db');
+      idx.recordOpened(a, { uuid: 'u', name: 'Song', tempo: 120 }, 'opened');
+      const before = idx.dump();
+      try {
+        refuse(name, code);
+        const r = idx.rebuild([root]);
+        expect(r.removed).toEqual([]);
+        expect(r.unreadable).toEqual([{ path: a, error: expect.stringContaining(code) }]);
+      } finally {
+        jest.restoreAllMocks();
+      }
+      expect(idx.dump()).toBe(before);
+      expect(idx.get(a)).toMatchObject({ name: 'Song', tempo: 120, updatedAt: 't2', lastOpened: 'opened' });
+      expect(idx.rebuild([root]).upserted).toBe(1);
+    });
+
+  it('a package seen for the first time while its newest save is held is listed by the save before', () => {
+    const a = path.join(scratch, 'r', 'A.sasproject');
+    twice(a);
+    const idx = index('i.db');
+    try {
+      refuse('manifest.json', 'EBUSY');
+      idx.rebuild([path.join(scratch, 'r')]);
+    } finally {
+      jest.restoreAllMocks();
+    }
+    expect(idx.get(a)).toMatchObject({ name: 'Old name' });
+    idx.rebuild([path.join(scratch, 'r')]);
+    expect(idx.get(a)).toMatchObject({ name: 'Song', updatedAt: 't2' });
   });
 
   it('re-read S-E: a package whose parent folder (an unmounted volume) is absent keeps its row', () => {

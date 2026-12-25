@@ -86,7 +86,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
   ['help [action]', 'Show usage for a specific action'],
   ['health', 'Check that the API is reachable'],
   ['start [--no-window]', 'Start Studio and wait until it can work; without a window nothing is shown or asked'],
-  ['quit', 'Quit Studio as its menu does; the open song is kept'],
+  ['quit [--discard-unsaved]', 'Quit Studio as its menu does; the open song is kept. Refused while its last changes could not be saved, unless they may go'],
   ['command add|remove|status', 'Windows: put sas on your PATH, take it off, or say which sas runs'],
   ['status', 'Say what runs: API, engine, database, sign-in, project'],
   ['events stream [--filter <name>]', 'Stream typed domain events (SSE); with a filter, those with it in their name'],
@@ -465,7 +465,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
     if (cmd === 'start') { print(await startApp(tail, connect), flags); return 0; }
-    if (cmd === 'quit' && tail.length === 0) { print(await quitApp(client), flags); return 0; }
+    if (cmd === 'quit' && tail.every((flag) => flag === '--discard-unsaved')) { print(await quitApp(client, undefined, tail.length > 0), flags); return 0; }
     if (cmd === 'command') { print(await windowsCommand(tail), flags); return 0; }
     if (cmd === 'health') return await cmdHealth(client, flags);
     if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags);

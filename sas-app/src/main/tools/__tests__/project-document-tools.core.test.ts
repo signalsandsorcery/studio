@@ -72,11 +72,39 @@ describe('project_switch identity', () => {
     const expected = resolved ? adopted : requested;
     mockSwitch.mockResolvedValueOnce({ success: true, projectId: resolved ? adopted : undefined, projectPath: pkg });
     const result = await project_switch.handler({ projectId: requested });
-    expect(mockSwitch).toHaveBeenCalledWith(requested, { emitSwitchedEvent: false });
+    expect(mockSwitch).toHaveBeenCalledWith(requested, { emitSwitchedEvent: false, discardUnsaved: false });
     expect(result.changes).toMatchObject({ projectId: expected, projectPath: pkg });
     expect(result.message).toContain(expected);
     expect(result.events).toHaveLength(1);
     expect(result.events?.[0]).toMatchObject({ type: 'project:switched', payload: { projectId: expected } });
+  });
+});
+
+describe('the open project has changes that could not be saved', () => {
+  const error = 'The last change to "Song" is not saved, because the disk is full. Nothing was closed.';
+  const dropped = { projectName: 'Song', changes: 1, cause: 'disk-full' };
+  const refused = { success: false, error: 'OUTGOING_UNSAVED', message: error, remediation: { fix: expect.stringContaining('discardUnsaved: true') } };
+
+  it('switch, open and close are refused with a code, and nothing goes on by itself', async () => {
+    mockSwitch.mockResolvedValue({ success: false, errorCode: 'OUTGOING_UNSAVED', error });
+    expect(await project_switch.handler({ projectId: `core:${pkg}` })).toMatchObject(refused);
+    expect(await project_open.handler({ path: pkg })).toMatchObject(refused);
+    expect(mockSwitch.mock.calls.map(([, how]) => (how as { discardUnsaved: boolean }).discardUnsaved)).toEqual([false, false]);
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Song', mode: 'readWrite', readOnlyWhy: null };
+    mockClose.mockResolvedValue({ success: false, errorCode: 'OUTGOING_UNSAVED', error });
+    expect(await project_close.handler({})).toMatchObject(refused);
+    expect(mockClose).toHaveBeenCalledWith(expect.objectContaining({ discardUnsaved: false }));
+  });
+
+  it('discardUnsaved: true goes on, and the answer says what was given up', async () => {
+    mockSwitch.mockResolvedValue({ success: true, projectId: `core:${pkg}`, dropped });
+    const said = expect.stringContaining('The last change to "Song" could not be saved.');
+    expect(await project_switch.handler({ projectId: `core:${pkg}`, discardUnsaved: true })).toMatchObject({ success: true, message: said, changes: { dropped } });
+    expect(await project_open.handler({ path: pkg, discardUnsaved: true })).toMatchObject({ success: true, message: said, changes: { dropped } });
+    expect(mockSwitch.mock.calls.map(([, how]) => (how as { discardUnsaved: boolean }).discardUnsaved)).toEqual([true, true]);
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Song', mode: 'readWrite', readOnlyWhy: null };
+    mockClose.mockResolvedValue({ success: true, saved: false, message: 'gone', dropped });
+    expect(await project_close.handler({ discardUnsaved: true })).toMatchObject({ success: true, changes: { closed: true, unsaved: true, dropped } });
   });
 });
 
@@ -85,7 +113,7 @@ describe('project_open: the core fork', () => {
     const r = await project_open.handler({ path: pkg });
     expect(r.success).toBe(true);
     expect(mockSwitch).toHaveBeenCalledTimes(1);
-    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false });
+    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false, discardUnsaved: false });
     expect(r.changes).toEqual({ projectId: `core:${pkg}`, projectName: 'Jazz Funk', kind: 'core', outcome: 'switched', warnings: [] });
     expect(r.events?.map((e) => e.type)).toEqual(['project:switched']);
   });
@@ -115,13 +143,13 @@ describe('project_open: the core fork', () => {
   it('a trailing slash and a relative path resolve to the absolute package', async () => {
     const r = await project_open.handler({ path: `${pkg}/` });
     expect(r.success).toBe(true);
-    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false });
+    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false, discardUnsaved: false });
     const cwd = process.cwd();
     try {
       process.chdir(dir);
       mockSwitch.mockClear();
       await project_open.handler({ path: 'Jazz Funk.sasproject' });
-      expect(mockSwitch).toHaveBeenCalledWith(`core:${fs.realpathSync(pkg)}`, { emitSwitchedEvent: false });
+      expect(mockSwitch).toHaveBeenCalledWith(`core:${fs.realpathSync(pkg)}`, { emitSwitchedEvent: false, discardUnsaved: false });
     } finally {
       process.chdir(cwd);
     }

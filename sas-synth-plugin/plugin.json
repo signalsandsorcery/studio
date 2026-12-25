@@ -2,7 +2,7 @@
   "id": "@signalsandsorcery/synth-generator",
   "displayName": "Synths",
   "version": "1.1.0",
-  "description": "AI-powered MIDI generation with Surge XT synthesis",
+  "description": "Describe a part and get the notes, played by a synthesizer.",
   "generatorType": "midi",
   "main": "index.js",
   "author": "Signals & Sorcery",

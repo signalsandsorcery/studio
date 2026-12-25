@@ -7,6 +7,7 @@
  * workspace-root discovery (the contract's build tools live at sas-arranger's
  * root) and the npm wiring.
  */
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -95,4 +96,32 @@ describe('build-contract-dist', () => {
     const ci = fs.readFileSync(path.join(APP_ROOT, '..', 'scripts', 'build-workspace-deps.js'), 'utf8');
     expect(ci).toContain("'sas-arranger/packages/contract'");
   });
+});
+
+it('says that it will install and download before it does', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-says-'));
+  try {
+    const put = (file: string, text: string, mode?: number): void => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text, { mode });
+    };
+    fs.mkdirSync(path.join(root, 'app/scripts'), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../build-contract-dist.js'), path.join(root, 'app/scripts/build-contract-dist.js'));
+    put('app/package.json', JSON.stringify({ dependencies: { '@signalsandsorcery/arranger-contract': 'file:../arranger/packages/contract' } }));
+    put('arranger/package.json', JSON.stringify({ workspaces: ['packages/*'] }));
+    put('arranger/package-lock.json', '{}');
+    put('arranger/packages/contract/package.json', '{}');
+    // A stand-in for npm: it only says what it was asked for.
+    put('bin/npm', '#!/bin/sh\necho "asked: $*"\n', 0o755);
+    put('bin/npm.cmd', '@echo asked: %*\r\n');
+    const env = { ...process.env };
+    const name = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+    env[name] = `${path.join(root, 'bin')}${path.delimiter}${env[name] ?? ''}`;
+    const said = spawnSync(process.execPath, [path.join(root, 'app/scripts/build-contract-dist.js')], { env, encoding: 'utf8' }).stdout;
+    const warned = said.indexOf('arranger is not built: installing its packages from the lock file. This downloads them.');
+    expect(warned).toBeGreaterThan(-1);
+    expect(said.indexOf('asked: ci')).toBeGreaterThan(warned);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

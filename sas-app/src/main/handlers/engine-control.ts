@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
 
 /**
  * Audio-engine lifecycle + engine-state IPC handlers.
@@ -74,9 +74,13 @@ export function registerEngineControlHandlers(): void {
   });
 
   // The agents' tool does it: the song comes back with the engine, or the words say why not, and a recording is never cut.
-  ipcMain.handle('setup:restart-audio-engine', async () => {
+  ipcMain.handle('setup:restart-audio-engine', async (event) => {
     const { audio_engine_restart } = await import('../tools/app-care-tools');
-    const done = await audio_engine_restart.handler({});
+    // A restart empties the engine: changes that could not be saved are asked about first, and the engine stays as it is on Cancel.
+    const { promptSaveIfDirty } = await import('../services/save-prompt-service');
+    const gate = await promptSaveIfDirty(BrowserWindow.fromWebContents(event.sender), 'restart');
+    if (gate === 'cancelled') return { success: false, status: 'running' as const, error: 'The audio engine was not restarted.' };
+    const done = await audio_engine_restart.handler({ discardUnsaved: gate === 'discarded' });
     return done.success ? { success: true, status: 'running' as const } : { success: false, status: 'error' as const, error: done.message };
   });
 

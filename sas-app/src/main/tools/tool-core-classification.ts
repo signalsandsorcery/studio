@@ -221,6 +221,10 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'generate_transition_options',
   'select_transition',
   'remove_transition_option',
+  // The song on the music site (core/core-song-publish.ts)
+  'list_published_songs',
+  'publish_song',
+  'take_down_song',
   // S-636 (D-499): the arrangement edit tools on the core's arrangement (one handler body, core-shared-route.ts), the
   // scene level (the core's scene strip) and the cloud draft feedback / remix (the gateway only)
   'arrangement_get',
@@ -489,6 +493,8 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
   'list_transition_pairs',
   'select_transition',
   'remove_transition_option',
+  'list_published_songs',
+  'take_down_song',
   'audio_test_tone',
   'audio_list_devices',
   'audio_get_current_device',

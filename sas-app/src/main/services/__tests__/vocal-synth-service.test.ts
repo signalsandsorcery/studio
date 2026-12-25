@@ -25,6 +25,24 @@ jest.mock('os', () => {
   return { ...actual, tmpdir: (): string => mockTmpRedirect ?? actual.tmpdir() };
 });
 
+/** The voice engine is a program that Studio starts. Here nothing starts: what it was asked is kept, and it says a short sound. */
+const mockEngineAsked: Array<{ program: string; args: string[] }> = [];
+jest.mock('child_process', () => {
+  const actual = jest.requireActual<typeof import('child_process')>('child_process');
+  const { EventEmitter } = jest.requireActual<typeof import('events')>('events');
+  return {
+    ...actual,
+    spawn: (program: string, args: string[], options: object) => {
+      if (!program.includes('sherpa-onnx-offline-tts')) return actual.spawn(program, args, options);
+      mockEngineAsked.push({ program, args });
+      const child = Object.assign(new EventEmitter(), { stdout: null, stderr: null, kill: () => true });
+      const out = args.find((a) => a.startsWith('--output-filename='))!.slice('--output-filename='.length);
+      void new FakeBackend().speak('', out).then(() => child.emit('close', 0));
+      return child;
+    },
+  };
+});
+
 import {
   __setBackendForTests,
   buildVoxSpec,
@@ -37,7 +55,6 @@ import {
   type TtsBackend,
   type VocalSyllableSpec,
 } from '../vocal-synth-service';
-import { notOnWindows } from '../../../test/helpers/not-on-windows';
 
 /** Real `say -v '?'` output, including the names that break naive splitting. */
 const SAY_ROSTER = [
@@ -391,11 +408,10 @@ describe('model-voice routing', () => {
   // are real; only the 20MB binary is stand-in. CI never builds natives, so
   // nothing here may depend on the staged sas-audio-tool succeeding.
   let userData: string;
-  let argsLog: string;
 
   beforeEach(() => {
     userData = fs.mkdtempSync(path.join(os.tmpdir(), 'vox-route-'));
-    argsLog = path.join(userData, 'engine-args.log');
+    mockEngineAsked.length = 0;
   });
 
   afterEach(() => {
@@ -414,22 +430,12 @@ describe('model-voice routing', () => {
     void modelId;
   }
 
-  function scriptedEngine(): void {
-    const bin = path.join(userData, 'tts-models', 'engine', 'bin', 'sherpa-onnx-offline-tts');
+  /** The engine as its installer leaves it. */
+  function installEngine(): string {
+    const bin = path.join(userData, 'tts-models', 'engine', 'bin', process.platform === 'win32' ? 'sherpa-onnx-offline-tts.exe' : 'sherpa-onnx-offline-tts');
     fs.mkdirSync(path.dirname(bin), { recursive: true });
-    // Logs its argv, then writes a minimal WAV to --output-filename.
-    fs.writeFileSync(
-      bin,
-      [
-        '#!/bin/sh',
-        `echo "$@" >> "${argsLog}"`,
-        'out=""',
-        'for a in "$@"; do case "$a" in --output-filename=*) out="${a#--output-filename=}";; esac; done',
-        // 44-byte header + 2048 zero bytes ≈ the FakeBackend WAV.
-        `python3 -c "import struct,sys;d=2048;h=b'RIFF'+struct.pack('<I',36+d)+b'WAVEfmt '+struct.pack('<IHHIIHH',16,1,1,44100,88200,2,16)+b'data'+struct.pack('<I',d);open(sys.argv[1],'wb').write(h+b'\\x00'*d)" "$out"`,
-      ].join('\n'),
-    );
-    fs.chmodSync(bin, 0o755);
+    fs.writeFileSync(bin, 'the engine', { mode: 0o755 });
+    return bin;
   }
 
   it('lists model voices AFTER the system ones once installed', async () => {
@@ -456,20 +462,14 @@ describe('model-voice routing', () => {
     fs.rmSync(outDir, { recursive: true, force: true });
   });
 
-  // The engine-routing cases fabricate a fake native binary that the product
-  // spawns with `shell: false`. On Windows that can only exec a real .exe — a
-  // `#!/bin/sh` script can't stand in — so these two POSIX-only cases are
-  // skipped there. The arg-building they assert is platform-independent and
-  // stays covered on macOS/Linux. (Future: mock child_process.spawn for win32.)
-  const itPosixEngine = notOnWindows('the stand-in for the engine is a shell script');
-  itPosixEngine('routes installed piper voices through the engine with vits args', async () => {
+  it('routes installed piper voices through the engine with vits args', async () => {
     __setBackendForTests(new FakeBackend());
     fabricate(
       'piper-en_US-lessac-medium',
       ['en_US-lessac-medium.onnx', 'tokens.txt', 'espeak-ng-data'],
       'vits-piper-en_US-lessac-medium',
     );
-    scriptedEngine();
+    const engine = installEngine();
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vox-route-out-'));
     await renderVocalLine(
       { ...makeRequest(['la']), ttsVoice: 'piper:en_US-lessac-medium' },
@@ -478,24 +478,26 @@ describe('model-voice routing', () => {
     ).catch(() => {
       /* stage 2 needs the native binary; the routing is what is under test */
     });
-    const log = fs.readFileSync(argsLog, 'utf8');
+    expect(mockEngineAsked.map(({ program }) => program)).toEqual([engine]);
+    const log = mockEngineAsked[0].args.join(' ');
     expect(log).toContain('--vits-model=');
     expect(log).toContain('en_US-lessac-medium.onnx');
     expect(log).toContain('--vits-data-dir=');
     fs.rmSync(outDir, { recursive: true, force: true });
   });
 
-  itPosixEngine('routes kokoro voices with the speaker id', async () => {
+  it('routes kokoro voices with the speaker id', async () => {
     __setBackendForTests(new FakeBackend());
     fabricate('kokoro-en-v0_19', ['model.int8.onnx', 'voices.bin', 'tokens.txt', 'espeak-ng-data'], 'kokoro-int8-en-v0_19');
-    scriptedEngine();
+    const engine = installEngine();
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vox-route-out-'));
     await renderVocalLine(
       { ...makeRequest(['la']), ttsVoice: 'kokoro:bm_george' },
       outDir,
       userData,
     ).catch(() => {});
-    const log = fs.readFileSync(argsLog, 'utf8');
+    expect(mockEngineAsked.map(({ program }) => program)).toEqual([engine]);
+    const log = mockEngineAsked[0].args.join(' ');
     expect(log).toContain('--kokoro-model=');
     expect(log).toContain('--sid=9');
     fs.rmSync(outDir, { recursive: true, force: true });

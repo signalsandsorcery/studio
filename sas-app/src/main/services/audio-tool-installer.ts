@@ -221,7 +221,8 @@ export class AudioToolInstallerService {
       }
       const current = fs.lstatSync(destination, { throwIfNoEntry: false });
       if (current && !current.isFile()) throw new Error(`Expected an ordinary installed audio tool: ${destination}`);
-      fs.renameSync(candidate, destination);
+      // A virus scanner reads a new program at once, and holds it while it does.
+      retryOnBusySync(() => fs.renameSync(candidate, destination));
       return hash;
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });

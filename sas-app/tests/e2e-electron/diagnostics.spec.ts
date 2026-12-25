@@ -83,21 +83,29 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
     expect(did).toEqual([]);
   });
 
-  test('Calibrate and the buffer size say that they are not there yet, and nothing opens the input', async ({ page, electronApp }, info) => {
+  test('only the level meter opens the input before Calibrate is pressed; the buffer size says that it is not there yet', async ({ page, electronApp }, info) => {
     await standInInput(electronApp, info.outputPath('store'));
     await compose(page, name => name, []);
+    expect((await standIn(electronApp)).opened, 'with a song open nobody has asked for the input').toEqual([]);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByText('Audio In / Out', { exact: true }).click();
     const calibrate = page.getByTestId('audio-routing-calibrate-button'), size = page.getByTestId('audio-routing-buffer-select');
     await page.getByTestId('audio-routing-input-select').selectOption('stand-in');
-    await expect(calibrate, 'off with an input chosen too').toBeDisabled();
-    await expect(page.getByTestId('audio-routing-calibrate-off')).toContainText('can’t measure the delay. The saved value stays in use.');
+    await expect(calibrate).toBeEnabled();
+    await expect(page.getByTestId('audio-routing-calibrate-about')).toHaveText(/^Calibrate plays three short clicks on the speakers/);
     await expect(page.getByTestId('audio-routing-latency-display')).toHaveText('Latency: uncalibrated');
     await expect(size, 'it is shown, not chosen').toBeDisabled();
     const { audio } = await tool(page, 'system_get_health', {}) as unknown as { audio: { bufferSizeSamples: number } };
     expect(audio.bufferSizeSamples).toBeGreaterThan(0);
     await expect(size, 'the size the engine plays with').toHaveText(`${audio.bufferSizeSamples} samples`);
     await expect(page.getByTestId('audio-routing-buffer-section')).toContainText('The buffer size cannot be changed in this preview yet.');
-    expect(await standIn(electronApp)).toMatchObject({ calls: [], sessions: [] });
+    const looked = await standIn(electronApp);
+    expect(looked).toMatchObject({ calls: [], sessions: [] });
+    expect([...new Set(looked.opened)], 'the page shows the level, and measures nothing by itself').toEqual(['audio.startInputMonitoring']);
+
+    await calibrate.click();
+    await expect(page.getByTestId('audio-routing-calibrate-result')).toHaveText('There is no output to play the clicks on. Choose an output device first. The earlier value stays in use.');
+    expect((await standIn(electronApp)).opened.filter(what => what === 'audio.probeInputOnset')).toHaveLength(1);
+    await expect(page.getByTestId('audio-routing-latency-display')).toHaveText('Latency: uncalibrated');
   });
 });

@@ -15,6 +15,7 @@
  *    it is stamped with agent provenance exactly once.
  */
 
+import type { UnsavedInMemory } from './core-project-notices';
 import { closeAllPluginEditorsBounded } from './plugin-editor-lifecycle';
 import { type Provenance } from '../../shared/types/domain-events';
 import { toProjectRef, type ProjectRef } from '../../shared/types/project-ref';
@@ -36,6 +37,8 @@ export interface ProjectSwitchHooks {
   provenance?: Provenance;
   /** Set false to suppress the internal event emit (caller emits instead). */
   emitSwitchedEvent?: boolean;
+  /** Go on although the open project's last changes could not be saved (they are gone then). */
+  discardUnsaved?: boolean;
 }
 
 export interface ProjectSwitchResult {
@@ -52,6 +55,8 @@ export interface ProjectSwitchResult {
   projectId?: string;
   switchedTab?: boolean;
   error?: string;
+  /** The changes that `discardUnsaved` gave up. */
+  dropped?: UnsavedInMemory;
 }
 
 /**
@@ -109,9 +114,10 @@ async function switchToCoreProject(
   const r = await openCoreProject(ref, {
     broadcastLoadingState: hooks?.broadcastLoadingState,
     emitSwitchedEvent: hooks?.emitSwitchedEvent,
+    discardUnsaved: hooks?.discardUnsaved,
   });
   if (!r.success) return { success: false, error: r.error, errorCode: r.errorCode, ...(openMayWorkLater(r.errorCode) ? { mayWorkLater: true as const } : {}) };
-  return { success: true, kind: 'core', projectId: r.projectId, projectPath: r.projectPath, switchedTab: true, readOnly: r.readOnly };
+  return { success: true, kind: 'core', projectId: r.projectId, projectPath: r.projectPath, switchedTab: true, readOnly: r.readOnly, ...(r.dropped ? { dropped: r.dropped } : {}) };
 }
 
 /**

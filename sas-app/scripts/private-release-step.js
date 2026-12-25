@@ -12,4 +12,9 @@ function privateReleaseStep(name, folder = __dirname) {
   return fs.existsSync(file) ? require(file) : null;
 }
 
-module.exports = { privateReleaseStep };
+/** Whether this checkout has the project's own list of a system's package parts (`linux`, `windows`). */
+function hasPayloadList(system, folder = __dirname) {
+  return fs.existsSync(path.join(folder, `${system}-payload.json`));
+}
+
+module.exports = { privateReleaseStep, hasPayloadList };

@@ -1827,8 +1827,9 @@ function createBrowserElectronAPI() {
   const lostTakes = new BrowserLostTakes({
     place: () => {
       const { sceneId, bars, bpm, timeSignature } = recordedScene();
-      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
+      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature };
     },
+    latency: () => ({ frames: recorder.latencySamples(), known: recorder.latencyKnown() }),
     hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
     pieces: { store: createByteStore('sas-recording-v1'), save: keepAudio },
     invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
@@ -2260,8 +2261,9 @@ function createBrowserElectronAPI() {
           return { success: false, error: 'unauthenticated', errorCategory: 'no_token' };
         }
         try {
-          const data = await studioFetch('/v1/me/usage');
-          return { success: true, data };
+          // The service wraps the tokens beside the audio; Settings reads them flat, as Desktop's main process gives them.
+          const { tier, tier_display_name, tokens } = await studioFetch<{ tier: string; tier_display_name: string; tokens: Record<string, unknown> }>('/v1/me/usage');
+          return { success: true, data: { tier, tier_display_name, ...tokens } };
         } catch (err) {
           return {
             success: false,

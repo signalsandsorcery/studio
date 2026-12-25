@@ -2,7 +2,7 @@ import type { ToolExecutionPolicy } from './tool-execution-policy';
 import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
 import { CORE_PLANNING_READ_TOOLS, TOOL_CORE_CLASSIFICATION, isPreviewRecordingTool, retiredToolReason, storeRecordingToolRouted } from '../tools/tool-core-classification';
 import { PREVIEW_SAMPLE_LIBRARY_TOOLS } from '../../shared/preview/preview-limitations';
-import { recordingRefusalMessage } from './store-recording-lab';
+import { recordingRefusalMessage, STORE_RECORDING_READS } from './store-recording-lab';
 /**
  * In-Process Tool Registry
  *
@@ -378,7 +378,7 @@ export class ToolRegistry {
         return outside;
       }
       const state = getCurrentCoreProject();
-      const writes = coreClass.route === 'core' && !CORE_ROUTED_READS.has(name) && !CORE_ROUTED_DOC_FREE.has(name);
+      const writes = coreClass.route === 'core' && !CORE_ROUTED_READS.has(name) && !STORE_RECORDING_READS.has(name) && !CORE_ROUTED_DOC_FREE.has(name);
       if (state?.readOnly === true && writes) {
         const refused = readOnlyCoreResult(name, state.readOnlyWhy ?? state.mode);
         this.logRefusal(name, tool, handlerParams, options, policy, `read_only_project: ${state.readOnlyWhy ?? state.mode}`);

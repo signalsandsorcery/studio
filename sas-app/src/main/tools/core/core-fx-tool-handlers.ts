@@ -108,7 +108,7 @@ function expandHomePath(filePath: string): string {
 }
 
 /**
- * `dsl_load_fx_chain` on a core project: the legacy recipe (clear the chain from its end when asked, then load the
+ * `dsl_load_fx_chain` on a core project: the legacy recipe (clear the effects from the chain's end when asked, then load the
  * plugin the chain file is named after), each step the owning panel's host method, as an async job.
  */
 const dslLoadFxChain: CoreFxToolHandler = async (params) => {
@@ -152,9 +152,12 @@ const dslLoadFxChain: CoreFxToolHandler = async (params) => {
         reportProgress(15, 'Clearing existing FX…');
         const now = coreOwnedTrack('load_fx_chain', trackCheck.trackId);
         if (!now.ok) return { ok: false, error: `Could not read the plugin chain of ${trackCheck.trackName} to clear it; nothing was removed or loaded` };
-        const total = now.track.chain.length;
+        // The instrument stays: without it the track would be silent, whatever effect it gets.
+        const instruments = await (await import('../../services/core-plugin-hosting')).instrumentsIn(d.doc, now.track);
+        const effects = now.track.chain.flatMap((_, i) => (instruments.includes(i) ? [] : [i])).reverse();
+        const total = effects.length;
         let removed = 0;
-        for (let i = total - 1; i >= 0; i--) {
+        for (const i of effects) {
           try {
             await invokeOwnerHost<void>(owned.owner, 'removePlugin', [trackCheck.trackId, i]);
           } catch (err: unknown) {

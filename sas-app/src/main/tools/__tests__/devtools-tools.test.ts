@@ -29,6 +29,7 @@ import {
   devtoolsTools,
 } from '../devtools-tools';
 import { CONVERSATION_KEY } from '../../../../../sas-chat-plugin/src/conversation-store';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 const CHAT = '@signalsandsorcery/chat-panel';
 
@@ -153,7 +154,7 @@ describe('Devtools Tools', () => {
     });
 
     it('a conversation that cannot be read is a failure, not an empty one', async () => {
-      mockInvokeHost.mockRejectedValue(new Error('No active PluginHost'));
+      mockInvokeHost.mockRejectedValue(new PanelNotActiveError('panel'));
       const result = await pi_ai_export_conversation.handler({});
       expect(result).toMatchObject({ success: false, error: 'chat_history_unreadable' });
       expect(result.changes).toBeUndefined();

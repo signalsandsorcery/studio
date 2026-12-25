@@ -1,0 +1,136 @@
+/** @jest-environment node */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { SongPublisher } from '../sasplay/song-publisher';
+
+const ID = 'abcdefghij012345';
+const publish = async (answer: object): Promise<string> => {
+  const publisher = new SongPublisher({
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
+    signedIn: async () => true, online: () => true, origin: () => 'https://service.test',
+    request: async () => Response.json({ id: ID, ...answer }, { status: 201 }),
+    list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+  });
+  const reply = await publisher.publish({ title: 'Song', listed: false }, () => undefined, new AbortController().signal);
+  if (!reply.ok) throw Error(reply.error);
+  return reply.data.song.link;
+};
+
+describe('the link of a published song', () => {
+  it('is the page that the service tells', async () => {
+    expect(await publish({ pageUrl: `https://music.test/s/${ID}` })).toBe(`https://music.test/s/${ID}`);
+  });
+
+  it.each([
+    ['nothing is told', {}],
+    ['not secure', { pageUrl: `http://music.test/s/${ID}` }],
+    ['another song', { pageUrl: 'https://music.test/s/zzzzzzzzzz012345' }],
+    ['more behind it', { pageUrl: `https://music.test/s/${ID}/edit` }],
+    ['another folder', { pageUrl: `https://music.test/x/s/${ID}` }],
+    ['a script', { pageUrl: `javascript:/s/${ID}` }],
+    ['no address', { pageUrl: 'music' }],
+    ['no text', { pageUrl: 7 }],
+  ])('is on the service itself when the page cannot be used: %s', async (_, answer) => {
+    expect(await publish(answer)).toBe(`https://service.test/s/${ID}`);
+  });
+});
+
+describe('the list of published songs', () => {
+  const older = ['olderolderolder1', 'olderolderolder2'].map((id) => ({ id, title: id, link: `https://music.test/s/${id}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: true }));
+  let text: string | null, aside: string[], reads: () => void, site: { title: string; visibility: string } | null, status: number, gone: boolean;
+  const make = (): SongPublisher => new SongPublisher({
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Project', length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
+    signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
+    request: async (_, init) => {
+      const headers = new Headers(init.headers);
+      if (init.method === 'PATCH') { Object.assign(site!, JSON.parse(init.body as string)); return Response.json({}); }
+      if (init.method === 'DELETE') return new Response(null, { status: gone ? 404 : 204 });
+      if (status === 201) site = { title: headers.get('X-Song-Title') ?? '', visibility: headers.get('X-Song-Visibility') ?? '' };
+      return Response.json({ id: ID }, { status });
+    },
+    list: {
+      read: async () => { reads(); await Promise.resolve(); return text; },
+      write: async (_, now) => { await Promise.resolve(); text = now; },
+      putAside: async () => { aside.push(text!); },
+    },
+  });
+  const send = (publisher: SongPublisher, request: { title?: string; listed?: boolean } = {}) => publisher.publish(request, () => undefined, new AbortController().signal);
+  const ids = (): string[] => (JSON.parse(text!) as { id: string }[]).map(({ id }) => id);
+
+  beforeEach(() => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    [text, aside, reads, site, status, gone] = [JSON.stringify(older), [], () => undefined, null, 201, false];
+  });
+
+  it('that cannot be read is not written: the link is shown, and it is said', async () => {
+    reads = () => { throw Error('held'); };
+    const publisher = make();
+    expect(await send(publisher)).toMatchObject({ ok: true, data: { song: { link: `https://music.test/s/${ID}` } }, userMessage: 'It could not be added to the list of your published songs here. Keep its link.' });
+    expect(await publisher.takeDown(older[0].id)).toMatchObject({ ok: true, userMessage: expect.stringMatching(/^The song is taken down\. /) });
+    expect(await publisher.context()).toMatchObject({ ok: true, data: { songs: [], songsUnread: true } });
+    expect(text).toBe(JSON.stringify(older));
+    reads = () => undefined;
+    expect(await send(publisher)).not.toHaveProperty('userMessage');
+    expect(ids()).toEqual([ID, ...older.map(({ id }) => id)]);
+  });
+
+  it('that is damaged is put aside, not overwritten', async () => {
+    const damaged = text = JSON.stringify(older).slice(0, -20);
+    expect(await make().context()).toMatchObject({ data: { songs: [], songsUnread: true } });
+    expect(await send(make())).toMatchObject({ ok: true });
+    expect([aside, ids()]).toEqual([[damaged], [ID]]);
+  });
+
+  it('tells a song that is gone already from an id that the site does not know', async () => {
+    gone = true;
+    reads = () => { throw Error('held'); };
+    const publisher = make();
+    expect(await publisher.takeDown('mistypedmistype1')).toMatchObject({ ok: false, error: 'The music site has no song of yours with this id.', errorCode: 'song_not_found' });
+    reads = () => undefined;
+    expect(await publisher.takeDown(older[0].id)).toMatchObject({ ok: true });
+    expect(ids()).toEqual([older[1].id]);
+  });
+
+  it('loses nothing when two songs change it at once', async () => {
+    const publisher = make();
+    await Promise.all(older.map(({ id }) => publisher.takeDown(id)));
+    expect(ids()).toEqual([]);
+  });
+
+  it('a song that the site has already keeps what was not named, and it is told who can hear it', async () => {
+    const publisher = make();
+    await send(publisher, { title: 'Night Drive', listed: true });
+    status = 200;
+    expect(await send(publisher)).toMatchObject({ data: { again: true, song: { title: 'Night Drive', listed: true } } });
+    expect(site).toEqual({ title: 'Night Drive', visibility: 'public' });
+    expect(await send(publisher, { listed: false })).toMatchObject({ data: { song: { title: 'Night Drive', listed: false } } });
+    expect(site).toEqual({ title: 'Night Drive', visibility: 'unlisted' });
+    text = null; // another computer
+    expect(await send(publisher)).toMatchObject({ data: { song: { title: 'Project', listed: null } } });
+    expect(site).toEqual({ title: 'Night Drive', visibility: 'unlisted' });
+  });
+
+  it('a new song is for people with the link when nothing is said', async () => {
+    expect(await send(make())).toMatchObject({ data: { again: false, song: { title: 'Project', listed: false } } });
+    expect(site).toEqual({ title: 'Project', visibility: 'unlisted' });
+  });
+});
+
+describe('how a published song is', () => {
+  const ask = (request: (init: RequestInit) => Promise<Response>) => new SongPublisher({
+    song: async () => ({ ok: false, error: 'not needed' }), signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
+    request: (_, init) => request(init), list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+  }, 20).state(ID);
+
+  it.each([
+    ['does not answer in its time', (init: RequestInit) => new Promise<Response>((_, refuse) => { init.signal?.addEventListener('abort', () => refuse(init.signal?.reason)); })],
+    ['cannot be reached', async () => { throw Error('no line'); }],
+    ['is too busy', async () => Response.json({}, { status: 500 })],
+  ])('is not known when the site %s, and nothing is said about publishing', async (_, request) => {
+    expect(await ask(request)).toMatchObject({ ok: false, error: 'The music site could not be asked about this song just now.' });
+  });
+
+  it('is gone only when the site says so', async () => {
+    expect(await ask(async () => Response.json({}, { status: 404 }))).toMatchObject({ ok: true, data: { state: 'gone' } });
+    expect(await ask(async () => Response.json({}, { status: 401 }))).toMatchObject({ ok: false, errorCode: 'SIGNED_OUT' });
+  });
+});

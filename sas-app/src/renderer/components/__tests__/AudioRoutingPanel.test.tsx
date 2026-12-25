@@ -19,7 +19,9 @@ const mockSetOutputPair = jest.fn<Promise<void>, [ChannelPair]>(async () => unde
 let mockConfig: AudioRoutingConfig;
 let mockCapabilities: AudioDeviceCapabilities | null;
 let mockNotice: string | null = null;
-let mockLatencyIsOld = false;
+let mockStale: StaleLatency | null = null;
+let mockListening = false;
+const mockCalibrate = jest.fn<Promise<string>, []>();
 
 jest.mock('../../contexts/AudioRoutingContext', () => ({
   useAudioRouting: () => ({
@@ -32,10 +34,10 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
     subscribeInputMeter: () => () => undefined,
     setFollowSystemDefault: jest.fn(),
     inputDevices: [],
-    isCalibratingLatency: false,
-    latencyIsOld: mockLatencyIsOld,
+    isCalibratingLatency: mockListening,
+    staleLatency: mockStale,
     setInputDevice: jest.fn(),
-    runLatencyCalibration: jest.fn(),
+    runLatencyCalibration: mockCalibrate,
     inputLevelDb: -120,
     inputClipped: false,
     isAutoSettingGain: false,
@@ -45,8 +47,9 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
   }),
 }));
 
-import { LATENCY_CALIBRATION_OFF, LATENCY_MEASURE_AGAIN } from '../../../shared/latency-calibration';
+import { CALIBRATE_ABOUT, LATENCY_MEASURE_AGAIN, LATENCY_OTHER_DEVICES, type StaleLatency } from '../../../shared/latency-calibration';
 import { AudioRoutingPanel } from '../AudioRoutingPanel';
+import { recordingOffMessage } from '../RecordingPreviewNotice';
 
 const CONFIG: AudioRoutingConfig = {
   outputDeviceId: 'dev',
@@ -74,23 +77,55 @@ beforeAll(() => {
   };
 });
 
-it('Calibrate is off, says why, and the saved delay stays shown', () => {
-  mockConfig = { ...CONFIG, inputDeviceId: 'mic', recordingLatencyOffsetSamples: 512 };
-  render(<AudioRoutingPanel />);
-  const calibrate = screen.getByTestId('audio-routing-calibrate-button') as HTMLButtonElement;
-  expect([calibrate.disabled, document.getElementById(calibrate.getAttribute('aria-describedby')!)?.textContent]).toEqual([true, LATENCY_CALIBRATION_OFF]);
-  expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
-});
+describe('Calibrate', () => {
+  const button = (): HTMLButtonElement => screen.getByTestId('audio-routing-calibrate-button') as HTMLButtonElement;
+  const about = (): string | null | undefined => document.getElementById(button().getAttribute('aria-describedby')!)?.textContent;
+  beforeEach(() => {
+    (window as unknown as Record<string, unknown>).__SAS_STORE_RECORDING_LAB__ = true;
+    mockConfig = { ...CONFIG, inputDeviceId: 'mic', recordingLatencyOffsetSamples: 512 };
+    mockCalibrate.mockReset();
+  });
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__SAS_STORE_RECORDING_LAB__;
+    mockStale = null; mockListening = false;
+  });
 
-it('an offset of an older version keeps its value and says that it must be measured again', () => {
-  mockConfig = { ...CONFIG, inputDeviceId: 'mic', recordingLatencyOffsetSamples: 512 };
-  mockLatencyIsOld = true;
-  const { rerender } = render(<AudioRoutingPanel />);
-  expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
-  expect(screen.getByRole('note').textContent).toBe(LATENCY_MEASURE_AGAIN);
-  mockLatencyIsOld = false;
-  rerender(<AudioRoutingPanel />);
-  expect(screen.queryByTestId('audio-routing-latency-old')).toBeNull();
+  it('says that three clicks come before it plays them, then what it measured', async () => {
+    mockCalibrate.mockResolvedValue('The recording delay is 480 samples (10.0 ms).');
+    render(<AudioRoutingPanel />);
+    expect([button().disabled, about()]).toEqual([false, CALIBRATE_ABOUT]);
+    expect(mockCalibrate).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(button()); });
+    expect(screen.getByRole('status').textContent).toBe('The recording delay is 480 samples (10.0 ms).');
+  });
+
+  it('a failure is said beside the button, and the saved delay stays shown', async () => {
+    mockCalibrate.mockRejectedValue(new Error('The clicks were not heard. The earlier value stays in use.'));
+    render(<AudioRoutingPanel />);
+    await act(async () => { fireEvent.click(button()); });
+    expect(screen.getByRole('alert').textContent).toBe('The clicks were not heard. The earlier value stays in use.');
+    expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
+  });
+
+  it('is off while it listens, without an input, and where nothing can be recorded; each says why', () => {
+    mockListening = true;
+    const { unmount } = render(<AudioRoutingPanel />);
+    expect([button().disabled, button().textContent]).toEqual([true, 'Listening…']);
+    unmount(); mockListening = false; mockConfig = { ...mockConfig, inputDeviceId: '' };
+    const second = render(<AudioRoutingPanel />);
+    expect([button().disabled, about()]).toEqual([true, `Choose an input device first. ${CALIBRATE_ABOUT}`]);
+    second.unmount();
+    delete (window as unknown as Record<string, unknown>).__SAS_STORE_RECORDING_LAB__;
+    render(<AudioRoutingPanel />);
+    expect([button().disabled, about()]).toEqual([true, recordingOffMessage()]);
+  });
+
+  it.each([['oldEngine', LATENCY_MEASURE_AGAIN], ['otherDevices', LATENCY_OTHER_DEVICES]] as const)('an offset that no longer fits (%s) keeps its value and says so', (why, words) => {
+    mockStale = why;
+    render(<AudioRoutingPanel />);
+    expect(screen.getByTestId('audio-routing-latency-display').textContent).toBe('Latency: 512 samples');
+    expect(screen.getByRole('note').textContent).toBe(words);
+  });
 });
 
 // The words and the button follow the OS.

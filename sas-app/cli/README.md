@@ -20,7 +20,7 @@ release contains it, and nothing in the app needs it.
 ```bash
 sas start --no-window   # macOS, Windows, Linux: no window, no Dock icon, no dialog; returns when the engine answers
 sas start               # Studio as from its icon
-sas quit                # the same as Quit in the menu; returns when it is gone
+sas quit                # the same as Quit in the menu; returns when it is gone (refused while changes are not saved)
 ```
 
 Without a window, what needs a person's approval is refused at once and says so. The sound goes to the output device on

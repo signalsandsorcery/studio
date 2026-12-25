@@ -6,6 +6,7 @@ type Answer = { success: boolean; error?: string; errorCategory?: string };
 type Api = {
   gateway: {
     getUser(): Promise<Answer>;
+    getUsage(): Promise<Answer>;
     geminiChatCompletion(request: object): Promise<Answer>;
     onAuthExpired(cb: () => void): () => void;
     onTokenLimitExceeded(cb: (usage: object) => void): () => void;
@@ -52,6 +53,12 @@ describe('a refused request to the account\'s service', () => {
     const all = await Promise.all([ask(), ask()]);
     expect(all.map(({ errorCategory }) => errorCategory)).toEqual(['auth', 'auth']);
     expect(expired).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the used tokens as Settings reads them, not wrapped as the service sends them', async () => {
+    const tokens = { daily_used: 1200, daily_limit: 50000, daily_remaining: 48800, monthly_used: 9000 };
+    answers = [() => reply(200, { tier: 'free', tier_display_name: 'Free', tokens, audio: { daily_used: 1 } })];
+    expect(await api.gateway.getUsage()).toEqual({ success: true, data: { tier: 'free', tier_display_name: 'Free', ...tokens } });
   });
 
   it('gives the numbers of a used-up allowance, and none when the service gave none', async () => {

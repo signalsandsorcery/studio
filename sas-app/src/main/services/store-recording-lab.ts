@@ -4,7 +4,6 @@ import {
   RECORDING_PREVIEW_MESSAGE,
   RECORDING_WINDOWS_MESSAGE,
 } from '../../shared/preview/preview-limitations';
-import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
 
 /**
  * S-866 A1+A2, D-878 (Steve: "Turn it on"): the store-backed recording path on core projects. ON by default on macOS
@@ -50,9 +49,18 @@ export const STORE_RECORDING_TOOLS: readonly string[] = [
   'recording_get_input_level',
 ];
 
+/** Those that only read. They answer on a read-only project too: a take that the project could not take is looked for there. */
+export const STORE_RECORDING_READS: ReadonlySet<string> = new Set([
+  'recording_get_input_level',
+  'recording_sessions',
+  'recording_store_status',
+  'recording_tracks',
+]);
+
 /** The Settings IPC doors the switch serves on a core project (refused in the preview's words otherwise). */
 export const STORE_RECORDING_IPC_CHANNELS: readonly string[] = [
   'audioDevice:setInput',
+  'audioRouting:probeMicLatency',
   'audioDevice:startInputMonitoring',
   'audioDevice:stopInputMonitoring',
 ];
@@ -81,14 +89,13 @@ export function servedByStoreRecording(name: string): boolean {
 /**
  * What a refused recording surface says (D-872: the user is told why): on Windows that recording comes in a later
  * build; opted out, the previews' words. On, a surface the switch serves is refused only with no project open (open
- * one); any other is a control that is still off (input gain, auto-set gain, calibration).
+ * one); any other is a control that is still off (input gain, auto-set gain).
  */
 export function recordingRefusalMessage(
   name?: string,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform
 ): string {
-  if (name === 'audioRouting:probeMicLatency') return LATENCY_CALIBRATION_OFF;
   if (storeRecordingLab(env, platform)) {
     return name !== undefined && servedByStoreRecording(name) ? RECORDING_NO_PROJECT_MESSAGE : RECORDING_EXTRAS_MESSAGE;
   }

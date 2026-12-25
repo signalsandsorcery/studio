@@ -2,7 +2,7 @@
   "id": "@signalsandsorcery/stems",
   "displayName": "Stems",
   "version": "1.0.0",
-  "description": "AI-generated audio from text prompts, with optional stem splitting",
+  "description": "Describe a sound and get finished audio. It can be split into vocals, drums, bass and the rest.",
   "generatorType": "audio",
   "main": "index.js",
   "author": "Signals & Sorcery",

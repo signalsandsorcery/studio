@@ -2,7 +2,7 @@
   "id": "@signalsandsorcery/instrument-generator",
   "displayName": "Instruments",
   "version": "0.1.0",
-  "description": "AI-powered pitched, polyphonic sample-based instruments",
+  "description": "Describe a part and hear it on sampled instruments such as piano, strings or bass.",
   "generatorType": "midi",
   "main": "index.js",
   "author": "Signals & Sorcery",

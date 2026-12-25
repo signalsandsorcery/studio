@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
 import { sweepDiagFolders } from '../diag-sweeper';
-import { notOnWindows } from '../../../../test/helpers/not-on-windows';
+import { heldByAnotherProgram } from '../../__tests__/fixtures/held-file';
 
 const slash = (p: string): string => p.replace(/\\/g, '/');
 
@@ -112,12 +112,15 @@ describe('sweepDiagFolders', () => {
     expect(fs.existsSync(path.join(core, 'core-20261109T000000Z-100.log'))).toBe(true);
   });
 
-  notOnWindows('it has no bit that keeps the owner from reading')('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
+  it('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const f = put(core, 'core-20261109T000000Z-100.log', 'x\n');
+    // Windows has no bit that keeps the owner from reading: there another program has the file.
+    const held = process.platform === 'win32' ? await heldByAnotherProgram(f, 'None') : null;
     fs.chmodSync(f, 0o000);
     const r = await sweepDiagFolders({ folders: [core], now: () => NOW, isPidAlive: dead });
     fs.chmodSync(f, 0o600);
+    await held?.letGo();
     expect(r.errors).toBe(1);
     expect(fs.readdirSync(core)).toEqual(['core-20261109T000000Z-100.log']);
     warn.mockRestore();

@@ -193,9 +193,5 @@ test.describe('Edit history in a disposable desktop profile', () => {
       });
     }
   });
-
-  // Not yet on this host: "a refused track-store write keeps the current project".
-  // It needs a way to make one Core package write fail. Until the native runner has
-  // that, the case is reported as missing rather than passed.
-  test.fixme('a refused track-store write keeps the current project, history and MIDI available for retry', () => {});
+  // A write that the disk refuses: save-interrupted.spec.ts.
 });

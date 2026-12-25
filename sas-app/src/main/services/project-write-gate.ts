@@ -87,6 +87,7 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
 const CORE_SESSION_TOOL_IPC_CHANNELS: readonly string[] = [
   'deck:setOutputDevice', // audio_set_output_device (the one output pair; Deck B refused, D-674)
   'audioDevice:setRecordingLatencyOffset', // input_set_latency (machine-global)
+  'audioRouting:probeMicLatency', // the same tool, measuring
   // S-903 (review MED-1): audioDevice:start/stopInputMonitoring are PREVIEW_RECORDING_IPC_CHANNELS (refused)
   'audioDevice:clearInputClipIndicator', // recording_clear_input_clip_indicator
   'scene:setLoopRange', // scene_set_loop_range (core run state, S-651; the handler forks to core-scene-loops.ts)
@@ -99,6 +100,7 @@ const CORE_SESSION_TOOL_IPC_CHANNELS: readonly string[] = [
   // The Transitions tab: kept beside the project, not in its document
   'arrangement:transitions:choose', // select_transition
   'arrangement:transitions:remove', // remove_transition_option
+  'arrangement:publish:takeDown', // take_down_song (the list of published songs is kept beside the projects)
 ];
 
 /**
@@ -112,6 +114,7 @@ const CORE_DOCUMENT_TOOL_IPC_CHANNELS: readonly string[] = [
   'track:setPan', // dsl_track_pan
   'anchorMix:apply', // anchor_mix (its core body; the measure, anchorMix:plan, is a read and forks too)
   'arrangement:transitions:make', // generate_transition_options (it may render the layers' stems into the package)
+  'arrangement:publish:start', // publish_song (the same)
 ];
 
 /**
@@ -120,13 +123,7 @@ const CORE_DOCUMENT_TOOL_IPC_CHANNELS: readonly string[] = [
  * channel with a core-routed twin that is neither core-aware nor named here. Since J17 every other such channel
  * either forks to its twin's core body or was dead and is gone.
  */
-export const CORE_REFUSED_IPC_CHANNELS: Readonly<Record<string, string>> = {
-  // S-871 P12 (D-714): input_set_latency runs (manual offsets), but its Calibrate probe records the microphone; it is
-  // refused before the core check (PREVIEW_RECORDING_IPC_CHANNELS), with or without a project
-  get 'audioRouting:probeMicLatency'(): string {
-    return recordingRefusalMessage('audioRouting:probeMicLatency');
-  },
-};
+export const CORE_REFUSED_IPC_CHANNELS: Readonly<Record<string, string>> = {};
 
 /**
  * S-487 (L5 S4, doc 12 §4 "Writes outside the registry"): the gated (project-writing) IPC channels that ARE core-aware
@@ -252,7 +249,7 @@ export const CORE_LIBRARY_WRITE_CHANNELS: ReadonlySet<string> = new Set([
 /**
  * S-871 P12 (D-714): the input channels refused in the preview whether or not a project is open. The engine is the
  * core, which records nothing yet; with no project open these handlers would otherwise run their legacy bodies
- * (Auto-set captures the microphone for a gain probe, Calibrate for a latency probe).
+ * (Auto-set captures the microphone for a gain probe).
  */
 export const PREVIEW_RECORDING_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'audioDevice:autoSetInputGain',

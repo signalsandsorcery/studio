@@ -165,7 +165,9 @@ describe('the wire: save / close / snapshot replies', () => {
     expect(closeUnsavedMessage('Song', { saved: false, refused: true, code: 'BLOB_MISSING', unsavedCount: 3, failed: null })).toBe(
       '"Song" closed with 3 edits that could not be saved: a file the project uses is missing. Nothing is lost: they are kept and replay the next time you open it, once the file is back; otherwise they are set aside and kept in the trash.'
     );
-    expect(closeUnsavedMessage('Song', { saved: false, refused: false, code: null, unsavedCount: 2, failed: 'EIO' })).toMatch(/^"Song" closed, but 2 edits could not be written: a write failed \(EIO\)\./);
+    expect(closeUnsavedMessage('Song', { saved: false, refused: false, code: null, unsavedCount: 2, failed: 'append E:\\Song\\intents.jsonl: Das Gerät ist voll. (os error 112)' })).toBe(
+      '"Song" closed, but 2 edits could not be written, because the disk is full. What was written before is there when you open it again.'
+    );
   });
 });
 
@@ -510,7 +512,7 @@ describe('the session: close / quit with saved:false', () => {
     engine.push({ method: 'project.close', reply: ok({ success: true, saved: false, failed: 'EIO', unsavedCount: 2 }) });
     const r = await closeCoreProject();
     expect(r).toMatchObject({ success: true, saved: false });
-    expect(r.message).toMatch(/^"Second Rain" closed, but 2 edits could not be written: a write failed \(EIO\)/);
+    expect(r.message).toBe('"Second Rain" closed, but 2 edits could not be written, because the project\'s folder can\'t be written. What was written before is there when you open it again.');
     expect(toasts.find((t) => t.title === 'Closed without saving')?.type).toBe('error');
   });
 

@@ -34,6 +34,7 @@ import { coreSampleRecord, coreScratchSampleInfo, isCoreAudioTrack, startCorePre
 import { isScratchSampleId } from '../../services/sample-fit-scratch';
 import { audioFilesIn, importIntoCoreProject, IMPORT_FILES_MAX, isCoreProjectSampleId, projectSamplesToolCall, removeFromCoreProject, sampleIdFor } from '../../services/core-project-samples';
 import { findSampleBySelector, findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -73,7 +74,7 @@ export async function invokeHost<T>(pluginId: string, method: string, args: unkn
 
 export function panelFailure(action: string, what: string, err: unknown, fix: string): OperationResult {
   const msg = errText(err);
-  const inactive = msg.includes('No active PluginHost');
+  const inactive = err instanceof PanelNotActiveError;
   const reason = err instanceof PluginError && typeof err.details?.reason === 'string' ? err.details.reason : undefined;
   return fail(action, inactive ? `${what}: the panel is not enabled (turn it on in Settings > Plugins)` : `${what}: ${msg}`, reason ?? (inactive ? 'panel_inactive' : 'panel_refused'), fix, err instanceof PluginError && err.details?.retryable === true);
 }

@@ -42,7 +42,7 @@ export interface WebSongOpenDeps {
 }
 
 export type WebSongOpenResult =
-  | { success: true; projectId: string; projectName: string; projectPath: string; warnings: string[] }
+  | { success: true; projectId: string; projectName: string; projectPath: string; warnings: string[]; dropped?: CoreOpenResult['dropped'] }
   | { success: false; errorCode: string; error: string };
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -90,7 +90,7 @@ export async function openWebSong(filePath: string, hooks?: CoreOpenHooks, deps?
   if (result.scenes === 0) {
     return { success: false, errorCode: 'WEB_SONG_NOT_IMPORTED', error: `${result.warnings.join(' ')} The new project is empty and was kept: ${made.projectPath}` };
   }
-  return { success: true, projectId, projectName: made.projectName ?? plan.name, projectPath: made.projectPath, warnings: result.warnings };
+  return { success: true, projectId, projectName: made.projectName ?? plan.name, projectPath: made.projectPath, warnings: result.warnings, ...(made.dropped ? { dropped: made.dropped } : {}) };
 }
 
 async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenDeps): Promise<{ scenes: number; warnings: string[] }> {

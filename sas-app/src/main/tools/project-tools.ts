@@ -9,8 +9,10 @@
  * Future: switch_project, delete_project (wrapping the equivalent IPC handlers).
  */
 
+import { DISCARD_UNSAVED, droppedFields, droppedWords, isUnsavedRefusal, unsavedJobRefusal } from './leaving-unsaved';
+import type { UnsavedInMemory } from '../services/core-project-notices';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
-import { startAsyncJob } from '../services/async-job-helper';
+import { startAsyncJob, type WorkflowOutcome } from '../services/async-job-helper';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 
 interface ProjectListing {
@@ -113,6 +115,7 @@ interface CreateProjectChanges {
   projectId: string;
   name: string;
   path: string;
+  dropped?: UnsavedInMemory;
 }
 
 export const create_project: ToolDefinition = {
@@ -174,25 +177,26 @@ OUTPUTS: success → { changes: { projectId, name, path } } and the project is n
         resultLabel: 'project',
         dependsOn,
       },
-      async (reportProgress) => {
+      async (reportProgress): Promise<WorkflowOutcome<OperationResult>> => {
         // D653/D660: ordinary creation always uses the core package path, without a window or legacy DB.
         reportProgress(20, `Creating project "${name}"…`);
         const [{ newCoreProject }, { runExclusiveProjectTransition }] = await Promise.all([
           import('../services/core-project-session'),
           import('../services/project-transition-guard'),
         ]);
-        const created = await runExclusiveProjectTransition('new', name, () => newCoreProject({ name }));
+        const created = await runExclusiveProjectTransition('new', name, () => newCoreProject({ name }, { discardUnsaved: params.discardUnsaved === true }));
         if (!created.success) {
+          if ('errorCode' in created && isUnsavedRefusal(created.errorCode)) return unsavedJobRefusal('create_project', created.error);
           return { ok: false, error: `Project creation failed: ${created.error ?? 'unknown'}` };
         }
-        const coreChanges: CreateProjectChanges = { projectId: created.projectId ?? '', name, path: created.projectPath ?? '' };
+        const coreChanges: CreateProjectChanges = { projectId: created.projectId ?? '', name, path: created.projectPath ?? '', ...droppedFields(created.dropped) };
         reportProgress(100, `Created project "${name}"`);
         return {
           ok: true,
           data: {
             success: true,
             action: 'create_project',
-            message: `Created project "${name}"`,
+            message: `Created project "${name}".${droppedWords(created.dropped)}`,
             changes: coreChanges as unknown as Record<string, unknown>,
           },
         };
@@ -228,6 +232,7 @@ OUTPUTS: an async job (wait_for_job): success → { changes: { projectId, name, 
     type: 'object',
     properties: {
       name: { type: 'string', description: 'Display name for the new project (default "Untitled").' },
+      discardUnsaved: DISCARD_UNSAVED,
       dependsOn: {
         type: 'array',
         items: { type: 'string' },
@@ -250,14 +255,15 @@ OUTPUTS: an async job (wait_for_job): success → { changes: { projectId, name, 
         resultLabel: 'project',
         dependsOn,
       },
-      async (reportProgress) => {
+      async (reportProgress): Promise<WorkflowOutcome<OperationResult>> => {
         reportProgress(10, `Creating the new-engine project "${name}"…`);
         const [{ newCoreProject }, { runExclusiveProjectTransition, isProjectTransitionBusyResult }] = await Promise.all([
           import('../services/core-project-session'),
           import('../services/project-transition-guard'),
         ]);
-        const created = await runExclusiveProjectTransition('new', name, () => newCoreProject({ name }));
+        const created = await runExclusiveProjectTransition('new', name, () => newCoreProject({ name }, { discardUnsaved: params.discardUnsaved === true }));
         if (isProjectTransitionBusyResult(created)) return { ok: false, error: `Project creation failed: ${created.error}` };
+        if (!created.success && isUnsavedRefusal(created.errorCode)) return unsavedJobRefusal(action, created.error);
         if (!created.success) return { ok: false, error: `Project creation failed: ${created.error ?? created.errorCode ?? 'unknown'}` };
         // The button's renderer reset and its project:created (binding:newProject's core branch).
         try {
@@ -276,8 +282,8 @@ OUTPUTS: an async job (wait_for_job): success → { changes: { projectId, name, 
           data: {
             success: true,
             action,
-            message: `Created and opened the new-engine project "${projectName}"`,
-            changes: { projectId: created.projectId ?? '', name: projectName, path: created.projectPath ?? '', kind: 'core' },
+            message: `Created and opened the new-engine project "${projectName}".${droppedWords(created.dropped)}`,
+            changes: { projectId: created.projectId ?? '', name: projectName, path: created.projectPath ?? '', kind: 'core', ...droppedFields(created.dropped) },
           },
         };
       }

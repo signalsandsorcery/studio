@@ -14,7 +14,7 @@ const shown = (p: FxParam, value: number): string => {
   return p.unit ? `${value} ${p.unit}` : `${Math.round(value * 100)}%`;
 };
 
-const BOX = 'fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-72 z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs outline-none';
+const BOX = 'fixed bottom-24 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-72 z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs outline-none';
 
 const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
   const [fx, setFx] = useState<PanelFx | null>(target.read);

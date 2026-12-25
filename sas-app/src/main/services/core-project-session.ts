@@ -30,6 +30,7 @@
  */
 
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
+import { isDriveGoneText, mayBeDriveGoneText } from '../../shared/drive-gone';
 import { isFolderClosedText } from '../../shared/folder-closed';
 import { withoutDeviceName } from '../../shared/path-name';
 import { SYSTEM_WORDS } from '../../shared/system-words';
@@ -64,6 +65,10 @@ import {
   openNoticeBanners,
   READ_ONLY_NOTICE_KINDS,
   isWriteFailedReadOnly,
+  keepUnsavedAdvice,
+  unsavedCause,
+  unsavedInMemoryMessage,
+  type UnsavedInMemory,
   saveAsAfterWriteFailedMessage,
   saveAsReadOnlyMessage,
   saveReadOnlyMessage,
@@ -105,12 +110,15 @@ import {
   setCurrentCoreProject,
   setCoreSessionListening,
   takeHeldEngineNotices,
+  tellCoreWriteResumed,
   updateCurrentCoreProject,
   notifyCoreProjectMoved,
   type CoreProjectNotice,
   type CoreProjectState,
 } from './core-project-state';
 import { NEW_ENGINE_FOLDER_NAME } from './new-project-engine';
+import { enginesEnded } from './engine-gone';
+import type { ProjectPlace } from './song-transition-files';
 import { chooseCopyQuestion, IDENTITY_BUSY_REOPEN_DELAYS_MS, identityRow, resolveIdentityRefusal, type CoreIdentity, type IdentityRow } from './core-identity';
 import { coreAppDataBeforeClose, coreAppDataClient, coreAppDataOnClose, coreAppDataOnEvent } from './core-app-data';
 import { onFreshCoreDocumentId, type PushGateDeps } from './core-cloud-identity';
@@ -215,6 +223,8 @@ export interface CoreProjectSessionDeps {
   deferBusyRetry?(): boolean;
   /** S-496: a fresh cloud documentId (reidentified, Save As, resolveIdentity keep:false): drop its sync state. */
   freshDocumentId?(documentId: string): void;
+  /** The same moment, for what is kept beside a project on this computer: the copy begins with what its original had. */
+  copiedProject?(from: ProjectPlace, to: ProjectPlace): void;
   /**
    * S-502 (S7): the arrangement session moved (an open adopted, or a close finished): the arrangement client forgets
    * its heads, and after an open the in-flight remote chunk is re-sent and the song lyrics reconciled (D28).
@@ -267,6 +277,8 @@ export interface CoreOpenHooks {
   broadcastLoadingState?: (loading: boolean) => void;
   /** Set false to suppress the `project:switched` emit (a tool returns the event through the registry). */
   emitSwitchedEvent?: boolean;
+  /** Go on although the open project's last changes could not be saved: they are gone then. Never a default. */
+  discardUnsaved?: boolean;
 }
 
 export interface CoreOpenResult {
@@ -281,6 +293,8 @@ export interface CoreOpenResult {
   errorCode?: string;
   /** Set on a failure after the outgoing project was closed: whether it was reopened (B2). */
   restored?: boolean;
+  /** The changes of the project before that `discardUnsaved` gave up. */
+  dropped?: UnsavedInMemory;
 }
 
 /** S-614: a close's result: `saved: false` + `message` when its commit did not land (never told as a clean save). */
@@ -294,6 +308,8 @@ export interface CoreCloseResult {
   message?: string;
   /** #233 item 10: the close's save warnings (present only when the core sent any). */
   warnings?: CoreSaveWarning[];
+  /** The changes that `discardUnsaved` gave up. */
+  dropped?: UnsavedInMemory;
 }
 
 /** S-614: the last close whose commit did not land (headless: project_get_status `lastClose`). */
@@ -647,6 +663,17 @@ function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult |
   return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed. ${refused ? 'Give yourself the right to read it, then try again.' : `Try again when it answers.${lasts}`}` };
 }
 
+/** Another program often holds a file for less than a second. The engine waits about two seconds for one, and so does this. */
+async function preflightOpenTargetWaiting(packagePath: string, home: string): Promise<PreflightResult> {
+  let target = preflightOpenTarget(packagePath, home);
+  for (const ms of [100, 200, 400, 600, 700]) {
+    if (target.ok || target.errorCode !== 'FILE_HELD') break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    target = preflightOpenTarget(packagePath, home);
+  }
+  return target;
+}
+
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
@@ -749,10 +776,13 @@ function savedAtOf(packagePath: string, generation: number): string | null {
   return null;
 }
 
-function toastBanner(d: CoreProjectSessionDeps, b: CoreProjectBanner): void {
+/** One place on the page for "can't be saved" and "saved now": the later one replaces the earlier. */
+const WRITE_TOAST = 'project-write';
+
+function toastBanner(d: CoreProjectSessionDeps, b: Omit<CoreProjectBanner, 'severity'> & { severity: CoreProjectBanner['severity'] | 'success' }, key?: string): void {
   // S-572: told in the log too (a toast leaves no trace there; Steve's trial-5 log showed the notice, not the telling).
   console.log(`[CoreProject] told (${b.severity}): ${b.title}: ${b.message}`);
-  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
+  d.toast({ ...(key ? { key } : {}), type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
 }
 
 /** S-516: the package's set-aside edits (null: none, or no reader). Never throws. */
@@ -971,6 +1001,10 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     }
   }
   const cur = getCurrentCoreProject();
+  if (params.kind === 'writeResumed') {
+    if (cur) onWriteResumed(d, cur);
+    return;
+  }
   // S-533: a playback notice of the project being opened (the core sends it once, after the open's reply): kept for
   // the adoption.
   // S-761 (red team F4): never a one-off event (it may be the outgoing document's: a bus edit dropped there).
@@ -1005,6 +1039,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
   // S-516: a set-aside tail went to trash/ (N-c R1: a checkpoint's placeholders are re-announced): re-read the count.
   if (notice.kind === 'setAside' || notice.kind === 'audioSourceMissing' || notice.kind === 'trashLarge') patch.setAside = readSetAsideOf(d, cur.path);
   if (notice.kind === 'writeFailed') {
+    enginesEndedAtFailure = enginesEnded();
     patch.readOnly = true;
     patch.readOnlyWhy = typeof notice.why === 'string' ? `a write failed: ${notice.why}` : 'a write failed';
   }
@@ -1014,7 +1049,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     patch.uuid = notice.projectId as string;
     // N6: a re-identified copy holds its id alone: the identity block says `ok` (the next snapshot confirms it).
     patch.identity = { state: 'ok', why: null, copiedFrom: typeof notice.copiedFrom === 'string' ? notice.copiedFrom : cur.uuid, retryable: false, otherPath: null, errno: null };
-    freshDocumentId(d, notice.projectId as string);
+    freshDocumentId(d, notice.projectId as string, cur.path, { uuid: patch.identity.copiedFrom ?? cur.uuid, folder: cur.path });
   }
   updateCurrentCoreProject(patch);
   if (reidentified) {
@@ -1024,8 +1059,26 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
       d.warn(`[CoreProject] library index refresh after a re-identification failed: ${message(err)}`);
     }
   }
-  const banner = noticeBanner(notice);
-  if (banner) toastBanner(d, banner);
+  const tell = (told: CoreProjectNotice): void => {
+    const banner = noticeBanner(told);
+    if (banner) toastBanner(d, banner, told.kind === 'writeFailed' ? WRITE_TOAST : undefined);
+  };
+  if (notice.kind !== 'writeFailed' || !mayBeDriveGoneText(notice.why, process.platform)) return tell(notice);
+  void projectFolderAway(cur.path).then((away) => {
+    const now = getCurrentCoreProject();
+    if (now?.id !== cur.id || !now.notices.includes(notice)) return; // saved after all, or another project
+    const told = away ? { ...notice, driveGone: true } : notice;
+    if (away) updateCurrentCoreProject({ notices: now.notices.map((n) => (n === notice ? told : n)) });
+    tell(told);
+  });
+}
+
+/** The engine could write again, and everything that was not saved is: the project is as before the failure. */
+function onWriteResumed(d: CoreProjectSessionDeps, cur: CoreProjectState): void {
+  if (!isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return;
+  updateCurrentCoreProject({ readOnly: false, readOnlyWhy: null, notices: cur.notices.filter(({ kind }) => kind !== 'writeFailed') });
+  toastBanner(d, { severity: 'success', title: 'Saved now', message: `"${cur.name}" can be saved again, and every change is.`, sticky: false }, WRITE_TOAST);
+  tellCoreWriteResumed();
 }
 
 /**
@@ -1221,12 +1274,13 @@ function cancelCommitRefresh(): void {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** A fresh cloud documentId for the open project: its cloud sync state starts empty (never the original's). */
-function freshDocumentId(d: CoreProjectSessionDeps, documentId: string): void {
+function freshDocumentId(d: CoreProjectSessionDeps, documentId: string, folder: string, from: ProjectPlace): void {
   try {
     d.freshDocumentId?.(documentId);
   } catch (err) {
     d.warn(`[CoreProject] dropping the cloud sync state of ${documentId} failed: ${message(err)}`);
   }
+  d.copiedProject?.(from, { uuid: documentId, folder });
 }
 
 function cancelBusyReopen(): void {
@@ -1362,7 +1416,7 @@ export function adoptResolvedIdentity(projectId: string, identity: CoreIdentity 
   const patch: Partial<CoreProjectState> = { identity };
   if (projectId !== cur.uuid) {
     patch.uuid = projectId;
-    freshDocumentId(d, projectId);
+    freshDocumentId(d, projectId, cur.path, { uuid: cur.uuid, folder: cur.path });
   }
   updateCurrentCoreProject(patch);
   try {
@@ -1403,7 +1457,8 @@ const unresolvedDepartures = new WeakSet<CoreProjectClient>();
 const closingClients = new WeakMap<CoreProjectClient, Promise<void>>();
 const departureUnknown = 'Studio could not verify that the previous project closed. Restart Studio and check the original project before switching.';
 
-async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false): Promise<CoreCloseResult> {
+/** `chosen`: whoever closes has said that the changes that are not saved may go, so nobody is told once more. */
+async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false, chosen = false): Promise<CoreCloseResult> {
   // Join an outgoing close even if Quit exhausted its transition wait. Never
   // issue another commit or reuse the other caller's receipt for relaunch.
   const pending = closingClients.get(d.client);
@@ -1420,11 +1475,11 @@ async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireRe
   }
   let done!: () => void;
   closingClients.set(d.client, new Promise<void>(resolve => { done = resolve; }));
-  try { return await closeOwned(d, timeoutMs, requireReceipt); }
+  try { return await closeOwned(d, timeoutMs, requireReceipt, chosen); }
   finally { closingClients.delete(d.client); done(); }
 }
 
-async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefined, requireReceipt: boolean | 'switch'): Promise<CoreCloseResult> {
+async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefined, requireReceipt: boolean | 'switch', chosen: boolean): Promise<CoreCloseResult> {
   const cur = getCurrentCoreProject();
   if (!cur) return { success: true };
   // S-496 (§8.1): panel data the host still holds goes out BEFORE the close starts (bounded); none is sent after.
@@ -1505,7 +1560,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
     rememberUnsavedClose({ path: cur.path, projectName: cur.name, saved: false, refused: o.refused, code: o.code, unsavedCount: o.unsavedCount, failed: o.failed, message: said, at: d.now().toISOString() });
     endedRefusalTold = o.refused ? `${String(o.code)}|${o.path ?? ''}|${cur.path}` : endedRefusalTold;
     d.warn(`[CoreProject] Closed ${cur.path} UNSAVED (${o.refused ? `refused ${o.code ?? '?'}` : `failed: ${o.failed ?? '?'}`}, ${o.unsavedCount ?? '?'} unsaved)`);
-    toastBanner(d, { severity: o.refused ? 'warning' : 'error', title: 'Closed without saving', message: said, sticky: false });
+    if (!chosen) toastBanner(d, { severity: o.refused ? 'warning' : 'error', title: 'Closed without saving', message: said, sticky: false });
     return { success: true, saved: false, message: said, ...told };
   }
   d.log(`[CoreProject] Closed ${cur.path}`);
@@ -1522,7 +1577,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
  * Close the open core project, if any. An open or save-as in flight is waited for first, at most `waitMs` (default
  * the close bound), so the quit never closes under a running transition (red team S7, N6).
  */
-export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number; requireReceipt?: boolean; expected?: CoreProjectState }): Promise<CoreCloseResult> {
+export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number; requireReceipt?: boolean; expected?: CoreProjectState; discardUnsaved?: boolean }): Promise<CoreCloseResult> {
   const d = deps();
   const expected = opts?.expected;
   if (opts?.requireReceipt) stopBusyRetries();
@@ -1542,9 +1597,12 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
     if (expected && expected !== getCurrentCoreProject()) {
       return { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed. Check it before closing.' };
     }
-    return withRecordingGuard(d, () => {
+    return withRecordingGuard(d, async () => {
+      const dropped = await unsavedInMemory();
+      if (dropped && !opts?.discardUnsaved) return leavingRefusal(dropped);
       stopBusyRetries();
-      return closeNow(d, opts?.timeoutMs);
+      const closed = await closeNow(d, opts?.timeoutMs, false, dropped !== null);
+      return dropped && closed.success ? { ...closed, saved: false, message: closed.message ?? unsavedInMemoryMessage(dropped), dropped } : closed;
     });
   }
   const closed = await closeNow(d, opts?.timeoutMs, opts?.requireReceipt);
@@ -1703,7 +1761,7 @@ async function adopt(
   // S-496 (§8.3): the open re-identified a copy (`reidentified` in its notices): the fresh id starts with no cloud
   // sync state, exactly like a Save As. `identityUnavailable` among them is engine-wide.
   for (const n of reply.notices) {
-    if (n.kind === 'reidentified') freshDocumentId(d, state.uuid);
+    if (n.kind === 'reidentified') freshDocumentId(d, state.uuid, pkg, { uuid: typeof n.copiedFrom === 'string' ? n.copiedFrom : state.uuid, folder: pkg });
     if (n.kind === 'identityUnavailable' && coreIdentityUnavailable() === null) {
       setCoreIdentityUnavailable(typeof n.why === 'string' && n.why !== '' ? n.why : 'no project registry');
     }
@@ -1775,6 +1833,49 @@ async function rollBack(
   return { success: false, errorCode: failure.errorCode, error: `${failure.error}${note}`, restored };
 }
 
+/** So long a door waits for the engine's word on what is not saved. */
+const LEAVING_ANSWER_MS = 3_000;
+const FOLDER_ANSWER_MS = 1_000;
+
+/** The project's folder is not there, or its drive does not answer. One that may only not be read is there. */
+async function projectFolderAway(folder: string): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const there = fs.promises.stat(folder).then((stat) => stat.isDirectory(), (err: NodeJS.ErrnoException) => err.code === 'EACCES' || err.code === 'EPERM');
+  const silent = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FOLDER_ANSWER_MS); });
+  return !(await Promise.race([there, silent]).finally(() => clearTimeout(timer)));
+}
+/** How many engines had ended when the write failed: one more, and what it held is gone. */
+let enginesEndedAtFailure = 0;
+
+/**
+ * The changes that would be gone if the open project were left now, or null: a write failed, and they are in the
+ * engine's memory only. The engine's close does not say so. It is asked each time, because an engine that was started
+ * again has them no more, and one that can write again saves them at the close. One that is there and does not answer,
+ * as on a dead disk, still has them; with its process they are gone.
+ */
+export async function unsavedInMemory(): Promise<UnsavedInMemory | null> {
+  const cur = getCurrentCoreProject();
+  if (!cur || !isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return null;
+  const unsaved = unsavedAfterWriteFailed(cur);
+  if (unsaved === 0) return null;
+  const { client } = deps();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reply = await Promise.race([
+    client.snapshotHead().catch(() => null),
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LEAVING_ANSWER_MS); }),
+  ]).finally(() => clearTimeout(timer));
+  const kept = reply?.ok ? isWriteFailedReadOnly(reply.data.mode, reply.data.readOnly)
+    : reply?.errorCode !== 'NO_PROJECT' && enginesEnded() === enginesEndedAtFailure;
+  if (!kept) return null;
+  const gone = mayBeDriveGoneText(cur.readOnlyWhy, process.platform) && await projectFolderAway(cur.path);
+  return { projectName: cur.name, changes: unsaved, cause: gone ? 'drive-gone' : unsavedCause(cur.readOnlyWhy) };
+}
+
+/** The refusal to leave them, for every door that was not told to go on without them. */
+export const leavingRefusal = (left: UnsavedInMemory): { success: false; errorCode: 'OUTGOING_UNSAVED'; error: string } => ({
+  success: false, errorCode: 'OUTGOING_UNSAVED', error: `${unsavedInMemoryMessage(left)} Nothing was closed. ${keepUnsavedAdvice(left)}`,
+});
+
 /** The steps every core open shares, after the target is chosen (see the header: check, close, open, roll back). */
 async function establish(
   d: CoreProjectSessionDeps,
@@ -1788,8 +1889,11 @@ async function establish(
   try {
     checkNotQuitting('the open');
     // 1. Check first (B2): nothing has been closed when these refuse.
+    const dropped = await unsavedInMemory();
+    if (dropped && !hooks?.discardUnsaved) return leavingRefusal(dropped);
     if (!how.create) {
-      const target = preflightOpenTarget(packagePath, d.homeDir());
+      const target = await preflightOpenTargetWaiting(packagePath, d.homeDir());
+      checkNotQuitting('the open');
       if (!target.ok) return { success: false, errorCode: target.errorCode, error: target.error };
     }
     if (how.create) {
@@ -1812,12 +1916,12 @@ async function establish(
     const cur = getCurrentCoreProject();
     const outgoing: Outgoing = cur ? { kind: 'core', path: cur.path, name: cur.name } : null;
     if (cur) {
-      const closed = await closeNow(d, undefined, 'switch');
+      const closed = await closeNow(d, undefined, 'switch', dropped !== null);
       if (!closed.success) {
         return { success: false, restored: false, errorCode: 'OUTGOING_UNCONFIRMED',
           error: unresolvedDepartures.has(d.client) ? departureUnknown : closed.error };
       }
-      if (closed.saved === false || closed.warnings?.length) {
+      if (!dropped && (closed.saved === false || closed.warnings?.length)) {
         return { success: false, restored: false, errorCode: 'OUTGOING_UNSAVED',
           error: closed.message ?? 'The previous project closed with save warnings. Check the original project before switching.' };
       }
@@ -1858,7 +1962,7 @@ async function establish(
       if (!adopted.success) {
         return await rollBack(d, outgoing, { errorCode: adopted.errorCode ?? 'OPEN_FAILED', error: adopted.error ?? 'The project did not open.' }, hooks);
       }
-      return adopted;
+      return dropped ? { ...adopted, dropped } : adopted;
     } catch (err) {
       if (err instanceof QuitAbort) return { success: false, errorCode: 'APP_QUITTING', error: err.message };
       throw err;
@@ -1971,7 +2075,8 @@ export async function saveCoreProject(): Promise<CoreSaveResult> {
   const d = deps();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
-  if (cur.readOnly) {
+  // An engine that tries again is asked to: Save is the person's own "now".
+  if (cur.readOnly && !writeIsRetried(cur)) {
     // S-572: why, and the way out when there may be one (Save As), in place of silence.
     const error = saveReadOnlyMessage(cur.readOnlyWhy, saveAsMayCopy(cur));
     console.warn(`[CoreProject] Save refused (read-only): ${error}`);
@@ -1992,7 +2097,7 @@ export async function saveCoreProject(): Promise<CoreSaveResult> {
       console.warn(`[CoreProject] Save refused (${code ?? '?'}): ${why ?? ''}`);
       return { success: false, errorCode: r.errorCode, error, refused: true, code };
     }
-    return { success: false, errorCode: r.errorCode, error: r.error };
+    return { success: false, errorCode: r.errorCode, error: writeIsRetried(cur) ? saveReadOnlyMessage(cur.readOnlyWhy, saveAsMayCopy(cur)) : r.error };
   }
   markDocumentSaved(mark);
   return { success: true, projectId: cur.id, filePath: cur.path, nothingToSave: r.data.nothingToSave, ...tellSaveWarnings(d, r.data.warnings, 'Save') };
@@ -2020,6 +2125,10 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
 /** The words for a copy that could not be written. A full disk and a folder that may not be written are said as such; the engine's own text names its temporary files. */
 export function copyFailedMessage(error: string, platform: NodeJS.Platform = process.platform): string {
   if (isDiskFullText(error)) return diskSpaceMessage('save this copy');
+  if (platform === 'win32' && /\(os error (32|33)\)/.test(error)) {
+    const file = /^clone (.+?) -> /.exec(error)?.[1];
+    return `Nothing was saved: another program is using ${file ? `the project's file ${path.win32.basename(file)}` : 'a file of the project'}. Close the other program, a sync or backup program for example, or restart the computer. Then try again.`;
+  }
   return isFolderClosedText(error, platform) ? 'Nothing was saved: you may not write to that folder. Choose another one.' : error;
 }
 
@@ -2040,7 +2149,14 @@ function saveAsMayCopy(cur: CoreProjectState): boolean {
   return saveAsAllowed(cur) || isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy);
 }
 
-/** S-572: the edits a failed write left in memory only (its notice's `unsaved`). */
+/**
+ * After a failed write: does this engine try again by itself? One that does says with the failure whether that is likely to
+ * help. A drive that was pulled out answers like a bad one, so "no" decides the words only.
+ */
+const writeIsRetried = (cur: CoreProjectState): boolean =>
+  isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy) && typeof [...cur.notices].reverse().find((x) => x.kind === 'writeFailed')?.retryable === 'boolean';
+
+/** The edits a failed write left in memory only (its notice's `unsaved`). */
 function unsavedAfterWriteFailed(cur: CoreProjectState): number {
   const n = [...cur.notices].reverse().find((x) => x.kind === 'writeFailed');
   return n && Array.isArray(n.unsaved) ? n.unsaved.length : 0;
@@ -2078,7 +2194,9 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
             ? 'The running engine cannot Save As a .sasproject project.'
             : r.errorCode === 'PROJECT_CLOUD_SYNCED'
               ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
-              : copyFailedMessage(r.error);
+              : (isDriveGoneText(r.error, process.platform) || mayBeDriveGoneText(r.error, process.platform)) && await projectFolderAway(cur.path)
+                ? 'Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again.'
+                : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   const newPath = canonicalPackagePath(r.data.path);
@@ -2130,7 +2248,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   }
   d.document?.movedTo(newId, full?.ok ? full.data.raw : undefined);
   // S-496 (§8.2): the copy is a new cloud document: it starts with no cloud sync state (the source keeps its own).
-  if (r.data.projectId !== cur.uuid) freshDocumentId(d, r.data.projectId);
+  if (r.data.projectId !== cur.uuid) freshDocumentId(d, r.data.projectId, newPath, { uuid: cur.uuid, folder: cur.path });
   d.applyBinding({ projectId: newId, projectName: next?.name ?? cur.name, path: newPath });
   adoptSavedCopy(newId, mark);
   d.emitSwitched(newId, true);
@@ -2697,6 +2815,10 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
       } catch (err) {
         console.warn(`[CoreProject] could not drop the in-flight arrangement chunks of ${documentId}: ${message(err)}`);
       }
+    },
+    copiedProject: (from, to): void => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      void (require('./song-transition-files') as typeof import('./song-transition-files')).copyTransitions(from, to).catch((err: unknown) => console.warn(`[CoreProject] the copy ${to.uuid} begins without its transitions: ${message(err)}`));
     },
     intentSession: (kind: 'opened'): void => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports

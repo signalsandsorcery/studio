@@ -136,6 +136,7 @@ let startupRecovery: ReturnType<typeof localRendererRecovery> | undefined;
 
 /** Shutdown, restart or sign-out: what Quit would save, saved without a question. */
 const systemEnd = sessionEnd(async () => {
+  (await import('./services/unsaved-changes-prompt')).endUnsavedQuestion();
   if (isCleaningUp) return;
   await storeBeforeQuit(ipcMain, mainWindow?.webContents);
   const { getCurrentCoreProject } = await import('./services/core-project-state');
@@ -950,7 +951,7 @@ async function createWindow() {
           mainWindow.webContents.send('domain:event', event);
         }
       });
-      apiServer.setQuit(() => app.quit());
+      apiServer.setQuit((discardUnsaved) => { quitWithoutUnsaved = discardUnsaved; app.quit(); });
       // Engine event subscription happens later in initializeEngineStateManager
       // Store reference so engine events can be wired up
       (globalThis as Record<string, unknown>).__sasApiServer = apiServer;
@@ -1390,8 +1391,9 @@ app.whenReady().then(() => startupBoundary.run(async () => {
           runExclusive: (label, fn) => runExclusiveProjectTransition('open-file', label, fn),
           promptSave: () => promptSaveIfDirty(mainWindow, 'open'),
           // Re-read N7: the loading overlay is up for the open, as for an open from the Projects list.
-          open: (packagePath) =>
+          open: (packagePath, discardUnsaved) =>
             switchToProjectById(coreProjectId(packagePath), {
+              discardUnsaved,
               broadcastLoadingState: (loading: boolean) => {
                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:loadingState', { loading });
               },
@@ -1618,6 +1620,8 @@ app.on('window-all-closed', () => {
 // Track if we're already cleaning up to avoid infinite loop
 let isCleaningUp = false;
 let restartCommitted = false;
+/** `sas quit --discard-unsaved`: the person has said already that the changes that could not be saved may go. */
+let quitWithoutUnsaved = false;
 const requestRestart = makeRestartRequest(() => prepareExit(true), () => {
   // The quit sequence has already closed the project and services. Allow the
   // final native quit to close the window without re-entering that sequence.
@@ -1642,7 +1646,7 @@ app.on('before-quit', (event) => {
 
 async function prepareExit(restarting = false): Promise<boolean> {
   if (startupBoundary.failed || isCleaningUp || (!systemEnd.ending() && holdRecordingClose())) return false;
-  const releaseRecording = reserveQuit?.();
+  let releaseRecording = reserveQuit?.();
   if (reserveQuit && !releaseRecording && !systemEnd.ending()) return false;
   isCleaningUp = true;
   isQuitting = true;
@@ -1670,12 +1674,21 @@ async function prepareExit(restarting = false): Promise<boolean> {
     const { isEngineSaveSuppressed } = await import('./services/engine-save-guard');
     let ownedEngineProcesses: ProcRow[] = [];
     let servicesClean = true;
+    let withoutUnsaved = false;
     const { outcome, canRestart } = await runQuitSequenceWithReport({
       // Save-changes prompt (user quit). FIRST, so Cancel aborts the quit entirely. This governs the
       // portable `.sas` the user backs up; the engine working-file save below is the local safety net.
       promptSaveIfDirty: async (): Promise<string> => {
+        if (systemEnd.ending()) return 'skipped';
         const { promptSaveIfDirty } = await import('./services/save-prompt-service');
-        return promptSaveIfDirty(mainWindow, 'quit');
+        if (quitWithoutUnsaved) { withoutUnsaved = true; return 'discarded'; }
+        // Save As in the question needs what the quit holds: it is taken again before anything closes.
+        releaseRecording?.();
+        const answer = await promptSaveIfDirty(mainWindow, restarting ? 'restart' : 'quit');
+        releaseRecording = reserveQuit?.();
+        if (reserveQuit && !releaseRecording && !systemEnd.ending()) return 'cancelled';
+        withoutUnsaved = answer === 'discarded';
+        return answer;
       },
       // Close every native plugin/FX editor window now the quit is certain (S-046, D-031). Bounded.
       closePluginEditors: async (): Promise<void> => {
@@ -1770,7 +1783,7 @@ async function prepareExit(restarting = false): Promise<boolean> {
         const { getCurrentCoreProject } = await import('./services/core-project-state');
         const name = getCurrentCoreProject()?.name;
         const closed = await coreQuitDeps().closeCoreProject();
-        if (name !== undefined && closed.saved !== true) {
+        if (name !== undefined && closed.saved !== true && !withoutUnsaved) {
           try {
             const { noteQuitWithoutLastSave } = await import('./services/last-save-note');
             const { lastCoreProjectClose } = await import('./services/core-project-session');
@@ -1787,6 +1800,7 @@ async function prepareExit(restarting = false): Promise<boolean> {
       releaseRecording?.();
       isQuitting = false;
       isCleaningUp = false;
+      quitWithoutUnsaved = false;
       void startupRecovery?.quitCancelled();
       return false;
     }

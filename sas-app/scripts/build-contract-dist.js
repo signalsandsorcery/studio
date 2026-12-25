@@ -149,6 +149,7 @@ function buildPackage(name, pkgDir, { force, checkOnly }) {
   if (!buildToolsInstalled(pkgDir)) {
     const root = workspaceRootOf(pkgDir) || pkgDir;
     const hasLock = fs.existsSync(path.join(root, 'package-lock.json'));
+    console.log(`[build-contract-dist] ${path.basename(root)} is not built: installing its packages ${hasLock ? 'from the lock file' : '(it has no lock file)'}. This downloads them.`);
     run(hasLock ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund', root);
   }
   run('npm run build', pkgDir);

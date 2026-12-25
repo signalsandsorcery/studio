@@ -56,7 +56,7 @@ describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', (
     expect(onSceneDisplayNameChange).toHaveBeenCalledWith('scene-1', 'Chorus');
   });
 
-  it('renders MasterFxDrawer with min-w-0 search input and 2-col mobile / 3-col desktop grid', () => {
+  it('renders MasterFxDrawer with min-w-0 search input, one column on a phone and three on a desktop', () => {
     render(
       <MasterFxDrawer
         fx={[]}
@@ -85,6 +85,6 @@ describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', (
     expect(search.className).toContain('text-base sm:text-xs');
 
     const pick = screen.getByTestId('master-fx-pick-web-eq-3band');
-    expect(pick.parentElement?.className).toContain('grid-cols-2 sm:grid-cols-3');
+    expect(pick.parentElement?.className).toContain('grid-cols-1 sm:grid-cols-3');
   });
 });

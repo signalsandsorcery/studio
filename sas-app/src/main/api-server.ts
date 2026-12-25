@@ -133,7 +133,7 @@ export class SASApiServer {
   private domainEventUnsubscribe: (() => void) | null = null;
   /** S-390: the visible command layer's uiEvents (presence) on the SSE channel `uiEvent`. */
   private uiEventUnsubscribe: (() => void) | null = null;
-  private quit: (() => void) | null = null;
+  private quit: ((discardUnsaved: boolean) => void) | null = null;
   private mutationBroadcaster: ((event: string, data: unknown) => void) | null = null;
   private domainEventBroadcaster: ((event: DomainEvent) => void) | null = null;
   /** S-387: write the door's `api.json` (shared/paths `getRuntimeDir`) once listening (the app enables it; tests never do). */
@@ -189,8 +189,8 @@ export class SASApiServer {
     });
   }
 
-  /** What `POST /quit` does: the same quit as the menu's. */
-  setQuit(quit: () => void): void {
+  /** What `POST /quit` does: the same quit as the menu's. `discardUnsaved`: go although the last changes could not be saved. */
+  setQuit(quit: (discardUnsaved: boolean) => void): void {
     this.quit = quit;
   }
 
@@ -382,11 +382,19 @@ export class SASApiServer {
     });
 
     // Quit, as from the menu: the open song is kept. Answered before it begins, because the answer can't come after it.
-    v1.post('/quit', (_req: Request, res: Response) => {
+    v1.post('/quit', async (req: Request, res: Response) => {
       const { quit } = this;
       if (!quit) { res.status(503).json(this.fail('This app can not be quit from here.')); return; }
-      res.on('finish', () => quit());
-      res.status(202).json(this.ok({ quitting: true, pid: process.pid }));
+      const discard = (req.body as { discardUnsaved?: unknown } | undefined)?.discardUnsaved === true;
+      const { unsavedInMemory, leavingRefusal } = await import('./services/core-project-session');
+      const left = await unsavedInMemory();
+      if (left && !discard) {
+        const { errorCode, error } = leavingRefusal(left);
+        res.status(409).json({ ...this.fail(`${error} To quit without: sas quit --discard-unsaved ({"discardUnsaved": true}).`), errorCode });
+        return;
+      }
+      res.on('finish', () => quit(left !== null));
+      res.status(202).json(this.ok({ quitting: true, pid: process.pid, ...(left ? { dropped: left } : {}) }));
     });
 
     // Actions — list registered tools with schemas.

@@ -24,8 +24,8 @@ export { stemsManifest };
 export class StemsPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/stems';
   readonly displayName = 'Stems';
-  readonly version = '1.0.0';
-  readonly description = 'AI-generated audio from text prompts, with optional stem splitting';
+  readonly version = stemsManifest.version;
+  readonly description = stemsManifest.description;
   readonly generatorType = 'audio' as const;
   readonly minHostVersion = '1.0.0';
 

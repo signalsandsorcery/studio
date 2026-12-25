@@ -1,7 +1,8 @@
 /** What Publish makes of the arrangement's sections, and what it says when the music site does not take the song. The way through the page is tests/e2e-web/song-publish.spec.ts. */
 import { describe, expect, it, jest } from '@jest/globals';
 import type { SongPlan } from '../browserSongMix';
-import { BrowserSongPublish, refusalWords, songPieces, transitionSong, type PublishHost } from '../browserSongPublish';
+import { refusalWords } from '../../../shared/sasplay/song-publisher';
+import { BrowserSongPublish, songPieces, transitionSong, type PublishHost } from '../browserSongPublish';
 
 const RATE = 48_000;
 const marker = (sceneId: string, label: string, startBeat: number, meter = '4/4') => ({ instanceId: `${sceneId}-${startBeat}`, sceneId, label, startBeat, meter });

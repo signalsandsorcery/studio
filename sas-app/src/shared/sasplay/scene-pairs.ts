@@ -16,6 +16,10 @@ export interface TransitionScene {
   chords: string[];
   /** All that its sound is made from. */
   content: string;
+  /** What the service must not hear, because it refuses singing: is it all that the song plays of this scene? */
+  singing?: 'some' | 'only';
+  /** The other tracks that are sound files or recordings, by name: nobody has said what is in them. */
+  files?: string[];
 }
 
 /** A section of the song, in frames at 48 kHz. */
@@ -27,6 +31,21 @@ const drums = /drum|kick|snare|hi-?hat|clap|cymbal|perc|break-?beat/i;
 /** Is one of these tracks a drum? By its panel, its role or its name. */
 export const hasDrums = (tracks: ReadonlyArray<{ panelId?: string | null; role?: string | null; name?: string | null }>): boolean =>
   tracks.some(({ panelId, role, name }) => [panelId, role, name].some((word) => word && drums.test(word)));
+
+type Named = { panelId?: string | null; role?: string | null; name?: string | null };
+const VOICE_PANELS = ['@signalsandsorcery/text2voice-generator', '@signalsandsorcery/synthv-generator'];
+/** Does this track sing? By its panel, its role, or the name that a split-off track gets. */
+export const isSinging = ({ panelId, role, name }: Named): boolean =>
+  VOICE_PANELS.includes(panelId ?? '') || /^(vocals?|vox|voices?)$/i.test(role ?? '') || /\(vocals\)$/i.test(name ?? '');
+
+/** Whether the song's tracks of a scene sing, and which others are sound files. */
+export function singingOf(tracks: readonly (Named & { file: boolean })[]): Pick<TransitionScene, 'singing' | 'files'> {
+  const others = tracks.filter((track) => !isSinging(track));
+  return {
+    ...(others.length < tracks.length ? { singing: others.length ? 'some' as const : 'only' as const } : {}),
+    files: others.flatMap(({ file, name }) => (file && name ? [name] : [])),
+  };
+}
 
 /** Fuller by so many tracks. Drums that come or go weigh as much as two. */
 const fullness = ({ layers, drums: beat }: TransitionScene): number => layers + (beat ? 2 : 0);

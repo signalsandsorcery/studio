@@ -455,25 +455,6 @@ export function AudioMethods<TBase extends GConstructor<EngineClientCore>>(Base:
     return this.callMethod<T>(method, params, 0, timeoutMs);
   }
 
-  /**
-   * S-866 K4b (ADR 0010 amendment "a file-less input onset probe"): capture `captureMs` from the input with no file
-   * and answer the first frame whose channel-0 magnitude exceeds `threshold` (null: none). Measures only: the caller
-   * persists the offset (`setRecordingLatencyOffsetSamples`). Never replayed (callMethod replays only reads).
-   */
-  async probeInputOnset(
-    opts: { deviceId?: string; captureMs?: number; threshold?: number } = {}
-  ): Promise<
-    BridgeResult<{ onsetFrames: number | null; sampleRate: number; channels: number; frames: number; peakDb: number | null }>
-  > {
-    const params: Record<string, unknown> = {};
-    if (opts.deviceId !== undefined) params.deviceId = opts.deviceId;
-    if (opts.captureMs !== undefined) params.captureMs = opts.captureMs;
-    if (opts.threshold !== undefined) params.threshold = opts.threshold;
-    // The probe's window plus the input's open (bounded by the core).
-    const timeoutMs = (opts.captureMs ?? 250) + 15_000;
-    return this.callMethod('audio.probeInputOnset', params, 0, timeoutMs);
-  }
-
   // ============================================
   // Audio Input Device + Latency Calibration (Phase 8.2 — platform-owned)
   //

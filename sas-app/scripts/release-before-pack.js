@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { privateReleaseStep } = require('./private-release-step');
+const { hasPayloadList, privateReleaseStep } = require('./private-release-step');
 
 /** What a package is missing when its folder was never staged. Without the first, the app says so and does not start. */
 const STAGED_PARTS = {
@@ -10,6 +10,24 @@ const STAGED_PARTS = {
   'audio-tool': 'the audio tool',
   'stem-splitter': 'the stem splitter',
 };
+
+const absentParts = (projectDir) => Object.entries(STAGED_PARTS)
+  .filter(([folder]) => !fs.existsSync(path.join(projectDir, 'resources', folder)))
+  .map(([folder, what]) => `${what} (resources/${folder})`);
+
+/** A checkout of the public source: it is packaged as it is, and one line names what is not in it. */
+function sayPublic(projectDir, skipped) {
+  console.log(`  • packaging from the public source: skipped ${skipped}`);
+  const absent = absentParts(projectDir);
+  if (absent.length > 0) console.log(`  • not staged, so not in this package: ${absent.join(', ')}`);
+}
+
+/** The payload lists hold the programs only. The presets are the same on every system, and without them few sounds are left. */
+function assertPresets(projectDir) {
+  if (!fs.existsSync(path.join(projectDir, 'resources', 'synth-presets', 'PRESET_VERSION'))) {
+    throw new Error(`Not staged: ${STAGED_PARTS['synth-presets']} (resources/synth-presets)`);
+  }
+}
 
 module.exports = async function (context) {
   const projectDir = path.resolve(__dirname, '..');
@@ -25,26 +43,27 @@ module.exports = async function (context) {
     }
     // Linux x64 ships the reviewed payload (scripts/linux-payload.json), not the macOS arm64 stage; the build must
     // still descend from the payload's reviewed Studio base.
+    if (!hasPayloadList('linux')) return sayPublic(projectDir, 'the release checks');
     const linux = require('./stage-linux-payload');
     linux.assertDescendsFrom(projectDir, linux.loadPayload().selection.studioCommit);
     linux.assertLinuxStage({ appRoot: projectDir });
+    assertPresets(projectDir);
     return;
   }
   if (context?.electronPlatformName === 'win32') {
     // Windows x64 ships the reviewed payload (scripts/windows-payload.json) in resources/sas-core/win32-x64; the build
     // must descend from the payload's reviewed Studio base.
+    if (!hasPayloadList('windows')) return sayPublic(projectDir, 'the release checks');
     const win = require('./stage-windows-payload');
     require('./stage-linux-payload').assertDescendsFrom(projectDir, win.loadPayload().selection.studioCommit);
     win.assertWindowsStage({ appRoot: projectDir });
+    assertPresets(projectDir);
     return;
   }
   const contract = privateReleaseStep('rust-release-contract');
   const stems = privateReleaseStep('stage-stem-splitter-models');
   if (!contract) {
-    console.log('  • packaging from the public source: skipped the release checks, the stem models and signing');
-    const absent = Object.entries(STAGED_PARTS).filter(([folder]) => !fs.existsSync(path.join(projectDir, 'resources', folder)));
-    if (absent.length > 0) console.log(`  • not staged, so not in this package: ${absent.map(([folder, what]) => `${what} (resources/${folder})`).join(', ')}`);
-    return;
+    return sayPublic(projectDir, 'the release checks, the stem models and signing');
   }
   contract.assertReleaseResources(projectDir);
   if (context?.electronPlatformName === 'darwin') {

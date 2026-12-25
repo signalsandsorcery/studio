@@ -200,6 +200,8 @@ export interface CoreRecordingLatencyPeer {
   assertCurrent(): void;
   setOnce(samples: number): Promise<BridgeResult<unknown>>;
   getOnce(): Promise<BridgeResult<unknown>>;
+  /** One click of the engine's own, found again in the input. It stores nothing. */
+  clickOnce(): Promise<BridgeResult<unknown>>;
 }
 
 /**
@@ -1112,10 +1114,10 @@ export class EngineClientCore {
       }
     };
     check();
-    const once = async (method: 'audio.setRecordingLatencyOffset' | 'audio.getRecordingLatencyOffset', params: Record<string, unknown>): Promise<BridgeResult<unknown>> => {
+    const once = async (method: 'audio.setRecordingLatencyOffset' | 'audio.getRecordingLatencyOffset' | 'audio.probeInputOnset', params: Record<string, unknown>, timeoutMs = 5000): Promise<BridgeResult<unknown>> => {
       try {
         check();
-        const response = await runInCoreOperationGuard(check, () => this.sendRequestUnmarked(method, params, 5000));
+        const response = await runInCoreOperationGuard(check, () => this.sendRequestUnmarked(method, params, timeoutMs));
         // Return attributable evidence before the consumer's post-await guard.
         return response.error ? engineErrorResult<unknown>(response.error) : { ok: true, data: response.result };
       } catch (error) {
@@ -1133,6 +1135,8 @@ export class EngineClientCore {
         return once('audio.setRecordingLatencyOffset', { samples });
       },
       getOnce: (): Promise<BridgeResult<unknown>> => once('audio.getRecordingLatencyOffset', {}),
+      // The engine gives it five seconds and the opening of the input.
+      clickOnce: (): Promise<BridgeResult<unknown>> => once('audio.probeInputOnset', { mode: 'loopback' }, 20_000),
     });
   }
 

@@ -78,6 +78,17 @@ describe('TokenUsageDisplay', () => {
       });
     });
 
+    it('asks someone who is not signed in to sign in, and reads the usage once they are', async () => {
+      mockGetUsage.mockResolvedValue({ success: true, data: completeUsageInfo });
+      const { rerender } = render(<TokenUsageDisplay signedIn={false} />);
+      expect(screen.getByText('Sign in to see how many tokens you have used.')).toBeTruthy();
+      expect(screen.queryByText('Retry')).toBeNull();
+      expect(mockGetUsage).not.toHaveBeenCalled();
+
+      rerender(<TokenUsageDisplay signedIn />);
+      expect(await screen.findByText('Pro Plan')).toBeTruthy();
+    });
+
     it('should show retry button on error', async () => {
       mockGetUsage.mockResolvedValue({
         success: false,

@@ -103,7 +103,7 @@ test.describe('Track tools in a disposable desktop profile', () => {
   test('audio on a track is moved, muted, joined by a second clip and deleted by tools, and heard so', async ({ page }, info) => {
     const { sceneId } = await compose(page, name => info.outputPath(name), []);
     const file = info.outputPath('placed.wav');
-    writeFileSync(file, tone(480, 0.1).subarray(0, 44 + 48_000 * 2 * 2));
+    writeFileSync(file, tone(480, 0.1, 2));
     const { samples } = await panel(page, LOOPS, sceneId, 'importSamples', [file]) as { samples: { id: string }[] };
     const { id } = await panel(page, LOOPS, sceneId, 'createSampleTrack', samples[0]!.id, { name: 'Placed' }) as { id: string };
     await page.reload(); await apiReady(page);

@@ -15,6 +15,7 @@ import {
   shouldGateIpcChannel,
 } from '../project-write-gate';
 import { setCurrentCoreProject } from '../core-project-state';
+import { STORE_RECORDING_ENV } from '../store-recording-lab';
 import { __resetProjectTransitionGuardForTesting, runExclusiveProjectTransition } from '../project-transition-guard';
 import { StaleProjectWriteError } from '../project-write-gate';
 import { coreState } from './fixtures/core-s4-fake-core';
@@ -45,7 +46,16 @@ describe('the IPC write gate on core projects', () => {
 
   it('lets the core-aware channels through; a read-only document refuses their writes', async () => {
     setCurrentCoreProject(coreState());
-    for (const ch of CORE_AWARE_IPC_CHANNELS) expect(coreIpcRefusal(ch)).toBeNull();
+    const refused = (): string[] => [...CORE_AWARE_IPC_CHANNELS].filter((ch) => coreIpcRefusal(ch) !== null);
+    // Without recording nothing may listen to the input, so the recording delay is not measured either.
+    expect(refused()).toEqual(['audioRouting:probeMicLatency']);
+    const recording = process.env[STORE_RECORDING_ENV];
+    process.env[STORE_RECORDING_ENV] = '1';
+    try {
+      expect(refused()).toEqual([]);
+    } finally {
+      process.env[STORE_RECORDING_ENV] = recording;
+    }
     setCurrentCoreProject(coreState({ readOnly: true, mode: 'reader', readOnlyWhy: 'schemaNewer' }));
     expect(coreIpcRefusal('undo:undo')).toEqual(expect.objectContaining({ errorCode: 'read_only_project' }));
     // S-572: Save reaches its handler, which writes nothing on a read-only document and says why in words

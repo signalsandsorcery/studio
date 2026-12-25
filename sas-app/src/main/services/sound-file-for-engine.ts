@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getConsistentUserDataPath } from '../../shared/paths';
+import { assertSoundIsWhole } from './sound-file-whole';
 
 /** The sound files a person can choose in Studio for Mac and Windows. */
 export const ENGINE_SOUND_EXTENSIONS: readonly string[] = ['.wav', '.aiff', '.aif', '.flac'];
@@ -55,6 +56,7 @@ async function write(file: string, output: string): Promise<string> {
 /** The file to give to the engine or to a measurement for this sound. Throws in words for the person who chose it. */
 export async function soundFileForEngine(file: string): Promise<string> {
   tidyOnce();
+  await assertSoundIsWhole(file);
   if (!isFlac(file)) return file;
   const at = await fs.stat(file).catch(() => null);
   if (!at) return file; // not there: whoever reads it says so

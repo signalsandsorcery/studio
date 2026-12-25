@@ -29,7 +29,7 @@ import {
 import {
   autoCalibrateInputGain,
 } from '../services/input-calibration-service';
-import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
+import { CALIBRATE_ABOUT } from '../../shared/latency-calibration';
 import { clearCoreRecordingInputClip } from '../services/core-recording-clip-clear';
 import { recordingMonitoringResult } from './core/core-recording-monitoring-handlers';
 import { recordingClipClearResult } from './core/core-recording-clip-handlers';
@@ -342,20 +342,24 @@ OUTPUTS: success → { changes: { db, measuredPeakDb, adjusted, reason? } }. Ref
 };
 
 // ---------------------------------------------------------------------------
-// input_set_latency (Phase 4 — mirrors audioDevice:setRecordingLatencyOffset +
-// audioRouting:probeMicLatency)
+// input_set_latency (audioDevice:setRecordingLatencyOffset + audioRouting:probeMicLatency)
 // ---------------------------------------------------------------------------
 
-/** Manual latency persists in the engine's machine settings. Probe remains refused. */
 export const input_set_latency: ToolDefinition = {
   name: 'input_set_latency', scope: 'project', deferLoading: true,
+  // The measurement is heard and listens; a number that is given does neither.
+  irreversible: true,
+  irreversibleWhen: (params) => params.probe === true || params.probe === 'true',
   emits: ['settings:changed'],
-  cli: { command: 'input set-latency', examples: ['sas run input_set_latency -p samples=512'] },
-  description: `Set the machine-global recording latency offset durably through the core engine. Requires an open core project. Manual samples must be a numeric integer from 0 through 2147483647. ${LATENCY_CALIBRATION_OFF} So probe=true is refused, without listening.
-OUTPUTS: success → { changes: { samples, mode: 'manual', persisted: true } }. Failures preserve errorDetails describing applied/persisted uncertainty; never replay or roll back an uncertain write automatically.`,
+  cli: { command: 'input set-latency', examples: ['sas run input_set_latency -p probe=true', 'sas run input_set_latency -p samples=512'] },
+  description: `Set how much earlier new recordings are placed, for this computer, so that they lie on the beat: measured (probe=true) or as a number (samples). Requires an open project.
+
+probe=true: ${CALIBRATE_ABOUT} Three answers have to agree; else nothing is changed and the message says why. It needs the user's approval, stopped playback and a chosen input, and takes a few seconds.
+INPUTS: either probe=true, or samples=<integer from 0 through 2147483647>.
+OUTPUTS: success → { changes: { samples, mode: 'measured' | 'manual', persisted: true, sampleRate?, uncertaintySamples? } }. Failures: NOT_HEARD, NOT_CLEAR, DEVICE_CHANGED or the engine's refusal, with what to do. For a write whose end is not known, errorDetails says applied/persisted 'unknown': never send it again automatically.`,
   inputSchema: { type: 'object', properties: {
     samples: { type: 'number', description: 'Nonnegative integer sample offset, maximum 2147483647.' },
-    probe: { type: 'boolean', description: 'Not available yet: true is refused, and the saved value stays.' },
+    probe: { type: 'boolean', description: 'true: measure it with three clicks and save the result.' },
   }, required: [] },
   async handler(params): Promise<OperationResult> { return recordingLatencyResult(params); },
 };

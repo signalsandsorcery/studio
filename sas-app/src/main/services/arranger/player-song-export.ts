@@ -7,6 +7,7 @@
  */
 import * as fs from 'fs';
 import { fitPieces, pieceName, writePlayerSong, type SongBridges, type SongPiece } from '../../../shared/sasplay/player-song';
+import { clearAway } from '../clear-away';
 import { MASTER_PRESETS } from './arrangement-export-plan';
 import { frameOfQn, STEMPACK_RATE as RATE, type StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, openWav, WavReader } from './wav-stream';
@@ -117,7 +118,7 @@ export async function songSound({ file, mixWav, scenes, timeline, resample, mast
     signal?.throwIfAborted();
     return await sound(loud, frames, pace);
   } finally {
-    for (const used of [whole, even, loud]) fs.rmSync(used, { force: true });
+    await clearAway([whole, even, loud]);
   }
 }
 

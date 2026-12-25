@@ -83,8 +83,8 @@ describe('makeCoreOpenFileOpener (re-read S-H: the index.ts wiring)', () => {
         log.push('prompt');
         return 'clean';
       },
-      open: async (p) => {
-        log.push(`open:${p}`);
+      open: async (p, discardUnsaved) => {
+        log.push(`open:${p}${discardUnsaved ? ' without' : ''}`);
         return { success: true };
       },
       showError: (m) => log.push(`error:${m}`),
@@ -106,6 +106,9 @@ describe('makeCoreOpenFileOpener (re-read S-H: the index.ts wiring)', () => {
     const d = deps();
     await makeCoreOpenFileOpener(d)('/m/A.sasproject');
     expect(d.log).toEqual(['guard', 'prompt', 'open:/m/A.sasproject']);
+    const without = deps({ promptSave: async () => 'discarded' });
+    await makeCoreOpenFileOpener(without)('/m/A.sasproject');
+    expect(without.log).toEqual(['guard', 'open:/m/A.sasproject without']);
   });
 
   it('a cancelled prompt opens nothing and shows no error; a failed open shows its reason', async () => {

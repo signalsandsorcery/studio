@@ -28,7 +28,8 @@ function page(over: Partial<LostTakesHost> = {}) {
   const told: number[] = [];
   let made = 0;
   const lost = new BrowserLostTakes({
-    place: () => ({ projectId: 'p', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4', latency: 100 }),
+    place: () => ({ projectId: 'p', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4' }),
+    latency: () => ({ frames: 100, known: true }),
     hasScene: () => true, tell: (count) => told.push(count),
     invoke: async (_plugin, method, args, sceneId) => { calls.push([method, ...args, sceneId]); return method === 'createTrack' ? { id: `t${++made}` } : null; },
     ...over,
@@ -69,7 +70,7 @@ it('waits for the takes\' own project, and keeps what could not be placed', asyn
   lost.begin();
   lost.keep('rec', take(0, 0, RATE * 8));
   held.clear();
-  const other = page({ place: () => ({ projectId: 'q', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4', latency: 0 }) });
+  const other = page({ place: () => ({ projectId: 'q', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4' }), latency: () => ({ frames: 0, known: true }) });
   await other.lost.recover();
   const warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   await page({ invoke: async () => ({ __sasPluginError: { code: 'X', message: 'full' } }) }).lost.recover();
@@ -80,7 +81,7 @@ it('waits for the takes\' own project, and keeps what could not be placed', asyn
 
 it('keeps each recording apart, in the scene it began in, until its takes are placed', async () => {
   let sceneId = 'one';
-  const { lost } = page({ place: () => ({ projectId: 'p', sceneId, bars: 4, bpm: 120, timeSignature: '4/4', latency: 0 }) });
+  const { lost } = page({ place: () => ({ projectId: 'p', sceneId, bars: 4, bpm: 120, timeSignature: '4/4' }), latency: () => ({ frames: 0, known: true }) });
   const scenes = () => notes().map((key) => (JSON.parse(localStorage.getItem(key)!) as { sceneId: string; takes: unknown[] })).map((n) => `${n.sceneId} ${n.takes.length}`).sort();
   lost.begin();
   sceneId = 'two';
@@ -134,6 +135,26 @@ describe('the pass that a crash cuts off', () => {
     expect(length).toBeGreaterThan(RATE * 9 - (RATE * 5 + 777) - RATE - 1024);
     expect(saved[0]).toEqual(takeWav(frames(RATE * 5 + 777, RATE * 5 + 777 + length), RATE));
     expect([next.told, notes(), files.size]).toEqual([[2], [], 0]);
+  });
+
+  it.each([[true, 12000], [false, 480]])('a browser that tells its delay late (does it ever: %s): both the take and the cut-off pass lie where they were played', async (tells, late) => {
+    let latency = { frames: 480, known: false };
+    const { lost } = page({ pieces, latency: () => latency });
+    lost.begin();
+    play(lost, 0, RATE, RATE * 4);
+    if (tells) latency = { frames: 12000, known: true };
+    play(lost, RATE, RATE * 5, RATE * 4);
+    const running = () => (JSON.parse(localStorage.getItem(notes()[0])!) as { running: { offset: number } }).running.offset;
+    expect(running()).toBe(RATE * 4 - late);
+    // From then on it holds for the whole recording: its takes lie as they were played after one another.
+    if (tells) latency = { frames: 12100, known: true };
+    lost.keep('rec', take(0, 0, RATE * 5), RATE * 4);
+    play(lost, RATE * 5, RATE * 9, RATE * 4);
+    await settle();
+    held.clear();
+    const next = page({ pieces });
+    await next.lost.recover();
+    expect(next.calls.filter(([method]) => method === 'setAudioOffsetSamples').map(([, , offset]) => offset)).toEqual([RATE * 3 - late, RATE * 4 - late]);
   });
 
   it('leaves nothing when the recording ends by Stop, and nothing worth a take right after a wrap', async () => {

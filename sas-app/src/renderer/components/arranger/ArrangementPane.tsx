@@ -21,6 +21,7 @@ import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { useDeck } from '../../contexts/DeckContext';
 import { ArrangementExportDialog } from './ArrangementExportDialog';
 import { SongPublishDialog } from './SongPublishDialog';
+import { usePublishing } from './use-publishing';
 import { useArrangementClipboard, useSessionTool } from './useArrangementClipboard';
 import { useArrangementEditor } from './useArrangementEditor';
 import { KickLevelsControl } from './KickLevels';
@@ -134,7 +135,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   /** What the export dialog is about: it stays to its end when another project is opened meanwhile. */
   const sceneTransitions = window.electronAPI?.arrangement?.transitions;
   /** On Web only. */
-  const songPublishing = window.electronAPI?.arrangement?.publishing;
+  const songPublishing = usePublishing();
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
   const closePublishing = useCallback((): void => setPublishingSong(null), []);
   const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number } | null>(null);

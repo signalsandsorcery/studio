@@ -1,5 +1,5 @@
 /**
- * "Publish…" in the Arranger on Web: the song's title and who may hear it, how far it is, then the link. Below: the songs that
+ * "Publish…" in the Arranger: the song's title and who may hear it, how far it is, then the link. Below: the songs that
  * were published from this project, and Take down.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -48,6 +48,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const [seconds, setSeconds] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState(true);
   const [songs, setSongs] = useState<PublishedSong[]>([]);
+  const [songsUnread, setSongsUnread] = useState(false);
+  const [switchedTo, setSwitchedTo] = useState<string | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
   const [states, setStates] = useState<Record<string, string>>({});
   /** The song whose Take down asks once more. */
@@ -80,6 +82,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     setTransitions(reply.data.transitions);
     setSignedIn(reply.data.signedIn);
     setSongs(reply.data.songs);
+    setSongsUnread(reply.data.songsUnread === true);
+    setSwitchedTo(reply.data.switchedTo);
   }, [publishing]);
   useEffect(() => void load(), [load]);
 
@@ -133,6 +137,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     if (!mounted.current) return;
     if (!reply.ok) setProblem(plainError(reply.error, 'The song was not taken down. Try again.'));
     else setPhase((now) => (now.kind === 'done' && now.song.id === id ? { kind: 'form' } : now));
+    if (reply.ok && reply.userMessage) setProblem(reply.userMessage);
     void load();
   };
 
@@ -219,8 +224,14 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
           </div>
         )}
 
+        {switchedTo !== undefined && !running && (
+          <p className="text-[11px] text-sas-muted mt-2" data-testid="publish-account">
+            {switchedTo ? `You are signed in as ${switchedTo}.` : 'You are signed in with another account than before.'} Another account has published songs from this project too. Sign in with that one to see them or to take them down.
+          </p>
+        )}
         {problem && <p className="text-[11px] text-red-300 mt-2" role="alert" data-testid="publish-problem">{problem}</p>}
 
+        {!running && songsUnread && <p className="text-[11px] text-yellow-300 mt-2" data-testid="publish-songs-unread">The list of the songs that you published from this project cannot be read just now. The songs are still on the site.</p>}
         {!running && songs.length > 0 && (
           <div className="mt-4 border-t border-sas-border pt-2" data-testid="publish-songs">
             <span className={LABEL}>Published from this project</span>
@@ -228,7 +239,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
               {songs.map((song) => (
                 <li key={song.id} className="flex items-center gap-2 py-1 text-[11px] text-sas-text">
                   <a className="truncate flex-1 underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
-                  <span className="text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed ? 'everybody' : 'link only'}</span>
+                  <span className="text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed === null ? 'see the site' : song.listed ? 'everybody' : 'link only'}</span>
                   {asking === song.id ? (
                     <>
                       <span>The link stops working.</span>

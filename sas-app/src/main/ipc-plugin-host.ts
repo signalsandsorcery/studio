@@ -27,6 +27,7 @@ import { classifyHostMethodForCore } from './services/plugin-host-core-classific
 import { generationStopped, runGeneration, stopGenerations } from './services/generations';
 import { onHostCapabilitiesChanged } from './services/host-capabilities';
 import { wirePanelBusStreamWindow } from './services/panel-bus-level-stream';
+import { PanelNotActiveError } from './services/panel-not-active';
 
 /** S-497 r2 (red team S2): one log line per (plugin, method, code) per this many ms. */
 const HOST_FAILURE_LOG_INTERVAL_MS = 10_000;
@@ -120,7 +121,7 @@ function getHostForPlugin(pluginId: string): PluginHostImpl {
   const registry = PluginRegistry.getInstance();
   const reg = registry.get(pluginId);
   if (!reg || !reg.host) {
-    throw new Error(`No active PluginHost for plugin "${pluginId}"`);
+    throw new PanelNotActiveError(pluginId);
   }
   return reg.host as PluginHostImpl;
 }

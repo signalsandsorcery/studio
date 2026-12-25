@@ -26,6 +26,7 @@
  */
 import * as crypto from 'crypto';
 import { retryOnBusySync } from '../../../shared/retry-fs';
+import { clearAway } from '../clear-away';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FlacFileWriter } from './flac-encoder';
@@ -568,7 +569,7 @@ export async function writeStempack(input: WriteStempackInput): Promise<Stempack
     report.push({ kind: 'stempack-mix', label: 'Mix (fallback)', path: path.join(folder, mixRel), bitDepth: 24, sampleRate: STEMPACK_RATE, peakDbfs: null });
     progress(0.97, 'Writing the stem package', 'package');
     files.push({ path: mixRel, ...(await sha256Of(path.join(folder, mixRel))) });
-    if (fs.existsSync(scratch)) fs.rmSync(scratch, { recursive: true, force: true });
+    await clearAway([scratch]);
 
     const owner = typeof input.owner === 'string' && input.owner.trim() !== '' ? input.owner.trim() : null;
     const manifest: StempackManifest = {
@@ -608,7 +609,7 @@ export async function writeStempack(input: WriteStempackInput): Promise<Stempack
       files: [{ kind: 'stempack-manifest', label: 'Stem package manifest', path: manifestPath, bitDepth: null, sampleRate: null, peakDbfs: null }, ...report],
     };
   } catch (err) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    await clearAway([folder]);
     throw err;
   }
 }

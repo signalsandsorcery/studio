@@ -147,6 +147,34 @@ test('a notice at the bottom leaves Play free @web @mobile', async ({ page }) =>
   expect(over && play && over.y + over.height <= play.y, JSON.stringify([over, play])).toBe(true);
 });
 
+for (const [width, height] of [[320, 720], [430, 800]] as const) {
+  test(`the effects of a group at ${width} px: all of the picker is in reach, and Play stays free while one is set @web @mobile`, async ({ page }) => {
+    await open(page, width);
+    const { panel } = await withTrack(page, 'drums');
+    await panel.getByTestId('bus-fx-add-button').click();
+    const picker = panel.getByTestId('bus-fx-picker');
+    await still(picker);
+    const all = await controls(picker);
+    expect(all.length, 'Refresh and the effects').toBeGreaterThan(5);
+    const edge = await box(picker);
+    expect(all.filter(c => !c.met || c.x < edge.x - 1 || c.right > edge.x + edge.width + 1).map(c => c.name + c.over), 'in reach').toEqual([]);
+    const cut = (list: Locator) => list.locator('button span:first-child').evaluateAll(names => names.filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent));
+    expect(await cut(picker), 'names one can read').toEqual([]);
+
+    await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
+    await panel.getByTestId('bus-fx-edit-0').click();
+    const [over, play] = [await box(page.getByTestId('web-fx-editor')), await box(page.getByTestId('deck-play-button'))];
+    expect(over.y + over.height, 'above Play').toBeLessThanOrEqual(play.y);
+    await page.getByTestId('deck-play-button').click({ timeout: 3000 });
+
+    await page.getByTestId('master-fx-toggle').click();
+    const master = page.getByTestId('master-fx-drawer');
+    await still(master);
+    expect(await master.getByRole('button').count()).toBeGreaterThan(3);
+    expect(await cut(master), 'names one can read for the master, too').toEqual([]);
+  });
+}
+
 test('beside the panels too, what a finger has to hit is big enough, and nothing overlaps @web @mobile', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, 360);

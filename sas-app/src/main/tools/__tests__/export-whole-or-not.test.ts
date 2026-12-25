@@ -28,6 +28,7 @@ import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreScene } from '../../services/core-document';
 import { installFakeCore, uninstallFakeCore } from '../../services/__tests__/fixtures/core-s4-fake-core';
 import { IDS } from '../../services/__tests__/fixtures/core-s3-transcripts';
+import { heldByAnotherProgram } from '../../services/__tests__/fixtures/held-file';
 
 const promises = jest.requireActual<typeof import('fs/promises')>('fs/promises');
 let dir: string;
@@ -119,6 +120,33 @@ describe.each(['export_audio', 'export_track_audio'])('%s', (tool) => {
   expect(fs.readFileSync(out, 'utf8')).toBe('the whole render');
   await ended;
 }, 20_000);
+
+// It stays open there: the musician reads which file and what to do, and the earlier file is as it was.
+(process.platform === 'win32' ? it : it.skip)('names an earlier export that stays open in another program, and leaves it', async () => {
+  const words = (name: string): string => `${name} is open in another program, so it was not replaced: the earlier file is still there. Close it in that program and export again, or choose another name.`;
+  fs.writeFileSync(out, 'the earlier export');
+  const scene = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
+  let held = await heldByAnotherProgram(out);
+  try {
+    expect(await answer(CORE_EXPORT_TOOL_HANDLERS.export_audio({ scene: scene.name, output: out, overwrite: true }))).toMatchObject({ ok: false, error: words('song.wav') });
+    const track = { track: scene.tracks[0].id, output: out, overwrite: true };
+    expect(await answer(runCoreRouted('export_track_audio', () => CORE_EXPORT_TOOL_HANDLERS.export_track_audio(track)))).toMatchObject({ ok: false, error: words('song.wav') });
+  } finally {
+    await held.letGo();
+  }
+  expect(folder()).toEqual(['song.wav']);
+  expect(fs.readFileSync(out, 'utf8')).toBe('the earlier export');
+  const zip = path.join(dir, 'out', 'song.zip');
+  fs.writeFileSync(zip, 'the earlier bundle');
+  held = await heldByAnotherProgram(zip);
+  const tracks = [{ trackName: 'Bass', clips: [{ startTime: 0, endTime: 8, notes: [{ pitch: 40, startBeat: 0, durationBeats: 1, velocity: 100, channel: 0 }] }] }];
+  try {
+    await expect(writeMidiBundleZip(zip, tracks, 120, '4/4')).rejects.toThrow(words('song.zip'));
+  } finally {
+    await held.letGo();
+  }
+  expect(fs.readFileSync(zip, 'utf8')).toBe('the earlier bundle');
+}, 60_000);
 
 it('takes away what a killed export left a day ago, and nothing else', async () => {
   const beside = path.dirname(out);

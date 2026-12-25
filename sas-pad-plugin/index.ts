@@ -23,9 +23,8 @@ import manifest from './plugin.json';
 class PadGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/pad-generator';
   readonly displayName = 'Pads';
-  readonly version = '1.2.0';
-  readonly description =
-    'Pad generator — the scene\'s chords voiced as sustained pads that rotate across 1-4 Surge XT patches (whole / half / rhythmic durations, full or partial voicings, rests), with verbatim group fades in the Transition Designer';
+  readonly version = manifest.version;
+  readonly description = manifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';
 

@@ -204,6 +204,20 @@ export function onCoreProjectStateChanged(listener: () => void): () => void {
   };
 }
 
+/** Listeners of "what could not be saved is saved now". */
+const writeListeners = new Set<() => void>();
+
+export function onCoreWriteResumed(listener: () => void): () => void {
+  writeListeners.add(listener);
+  return (): void => {
+    writeListeners.delete(listener);
+  };
+}
+
+export function tellCoreWriteResumed(): void {
+  tell(writeListeners, 'that writing goes on');
+}
+
 /** Listeners of a change of what plays differently from the document (`playbackIssues`): a track's row says it. */
 const issueListeners = new Set<() => void>();
 

@@ -3,7 +3,7 @@
  *
  * S-392 + mgmt's provisional ruling (nine classes): `read_local` (the user's files outside the project, incl. library
  * imports) and `capture` (mic / input). The headless env understands them, the tools that read outside the project
- * carry `read_local` in the manifest, and the mic probe asks under `capture` on its own request only.
+ * carry `read_local` in the manifest, and measuring the recording delay asks each time.
  */
 import { describe, it, expect, afterEach } from '@jest/globals';
 import * as fs from 'fs';
@@ -11,6 +11,7 @@ import * as path from 'path';
 import { CONSENT_CLASSES } from '../../../shared/types/tool-registry.types';
 import { ConsentLedger, parseHeadlessConsent } from '../consent-ledger';
 import { LOCAL_OWNER_ACTOR } from '../../../shared/types/actor';
+import { input_set_latency } from '../../tools/recording-tools';
 
 const TOOLS_DIR = path.resolve(__dirname, '../../tools');
 
@@ -65,13 +66,11 @@ describe('nine consent classes (S-392, mgmt ruling)', () => {
     expect(declaredClass('shell-tools.ts', 'shell_exec')).toBe('shell');
   });
 
-  // S-871 (core route): the mic probe is refused before any capture (core-recording-latency.ts NOT_AVAILABLE), so there
-  // is no capture to ask consent for; the manual offset needs none.
-  it('input_set_latency carries no tool-level class; its probe is refused before any capture, so it asks no consent', () => {
-    expect(declaredClass('recording-tools.ts', 'input_set_latency')).toBeUndefined();
-    const src = fs.readFileSync(path.join(TOOLS_DIR, 'recording-tools.ts'), 'utf8');
-    expect(src).not.toMatch(/action: 'Probe mic latency'/);
-    const core = fs.readFileSync(path.join(TOOLS_DIR, '../services/core-recording-latency.ts'), 'utf8');
-    expect(core).toMatch(/if \(probe\) throw new RecordingLatencyError\('NOT_AVAILABLE'/);
+  // Measuring plays clicks and listens to the input, so it asks each time. A number that is typed in does neither, and a
+  // class on the whole tool would refuse it, too.
+  it('input_set_latency asks when it measures, and only then; it carries no tool-level class', () => {
+    expect(input_set_latency.consentClass).toBeUndefined();
+    const asks = (params: Record<string, unknown>): boolean => input_set_latency.irreversible === true && (input_set_latency.irreversibleWhen?.(params) ?? true);
+    expect([{ probe: true }, { probe: 'true' }, { samples: 512 }, { samples: 512, probe: false }].map(asks)).toEqual([true, true, false, false]);
   });
 });
