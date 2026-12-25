@@ -60,7 +60,8 @@ async function stage(root: string, replies: Record<string, unknown>): Promise<vo
   await build({
     entryPoints: [path.join(src, 'renderer/services/browserElectronApiShim.ts')], outfile: here('shim.js'),
     bundle: true, platform: 'browser', format: 'iife', target: 'es2022',
-    define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' },
+    alias: { path: 'path-browserify' }, // as the page's own build has it
+    define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
     banner: { js: 'window.__beforeShim = window.electronAPI;' },
     footer: { js: 'window.__shimLoaded = true;' },
   });
