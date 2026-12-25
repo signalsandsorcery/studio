@@ -18,8 +18,10 @@ import type { LoopWish } from '../../shared/audio/loops-from-words/wish';
 import { AudioToolInstallerService } from '../services/audio-tool-installer';
 import { activeCoreDocument } from '../services/core-document-runtime';
 import { accountService, madeSoundStore } from '../services/made-sounds';
+import { serveSkill } from '../services/plugin-skill-handlers';
 import { userIntentHandler } from '../services/user-intent';
 import type { TrialBuiltin } from '../trial-panels';
+import { LOOP_SKILLS, loopActions } from './loops-actions';
 import { LoopListening } from './loops-listen';
 
 const LONGEST_WAIT = 350_000;
@@ -100,6 +102,8 @@ export function startTrialPanels(): void {
   const listening = new LoopListening(async () => (await import('../../audio-engine/engine-client')).getSharedEngine(), (id) => tell('ended', id));
   const state = (): LoopsState => ({ underWay: maker.underWay, left: maker.left });
   maker.watch(() => tell('changed', state()));
+  const actions = loopActions({ maker, listening, projectId, place: (...what) => place(maker, ...what) });
+  for (const [id, handler] of Object.entries(actions)) serveSkill(PANEL_ID, id, { handler });
 
   ipcMain.handle('trial:word-loops:state', async () => state());
   ipcMain.handle('trial:word-loops:askUsage', async () => maker.askUsage());
@@ -124,5 +128,5 @@ export function startTrialPanels(): void {
 
 export const TRIAL_BUILTINS: readonly TrialBuiltin[] = [{
   // The panel is drawn by the window (components/loops-from-words/trial-desktop.ts).
-  plugin: loopsPlugin(() => null) as TrialBuiltin['plugin'], manifest: LOOPS_MANIFEST, sortOrder: 15, defaultEnabled: true,
+  plugin: loopsPlugin(() => null, LOOP_SKILLS) as TrialBuiltin['plugin'], manifest: LOOPS_MANIFEST, sortOrder: 15, defaultEnabled: true,
 }];

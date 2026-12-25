@@ -3,24 +3,19 @@
  * tempo, beat and chords are offered. Made for a phone first: one column, every control as large as a thumb.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TrackRow, WaveformView, type MusicalContext, type PluginUIProps } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, WaveformView, type PluginUIProps } from '@signalsandsorcery/plugin-sdk';
 
 import { madeFrom } from '../../../shared/audio/loops-from-words/cut';
-import { IN_PAGE, musicOf, type KeptLoop, type LoopBatch, type LoopUsage } from '../../../shared/audio/loops-from-words/maker';
+import { IN_PAGE, type KeptLoop, type LoopBatch, type LoopUsage } from '../../../shared/audio/loops-from-words/maker';
+import { loopLengths, outdated as outdatedFor, readSceneMusic, TOO_LONG, trackName, wishFor, type SceneMusic } from '../../../shared/audio/loops-from-words/scene';
 import type { LoopsStudio } from '../../../shared/audio/loops-from-words/studio';
-import { MOST_WORDS, mostBars, partsAround, planLoops, type LoopWish, type PartAround } from '../../../shared/audio/loops-from-words/wish';
+import { MOST_WORDS } from '../../../shared/audio/loops-from-words/wish';
 import { plainError } from '../../../shared/plain-error';
 
 const BUTTON = 'min-h-[44px] sm:min-h-[28px] px-3 sm:px-2 py-1 rounded text-sm sm:text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
 const MAIN = 'min-h-[44px] sm:min-h-[32px] px-4 py-1 rounded text-base sm:text-xs font-semibold border border-sas-accent text-sas-accent hover:bg-sas-accent/10 disabled:opacity-40';
 const NOTE = 'text-xs sm:text-[10px] text-sas-muted';
 const barsOf = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
-
-/** The scene's length, and what goes into it a whole number of times. */
-export function loopLengths(sceneBars: number, bpm: number, meter: string): number[] {
-  const most = mostBars(bpm, meter);
-  return [1, 2, 4, 8, 16].map((times) => sceneBars / times).filter((bars) => Number.isInteger(bars) && bars <= most);
-}
 
 /** What one more request costs of the day, or nothing where the account did not say. */
 export function leftWords(usage: LoopUsage | null): string | null {
@@ -126,7 +121,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
     const [drums, setDrums] = useState(false);
     const [voice, setVoice] = useState(false);
     const [length, setLength] = useState<number | null>(null);
-    const [music, setMusic] = useState<{ context: MusicalContext; around: PartAround[] } | null>(null);
+    const [music, setMusic] = useState<SceneMusic | null>(null);
     const [batches, setBatches] = useState<LoopBatch[]>([]);
     const [used, setUsed] = useState<Used[]>([]);
     const [playing, setPlaying] = useState<string | null>(null);
@@ -136,13 +131,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
     const sceneNow = useRef(activeSceneId);
     sceneNow.current = activeSceneId;
 
-    const readMusic = useCallback(async (): Promise<typeof music> => {
-      if (!activeSceneId) return null;
-      const [context, around, placed] = await Promise.all([host.getMusicalContext(), host.getGenerationContext(), host.getPluginSampleTracks()]);
-      // The scene's parts are told by their notes. A loop has none: it is told by the words it was made from, its name.
-      const loops = placed.map(({ track }): PartAround => ({ role: track.name.replace(/ \d+$/, ''), notes: null }));
-      return { context, around: [...partsAround(around.concurrentTracks), ...loops] };
-    }, [host, activeSceneId]);
+    const readMusic = useCallback(async (): Promise<SceneMusic | null> => (activeSceneId ? readSceneMusic(host) : null), [host, activeSceneId]);
     const readUsed = useCallback(async (): Promise<Used[]> => {
       if (!activeSceneId) return [];
       return Promise.all((await host.getPluginSampleTracks()).map(async ({ track, sample }) => {
@@ -177,10 +166,6 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
 
     const lengths = useMemo(() => (music ? loopLengths(music.context.bars, music.context.bpm, music.context.timeSignature) : []), [music]);
     const bars = length !== null && lengths.includes(length) ? length : lengths[0] ?? 0;
-    const wishOf = useCallback(({ context, around }: NonNullable<typeof music>, loopBars: number): LoopWish => ({
-      words, bars: loopBars, bpm: context.bpm, meter: context.timeSignature, key: context.key, mode: context.mode,
-      chords: context.chordProgression, genre: context.genre, around, drums, voice,
-    }), [words, drums, voice]);
 
     const { underWay: working, left } = studio?.state() ?? { underWay: null, left: null };
     const seconds = useSeconds(working?.since ?? null);
@@ -193,7 +178,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
       // What the other parts play is read now: they may have changed since the panel was opened.
       const now = await readMusic().catch(() => null);
       if (!now) return setProblem('The scene could not be read. Try again.');
-      const reply = await studio.make(activeSceneId, wishOf(now, bars));
+      const reply = await studio.make(activeSceneId, wishFor(now, { words, bars, drums, voice }));
       if (!reply.ok && sceneNow.current === activeSceneId) setProblem(plainError(reply.error, 'The loops could not be made. Try again.'));
     };
 
@@ -225,12 +210,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
     };
 
     /** Why the loops of a request do not fit the scene as it is now, or null. */
-    const outdated = (batch: LoopBatch): string | null => {
-      if (!music) return null;
-      const now = planLoops({ ...wishOf(music, batch.bars), words: batch.words });
-      if (now.ok && musicOf(now.plan) === batch.music && Number.isInteger(music.context.bars / batch.bars)) return null;
-      return 'The scene has another tempo, length or other chords now, so these do not fit it.';
-    };
+    const outdated = (batch: LoopBatch): string | null => (music ? outdatedFor(batch, music) : null);
 
     const copyDetails = (batch: LoopBatch): void => {
       const { sent, prompt, words: said, bars: loopBars, bpm, music: made, at } = batch;
@@ -241,7 +221,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
 
     if (!studio) return <p className={`${NOTE} p-3`}>Loops from words are not available here yet.</p>;
     const blocked = !activeSceneId ? 'Choose a scene first.' : !isAuthenticated ? 'Sign in to make loops.'
-      : music && !lengths.length ? 'This scene is too long for a loop, even in parts.' : null;
+      : music && !lengths.length ? TOO_LONG : null;
     const context = music?.context;
     const others = music?.around.length ?? 0;
     return (
@@ -297,7 +277,7 @@ export function createLoopsPanel(studioOf: () => LoopsStudio | null): React.FC<P
               <ul className="flex flex-col gap-2">
                 {batch.loops.map((loop, i) => {
                   const label = `Loop ${i + 1}`;
-                  return <LoopRow key={loop.id} loop={loop} label={label} offered blocked={why} playing={playing === loop.id} onListen={() => void listen(batch, loop)} onUse={() => void use(batch, loop, `${batch.words.slice(0, 40)} ${i + 1}`)} />;
+                  return <LoopRow key={loop.id} loop={loop} label={label} offered blocked={why} playing={playing === loop.id} onListen={() => void listen(batch, loop)} onUse={() => void use(batch, loop, trackName(batch, i))} />;
                 })}
               </ul>
               {batch.missed.length > 0 && (

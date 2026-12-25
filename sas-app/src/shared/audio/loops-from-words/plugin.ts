@@ -1,6 +1,6 @@
 /** The panel as a plug-in of the app. Its drawing is given in: Desktop's main process has none. */
 import type { ComponentType } from 'react';
-import type { GeneratorPlugin, PluginUIProps } from '@signalsandsorcery/plugin-sdk';
+import type { GeneratorPlugin, PluginSkill, PluginUIProps } from '@signalsandsorcery/plugin-sdk';
 import { PANEL_ID, PANEL_NAME } from './name';
 
 export const LOOPS_MANIFEST = {
@@ -9,7 +9,8 @@ export const LOOPS_MANIFEST = {
   supportedTimeSignatures: '*' as const,
 };
 
-export const loopsPlugin = (panel: ComponentType<PluginUIProps>): GeneratorPlugin => ({
+/** `skills`: what agents and the `sas` command can do, where the host serves them. */
+export const loopsPlugin = (panel: ComponentType<PluginUIProps>, skills: readonly PluginSkill[] = []): GeneratorPlugin => ({
   id: LOOPS_MANIFEST.id,
   displayName: LOOPS_MANIFEST.displayName,
   version: LOOPS_MANIFEST.version,
@@ -19,4 +20,5 @@ export const loopsPlugin = (panel: ComponentType<PluginUIProps>): GeneratorPlugi
   deactivate: async () => undefined,
   getUIComponent: () => panel,
   getSettingsSchema: () => null,
+  getSkills: () => [...skills],
 });

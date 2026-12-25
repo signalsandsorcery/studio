@@ -830,7 +830,7 @@ export const UI_COMMAND_CORE_PATHS: Readonly<Record<string, { ipc?: readonly str
  * serves (plugin-host-core-classification.ts `route` / `as-is`) through the core skill host. Not here, so refused:
  * every other skill (fail-closed).
  */
-export const CORE_SERVED_PLUGIN_SKILLS: ReadonlySet<string> = new Set([
+const servedPluginSkills = new Set([
   'plugin:@signalsandsorcery/drum-generator:generate_drums',
   'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
   // S-740 (mgmt's Q6 ruling on #73): served since S-726. The fills are alt-group units: the core rotates them live and
@@ -846,6 +846,9 @@ export const CORE_SERVED_PLUGIN_SKILLS: ReadonlySet<string> = new Set([
   // the rollback's deleteTrack, all served on core; proof: services/__tests__/core-stems.j7.test.ts)
   'plugin:@signalsandsorcery/stems:generate_texture',
 ]);
+export const CORE_SERVED_PLUGIN_SKILLS: ReadonlySet<string> = servedPluginSkills;
+/** Another one, which is served for this run of the app. */
+export const servePluginSkill = (tool: string): void => { servedPluginSkills.add(tool); };
 
 /**
  * S-639 B7 (mgmt ruling under D-403, parity first: no audible difference): skills refused on core with their own words.

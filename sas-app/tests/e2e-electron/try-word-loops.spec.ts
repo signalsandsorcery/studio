@@ -84,5 +84,21 @@ test.describe('Loops from words, in a disposable desktop profile', () => {
     expect((await project(page)).id).toBe(id);
     await expect(section.getByTestId('word-loops-batch')).toHaveCount(2);
     await expect(section.getByTestId('word-loop-track')).toHaveCount(1);
+
+    // An agent and the sas command see the same loops, and what they make is in the panel.
+    const act = (id: string, params: Record<string, unknown> = {}) => tool(page, `plugin:${PANEL}:${id}`, params);
+    type Batches = { batches: { batchId: string; loops: { loopId: string }[] }[] };
+    const { batches } = await act('list_loops') as unknown as Batches;
+    expect(batches.map(({ loops }) => loops.length > 0)).toEqual([false, true]);
+    await act('use_loop', { loopId: batches[1]!.loops[0]!.loopId });
+    await expect(section.getByTestId('word-loop-track')).toHaveCount(2);
+    await act('listen_loop', { loopId: batches[1]!.loops[0]!.loopId });
+    await expect.poll(() => master(page), { timeout: 8_000, intervals: [50] }).toBeGreaterThan(-30);
+    await act('listen_loop');
+    await silent(page, 'the action');
+    const made = await act('make_loops', { words: 'glass bells' }) as { batchId: string };
+    await expect(section.getByTestId('word-loops-batch').first()).toContainText('glass bells');
+    await act('delete_loops', { batchId: made.batchId });
+    await expect(section.getByTestId('word-loops-batch')).toHaveCount(2);
   });
 });

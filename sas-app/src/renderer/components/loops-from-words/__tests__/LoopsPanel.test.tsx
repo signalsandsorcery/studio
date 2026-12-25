@@ -6,7 +6,8 @@ import type { MadeLoop } from '../../../../shared/audio/loops-from-words/cut';
 import { LoopMaker, type KeptLoop, type LoopBatch, type LoopMakerHost } from '../../../../shared/audio/loops-from-words/maker';
 import { madeWav } from '../../../../shared/audio/loops-from-words/__tests__/made-sound';
 import type { LoopsStudio } from '../../../../shared/audio/loops-from-words/studio';
-import { createLoopsPanel, leftWords, loopLengths } from '../LoopsPanel';
+import { loopLengths } from '../../../../shared/audio/loops-from-words/scene';
+import { createLoopsPanel, leftWords } from '../LoopsPanel';
 
 const textOf = (one: HTMLElement): string => (one.textContent ?? '').replace(/\s+/g, ' ');
 const off = (one: HTMLElement): boolean => (one as HTMLButtonElement).disabled;

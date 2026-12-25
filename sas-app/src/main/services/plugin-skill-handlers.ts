@@ -34,6 +34,7 @@ import type {
 } from '../../shared/types/plugin-sdk.types';
 import { isSignedOut } from './ai-refusal';
 import { mkRemediation } from './next-steps-engine';
+import { servePluginSkill } from '../tools/tool-core-classification';
 
 // Shared, pure orchestration helpers lifted from the drum + instrument plugin
 // panels. Importing them (rather than re-implementing) guarantees the
@@ -1318,6 +1319,12 @@ const HANDLERS: Record<string, SkillRegistration> = {
   // J-t2v (S-871, D-499): Text2Voice's Sing, headless (the plugin's own singTextFromParams, feature-detected).
   '@signalsandsorcery/text2voice-generator:render_vocal_line': { handler: renderVocalLineSkill },
 };
+
+/** An action that comes with a panel that is being tried (main/trial-panels.ts). Called before the panels start. */
+export function serveSkill(pluginId: string, skillId: string, registration: SkillRegistration): void {
+  HANDLERS[`${pluginId}:${skillId}`] = registration;
+  servePluginSkill(`plugin:${pluginId}:${skillId}`);
+}
 
 export function getSkillRegistration(
   pluginId: string,
