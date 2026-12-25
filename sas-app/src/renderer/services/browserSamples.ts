@@ -87,6 +87,18 @@ export async function keepAudio(wav: Uint8Array): Promise<string> {
   return audioPath(await keep(wav));
 }
 
+/** True when audio bytes for `sha256` are already stored in this browser's OPFS or IndexedDB. */
+export async function hasLocalAudioBytes(sha256: string): Promise<boolean> {
+  return (await whereKept(sha256)) !== undefined;
+}
+
+/** Stores verified audio bytes under `sha256` if not already present locally. */
+export async function storeLocalAudioBytes(sha256: string, bytes: Uint8Array): Promise<void> {
+  if (await whereKept(sha256)) return;
+  const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  await store.write(sha256, copy);
+}
+
 /** The bytes behind such a path. */
 export async function readAudioPath(path: string): Promise<ArrayBuffer> {
   const own = ownSoundDigest(path);

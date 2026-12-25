@@ -23,14 +23,15 @@ export type FetchPackErrorCode =
   | 'OVERSIZED'
   | 'NETWORK_ERROR'
   | 'SIZE_MISMATCH'
-  | 'SHA256_MISMATCH';
+  | 'SHA256_MISMATCH'
+  | 'NOT_FOUND';
 
 export type FetchAndCachePackResult =
   | {
       ok: true;
       bytes: Uint8Array;
       /** Where the bytes were found or put; 'fetched' while they are still being put away (`storeLater`). */
-      source: 'cache-hit' | 'opfs' | 'cache' | 'memory' | 'rejected' | 'fetched';
+      source: 'cache-hit' | 'opfs' | 'cache' | 'memory' | 'rejected' | 'fetched' | 'range';
       manifest: WebSamplePackManifest;
     }
   | {
@@ -39,15 +40,291 @@ export type FetchAndCachePackResult =
       error: string;
     };
 
-export interface FetchAndCachePackOptions {
+export interface FetchResilienceOptions {
+  fetcher?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Number of retry attempts after an initial transient failure (default: 3). */
+  maxRetries?: number;
+  /** Initial backoff delay in ms; doubles per retry (default: 400). */
+  baseDelayMs?: number;
+  /** Inactivity timeout per attempt in ms before aborting a stalled download. */
+  stallTimeoutMs?: number;
+  /** Injectable sleep for deterministic unit tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface FetchAndCachePackOptions extends FetchResilienceOptions {
   cache?: BrowserSamplePackCache;
   maxBytes?: number;
-  fetcher?: (url: string) => Promise<Response>;
   /** Hand the checked bytes out at once, and put them away for the next visit meanwhile. Somebody waits to hear them. */
   storeLater?: boolean;
 }
 
+export interface FetchSamplePackSliceOptions extends FetchResilienceOptions {
+  cache?: BrowserSamplePackCache;
+  maxBytes?: number;
+}
+
 const CACHE_NAME = 'sas-studio-packs-v1';
+const SLICE_CACHE_NAME = 'sas-studio-pack-slices-v1';
+const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_BASE_DELAY_MS = 400;
+const DEFAULT_PACK_STALL_TIMEOUT_MS = 15_000;
+const DEFAULT_SLICE_STALL_TIMEOUT_MS = 10_000;
+const memorySliceCache = new Map<string, Uint8Array>();
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isHtmlContentType(res: Response): boolean {
+  const ct = res.headers?.get?.('content-type') ?? '';
+  return ct.toLowerCase().includes('text/html');
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function hasValidWavHeader(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  return (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && // RIFF
+    bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45 // WAVE
+  );
+}
+
+async function readResponseBytesWithStallTimeout(
+  res: Response,
+  stallTimeoutMs: number,
+  maxBytes?: number,
+  controller?: AbortController,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; code: FetchPackErrorCode; error: string }> {
+  const body = res.body as ReadableStream<Uint8Array> | null | undefined;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const readNext = reader.read();
+        const result = await Promise.race([
+          readNext,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              controller?.abort();
+              reader.cancel().catch(() => undefined);
+              reject(new Error(`Download stalled after ${stallTimeoutMs}ms`));
+            }, stallTimeoutMs);
+          }),
+        ]).finally(() => {
+          if (timer !== undefined) clearTimeout(timer);
+        });
+        if (result.done) break;
+        const chunk = result.value;
+        if (!chunk || chunk.byteLength === 0) continue;
+        total += chunk.byteLength;
+        if (maxBytes !== undefined && total > maxBytes) {
+          controller?.abort();
+          reader.cancel().catch(() => undefined);
+          return {
+            ok: false,
+            code: 'OVERSIZED',
+            error: `Downloaded pack (${total} bytes) exceeds maxBytes (${maxBytes})`,
+          };
+        }
+        chunks.push(chunk);
+      }
+    } catch (err) {
+      return { ok: false, code: 'NETWORK_ERROR', error: toErrorMessage(err) };
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { ok: true, bytes: merged };
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const buf = await Promise.race([
+      res.arrayBuffer(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller?.abort();
+          reject(new Error(`Download stalled after ${stallTimeoutMs}ms`));
+        }, stallTimeoutMs);
+      }),
+    ]);
+    const bytes = new Uint8Array(buf);
+    if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+      return {
+        ok: false,
+        code: 'OVERSIZED',
+        error: `Downloaded pack (${bytes.byteLength} bytes) exceeds maxBytes (${maxBytes})`,
+      };
+    }
+    return { ok: true, bytes };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: toErrorMessage(err) };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function fetchBytesWithRetry(
+  url: string,
+  init: RequestInit | undefined,
+  opts?: FetchResilienceOptions & { maxBytes?: number; rejectHtml?: boolean },
+): Promise<
+  | { ok: true; status: number; bytes: Uint8Array; headers?: Headers }
+  | { ok: false; code: FetchPackErrorCode; error: string; status?: number }
+> {
+  const doFetch = opts?.fetcher ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!doFetch) {
+    return { ok: false, code: 'NETWORK_ERROR', error: 'Fetch API unavailable' };
+  }
+  const maxRetries =
+    typeof opts?.maxRetries === 'number' && Number.isFinite(opts.maxRetries) && opts.maxRetries >= 0
+      ? Math.floor(opts.maxRetries)
+      : DEFAULT_MAX_RETRIES;
+  const baseDelayMs =
+    typeof opts?.baseDelayMs === 'number' && Number.isFinite(opts.baseDelayMs) && opts.baseDelayMs >= 0
+      ? opts.baseDelayMs
+      : DEFAULT_BASE_DELAY_MS;
+  const stallTimeoutMs =
+    typeof opts?.stallTimeoutMs === 'number' && Number.isFinite(opts.stallTimeoutMs) && opts.stallTimeoutMs > 0
+      ? opts.stallTimeoutMs
+      : DEFAULT_PACK_STALL_TIMEOUT_MS;
+  const sleep = opts?.sleep ?? defaultSleep;
+
+  let lastError = 'Network error';
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+    let headerTimer: ReturnType<typeof setTimeout> | undefined;
+    let res: Response;
+    try {
+      const requestInit: RequestInit = {
+        ...init,
+        ...(controller ? { signal: controller.signal } : {}),
+      };
+      res = await Promise.race([
+        doFetch(url, requestInit),
+        new Promise<never>((_, reject) => {
+          headerTimer = setTimeout(() => {
+            controller?.abort();
+            reject(new Error(`Request timed out after ${stallTimeoutMs}ms`));
+          }, stallTimeoutMs);
+        }),
+      ]);
+    } catch (err) {
+      lastError = toErrorMessage(err);
+      if (attempt < maxRetries) {
+        await sleep(baseDelayMs * Math.pow(2, attempt));
+        continue;
+      }
+      return { ok: false, code: 'NETWORK_ERROR', error: lastError };
+    } finally {
+      if (headerTimer !== undefined) clearTimeout(headerTimer);
+    }
+
+    if (res.status === 404) {
+      return { ok: false, code: 'NOT_FOUND', error: `HTTP 404 fetching sample pack`, status: 404 };
+    }
+    if (res.status === 416) {
+      return { ok: false, code: 'SIZE_MISMATCH', error: `HTTP 416 range not satisfiable`, status: 416 };
+    }
+    if (!res.ok) {
+      lastError = `HTTP ${res.status} fetching sample pack`;
+      if (isTransientStatus(res.status) && attempt < maxRetries) {
+        await sleep(baseDelayMs * Math.pow(2, attempt));
+        continue;
+      }
+      return { ok: false, code: 'NETWORK_ERROR', error: lastError, status: res.status };
+    }
+
+    if (opts?.rejectHtml !== false && isHtmlContentType(res)) {
+      return {
+        ok: false,
+        code: 'SIZE_MISMATCH',
+        error: 'Received HTML instead of audio asset (stale manifest or missing file)',
+        status: res.status,
+      };
+    }
+
+    if (opts?.maxBytes !== undefined) {
+      const contentLengthHeader = res.headers?.get?.('content-length');
+      if (contentLengthHeader) {
+        const parsedLength = Number(contentLengthHeader);
+        if (Number.isFinite(parsedLength) && parsedLength > opts.maxBytes) {
+          return {
+            ok: false,
+            code: 'OVERSIZED',
+            error: `Content-Length (${parsedLength}) exceeds maxBytes (${opts.maxBytes})`,
+            status: res.status,
+          };
+        }
+      }
+    }
+
+    const read = await readResponseBytesWithStallTimeout(res, stallTimeoutMs, opts?.maxBytes, controller);
+    if (!read.ok) {
+      if (read.code === 'OVERSIZED') {
+        return { ...read, status: res.status };
+      }
+      lastError = read.error;
+      if (attempt < maxRetries) {
+        await sleep(baseDelayMs * Math.pow(2, attempt));
+        continue;
+      }
+      return { ...read, status: res.status };
+    }
+
+    return { ok: true, status: res.status, bytes: read.bytes, headers: res.headers };
+  }
+  return { ok: false, code: 'NETWORK_ERROR', error: lastError };
+}
+
+async function getCachedSlice(sliceKey: string): Promise<Uint8Array | null> {
+  const mem = memorySliceCache.get(sliceKey);
+  if (mem) return mem;
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(SLICE_CACHE_NAME);
+      const res = await cache.match(`/studio/__pack-slices/${encodeURIComponent(sliceKey)}`);
+      if (res) {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        memorySliceCache.set(sliceKey, bytes);
+        return bytes;
+      }
+    } catch {
+      // Ignore Cache API errors
+    }
+  }
+  return null;
+}
+
+async function putCachedSlice(sliceKey: string, bytes: Uint8Array): Promise<void> {
+  const copy = new Uint8Array(bytes);
+  memorySliceCache.set(sliceKey, copy);
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(SLICE_CACHE_NAME);
+      await cache.put(
+        new Request(`/studio/__pack-slices/${encodeURIComponent(sliceKey)}`),
+        new Response(copy, { headers: { 'Content-Type': 'application/octet-stream' } }),
+      );
+    } catch {
+      // Ignore Cache API errors
+    }
+  }
+}
+
+export function clearMemorySliceCache(): void {
+  memorySliceCache.clear();
+}
 
 async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
   try {
@@ -319,57 +596,20 @@ export async function fetchAndCacheSamplePack(
     }
   }
 
-  const doFetch = options?.fetcher ?? (typeof fetch === 'function' ? fetch : undefined);
-  if (!doFetch) {
-    return { ok: false, code: 'NETWORK_ERROR', error: 'Fetch API unavailable' };
-  }
-
   const url = resolveSamplePackAssetUrl(manifest);
-  let res: Response;
-  try {
-    res = await doFetch(url);
-  } catch (err) {
-    return {
-      ok: false,
-      code: 'NETWORK_ERROR',
-      error: toErrorMessage(err),
-    };
+  const fetched = await fetchBytesWithRetry(url, undefined, {
+    fetcher: options?.fetcher,
+    maxRetries: options?.maxRetries,
+    baseDelayMs: options?.baseDelayMs,
+    stallTimeoutMs: options?.stallTimeoutMs ?? DEFAULT_PACK_STALL_TIMEOUT_MS,
+    sleep: options?.sleep,
+    maxBytes,
+    rejectHtml: true,
+  });
+  if (!fetched.ok) {
+    return { ok: false, code: fetched.code, error: fetched.error };
   }
-
-  if (!res.ok) {
-    return { ok: false, code: 'NETWORK_ERROR', error: `HTTP ${res.status} fetching sample pack` };
-  }
-
-  const contentLengthHeader = res.headers?.get?.('content-length');
-  if (contentLengthHeader) {
-    const parsedLength = Number(contentLengthHeader);
-    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
-      return {
-        ok: false,
-        code: 'OVERSIZED',
-        error: `Content-Length (${parsedLength}) exceeds maxBytes (${maxBytes})`,
-      };
-    }
-  }
-
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(await res.arrayBuffer());
-  } catch (err) {
-    return {
-      ok: false,
-      code: 'NETWORK_ERROR',
-      error: toErrorMessage(err),
-    };
-  }
-
-  if (bytes.byteLength > maxBytes) {
-    return {
-      ok: false,
-      code: 'OVERSIZED',
-      error: `Downloaded pack (${bytes.byteLength} bytes) exceeds maxBytes (${maxBytes})`,
-    };
-  }
+  const bytes = fetched.bytes;
 
   if (bytes.byteLength !== manifest.byteSize) {
     return {
@@ -394,4 +634,122 @@ export async function fetchAndCacheSamplePack(
     return { ok: true, bytes, source: 'fetched', manifest };
   }
   return { ok: true, bytes, source: (await putting).stored, manifest };
+}
+
+export async function fetchSamplePackSlice(
+  manifestInput: unknown,
+  slice: { offsetBytes: number; lengthBytes: number },
+  options?: FetchSamplePackSliceOptions,
+): Promise<FetchAndCachePackResult> {
+  const maxBytes =
+    typeof options?.maxBytes === 'number' && Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? Math.floor(options.maxBytes)
+      : DEFAULT_MAX_SAMPLE_PACK_BYTES;
+
+  const validated = validateWebSamplePackManifest(manifestInput, { maxBytes });
+  if (!validated.ok) {
+    const isOversized = validated.error.includes('exceeds maxBytes');
+    return { ok: false, code: isOversized ? 'OVERSIZED' : 'INVALID_MANIFEST', error: validated.error };
+  }
+  const { manifest } = validated;
+  const { offsetBytes, lengthBytes } = slice;
+  if (
+    !Number.isInteger(offsetBytes) || offsetBytes < 0 ||
+    !Number.isInteger(lengthBytes) || lengthBytes <= 0 ||
+    offsetBytes + lengthBytes > manifest.byteSize
+  ) {
+    return {
+      ok: false,
+      code: 'SIZE_MISMATCH',
+      error: `Invalid slice bounds (${offsetBytes}+${lengthBytes} > ${manifest.byteSize})`,
+    };
+  }
+
+  const cache = options?.cache ?? getBrowserSamplePackCache();
+
+  // 1. Reuse full pack from permanent cache if already downloaded
+  const fullCached = await cache.get(manifest.packId);
+  if (fullCached && fullCached.byteLength === manifest.byteSize) {
+    const cachedHash = await computeSha256Hex(fullCached);
+    if (cachedHash === null || cachedHash === manifest.sha256) {
+      return {
+        ok: true,
+        bytes: fullCached.slice(offsetBytes, offsetBytes + lengthBytes),
+        source: 'cache-hit',
+        manifest,
+      };
+    }
+  }
+
+  // 2. Reuse cached single slice
+  const sliceKey = `${manifest.packId}:${manifest.sha256.slice(0, 12)}:${offsetBytes}:${lengthBytes}`;
+  const sliceCached = await getCachedSlice(sliceKey);
+  if (sliceCached && sliceCached.byteLength === lengthBytes) {
+    return { ok: true, bytes: sliceCached, source: 'cache-hit', manifest };
+  }
+
+  // 3. Fetch only the requested byte range
+  const url = resolveSamplePackAssetUrl(manifest);
+  const endByte = offsetBytes + lengthBytes - 1;
+  const fetched = await fetchBytesWithRetry(
+    url,
+    { headers: { Range: `bytes=${offsetBytes}-${endByte}` } },
+    {
+      fetcher: options?.fetcher,
+      maxRetries: options?.maxRetries,
+      baseDelayMs: options?.baseDelayMs,
+      stallTimeoutMs: options?.stallTimeoutMs ?? DEFAULT_SLICE_STALL_TIMEOUT_MS,
+      sleep: options?.sleep,
+      maxBytes: manifest.byteSize,
+      rejectHtml: true,
+    },
+  );
+  if (!fetched.ok) {
+    return { ok: false, code: fetched.code, error: fetched.error };
+  }
+
+  if (fetched.status === 206) {
+    if (fetched.bytes.byteLength !== lengthBytes) {
+      return {
+        ok: false,
+        code: 'SIZE_MISMATCH',
+        error: `Expected ${lengthBytes} slice bytes, received ${fetched.bytes.byteLength}`,
+      };
+    }
+    if (manifest.format === 'wav' && lengthBytes >= 44 && !hasValidWavHeader(fetched.bytes)) {
+      return {
+        ok: false,
+        code: 'SIZE_MISMATCH',
+        error: 'Slice does not begin with a valid RIFF/WAVE header',
+      };
+    }
+    void putCachedSlice(sliceKey, fetched.bytes);
+    return { ok: true, bytes: fetched.bytes, source: 'range', manifest };
+  }
+
+  // Server ignored Range and sent full pack (200)
+  if (fetched.bytes.byteLength !== manifest.byteSize) {
+    return {
+      ok: false,
+      code: 'SIZE_MISMATCH',
+      error: `Expected ${manifest.byteSize} bytes, received ${fetched.bytes.byteLength}`,
+    };
+  }
+  const actualHash = await computeSha256Hex(fetched.bytes);
+  if (actualHash !== null && actualHash !== manifest.sha256) {
+    return {
+      ok: false,
+      code: 'SHA256_MISMATCH',
+      error: `SHA-256 mismatch (expected ${manifest.sha256}, got ${actualHash})`,
+    };
+  }
+  cache.put(manifest.packId, fetched.bytes).catch((error: unknown) =>
+    console.warn(`Sound pack ${manifest.packId} was not kept for the next visit:`, error),
+  );
+  return {
+    ok: true,
+    bytes: fetched.bytes.slice(offsetBytes, offsetBytes + lengthBytes),
+    source: 'fetched',
+    manifest,
+  };
 }

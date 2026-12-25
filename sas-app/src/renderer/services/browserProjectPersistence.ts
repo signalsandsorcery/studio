@@ -13,8 +13,13 @@ export interface StorageLike {
 
 export type { BrowserSceneRecord };
 
+export const STUDIO_PROJECT_FORMAT_VERSION = 1;
+export type ProjectOrigin = 'cloud' | 'local';
+
 export interface BrowserProjectState {
   projectId: string;
+  formatVersion?: number;
+  origin?: ProjectOrigin;
   arrangement?: ArrangementDoc;
   bpm?: number;
   beatsPerBar?: number;
@@ -203,6 +208,7 @@ export function saveProjectState(
   if (isUnreadable(state.projectId, store)) return { success: false, error: PROJECT_UNREADABLE };
   const next: BrowserProjectState = {
     ...state,
+    formatVersion: state.formatVersion ?? STUDIO_PROJECT_FORMAT_VERSION,
     updatedAt: new Date().toISOString(),
   };
   try {

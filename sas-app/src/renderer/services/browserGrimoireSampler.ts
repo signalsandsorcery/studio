@@ -1,6 +1,6 @@
 import { clipLength, windowNotes } from './browserLoopWindow';
 import { fetchWebSamplePackIndex, validateWebSamplePackManifest, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
-import { fetchAndCacheSamplePack } from './browserSamplePackCache';
+import { fetchAndCacheSamplePack, fetchSamplePackSlice } from './browserSamplePackCache';
 import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
 
 import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
@@ -110,6 +110,10 @@ function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerV
     for (const packId of Array.from(downloads.keys())) {
       if (!catalog.has(packId)) downloads.delete(packId);
     }
+    for (const key of Array.from(sliceDownloads.keys())) {
+      const packId = key.split(':')[0];
+      if (!catalog.has(packId)) sliceDownloads.delete(key);
+    }
   }
 }
 
@@ -159,6 +163,7 @@ async function findSound(track: TrackControlState): Promise<string | undefined> 
 
 const modules = new WeakMap<AudioContext, Promise<WebAssembly.Module>>();
 const downloads = new Map<string, Promise<Uint8Array>>();
+const sliceDownloads = new Map<string, Promise<Uint8Array>>();
 /** Reading a pack and checking it takes longer than making a track of it, and the next track often has the same one. */
 const KEEP_PACK_MS = 10_000;
 function load(ctx: AudioContext) {
@@ -183,7 +188,7 @@ function bytesFor(pack: WebSamplePackManifest) {
     promise = fetchAndCacheSamplePack(pack, { storeLater: true }).then(r => {
       if (!r.ok) {
         console.warn(`Sound pack ${pack.packId}: ${r.code} ${r.error}`);
-        if (r.code === 'SIZE_MISMATCH' || r.code === 'SHA256_MISMATCH') {
+        if (r.code === 'SIZE_MISMATCH' || r.code === 'SHA256_MISMATCH' || r.code === 'NOT_FOUND') {
           throw new StaleSoundPackError();
         }
         throw soundMissing();
@@ -192,6 +197,30 @@ function bytesFor(pack: WebSamplePackManifest) {
     });
     downloads.set(pack.packId, promise);
     const forget = (): void => { downloads.delete(pack.packId); };
+    promise.then(() => { setTimeout(forget, KEEP_PACK_MS); }, forget);
+  }
+  return promise;
+}
+
+function zoneBytesFor(pack: WebSamplePackManifest, zone: SamplePackSlice): Promise<Uint8Array> {
+  if (downloads.has(pack.packId) || zone.lengthBytes >= pack.byteSize || typeof fetchSamplePackSlice !== 'function') {
+    return bytesFor(pack).then(bytes => bytes.slice(zone.offsetBytes, zone.offsetBytes + zone.lengthBytes));
+  }
+  const key = `${pack.packId}:${pack.sha256.slice(0, 12)}:${zone.offsetBytes}:${zone.lengthBytes}`;
+  let promise = sliceDownloads.get(key);
+  if (!promise) {
+    promise = fetchSamplePackSlice(pack, { offsetBytes: zone.offsetBytes, lengthBytes: zone.lengthBytes }).then(r => {
+      if (!r.ok) {
+        console.warn(`Sound pack slice ${pack.packId} [${zone.offsetBytes}+${zone.lengthBytes}]: ${r.code} ${r.error}`);
+        if (r.code === 'SIZE_MISMATCH' || r.code === 'SHA256_MISMATCH' || r.code === 'NOT_FOUND') {
+          throw new StaleSoundPackError();
+        }
+        throw soundMissing();
+      }
+      return r.bytes;
+    });
+    sliceDownloads.set(key, promise);
+    const forget = (): void => { sliceDownloads.delete(key); };
     promise.then(() => { setTimeout(forget, KEEP_PACK_MS); }, forget);
   }
   return promise;
@@ -252,18 +281,18 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id
     return { synth, surgePresetId: undefined as string | undefined, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
   }
   let current = sound;
-  let bytes: Uint8Array | undefined;
+  let zoneBuffers: Uint8Array[] | undefined;
   if (current?.pack) {
     try {
-      bytes = await bytesFor(current.pack);
+      zoneBuffers = await Promise.all(current.zones.map(z => zoneBytesFor(current!.pack!, z)));
     } catch (error) {
-      // An open tab can hold an older packs.json across a deploy (SPA fallback returns index.html -> SIZE_MISMATCH).
+      // An open tab can hold an older packs.json across a deploy (404 / HTML / SIZE_MISMATCH).
       if (error instanceof StaleSoundPackError && id?.startsWith(prefix)) {
         await askAgain();
         const refreshed = soundOf(id);
         if (refreshed?.pack) {
           current = refreshed;
-          bytes = await bytesFor(refreshed.pack);
+          zoneBuffers = await Promise.all(refreshed.zones.map(z => zoneBytesFor(refreshed.pack!, z)));
         } else {
           throw error;
         }
@@ -272,8 +301,9 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id
       }
     }
   }
-  const zones = current?.pack && bytes ? current.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
-    ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
+  const zones = current?.pack && zoneBuffers
+    ? current.zones.map(({ low, high, root }, i) => ({ low, high, root, bytes: zoneBuffers![i].slice().buffer }))
+    : [];
   return { synth, surgePresetId: undefined as string | undefined, drums: current?.pack?.category === 'drums', zones };
 }
 

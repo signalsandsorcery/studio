@@ -36,6 +36,13 @@ import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
 import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
+import {
+  collectProjectAudioBlobs,
+  hydrateProjectBlobsFromCloud,
+  isValidBlobRef,
+  uploadProjectBlobsToCloud,
+  type ProjectAudioBlobRef,
+} from './browserCloudBlobSync';
 import { browserLoopEngine } from './browserLoopEngine';
 import { BrowserAccountRequests, profileFailure, StudioApiError } from './browserAccountRequests';
 import { createByteStore } from './browserByteStore';
@@ -91,6 +98,8 @@ import {
   setSceneBars as persistSceneBars,
   setSceneName as persistSceneName,
   setSceneTimeSignature as persistSceneTimeSignature,
+  STUDIO_PROJECT_FORMAT_VERSION,
+  type ProjectOrigin,
 } from './browserProjectPersistence';
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
@@ -248,6 +257,28 @@ interface StudioProjectDetail {
 }
 
 const remoteProjectGenerations = new Map<string, number>();
+const REMOTE_GENS_KEY = browserStorageKey('sas-remote-project-gens-v1');
+
+function readPersistedRemoteGenerations(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(REMOTE_GENS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecordObject(parsed)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isInteger(v) && v >= 1) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function getLastSyncedGeneration(id: string): number | undefined {
+  const persisted = readPersistedRemoteGenerations()[id];
+  return remoteProjectGenerations.get(id) ?? persisted;
+}
 
 function isLocalOnlyProjectId(id: string): boolean {
   return id.startsWith('browser-') || id.startsWith('web-');
@@ -256,6 +287,26 @@ function isLocalOnlyProjectId(id: string): boolean {
 function recordRemoteGeneration(id: string, gen: unknown): void {
   if (typeof gen === 'number' && Number.isInteger(gen) && gen >= 1) {
     remoteProjectGenerations.set(id, gen);
+    try {
+      const all = readPersistedRemoteGenerations();
+      all[id] = gen;
+      localStorage.setItem(REMOTE_GENS_KEY, JSON.stringify(all));
+    } catch {
+      // Ignore storage quota errors for sync metadata
+    }
+  }
+}
+
+function forgetRemoteGeneration(id: string): void {
+  remoteProjectGenerations.delete(id);
+  try {
+    const all = readPersistedRemoteGenerations();
+    if (id in all) {
+      delete all[id];
+      localStorage.setItem(REMOTE_GENS_KEY, JSON.stringify(all));
+    }
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -265,6 +316,8 @@ function mapRemoteProjectMeta(raw: StudioProjectMeta): BrowserProjectRecord {
     id: raw.id,
     name: (raw.title ?? raw.name ?? 'Untitled Studio Project').trim() || 'Untitled Studio Project',
     kind: 'core',
+    origin: 'cloud',
+    formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
     updatedAt: raw.updated_at ?? raw.updatedAt ?? raw.created_at ?? new Date().toISOString(),
   };
 }
@@ -279,6 +332,7 @@ function buildRemoteCommitBody(
   summary: string,
   overrideBpm?: number,
   pluginSnapshot?: { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> },
+  audioBlobs?: readonly ProjectAudioBlobRef[],
 ): Record<string, unknown> {
   const snap = loadBrowserProjectState(pid);
   const activeProject = readLocalProjects().find((p) => p.id === pid);
@@ -287,12 +341,18 @@ function buildRemoteCommitBody(
   return {
     expected_generation: expectedGeneration,
     summary: summary.slice(0, 500),
-    project: { title, bpm },
+    project: {
+      title,
+      bpm,
+      formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+      origin: 'web',
+    },
     scenes: { active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? {} },
     mixer_graph: {
       master: { eq_cutoff_hz: 20000, delay_mix: 0.0, gain: 1.0 },
       tracks: [],
       ...(pluginSnapshot ? { plugin_snapshot: pluginSnapshot } : {}),
+      ...(audioBlobs && audioBlobs.length > 0 ? { audio_blobs: audioBlobs } : {}),
     },
   };
 }
@@ -300,12 +360,18 @@ function buildRemoteCommitBody(
 function extractRemoteHydration(detail: StudioProjectDetail, projectId: string): {
   state: ReturnType<typeof loadBrowserProjectState> | null;
   pluginSnapshot: { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> } | null;
+  formatVersion: number;
+  audioBlobs: ProjectAudioBlobRef[];
 } {
   const rawScenesBlock = isRecordObject(detail.scenes) ? detail.scenes : null;
   const rawScenes = rawScenesBlock && isRecordObject(rawScenesBlock.scenes) ? rawScenesBlock.scenes : null;
   const hasScenes = rawScenes !== null && Object.keys(rawScenes).length > 0;
   const rawProject = isRecordObject(detail.project) ? detail.project : null;
   const rawBpm = rawProject && typeof rawProject.bpm === 'number' && Number.isFinite(rawProject.bpm) ? rawProject.bpm : undefined;
+  const rawFormatVersion =
+    rawProject && typeof rawProject.formatVersion === 'number' && Number.isInteger(rawProject.formatVersion) && rawProject.formatVersion >= 1
+      ? rawProject.formatVersion
+      : STUDIO_PROJECT_FORMAT_VERSION;
   const rawActiveSceneId =
     rawScenesBlock && typeof rawScenesBlock.active_scene_id === 'string' && rawScenesBlock.active_scene_id.trim()
       ? rawScenesBlock.active_scene_id
@@ -318,9 +384,20 @@ function extractRemoteHydration(detail: StudioProjectDetail, projectId: string):
       ? { tracks: rawSnap.tracks as BrowserPluginTrack[], kv: rawSnap.kv }
       : null;
 
+  const declaredBlobs = rawMixer && Array.isArray(rawMixer.audio_blobs)
+    ? rawMixer.audio_blobs.filter(isValidBlobRef)
+    : [];
+  const referencedBlobs = pluginSnapshot ? collectProjectAudioBlobs(pluginSnapshot.tracks) : [];
+  const blobMap = new Map<string, ProjectAudioBlobRef>();
+  for (const ref of [...declaredBlobs, ...referencedBlobs]) {
+    if (!blobMap.has(ref.sha256)) blobMap.set(ref.sha256, ref);
+  }
+
   const state = hasScenes
     ? {
         projectId,
+        formatVersion: rawFormatVersion,
+        origin: 'cloud' as const,
         ...(rawBpm !== undefined ? { bpm: rawBpm } : {}),
         activeSceneId: rawActiveSceneId && Object.hasOwn(rawScenes!, rawActiveSceneId)
           ? rawActiveSceneId
@@ -329,7 +406,7 @@ function extractRemoteHydration(detail: StudioProjectDetail, projectId: string):
         updatedAt: detail.meta?.updated_at ?? new Date().toISOString(),
       }
     : null;
-  return { state, pluginSnapshot };
+  return { state, pluginSnapshot, formatVersion: rawFormatVersion, audioBlobs: Array.from(blobMap.values()) };
 }
 
 function createBrowserStore() {
@@ -525,8 +602,18 @@ interface BrowserProjectRecord {
   id: string;
   name: string;
   kind: 'core';
+  origin?: ProjectOrigin;
+  formatVersion?: number;
   updatedAt: string;
   fileName?: string;
+}
+
+function normalizeProjectRecord(rec: BrowserProjectRecord): BrowserProjectRecord {
+  return {
+    ...rec,
+    origin: isLocalOnlyProjectId(rec.id) ? 'local' : (rec.origin ?? 'cloud'),
+    formatVersion: rec.formatVersion ?? STUDIO_PROJECT_FORMAT_VERSION,
+  };
 }
 
 function checkedProjects(): BrowserProjectRecord[] {
@@ -2381,9 +2468,17 @@ function createBrowserElectronAPI() {
     binding: {
       getState: async () => {
         await relisted;
-        const projects = readLocalProjects();
+        const projects = readLocalProjects().map(normalizeProjectRecord);
         const activeId = currentId();
         const active = activeId ? projects.find((p) => p.id === activeId) ?? null : null;
+        const formatVersion = active?.formatVersion ?? STUDIO_PROJECT_FORMAT_VERSION;
+        const newerFormatBanner = active && formatVersion > STUDIO_PROJECT_FORMAT_VERSION
+          ? {
+              severity: 'warning' as const,
+              title: `Newer format (v${formatVersion})`,
+              message: 'This project was saved by a newer Studio version. Some data may not load.',
+            }
+          : null;
         return {
           success: true,
           state: active ? 'BOUND_CONNECTED' : 'UNBOUND',
@@ -2396,8 +2491,10 @@ function createBrowserElectronAPI() {
                 path: '',
                 documentId: active.id,
                 kind: 'core' as const,
+                origin: active.origin,
+                formatVersion,
                 readOnly: false,
-                banner: null,
+                banner: newerFormatBanner,
               }
             : null,
           projects,
@@ -2412,7 +2509,7 @@ function createBrowserElectronAPI() {
             const remote = await studioFetch<{ projects?: StudioProjectMeta[] }>('/v1/studio/projects');
             if (Array.isArray(remote?.projects)) {
               // Songs that are only in this browser belong to the list, too.
-              const here = readLocalProjects().filter(({ id }) => isLocalOnlyProjectId(id));
+              const here = readLocalProjects().filter(({ id }) => isLocalOnlyProjectId(id)).map(normalizeProjectRecord);
               const projects = [...remote.projects.map(mapRemoteProjectMeta), ...here];
               return { success: true, projects, firstVisit: projects.length === 0 && nothingHere() };
             }
@@ -2421,9 +2518,9 @@ function createBrowserElectronAPI() {
               error: toErrorMessage(err),
             });
           }
-          return { success: true, projects: readLocalProjects() };
+          return { success: true, projects: readLocalProjects().map(normalizeProjectRecord) };
         }
-        return { success: true, projects: readLocalProjects(), firstVisit: nothingHere() };
+        return { success: true, projects: readLocalProjects().map(normalizeProjectRecord), firstVisit: nothingHere() };
       },
       newProject: opensProject(async (payload?: Record<string, unknown>) => {
         // The song that a first visit opens by itself gives way to every song that somebody opens.
@@ -2454,6 +2551,8 @@ function createBrowserElectronAPI() {
               id,
               name: resolvedName,
               kind: 'core',
+              origin: 'cloud',
+              formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
               updatedAt: meta?.updated_at ?? new Date().toISOString(),
             };
             return adopt(rec);
@@ -2463,7 +2562,14 @@ function createBrowserElectronAPI() {
             });
           }
         }
-        return adopt({ id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString() });
+        return adopt({
+          id: availableId('browser'),
+          name,
+          kind: 'core',
+          origin: 'local',
+          formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+          updatedAt: new Date().toISOString(),
+        });
       }),
       openProject: opensProject(async (id: string) => {
         const request = ++bindingRequest;
@@ -2479,13 +2585,26 @@ function createBrowserElectronAPI() {
         if (hdr.Authorization && !isLocalOnlyProjectId(id)) {
           try {
             const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
-            if (detail?.meta?.current_generation) {
-              recordRemoteGeneration(id, detail.meta.current_generation);
-            }
+            const remoteGen = detail?.meta?.current_generation;
+            const prevSyncedGen = getLastSyncedGeneration(id);
+            const hasLocalState = localStorage.getItem(projectStateKey(id)) !== null;
+            const isRemoteNewer =
+              typeof remoteGen === 'number' &&
+              (prevSyncedGen === undefined || remoteGen > prevSyncedGen);
             const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
               readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Studio Project';
-            const hasLocalState = localStorage.getItem(projectStateKey(id)) !== null;
-            const hydration = !hasLocalState && detail ? extractRemoteHydration(detail, id) : null;
+            const hydration = (!hasLocalState || isRemoteNewer) && detail
+              ? extractRemoteHydration(detail, id)
+              : null;
+            if (hydration && hydration.audioBlobs.length > 0) {
+              await hydrateProjectBlobsFromCloud({
+                projectId: id,
+                blobs: hydration.audioBlobs,
+                authHeader: hdr,
+              }).catch((err) => {
+                console.warn('[studio-shim] blob hydration incomplete', { id, error: toErrorMessage(err) });
+              });
+            }
             const hydrateFromRemote = hydration && (hydration.state || hydration.pluginSnapshot)
               ? () => {
                   if (hydration.state) {
@@ -2498,7 +2617,22 @@ function createBrowserElectronAPI() {
                   return { success: true };
                 }
               : undefined;
-            return commit(() => adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request, hydrateFromRemote));
+            const adopted = await commit(() =>
+              adoptProject(
+                {
+                  id,
+                  name,
+                  kind: 'core',
+                  origin: 'cloud',
+                  formatVersion: hydration?.formatVersion ?? STUDIO_PROJECT_FORMAT_VERSION,
+                  updatedAt: detail?.meta?.updated_at ?? new Date().toISOString(),
+                },
+                request,
+                hydrateFromRemote,
+              ),
+            );
+            if (adopted.success && remoteGen) recordRemoteGeneration(id, remoteGen);
+            return adopted;
           } catch (err) {
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
@@ -2508,7 +2642,7 @@ function createBrowserElectronAPI() {
         }
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
-        return commit(() => adoptProject(found, request));
+        return commit(() => adoptProject(normalizeProjectRecord(found), request));
       }),
       openProjectFile: async () => {
         const request = ++bindingRequest;
@@ -2569,23 +2703,32 @@ function createBrowserElectronAPI() {
         const hdr = await getAuthHeader();
         if (hdr.Authorization && !isLocalOnlyProjectId(activeId)) {
           try {
-            let expectedGen = remoteProjectGenerations.get(activeId);
+            let expectedGen = getLastSyncedGeneration(activeId);
             if (!expectedGen) {
               const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(activeId)}`);
               recordRemoteGeneration(activeId, detail?.meta?.current_generation);
-              expectedGen = remoteProjectGenerations.get(activeId);
+              expectedGen = getLastSyncedGeneration(activeId);
             }
             if (expectedGen) {
+              const snap = plugins.snapshot();
+              const blobSync = await uploadProjectBlobsToCloud({
+                projectId: activeId,
+                tracks: snap.tracks,
+                authHeader: hdr,
+              });
               const committed = await studioFetch<{ generation?: number }>(
                 `/v1/studio/projects/${encodeURIComponent(activeId)}/commit`,
                 {
                   method: 'POST',
-                  body: JSON.stringify(buildRemoteCommitBody(activeId, expectedGen, 'Save project', undefined, plugins.snapshot())),
+                  body: JSON.stringify(
+                    buildRemoteCommitBody(activeId, expectedGen, 'Save project', undefined, snap, blobSync.uploaded),
+                  ),
                 },
               );
               if (typeof committed?.generation === 'number') {
                 recordRemoteGeneration(activeId, committed.generation);
               }
+              return { ...localResult, filePath: 'Cloud' };
             }
           } catch (err) {
             console.warn('[studio-shim] remote saveProject commit failed, keeping local save', {
@@ -2608,8 +2751,83 @@ function createBrowserElectronAPI() {
         if (entered === null) {
           return { success: false, canceled: true };
         }
-        const projectName = entered.trim() || defaultName;
+        const projectName = cutText(entered.trim() || defaultName, 200) || defaultName;
         const request = ++bindingRequest;
+        const hdr = await getAuthHeader();
+
+        // Signed-in SaaS Save As: create a real cloud project copy (no ZIP download).
+        if (hdr.Authorization) {
+          try {
+            const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
+              method: 'POST',
+              body: jsonToSend({ title: projectName }),
+            });
+            const meta = created?.meta;
+            const newId = meta?.id ?? created?.projectId ?? created?.id;
+            if (!newId) throw Error('Missing project ID from server');
+            const initialGen = meta?.current_generation ?? 1;
+            const resolvedName = (meta?.title ?? created?.title ?? created?.name ?? projectName).trim() || projectName;
+            const snap = plugins.snapshot();
+            const sourceState = loadBrowserProjectState(targetId);
+            const copied = sourceState.arrangement && copyArrangement(sourceState.arrangement, newId);
+            const rec: BrowserProjectRecord = {
+              id: newId,
+              name: resolvedName,
+              kind: 'core',
+              origin: 'cloud',
+              formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+              updatedAt: meta?.updated_at ?? new Date().toISOString(),
+            };
+            const adopted = await commitSave(targetId, () => {
+              if (request !== bindingRequest || targetId !== currentId()) return superseded;
+              const existing = checkedProjects();
+              return plugins.transition(
+                [BROWSER_PROJECTS_KEY, projectStateKey(newId), pluginSnapshotKey(targetId)],
+                () => {
+                  plugins.checkpoint(targetId);
+                  const savedState = saveBrowserProjectState({
+                    ...sourceState,
+                    projectId: newId,
+                    formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+                    origin: 'cloud',
+                    arrangement: copied,
+                  });
+                  if (!savedState.success) return { success: false, error: savedState.error };
+                  const listRes = writeLocalProjects([rec, ...existing.filter(p => p.id !== newId)]);
+                  if (!listRes.ok) return { success: false, error: listRes.error };
+                  const copiedTracks = plugins.replaceSnapshot(snap, newId);
+                  if (!copiedTracks.success) return { success: false, error: copiedTracks.error };
+                  const pointer = writeActiveProjectId(newId);
+                  if (!pointer.ok) return { success: false, error: pointer.error };
+                  return { success: true, kind: 'core' as const, projectId: newId, projectName: resolvedName, filePath: 'Cloud' };
+                },
+              );
+            });
+            if (!adopted.success) return adopted;
+            changedDocument(newId);
+            const blobSync = await uploadProjectBlobsToCloud({
+              projectId: newId,
+              tracks: snap.tracks,
+              authHeader: hdr,
+            });
+            const committed = await studioFetch<{ generation?: number }>(
+              `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
+              {
+                method: 'POST',
+                body: JSON.stringify(
+                  buildRemoteCommitBody(newId, initialGen, 'Save As', undefined, snap, blobSync.uploaded),
+                ),
+              },
+            );
+            recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+            return adopted;
+          } catch (err) {
+            console.warn('[studio-shim] cloud saveProjectAs failed, falling back to local copy', {
+              error: toErrorMessage(err),
+            });
+          }
+        }
+
         return commitSave(targetId, () => {
           if (request !== bindingRequest || targetId !== currentId()) return superseded;
           const existing = checkedProjects();
@@ -2618,6 +2836,8 @@ function createBrowserElectronAPI() {
             id,
             name: projectName,
             kind: 'core',
+            origin: 'local',
+            formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
             updatedAt: new Date().toISOString(),
           };
           const saved = plugins.transition(
@@ -2672,34 +2892,117 @@ function createBrowserElectronAPI() {
           return saved;
         });
       },
-      removeProject: async (projectId?: string) => commit(() => {
+      renameProject: async (projectId: string, newName: string) => {
+        const trimmed = cutText((newName ?? '').trim(), 200);
         if (!projectId) return { success: false, error: 'Missing project' };
-        const projects = checkedProjects();
-        if (!projects.some(p => p.id === projectId)) return { success: false, error: 'Project not found' };
-        const remaining = projects.filter(p => p.id !== projectId);
-        const active = currentId() === projectId;
-        const nextId = remaining[0]?.id ?? 'browser-default';
-        ++bindingRequest;
-        const removed = plugins.transition(
-          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
-          () => {
-            const saved = writeLocalProjects(remaining);
-            if (!saved.ok) return { success: false, error: saved.error };
-            localStorage.removeItem(pluginSnapshotKey(projectId));
-            localStorage.removeItem(leftUnreadKey(projectId));
-            // The open song keeps its scenes until another one is open: a page that dies here finds it whole.
-            if (active) {
-              const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
-              if (!pointer.ok) return { success: false, error: pointer.error };
-              const opened = plugins.openSnapshot(nextId);
-              if (!opened.success) return opened;
+        if (!trimmed) return { success: false, error: 'Project name cannot be empty.' };
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization && !isLocalOnlyProjectId(projectId)) {
+          try {
+            await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(projectId)}`, {
+              method: 'PATCH',
+              body: jsonToSend({ title: trimmed }),
+            });
+          } catch (err) {
+            return { success: false, error: toErrorMessage(err) || 'Could not rename cloud project.' };
+          }
+        }
+        const res = await commit(() => {
+          const projects = checkedProjects();
+          if (!projects.some(p => p.id === projectId)) {
+            return { success: false, error: 'Project not found' };
+          }
+          const now = new Date().toISOString();
+          const saved = writeLocalProjects(
+            projects.map(p => p.id === projectId ? { ...p, name: trimmed, updatedAt: now } : p),
+          );
+          if (!saved.ok) return { success: false, error: saved.error };
+          return { success: true, projectId, projectName: trimmed };
+        });
+        if (res.success && currentId() === projectId) {
+          emitProjectSwitched(projectId, trimmed);
+        }
+        return res;
+      },
+      exportSasplayFile: async () => {
+        const targetId = currentId();
+        const projects = readLocalProjects();
+        const current = projects.find((p) => p.id === targetId);
+        const projectName = current?.name ?? 'Untitled Studio Project';
+        const st = audioEngine.getState();
+        const sourceState = loadBrowserProjectState(targetId);
+        const tracks = plugins.listAllTracks()
+          .filter(t => Object.hasOwn(sourceState.scenes, t.sceneId))
+          .map(track => exportSasplayTrack(track, plugins));
+        const zip = buildSasplayZip({
+          projectId: targetId,
+          projectName,
+          bpm: st.bpm,
+          beatsPerBar: st.beatsPerBar,
+          tracks,
+          arrangement: sourceState.arrangement,
+        });
+        if (zip.blobUrl && typeof document !== 'undefined') {
+          try {
+            const a = document.createElement('a');
+            a.href = zip.blobUrl;
+            a.download = zip.fileName;
+            a.rel = 'noopener';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          } finally {
+            URL.revokeObjectURL(zip.blobUrl);
+          }
+        }
+        return { success: true, filePath: zip.fileName };
+      },
+      removeProject: async (projectId?: string) => {
+        if (!projectId) return { success: false, error: 'Missing project' };
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization && !isLocalOnlyProjectId(projectId)) {
+          try {
+            await studioFetch<{ deleted?: boolean }>(`/v1/studio/projects/${encodeURIComponent(projectId)}`, {
+              method: 'DELETE',
+            });
+          } catch (err) {
+            if (!(err instanceof StudioApiError && err.status === 404)) {
+              return {
+                success: false,
+                error: 'Could not delete cloud project. Check your connection and try again.',
+              };
             }
-            return deleteBrowserProjectState(projectId).success ? { success: true } : { success: false, error: 'Could not remove project' };
-          },
-        );
-        if (active && removed.success) changedDocument(nextId);
-        return removed;
-      }),
+          }
+        }
+        return commit(() => {
+          const projects = checkedProjects();
+          if (!projects.some(p => p.id === projectId)) return { success: false, error: 'Project not found' };
+          const remaining = projects.filter(p => p.id !== projectId);
+          const active = currentId() === projectId;
+          const nextId = remaining[0]?.id ?? 'browser-default';
+          ++bindingRequest;
+          const removed = plugins.transition(
+            [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
+            () => {
+              const saved = writeLocalProjects(remaining);
+              if (!saved.ok) return { success: false, error: saved.error };
+              localStorage.removeItem(pluginSnapshotKey(projectId));
+              localStorage.removeItem(leftUnreadKey(projectId));
+              forgetRemoteGeneration(projectId);
+              // The open song keeps its scenes until another one is open: a page that dies here finds it whole.
+              if (active) {
+                const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
+                if (!pointer.ok) return { success: false, error: pointer.error };
+                const opened = plugins.openSnapshot(nextId);
+                if (!opened.success) return opened;
+              }
+              return deleteBrowserProjectState(projectId).success ? { success: true } : { success: false, error: 'Could not remove project' };
+            },
+          );
+          if (active && removed.success) changedDocument(nextId);
+          return removed;
+        });
+      },
       launchProject: unsupportedDesktopTool,
       emptyCoreProjectTrash: unsupportedDesktopTool,
       exportProjectToAbleton: unsupportedOnWeb('Ableton project export'),

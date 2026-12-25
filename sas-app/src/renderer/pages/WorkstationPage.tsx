@@ -299,6 +299,33 @@ const WorkstationPage: React.FC = () => {
 
   // Handler for Save As… — choose a new .sasproj location and bind the project
   // to it (so subsequent Save needs no dialog).
+  const handleRenameProject = async (): Promise<void> => {
+    setShowProjectMenu(false);
+    if (!boundProject?.projectId || !window.electronAPI.binding.renameProject) return;
+    const entered = window.prompt('Rename project:', boundProject.projectName);
+    if (entered === null) return;
+    const nextName = entered.trim();
+    if (!nextName || nextName === boundProject.projectName) return;
+    const result = await window.electronAPI.binding.renameProject(boundProject.projectId, nextName);
+    if (result.success) {
+      await refreshState();
+      (window as ToastApi).toast?.success('Project Renamed', nextName);
+    } else if (result.error) {
+      (window as ToastApi).toast?.error('Rename Failed', result.error);
+    }
+  };
+
+  const handleExportSasplayFile = async (): Promise<void> => {
+    setShowProjectMenu(false);
+    if (!boundProject?.projectId || !window.electronAPI.binding.exportSasplayFile) return;
+    const result = await window.electronAPI.binding.exportSasplayFile();
+    if (result.success) {
+      (window as ToastApi).toast?.success('Exported', result.filePath || 'Downloaded .sasplay file');
+    } else if (result.error) {
+      (window as ToastApi).toast?.error('Export Failed', result.error);
+    }
+  };
+
   const handleSaveProjectAs = async (): Promise<void> => {
     setShowProjectMenu(false);
     if (saveGestureInFlightRef.current) return;
@@ -520,6 +547,28 @@ const WorkstationPage: React.FC = () => {
                         <span className="text-sas-muted ml-1">— Edited</span>
                       )}
                     </div>
+                    {boundProject?.projectId && (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span
+                          data-testid="project-origin-badge"
+                          className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm border font-mono ${
+                            isBrowserMode && boundProject.origin === 'cloud'
+                              ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                              : 'text-sas-muted border-sas-border bg-sas-panel-alt'
+                          }`}
+                        >
+                          {isBrowserMode && boundProject.origin === 'cloud' ? 'Cloud' : 'Local'}
+                        </span>
+                        {typeof boundProject.formatVersion === 'number' && (
+                          <span
+                            data-testid="project-format-badge"
+                            className="text-[9px] px-1 py-0.5 rounded-sm border border-sas-border text-sas-muted font-mono"
+                          >
+                            v{boundProject.formatVersion}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {/* S-483 (doc 12 §2.2 Notices): a core project's read-only / unsaved-edits banner. */}
                     {boundProject?.kind === 'core' && boundProject.banner && (
                       <div
@@ -579,12 +628,30 @@ const WorkstationPage: React.FC = () => {
                   {isBrowserMode ? (
                     <>
                       <button
+                        onClick={() => void handleRenameProject()}
+                        disabled={!boundProject?.projectId}
+                        data-testid="project-menu-rename"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                        title="Rename this project"
+                      >
+                        Rename...
+                      </button>
+                      <button
                         onClick={handleSwitchProject}
                         data-testid="project-menu-open"
                         className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
                         title={`Open saved project (${MOD}O)`}
                       >
                         Open...
+                      </button>
+                      <button
+                        onClick={() => void handleExportSasplayFile()}
+                        disabled={!boundProject?.projectId}
+                        data-testid="project-menu-export-sasplay"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                        title="Download a portable .sasplay backup"
+                      >
+                        Export .sasplay file...
                       </button>
                       <button
                         onClick={handleOpenProject}

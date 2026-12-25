@@ -3158,6 +3158,8 @@ export interface ElectronAPI {
     onLibraryChanged?: (callback: () => void) => () => void;
     openProject: (projectId: string) => Promise<any>;
     removeProject: (projectId: string) => Promise<any>;
+    renameProject?: (projectId: string, newName: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>;
+    exportSasplayFile?: () => Promise<{ success: boolean; filePath?: string; error?: string }>;
     // S-483: a core (.sasproject) project is created and opened in one step (kind 'core').
     newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
     // Export to Ableton (scene/project → WAV + MIDI + scene.json bundle folder)

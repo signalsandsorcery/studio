@@ -28,6 +28,8 @@ interface SavedProject {
   fileExists: boolean;
   /** S-483 (doc 12 §2.5): set when the engine flag is on; absent otherwise (today's list). */
   kind?: 'legacy' | 'core';
+  origin?: 'cloud' | 'local';
+  formatVersion?: number;
   /** S-483: false when this mode cannot open it (a legacy project under core-only). */
   openable?: boolean;
   refusal?: string;
@@ -262,11 +264,41 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
     }
   };
 
+  const handleRenameProject = async (project: SavedProject, event: React.MouseEvent): Promise<void> => {
+    event.stopPropagation();
+    const renameFn = window.electronAPI.binding.renameProject;
+    if (!renameFn) return;
+    const displayName = getDisplayName(project.name, project.boundProjectPath);
+    const entered = window.prompt('Rename project:', displayName);
+    if (entered === null) return;
+    const nextName = entered.trim();
+    if (!nextName || nextName === displayName) return;
+    try {
+      setError(null);
+      const result = await renameFn(project.id, nextName);
+      if (result.success) {
+        loadProjects();
+        void refreshState({ quiet: true });
+      } else {
+        setError(plainError(result.error, 'The project was not renamed. Try again.'));
+      }
+    } catch (err) {
+      setError(plainError(err));
+    }
+  };
+
   /**
    * Handle removing a project from the list
    */
   const handleRemoveProject = async (projectId: string, event: React.MouseEvent): Promise<void> => {
     event.stopPropagation(); // Don't trigger row click
+    const target = projects.find(p => p.id === projectId);
+    if (target?.origin === 'cloud' && typeof window.confirm === 'function') {
+      const label = getDisplayName(target.name, target.boundProjectPath);
+      if (!window.confirm(`Delete "${label}" from your cloud library? This cannot be undone.`)) {
+        return;
+      }
+    }
 
     try {
       setRemovingProjectId(projectId);
@@ -397,6 +429,24 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                 >
                   <span className="project-icon">📁</span>
                   <span className="project-name">{displayName}</span>
+                  {(project.origin === 'cloud' || project.origin === 'local') && (
+                    <span
+                      data-testid="project-row-origin"
+                      className={`text-[9px] uppercase tracking-wider px-1 py-0.5 rounded-sm border font-mono ml-1 ${
+                        project.origin === 'cloud'
+                          ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                          : 'text-sas-muted border-sas-border'
+                      }`}
+                      title={typeof project.formatVersion === 'number' ? `${project.origin === 'cloud' ? 'Cloud' : 'Local'} project (format v${project.formatVersion})` : undefined}
+                    >
+                      {project.origin === 'cloud' ? 'Cloud' : 'Local'}
+                    </span>
+                  )}
+                  {typeof project.formatVersion === 'number' && (
+                    <span className="text-[9px] text-sas-muted border border-sas-border rounded-sm px-1 ml-1 font-mono">
+                      v{project.formatVersion}
+                    </span>
+                  )}
                   {project.kind === 'legacy' && project.engineLabel && (
                     <span
                       className="project-engine-chip text-[10px] text-sas-muted border border-sas-border rounded-sm px-1 ml-1"
@@ -421,6 +471,17 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                     <span className="project-loading">Opening...</span>
                   )}
                 </button>
+                {isBrowserShimActive(window.electronAPI) && typeof window.electronAPI.binding.renameProject === 'function' && (
+                  <button
+                    className="project-selector-remove-btn"
+                    onClick={(e) => void handleRenameProject(project, e)}
+                    disabled={isRemoving || isTransitioning}
+                    title="Rename project"
+                    aria-label={`Rename ${displayName}`}
+                  >
+                    ✎
+                  </button>
+                )}
                 <button
                   className="project-selector-remove-btn"
                   onClick={(e) => handleRemoveProject(project.id, e)}

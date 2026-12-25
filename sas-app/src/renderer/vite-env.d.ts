@@ -26,6 +26,8 @@ interface BindingAPIResult {
     documentId?: string;
     /** S-483: a core (.sasproject) project. */
     kind?: 'core';
+    origin?: 'cloud' | 'local';
+    formatVersion?: number;
     readOnly?: boolean;
     banner?: { severity: 'error' | 'warning' | 'info'; title: string; message: string } | null;
   } | null;
@@ -44,6 +46,8 @@ interface SavedProjectInfo {
   fileExists: boolean;
   /** S-483 (doc 12 §2.5): present when the engine flag is on. */
   kind?: 'legacy' | 'core';
+  origin?: 'cloud' | 'local';
+  formatVersion?: number;
   openable?: boolean;
   refusal?: string;
   engineLabel?: string;
@@ -81,6 +85,8 @@ interface BindingAPI {
   openProject: (projectId: string) => Promise<OpenProjectResult>;
   removeProject: (projectId: string) => Promise<RemoveProjectResult>;
   newProject: (options?: { name?: string; firstVisit?: true }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
+  renameProject?: (projectId: string, newName: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>;
+  exportSasplayFile?: () => Promise<{ success: boolean; filePath?: string; error?: string }>;
 }
 
 // Note: Window.electronAPI type is declared in src/preload/index.ts

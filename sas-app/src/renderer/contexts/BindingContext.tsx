@@ -30,6 +30,10 @@ export interface BoundProjectInfo {
   documentId?: string;
   /** S-483 (doc 12 §2.2): set for a core (.sasproject) project only. */
   kind?: 'core';
+  /** Storage origin badge: 'cloud' (SAS SaaS) or 'local' (device/browser). */
+  origin?: 'cloud' | 'local';
+  /** Project document format version (e.g. 1). */
+  formatVersion?: number;
   /** S-483: the core project opened read-only; every write refuses. */
   readOnly?: boolean;
   /** S-483: the sticky banner for a core project (read-only, edits only in memory). */
@@ -119,6 +123,8 @@ export function sameBoundProject(a: BoundProjectInfo | null, b: BoundProjectInfo
     a.playbackOwner === b.playbackOwner &&
     a.bindingRevision === b.bindingRevision &&
     a.kind === b.kind &&
+    a.origin === b.origin &&
+    a.formatVersion === b.formatVersion &&
     a.readOnly === b.readOnly &&
     (a.banner?.title ?? null) === (b.banner?.title ?? null) &&
     (a.banner?.message ?? null) === (b.banner?.message ?? null) &&
@@ -171,6 +177,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
           projectName: result.boundProject.projectName,
           path: result.boundProject.path || '',
           documentId: result.boundProject.documentId,
+          ...(result.boundProject.origin === 'cloud' || result.boundProject.origin === 'local'
+            ? { origin: result.boundProject.origin }
+            : {}),
+          ...(typeof result.boundProject.formatVersion === 'number'
+            ? { formatVersion: result.boundProject.formatVersion }
+            : {}),
           // S-483: core-project fields, only when the main process sent them.
           ...(result.boundProject.kind === 'core'
             ? {
