@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { wavDamage } from '../wav-damage';
+import { wavDamage, type WavState } from '../wav-damage';
 
 /** One second in stereo at 44.1 kHz, unless something else is asked for. */
 function wav({ kind = 1, bits = 16, said, there, before = Buffer.alloc(0) }: { kind?: number; bits?: number; said?: number; there?: number; before?: Buffer } = {}): Buffer {
@@ -20,7 +20,7 @@ describe('a WAV that is taken into a pack', () => {
   let folder: string;
   beforeAll(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wav-damage-')); });
   afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const say = (bytes: Buffer): Promise<string | null> => {
+  const say = (bytes: Buffer): Promise<WavState> => {
     fs.writeFileSync(path.join(folder, 'Snare.wav'), bytes);
     return wavDamage(path.join(folder, 'Snare.wav'));
   };
@@ -31,19 +31,22 @@ describe('a WAV that is taken into a pack', () => {
     ['a large chunk before the sound', wav({ before: Buffer.concat([Buffer.from('JUNK\0\0\x20\0', 'latin1'), Buffer.alloc(0x200000)]) })],
     ['an AIFF by another name', Buffer.from('FORM\0\0\0\0AIFF', 'latin1')], ['a large WAV', Buffer.from('RF64\xff\xff\xff\xffWAVE', 'latin1')],
   ])('%s is whole', async (_what, bytes) => {
-    expect(await say(bytes)).toBeNull();
+    expect(await say(bytes)).toEqual({});
   });
 
   it.each([
-    ['half of it', wav({ there: 44_100 * 2 }), '"Snare.wav" is damaged: only 50% of its sound is there. Copy or download it again.'],
-    ['no sound', wav({ said: 0, there: 0 }), '"Snare.wav" holds no sound.'],
-    ['nothing', Buffer.alloc(0), '"Snare.wav" is damaged: it has no header that can be read. Copy or download it again.'],
+    ['no sound', wav({ said: 0, there: 0 }), /^"Snare\.wav" holds no sound\.$/],
+    ['nothing', Buffer.alloc(0), /^"Snare\.wav" is damaged: it has no header that can be read\. Copy or download it again\.$/],
     ['another kind of file', Buffer.from('<html>not found</html>'), /no header/], ['a header without sound', wav().subarray(0, 36), /no header/],
   ])('%s is refused in words', async (_what, bytes, words) => {
-    expect(await say(bytes)).toMatch(words);
+    expect(await say(bytes)).toEqual({ refused: expect.stringMatching(words) });
+  });
+
+  it('one that is cut short is used, and that is said', async () => {
+    expect(await say(wav({ there: 44_100 * 2 }))).toEqual({ note: '"Snare.wav" is shorter than its header says: 50% of its sound is there.' });
   });
 
   it('one that is not there is named', async () => {
-    expect(await wavDamage(path.join(folder, 'Gone.wav'))).toBe('"Gone.wav" could not be read (ENOENT).');
+    expect(await wavDamage(path.join(folder, 'Gone.wav'))).toEqual({ refused: '"Gone.wav" could not be read (ENOENT).' });
   });
 });

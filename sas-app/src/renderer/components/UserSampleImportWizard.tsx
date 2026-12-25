@@ -399,6 +399,14 @@ export const UserSampleImportWizard: React.FC = () => {
                   </ul>
                 </div>
               ) : null}
+              {result.notes?.length ? (
+                <div role="status" className="w-full max-w-sm max-h-32 overflow-y-auto text-left text-[11px] text-sas-muted">
+                  Imported, but look at these:
+                  <ul className="list-disc pl-4">
+                    {result.notes.map((what) => <li key={what} className="break-words">{what}</li>)}
+                  </ul>
+                </div>
+              ) : null}
 
               {/* Optional: make the imported drums the ONLY library (disable factory pack). */}
               {kind === 'drums' && !isWeb && !disableResult?.success && (

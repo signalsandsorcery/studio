@@ -135,6 +135,8 @@ export interface UserSampleImportResult {
   skippedDuplicates?: number;
   /** One sentence for each file that could not be read; the others are in the pack. */
   unreadable?: string[];
+  /** One sentence for each file that is in the pack although something is wrong with it: it is cut short. */
+  notes?: string[];
   error?: string;
 }
 

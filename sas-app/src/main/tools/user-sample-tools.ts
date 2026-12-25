@@ -195,7 +195,7 @@ export const user_sample_import: ToolDefinition = {
 WHEN TO USE: After user_sample_scan, once folderRoles maps each source folder to a target role/category. This is the "Import" button of the wizard.
 WHEN NOT TO USE: Without a prior scan — the scanId references a main-process scan cache (bounded; a stale scanId fails with "Scan expired", just re-run user_sample_scan).
 INPUTS: scanId (required — from user_sample_scan). packName (required — display name for the new pack). folderRoles (required object — sourceFolder → role, using values from the scan's validTargets; omit a folder to skip it). skipDuplicates=true (optional — drop files whose md5 already exists in an imported pack). analyzePitch=false (optional, instruments only — estimate root notes via detect-key for files that don't reveal one).
-OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skippedDuplicates, warnings } } and a pack:installed event. warnings names each file that could not be read; the others are imported. Failure → { error: 'consent_denied' } when the user cancels, or the service error (e.g. scan expired, nothing mapped).`,
+OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skippedDuplicates, warnings } } and a pack:installed event. warnings names each file that was left out because it could not be read, and each that was imported although it is cut short. Failure → { error: 'consent_denied' } when the user cancels, or the service error (e.g. scan expired, nothing mapped).`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -285,17 +285,18 @@ OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skip
             : 'Check the folderRoles map uses roles from the scan\'s validTargets and that at least one folder is mapped.',
         };
       }
+      const warnings = [...(result.unreadable ?? []).map((why) => `Left out: ${why}`), ...(result.notes ?? []).map((what) => `Imported: ${what}`)];
       return {
         success: true,
         action,
-        message: `Imported ${result.importedFiles ?? 0} file(s) as pack '${result.displayName ?? packName}'${result.unreadable?.length ? `. Left out: ${result.unreadable.join(' ')}` : ''}`,
+        message: `Imported ${result.importedFiles ?? 0} file(s) as pack '${result.displayName ?? packName}'${warnings.length ? `. ${warnings.join(' ')}` : ''}`,
         changes: {
           packId: result.packId,
           slug: result.slug,
           displayName: result.displayName,
           importedFiles: result.importedFiles,
           skippedDuplicates: result.skippedDuplicates,
-          ...(result.unreadable?.length ? { warnings: result.unreadable } : {}),
+          ...(warnings.length ? { warnings } : {}),
         },
         events: [makeDomainEvent('pack:installed', { packId: result.packId })],
         nextSteps: [

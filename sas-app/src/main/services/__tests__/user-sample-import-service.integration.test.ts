@@ -166,6 +166,19 @@ describe('a folder with FLAC files among the WAV files', () => {
     expect(again.groups.find(g => g.sourceFolder === 'Kicks')).toMatchObject({ fileCount: 4, duplicateCount: 2 });
   });
 
+  it('a WAV that is cut short comes in, with a word about it', async () => {
+    const source = folder({ 'Kicks/cut.wav': 'one sound', 'Kicks/dry.wav': 'two' });
+    const cut = path.join(source, 'Kicks', 'cut.wav');
+    const bytes = fs.readFileSync(cut);
+    bytes.writeUInt32LE(4000, 40);
+    fs.writeFileSync(cut, bytes);
+    const scan = await UserSampleImportService.scanSource(source, 'drums');
+    const result = await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Mixed', folderRoles: { Kicks: 'kick' }, skipDuplicates: true });
+    expect(result).toMatchObject({ success: true, importedFiles: 2, notes: [expect.stringMatching(/^"cut\.wav" is shorter than its header says: /)] });
+    expect(result.unreadable).toBeUndefined();
+    expect(fs.readFileSync(path.join(tmpUserData, 'user-samples', 'drums', 'mixed', 'kick', 'cut.wav'))).toEqual(bytes);
+  });
+
   it('an instrument from a FLAC names its WAV, and a damaged one leaves no folder', async () => {
     const { result, root, there } = await take('instruments', { 'Pianos/Bell C3.flac': 'bell', 'Pianos/hurt.flac': 'broken' }, { Pianos: 'pianos' });
     expect(result).toMatchObject({ success: true, importedFiles: 1, unreadable: [expect.stringContaining('hurt.flac')] });
@@ -180,9 +193,10 @@ describe('a folder with FLAC files among the WAV files', () => {
     ['none can be read', 'broken', /^Nothing was imported\. "a\.flac" is damaged/],
     ['the disk is full', 'no room', /not enough room on the disk/],
   ])('%s: the library stays as it was', async (_what, sound, words) => {
-    const { result, there } = await take('drums', { 'Kicks/a.flac': sound, ...(sound === 'no room' ? { 'Kicks/b.wav': 'b' } : {}) }, { Kicks: 'kick' });
+    const { result, there } = await take('drums', { 'Kicks/a.flac': sound, ...(sound === 'no room' ? Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Kicks/b${i}.wav`, `b${i}`])) : {}) }, { Kicks: 'kick' });
     expect(result).toEqual({ success: false, error: expect.stringMatching(words) });
     expect(there).toEqual([]);
+    await new Promise(done => setTimeout(done, 50)); // a copy that still ran would make the folder again
     expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums')).filter(f => f.startsWith('.staging'))).toEqual([]);
   });
 });

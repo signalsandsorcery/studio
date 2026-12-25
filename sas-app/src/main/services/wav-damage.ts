@@ -1,7 +1,7 @@
 /**
  * Whether a WAV file can be used, by its header and its length alone: no sound is read, so a folder of them costs little.
- * It refuses only what the engine would refuse or play in part. A size left open by a program that wrote as it went, 64-bit
- * samples and chunks of any kind are fine.
+ * It refuses only what the engine would refuse or play as silence. One that is cut short plays as far as it goes: it is used,
+ * and the person is told. A size left open by a program that wrote as it went, 64-bit samples and chunks of any kind are fine.
  */
 import { open } from 'fs/promises';
 import * as path from 'path';
@@ -11,15 +11,17 @@ const OPEN_ENDED = 0x7fff0000;
 /** A file may miss this much of its last second, in parts of a second: nobody hears it. */
 const MAY_MISS = 0.01;
 
-/** One sentence for the person who chose the file, or null when it is whole. */
-export async function wavDamage(file: string): Promise<string | null> {
+/** `refused`: why the file cannot be used. `note`: what to say of one that can. Each is one sentence for the person who chose it. */
+export interface WavState { refused?: string; note?: string }
+
+export async function wavDamage(file: string): Promise<WavState> {
   const name = `"${path.basename(file)}"`;
-  const broken = `${name} is damaged: it has no header that can be read. Copy or download it again.`;
+  const broken = { refused: `${name} is damaged: it has no header that can be read. Copy or download it again.` };
   let handle: Awaited<ReturnType<typeof open>>;
   try {
     handle = await open(file, 'r');
   } catch (error) {
-    return `${name} could not be read (${(error as NodeJS.ErrnoException).code ?? 'unknown'}).`;
+    return { refused: `${name} could not be read (${(error as NodeJS.ErrnoException).code ?? 'unknown'}).` };
   }
   try {
     const { size } = await handle.stat();
@@ -30,7 +32,7 @@ export async function wavDamage(file: string): Promise<string | null> {
     const head = await at(0, 12);
     const [kind, form] = [head.toString('latin1', 0, 4), head.toString('latin1', 8, 12)];
     // Large WAVs keep their length elsewhere, and an AIFF may bear this name: the engine reads both.
-    if ((kind === 'RF64' && form === 'WAVE') || (kind === 'FORM' && form.startsWith('AIF'))) return null;
+    if ((kind === 'RF64' && form === 'WAVE') || (kind === 'FORM' && form.startsWith('AIF'))) return {};
     if (kind !== 'RIFF' || form !== 'WAVE') return broken;
     let perSecond = 0;
     let sound: { said: number; there: number } | null = null;
@@ -47,13 +49,13 @@ export async function wavDamage(file: string): Promise<string | null> {
       offset += 8 + length + (length % 2);
     }
     if (!perSecond || !sound) return broken;
-    if (!sound.there) return `${name} holds no sound.`;
+    if (!sound.there) return { refused: `${name} holds no sound.` };
     if (sound.said < OPEN_ENDED && sound.said - sound.there > perSecond * MAY_MISS) {
-      return `${name} is damaged: only ${Math.floor((sound.there / sound.said) * 100)}% of its sound is there. Copy or download it again.`;
+      return { note: `${name} is shorter than its header says: ${Math.floor((sound.there / sound.said) * 100)}% of its sound is there.` };
     }
-    return null;
+    return {};
   } catch (error) {
-    return `${name} could not be read (${(error as NodeJS.ErrnoException).code ?? 'unknown'}).`;
+    return { refused: `${name} could not be read (${(error as NodeJS.ErrnoException).code ?? 'unknown'}).` };
   } finally {
     await handle.close();
   }
