@@ -412,6 +412,7 @@ describe('the input level', () => {
     expect(await asked()).toBeLessThanOrEqual(1);
     hidden.mockReturnValue(false);
     document.dispatchEvent(new Event('visibilitychange'));
+    await studio.settle();
     expect(await asked()).toBeGreaterThan(4);
   });
 

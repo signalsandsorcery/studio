@@ -14,7 +14,7 @@ function world(over: Partial<OutputLossFollowDeps> = {}): { d: OutputLossFollowD
     playing: async () => false,
     defaultName: async () => 'Speakers',
     switched: jest.fn(),
-    toast: (t) => toasts.push(t.message),
+    toast: (t) => void toasts.push(t.message ?? ''),
     wait: async (ms) => {
       clock.t += ms;
     },
@@ -80,6 +80,19 @@ describe('after the output was lost, a user who follows the system default hears
   it('says nothing when the window followed a moved default first', async () => {
     const w = world({ useSystemDefault: async () => ({ ok: true, data: { success: true, switched: false, deviceName: 'Speakers' } }) });
     expect(await new OutputLossFollow(w.d).onLost()).toBe(false);
+    expect(w.toasts).toEqual([]);
+  });
+});
+
+describe('an engine that does not tell of unplugged headphones', () => {
+  it('leaves everything as it was: nothing is asked of it, nothing is shown, and a moved default is followed', async () => {
+    const asked = { useSystemDefault: jest.fn(), follows: jest.fn(async () => true) };
+    const w = world({ ...asked, playing: async () => true } as unknown as Partial<OutputLossFollowDeps>);
+    const follow = jest.fn();
+    await new OutputLossFollow(w.d).onDefaultChanged(follow);
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(asked.useSystemDefault).not.toHaveBeenCalled();
+    expect(asked.follows).not.toHaveBeenCalled();
     expect(w.toasts).toEqual([]);
   });
 });

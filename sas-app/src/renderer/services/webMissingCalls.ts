@@ -45,6 +45,7 @@ export const WEB_ABSENT_CALLS: readonly string[] = [
   'pluginScan.onProgress', 'bulkAdd.onProgress', 'bulkAdd.onTracksPlanned', 'bulkAdd.onTrackUpdate', 'chatPlugin.onEvent',
   'synthTrack.onSynthTracksLoaded', 'engine.onTrackAssignedToDeck', 'engine.removeAllListeners', 'scanner.removeListeners',
   'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus',
+  'fileMenu.onExportSong', // a browser has no menu bar of the app
 ];
 
 /** Gives `api` a refusal for each missing call. One that it has is never replaced. */

@@ -4,11 +4,11 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { inAppPreviewLimitations, PREVIEW_SETTINGS_SECTION } from '../../src/shared/preview/preview-limitations';
-import { project, SYNTH, type Studio } from '../flows/studio-page';
+import { project, SYNTH } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { standIn, standInInput } from './stand-in-input';
-import { compose, panel, PARTS, tool } from './tones';
+import { compose, panel, PARTS, tool, type Studio } from './tones';
 
 /** Settings, Diagnostics: the bundle a musician hands over holds what the engine did, and none of their names unless they say so. */
 test.describe('Diagnostics in a disposable desktop profile', () => {

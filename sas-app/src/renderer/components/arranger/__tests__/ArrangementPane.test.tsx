@@ -206,7 +206,7 @@ describe('header', () => {
     await screen.findByTestId('arrangement-mode');
     act(() => choose());
     expect(onShowArranger).toHaveBeenCalled();
-    expect(await screen.findByTestId('export-song')).toBeChecked();
+    expect((await screen.findByTestId('export-song') as HTMLInputElement).checked).toBe(true);
     pane.unmount();
 
     currentView = viewOf({ doc: null, selectedId: null, arrangements: [] });

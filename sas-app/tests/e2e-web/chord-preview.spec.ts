@@ -19,10 +19,10 @@ for (const trailingSlash of [false, true]) {
     await page.addInitScript(() => {
       const taps: AnalyserNode[] = [];
       const connect = AudioNode.prototype.connect;
-      AudioNode.prototype.connect = function (destination: AudioNode | AudioParam, ...args: number[]) {
+      AudioNode.prototype.connect = function (this: AudioNode, destination: AudioNode | AudioParam, ...args: number[]) {
         if (destination instanceof AudioDestinationNode) {
           const tap = (this.context as AudioContext).createAnalyser();
-          connect.call(this, tap);
+          Reflect.apply(connect, this, [tap]);
           taps.push(tap);
         }
         return Reflect.apply(connect, this, [destination, ...args]);
