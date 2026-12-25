@@ -1,8 +1,11 @@
 /**
- * Browser-mode Web Poly Synth preset selector for synth/bass/pad/keys/arp/ensemble panels.
+ * Browser-mode preset selector for synth/bass/pad/arp/ensemble panels.
+ * Defaults to Surge XT WASM factory presets with role-aware category ordering
+ * whenever the Surge catalog is loaded; falls back cleanly to Web Poly Synth
+ * when Surge assets are unavailable (e.g., standalone dev build or unit tests).
  * Strictly gated on browser audio engine presence so Electron UI is 100% untouched.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   WEB_SYNTH_CATEGORIES,
   getWebSynthPresetById,
@@ -10,6 +13,14 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { isBrowserAudioActive } from '../services/browserConnectionStatus';
+import {
+  getSurgeCategories,
+  getSurgePresetById,
+  getSurgePresets,
+  isSurgeAvailable,
+  resolveDefaultSurgePreset,
+  surgePreferredCategories,
+} from '../services/browserSurgePresets';
 
 const SYNTH_CAPABLE_PLUGINS = new Set([
   '@signalsandsorcery/synth-generator',
@@ -41,6 +52,15 @@ export function BrowserWebSynthPresetPicker({
   const [tracks, setTracks] = useState<BrowserPluginTrackRow[]>([]);
   const [selectedTrackId, setSelectedTrackId] = useState<string>('');
   const [previewing, setPreviewing] = useState(false);
+  const [surgeReady, setSurgeReady] = useState(() => isSurgeAvailable());
+
+  useEffect(() => {
+    const onSurgeReady = () => setSurgeReady(isSurgeAvailable());
+    window.addEventListener('sas:surge-catalog-ready', onSurgeReady);
+    return () => {
+      window.removeEventListener('sas:surge-catalog-ready', onSurgeReady);
+    };
+  }, []);
 
   const refreshTracks = useCallback(async () => {
     if (!eligible) return;
@@ -75,18 +95,44 @@ export function BrowserWebSynthPresetPicker({
     };
   }, [eligible, isExpanded, pluginId, refreshTracks]);
 
+  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
+  const useSurge = surgeReady && isSurgeAvailable();
+
+  const orderedSurgeCategories = useMemo(() => {
+    if (!useSurge) return [];
+    const all = getSurgeCategories();
+    const preferred = surgePreferredCategories(pluginId, activeTrack?.role ?? null);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of preferred) {
+      if (all.includes(c) && !seen.has(c)) {
+        seen.add(c);
+        out.push(c);
+      }
+    }
+    for (const c of all) {
+      if (!seen.has(c)) out.push(c);
+    }
+    return out;
+  }, [useSurge, pluginId, activeTrack?.role]);
+
   if (!eligible || !isExpanded || tracks.length === 0) {
     return null;
   }
 
-  const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
   const rawPresetId =
     activeTrack?.meta && typeof activeTrack.meta.presetId === 'string'
       ? activeTrack.meta.presetId
       : undefined;
-  const resolvedPreset =
-    getWebSynthPresetById(rawPresetId) ??
-    resolveDefaultWebSynthPreset(pluginId, activeTrack?.role ?? null);
+
+  const resolvedSurge = useSurge
+    ? (getSurgePresetById(rawPresetId) ?? resolveDefaultSurgePreset(pluginId, activeTrack?.role ?? null))
+    : null;
+  const resolvedWeb =
+    !resolvedSurge
+      ? (getWebSynthPresetById(rawPresetId) ?? resolveDefaultWebSynthPreset(pluginId, activeTrack?.role ?? null))
+      : null;
+  const resolvedId = resolvedSurge?.id ?? resolvedWeb?.id ?? '';
 
   const handlePresetChange = async (nextPresetId: string): Promise<void> => {
     const invoke = window.electronAPI?.pluginHost?.invoke;
@@ -112,10 +158,10 @@ export function BrowserWebSynthPresetPicker({
 
   const handlePreview = async (): Promise<void> => {
     const invoke = window.electronAPI?.pluginHost?.invoke;
-    if (typeof invoke !== 'function') return;
+    if (typeof invoke !== 'function' || !resolvedId) return;
     setPreviewing(true);
     try {
-      await invoke(pluginId, 'previewPreset', [resolvedPreset.id], activeSceneId);
+      await invoke(pluginId, 'previewPreset', [resolvedId], activeSceneId);
     } catch {
       // Non-fatal
     } finally {
@@ -128,8 +174,11 @@ export function BrowserWebSynthPresetPicker({
       data-testid="web-synth-preset-picker"
       className="mx-2 mb-2 px-2.5 py-2 rounded-sm border border-sas-border/60 bg-sas-surface/70 flex flex-wrap items-center gap-2 text-xs min-w-0"
     >
-      <span className="text-[10px] uppercase tracking-wider text-sas-muted shrink-0">
-        Web Synth
+      <span
+        data-testid="web-synth-engine-label"
+        className="text-[10px] uppercase tracking-wider text-sas-muted shrink-0"
+      >
+        {resolvedSurge ? 'Surge XT' : 'Web Synth'}
       </span>
 
       {tracks.length > 1 && (
@@ -150,22 +199,32 @@ export function BrowserWebSynthPresetPicker({
 
       <select
         data-testid="web-synth-preset-select"
-        aria-label="Web Synth Preset"
-        value={resolvedPreset.id}
+        aria-label={resolvedSurge ? 'Surge XT Preset' : 'Web Synth Preset'}
+        value={resolvedId}
         onChange={(e) => {
           void handlePresetChange(e.target.value);
         }}
         className="flex-1 min-w-0 bg-sas-bg border border-sas-border rounded-sm px-2 py-1 text-xs text-sas-text"
       >
-        {WEB_SYNTH_CATEGORIES.map((category) => (
-          <optgroup key={category} label={category.toUpperCase()}>
-            {getWebSynthPresets(category).map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                [{preset.category}] {preset.name}
-              </option>
+        {resolvedSurge
+          ? orderedSurgeCategories.map((category) => (
+              <optgroup key={category} label={category.toUpperCase()}>
+                {getSurgePresets(category).map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    [{preset.displayCategory}] {preset.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))
+          : WEB_SYNTH_CATEGORIES.map((category) => (
+              <optgroup key={category} label={category.toUpperCase()}>
+                {getWebSynthPresets(category).map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    [{preset.category}] {preset.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
-          </optgroup>
-        ))}
       </select>
 
       <button

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserWebSynthPresetPicker } from '../BrowserWebSynthPresetPicker';
 import { BrowserPluginStateStore } from '../../services/browserPluginState';
+import { useSurgeManifestForTests } from '../../services/browserSurgePresets';
 
 describe('BrowserWebSynthPresetPicker', () => {
   const origBrowserAudio = (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__;
@@ -152,5 +153,65 @@ describe('BrowserWebSynthPresetPicker', () => {
     const select2 = (await screen.findByTestId('web-synth-preset-select')) as HTMLSelectElement;
     expect(select2.value).toBe('bass-acid-saw');
     expect(reloadedStore.getSceneTracks(bassId, 'scene-1')[0].id).toBe(created.id);
+  });
+
+  it('defaults to Surge XT factory presets with role-ordered categories when Surge catalog is loaded', async () => {
+    useSurgeManifestForTests({
+      schemaVersion: 1,
+      assets: {},
+      presets: [
+        { id: 'factory/basses/attacky', name: 'Attacky', folder: 'Basses', category: 'Bass', role: 'bass', fxpPath: 'patches_factory/Basses/Attacky.fxp', shuffleEligible: true },
+        { id: 'factory/basses/deep-end', name: 'Deep end', folder: 'Basses', category: 'Bass', role: 'bass', fxpPath: 'patches_factory/Basses/Deep end.fxp', shuffleEligible: true },
+        { id: 'factory/leads/asymptote', name: 'Asymptote', folder: 'Leads', category: 'Monosynth', role: 'lead', fxpPath: 'patches_factory/Leads/Asymptote.fxp', shuffleEligible: true },
+      ],
+    });
+    try {
+      const bassId = '@signalsandsorcery/bass-generator';
+      const store = new BrowserPluginStateStore();
+      const created = store.addTrack(bassId, { name: 'Bass 1', role: 'bass' }, 'scene-1');
+      const invokeMock = jest.fn(async (pid: string, method: string, args: unknown[] = [], sid?: string | null) => {
+        if (method === 'previewPreset') return { success: true, presetId: args[0] };
+        return store.invoke(pid, method, args, sid).result;
+      });
+      (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+      (window as unknown as { electronAPI?: unknown }).electronAPI = { pluginHost: { invoke: invokeMock } };
+
+      render(
+        <BrowserWebSynthPresetPicker
+          pluginId={bassId}
+          activeSceneId="scene-1"
+          isExpanded={true}
+        />,
+      );
+
+      expect((await screen.findByTestId('web-synth-engine-label')).textContent).toBe('Surge XT');
+      const select = (await screen.findByTestId('web-synth-preset-select')) as HTMLSelectElement;
+      expect(select.value).toBe('surge:factory/basses/attacky');
+      // Mapped category (BASSES) appears before unmapped categories (LEADS)
+      const groups = Array.from(select.querySelectorAll('optgroup')).map((g) => g.getAttribute('label'));
+      expect(groups).toEqual(['BASSES', 'LEADS']);
+
+      fireEvent.change(select, { target: { value: 'surge:factory/basses/deep-end' } });
+      await waitFor(() => {
+        expect(invokeMock).toHaveBeenCalledWith(
+          bassId,
+          'updateTrack',
+          [created.id, { meta: { presetId: 'surge:factory/basses/deep-end' } }],
+          'scene-1',
+        );
+      });
+
+      fireEvent.click(screen.getByTestId('web-synth-preset-preview'));
+      await waitFor(() => {
+        expect(invokeMock).toHaveBeenCalledWith(
+          bassId,
+          'previewPreset',
+          ['surge:factory/basses/deep-end'],
+          'scene-1',
+        );
+      });
+    } finally {
+      useSurgeManifestForTests(null);
+    }
   });
 });

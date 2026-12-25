@@ -1,5 +1,6 @@
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { isSurgeAvailable, shuffleSurgePreset } from './browserSurgePresets';
 import { browserStorageKey } from './browserClerkLoader';
 import { trackNameFor } from './browserTrackNames';
 import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
@@ -1076,13 +1077,26 @@ export class BrowserPluginStateStore {
       case 'shufflePreset': {
         const track = this.getTrackInfo(pluginId, String(args[0]), activeSceneId);
         if (!track) throw new Error('This track is not in the scene any more.');
+        const excluded = Array.isArray(args[1]) ? args[1].filter((n): n is string => typeof n === 'string') : [];
+        if (isSurgeAvailable()) {
+          const opts = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { category?: unknown };
+          const next = shuffleSurgePreset({
+            pluginId,
+            role: track.role,
+            currentId: typeof track.meta?.presetId === 'string' ? track.meta.presetId : null,
+            excludeNames: excluded,
+            category: typeof opts.category === 'string' ? opts.category : null,
+          });
+          this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
+          return { handled: true, result: { presetName: next.name, presetCategory: next.displayCategory } };
+        }
         const fallback = resolveDefaultWebSynthPreset(pluginId, track.role);
         const current = getWebSynthPresetById(String(track.meta?.presetId ?? '')) ?? fallback;
         // The shared SDK owns the history and retries on category exhaustion.
-        const excluded = new Set(Array.isArray(args[1]) ? args[1] : []);
+        const excludedSet = new Set(excluded);
         const others = getWebSynthPresets(fallback.category).filter(p => p.id !== current.id);
         if (!others.length) throw new Error('There is no other sound of this kind to change to.');
-        const choices = others.filter(p => !excluded.has(p.name));
+        const choices = others.filter(p => !excludedSet.has(p.name));
         // The panels know these words (`isExhaustedError`): every sound was tried, so they ask again from the start.
         if (!choices.length) throw new Error('No presets available: every sound of this kind was tried.');
         const next = choices[Math.floor(Math.random() * choices.length)];

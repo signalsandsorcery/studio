@@ -7,4 +7,6 @@ export const BUS_SHAPE_WORKLET = `${PAGE_HOME}bus-shape/worklet.js?v=7754fb9f`;
 export const FX_RACK_WORKLET = `${PAGE_HOME}fx-rack/worklet.js?v=f33d5dd5`;
 export const LOAD_WATCH_WORKLET = `${PAGE_HOME}load-watch/worklet.js?v=a28bfcd5`;
 export const RECORDER_WORKLET = `${PAGE_HOME}recorder/worklet.js?v=c8b292ce`;
+export const SURGE_ENGINE_WORKLET = `${PAGE_HOME}surge/plugins/surge_headless.worklet.mjs`;
+export const SURGE_WORKLET = `${PAGE_HOME}surge/worklet.js?v=2b518b8b`;
 export const TRACK_RENDER = `${PAGE_HOME}track-render/render.js?v=4739d171`;

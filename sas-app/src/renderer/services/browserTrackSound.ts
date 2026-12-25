@@ -10,7 +10,14 @@
  * returned refusal would read as success.
  */
 
-import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { getWebSynthPresetById, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
+import {
+  getSurgePresetById,
+  isSurgeAvailable,
+  isSurgePresetId,
+  resolveDefaultSurgePreset,
+  SURGE_INSTRUMENT_ID,
+} from './browserSurgePresets';
 import { PluginError, type InstrumentZone, type PluginSynthInfo, type TrackSoundSnapshot } from '../../shared/types/plugin-sdk.types';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
 import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb';
@@ -33,9 +40,19 @@ export const soundFamily = (pluginId: string): 'synth' | 'drum' | 'instrument' |
   Object.prototype.hasOwnProperty.call(SOUND_FAMILY, pluginId) ? SOUND_FAMILY[pluginId] : null;
 
 /** The preset a synth track plays: the one saved on it, else the panel's default. */
-function presetOf(track: BrowserPluginTrack): WebSynthPreset {
+function activeSynthId(): string {
+  return isSurgeAvailable() ? SURGE_INSTRUMENT_ID : WEB_SYNTH_ID;
+}
+
+function presetOf(track: BrowserPluginTrack): { id: string; name: string } {
   const saved = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
-  return getWebSynthPresetById(saved) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+  if (isSurgeAvailable()) {
+    const surge = (isSurgePresetId(saved) ? getSurgePresetById(saved) : null)
+      ?? resolveDefaultSurgePreset(track.pluginId, track.role);
+    if (surge) return { id: surge.id, name: surge.name };
+  }
+  const web = getWebSynthPresetById(saved) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+  return { id: web.id, name: web.name };
 }
 
 export function encodePresetState(presetId: string): string {
@@ -43,11 +60,16 @@ export function encodePresetState(presetId: string): string {
 }
 
 /** The preset a state names, or null for a state this synth cannot read (another plugin's, or damaged). */
-export function decodePresetState(state: string): WebSynthPreset | null {
+export function decodePresetState(state: string): { id: string; name: string } | null {
   try {
     const read = JSON.parse(atob(state)) as { format?: unknown; version?: unknown; presetId?: unknown } | null;
     if (read?.format !== STATE_FORMAT || read.version !== 1 || typeof read.presetId !== 'string') return null;
-    return getWebSynthPresetById(read.presetId);
+    if (isSurgePresetId(read.presetId)) {
+      const surge = getSurgePresetById(read.presetId);
+      return surge ? { id: surge.id, name: surge.name } : null;
+    }
+    const web = getWebSynthPresetById(read.presetId);
+    return web ? { id: web.id, name: web.name } : null;
   } catch {
     return null;
   }
@@ -117,12 +139,13 @@ export class BrowserTrackSound {
         const track = this.ownedTrack(pluginId, args[0]);
         if (typeof args[1] !== 'string' || !args[1]) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');
         // The synth every synth track has answers its index, as the same instrument does on Desktop.
-        return args[1] === WEB_SYNTH_ID && soundFamily(track.pluginId) === 'synth' ? 0 : unavailable('Loading a plugin');
+        const allowed = args[1] === WEB_SYNTH_ID || args[1] === DEFAULT_INSTRUMENT_ID || args[1] === 'surge-xt';
+        return allowed && soundFamily(track.pluginId) === 'synth' ? 0 : unavailable('Loading a plugin');
       }
       case 'setTrackInstrument': {
         const track = this.ownedTrack(pluginId, args[0]);
         // Panels name the instrument a track has anyway by Desktop's name for it.
-        const own = args[1] === WEB_SYNTH_ID || args[1] === DEFAULT_INSTRUMENT_ID;
+        const own = args[1] === WEB_SYNTH_ID || args[1] === DEFAULT_INSTRUMENT_ID || args[1] === 'surge-xt';
         return own && soundFamily(track.pluginId) === 'synth' ? undefined : unavailable('Loading a plugin');
       }
       case 'removePlugin':
@@ -176,7 +199,15 @@ export class BrowserTrackSound {
     }
     // Drums and sampled instruments keep their sound as sample paths: there is no plug-in state to list for them.
     if (soundFamily(track.pluginId) !== 'synth') return [];
-    return [{ index: 0, name: 'Web Poly Synth', type: 'Internal', enabled: true, role: 'instrument', instrumentId: WEB_SYNTH_ID }];
+    const instrumentId = activeSynthId();
+    return [{
+      index: 0,
+      name: instrumentId === SURGE_INSTRUMENT_ID ? 'Surge XT' : 'Web Poly Synth',
+      type: instrumentId === SURGE_INSTRUMENT_ID ? 'WASM' : 'Internal',
+      enabled: true,
+      role: 'instrument',
+      instrumentId,
+    }];
   }
 
   private ownedTrack(pluginId: string, trackId: unknown): BrowserPluginTrack {
@@ -230,7 +261,7 @@ export class BrowserTrackSound {
     if (family === 'synth') {
       if (soundFamily(track.pluginId) !== 'synth') return null;
       const preset = presetOf(track);
-      return { kind: 'preset', state: encodePresetState(preset.id), label: preset.name, stateType: 'raw', instrumentId: WEB_SYNTH_ID };
+      return { kind: 'preset', state: encodePresetState(preset.id), label: preset.name, stateType: 'raw', instrumentId: activeSynthId() };
     }
     const saved = (key: string): unknown => this.host.store.get(pluginId, `track:${String(dbId)}:${key}`, track.sceneId);
     if (family === 'drum') {

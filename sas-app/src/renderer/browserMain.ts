@@ -2,6 +2,7 @@ import './styles/index.css';
 import { areVisitorSongsKept, initBrowserClerk } from './services/browserClerkLoader';
 import { grimoireLoadError, initGrimoire } from './services/browserGrimoireControl';
 import { initSamplerCatalog } from './services/browserGrimoireSampler';
+import { initSurgeCatalog } from './services/browserSurgePresets';
 
 /** A notice the musician can see even before the app's toast host mounts. */
 function showNotice(testId: string, text: string) {
@@ -77,6 +78,7 @@ async function startBrowserStudio() {
   await Promise.all([initBrowserClerk(true).finally(signInAnswered), import.meta.env.VITE_STUDIO_SAMPLER === '1' && Promise.all([
     initGrimoire().catch(() => console.warn('Grimoire WASM unavailable:', grimoireLoadError())),
     initSamplerCatalog(),
+    initSurgeCatalog().catch(() => false),
   ])]);
   try {
     await import('./main');

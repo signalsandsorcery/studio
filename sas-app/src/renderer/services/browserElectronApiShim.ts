@@ -16,6 +16,16 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
+import {
+  getSurgeCategories,
+  getSurgePresetById,
+  getSurgePresets,
+  isSurgeAvailable,
+  isSurgePresetId,
+  resolveDefaultSurgePreset,
+  SURGE_INSTRUMENT_ID,
+} from './browserSurgePresets';
+import { auditionSurgePreset } from './browserSurgeSynth';
 import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
@@ -3441,8 +3451,10 @@ function createBrowserElectronAPI() {
           const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
           const sid = activeSceneId ?? existingTrack?.sceneId;
           if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
-          const presetId = pluginId.includes('drum') ? 'web-drum-kit'
-            : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
+          const presetId = pluginId.includes('drum')
+            ? 'web-drum-kit'
+            : (isSurgeAvailable() ? resolveDefaultSurgePreset(pluginId, existingTrack.role)?.id : null)
+              ?? resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
           await session.write(() => {
             const beforeNotes = stateStore.captureTrack(pluginId, trackId, sid);
             stateStore.writeClip(pluginId, sid, trackId, clip, presetId);
@@ -3468,11 +3480,21 @@ function createBrowserElectronAPI() {
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
-          return getWebSynthPresetCategories();
+          return isSurgeAvailable() ? getSurgeCategories() : getWebSynthPresetCategories();
         }
         if (method === 'getPluginPresets') {
           const category = typeof args?.[0] === 'string' ? args[0] : typeof args?.[1] === 'string' ? args[1] : null;
           const saved = presets.list(String(pluginId), category ?? undefined);
+          if (isSurgeAvailable()) {
+            return [...getSurgePresets(category).map((p) => ({
+              id: p.id,
+              name: p.name,
+              category: p.displayCategory,
+              description: p.description,
+              pluginId: SURGE_INSTRUMENT_ID,
+              format: 'wasm',
+            })), ...saved];
+          }
           return [...getWebSynthPresets(category).map((p) => ({
             id: p.id,
             name: p.name,
@@ -3483,6 +3505,22 @@ function createBrowserElectronAPI() {
           })), ...saved];
         }
         if (method === 'getAvailableInstruments') {
+          if (isSurgeAvailable()) {
+            const defaultSurge = resolveDefaultSurgePreset(pluginId);
+            return [
+              {
+                id: SURGE_INSTRUMENT_ID,
+                pluginId: SURGE_INSTRUMENT_ID,
+                name: 'Surge XT',
+                manufacturer: 'Surge Synth Team',
+                type: 'synth',
+                format: 'wasm',
+                isDefault: true,
+                defaultPresetId: defaultSurge?.id ?? null,
+                presetCount: getSurgePresets().length,
+              },
+            ];
+          }
           const defaultPreset = resolveDefaultWebSynthPreset(pluginId);
           return [
             {
@@ -3503,11 +3541,15 @@ function createBrowserElectronAPI() {
           const ctx = audioEngine.ensureContext();
           const out = ctx?.destination ?? null;
           if (usesGrimoire() && ctx) {
+            if (isSurgePresetId(presetId) || (isSurgeAvailable() && !getWebSynthPresetById(presetId))) {
+              const resolvedId = await auditionSurgePreset(ctx, presetId);
+              return { success: true, presetId: resolvedId };
+            }
             await auditionGrimoire(ctx, presetId);
             return { success: true, presetId: getWebSynthPresetById(presetId)?.id ?? null };
           }
           const scheduled = auditionWebSynthPreset(ctx, out, presetId);
-          return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
+          return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? getSurgePresetById(presetId)?.id ?? null };
         }
         if (method === 'getHostCapabilities') return { projectKind: 'core', unsupported: [...WEB_UNSUPPORTED_CALLS], revision: 1 };
         return answerUnbuiltPanelCall(String(method));

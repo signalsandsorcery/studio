@@ -8,6 +8,13 @@ import { BrowserFreezePlayback } from './browserFreezePlayback';
 import { parseOwnSound } from '../../shared/audio/own-sounds';
 import { readTrackAudio } from './browserSamples';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import {
+  getSurgePresetById,
+  isSurgeAvailable,
+  isSurgePresetId,
+  resolveDefaultSurgePreset,
+} from './browserSurgePresets';
+import { auditionSurgePreset, createSurgeVoice } from './browserSurgeSynth';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { PAGE_HOME } from './browserWorklets';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
@@ -119,7 +126,7 @@ const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading 
 /** The list of sounds never came, and this track needs it. */
 function lacksSound(track: TrackControlState): boolean {
   const id = voiceId(track);
-  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || parseOwnSound(id)));
+  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || isSurgePresetId(id) || parseOwnSound(id)));
 }
 /** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
 async function findSound(track: TrackControlState): Promise<string | undefined> {
@@ -196,6 +203,11 @@ function voiceId(t: TrackControlState) {
     const path = matches[t.presetId?.endsWith('-bright') ? 1 : 0] ?? matches[0];
     return path ? presetForSample(path, 'drums') : undefined;
   }
+  if (isSurgeAvailable()) {
+    const surgePreset = (isSurgePresetId(t.presetId) ? getSurgePresetById(t.presetId) : null)
+      ?? resolveDefaultSurgePreset(t.pluginId, t.role);
+    if (surgePreset) return surgePreset.id;
+  }
   return (getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
 }
 
@@ -215,17 +227,20 @@ function close(v: Voice) {
 async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
   if (sound?.own) {
     const bytes = await readTrackAudio({ sha256: sound.own, storage: 'opfs' });
-    return { synth, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
+    return { synth, surgePresetId: undefined as string | undefined, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
   }
   const bytes = sound?.pack ? await bytesFor(sound.pack) : undefined;
   const zones = sound?.pack && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
     ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
-  return { synth, drums: sound?.pack?.category === 'drums', zones };
+  return { synth, surgePresetId: undefined as string | undefined, drums: sound?.pack?.category === 'drums', zones };
 }
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
   const id = await findSound(track);
+  if (isSurgePresetId(id) && isSurgeAvailable()) {
+    return { synth: undefined, surgePresetId: id, drums: false, zones: [] };
+  }
   const preset = getWebSynthPresetById(id);
   const sound = soundOf(id);
   if (!sound && !preset) throw soundMissing();
@@ -268,6 +283,10 @@ export async function trackVoiceId(track: TrackControlState): Promise<string> {
 
 /** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
 export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+  if (isSurgePresetId(id) && isSurgeAvailable()) {
+    const voice = await createSurgeVoice(ctx, id);
+    return { ...voice, close: () => close(voice) };
+  }
   const sound = soundOf(id);
   const patch = getWebSynthPresetById(id);
   if (!sound && !patch) throw soundMissing();
@@ -276,6 +295,10 @@ export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ n
 }
 
 export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
+  if (isSurgePresetId(presetId) || (isSurgeAvailable() && !getWebSynthPresetById(presetId))) {
+    await auditionSurgePreset(ctx, presetId);
+    return;
+  }
   const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
   await ctx.resume();
   const voice = await createVoice(ctx, undefined, patch);
@@ -377,12 +400,14 @@ export class BrowserSamplers {
   private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
     let slot = this.slots.get(key);
     if (!slot) {
-      const sound = soundOf(id);
-      const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
-      if (!sound && !patch) throw soundMissing();
+      const surgeId = key !== clickId && isSurgePresetId(id) && isSurgeAvailable() ? id : null;
+      const sound = surgeId ? undefined : soundOf(id);
+      const patch = surgeId ? null : (key === clickId ? clickPatch : getWebSynthPresetById(id));
+      if (!surgeId && !sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
       this.slots.set(key, next);
-      next.ready = createVoice(ctx, sound, patch ?? undefined).then(voice => {
+      const making = surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined);
+      next.ready = making.then(voice => {
         if (this.slots.get(key) !== next) close(voice);
         else next.voice = voice;
       }).catch(error => {
