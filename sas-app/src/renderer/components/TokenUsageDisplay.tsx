@@ -9,9 +9,11 @@ import { plainError } from '../../shared/plain-error';
 
 interface TokenUsageDisplayProps {
   className?: string;
+  /** Without an account there is nothing to read, and nothing went wrong. */
+  signedIn?: boolean;
 }
 
-export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className }) => {
+export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className, signedIn = true }) => {
   const [usage, setUsage] = useState<TokenUsageInfo | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,8 +38,16 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className 
   };
 
   useEffect(() => {
-    fetchUsage();
-  }, []);
+    if (signedIn) fetchUsage();
+  }, [signedIn]);
+
+  if (!signedIn) {
+    return (
+      <div className={className}>
+        <p className="text-sm text-gray-400">Sign in to see how many tokens you have used.</p>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

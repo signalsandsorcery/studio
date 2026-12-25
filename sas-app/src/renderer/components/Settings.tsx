@@ -49,7 +49,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
 
   const dispatch = useAppDispatch();
   const toolPortTaken = useToolPortNotice(isOpen);
-  const { clerkUser } = useAppSelector((state) => state.auth);
+  const { clerkUser, profileCheckFailure } = useAppSelector((state) => state.auth);
 
   const handleLogout = async () => {
     try {
@@ -228,7 +228,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
 
           {/* Token Usage Section */}
           <CollapsibleSection title="AI Token Usage" defaultOpen={false}>
-            <TokenUsageDisplay />
+            <TokenUsageDisplay signedIn={Boolean(clerkUser) || profileCheckFailure !== 'no_token'} />
           </CollapsibleSection>
 
           {!isBrowserMode && (

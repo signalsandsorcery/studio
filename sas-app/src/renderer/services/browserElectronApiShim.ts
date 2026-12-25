@@ -2260,8 +2260,9 @@ function createBrowserElectronAPI() {
           return { success: false, error: 'unauthenticated', errorCategory: 'no_token' };
         }
         try {
-          const data = await studioFetch('/v1/me/usage');
-          return { success: true, data };
+          // The service wraps the tokens beside the audio; Settings reads them flat, as Desktop's main process gives them.
+          const { tier, tier_display_name, tokens } = await studioFetch('/v1/me/usage');
+          return { success: true, data: { tier, tier_display_name, ...tokens } };
         } catch (err) {
           return {
             success: false,
