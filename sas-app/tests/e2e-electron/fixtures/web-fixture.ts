@@ -42,7 +42,11 @@ function getTargetOrigin(targetUrl: string): string {
 /** What a content policy that is only reported would have blocked. It is no error of the page. */
 const REPORTED = /\[Report Only\]|policy is report-only/i;
 
-/** With SAS_POLICY_LINES=<file> every such line goes there with its spec, from every page and worker of the run. */
+/**
+ * With SAS_POLICY_LINES=<file> every such line goes there with its spec, from every page of the run, and from its workers
+ * from the moment the test tool has reached them. NOT seen: what a worker does before that, and anything in an audio
+ * worklet. An empty list says that the pages did nothing against the policy; it is no proof for those two.
+ */
 function noteReported(message: ConsoleMessage): void {
   const file = process.env.SAS_POLICY_LINES;
   if (!file || !REPORTED.test(message.text())) return;
@@ -59,7 +63,14 @@ export const test = base.extend<WebFixtures, { policyLines: void }>({
     browser.newContext = async (...options) => {
       const context = await newContext(...options);
       context.on('console', noteReported);
-      context.on('page', (page) => page.on('worker', (worker) => worker.on('console', noteReported)));
+      if (process.env.SAS_POLICY_LINES) context.on('page', (page) => page.on('worker', (worker) => {
+        worker.on('console', noteReported);
+        // A browser does not write these to a console by itself. A worker that has ended meanwhile has nothing to say.
+        void worker.evaluate(() => self.addEventListener('securitypolicyviolation', (event) => {
+          const { effectiveDirective, blockedURI, sourceFile, lineNumber } = event as SecurityPolicyViolationEvent;
+          console.info(`In a worker, ${sourceFile}:${lineNumber}: '${blockedURI}' violates the directive: "${effectiveDirective}". The policy is report-only.`);
+        })).catch(() => undefined);
+      }));
       return context;
     };
     await use();
