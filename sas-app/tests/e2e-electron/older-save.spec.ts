@@ -47,9 +47,8 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
     await tool(page, 'project_save', { nonce: Math.random() });
   });
 
-  // Not yet possible: the close writes one more save, only because the list of actions grew. Both of the last two saves
-  // then need the same song file, so no older song is left and the project opens read-only. The engine has to keep one.
-  test.fixme('saved, then closed, then the song file is damaged: the save before opens', async ({ page }, info) => {
+  // A close writes down the list of actions without another save, so the save before stays one with another song.
+  test('saved, then closed, then the song file is damaged: the save before opens', async ({ page }, info) => {
     const { ids } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
     const { path } = await project(page) as unknown as { path: string };
     for (const name of ['Name of the older save', 'Name of the last save']) {
