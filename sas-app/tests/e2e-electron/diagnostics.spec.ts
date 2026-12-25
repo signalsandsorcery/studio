@@ -83,6 +83,35 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
     expect(did).toEqual([]);
   });
 
+  test('the settings page closes the input that it opened for its level, and leaves one that a command opened', async ({ page, electronApp }, info) => {
+    await standInInput(electronApp, info.outputPath('store'));
+    await page.reload(); // the page reads the chosen input when it starts
+    await compose(page, name => name, []);
+    const counted = async () => { const { opened, closed } = await standIn(electronApp); return { opened, closed }; };
+    const line = page.getByTestId('audio-routing-input-open');
+    const settings = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByText('Audio In / Out', { exact: true }).click();
+      await expect(line).toHaveText('Your input is open while its level is shown here. Nothing is recorded.');
+    };
+    await settings();
+    await expect.poll(counted).toEqual({ opened: ['audio.startInputMonitoring'], closed: 0 });
+    await page.waitForTimeout(3_000);
+    expect(await counted(), 'it stays open while its level is shown').toEqual({ opened: ['audio.startInputMonitoring'], closed: 0 });
+    await page.keyboard.press('Escape');
+    await expect(line).toHaveCount(0);
+    await expect.poll(counted, { timeout: 5_000 }).toEqual({ opened: ['audio.startInputMonitoring'], closed: 1 });
+
+    await tool(page, 'input_monitoring_start', { deviceId: 'stand-in' });
+    await settings();
+    await page.keyboard.press('Escape');
+    await expect(line).toHaveCount(0);
+    await page.waitForTimeout(4_000);
+    expect((await counted()).closed, 'the command opened it, so the page does not close it').toBe(1);
+    await tool(page, 'input_monitoring_stop', {});
+    expect((await counted()).closed).toBe(2);
+  });
+
   test('only the level meter opens the input before Calibrate is pressed; the buffer size says that it is not there yet', async ({ page, electronApp }, info) => {
     await standInInput(electronApp, info.outputPath('store'));
     await compose(page, name => name, []);

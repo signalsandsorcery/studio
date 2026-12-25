@@ -13,6 +13,7 @@
  * All parameters have fallback generators if LLM extraction fails.
  */
 
+import { cutText } from '../../shared/cut-text';
 import { z } from 'zod';
 import { refusalOf } from '../../main/services/ai-refusal';
 import { geminiChatCompletion } from '../../main/services/gateway-client';
@@ -670,7 +671,7 @@ export function validateGenreResult(result: string | null): string | null {
   }
 
   // Truncate to 125 chars max
-  return trimmed.length > 125 ? trimmed.substring(0, 125) : trimmed;
+  return cutText(trimmed, 125);
 }
 
 // ============================================================================

@@ -20,6 +20,9 @@ class RecordingStudio extends GeneratorStudio {
   offsets: Record<string, number> = {};
   files: Record<string, string> = {};
   clipped = false;
+  /** The engine has the input open, and how often its level was asked for. */
+  inputOpen = true;
+  levelAsked = 0;
   private listeners: Record<string, Set<Listener>> = {};
   private taken = 0;
 
@@ -48,7 +51,7 @@ class RecordingStudio extends GeneratorStudio {
       markRecordingChunkBoundary: async () => { this.take(1000); },
       stopTrackRecording: async () => { this.recording = false; if (this.gives) this.take(-1); },
       getRecordingLatencyOffsetSamples: async () => 480,
-      getRecordingInputLevel: async () => ({ active: true, peakDb: -12, clipped: this.clipped }),
+      getRecordingInputLevel: async () => { this.levelAsked++; return { active: this.inputOpen, peakDb: -12, clipped: this.clipped }; },
       clearRecordingInputClipIndicator: async () => { this.clipped = false; },
       setTrackMute: async (id: string, muted: boolean) => { track(id).muted = muted; this.state(id); },
       setTrackSolo: async (id: string, solo: boolean) => { track(id).solo = solo; this.state(id); },
@@ -374,4 +377,49 @@ it('without an input it says so and opens the audio settings; once one is chosen
   await studio.settle();
   expect(studio.at('recorder-input-readout').textContent).toBe('Input: Mic');
   studio.at('recorder-record-button');
+});
+
+describe('the input level', () => {
+  /** What the browser says of an element that is drawn, closed away or drawn again. */
+  let onScreen: ((shown: boolean) => void) | null = null;
+  let hidden: jest.SpyInstance;
+  const asked = async (ms = 400): Promise<number> => { const before = studio.levelAsked; await studio.wait(ms); return studio.levelAsked - before; };
+  const show = async (shown: boolean): Promise<void> => { onScreen!(shown); await studio.settle(); };
+
+  beforeEach(async () => {
+    (globalThis as Record<string, unknown>).IntersectionObserver = class {
+      constructor(tell: (entries: { isIntersecting: boolean }[]) => void) { onScreen = (isIntersecting) => tell([{ isIntersecting }]); }
+      observe(): void { onScreen!(true); }
+      disconnect(): void { onScreen = null; }
+    };
+    hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    await studio.open(Panel);
+  });
+  afterEach(() => { delete (globalThis as Record<string, unknown>).IntersectionObserver; });
+
+  it('is asked for while the meter is on the screen, and not in a closed panel', async () => {
+    expect(await asked()).toBeGreaterThan(4);
+    await show(false);
+    expect(await asked()).toBeLessThanOrEqual(1);
+    await show(true);
+    expect(await asked()).toBeGreaterThan(4);
+  });
+
+  it('is not asked for while the window is hidden', async () => {
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await studio.settle();
+    expect(await asked()).toBeLessThanOrEqual(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await asked()).toBeGreaterThan(4);
+  });
+
+  it('is asked for twice a second while the input is closed', async () => {
+    studio.inputOpen = false;
+    await studio.wait(100);
+    const often = await asked(1100);
+    expect(often).toBeGreaterThanOrEqual(1);
+    expect(often).toBeLessThanOrEqual(3);
+  });
 });

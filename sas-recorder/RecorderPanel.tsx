@@ -36,6 +36,7 @@ import {
   synthesizeCuePoints,
 } from '@signalsandsorcery/plugin-sdk';
 import { recordingStatusText, useElapsed } from './recordingStatus';
+import { useShown } from './useShown';
 
 interface Take {
   /** Engine track ID (PluginTrackHandle.id). */
@@ -227,20 +228,22 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     return () => { last = -1; stop(); };
   }, [host, activeSceneId]);
 
-  // Phase 8.10 — poll the engine input level at ~30Hz to drive the
-  // panel-local meter + scrolling waveform. We can't share the
-  // AudioRoutingContext loop from a plugin (plugin-scoped, no
-  // renderer-context dependency), so the recorder polls separately.
-  // The cost is one extra IPC call per ~33ms — cheap.
+  // The engine's input level, for the meter and the scrolling waveform: asked for only while the meter is on the screen,
+  // about 30 times a second while the input is open and twice a second otherwise. The panel cannot share the app's own
+  // loop for it (a plugin sees its host only). The engine keeps a clip until it is cleared, so none is missed meanwhile.
+  const meter = useShown();
   useEffect(() => {
+    if (!meter.shown) return undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const tick = async (): Promise<void> => {
       if (stopped) return;
+      let active = false;
       try {
         const level = await host.getRecordingInputLevel();
         if (!stopped) {
+          active = level.active;
           setMeterActive(level.active);
           setMeterLevelDb(level.active ? level.peakDb : -120);
           if (level.clipped) setMeterClipped(true);
@@ -249,7 +252,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         // Engine may not be up yet; just retry next tick.
       }
       if (!stopped) {
-        timer = setTimeout(tick, 33);
+        timer = setTimeout(tick, active ? 33 : 500);
       }
     };
     tick();
@@ -258,7 +261,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [host]);
+  }, [host, meter.shown]);
 
   const handleClearClip = useCallback(async (): Promise<void> => {
     try {
@@ -810,16 +813,17 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         </div>
       )}
 
-      {/* Phase 8.10 — live level meter (always visible while panel is
-          mounted, animates whenever the engine has the device open). */}
+      {/* Live level meter: moves whenever the engine has the input open. */}
       {!noPlatformInput && (
-        <LevelMeter
-          peakDb={meterLevelDb}
-          active={meterActive}
-          clipped={meterClipped}
-          onClearClip={handleClearClip}
-          data-testid="recorder-live-meter"
-        />
+        <div ref={meter.ref}>
+          <LevelMeter
+            peakDb={meterLevelDb}
+            active={meterActive}
+            clipped={meterClipped}
+            onClearClip={handleClearClip}
+            data-testid="recorder-live-meter"
+          />
+        </div>
       )}
 
       {/* Phase 8.10 — scrolling waveform during recording. The wave

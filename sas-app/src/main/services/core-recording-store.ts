@@ -24,6 +24,7 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { inputOpenFailure, noInputDeviceMessage, offeredInputDevices } from './input-device-requirements';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
+import { followTakes } from '../../audio-engine/input-use';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
 import type { RecordedPass } from '../../shared/recording-gap';
@@ -366,6 +367,8 @@ export const recordingControl = {
     return () => { recordingObservers.delete(refresh); };
   },
 };
+
+followTakes(recordingControl);
 
 /** A panel is about to be turned off: its recording ends while the panel can still be told of the last chunk. */
 export async function stopTakeOfPanel(panel: string): Promise<void> {

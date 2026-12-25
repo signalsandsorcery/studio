@@ -13,6 +13,7 @@ import { isTransitionRenderInProgress } from './transition-render-lock';
 import { recordingReader, recordingReadError, readInputDevices, readCurrentInput, readInputLevel, type RecordingReader } from './core-recording-reads';
 import { reserveStoreStart, startStoreTake, stopTakeForPanel, waitedForSong } from './core-recording-store';
 import { getSharedEngine } from '../../audio-engine/engine-client';
+import { look } from '../../audio-engine/input-use';
 
 async function readerFor(call: CoreHostCall, capture = false): Promise<RecordingReader> {
   if (getCurrentCoreProject()?.id !== call.projectRef) throw new PluginError('NO_PROJECT', 'The recording read belongs to another project.');
@@ -41,7 +42,7 @@ const getRecordingLatencyOffsetSamples: CoreHostHandler = async (call): Promise<
 };
 /** S-866 A1: the input meter (the recorder's level display), behind the same audioCapture check as the take. */
 const getRecordingInputLevel: CoreHostHandler = async (call) => {
-  return readInputLevel(await readerFor(call, true));
+  return look(async () => readInputLevel(await readerFor(call, true)));
 };
 const getRecordingTargetInfo: CoreHostHandler = async (call): Promise<RecordingTargetInfo> => {
   const reader = await readerFor(call, true);

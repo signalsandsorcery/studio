@@ -100,4 +100,24 @@ describe('S-228: the input meter poll runs only while a meter is on screen', () 
     expect(getInputLevel.mock.calls.length).toBe(stopped);
     getInputLevel.mockResolvedValue({ peakDb: -120, peakLinear: 0, clipped: false, active: false });
   });
+
+  it('a hidden window is not asked for, a shown one is; and the page never closes the input itself', async () => {
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const turn = (now: boolean): void => { hidden.mockReturnValue(now); act(() => { document.dispatchEvent(new Event('visibilitychange')); }); };
+    const { result, unmount } = renderHook(() => useAudioRouting(), { wrapper });
+    act(() => { result.current.subscribeInputMeter(); });
+    await elapse(1100);
+    expect(getInputLevel).toHaveBeenCalled();
+    turn(true);
+    const before = getInputLevel.mock.calls.length;
+    await elapse(5000);
+    expect(getInputLevel.mock.calls.length).toBe(before);
+    turn(false);
+    await elapse(1100);
+    expect(getInputLevel.mock.calls.length).toBeGreaterThan(before);
+    mockElectronAPI.audioDevice.stopInputMonitoring.mockClear();
+    unmount();
+    expect(mockElectronAPI.audioDevice.stopInputMonitoring).not.toHaveBeenCalled();
+    hidden.mockRestore();
+  });
 });

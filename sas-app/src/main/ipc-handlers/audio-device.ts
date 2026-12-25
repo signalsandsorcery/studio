@@ -1,5 +1,6 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { getEngineForTransport } from './engine-access';
+import { lookAtInput, openInputForMeter } from '../../audio-engine/input-use';
 import { store } from '../config-store';
 import { markRecordingOffset, staleRecordingOffset } from '../services/recording-offset-mark';
 import {
@@ -232,9 +233,10 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
   // S-903 (review MED-1, D-714): the preview opens no input. The meter reads silent and inactive, with the preview's
   // words (`error`) and code (`errorCode`); the engine is not asked (its input_monitoring twins are refused too).
   // #575: with the store-recording lab switch on, a core project's meter reads the core's input level.
-  ipcMain.handle('audioDevice:getInputLevel', async () =>
+  // Only the settings page's meter asks here, and its asking keeps the input open that it opened (input-use.ts).
+  ipcMain.handle('audioDevice:getInputLevel', () => lookAtInput(async () =>
     (await labInputLevel(isCoreProjectOpenNow(), async () => (await getEngineForTransport()).getRecordingInputLevel())) ??
-    previewInputLevelRefusal());
+    previewInputLevelRefusal()));
 
   // J17: wrapped (a person's clear is a user intent, the s390 guard's rule; it was the one unwrapped mutating channel)
   ipcMain.handle('audioDevice:clearInputClipIndicator', userIntentHandler('audioDevice:clearInputClipIndicator', async () => {
@@ -255,8 +257,8 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
     }
   }));
 
-  // Phase 8.9 — pre-record monitor mode handlers.
-  ipcMain.handle('audioDevice:startInputMonitoring', userIntentHandler('audioDevice:startInputMonitoring', async (_, { deviceId }: { deviceId: string }) => {
+  // The settings page opens the input for its meter. A command (input_monitoring_start) does not come this way.
+  ipcMain.handle('audioDevice:startInputMonitoring', userIntentHandler('audioDevice:startInputMonitoring', (_, { deviceId }: { deviceId: string }) => openInputForMeter(deviceId, async () => {
     try {
       // J17 (S-871): on a core project the input meter is input_monitoring_start's core body
       if (isCoreProjectOpenNow()) return await coreIpcViaTool('input_monitoring_start', typeof deviceId === 'string' && deviceId !== '' ? { deviceId } : {}, userExecuteOptions());
@@ -272,7 +274,7 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
         error: error instanceof Error ? error.message : String(error),
       };
     }
-  }));
+  })));
 
   ipcMain.handle('audioDevice:stopInputMonitoring', userIntentHandler('audioDevice:stopInputMonitoring', async () => {
     try {
@@ -310,7 +312,7 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
     'audioDevice:autoSetInputGain',
     userIntentHandler('audioDevice:autoSetInputGain', async (_, opts: { captureMs?: number; targetDb?: number; noiseFloorDb?: number } = {}) => {
       const { autoCalibrateInputGain } = await import('../services/input-calibration-service');
-      return autoCalibrateInputGain(opts);
+      return lookAtInput(() => autoCalibrateInputGain(opts));
     })
   );
 
@@ -322,7 +324,7 @@ export function registerAudioDeviceHandlers(mainWindow: BrowserWindow): void {
     'audioRouting:probeMicLatency',
     userIntentHandler('audioRouting:probeMicLatency', async () => {
       const { recordingLatencyResult } = await import('../tools/core/core-recording-latency-handlers');
-      const { success, error, message, changes, events } = await recordingLatencyResult({ probe: true });
+      const { success, error, message, changes, events } = await lookAtInput(() => recordingLatencyResult({ probe: true }));
       if (!success) return { success, samples: 0, error: message, errorCode: error };
       for (const event of events ?? []) DomainEventBus.getInstance().emit({ ...event, ...userEventOptions() });
       return { success, samples: Number(changes?.samples ?? 0), message };

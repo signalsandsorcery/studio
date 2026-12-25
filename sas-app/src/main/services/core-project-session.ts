@@ -29,6 +29,7 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { cutText } from '../../shared/cut-text';
 import { copyMadeOfOpenSong, lostFilesMessage, lostFilesOf, type LostFile } from './lost-files';
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
 import { isDriveGoneText, mayBeDriveGoneText } from '../../shared/drive-gone';
@@ -2034,7 +2035,7 @@ async function openAdmitted(d: CoreProjectSessionDeps, ref: Extract<ProjectRef, 
 export function sanitizeProjectName(name: string): string {
   const visible = Array.from(name, (ch) => (ch.charCodeAt(0) < 0x20 ? ' ' : ch)).join('');
   const cleaned = visible.replace(/[/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
-  return cleaned.length > 0 ? withoutDeviceName(cleaned.slice(0, 120)) : 'Untitled';
+  return cleaned.length > 0 ? withoutDeviceName(cutText(cleaned, 120)) : 'Untitled';
 }
 
 /** `<folder>/<name>.sasproject`, or `<name> 2.sasproject` … when taken. */

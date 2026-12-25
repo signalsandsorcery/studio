@@ -299,6 +299,13 @@
       }
     ],
     "afterPack": "./scripts/release-after-pack.js",
+    "electronFuses": {
+      "runAsNode": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "mac": {
       "minimumSystemVersion": "13.0",
       "extraResources": [

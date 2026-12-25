@@ -1,4 +1,5 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
+import { cutText, jsonToSend } from '../../shared/cut-text';
 import { RECORDING_GAP_TITLE, recordingGapWords } from '../../shared/recording-gap';
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
@@ -261,7 +262,7 @@ function buildRemoteCommitBody(
 ): Record<string, unknown> {
   const snap = loadBrowserProjectState(pid);
   const activeProject = readLocalProjects().find((p) => p.id === pid);
-  const title = (activeProject?.name ?? 'Untitled Studio Project').slice(0, 200) || 'Untitled Studio Project';
+  const title = cutText(activeProject?.name ?? 'Untitled Studio Project', 200) || 'Untitled Studio Project';
   const bpm = typeof overrideBpm === 'number' && Number.isFinite(overrideBpm) ? overrideBpm : snap.bpm;
   return {
     expected_generation: expectedGeneration,
@@ -826,7 +827,7 @@ async function callGatewayJson(
         'Content-Type': 'application/json',
         ...signIn,
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: jsonToSend(body) } : {}),
     }));
     if (res.status === 429) {
       return {
@@ -2336,13 +2337,13 @@ function createBrowserElectronAPI() {
             : typeof payload?.name === 'string' && payload.name.trim()
               ? payload.name.trim()
               : 'Untitled Studio Project';
-        const name = rawName.slice(0, 200);
+        const name = cutText(rawName, 200);
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
           try {
             const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
               method: 'POST',
-              body: JSON.stringify({ title: name }),
+              body: jsonToSend({ title: name }),
             });
             const meta = created?.meta;
             const id = meta?.id ?? created?.projectId ?? created?.id;

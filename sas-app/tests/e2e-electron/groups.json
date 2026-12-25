@@ -147,7 +147,7 @@
   ],
   "own": {
     "hand-turn-lab": "Opens a plug-in's real window and presses its knob: only on purpose, with somebody told.",
-    "native-bridge": "Needs a runner with STUDIO_NATIVE_BRIDGE=1 (NATIVE-BRIDGE.md).",
+    "native-bridge": "Needs an Electron copy of its own that may be changed, and STUDIO_NATIVE_BRIDGE=1 (NATIVE-BRIDGE.md): run beside the timing group of every round. Last green 22 December 2026.",
     "song-before-the-rings": "Needs a song made by an older engine (STUDIO_SONG_BEFORE_RINGS)."
   }
 }

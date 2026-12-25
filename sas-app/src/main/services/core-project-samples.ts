@@ -35,6 +35,7 @@
  * A record from before these fields (absent, not null) is analysed at fit time from its blob (filename labels only).
  */
 
+import { cutText } from '../../shared/cut-text';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
@@ -440,7 +441,7 @@ export async function importIntoCoreProject(call: CoreHostingCall, method: strin
       const source = isRecord(d) && d.success === true && typeof d.source === 'string' ? d.source : null;
       const id = source ? projectSampleIdOf(source) : null;
       const rec = id
-        ? parseRecord({ id, source, rate: isRecord(d) ? d.rate : null, frames: isRecord(d) ? d.frames : null, channels: isRecord(d) ? d.channels : null, filename: path.basename(file).slice(0, FILENAME_MAX), importedAt: at, ...(tempos.get(file) ?? {}) })
+        ? parseRecord({ id, source, rate: isRecord(d) ? d.rate : null, frames: isRecord(d) ? d.frames : null, channels: isRecord(d) ? d.channels : null, filename: cutText(path.basename(file), FILENAME_MAX), importedAt: at, ...(tempos.get(file) ?? {}) })
         : null;
       if (!rec) {
         failOne(given, `the new engine answered no audio for ${path.basename(file)}${isRecord(d) && typeof d.error === 'string' ? `: ${d.error}` : ''}`, 'IMPORT_FAILED');

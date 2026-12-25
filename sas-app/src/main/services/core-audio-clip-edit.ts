@@ -33,6 +33,7 @@
  * act on the live clip, never the stem).
  */
 
+import { cutText } from '../../shared/cut-text';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -303,7 +304,7 @@ async function importAudio(call: CoreHostingCall, method: string, filePath: stri
   const r = await kit.facade(call, 'audio.import', { filePath }, false);
   if (!r.ok) throw kit.coreFailure(`${method}: the new engine could not import ${path.basename(filePath)}`, r);
   const d = r.data;
-  const raw = isRecord(d) && d.success === true ? parseRawAudio({ ...d, filename: path.basename(filePath).slice(0, FILENAME_MAX) }) : null;
+  const raw = isRecord(d) && d.success === true ? parseRawAudio({ ...d, filename: cutText(path.basename(filePath), FILENAME_MAX) }) : null;
   if (!raw) {
     const why = isRecord(d) && typeof d.error === 'string' ? d.error : 'the import answered no blob';
     throw new PluginError('ENGINE_ERROR', `${method}: the new engine could not import ${path.basename(filePath)}: ${why}`);

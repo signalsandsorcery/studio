@@ -12,11 +12,26 @@
  * (see src/renderer/orchestration/__tests__/handlers/workflow-handlers.test.ts).
  */
 
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test, expect } from './_harness';
-import { SIGNED_OUT } from '../fixtures/http-helper';
+
+/** The model's stand-in answers with these: chords for the scene, and one note to each of four bars for a track. */
+const ANSWERS = join(tmpdir(), 'composite-answers.json');
 
 test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
   test.describe.configure({ mode: 'default' });
+
+  test.beforeAll(() => {
+    writeFileSync(ANSWERS, JSON.stringify({ answers: [
+      { when: 'music theory engine', content: JSON.stringify({ reasoning: 'x', genre: 'techno', key: 'A minor', progression: 'i-VI-III-VII', bpm: 126 }) },
+      { when: '', content: JSON.stringify({ meta: { role: 'bass', key: 'A', mode: 'minor', bars: 4, time_signature: '4/4', swing: 0 },
+        notes: [0, 1, 2, 3].map(bar => ({ pitch: 45, start_qn: bar * 4, dur_qn: 4, vel: 100, startBeat: bar * 4, durationBeats: 4, velocity: 100 })) }) },
+    ] }));
+    process.env.MOCK_LLM_BACKEND = '1'; process.env.MOCK_LLM_FIXTURE_FILE = ANSWERS;
+  });
+  test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
 
   const uniq = (): string =>
     `sas-orch-comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -34,8 +49,10 @@ test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
     });
 
     const job = await cli.finish(result);
-    test.skip(SIGNED_OUT.test(JSON.stringify(job)), 'No account is signed in, so the composition does not finish.');
     expect(job.status, job.error).toBe('completed');
+
+    expect(job.result?.changes?.midiSucceeded, 'the track has its notes').toHaveLength(1);
+    expect(job.result?.changes?.midiFailed ?? []).toEqual([]);
 
     // Workflow events appear in `events` alongside child events. The
     // workflow:completed event should be the LAST one in the array

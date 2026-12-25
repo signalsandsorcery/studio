@@ -48,7 +48,7 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
 }));
 
 import { CALIBRATE_ABOUT, LATENCY_MEASURE_AGAIN, LATENCY_OTHER_DEVICES, type StaleLatency } from '../../../shared/latency-calibration';
-import { AudioRoutingPanel } from '../AudioRoutingPanel';
+import { AudioRoutingPanel, INPUT_OPEN_FOR_LEVEL } from '../AudioRoutingPanel';
 import { recordingOffMessage } from '../RecordingPreviewNotice';
 
 const CONFIG: AudioRoutingConfig = {
@@ -75,6 +75,17 @@ beforeAll(() => {
     setup: {},
     shell: { openExternal: jest.fn(async () => undefined) },
   };
+});
+
+it('says that the input is open for the level, once one is chosen', () => {
+  mockCapabilities = caps([{ left: 1, right: 2 }]);
+  mockConfig = { ...CONFIG };
+  const { unmount } = render(<AudioRoutingPanel />);
+  expect(screen.queryByTestId('audio-routing-input-open')).toBeNull();
+  unmount();
+  mockConfig = { ...CONFIG, inputDeviceId: 'mic' };
+  render(<AudioRoutingPanel />);
+  expect(screen.getByTestId('audio-routing-input-open').textContent).toBe(INPUT_OPEN_FOR_LEVEL);
 });
 
 describe('Calibrate', () => {

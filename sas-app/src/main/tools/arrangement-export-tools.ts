@@ -8,6 +8,7 @@
  * `tools:execute` — one surface for the UI, agents, HTTP and MCP. Progress
  * comes from get_job_status / wait_for_job on the returned jobId.
  */
+import { cutText } from '../../shared/cut-text';
 import { insideStudioRefusal } from '../services/studio-folder';
 import * as os from 'os';
 import * as path from 'path';
@@ -113,7 +114,7 @@ export function parseExportParams(params: Record<string, unknown>, defaultDestin
     if (typeof params.name !== 'string' || !params.name.trim()) {
       return { ok: false, message: 'name must be a non-empty text — the export folder and its files are named after it.' };
     }
-    name = params.name.trim().slice(0, 120);
+    name = cutText(params.name.trim(), 120);
   }
   // S-243: the tail — "auto" (until silent, ≤ the cap) or a fixed length in seconds.
   // Absent = auto (the export's default); only an asked-for tail rides the options.

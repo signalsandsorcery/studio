@@ -1,4 +1,5 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
+import { cutText } from '../../shared/cut-text';
 import { writeContractWhole } from './loop-workstation/contract-write';
 import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { recordDiagnostic } from '../services/browserDiagnostics';
@@ -3871,7 +3872,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (targetSceneId) {
         const targetScene = project?.scenes.find((s: Scene): boolean => s.id === targetSceneId);
         if (targetScene && !targetScene.displayName) {
-          const autoName: string = prompt.trim().substring(0, 8).trimEnd();
+          const autoName: string = cutText(prompt.trim(), 8).trimEnd();
           if (autoName.length > 0) {
             await handleSceneDisplayNameChange(targetSceneId, autoName, current, undoStep);
             if (!current()) return;
