@@ -387,7 +387,7 @@ export class SASApiServer {
       if (!quit) { res.status(503).json(this.fail('This app can not be quit from here.')); return; }
       const discard = (req.body as { discardUnsaved?: unknown } | undefined)?.discardUnsaved === true;
       const { unsavedInMemory, leavingRefusal } = await import('./services/core-project-session');
-      const left = await unsavedInMemory().catch(() => null);
+      const left = await unsavedInMemory();
       if (left && !discard) {
         const { errorCode, error } = leavingRefusal(left);
         res.status(409).json({ ...this.fail(`${error} To quit without: sas quit --discard-unsaved ({"discardUnsaved": true}).`), errorCode });

@@ -116,6 +116,7 @@ import {
   type CoreProjectState,
 } from './core-project-state';
 import { NEW_ENGINE_FOLDER_NAME } from './new-project-engine';
+import { enginesEnded } from './engine-gone';
 import { chooseCopyQuestion, IDENTITY_BUSY_REOPEN_DELAYS_MS, identityRow, resolveIdentityRefusal, type CoreIdentity, type IdentityRow } from './core-identity';
 import { coreAppDataBeforeClose, coreAppDataClient, coreAppDataOnClose, coreAppDataOnEvent } from './core-app-data';
 import { onFreshCoreDocumentId, type PushGateDeps } from './core-cloud-identity';
@@ -1034,6 +1035,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
   // S-516: a set-aside tail went to trash/ (N-c R1: a checkpoint's placeholders are re-announced): re-read the count.
   if (notice.kind === 'setAside' || notice.kind === 'audioSourceMissing' || notice.kind === 'trashLarge') patch.setAside = readSetAsideOf(d, cur.path);
   if (notice.kind === 'writeFailed') {
+    enginesEndedAtFailure = enginesEnded();
     patch.readOnly = true;
     patch.readOnlyWhy = typeof notice.why === 'string' ? `a write failed: ${notice.why}` : 'a write failed';
   }
@@ -1815,18 +1817,31 @@ async function rollBack(
   return { success: false, errorCode: failure.errorCode, error: `${failure.error}${note}`, restored };
 }
 
+/** So long a door waits for the engine's word on what is not saved. */
+const LEAVING_ANSWER_MS = 3_000;
+/** How many engines had ended when the write failed: one more, and what it held is gone. */
+let enginesEndedAtFailure = 0;
+
 /**
  * The changes that would be gone if the open project were left now, or null: a write failed, and they are in the
  * engine's memory only. The engine's close does not say so. It is asked each time, because an engine that was started
- * again has them no more, and one that can write again saves them at the close.
+ * again has them no more, and one that can write again saves them at the close. One that is there and does not answer,
+ * as on a dead disk, still has them; with its process they are gone.
  */
 export async function unsavedInMemory(): Promise<UnsavedInMemory | null> {
   const cur = getCurrentCoreProject();
   if (!cur || !isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return null;
   const unsaved = unsavedAfterWriteFailed(cur);
   if (unsaved === 0) return null;
-  const head = await deps().client.snapshotHead();
-  if (!head.ok || !isWriteFailedReadOnly(head.data.mode, head.data.readOnly)) return null;
+  const { client } = deps();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reply = await Promise.race([
+    client.snapshotHead().catch(() => null),
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LEAVING_ANSWER_MS); }),
+  ]).finally(() => clearTimeout(timer));
+  const kept = reply?.ok ? isWriteFailedReadOnly(reply.data.mode, reply.data.readOnly)
+    : reply?.errorCode !== 'NO_PROJECT' && enginesEnded() === enginesEndedAtFailure;
+  if (!kept) return null;
   return { projectName: cur.name, changes: unsaved, cause: unsavedCause(cur.readOnlyWhy) };
 }
 

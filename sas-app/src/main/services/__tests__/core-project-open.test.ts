@@ -13,6 +13,7 @@
  * No engine, no socket, no real user data: the library index lives in a scratch folder.
  */
 
+import { tellEngineGone } from '../engine-gone';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -591,6 +592,21 @@ describe('modes, notices and banners (S2, S3)', () => {
       expect(await closeCoreProject()).toEqual(REFUSED);
       expect(h.engine.calls.slice(3).map(({ method }) => method)).toEqual(['project.snapshot', 'project.snapshot', 'project.snapshot']);
       expect(getCurrentCoreProject()?.path).toBe(there);
+    });
+
+    it.each<[string, () => void]>([
+      ['says that it cannot answer now', () => undefined],
+      ['says nothing at all', () => { h.engine.coreProjectSnapshot = () => new Promise(() => undefined); }],
+    ])('an engine that is there and %s still has them: nothing is closed unasked', async (_, how) => {
+      await opened({ method: 'project.snapshot', reply: fail('RPC_TIMEOUT', 'no answer') });
+      how();
+      expect(await closeCoreProject()).toEqual(REFUSED);
+    });
+
+    it('an engine whose process is gone has nothing to keep: the project closes', async () => {
+      await opened({ method: 'project.snapshot', reply: fail('NOT_CONNECTED', 'no engine') }, { method: 'project.close', reply: ok({ success: true }) });
+      tellEngineGone();
+      expect(await closeCoreProject()).toMatchObject({ success: true });
     });
 
     it.each([ok({ success: true }), ok({ success: true, saved: false, failed: 'ENOSPC', unsavedCount: 1 })])('goes on without them when it is told to, and says what was given up: %j', async (reply) => {

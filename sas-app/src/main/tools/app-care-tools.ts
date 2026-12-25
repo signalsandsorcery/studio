@@ -40,9 +40,8 @@ OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the p
       const reason = 'A recording is running or just starting: a restart would cut it off.';
       return { success: false, action, message: reason, error: 'recording_in_progress', remediation: mkRemediation('validation_failed', { reason, fix: 'Stop it first (recording_stop, or Stop in the Recorder).', retryable: true }) };
     }
-    // An engine that does not answer has nothing left to keep.
     const { unsavedInMemory, leavingRefusal } = await import('../services/core-project-session');
-    const dropped = hung ? null : await unsavedInMemory();
+    const dropped = await unsavedInMemory();
     if (dropped && params?.discardUnsaved !== true) return unsavedRefusal(action, leavingRefusal(dropped).error);
     try {
       const { status, error } = await manager.restart({ reloadProject: true });
