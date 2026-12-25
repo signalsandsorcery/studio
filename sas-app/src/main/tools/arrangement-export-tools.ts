@@ -8,6 +8,7 @@
  * `tools:execute` — one surface for the UI, agents, HTTP and MCP. Progress
  * comes from get_job_status / wait_for_job on the returned jobId.
  */
+import { insideStudioRefusal } from '../services/studio-folder';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -135,6 +136,8 @@ export function parseExportParams(params: Record<string, unknown>, defaultDestin
   const rawPath = params.path ?? params.destination;
   if (rawPath !== undefined && (typeof rawPath !== 'string' || !rawPath.trim())) return { ok: false, message: 'path must be a folder path.' };
   const destination = path.resolve(expandHome(typeof rawPath === 'string' ? rawPath.trim() : defaultDestination));
+  const inside = insideStudioRefusal(destination, 'An export');
+  if (inside) return { ok: false, message: inside };
 
   return {
     ok: true,

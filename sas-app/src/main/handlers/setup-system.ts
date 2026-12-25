@@ -1,7 +1,8 @@
 import { ipcMain, dialog, shell } from 'electron';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { surgeManager } from '../surge-manager';
+import { isWebAddress } from '../../shared/web-address';
 import { trackSurgeCheck, trackPresetsInstall } from '../services/analytics';
 
 /**
@@ -34,9 +35,9 @@ export function registerSetupSystemHandlers(): void {
       // For macOS System Preferences/Settings URLs, use the open command directly
       // as Electron's shell.openExternal may have issues with custom URL schemes
       if (url.startsWith('x-apple.systempreferences:')) {
-        const execAsync = promisify(exec);
-        await execAsync(`open "${url}"`);
+        await promisify(execFile)('/usr/bin/open', [url]);
       } else {
+        if (!isWebAddress(url)) throw new Error('Only a web address can be opened.');
         await shell.openExternal(url);
       }
     } catch (err) {

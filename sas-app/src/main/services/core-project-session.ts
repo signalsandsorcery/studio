@@ -81,6 +81,7 @@ import {
   withStemPluginNames,
   type CoreProjectBanner,
 } from './core-project-notices';
+import { insideStudio, insideStudioRefusal } from './studio-folder';
 import {
   applyPlaybackNotice,
   busPhrase,
@@ -165,7 +166,7 @@ export interface CoreSessionToast {
   title: string;
   message: string;
   duration?: number;
-  action?: { label: string; id: 'show-folder'; path: string };
+  action?: { label: string; id: 'show-folder'; path: string } | { label: string; id: 'save-as' };
 }
 
 /** The in-memory legacy binding (state machine + binding cache); never a DB row. */
@@ -766,6 +767,8 @@ export function preflightCreateTarget(packagePath: string, home: string): Prefli
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
+  const inside = insideStudioRefusal(packagePath, 'A project');
+  if (inside) return { ok: false, errorCode: 'PROJECT_FOLDER', error: inside };
   if (fs.existsSync(packagePath)) return { ok: false, errorCode: 'PROJECT_EXISTS', error: 'A project with that name already exists there.' };
   if (!fs.existsSync(path.dirname(packagePath))) return { ok: false, errorCode: 'PROJECT_FOLDER', error: `The folder ${path.dirname(packagePath)} does not exist.` };
   return { ok: true };
@@ -799,7 +802,7 @@ const WRITE_TOAST = 'project-write';
 function toastBanner(d: CoreProjectSessionDeps, b: Omit<CoreProjectBanner, 'severity'> & { severity: CoreProjectBanner['severity'] | 'success' }, key?: string): void {
   // S-572: told in the log too (a toast leaves no trace there; Steve's trial-5 log showed the notice, not the telling).
   console.log(`[CoreProject] told (${b.severity}): ${b.title}: ${b.message}`);
-  d.toast({ ...(key ? { key } : {}), type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : {}) });
+  d.toast({ ...(key ? { key } : {}), type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000, ...(b.folder ? { action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: b.folder } } : b.saveAs ? { action: { label: 'Save As…', id: 'save-as' } } : {}) });
 }
 
 /** S-516: the package's set-aside edits (null: none, or no reader). Never throws. */
@@ -1742,7 +1745,7 @@ async function adopt(
     // S-504 (D31 B2): only when the core sent one, so a core before track B leaves the state as it was.
     ...((head.data.openEpoch ?? reply.openEpoch) !== undefined ? { openEpoch: head.data.openEpoch ?? reply.openEpoch } : {}),
     committed: reply.committed,
-    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
+    notices: keepNotices([], withSnapshotRefusal([...(insideStudio(pkg) ? [{ kind: 'insideStudio' }] : []), ...reply.notices].map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
     setAside: readSetAsideOf(d, pkg),
     // S-533: the busy retry reopens the package in place, and the core does not send its playback notices again.
     ...(prior?.path === pkg && prior.playbackIssues && prior.playbackIssues.length > 0 ? { playbackIssues: prior.playbackIssues } : {}),
@@ -2324,6 +2327,8 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
+  const inside = insideStudioRefusal(targetPath, 'A project');
+  if (inside) return { success: false, errorCode: 'PROJECT_FOLDER', error: inside };
   return track(saveAsNow(d, cur, path.resolve(targetPath), replace, leaveOut));
 }
 

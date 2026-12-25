@@ -53,6 +53,8 @@ export interface CoreProjectBanner {
   details?: string;
   /** Its toast has a button that shows this folder. */
   folder?: string;
+  /** Its toast has a button for Save As. */
+  saveAs?: true;
 }
 
 function count(v: unknown): number {
@@ -441,6 +443,15 @@ function failedOpenMessage(what: string, n: CoreProjectNotice): string {
 /** The banner for one notice, or null for a notice the user need not see. */
 export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
   switch (n.kind) {
+    case 'insideStudio':
+      return {
+        severity: 'warning',
+        title: 'The next update deletes this project',
+        message: `It is in the folder that ${APP_DISPLAY_NAME} is installed in, and every update empties that folder. Save As… keeps the song: choose another folder.`,
+        sticky: true,
+        untilClosed: true,
+        saveAs: true,
+      };
     case 'commitRefused':
       return commitRefusedBanner(n);
     case 'checkpointDeferred':
@@ -757,6 +768,7 @@ export function modeBanner(mode: CoreDocumentMode, why: string | null): CoreProj
 
 /** The notice kinds that describe a read-only document: cleared when the document becomes writable (red team S3). */
 export const READ_ONLY_NOTICE_KINDS: ReadonlySet<string> = new Set([
+  'insideStudio', // where the source lies, not the copy
   'writeFailed',
   'upgradeCommitFailed',
   'formatNewer',

@@ -6,12 +6,17 @@ import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { compose, PARTS, tone, tool } from './tones';
 
-/** Real files let go over Studio, as Finder does it. */
-async function letGo(page: Page, files: string[], at: { x: number; y: number }): Promise<void> {
+/** Real files let go over Studio, as Finder does it. Answers what of it the page heard. */
+async function letGo(page: Page, files: string[], at: { x: number; y: number }): Promise<string> {
+  await page.evaluate(() => {
+    const heard: string[] = (window as unknown as { heard: string[] }).heard = [];
+    for (const what of ['dragenter', 'dragover', 'dragleave', 'drop']) window.addEventListener(what, () => heard.push(what), { capture: true, once: true });
+  });
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files, dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
   await cdp.detach();
+  return page.evaluate(() => (window as unknown as { heard: string[] }).heard.join(', '));
 }
 
 test.describe('Files dropped on Studio in a disposable desktop profile', () => {
@@ -31,8 +36,8 @@ test.describe('Files dropped on Studio in a disposable desktop profile', () => {
     const words = page.getByRole('status').filter({ hasText: 'Files cannot be dropped here' });
     const over = async (what: string, files: string[], target: ReturnType<Page['locator']>) => {
       const { x, y, width, height } = await box(target);
-      await letGo(page, files, { x: x + width / 2, y: y + Math.min(height / 2, 60) });
-      await expect(words.first(), what).toBeVisible();
+      const heard = await letGo(page, files, { x: x + width / 2, y: y + Math.min(height / 2, 60) });
+      await expect(words.first(), `${what}: the page heard ${heard}`).toBeVisible();
       await expect(words.first()).toContainText('"From disk" in the Loops panel');
       await words.first().locator('..').getByRole('button', { name: 'Close' }).click();
       await expect(words, `${what}: told once`).toHaveCount(0);

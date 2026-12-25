@@ -97,6 +97,7 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
               if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Studio and open it again.'), duration: 0 });
             });
           },
+          'save-as': () => { window.dispatchEvent(new CustomEvent('project:save-as-shortcut')); },
           'show-folder': () => {
             void window.electronAPI?.appPaths?.reveal(action?.path ?? '').then((shown) => {
               if (!shown.success) showToast({ type: 'warning', title: 'The folder was not shown', message: `${plainError(shown.error)} It is ${action?.path}`, duration: 0 });

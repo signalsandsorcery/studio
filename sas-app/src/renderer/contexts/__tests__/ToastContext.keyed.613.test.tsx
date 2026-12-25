@@ -54,3 +54,12 @@ it('a button from main that shows a folder: it opens, or its place is said', asy
   await press();
   expect(result.current.toasts[1]).toMatchObject({ type: 'warning', message: 'No application can open it. It is /songs/A.sasproject/trash', duration: 0 });
 });
+
+it('a button from main for Save As asks the page for it', () => {
+  const { result } = renderHook(() => useToast(), { wrapper });
+  const asked = jest.fn();
+  window.addEventListener('project:save-as-shortcut', asked, { once: true });
+  act(() => { fromMain!({ type: 'warning', title: 'The next update deletes this project', duration: 0, action: { label: 'Save As…', id: 'save-as' } }); });
+  act(() => { result.current.toasts[0]!.action!.onClick(); });
+  expect(asked).toHaveBeenCalledTimes(1);
+});

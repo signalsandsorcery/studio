@@ -35,6 +35,7 @@ import {
   coreSaveAsRefusal,
   effectiveDocumentId,
   emitCoreSwitch,
+  preflightCreateTarget,
   preflightOpenTarget,
   coreBindingState,
   coreProjectStatus,
@@ -402,6 +403,34 @@ describe('B2: nothing closes until the checks pass', () => {
     h = harness([]);
     expect(await openCoreProject({ kind: 'core', path: docs })).toMatchObject({ errorCode: 'PROJECT_CLOUD_SYNCED' });
     expect(h.engine.calls).toEqual([]);
+  });
+});
+
+(process.platform === 'win32' ? describe : describe.skip)('the folder that Studio is installed in, which every update empties', () => {
+  const real = process.execPath;
+  afterEach(() => { process.execPath = real; });
+
+  it('takes no new project and no copy; one that lies there already opens', async () => {
+    const studio = path.join(scratch, 'Studio');
+    const [song, root] = pkg('Studio/Songs/Old.sasproject', 'u-old');
+    process.execPath = path.join(studio, 'Studio.exe');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(root) },
+      { method: 'project.snapshot', reply: snapshotReply('u-old', 'Old') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: song })).toMatchObject({ success: true });
+    expect(h.toasts).toEqual([expect.objectContaining({ title: 'The next update deletes this project', duration: 0, action: { label: 'Save As…', id: 'save-as' } })]);
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ banner: { title: 'The next update deletes this project' } });
+    const said = { success: false, errorCode: 'PROJECT_FOLDER', error: expect.stringContaining('the next update deletes everything there') };
+    expect(await newCoreProject({ name: 'New', folder: studio.toUpperCase() })).toMatchObject(said);
+    expect(await saveCoreProjectAs(path.join(studio, 'Songs', 'Copy.sasproject'))).toMatchObject(said);
+    expect(preflightCreateTarget(path.join(studio, 'Songs', 'New.sasproject'), scratch)).toMatchObject({ ok: false, errorCode: 'PROJECT_FOLDER' });
+    expect(preflightCreateTarget(path.join(scratch, 'New.sasproject'), scratch)).toEqual({ ok: true });
+    fs.mkdirSync(path.join(scratch, 'Studio 2'));
+    expect(preflightCreateTarget(path.join(scratch, 'Studio 2', 'New.sasproject'), scratch)).toEqual({ ok: true });
+    expect(getCurrentCoreProject()?.uuid).toBe('u-old');
+    expect(h.engine.remaining()).toBe(0);
   });
 });
 
