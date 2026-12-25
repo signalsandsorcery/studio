@@ -72,7 +72,7 @@ describe('list_effects', () => {
     const pending = await list_effects.handler({});
     expect(pending.success).toBe(true);
     expect(pending.changes).toMatchObject({ count: 0, notReady: true });
-    expect(pending.message).toMatch(/first plugin scan is not finished/);
+    expect(pending.message).toBe('Studio is still looking for plug-ins. No effects are listed so far.');
   });
 
   it('is a read-only, deferred rack tool, machine-level on projects made with the new engine', () => {
