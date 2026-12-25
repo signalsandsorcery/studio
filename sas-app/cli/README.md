@@ -8,9 +8,6 @@ It answers in JSON, or with `--human` in text. It takes a tool by its name (`sas
 (`sas scene create Verse`), and in the form that hints are written in (`sas run scene_create -p name=Verse`).
 `sas help <action>` shows a tool's parameters and examples.
 
-[`sas-cli`](../../sas-cli/) in this repository is another program of the same name, for work from a source tree only. No
-release contains it, and nothing in the app needs it.
-
 ## Quickstart
 
 `sas` is an HTTP client for a **running Signals & Sorcery Electron app** API server (default `http://127.0.0.1:7655`; it does not run standalone offline against the engine).

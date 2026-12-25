@@ -140,26 +140,12 @@ The chat panel is a plugin (`sas-chat-plugin/`) that runs inside Electron main a
 
 The `sas` CLI is the unified shell-agent interface — the same binary is used by Claude Code, by the in-process chat-plugin, and by Errantry's CLI suite.
 
-**Entry**: `sas-cli/src/index.ts` (sas-cli is a sibling repo at `sas-platform/sas-cli/`, not under sas-app). Three-layer dispatch:
-1. **Hand-written subcommands** (e.g. `sas scene create`, `sas track volume`) — highest precedence; bespoke argv parsing per command.
-2. **Auto-generated subcommands** from the manifest cache — populated by `sas refresh`, stored at `~/.sas/actions-manifest.json`.
-3. **`sas run <action> ...` fallback** — generic dispatcher for any registered ToolRegistry tool. Auto-routes flag→`key=value` (`--name Bass --role bass` → `name=Bass role=bass`).
+**Entry**: `cli/sas.ts`, built to `dist/cli/sas.js` and installed with the app ([README](../cli/README.md)). A command is taken in three forms:
+1. **The program's own commands** (`health`, `status`, `start`, `quit`, `plan`, `events stream`, `jobs …`, `list-actions`, `help`).
+2. **A tool by its name** (`sas scene_create --name Verse`) **or by its words** (`sas scene create Verse`, from the tool's `cli.command`).
+3. **`sas run <action> -p key=value …`**, the form in which hints are written.
 
-**Manifest cache** (`~/.sas/actions-manifest.json`):
-- Hydrated by a single `GET /api/v1/actions?include_deferred=false` on `sas refresh`.
-- Lets the CLI start fast (no HTTP on every invocation) and work offline.
-- **Has no auto-invalidation** — see C-3.
-
-**Discovery commands**:
-- `sas list-actions` — formatted, grouped output (`inferGrouping` heuristic).
-- `sas list-actions --all` — includes deferred tools.
-- `sas help <action>` / `sas describe <action>` — full schema + prerequisite chain for one tool.
-
-**Output / exit codes** (`output.ts:printToolResult`):
-- Double envelope: HTTP `ApiEnvelope<OperationResultLike>` wraps the tool's `OperationResult`.
-- Renders `nextSteps[]` and `remediation` blocks identically across success/failure.
-- Exit codes: `0` success, `2` tool error (`success:false`), `3` connection refused, `4` timeout.
-- `--json` mode emits raw envelope for agent consumption (this is the surface Errantry CLI measures).
+It keeps no list of tools of its own: each run asks the app, so nothing can go stale. Answers are JSON, or text with `--human`.
 
 **"Did you mean" legibility**: the agent-facing surface measured by `errantry-tests/` — unknown action names attempt a close-match suggestion.
 
@@ -383,7 +369,9 @@ Each concern is tagged by **Impact** (blast radius if unaddressed), **Scope** (L
 - CLI: persist `manifestHash` into `~/.sas/actions-manifest.json` on `sas refresh`; on every invocation, read the `X-Tool-Manifest-Hash` response header from any HTTP call and compare. Warn once + offer `sas refresh` if it differs. Optionally: auto-refresh if `ENV[SAS_AUTO_REFRESH] === '1'`.
 - Cost: server side is done; the CLI side is roughly half a day of work. Meaningfully cuts CLI staleness.
 
-**✅ Resolved** — `sas-cli/src/client.ts` now captures `X-Tool-Manifest-Hash` from every response and stashes it on `SASClient.lastManifestHash`. `maybeWarnStaleManifest` compares against the cached hash persisted by `saveManifest` in `~/.sas/actions-manifest.json`; on mismatch a one-shot `[sas] action cache may be stale (…)` warning prints to stderr, and `SAS_AUTO_REFRESH=1` triggers an inline `refreshManifest` call instead.
+**Settled another way since:** the package `sas-cli`, which kept the cache, is removed. The installed `sas` has no cache. What follows is how it was.
+
+**✅ Resolved** — `sas-cli/src/client.ts` captured `X-Tool-Manifest-Hash` from every response and stashes it on `SASClient.lastManifestHash`. `maybeWarnStaleManifest` compares against the cached hash persisted by `saveManifest` in `~/.sas/actions-manifest.json`; on mismatch a one-shot `[sas] action cache may be stale (…)` warning prints to stderr, and `SAS_AUTO_REFRESH=1` triggers an inline `refreshManifest` call instead.
 
 ### 2.3 Medium-impact
 
@@ -407,7 +395,7 @@ Each concern is tagged by **Impact** (blast radius if unaddressed), **Scope** (L
 
 **Current**:
 - `ToolRegistry.execute` calls `normalizeInputAliases` (`tool-registry.ts:112`).
-- CLI parses flags via `parseParamFlags` (`sas-cli/src/commands/actions.ts:96–133`).
+- CLI parses flags in `cli/argv.ts`.
 - Auto-routing in `index.ts:119–145` rewrites `--name X` → `name=X`.
 - Auto-generated commands have their own `coerceValue` (`generated-commands.ts:143–164`).
 
@@ -505,7 +493,7 @@ These were intentionally out of scope for the concern-resolution batch. Four hav
 
 ## Appendix: source-of-truth file index
 
-Paths under `sas-app/` are this repo. `sas-chat-plugin/` and `sas-cli/` are sibling repos at `sas-platform/` root (`sas-chat-plugin` is a git submodule per `.gitmodules`; `sas-cli` is a sibling working copy).
+Paths under `sas-app/` are this repo. `sas-chat-plugin/` lies beside it at the root of the repository.
 
 | Layer | File |
 |------|------|
@@ -517,11 +505,10 @@ Paths under `sas-app/` are this repo. `sas-chat-plugin/` and `sas-cli/` are sibl
 | Chat-plugin host | `src/main/services/plugin-host-impl.ts` |
 | Chat-plugin IPC bridge | `src/main/ipc-chat-plugin.ts` |
 | Mutation broadcast listener | `src/renderer/components/LoopWorkstation.tsx` |
-| CLI entry | `sas-cli/src/index.ts` (sibling repo, not under sas-app) |
-| CLI commands | `sas-cli/src/commands/` |
-| CLI HTTP client | `sas-cli/src/client.ts` |
-| CLI auto-routing | `sas-cli/src/generated-commands.ts`, `sas-cli/src/commands/actions.ts` |
-| CLI output formatter | `sas-cli/src/output.ts` |
+| CLI entry and commands | `cli/sas.ts` |
+| CLI HTTP client | `cli/api-client.ts` |
+| CLI arguments | `cli/argv.ts`, `cli/given-json.ts` |
+| CLI answers as text | `cli/for-people.ts` |
 | HTTP API server | `src/main/api-server.ts` |
 | MCP server | `src/main/mcp-server.ts` |
 | ToolRegistry | `src/main/services/tool-registry.ts` |

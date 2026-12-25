@@ -66,7 +66,7 @@ On Windows, native add-on builds need Python and the **Desktop development with 
 
 | Component | Source |
 | --- | --- |
-| Desktop app, command-line client and arrangement code | [sas-app](sas-app/), [sas-cli](sas-cli/), [sas-arranger](sas-arranger/) |
+| Desktop app, command-line client and arrangement code | [sas-app](sas-app/) with its [`sas` command](sas-app/cli/), [sas-arranger](sas-arranger/) |
 | Panel SDK, panels and agent test workspace | Pinned source workspaces included in this tree, built by [build-workspace-deps.js](scripts/build-workspace-deps.js) with `--in-tree` |
 | Realtime primitives, process isolation and shared audio contracts | [Runecraft Audio Core](https://github.com/signalsandsorcery/runecraft-audio-core) |
 | Tempo, meter, transport and musical time | [Orrery Musical Time](https://github.com/signalsandsorcery/orrery-musical-time) |

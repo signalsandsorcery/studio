@@ -300,7 +300,6 @@ describe('Phase 5I — make_beat apply round-trip', () => {
   // The full apply path crosses many module boundaries (plan-validator
   // pulls gatherCurrentState, plan-executor pulls checkpoint-service which
   // pulls the engine through a separate module instance) and stubbing
-  // every leaf reaches diminishing returns vs. real coverage. A
-  // CLI-binary apply round-trip lives in sas-cli/tests/e2e/multi-step.test.ts
-  // — that path goes through HTTP and is the more meaningful e2e dam.
+  // every leaf reaches diminishing returns vs. real coverage. The
+  // way through the API door and the sas command is cli-end-to-end.test.ts.
 });

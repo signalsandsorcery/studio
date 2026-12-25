@@ -112,11 +112,10 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
     expect(declaredVerdict('I think it is achieved')).toBeNull();
   });
 
-  it('pins the real sas to the proxy in a shim (sas-cli ignores SAS_API_URL), quoting the path', () => {
-    expect(sasShimScript("/opt/my sas/it's", 'http://127.0.0.1:65000', 'sas-cli')).toBe(
-      "#!/bin/sh\n# S-393 goal-runner shim: every sas call goes through the recording door proxy.\nexec '/opt/my sas/it'\\''s' --host 127.0.0.1 --port 65000 \"$@\"\n"
+  it('pins the real sas to the proxy in a shim, quoting the path', () => {
+    expect(sasShimScript("/opt/my sas/it's", 'http://127.0.0.1:65000')).toBe(
+      "#!/bin/sh\n# S-393 goal-runner shim: every sas call goes through the recording door proxy.\nexec '/opt/my sas/it'\\''s' --api http://127.0.0.1:65000 \"$@\"\n"
     );
-    expect(sasShimScript('/bin/sas', 'http://127.0.0.1:65000', 'in-tree')).toContain("exec '/bin/sas' --api http://127.0.0.1:65000 \"$@\"");
   });
 
   it('with the flag: points the child at the proxy through the shim, with the run id, and reads turns, cost and the claim', async () => {

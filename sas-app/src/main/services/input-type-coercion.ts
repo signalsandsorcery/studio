@@ -18,10 +18,8 @@
  *    means the contract is "the registry coerces; everyone else stays
  *    dumb." See C-6 in `docs/chat-cli-architecture.md`.
  *
- * Mirrors `sas-cli/src/generated-commands.ts:coerceValue` deliberately.
- * If the two implementations need to diverge, prefer adding a new field
- * in the schema (e.g. `acceptsStringNumber: false`) over forking the
- * logic.
+ * A tool that needs another rule gets a new field in its schema (e.g.
+ * `acceptsStringNumber: false`), not a second implementation.
  */
 
 import type { ToolInputSchema } from '../../shared/types/tool-registry.types';

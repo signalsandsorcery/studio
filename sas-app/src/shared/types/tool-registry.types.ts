@@ -128,9 +128,8 @@ export type ToolScope = 'scene' | 'project';
  */
 export interface ToolUxMetadata {
   /**
-   * CLI surface for this tool. When set, the runtime CLI generator
-   * (`sas-cli/src/generated-commands.ts`) registers a Commander subcommand
-   * matching `cli.command`. When unset, the tool is reachable only through
+   * CLI surface for this tool. When set, the `sas` command
+   * (`cli/sas.ts`) takes the tool also by the words of `cli.command`. When unset, the tool is reachable only through
    * the generic `sas run <name>` fallback.
    */
   cli?: {

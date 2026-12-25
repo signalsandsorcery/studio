@@ -4,7 +4,7 @@
  * The intent is dual: (a) catch accidental field-renames at compile time,
  * (b) document the contract that `OperationResult.remediation` /
  * `nextSteps` are intended to be stable identifiers across the
- * sas-app ↔ sas-cli boundary.
+ * boundary between the app and the `sas` command.
  */
 
 import type {
