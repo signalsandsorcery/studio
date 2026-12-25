@@ -295,7 +295,7 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
   const { switchToProjectById } = await import('../services/project-switch-service');
   const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
   const { getCurrentCoreProject } = await import('../services/core-project-state');
-  const { openNoticeBanners } = await import('../services/core-project-notices');
+  const { openNoticeBanners, modeBanner } = await import('../services/core-project-notices');
   const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
     const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false });
     if (!opened.success) {
@@ -311,7 +311,10 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
     const projectId = opened.projectId ?? coreProjectId(sourcePath);
     const now = getCurrentCoreProject();
     // What the musician is told on the page about this open is told here too.
-    const warnings = openNoticeBanners(now?.notices ?? []).filter(({ severity }) => severity !== 'info').map(({ message }) => message);
+    // A project that opened read-only says so first, unless one of the notices is the reason.
+    const told = openNoticeBanners(now?.notices ?? []).filter(({ severity }) => severity !== 'info');
+    const readOnly = now && !told.some(({ sticky }) => sticky) ? modeBanner(now.mode, now.readOnlyWhy) : null;
+    const warnings = [...(readOnly ? [readOnly] : []), ...told].map(({ message }) => message);
     return {
       success: true,
       action: 'project_open',

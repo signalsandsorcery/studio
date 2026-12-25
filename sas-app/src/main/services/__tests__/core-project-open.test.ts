@@ -503,7 +503,7 @@ describe('modes, notices and banners (S2, S3)', () => {
     const trash = path.join(real, 'trash');
     expect(h.toasts).toEqual([expect.objectContaining({
       title: 'The last save was damaged',
-      message: expect.stringMatching(/ Look whether your last changes are there\. The files of the damaged save are kept in the project's trash folder for 30 days, or until you empty the trash\.$/),
+      message: expect.stringMatching(/ Look whether your last changes are there\. What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash\.$/),
       duration: 0,
       action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: trash },
     })]);

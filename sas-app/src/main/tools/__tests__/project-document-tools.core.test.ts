@@ -17,7 +17,7 @@ jest.mock('../../services/web-song-open', () => ({ openWebSong: (file: string) =
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
-const mockCore = { value: null as null | { id: string; path: string; name: string; notices?: { kind: string }[] } };
+const mockCore = { value: null as null | { id: string; path: string; name: string; mode: string; readOnlyWhy: string | null; notices?: { kind: string }[] } };
 jest.mock('../../services/core-project-state', () => ({ getCurrentCoreProject: () => mockCore.value }));
 
 const mockClose = jest.fn();
@@ -52,7 +52,7 @@ beforeEach(() => {
   fs.writeFileSync(sas, 'zip');
   mockSwitch.mockImplementation(async (id: string) => {
     if (typeof id === 'string' && id.startsWith('core:')) {
-      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk' };
+      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
       return { success: true, kind: 'core', projectId: id };
     }
     return { success: true, projectId: id, projectPath: '/x' };
@@ -92,12 +92,24 @@ describe('project_open: the core fork', () => {
 
   it('says what the page says about the open: a damaged save and a newer format, and nothing that only informs', async () => {
     mockSwitch.mockImplementationOnce(async (id: string) => {
-      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk', notices: [{ kind: 'fellBack' }, { kind: 'upgraded' }, { kind: 'formatNewer' }] };
+      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk', mode: 'reader', readOnlyWhy: null, notices: [{ kind: 'fellBack' }, { kind: 'upgraded' }, { kind: 'formatNewer' }] };
       return { success: true, projectId: id };
     });
     const r = await project_open.handler({ path: pkg });
     expect(r.changes).toMatchObject({ warnings: [expect.stringMatching(/^The last save of this project was damaged\. /), expect.stringMatching(/made by a newer version/)] });
     expect(r.message).toMatch(/^Project 'Jazz Funk' opened\. The last save of this project was damaged\. /);
+  });
+
+  it.each([
+    ['recovery', null, /^This project could not be opened normally, so it opened read-only to keep it safe\. Nothing in it can be changed\.$/],
+    ['readOnly', 'the drive is read-only', /^This project can't be changed \(the drive is read-only\)\.$/],
+  ])('says that nothing in it can be changed, when it opened so and no notice gives the reason (%s)', async (mode, readOnlyWhy, words) => {
+    mockSwitch.mockImplementationOnce(async (id: string) => {
+      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk', mode, readOnlyWhy, notices: [{ kind: 'fellBack' }] };
+      return { success: true, projectId: id };
+    });
+    const r = await project_open.handler({ path: pkg });
+    expect(r.changes).toMatchObject({ warnings: [expect.stringMatching(words), expect.stringMatching(/^The last save of this project was damaged/)] });
   });
 
   it('a trailing slash and a relative path resolve to the absolute package', async () => {
@@ -189,7 +201,7 @@ describe('project_close', () => {
   });
 
   it('a core project: closeCoreProject once; closed true, unsaved false; project:closed', async () => {
-    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     const r = await project_close.handler({});
     expect(mockClose).toHaveBeenCalledTimes(1);
     expect(r.success).toBe(true);
@@ -198,7 +210,7 @@ describe('project_close', () => {
   });
 
   it('a close whose commit did not land: closed, unsaved true, with the words', async () => {
-    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     mockClose.mockResolvedValueOnce({ success: true, saved: false, message: 'Jazz Funk closed without saving its last edits.' });
     const r = await project_close.handler({});
     expect(r.changes).toEqual({ closed: true, unsaved: true, message: 'Jazz Funk closed without saving its last edits.' });
@@ -209,7 +221,7 @@ describe('project_close', () => {
     const dirty = await import('../../services/document-dirty-service');
     const { DomainEventBus } = await import('../../services/domain-event-bus');
     const id = 'core:' + pkg;
-    mockCore.value = { id, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     const result = await project_close.handler({});
     const event = result.events![0];
     expect(event.payload).toEqual({ projectId: id, unsaved: false });
@@ -226,7 +238,7 @@ describe('project_close', () => {
   });
 
   it('a failed close answers its error', async () => {
-    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     mockClose.mockResolvedValueOnce({ success: false, error: 'RPC_TIMEOUT' });
     const r = await project_close.handler({});
     expect(r.success).toBe(false);
@@ -234,7 +246,7 @@ describe('project_close', () => {
   });
 
   it('does not encourage retry or emit a close when the take is unresolved', async () => {
-    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     mockClose.mockResolvedValueOnce({ success: false, errorCode: 'RECORDING_UNRESOLVED', error: 'Check the Recorder.' });
     const r = await project_close.handler({});
     expect(r).toMatchObject({ success: false, error: 'RECORDING_UNRESOLVED', remediation: { retryable: false } });
@@ -258,7 +270,7 @@ describe('project_close', () => {
   });
 
   it('a busy transition is refused; nothing closed', async () => {
-    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk', mode: 'readWrite', readOnlyWhy: null };
     let release: () => void = () => undefined;
     const held = runExclusiveProjectTransition('open', 'other', () => new Promise<void>((r) => { release = r; }));
     const r = await project_close.handler({});

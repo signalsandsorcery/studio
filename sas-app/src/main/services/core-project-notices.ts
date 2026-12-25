@@ -497,7 +497,7 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return {
         severity: 'warning',
         title: 'The last save was damaged',
-        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " The files of the damaged save are kept in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
+        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " What could be copied of the damaged save is in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
         sticky: false,
         untilClosed: true,
         ...(typeof n.keptIn === 'string' ? { folder: n.keptIn } : {}),
