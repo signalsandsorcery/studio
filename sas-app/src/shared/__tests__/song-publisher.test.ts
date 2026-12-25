@@ -80,10 +80,10 @@ describe('the list of published songs', () => {
     expect([aside, ids()]).toEqual([[damaged], [ID]]);
   });
 
-  it('loses nothing when one song is published while another is taken down', async () => {
+  it('loses nothing when two songs change it at once', async () => {
     const publisher = make();
-    await Promise.all([send(publisher), publisher.takeDown(older[0].id)]);
-    expect(ids().sort()).toEqual([ID, older[1].id].sort());
+    await Promise.all(older.map(({ id }) => publisher.takeDown(id)));
+    expect(ids()).toEqual([]);
   });
 
   it('a song that the site has already keeps what was not named, and it is told who can hear it', async () => {

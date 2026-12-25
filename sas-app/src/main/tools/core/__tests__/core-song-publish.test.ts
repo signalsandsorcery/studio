@@ -235,6 +235,7 @@ describe('the list with two older songs in it', () => {
   };
 
   it('is waited for when a program holds it for a moment', async () => {
+    site.clear(); // a new song reads the list once, to change it
     held(1);
     expect(await publish()).not.toHaveProperty('userMessage');
     expect(await songs()).toEqual(['Night Drive', 'olderolderolder1', 'olderolderolder2']);
