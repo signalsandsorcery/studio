@@ -172,7 +172,7 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
       'input_monitoring_stop',
       'recording_get_input_level',
     ],
-    hostMethods: ['startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel'],
+    hostMethods: ['prepareTrackRecording', 'startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel'],
   },
   {
     id: 'sample-library',

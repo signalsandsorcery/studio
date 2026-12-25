@@ -12,7 +12,7 @@ export interface RecordingScene {
 }
 
 const METHODS = new Set([
-  'getAudioInputDevices', 'getCurrentInputDevice', 'getRecordingTargetInfo', 'startTrackRecording', 'markRecordingChunkBoundary',
+  'getAudioInputDevices', 'getCurrentInputDevice', 'getRecordingTargetInfo', 'prepareTrackRecording', 'startTrackRecording', 'markRecordingChunkBoundary',
   'stopTrackRecording', 'getRecordingInputLevel', 'clearRecordingInputClipIndicator', 'getRecordingLatencyOffsetSamples',
 ]);
 
@@ -38,6 +38,7 @@ export class BrowserRecordingCalls {
       case 'getAudioInputDevices': return recorder.inputs();
       case 'getCurrentInputDevice': return recorder.currentInput();
       case 'getRecordingTargetInfo': return this.target();
+      case 'prepareTrackRecording': return recorder.prepare(typeof args[0] === 'string' ? args[0] : undefined);
       case 'startTrackRecording': return recorder.start(pluginId, typeof args[0] === 'string' ? args[0] : undefined);
       case 'markRecordingChunkBoundary': return recorder.boundary(typeof args[0] === 'number' ? args[0] : undefined);
       case 'stopTrackRecording': return recorder.stop();

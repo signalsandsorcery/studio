@@ -294,6 +294,7 @@ export const HOST_METHOD_TOOL_MAP: Record<string, HostMethodToolMapping> = {
     kind: 'read',
     note: 'availability surfaces in the tool remediation when missing',
   },
+  prepareTrackRecording: { tools: ['recording_start'], kind: 'mutating', note: 'opens the input for the take that follows' },
   startTrackRecording: { tools: ['recording_start'], kind: 'mutating' },
   stopTrackRecording: { tools: ['recording_stop'], kind: 'mutating' },
   getRecordingInputLevel: { tools: ['recording_get_input_level'], kind: 'read' },

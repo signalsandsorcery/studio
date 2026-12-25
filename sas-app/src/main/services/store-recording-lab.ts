@@ -25,6 +25,7 @@ export const STORE_RECORDING_ENV = 'SAS_STORE_RECORDING';
 export const STORE_RECORDING_HOST_METHODS: readonly string[] = [
   'getRecordingInputLevel',
   'markRecordingChunkBoundary',
+  'prepareTrackRecording',
   'startTrackRecording',
   'stopTrackRecording',
 ];

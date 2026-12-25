@@ -176,6 +176,7 @@ export type {
   // Audio recording (since SDK 2.1.0)
   AudioInputDevice,
   RecordingTargetInfo,
+  RecordingInputReady,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
   // Drum sampler (since SDK 1.2.0)

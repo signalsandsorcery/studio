@@ -66,6 +66,8 @@ export const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
   event.returnValue = '';
 };
 
+const NONE_CHOSEN = 'No microphone is chosen. Choose one in Settings, Audio In / Out.';
+
 const denied = (message: string): PluginError => new PluginError('AUDIO_CAPTURE_DENIED', message);
 
 const unplugged = (): PluginError => denied('The microphone was disconnected. Connect it again, or choose another one.');
@@ -92,6 +94,8 @@ export class BrowserRecorder {
   private clipped = false;
   private lastAsked = 0;
   private lease: ReturnType<typeof setInterval> | null = null;
+  /** Until then the open microphone waits for the take it was opened for. */
+  private heldUntil = 0;
   private readonly changed = new Set<(deviceId: string) => void>();
   private readonly interrupted = new Set<Interrupted>();
   private readonly unsaved = new Set<(parts: readonly Int16Array[], rate: number) => void>();
@@ -222,18 +226,45 @@ export class BrowserRecorder {
     localStorage.setItem(LATENCY_KEY, String(Math.round(samples)));
   }
 
+  /** Opens the microphone for a take whose scene starts only when it is open. It stays open until `start`, `stop`, or ten seconds from now. */
+  async prepare(deviceId?: string): Promise<RecordingInputReady> {
+    const refused = (reason: string): RecordingInputReady => { this.heldUntil = 0; return { active: false, reason }; };
+    if (this.session || this.starting) return { active: false, reason: 'A recording is already running.' };
+    const refusal = this.host.refusal();
+    if (refusal) return refused(refusal);
+    const chosen = deviceId || this.chosenInput();
+    if (!chosen) return refused(NONE_CHOSEN);
+    this.heldUntil = Date.now() + HELD_FOR_MS;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const mic = await Promise.race([this.openOnly(chosen), new Promise<null>((done) => { late = setTimeout(() => done(null), OPENS_WITHIN_MS); })]);
+      if (!mic) return refused('The microphone was not open after a second. If the browser asks whether this page may use it, allow it. Then record again.');
+      return this.microphone === mic ? { active: true } : refused(unplugged().message);
+    } catch (error) {
+      return refused(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(late);
+    }
+  }
+
+  /** This microphone and no other. */
+  private async openOnly(deviceId: string): Promise<Microphone> {
+    // The meter may be opening its own microphone at this moment.
+    await this.opening?.catch(() => undefined);
+    if (this.microphone && this.microphone.deviceId !== deviceId) await this.close();
+    return this.open(deviceId);
+  }
+
   async start(pluginId: string, deviceId?: string): Promise<void> {
     if (this.session || this.starting) throw new PluginError('VALIDATION_ERROR', 'A recording is already running.');
     const refusal = this.host.refusal();
     if (refusal) throw new PluginError('VALIDATION_ERROR', refusal);
     const chosen = deviceId || this.chosenInput();
-    if (!chosen) throw denied('No microphone is chosen. Choose one in Settings, Audio In / Out.');
+    if (!chosen) throw denied(NONE_CHOSEN);
     this.starting = true;
+    this.heldUntil = 0;
     try {
-      // The meter may be opening its own microphone at this moment.
-      await this.opening?.catch(() => undefined);
-      if (this.microphone && this.microphone.deviceId !== chosen) await this.close();
-      const mic = await this.open(chosen);
+      const mic = await this.openOnly(chosen);
       if (this.microphone !== mic) throw unplugged();
       const { tap } = mic;
       this.over = null;
@@ -268,6 +299,11 @@ export class BrowserRecorder {
 
   async stop(): Promise<Stopped> {
     const { session, over } = this;
+    // Prepared, and its scene did not start: there is no take, only a microphone that is no longer needed.
+    if (!session && this.heldUntil > Date.now()) {
+      this.heldUntil = 0;
+      return { finalChunkPath: '', durationMs: 0 };
+    }
     this.over = null;
     // It ended by itself a moment ago, and the panel closes it now.
     if (!session && over) return over;
@@ -404,7 +440,7 @@ export class BrowserRecorder {
     });
     this.microphone = mic;
     this.lease ??= setInterval(() => {
-      if (!this.session && !this.starting && Date.now() - this.lastAsked > LEVEL_LEASE_MS) void this.close();
+      if (!this.needed() && Date.now() - this.lastAsked > LEVEL_LEASE_MS) void this.close();
     }, LEVEL_LEASE_MS / 2);
     return mic;
   }
@@ -415,9 +451,12 @@ export class BrowserRecorder {
     this.session?.takes.add(block);
   }
 
+  /** A recording has the microphone, or is about to. */
+  private needed(): boolean { return this.session !== null || this.starting || this.heldUntil > Date.now(); }
+
   /** Closes the microphone now, unless a recording needs it. */
   async release(): Promise<void> {
-    if (!this.session && !this.starting) await this.close();
+    if (!this.needed()) await this.close();
   }
 
   private async close(): Promise<void> {

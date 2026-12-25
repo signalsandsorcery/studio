@@ -515,28 +515,63 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   }), [host, endPreview]);
   useEffect(() => () => void endPreview(), [activeSceneId, endPreview]);
 
+  // Record was pressed, and the input is not open yet.
+  const [opening, setOpening] = useState(false);
+  const pressed = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
+
   /**
-   * Record click. Starts loop-a scene playback first (so the rapper has
-   * a backing loop AND the recorder gets onDeckBoundary events for
-   * sample-aligned chunk slicing), then arms recording. Always
-   * restarts loop-a from sample 0 — that's what makes chunk 0 line up
-   * with loop position 0, which the offset math in
-   * handleSessionFinalized depends on. The bottom transport's play
-   * button updates automatically via the deck-state engine event.
+   * Record: the input first, then the scene from its start, then the take. An input that opened after the scene would
+   * miss its first moment. Without an input the scene does not start, and without the scene there is no take. An older
+   * host cannot open the input alone: there the scene starts, and the take after it.
    */
-  const handleRecordClick = useCallback(async (): Promise<void> => {
-    if (!activeSceneId) return;
+  const record = useCallback(async (sceneId: string): Promise<void> => {
     setError(null);
-    recorded.current = { projectId: projectOf(host), sceneId: activeSceneId, target: targetInfo };
+    recorded.current = { projectId: projectOf(host), sceneId, target: targetInfo };
     // The input would record the take that is being listened to.
     await endPreview();
-    try {
-      await host.deckPlay('loop-a', activeSceneId, 'scene');
-    } catch (err) {
+    const prepared = host.prepareTrackRecording !== undefined;
+    const giveBack = (): Promise<unknown> => host.stopTrackRecording().catch((err) => console.warn('[RecorderPanel] the input was not given back:', err));
+    if (host.prepareTrackRecording) {
+      setOpening(true);
+      const ready = await host.prepareTrackRecording()
+        .catch((err: unknown) => ({ active: false as const, reason: err instanceof Error ? err.message : String(err) }));
+      setOpening(false);
+      if (!ready.active) {
+        setError(`Recording did not work: ${ready.reason}`);
+        return;
+      }
+      // Meanwhile the panel was closed, or another scene opened: nobody waits for this take.
+      if (gone.current || host.getActiveSceneId() !== sceneId) {
+        await giveBack();
+        return;
+      }
+    }
+    const played = await host.deckPlay('loop-a', sceneId, 'scene').catch((err: unknown) => {
       console.warn('[RecorderPanel] failed to start scene playback:', err);
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    });
+    if (prepared && played?.success === false) {
+      await giveBack();
+      setError(`Recording did not work: the scene did not start. ${played.error ?? ''}`.trim());
+      return;
     }
     await recorder.start('');
-  }, [activeSceneId, targetInfo, recorder, host, endPreview]);
+  }, [targetInfo, recorder, host, endPreview]);
+
+  const handleRecordClick = useCallback(async (): Promise<void> => {
+    if (!activeSceneId || pressed.current) return;
+    pressed.current = true;
+    try {
+      await record(activeSceneId);
+    } finally {
+      pressed.current = false;
+    }
+  }, [activeSceneId, record]);
 
   /**
    * Stop click. Stops loop-a IMMEDIATELY (fire-and-forget) so audio
@@ -782,6 +817,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             recordingStatusText(elapsedMs)
           ) : recorder.state === 'stopping' ? (
             'Finalizing takes…'
+          ) : opening ? (
+            'Opening the input…'
           ) : (
             'Ready to record'
           )}
@@ -929,9 +966,9 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         </div>
       )}
 
-      {(recorder.error ?? error) && (
+      {(error ?? recorder.error) && (
         <div className="text-[10px] text-sas-danger" data-testid="recorder-error">
-          {recorder.error ? `Recording did not work: ${recorder.error}` : error}
+          {error ?? `Recording did not work: ${recorder.error}`}
         </div>
       )}
     </div>

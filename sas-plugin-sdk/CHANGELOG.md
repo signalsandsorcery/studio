@@ -11,6 +11,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
 - **`PluginHost.listSceneTracks?(sceneId?)`** and **`listSceneAudioTracks?(sceneId?)`**: the tracks of a scene that is not
   open. Without `sceneId`, the active scene as before. An older host ignores it: a plugin that relies on it asks for 3.25.0.
+- **`PluginHost.prepareTrackRecording?(deviceId?)`** (`RecordingInputReady`): opens the input for a recording and answers when it
+  runs, or why it does not. A panel starts the scene after that, so the first moment of the first take is not lost. Absent on an older host.
 - Written down now, done by the host for long: **`requiresRuntime?`** (plugin and manifest), **`PluginHost.reportProgress?`**,
   **`InstrumentDescriptor.version?`**, `source_bpm?` of the time-stretch step of `processAudio`, and the `PluginErrorCode`s
   `PLUGIN_NOT_INSTALLED`, `NO_PROJECT` and `NOT_IMPLEMENTED`.

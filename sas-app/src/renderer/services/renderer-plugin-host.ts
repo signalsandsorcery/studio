@@ -102,6 +102,7 @@ import type {
   PluginAppTool,
   PluginAppToolResult,
   AudioInputDevice,
+  RecordingInputReady,
   RecordingTargetInfo,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
@@ -1470,6 +1471,10 @@ export class RendererPluginHost implements PluginHost {
 
   async getRecordingTargetInfo(): Promise<RecordingTargetInfo> {
     return this.invoke<RecordingTargetInfo>('getRecordingTargetInfo');
+  }
+
+  async prepareTrackRecording(deviceId?: string): Promise<RecordingInputReady> {
+    return this.invoke<RecordingInputReady>('prepareTrackRecording', deviceId);
   }
 
   async startTrackRecording(deviceId?: string): Promise<void> {

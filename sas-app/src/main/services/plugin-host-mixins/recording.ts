@@ -1,6 +1,7 @@
 import {
   PluginError,
   type AudioInputDevice,
+  type RecordingInputReady,
   type RecordingTargetInfo,
   type RecordingChunkFinalizedEvent,
   type RecordingEndedEvent,
@@ -12,6 +13,7 @@ import type { PluginHostImplCore } from '../plugin-host-impl';
 import { offeredInputDevices } from '../input-device-requirements';
 import { recordingEnded } from '../recording-cut-notice';
 import { onPanelTakeStopped } from '../core-recording-store';
+import { giveBackInput, openInputForTake } from '../../../audio-engine/input-use';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
@@ -126,6 +128,11 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
     };
   }
 
+  async prepareTrackRecording(deviceId?: string): Promise<RecordingInputReady> {
+    this.assertCapability('audioCapture');
+    return openInputForTake(deviceId ?? '', async () => (await this.getRecordingInputLevel()).active);
+  }
+
   async startTrackRecording(deviceId?: string): Promise<void> {
     this.assertCapability('audioCapture');
     // Meter gate (SDK 2.50.0): recorded takes are cut to the scene's loop
@@ -190,6 +197,7 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
 
   async stopTrackRecording(): Promise<{ finalChunkPath: string; durationMs: number }> {
     this.assertCapability('audioCapture');
+    if (giveBackInput()) return { finalChunkPath: '', durationMs: 0 };
     const engine = await this.getEngine();
     const result = await engine.stopRecording();
     if (!result.ok || !result.data) {
