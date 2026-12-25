@@ -53,3 +53,30 @@ for (const [width, height] of [[844, 390], [740, 360], [640, 480], [1024, 480]] 
     await errors.assertClean();
   });
 }
+
+test('the strip of a group with ducking, motion and an effect: no control lies on another, at any width @web @mobile', async ({ page }) => {
+  const errors = await launchStudio(page, { viewport: { width: 844, height: 390 }, e2eTestMode: true });
+  await page.getByTestId('contract-description-input').fill('4 bars minor funk 112 bpm');
+  await page.getByTestId('contract-description-submit').click();
+  await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
+  const panel = page.getByTestId('accordion-section-ensemble');
+  await panel.getByRole('button', { name: /^add\b/i }).first().click();
+  await panel.getByTestId('bus-fx-add-button').click();
+  await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
+  await expect(panel.getByTestId('bus-fx-edit-0')).toBeVisible();
+  const covered = () => panel.getByTestId('panel-master-strip').evaluate((strip) => {
+    const all = [...strip.querySelectorAll('[data-testid="bus-sidechain"], [data-testid="bus-motion"], button, select, input')]
+      .filter(one => !one.closest('[data-testid="bus-fx-picker"]') && one.getBoundingClientRect().width > 0);
+    return [all.length > 10 ? '' : 'the controls are missing', ...all.map((one) => {
+      one.scrollIntoView({ block: 'center' });
+      const { x, y, width, height } = one.getBoundingClientRect();
+      const met = document.elementFromPoint(x + width / 2, y + height / 2);
+      return met && (one.contains(met) || met.contains(one)) ? '' : one.getAttribute('data-testid') ?? '?';
+    })].filter(Boolean);
+  });
+  for (const [width, height] of [[640, 360], [667, 375], [844, 390], [932, 430], [1100, 700], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(covered, `${width} wide`).toEqual([]);
+  }
+  await errors.assertClean();
+});

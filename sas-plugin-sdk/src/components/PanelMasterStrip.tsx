@@ -251,7 +251,7 @@ export function PanelMasterStrip({
       }`}
     >
       {/* Strip row: label | fader | M | S | chips | FX+ */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
         <span
           className="text-[9px] font-bold tracking-widest text-sas-muted/70 select-none"
           title="Panel mix bus — volume, mute/solo and FX applied to this panel's summed output"
