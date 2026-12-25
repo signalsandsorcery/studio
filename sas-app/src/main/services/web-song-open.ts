@@ -90,8 +90,6 @@ export async function openWebSong(filePath: string, hooks?: CoreOpenHooks, deps?
   if (result.scenes === 0) {
     return { success: false, errorCode: 'WEB_SONG_NOT_IMPORTED', error: `${result.warnings.join(' ')} The new project is empty and was kept: ${made.projectPath}` };
   }
-  const active = await attempt(() => d.activate(plan.activeSceneId));
-  if (!active.ok) result.warnings.push(`The scene that was open in the song was not chosen: ${active.error}`);
   return { success: true, projectId, projectName: made.projectName ?? plan.name, projectPath: made.projectPath, warnings: result.warnings };
 }
 
@@ -109,17 +107,27 @@ async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenD
 
   for (const intent of plan.setup) await orSay(intent.command === 'project.setTempo' ? 'The tempo' : 'The meter', () => d.submit(intent));
   const lost = new Set<string>();
-  let index = 0;
-  for (const intent of plan.scenes) {
+  const idOf = (intent: CoreIntent): string => (intent.params.scene as { id: string }).id;
+  const there = new Set<string>();
+  // The scene that was open in the song comes first and is chosen before the next one: a page that finds scenes and none
+  // chosen takes the first, and its choice would arrive after the song's own.
+  const open = plan.scenes.filter((intent) => idOf(intent) === plan.activeSceneId);
+  for (const intent of [...open, ...plan.scenes.filter((other) => !open.includes(other))]) {
     const scene = intent.params.scene as { id: string; name: string };
+    const index = plan.scenes.slice(0, plan.scenes.indexOf(intent)).filter((before) => there.has(idOf(before))).length;
     const r = await step(() => d.submit({ ...intent, params: { ...intent.params, index } }));
-    if (r.ok) index++;
-    else {
+    if (r.ok) {
+      there.add(scene.id);
+      if (scene.id === plan.activeSceneId) {
+        const chosen = await step(() => d.activate(scene.id));
+        if (!chosen.ok) warnings.push(`The scene that was open in the song was not chosen: ${chosen.error}`);
+      }
+    } else {
       lost.add(scene.id);
       warnings.push(`The scene "${scene.name}" did not come across: ${r.error}`);
     }
   }
-  if (index === 0) return { scenes: 0, warnings };
+  if (there.size === 0) return { scenes: 0, warnings };
 
   for (const { sceneId, prompt } of plan.prompts) {
     if (!lost.has(sceneId)) await orSay('A scene\'s description', () => d.writePrompt(sceneId, prompt));
@@ -163,7 +171,7 @@ async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenD
   if (silent.length > 0) warnings.push(`These tracks are silent until you choose a sound for them: ${list(silent)}.${why ? ` ${why}` : ''}`);
   if (own.length > 0) warnings.push(`These tracks played your own samples, and a song file holds no audio. Import the samples in this app too, then choose the sound for each: ${list(own)}.`);
   for (const { kind, message, names: about } of plan.left) if (kind !== 'sound') warnings.push(`${message} (${list(about)})`);
-  return { scenes: index, warnings };
+  return { scenes: there.size, warnings };
 }
 
 /** The open core project's own calls: the ones a panel, a tool and the New button use. */
