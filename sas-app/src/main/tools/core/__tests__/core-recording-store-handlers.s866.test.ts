@@ -30,6 +30,7 @@ jest.mock('../../../services/core-recording-store', () => ({
   liveStoreSession: () => mockStore.live,
   storeTakeTiming: () => null,
   startStoreTake: async () => ({ ok: true, data: { sessionId: 'a'.repeat(32) } }),
+  passesOf: (id: string) => (id === mockStop.sessionId ? [1, 2].map((number) => ({ number, start: (number - 1) * 480_000, end: number * 480_000 })) : []),
   stopStoreTake: async () => ({ ok: true, sessionId: mockStop.sessionId, confirmedChunk: mockStop.confirmedChunk,
     data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: mockStop.count, durationMs: mockStop.durationMs, ...mockStop.more } }),
   attachStoreChunk: async (...a: unknown[]) => {
@@ -158,7 +159,7 @@ describe('the handlers', () => {
     mockStop.more = { sampleRate: 48_000, lostFrames: 14_400, lostAtFrame: 599_000, lostCount: 2 };
     const r = await H.recording_stop!({});
     expect(r).toMatchObject({ success: true, changes: { lostFrames: 14_400, lostAtFrame: 599_000, lostCount: 2 } });
-    expect(r.message).toContain('0.3 s of this recording are missing in 2 places, the first at 0:12. There is silence in their place.');
+    expect(r.message).toContain('0.3 s of this recording are missing in 2 places, the first in its take 2 at 0:02. There is silence in their place.');
   });
 
   it('recording_stop says so when the take is not written in time, and how to ask again', async () => {

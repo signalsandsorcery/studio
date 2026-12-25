@@ -22,7 +22,7 @@ import { getSharedEngine } from '../../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../../audio-engine/engine-mixins/audio';
 import { assertCoreOperationCurrent } from '../../services/core-operation-guard';
 import { getCurrentCoreProject } from '../../services/core-project-state';
-import { attachStoreChunk, liveStoreSession, noInputRefusal, reserveStoreStart, startStoreTake, stopStoreTake, storeTakeTiming, type StoreChunk } from '../../services/core-recording-store';
+import { attachStoreChunk, liveStoreSession, noInputRefusal, passesOf, reserveStoreStart, startStoreTake, stopStoreTake, storeTakeTiming, type StoreChunk } from '../../services/core-recording-store';
 import { coreTracks, type CoreDocument, type CoreTrackPlace } from '../../services/core-document';
 import { NOT_AN_INPUT, inputOpenFailure, rememberInputDevice } from '../../services/input-device-requirements';
 import { recordingMonitoringResult } from './core-recording-monitoring-handlers';
@@ -150,18 +150,19 @@ const recording_stop: Handler = async () => {
   if (!r.ok || !r.data) return engineFailure(action, r);
   const raw = r.sessionId ?? sid;
   const sessionId = typeof raw === 'string' && SID.test(raw) ? raw : null;
-  const { chunkIndex, durationMs } = r.data;
+  const { chunkIndex, durationMs, sampleRate } = r.data;
+  // Asked before the wait: a take that is put on its track meanwhile is forgotten here.
+  const gap = recordingGapOf(r.data), passes = gap && sessionId ? passesOf(sessionId) : [];
   // Only a tool waits here: its next call reads or attaches the take. The page's Stop is answered at once.
   const take = sessionId ? await takeOnceWritten(sessionId) : null;
   const chunks = take?.written ? take.chunks : Number.isSafeInteger(chunkIndex) && chunkIndex >= 0 ? chunkIndex : null;
   // The engine's reply is the length of the last chunk; the store has the whole take's.
   const ms = take?.durationMs ?? (Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null);
-  const gap = recordingGapOf(r.data), { sampleRate } = r.data;
   const count = chunks === null ? 'Chunk count unknown' : chunks === 0 ? 'No chunks reported' : `Reported chunks: ${chunks}`;
   const result: OperationResult = {
     success: true,
     action,
-    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. ${gap && sampleRate > 0 ? `${recordingGapWords(gap, sampleRate)} ` : ''}${take && !take.written
+    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. ${gap && sampleRate > 0 ? `${recordingGapWords(gap, sampleRate, passes)} ` : ''}${take && !take.written
       ? `The take is still being written after ${TAKE_WRITTEN_MS / 1000} seconds: ask recording_sessions with sessionId ${sessionId} until its state is "stopped", then attach it.`
       : 'Review the recording store for available audio.'}`,
     changes: { sessionId, chunks, durationMs: ms, ...(take ? { finished: take.written } : {}), ...gap },

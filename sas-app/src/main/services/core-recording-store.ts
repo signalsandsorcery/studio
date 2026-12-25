@@ -26,6 +26,7 @@ import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
+import type { RecordedPass } from '../../shared/recording-gap';
 import { currentCoreWrite } from './core-write-store';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
@@ -36,6 +37,9 @@ export interface StoreChunk {
   sampleRate: number;
   channels: number;
   durationMs: number;
+  /** Its frames in the whole recording, when the engine says them. */
+  start?: number;
+  end?: number;
 }
 
 interface StoreSession {
@@ -86,6 +90,7 @@ function noteChunk(event: EngineEvent): void {
     sampleRate: typeof p.sampleRate === 'number' ? p.sampleRate : 0,
     channels: typeof p.channels === 'number' ? p.channels : 1,
     durationMs: typeof p.durationMs === 'number' ? p.durationMs : 0,
+    ...(typeof p.recorderSampleStart === 'number' && typeof p.recorderSampleEnd === 'number' ? { start: p.recorderSampleStart, end: p.recorderSampleEnd } : {}),
   };
   s.chunks.set(chunkIndex, chunk);
   byPath.set(path.resolve(filePath), chunk);
@@ -481,6 +486,12 @@ function emitStoreTakeStopped(durationMs: number | null): void {
   } catch {
     // no bus (tests without one): the list still reads on its own refresh
   }
+}
+
+/** The takes of a recording of this process, as far as their frames are known; for a recording over a loop, one for each pass. */
+export function passesOf(sessionId: string): RecordedPass[] {
+  return [...(sessions.get(sessionId)?.chunks.values() ?? [])].flatMap(({ chunkIndex, start, end }) =>
+    (start !== undefined && end !== undefined ? [{ number: chunkIndex, start, end }] : []));
 }
 
 /** When a take this process recorded started and how long it ran (null: recorded before this process started). */

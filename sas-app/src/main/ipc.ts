@@ -94,9 +94,9 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
     // core project session listens: held for it (it tells each once).
     const noticeKind: unknown = event.params?.kind;
     if ((event.eventName === 'recording.chunkFinalized' && (event.params?.interrupted || event.params?.lostFrames)) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
-      void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper')])
-        .then(([r, t]) => {
-          for (const notice of [r.recordingCutNotice(event), r.recordingGapNotice(event)]) if (notice) t.showToast(notice);
+      void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper'), import('./services/core-recording-store')])
+        .then(([r, t, s]) => {
+          for (const notice of [r.recordingCutNotice(event), r.recordingGapNotice(event, s.passesOf)]) if (notice) t.showToast(notice);
         })
         .catch(() => undefined);
     }

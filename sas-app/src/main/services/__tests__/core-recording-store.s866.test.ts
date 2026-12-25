@@ -47,7 +47,7 @@ import {
   recordingControl,
   captureStoreStop,
   attachStoreChunk,
-  liveStoreSession,
+  liveStoreSession, passesOf,
   startStoreTake,
   stopTakeOfPanel,
   stopStoreTake,
@@ -129,6 +129,10 @@ describe('a store take', () => {
     expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1, durationMs: 1000 });
     expect(storeChunkFor(`${BASE}/${'f'.repeat(32)}/chunk-1.wav`)).toBeNull();
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
+    // Where each take of a loop lies in the recording, as far as the engine says it.
+    for (const l of mockEngine.listeners) l({ eventName: 'recording.chunkFinalized', params: { filePath: `${BASE}/${SID}/chunk-2.wav`, chunkIndex: 2, sampleRate: 48_000, recorderSampleStart: 48_000, recorderSampleEnd: 96_000 } });
+    expect(passesOf(SID)).toEqual([{ number: 2, start: 48_000, end: 96_000 }]);
+    expect(passesOf('f'.repeat(32))).toEqual([]);
   });
 
   it.each<[string, string, Record<string, unknown>, string, number]>([

@@ -5,7 +5,7 @@
  * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
  */
 import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent } from '../../shared/types/plugin-sdk.types';
-import type { RecordingGap } from '../../shared/recording-gap';
+import type { RecordedPass, RecordingGap } from '../../shared/recording-gap';
 import { outputDelay } from './browserFade';
 import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
 
@@ -46,6 +46,7 @@ interface Session {
   kept: RecordingChunkFinalizedEvent[];
   /** What the browser had no room for. It is nowhere else. */
   unsaved: Int16Array[];
+  passes: RecordedPass[];
   frames: number;
   failure: unknown;
   finishing: Promise<void> | null;
@@ -98,7 +99,7 @@ export class BrowserRecorder {
   private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[], recording: object) => void>();
   private readonly finished = new Set<TakeFinished>();
   private readonly sounding = new Set<Sounding>();
-  private readonly gaps = new Set<(gap: RecordingGap, rate: number) => void>();
+  private readonly gaps = new Set<(gap: RecordingGap, rate: number, passes: readonly RecordedPass[]) => void>();
 
   constructor(private readonly host: RecorderHost, private readonly workletUrl: string) {
     // A microphone was plugged in or pulled out: the page asks again what there is.
@@ -142,7 +143,7 @@ export class BrowserRecorder {
   }
 
   /** The recording is over, and sound of the microphone is missing in it. */
-  onGap(listener: (gap: RecordingGap, rate: number) => void): () => void {
+  onGap(listener: (gap: RecordingGap, rate: number, passes: readonly RecordedPass[]) => void): () => void {
     this.gaps.add(listener);
     return () => { this.gaps.delete(listener); };
   }
@@ -238,7 +239,7 @@ export class BrowserRecorder {
       this.over = null;
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), kept: [], unsaved: [], frames: 0, failure: null, finishing: null, stopped: false, places: [],
+        pluginId, rate, saving: Promise.resolve(), kept: [], unsaved: [], passes: [], frames: 0, failure: null, finishing: null, stopped: false, places: [],
         takes: new BrowserTakes(rate, (take) => this.keep(session, take), () => {
           const pass = this.host.pass?.() ?? null;
           session.places = [pass ? Math.round(pass.from * rate) : undefined];
@@ -293,7 +294,7 @@ export class BrowserRecorder {
       if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
       for (const listener of [...this.ended]) listener(session.kept, session);
       const { gap } = session.takes;
-      if (gap) for (const listener of [...this.gaps]) listener(gap, session.rate);
+      if (gap) for (const listener of [...this.gaps]) listener(gap, session.rate, session.passes);
       if (session.unsaved.length > 0) for (const listener of [...this.unsaved]) listener(session.unsaved, session.rate);
     })();
     return session.finishing;
@@ -324,6 +325,7 @@ export class BrowserRecorder {
 
   private keep(session: Session, take: Take): void {
     session.frames += take.samples.length;
+    session.passes.push({ number: take.index + 1, start: take.start, end: take.end });
     const wav = takeWav(take.samples, session.rate);
     const deckPositionFrames = session.places[take.index];
     // One after the other: the panel hears of the takes in their order.
