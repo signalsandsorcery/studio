@@ -120,3 +120,34 @@ test('four delays find memory that the start kept for them, and each one more as
   expect(grew[6]).toBe(0);
   expect(grew[7]).toBeGreaterThanOrEqual(1_152_000);
 });
+
+test('delays that are given back leave their memory to the next ones: only more delays than there ever were at once grow it', async ({ page }) => {
+  const grew = await page.evaluate(async () => {
+    const module = await WebAssembly.compile(await (await fetch('/fx_rack.wasm')).arrayBuffer());
+    const ctx = new OfflineAudioContext(2, 4800, 48000);
+    await ctx.audioWorklet.addModule('/worklet.js');
+    /** A node, and by how much the memory grew while it was made: a node answers before any sound is rendered. */
+    const make = (processorOptions: object): { node: AudioWorkletNode; grew: Promise<number | string> } => {
+      const node = new AudioWorkletNode(ctx, 'fx-rack', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions });
+      const grew = new Promise<number | string>((heard) => {
+        node.port.onmessage = ({ data }: MessageEvent<{ ready?: boolean; grew?: number; problem?: string }>) => heard(data.ready ? data.grew ?? 'no count' : data.problem ?? 'no answer');
+        setTimeout(() => heard('no answer'), 5000);
+      });
+      return { node, grew };
+    };
+    const delays = (count: number): Array<ReturnType<typeof make>> =>
+      Array.from({ length: count }, () => make({ fx: [{ kind: 0, bypass: false, values: [] }] }));
+    await make({ module }).grew;
+    const six = delays(6);
+    const first = await Promise.all(six.map((one) => one.grew));
+    // Two of the six are given back. Their message has no answer, so the next nodes are made a moment later.
+    six[1].node.port.postMessage({ close: true });
+    six[4].node.port.postMessage({ close: true });
+    await new Promise((later) => setTimeout(later, 200));
+    const next = await Promise.all(delays(3).map((one) => one.grew));
+    return [first, next];
+  });
+  // Four find what the start kept, the fifth and sixth grow the memory. Then two find the memory of the two that were
+  // given back, and the third, the seventh delay at one time, grows it again.
+  expect(grew).toEqual([[0, 0, 0, 0, 1_179_648, 1_179_648], [0, 0, 1_179_648]]);
+});
