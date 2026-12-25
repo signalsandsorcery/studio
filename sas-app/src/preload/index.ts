@@ -309,6 +309,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     native: (command: string): Promise<boolean> => ipcRenderer.invoke('app:edit-native', command),
   },
 
+  // The File menu's export of the song for the player.
+  fileMenu: {
+    onExportSong: (callback: () => void): (() => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on('app:export-song', listener);
+      return (): void => {
+        ipcRenderer.removeListener('app:export-song', listener);
+      };
+    },
+  },
+
   // S-390: the visible command layer — the renderer's catalogue and its answers to main's CommandGateway.
   uiCommands: {
     postCatalogue: (post: UiCataloguePost): Promise<unknown> => ipcRenderer.invoke('ui:catalogue', post),
@@ -2336,6 +2347,8 @@ export interface ElectronAPI {
     maximize: () => Promise<void>;
     close: () => Promise<void>;
   };
+  /** The File menu asks for the export of the song for the player. */
+  fileMenu: { onExportSong: (callback: () => void) => () => void };
   /** The Edit menu (S-099): its commands, and the standard editing fallback. */
   editMenu: {
     onCommand: (callback: (command: string) => void) => () => void;

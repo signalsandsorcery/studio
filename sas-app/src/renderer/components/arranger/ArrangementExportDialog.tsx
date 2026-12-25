@@ -68,13 +68,15 @@ export interface ArrangementExportDialogProps {
   arrangementName: string;
   /** Layer stems that are out of date (they render first). */
   staleStems: number;
+  /** Asked for the song for the player: its box is ticked. */
+  withSong?: boolean;
   /** Another project is open now: a running export is still followed and its end told, but no other one starts here. */
   projectClosed?: boolean;
   onClose(): void;
 }
 
-export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, projectClosed = false, onClose }) => {
-  const [form, setForm] = useState<ExportForm>(() => ({ ...DEFAULT_FORM, ...loadSavedForm() }));
+export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, withSong = false, projectClosed = false, onClose }) => {
+  const [form, setForm] = useState<ExportForm>(() => ({ ...DEFAULT_FORM, ...loadSavedForm(), ...(withSong ? { song: true } : {}) }));
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {

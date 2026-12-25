@@ -138,7 +138,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const songPublishing = usePublishing();
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
   const closePublishing = useCallback((): void => setPublishingSong(null), []);
-  const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number } | null>(null);
+  const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number; song?: boolean } | null>(null);
 
   const arrangeMode = !!view?.arrangeMode;
   useEffect(() => onModeChange?.(arrangeMode), [arrangeMode, onModeChange]);
@@ -248,6 +248,20 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const selectedInstance = selection.length === 1 && doc ? doc.instances[selection[0] as keyof typeof doc.instances] : undefined;
   const stems = view?.stemCounts;
   const total = doc ? orderedInstances(doc).length : 0;
+
+  // The menu's "Export Song for the Player…", from any view: the same dialog, with the song ticked.
+  const exportSong = (): void => {
+    if (exporting) return;
+    const missing = boundProjectId === null ? 'Open a project first.'
+      : !view ? 'The song is still being opened. Try again in a moment.'
+        : !doc || total === 0 ? 'The arrangement is empty. Add a scene to it in the Arranger, then export the song.' : null;
+    if (boundProjectId !== null) onShowArranger?.();
+    if (missing) window.showToast?.({ type: 'info', title: 'There is no song to export yet', message: missing, duration: 8000 });
+    else setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0, song: true });
+  };
+  const onExportSong = useRef(exportSong);
+  onExportSong.current = exportSong;
+  useEffect(() => window.electronAPI?.fileMenu?.onExportSong?.(() => onExportSong.current()), []);
 
   const btn = 'px-2 py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 disabled:hover:border-sas-border';
 
@@ -523,6 +537,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           arrangementId={exporting.id}
           arrangementName={exporting.name}
           staleStems={exporting.stale}
+          withSong={exporting.song}
           projectClosed={exporting.projectId !== boundProjectId}
           onClose={(): void => setExporting(null)}
         />

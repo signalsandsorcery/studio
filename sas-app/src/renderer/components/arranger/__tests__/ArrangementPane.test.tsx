@@ -190,6 +190,34 @@ describe('header', () => {
     expect(screen.queryByTestId('arrangement-export-overlay')).toBeNull();
   });
 
+  it("the menu's export of the song opens the same dialog with the song ticked; without a song it says why", async () => {
+    api.exportContext = jest.fn(() => ok({ defaultFolder: '/Exports', runningJobId: null }));
+    let choose = (): void => undefined;
+    const showToast = jest.fn();
+    const onShowArranger = jest.fn();
+    Object.assign(window, { showToast });
+    Object.assign((window as unknown as { electronAPI: object }).electronAPI, { fileMenu: { onExportSong: (cb: () => void) => { choose = cb; return () => undefined; } } });
+    const pane = render(<ArrangementPane boundProjectId={null} onShowArranger={onShowArranger} />);
+    act(() => choose());
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Open a project first.' }));
+    expect(onShowArranger).not.toHaveBeenCalled();
+
+    pane.rerender(<ArrangementPane boundProjectId="p1" onShowArranger={onShowArranger} />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => choose());
+    expect(onShowArranger).toHaveBeenCalled();
+    expect(await screen.findByTestId('export-song')).toBeChecked();
+    pane.unmount();
+
+    currentView = viewOf({ doc: null, selectedId: null, arrangements: [] });
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-start');
+    act(() => choose());
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('The arrangement is empty') }));
+    expect(screen.queryByTestId('arrangement-export-overlay')).toBeNull();
+    delete (window as { showToast?: unknown }).showToast;
+  });
+
   it('compose ⇄ arrange reports the mode to the page; play / stop', async () => {
     const onModeChange = jest.fn();
     render(<ArrangementPane boundProjectId="p1" onModeChange={onModeChange} />);
