@@ -3,6 +3,7 @@
  * (`audio.startRecording{store:true}`, core-recording-store.ts), its chunk boundaries and its stop. The chunks become
  * clips through `writeAudioClip` (core-sample-tracks.ts), which attaches a store chunk through `recStore.attach`.
  */
+import { captureDenied } from './consent-ledger';
 import { PluginError, type AudioInputDevice, type RecordingTargetInfo } from '../../shared/types/plugin-sdk.types';
 import type { CoreHostCall, CoreHostHandler } from './core-host-methods';
 import { activeCoreDocument } from './core-document-runtime';
@@ -77,6 +78,8 @@ function refused(code: 'AUDIO_CAPTURE_DENIED' | 'ENGINE_ERROR', what: string, r:
 
 /** S-866 A1: the recorder's take, into the core's recording store (the legacy host's checks, then `store:true`). */
 const startTrackRecording: CoreHostHandler = async (call, [deviceId]) => {
+  const noInput = captureDenied();
+  if (noInput !== null) throw new PluginError('AUDIO_CAPTURE_DENIED', noInput, { reason: 'consent_denied', retryable: false });
   const admission = reserveStoreStart(call.projectRef);
   const denied = () => new PluginError('ENGINE_ERROR', 'Recording start unavailable or superseded.');
   if (!admission) throw denied();

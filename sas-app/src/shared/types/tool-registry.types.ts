@@ -247,6 +247,11 @@ export interface ToolDefinition extends ToolUxMetadata {
    */
   irreversibleWhen?: (params: Record<string, unknown>) => boolean;
   /**
+   * The call opens an audio input (a function: only calls with such params do). `SAS_HEADLESS_CONSENT=deny:capture`
+   * refuses it before anybody is asked. It can only forbid: nothing lets such a call through that is asked about.
+   */
+  opensInput?: true | ((params: Record<string, unknown>) => boolean);
+  /**
    * When `true`, the tool performs NO local state mutation — pure
    * inspection (DB reads, engine `get*`/`list*` RPCs, outbound status
    * posts). Executing it MUST NOT fire the `mutations:tool-executed`

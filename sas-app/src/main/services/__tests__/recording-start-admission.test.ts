@@ -39,6 +39,15 @@ function delayRate() {
 beforeEach(() => { jest.clearAllMocks(); setCurrentCoreProject(coreState()); });
 afterEach(() => { _resetCoreRecordingStoreForTesting(); setCurrentCoreProject(null); });
 describe('recording start admission', () => {
+  it('starts nothing from the panel when Studio may open no input', async () => {
+    process.env.SAS_HEADLESS_CONSENT = 'deny:capture';
+    try {
+      await expect(start()).rejects.toMatchObject({ code: 'AUDIO_CAPTURE_DENIED', message: expect.stringContaining('SAS_HEADLESS_CONSENT=deny:capture') });
+    } finally {
+      delete process.env.SAS_HEADLESS_CONSENT;
+    }
+    expect(mockEngine.startStoreRecording).not.toHaveBeenCalled();
+  });
   it('reserves the panel before a competing tool can start', async () => {
     const gate = delayRate();
     const pending = start();

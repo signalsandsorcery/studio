@@ -39,7 +39,7 @@ import { validateCanonicalParams } from './taxonomy-validators';
 import { normalizeInputAliases } from './input-alias-normalizer';
 import { coerceInputParams } from './input-type-coercion';
 import { gateProjectWrite, isProjectTransitionInProgress, shouldGateToolDuringTransition } from './project-transition-guard';
-import { ConsentLedger, runWithConsentScope, type ConsentScope } from './consent-ledger';
+import { captureDenied, ConsentLedger, type ConsentScope, runWithConsentScope } from './consent-ledger';
 // S-487 (L5 S4, doc 12 §4): the core-project gate. None of these touch the engine or the DB (core-write-context pulls in
 // the S3 document runtime, which is engine- and DB-free); the legacy path pays one or two state reads per call, and the
 // core handlers are imported lazily, only while a core project is open.
@@ -410,6 +410,21 @@ export class ToolRegistry {
     // S-387 intent log: one intent per TOP-LEVEL non-readOnly call; nested calls share their parent's intent id.
     const logsIntent = inheritedContext === undefined && !policy.readOnly;
     const intentId = inheritedContext?.intentId ?? IntentLog.newIntentId();
+
+    const noInput = tool.opensInput === true || tool.opensInput?.(handlerParams) ? captureDenied() : null;
+    if (noInput !== null) {
+      ConsentLedger.getInstance().recordDecision({
+        consentClass: 'capture', granted: false, resolution: 'headless-env-deny', tool: name, requester: actor,
+        decider: SYSTEM_ACTOR, projectId: projectId ?? null, forIntentId: intentId,
+      });
+      if (logsIntent) {
+        IntentLog.getInstance().begin({ intentId, projectId: projectId ?? null, actor, tool: name, params: handlerParams, status: 'refused', error: 'consent_denied' });
+      }
+      return {
+        success: false, action: name, message: noInput, error: 'consent_denied',
+        remediation: mkRemediation('consent_denied', { reason: noInput, fix: 'Do not retry; start Studio without this setting to record.', retryable: false }),
+      };
+    }
 
     // Approval gate (Phase 3b): tools tagged `irreversible: true` require
     // explicit user approval before the handler runs. TOP-LEVEL calls only

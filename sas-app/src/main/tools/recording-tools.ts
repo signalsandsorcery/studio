@@ -42,6 +42,7 @@ async function resolveOutputDir(): Promise<string> {
 
 export const recording_start: ToolDefinition = {
   name: 'recording_start',
+  opensInput: true,
   scope: 'project',
   deferLoading: true,
   irreversible: true,
@@ -183,6 +184,7 @@ OUTPUTS: success → { changes: { sessionId, chunks, durationMs, finished } } pl
 
 export const input_monitoring_start: ToolDefinition = {
   name: 'input_monitoring_start',
+  opensInput: true,
   emits: [],
   emitsNone: 'Acknowledges a request to open input metering; it observes no monitoring-state transition and routes no audio, so there is no state change to announce (read it with recording_get_input_level).',
   scope: 'project',
@@ -241,6 +243,7 @@ OUTPUTS: success → { changes: { peakDb, peakLinear, clipped, active } }.`,
 
 export const input_set_gain: ToolDefinition = {
   name: 'input_set_gain',
+  opensInput: true,
   scope: 'project',
   deferLoading: true,
   // Records a short mic probe — like recording_start, an agent must not
@@ -345,11 +348,14 @@ OUTPUTS: success → { changes: { db, measuredPeakDb, adjusted, reason? } }. Ref
 // input_set_latency (audioDevice:setRecordingLatencyOffset + audioRouting:probeMicLatency)
 // ---------------------------------------------------------------------------
 
+const measures = (params: Record<string, unknown>): boolean => params.probe === true || params.probe === 'true';
+
 export const input_set_latency: ToolDefinition = {
   name: 'input_set_latency', scope: 'project', deferLoading: true,
   // The measurement is heard and listens; a number that is given does neither.
   irreversible: true,
-  irreversibleWhen: (params) => params.probe === true || params.probe === 'true',
+  irreversibleWhen: measures,
+  opensInput: measures,
   emits: ['settings:changed'],
   cli: { command: 'input set-latency', examples: ['sas run input_set_latency -p probe=true', 'sas run input_set_latency -p samples=512'] },
   description: `Set how much earlier new recordings are placed, for this computer, so that they lie on the beat: measured (probe=true) or as a number (samples). Requires an open project.

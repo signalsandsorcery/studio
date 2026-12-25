@@ -14,6 +14,7 @@
  * into (`kind: 'mutating' | 'read'`), plus the explicit writer list below for the host methods the ledger excludes.
  * `project-write-gate.test.ts` fails when an excluded host method is in neither list.
  */
+import { captureDenied } from './consent-ledger';
 import { IMPORT_ON_HOLD } from './plugin-host-core-classification';
 import type { IpcMainInvokeEvent } from 'electron';
 import { CHANNEL_TOOL_MAP, EXCLUDED_CHANNELS } from '../tools/tool-coverage-ledger';
@@ -287,8 +288,15 @@ export const CORE_AUDIO_SETTINGS_REFUSAL_WORDS: Readonly<Record<string, string>>
     'This switch is not available in this preview yet. To follow the system default, choose System default in the output device list.',
 };
 
+/** The window's own doors to an audio input (recording itself is a panel's: startTrackRecording). */
+const INPUT_OPENING_IPC_CHANNELS: ReadonlySet<string> = new Set([
+  'audioDevice:startInputMonitoring', 'audioDevice:autoSetInputGain', 'audioRouting:probeMicLatency',
+]);
+
 /** The refusal a gated IPC channel answers on a core project, or null when it may run. */
 export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
+  const noInput = INPUT_OPENING_IPC_CHANNELS.has(channel) ? captureDenied() : null;
+  if (noInput !== null) return refusalOf('consent_denied', noInput);
   // #575: the store-recording lab switch serves the input choice (machine state, not a project write), so Settings →
   // Audio can give the Recorder its input; with the switch off it stays refused in the preview's words.
   if (storeRecordingLab() && STORE_RECORDING_IPC_CHANNELS.includes(channel)) return null;

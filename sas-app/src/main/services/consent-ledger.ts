@@ -16,7 +16,8 @@
  * and a grant without a target never covers a targeted request (nor the reverse). Grants are scoped to a run (dropped when the run ends) or to the session (this app
  * boot; in memory only). There is NO "remember forever" scope in M0. Grants are created only programmatically (the
  * M1 consent card); the HTTP door exposes them read-only, so an agent can never grant itself consent. `paid` is never
- * grantable and ignores env allows: it re-asks per purchase.
+ * grantable and ignores env allows: it re-asks per purchase. So is `capture`: a recording is asked about each time, and
+ * the policy can only forbid it (`ToolDefinition.opensInput`).
  *
  * Every decision that is consumed (a grant used, a modal answered, a policy denial) and every grant / revoke is
  * recorded as an intent in the intent log (`consent_decision`, `consent_grant`, `consent_revoke`) and announced as a
@@ -34,7 +35,13 @@ import { DomainEventBus } from './domain-event-bus';
 export const HEADLESS_CONSENT_ENV = 'SAS_HEADLESS_CONSENT';
 
 /** Classes that are never granted ahead of time (re-ask per occurrence). */
-export const NEVER_PREGRANTED: ReadonlySet<ConsentClass> = new Set<ConsentClass>(['paid']);
+export const NEVER_PREGRANTED: ReadonlySet<ConsentClass> = new Set<ConsentClass>(['paid', 'capture']);
+
+/** What a refusal under `deny:capture` says. Null: an input may be opened (a recording still asks each time). */
+export function captureDenied(): string | null {
+  return parseHeadlessConsent(process.env[HEADLESS_CONSENT_ENV]).deny.has('capture')
+    ? `Studio was started with ${HEADLESS_CONSENT_ENV}=deny:capture, so it opens no audio input. Nothing was recorded or changed.` : null;
+}
 
 export type ConsentGrantScope = 'run' | 'session';
 
@@ -90,8 +97,8 @@ function isConsentClass(value: string): value is ConsentClass {
 
 /**
  * Parse `SAS_HEADLESS_CONSENT`. Grammar: clauses separated by `;`, each `allow:<c>[,<c>…]` or `deny:<c>[,<c>…]`.
- * Unknown verbs / classes are ignored (and listed in `ignored`); a class in both lists is denied; `paid` is never
- * allowed this way.
+ * Unknown verbs / classes are ignored (and listed in `ignored`); a class in both lists is denied; `paid` and `capture`
+ * are never allowed this way.
  */
 export function parseHeadlessConsent(raw: string | undefined): HeadlessConsentPolicy {
   const allow = new Set<ConsentClass>();
