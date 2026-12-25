@@ -4,13 +4,14 @@
  * The electron-builder pack hooks dispatch on the platform: a Linux build checks its payload and notices, and a
  * macOS build still reaches the arm64 stage, signing and packaged verification exactly as before.
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as path from 'path';
 
 const mockContract = { assertReleaseResources: jest.fn() };
 const mockStems = { assertDarwinStemModelStage: jest.fn() };
 let mockPrivateFiles = true;
 jest.mock('../private-release-step', () => ({
+  hasPayloadList: (): boolean => mockPrivateFiles,
   privateReleaseStep: (name: string): unknown =>
     !mockPrivateFiles ? null : name === 'rust-release-contract' ? mockContract : name === 'stage-stem-splitter-models' ? mockStems : null,
 }));
@@ -49,10 +50,34 @@ const win = require('../stage-windows-payload') as Mocked;
 const ARCH = { x64: 1, arm64: 3 };
 const linuxBuild = (productName: string): Record<string, unknown> => ({ electronPlatformName: 'linux', packager: { appInfo: { productName } } });
 
+const PRESETS = path.resolve(__dirname, '../../resources/synth-presets/PRESET_VERSION');
+let presets = true;
+
 describe('the pack hooks dispatch on the platform', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPrivateFiles = true;
+    presets = true;
+    const files = jest.requireActual('fs') as typeof import('fs');
+    const real = files.existsSync;
+    jest.spyOn(files, 'existsSync').mockImplementation((file) => (file === PRESETS ? presets : real(file)));
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each([['win32', 'Signals & Sorcery'], ['linux', 'signals-and-sorcery']])('before-pack, %s: a release without the synth presets is refused by name', async (electronPlatformName, productName) => {
+    presets = false;
+    await expect(beforePack({ electronPlatformName, packager: { appInfo: { productName } } })).rejects.toThrow('Not staged: the synth presets (resources/synth-presets)');
+  });
+
+  it.each([['win32', 'Signals & Sorcery'], ['linux', 'signals-and-sorcery']])('%s from the public source: one line says what was skipped, and the notices are still checked', async (electronPlatformName, productName) => {
+    mockPrivateFiles = false;
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const context = { electronPlatformName, arch: ARCH.x64, appOutDir: path.join(__dirname, 'no-such-folder'), packager: { appInfo: { productName } } };
+    await beforePack(context);
+    expect(String(log.mock.calls[0]?.[0])).toMatch(/from the public source: skipped the release checks/);
+    await expect(afterPack(context)).rejects.toThrow(/LICENSE|no-such-folder/);
+    expect(win.assertWindowsStage).not.toHaveBeenCalled();
+    expect(linux.assertLinuxStage).not.toHaveBeenCalled();
   });
 
   it('before-pack, Linux: the base-commit gate and the Linux stage, never the macOS stage', async () => {

@@ -56,7 +56,8 @@ function refuse(what, p) {
 }
 
 const AS_ADMINISTRATOR = /(^|[\s/;|&("'`])(osascript|sudo|pkexec|doas|runas)(\.exe)?($|[\s;|&)"'`])/;
-const real = (d) => { try { return fs.realpathSync(d); } catch { return d; } };
+// The system's own answer: on Windows the temp folder may come under its short name (`MUSICI~1`), which only that one writes out.
+const real = (d) => { try { return fs.realpathSync.native(d); } catch { return d; } };
 const MAY_WRITE = [os.tmpdir(), real(os.tmpdir()), '/tmp', '/private/tmp', '/dev', path.resolve(__dirname, '..'), real(path.resolve(__dirname, '..'))].map((d) => path.resolve(d));
 const READS = /^(readFile|readdir|opendir|createReadStream)/;
 /** Of two names these change only the second. */
