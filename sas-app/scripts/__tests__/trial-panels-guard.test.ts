@@ -89,6 +89,12 @@ it('a page for trying has another address, holds the panel, and is asked for by 
   expect(trialPanelsPlugin('web', TRYING).resolveId('../trial-panels')).toBe(TRIALS['loops-from-words'].web);
   expect(trialPanelsPlugin('desktop', { STUDIO_TRY: 'loops-from-words' }).resolveId('../trial-panels')).toBe(TRIALS['loops-from-words'].desktop);
   expect(trialPanelsPlugin('web', TRYING).resolveId('../panels')).toBeNull();
+  // Only a build that says so can reach the service that costs.
+  const PAID = '../../../shared/audio/loops-from-words/paid';
+  expect(trialPanelsPlugin('web', TRYING).resolveId(PAID)).toBeNull();
+  expect(trialPanelsPlugin('web', { ...TRYING, STUDIO_TRY_PAID: 'yes' }).resolveId(PAID)).toBeNull();
+  expect(trialPanelsPlugin('web', { ...TRYING, STUDIO_TRY_PAID: '1' }).resolveId(PAID)).toMatch(/paid-on\.ts$/);
+  expect(() => trialOf('web', { STUDIO_TRY_PAID: '1' })).toThrow('set STUDIO_TRY too');
   // The window of a test build says so too. A page has its own address, and the names of the normal one.
   expect(trialPanelsPlugin('desktop', { STUDIO_TRY: 'loops-from-words' }).resolveId('../../shared/app-identity')).toBe(path.join(SRC, 'main/trial/identity.ts'));
   // A page gets a store of its own before anything is read from it.
@@ -135,7 +141,13 @@ describe('the finished Desktop app', () => {
       'main/trial-panels.js': 'exports.is = "published"', 'main/app-start.js': 'exports.is = "published"', 'shared/app-identity.js': 'exports.is = "published"',
       'main/trial/loops.js': 'exports.is = "loops"', 'main/trial/start.js': 'exports.is = "start"', 'main/trial/identity.js': 'exports.is = "signals-and-sorcery-test"',
     })) put(file, text);
-    putTrial(dist, TRIALS['loops-from-words']);
+    put('shared/audio/loops-from-words/paid.js', 'exports.PAID = false');
+    put('shared/audio/loops-from-words/paid-on.js', 'exports.PAID = true');
+    const paid = path.join(dist, 'shared/audio/loops-from-words/paid.js');
+    putTrial(dist, TRIALS['loops-from-words'], {});
+    expect(fs.readFileSync(paid, 'utf8')).toContain('false');
+    putTrial(dist, TRIALS['loops-from-words'], { STUDIO_TRY_PAID: '1' });
+    expect(fs.readFileSync(paid, 'utf8')).toContain('./paid-on');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const is = (file: string): string => (require(path.join(dist, file)) as { is: string }).is;
     expect([is('main/trial-panels.js'), is('main/app-start.js'), is('shared/app-identity.js')]).toEqual(['loops', 'start', 'signals-and-sorcery-test']);

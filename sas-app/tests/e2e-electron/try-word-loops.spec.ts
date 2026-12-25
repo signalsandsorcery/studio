@@ -7,7 +7,7 @@ import { madeWav } from '../../src/shared/audio/loops-from-words/__tests__/made-
 import { openPanel, project, tracks } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, heard, master, play, silent, tool } from './tones';
+import { allow, heard, master, play, silent, tool, type Studio } from './tones';
 
 type History = { electronAPI: { undo: { undo(): Promise<unknown>; redo(): Promise<unknown> } } };
 const PANEL = '@signalsandsorcery/prompted-loops';
@@ -31,6 +31,17 @@ const service = (app: ElectronApplication, sounds: string[]): Promise<void> => a
 
 test.describe('Loops from words, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
+
+  test('with nobody standing in for the service, nothing is asked of it', async ({ page, electronApp }) => {
+    await allow(electronApp);
+    await electronApp.evaluate(() => { process.env.CLERK_AUTH_TOKEN = 'no-real-one'; });
+    const { sceneId } = await tool(page, 'scene_create', { name: 'Loops' });
+    await tool(page, 'scene_activate', { sceneId });
+    await tool(page, 'set_musical_context', { bpm: 120, key: 'A minor', chords: 'Am - F - C - G', genre: 'house' });
+    const { result, error } = await page.evaluate((name) => (window as unknown as Studio).electronAPI.tools.execute(name, { words: 'warm tape strings' }), `plugin:${PANEL}:make_loops`);
+    test.skip(/not found|unknown/i.test(String(error ?? result?.error)), 'This app was not built for trying the panel.');
+    expect(`${result?.message}`).toContain('This test build is not connected');
+  });
 
   test('words become loops that are heard, placed with one Undo and there after a reload; what does not match is not offered', async ({ page, electronApp }) => {
     test.setTimeout(180_000);

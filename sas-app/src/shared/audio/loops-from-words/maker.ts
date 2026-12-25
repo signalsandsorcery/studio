@@ -6,6 +6,7 @@ import { parseWavHeader, tileWav } from '../loop-wav';
 import type { TransitionStore } from '../../sasplay/transition-book';
 import { toErrorMessage } from '../../utils/error-message';
 import type { LoopHarvest, MadeLoop } from './cut';
+import { NOT_CONNECTED } from './no-service';
 import { planLoops, type LoopPlan, type LoopWish } from './wish';
 
 export interface LoopMakerHost {
@@ -48,6 +49,7 @@ const WORDS = {
   busy: 'Loops are being made already. Wait for them, or stop them.',
   words: 'The service did not take these words. Say it in another way. This try may count for today.',
   used: 'You have used what one day allows. Try again tomorrow.',
+  notConnected: 'This test build is not connected to the service that makes the sound. Nothing was asked for.',
   noService: 'The loops could not be made just now, and this does not count for today. Try again in a minute.',
   lost: 'The connection broke before the loops arrived. This try may count for today.',
   stopped: 'You stopped waiting. This try may still count for today.',
@@ -63,6 +65,7 @@ export function loopRefusal(status: number, body: unknown): string {
   if (status === 401 || status === 403) return WORDS.signIn;
   if (status === 429) return typeof detail.message === 'string' && detail.message.length < 200 ? detail.message : WORDS.used;
   if (status === 422) return WORDS.words;
+  if (status === NOT_CONNECTED) return WORDS.notConnected;
   return WORDS.noService;
 }
 

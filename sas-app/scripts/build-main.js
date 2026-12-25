@@ -5,7 +5,7 @@
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { trialOf, trialFilesIn, assertNoTrial } = require('./trial-panels');
+const { trialOf, mayPay, trialFilesIn, assertNoTrial } = require('./trial-panels');
 
 const APP = path.resolve(__dirname, '..');
 const DIST = path.join(APP, 'dist');
@@ -16,8 +16,8 @@ function clearTrial(dist) {
 }
 
 /** Puts the files of a test build in the place of the published ones. */
-function putTrial(dist, trial) {
-  for (const [file, its] of Object.entries(trial.main)) fs.writeFileSync(path.join(dist, file), `module.exports = require(${JSON.stringify(its)});\n`);
+function putTrial(dist, trial, env = process.env) {
+  for (const [file, its] of Object.entries({ ...trial.main, ...(mayPay(env) ? trial.paid.main : {}) })) fs.writeFileSync(path.join(dist, file), `module.exports = require(${JSON.stringify(its)});\n`);
 }
 
 function build() {
@@ -27,7 +27,8 @@ function build() {
   if (status !== 0) return status ?? 1;
   if (trial) {
     putTrial(DIST, trial);
-    console.log('This app is for trying a panel. It cannot be packaged.');
+    console.log('This app is for trying a panel. It cannot be packaged. ' + (mayPay(process.env)
+      ? 'It ASKS THE REAL SERVICE, and that costs: for a person, never for a test.' : 'It is not connected to the service that makes sound (STUDIO_TRY_PAID=1 connects it).'));
   } else {
     assertNoTrial(DIST);
   }

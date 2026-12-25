@@ -18,6 +18,8 @@ const TRIALS = {
     pageStart: path.join(SRC, 'renderer/components/loops-from-words/page-start.ts'),
     /** In dist, the files that others take the place of: the panel's part of the main process, and a name and folder of its own. */
     main: { 'main/trial-panels.js': './trial/loops', 'main/app-start.js': './trial/start', 'shared/app-identity.js': '../main/trial/identity' },
+    /** What takes the place of the file that keeps a test build away from the account's service. */
+    paid: { window: path.join(SRC, 'shared/audio/loops-from-words/paid-on.ts'), main: { 'shared/audio/loops-from-words/paid.js': './paid-on' } },
     folders: ['/components/loops-from-words/', '/audio/loops-from-words/', '/main/trial/'],
     marks: ['@signalsandsorcery/prompted-loops', 'word-loops-panel', 'trial:word-loops:', 'signals-and-sorcery-test'],
   },
@@ -26,10 +28,16 @@ const TRIALS = {
 const DESKTOP_IDENTITY = path.join(SRC, 'main/trial/identity.ts');
 const PUBLIC_BASE = '/studio/';
 
+/** Only a build that is asked for it in so many words can ask the account's service for something that costs. */
+const mayPay = (env) => env.STUDIO_TRY_PAID === '1';
+
 /** The panel this build is for trying, or null for a published one. */
 function trialOf(host, env = process.env) {
   const name = env.STUDIO_TRY || '';
-  if (!name) return null;
+  if (!name) {
+    if (env.STUDIO_TRY_PAID) throw Error('STUDIO_TRY_PAID is for a build that tries a panel: set STUDIO_TRY too.');
+    return null;
+  }
   const trial = Object.prototype.hasOwnProperty.call(TRIALS, name) ? TRIALS[name] : null;
   if (!trial) throw Error(`STUDIO_TRY names no panel that can be tried: ${name}. There is: ${Object.keys(TRIALS).join(', ')}.`);
   const base = `/${(env.STUDIO_BASE || PUBLIC_BASE).replace(/^\/+|\/+$/g, '')}/`;
@@ -78,6 +86,7 @@ function trialPanelsPlugin(host, env = process.env) {
     resolveId(source) {
       if (trial && host === 'desktop' && /(^|\/)app-identity$/.test(source)) return DESKTOP_IDENTITY;
       if (trial && host === 'web' && /(^|\/)page-start$/.test(source)) return trial.pageStart;
+      if (trial && mayPay(env) && /(^|\/)loops-from-words\/paid$/.test(source)) return trial.paid.window;
       return trial && /(^|\/)trial-panels$/.test(source) ? trial[host] : null;
     },
     generateBundle(_options, bundle) {
@@ -88,4 +97,4 @@ function trialPanelsPlugin(host, env = process.env) {
   };
 }
 
-module.exports = { TRIALS, trialOf, trialLeftovers, trialFilesIn, assertNoTrial, trialPanelsPlugin };
+module.exports = { TRIALS, trialOf, mayPay, trialLeftovers, trialFilesIn, assertNoTrial, trialPanelsPlugin };
