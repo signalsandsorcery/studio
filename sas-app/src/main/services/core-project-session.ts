@@ -744,11 +744,24 @@ function cloudCreateRefusal(cloud: string): string {
   return `New projects can't be made in a cloud-synced folder (${cloud}). Choose a folder that is only on this computer, for example ${defaultCoreProjectsFolder()}.`;
 }
 
+/**
+ * Windows: why a project can't be made in the folder that Studio itself is installed in, or null. Its uninstaller deletes that
+ * folder with all that is in it, and every update runs the uninstaller. A project that is there already still opens.
+ */
+export function insideStudioRefusal(target: string): string | null {
+  if (process.platform !== 'win32') return null;
+  const studio = canonicalPackagePath(path.dirname(process.execPath)).toLowerCase();
+  if (!`${canonicalPackagePath(target).toLowerCase()}${path.sep}`.startsWith(studio + path.sep)) return null;
+  return `A project can't be kept in the folder that ${APP_DISPLAY_NAME} is installed in: the next update deletes everything there. Choose another folder, for example ${defaultCoreProjectsFolder()}.`;
+}
+
 /** The target of a New: a free `.sasproject` name in a folder that exists, not cloud-synced. */
 export function preflightCreateTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
+  const inside = insideStudioRefusal(packagePath);
+  if (inside) return { ok: false, errorCode: 'PROJECT_FOLDER', error: inside };
   if (fs.existsSync(packagePath)) return { ok: false, errorCode: 'PROJECT_EXISTS', error: 'A project with that name already exists there.' };
   if (!fs.existsSync(path.dirname(packagePath))) return { ok: false, errorCode: 'PROJECT_FOLDER', error: `The folder ${path.dirname(packagePath)} does not exist.` };
   return { ok: true };
@@ -2290,6 +2303,8 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
+  const inside = insideStudioRefusal(targetPath);
+  if (inside) return { success: false, errorCode: 'PROJECT_FOLDER', error: inside };
   return track(saveAsNow(d, cur, path.resolve(targetPath), replace));
 }
 
