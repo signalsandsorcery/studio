@@ -55,6 +55,8 @@ jest.mock('../sample-ingestion-service', () => ({
     }),
 }));
 
+/** What a copy that takes long finds when it writes. */
+const mockSlowOnes: string[] = [];
 jest.mock('../audio-tool-installer', () => ({ AudioToolInstallerService: { getBinaryPath: () => 'the-tool' } }));
 jest.mock('../arranger/audio-tool-master', () => ({
   ...(jest.requireActual('../arranger/audio-tool-master') as object),
@@ -66,6 +68,10 @@ jest.mock('../arranger/audio-tool-master', () => ({
     const refuse = (code: string, message: string) => ({ code: 1, stdout: '', stderr: JSON.stringify({ type: 'error', code, message }), timedOut: false, aborted: false });
     if (sound === 'broken') return refuse('AUDIO_FILE_ERROR', `"${name}" is damaged at 1.5 seconds.`);
     if (sound === 'no room') return refuse('OUTPUT_WRITE_ERROR', `There is not enough room on the disk for "${name}".`);
+    if (sound === 'slow') {
+      await new Promise(done => setTimeout(done, 100));
+      mockSlowOnes.push(f.existsSync(require('path').dirname(output)) ? 'its folder is there' : 'its folder is gone');
+    }
     f.writeFileSync(output, `wav of ${sound}`);
     return { code: 0, stdout: '{}', stderr: '', timedOut: false, aborted: false };
   },
@@ -196,9 +202,18 @@ describe('a folder with FLAC files among the WAV files', () => {
     const { result, there } = await take('drums', { 'Kicks/a.flac': sound, ...(sound === 'no room' ? Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Kicks/b${i}.wav`, `b${i}`])) : {}) }, { Kicks: 'kick' });
     expect(result).toEqual({ success: false, error: expect.stringMatching(words) });
     expect(there).toEqual([]);
-    await new Promise(done => setTimeout(done, 50)); // a copy that still ran would make the folder again
     expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums')).filter(f => f.startsWith('.staging'))).toEqual([]);
   });
+});
+
+it('an import that ends early waits for the copies that still run before it clears its folder away', async () => {
+  const source = path.join(tmpSource, 'Full');
+  writeFile(path.join(source, 'Kicks', 'a.flac'), 'slow');
+  writeFile(path.join(source, 'Kicks', 'b.flac'), 'no room');
+  const scan = await UserSampleImportService.scanSource(source, 'drums');
+  expect(await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Full', folderRoles: { Kicks: 'kick' }, skipDuplicates: true })).toMatchObject({ success: false });
+  expect(mockSlowOnes).toEqual(['its folder is there']);
+  expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums'))).toEqual([]);
 });
 
 describe('UserSampleImportService.commitImport', () => {
