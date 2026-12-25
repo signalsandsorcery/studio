@@ -254,6 +254,19 @@ describe('attach and settle', () => {
     expect(methods()).not.toContain('recStore.retireSession');
   });
 
+  it.each([
+    ['part: Access is denied. (os error 5)', 'IMPORT_FAILED', 'part: Access is denied.'],
+    ['Permission denied (os error 13)', 'IMPORT_FAILED', 'Permission denied.'],
+    [undefined, 'noSpace', 'The disk is full. Free up space, then try again.'],
+  ])('a take that the song cannot take in says why, and that it is kept: %s', async (reason, code, words) => {
+    happyCore({ 'recStore.attach': (p) => ({ ok: true, data: { operationId: p.operationId, outcome: { kind: 'refused', code, retryable: true, reason } } }) });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    await stopStoreTake();
+    const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
+    expect(r).toEqual({ ok: false, error: `The take was not added to the track, and is kept. ${words}`, errorCode: code, retryable: true, uncertain: false });
+  });
+
   it('a typed engine refusal (an admission error) is not read back', async () => {
     happyCore({ 'recStore.attach': () => ({ ok: false, error: 'other project', errorCode: 'ATTACH_OTHER_PROJECT', retryable: false }) });
     await startStoreTake('core:/p', '', {});

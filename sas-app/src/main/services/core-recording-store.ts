@@ -499,6 +499,14 @@ async function call<T>(method: RecStoreMethod, params: Record<string, unknown>, 
   return engine.recStoreCall<T>(method, params, timeoutMs);
 }
 
+/** What the engine says about a take that the song could not take in: in words when it has them, else its code. */
+function whyRefused(code: string, reason: unknown): string {
+  if (code === 'noSpace') return 'The disk is full. Free up space, then try again.';
+  if (typeof reason !== 'string' || !reason.trim()) return `(${code})`;
+  const words = reason.replace(/\s*\(os error \d+\)/g, '').trim();
+  return /[.!?]$/.test(words) ? words : `${words}.`;
+}
+
 /** An attach outcome (`inserted` / `refused` / `abandoned`) as a result. */
 function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   const r = record(o);
@@ -506,7 +514,7 @@ function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   if (r.kind === 'inserted') return { ok: true, clipId: typeof r.clipId === 'string' ? r.clipId : clipId };
   if (r.kind === 'refused') {
     const code = typeof r.code === 'string' ? r.code : 'ATTACH_REFUSED';
-    return { ok: false, error: `the recording store refused the attach (${code})`, errorCode: code, retryable: r.retryable === true, uncertain: false };
+    return { ok: false, error: `The take was not added to the track, and is kept. ${whyRefused(code, r.reason)}`, errorCode: code, retryable: r.retryable === true, uncertain: false };
   }
   if (r.kind === 'abandoned') {
     return { ok: false, error: `the attach was abandoned (${typeof r.why === 'string' ? r.why : 'unknown'})`, errorCode: 'ATTACH_ABANDONED', retryable: true, uncertain: false };

@@ -24,7 +24,7 @@ const TRACKS = [
   { trackId: 't-pad', name: 'Pad', sceneId: 's2', sceneName: 'Chorus', plugins: 1, recordedClips: 0 },
 ];
 
-type Answer = { success: boolean; message?: string; error?: string; changes?: Record<string, unknown>; details?: Record<string, unknown> };
+type Answer = { success: boolean; message?: string; error?: string; changes?: Record<string, unknown>; details?: Record<string, unknown>; remediation?: Record<string, unknown> };
 let answers: Record<string, (p: Record<string, unknown>) => Answer>;
 
 function ok(changes: Record<string, unknown>): Answer {
@@ -273,6 +273,29 @@ describe('PendingTakesPanel', () => {
       fireEvent.click(screen.getByTestId('pending-takes-retry'));
     });
     expect(calls()).toContainEqual(['recording_store_resolve', { kind: 'retry' }]);
+  });
+
+  it.each([true, false])('a take that could not be copied into the song says why; whether it is offered once more is the engine\'s to say: %s', async (retryable) => {
+    const message = 'The take was not added to the track, and is kept. Access is denied.';
+    answers.recording_attach = () => ({ success: false, message, error: 'IMPORT_FAILED', remediation: { category: 'engine_unreachable', retryable } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    fireEvent.change(screen.getByTestId('pending-take-track-select'), { target: { value: 't-pad' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toContain(message);
+    if (!retryable) {
+      expect(screen.queryByTestId('pending-takes-add-again')).toBeNull();
+      return;
+    }
+    answers.recording_attach = () => ok({ clipId: 'c-9' });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-takes-add-again'));
+    });
+    const same = ['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }];
+    expect(calls().filter(([name]) => name === 'recording_attach')).toEqual([same, same]);
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
   });
 
   it('a storeFull refusal shows its way out', async () => {

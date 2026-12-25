@@ -83,6 +83,8 @@ function OpeningTakes(): React.ReactElement | null {
   const [hidden, setHidden] = useState(false);
   const [refusal, setRefusal] = useState<StoreToolAnswer | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The part whose refusal is shown, when adding it once more may help. */
+  const [again, setAgain] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
   const [picking, setPicking] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
   const [discarding, setDiscarding] = useState<PendingTake | null>(null);
 
@@ -141,7 +143,7 @@ function OpeningTakes(): React.ReactElement | null {
     // #575: read again when the project's document changes (it opened, a take was attached, a session changed): the
     // first read can run before the project is open, and its refusal would stay on screen (an action's own refusal is
     // kept: that path never clears it).
-    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => { setRefusal(null); void load(); });
+    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => { setRefusal(null); setAgain(null); void load(); });
     // #575: a take that just stopped (from the Recorder, an agent or the CLI) shows without pressing Refresh. The event
     // comes when the stop is accepted, before the store has finished the session, so the first read can still say
     // "Still recording": read again, about once a second, until no take is still recording (bounded).
@@ -163,6 +165,7 @@ function OpeningTakes(): React.ReactElement | null {
   const act = async (step: () => Promise<StoreToolAnswer | null>): Promise<void> => {
     setBusy(true);
     setRefusal(null);
+    setAgain(null);
     try {
       const failed = await step();
       if (!mounted.current) return;
@@ -177,7 +180,10 @@ function OpeningTakes(): React.ReactElement | null {
     act(async () => {
       setPicking(null);
       const r = await runStoreTool('recording_attach', { sessionId: sid, chunkIndex, trackId });
-      return r.ok ? null : r;
+      if (r.ok) return null;
+      // An attach whose end is not known is not retryable: it may be on the track already.
+      if (r.retryable && mounted.current) setAgain({ sid, chunkIndex, trackId });
+      return r;
     });
 
   const discard = (t: PendingTake): Promise<void> =>
@@ -220,6 +226,11 @@ function OpeningTakes(): React.ReactElement | null {
         <div role="alert" className="text-xs text-red-300 space-y-1" data-testid="pending-takes-refusal">
           <p>{refusal.message}</p>
           {out && <p data-testid="pending-takes-way-out">{out}</p>}
+          {again && refusal.why !== 'storeBlocked' && (
+            <button type="button" className="underline" disabled={busy} onClick={() => void attach(again.sid, again.chunkIndex, again.trackId)} data-testid="pending-takes-add-again">
+              Try again
+            </button>
+          )}
           {refusal.why === 'storeBlocked' && (
             <button type="button" className="underline" disabled={busy} onClick={() => void retry()} data-testid="pending-takes-retry">
               Try again
