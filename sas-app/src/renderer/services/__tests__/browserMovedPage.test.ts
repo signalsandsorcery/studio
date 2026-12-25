@@ -14,8 +14,7 @@ afterAll(() => { delete process.env.STUDIO_HOME; });
 it('the sounds come from beside the page, and none from a folder that is not its own', async () => {
   const fetched = jest.fn(async (_url: string) => ({ ok: true, json: async () => ({ packs: [pack('elsewhere', '/other/sampler/'), pack('kit', '/studio/sampler/')] }) }));
   Object.assign(globalThis, { AudioWorkletNode: class {}, fetch: fetched });
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { initSamplerCatalog, offlineVoice, trackVoiceId } = require('../browserGrimoireSampler') as typeof import('../browserGrimoireSampler');
+  const { initSamplerCatalog, offlineVoice, trackVoiceId } = await import('../browserGrimoireSampler');
   await initSamplerCatalog();
   expect(fetched.mock.calls[0]![0]).toBe('/lab/sampler/packs.json');
   const drums = { pluginId: '@signalsandsorcery/drum-generator', volume: 1, pan: 0, muted: false, solo: false } as Parameters<typeof offlineVoice>[0];

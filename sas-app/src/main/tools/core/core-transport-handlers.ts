@@ -1398,6 +1398,8 @@ interface SongMixWish {
   cuts: number[];
   /** The scenes without their singing. */
   unsung?: ReadonlySet<string>;
+  /** The only scenes that somebody listens to. */
+  around?: ReadonlySet<string>;
   /** With what rings on after the last bar. */
   tail?: boolean;
   /** What the musician is told when an export renders already. */
@@ -1408,7 +1410,7 @@ interface SongMixWish {
  * The song mixed for its player, and `finish` with that: its files are gone afterwards. It takes the export's place, so the two
  * never render at once, and arrangement_export_cancel stops it as well. Throws in words.
  */
-async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), tail = false, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
+async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), around, tail = false, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error(busy);
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
@@ -1432,7 +1434,8 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
     // A row that is muted in the Arranger is not in the mix.
     const singing = new Set(tracks.flatMap(({ trackKey, muted }) => (voices.has(trackKey) && !muted ? [trackKey] : [])));
     const whole = !cuts.length && !unsung.size ? path.join(here, 'mix.wav') : null;
-    const scenes = whole ? [] : sceneOutputs(tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
+    // Each scene is a file as long as the song, so those that nobody listens to are left out.
+    const scenes = whole ? [] : sceneOutputs(around ? tracks.filter(({ sceneId }) => around.has(sceneId)) : tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
     if (!whole && !scenes.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
     const inTheWay = scenes.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
     // An engine that does not know the wish would leave the singing in without a word.
@@ -1471,8 +1474,8 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
 }
 
 /** The song as it is in its player's file, without writing one: what a transition is made from. */
-export const renderCoreSongSound = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>): Promise<[Int16Array, Int16Array]> =>
-  withSongMix(t, { timeline, cuts, unsung, busy: 'An export is rendering. Make the transition when it has ended.' }, say, signal, (input) => writeInThread('songSound', input));
+export const renderCoreSongSound = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>, around?: ReadonlySet<string>): Promise<[Int16Array, Int16Array]> =>
+  withSongMix(t, { timeline, cuts, unsung, around, busy: 'An export is rendering. Make the transition when it has ended.' }, say, signal, (input) => writeInThread('songSound', input));
 
 /** The song's player file as bytes, the same one that an export writes. Nothing of it stays on this computer. */
 export const renderCoreSongFile = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], bridges: SongBridges, say: SongSay, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> =>

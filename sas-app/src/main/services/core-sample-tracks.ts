@@ -672,7 +672,8 @@ const writeAudioClip: CoreHostingHandler = async (call, args) => {
     const add = chunk ? await attachChunk(track.id, chunk, at) : await addClip(call, track.id, resolved, at);
     if (!add.ok) {
       if (add.uncertain) await kit.resyncStore();
-      throw new PluginError(add.uncertain ? 'TIMEOUT' : add.errorCode === DATABASE_FILE_REFUSED || add.errorCode === 'AUDIO_FILE_UNREADABLE' ? 'INVALID_FORMAT' : 'ENGINE_ERROR', `Failed to replace the audio clip: ${add.error}${add.uncertain ? ' (it may still have been added: check the track)' : ' (nothing was changed)'}`, {
+      const said = chunk ? add.error : `Failed to replace the audio clip: ${add.error}${add.uncertain ? ' (it may still have been added: check the track)' : ' (nothing was changed)'}`;
+      throw new PluginError(add.uncertain ? 'TIMEOUT' : add.errorCode === DATABASE_FILE_REFUSED || add.errorCode === 'AUDIO_FILE_UNREADABLE' ? 'INVALID_FORMAT' : 'ENGINE_ERROR', said, {
         ...(add.errorCode ? { reason: add.errorCode } : {}),
         ...(add.retryable !== undefined ? { retryable: add.retryable } : {}),
       });

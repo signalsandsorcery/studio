@@ -198,6 +198,14 @@ describe('transitions between the scenes, by command', () => {
       expect(rig.outputs.flatMap(({ trackKeys = [] }) => trackKeys)).toContain(`${scene}|${VOICE}`);
     }, 60_000);
 
+    it('the mix without singing has only the scenes that somebody listens to', async () => {
+      const scene = chorus(null);
+      const song = await coreTransitionHost.song();
+      if (!song.ok) throw Error(song.error);
+      await song.data.sound([], () => undefined, new AbortController().signal, new Set([scene]), new Set([scene]));
+      expect(rendered()).toEqual([[expect.objectContaining({ trackKeys: [`${scene}|${BAND}`] })]]);
+    }, 60_000);
+
     it('a voice beside others on a bus is left out by an engine that can; with an older one nothing is sent, and it is said which track stands in the way', async () => {
       const scene = chorus(BUS);
       const before = await make();

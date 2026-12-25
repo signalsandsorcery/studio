@@ -44,7 +44,7 @@ it('names the project, the cause and both ways to keep the change; Save As is th
     detail: 'The last 3 changes to "Song" are not saved, because the project\'s folder can\'t be written.\n\nSave As… keeps them: choose a folder that can be written.',
     buttons: ['Save As…', 'Open without the last 3 changes', 'Cancel'],
   });
-  expect(unsavedQuestion({ ...one, cause: 'drive-gone' }, 'open').detail).toBe('The last change to "Song" is not saved, because the project\'s drive or folder is not there.\n\nSave As… keeps it: choose another place.');
+  expect(unsavedQuestion({ ...one, cause: 'drive-gone' }, 'open').detail).toBe('The last change to "Song" is not saved, because the project\'s drive or folder is not there.\n\nConnect the drive again, or put the folder back where it was first, then Save As… keeps it.');
   expect((['switch', 'new', 'restart'] as const).map((reason) => unsavedQuestion(one, reason).buttons![1]))
     .toEqual(['Open without the last change', 'New project without the last change', 'Restart without it']);
 });

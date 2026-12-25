@@ -20,6 +20,12 @@ export function unsavedRefusal(action: string, error: string | undefined): Opera
   return { success: false, action, message: reason, error: 'OUTGOING_UNSAVED', remediation: mkRemediation('validation_failed', { reason, fix: DISCARD_FIX, retryable: false }) };
 }
 
+/** The same refusal from a tool that works as a job: its words are the job's error, and the whole of it is the job's result. */
+export function unsavedJobRefusal(action: string, error: string | undefined): { ok: false; error: string; remediation?: OperationResult['remediation']; data: OperationResult } {
+  const refusal = unsavedRefusal(action, error);
+  return { ok: false, error: refusal.message, remediation: refusal.remediation, data: refusal };
+}
+
 /** For the answer: what was given up, in numbers and in words. */
 export const droppedFields = (dropped: UnsavedInMemory | undefined): { dropped?: UnsavedInMemory } => (dropped ? { dropped } : {});
 export const droppedWords = (dropped: UnsavedInMemory | undefined): string =>

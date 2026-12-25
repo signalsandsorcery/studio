@@ -338,10 +338,11 @@ describe('writeAudioClip', () => {
     const h = (await run(LOOPS, 'createSampleTrack', ['smp-break'])) as PluginTrackHandle;
     const old = trackOf(h.id)!.audioClips[0]!.id;
     mockStore.chunk = { sessionId: 'a'.repeat(32), chunkIndex: 2, filePath: takePath, sampleRate: 48_000, channels: 1 };
-    mockStore.attach = async () => ({ ok: false, error: 'the recording store refused the attach (ATTACH_ALREADY_CLAIMED)', errorCode: 'ATTACH_ALREADY_CLAIMED', retryable: false, uncertain: false });
+    mockStore.attach = async () => ({ ok: false, error: 'This take is on a track already.', errorCode: 'ATTACH_ALREADY_CLAIMED', retryable: false, uncertain: false });
     try {
       const e = await refusal(LOOPS, 'writeAudioClip', [h.id, takePath]);
       expect(e.code).toBe('ENGINE_ERROR');
+      expect(e.message).toBe('This take is on a track already.');
       expect(e.details).toMatchObject({ reason: 'ATTACH_ALREADY_CLAIMED', retryable: false });
     } finally {
       mockStore.chunk = null;

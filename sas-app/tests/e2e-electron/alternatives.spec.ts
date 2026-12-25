@@ -64,10 +64,13 @@ test.describe('Alternatives in a disposable desktop profile', () => {
       return now.order!;
     };
     const level: number[] = [];
-    for (let turn = 0; turn < 3; turn += 1) {
+    for (let turn = 0; turn < 7 && [0, 1, 2].some(order => level[order] === undefined); turn += 1) {
       const order = await nextTurn();
-      level[order] = await heard(page, { master: () => master(page) });
+      const now = await heard(page, { master: () => master(page) });
+      // On a busy computer the listening can last into the next turn: that is no reading.
+      if ((await playing(page)).order === order) level[order] = now;
     }
+    expect(Object.keys(level), 'each alternative was heard in its turn').toEqual(['0', '1', '2']);
     expect(level[1]! - level[2]!, `heard ${level}`).toBeGreaterThan(12);
     expect(level[2]! - level[0]!, `heard ${level}`).toBeGreaterThan(8);
 

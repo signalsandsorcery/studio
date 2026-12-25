@@ -25,9 +25,10 @@ export interface TransitionSong {
   scenes: TransitionScene[];
   /**
    * The song as loud as in its file, in 16 bits at 48 kHz. At each of the `cuts` it begins anew: nothing before it rings on.
-   * The scenes in `unsung` are mixed without their singing; what they had of it is in no effect either.
+   * The scenes in `unsung` are mixed without their singing; what they had of it is in no effect either. Nobody listens to such a
+   * mix but for the scenes in `around`: a host may leave the others out.
    */
-  sound(cuts: readonly number[], progress: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>): Promise<Sound>;
+  sound(cuts: readonly number[], progress: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>, around?: ReadonlySet<string>): Promise<Sound>;
 }
 
 /** The sound of a transition is there and cannot be read just now: nobody needs to make another one. */
@@ -292,12 +293,14 @@ export class TransitionBook implements SceneTransitions {
     let mix: Promise<Sound> | undefined;
     let unsungMix: Promise<Sound> | undefined;
     const cuts = song.sections.slice(1).map(({ start }) => start);
-    const unsung = new Set(orders.flatMap(({ way: { from, to } }) => [from, to]).flatMap(({ id, singing }) => (singing ? [id] : [])));
+    const sung = orders.map(({ way: { from, to } }) => [from, to]).filter((pair) => pair.some(({ singing }) => singing)).flat();
+    const unsung = new Set(sung.flatMap(({ id, singing }) => (singing ? [id] : [])));
+    const around = new Set(sung.map(({ id }) => id));
     for (const { way, type, bars } of orders) {
       const say = (message: string): void => { if (!signal.aborted) for (const watch of this.watchers) watch({ pair: way.id, message, done: made.length, of: orders.length }); };
       const mixes = {
         heard: () => (mix ??= song.sound(cuts, say, signal)),
-        unsung: () => (unsungMix ??= song.sound(cuts, say, signal, unsung)),
+        unsung: () => (unsungMix ??= song.sound(cuts, say, signal, unsung, around)),
       };
       const reply = await this.makeOne(song, mixes, way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
       if (!reply.ok) return made.length ? { ...reply, error: `${made.length} of ${orders.length} were made. ${reply.error}` } : reply;

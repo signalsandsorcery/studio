@@ -24,7 +24,7 @@ const TRACKS = [
   { trackId: 't-pad', name: 'Pad', sceneId: 's2', sceneName: 'Chorus', plugins: 1, recordedClips: 0 },
 ];
 
-type Answer = { success: boolean; message?: string; error?: string; changes?: Record<string, unknown>; details?: Record<string, unknown> };
+type Answer = { success: boolean; message?: string; error?: string; changes?: Record<string, unknown>; details?: Record<string, unknown>; remediation?: Record<string, unknown> };
 let answers: Record<string, (p: Record<string, unknown>) => Answer>;
 
 function ok(changes: Record<string, unknown>): Answer {
@@ -273,6 +273,73 @@ describe('PendingTakesPanel', () => {
       fireEvent.click(screen.getByTestId('pending-takes-retry'));
     });
     expect(calls()).toContainEqual(['recording_store_resolve', { kind: 'retry' }]);
+  });
+
+  it.each([true, false])('a take that could not be copied into the song says why; whether it is offered once more is the engine\'s to say: %s', async (retryable) => {
+    const message = 'The take could not be written into the project. It is kept under "Recorded takes".';
+    answers.recording_attach = () => ({ success: false, message, error: 'IMPORT_FAILED', remediation: { category: 'engine_unreachable', retryable } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    fireEvent.change(screen.getByTestId('pending-take-track-select'), { target: { value: 't-pad' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toContain(message);
+    if (!retryable) {
+      expect(screen.queryByTestId('pending-takes-add-again')).toBeNull();
+      return;
+    }
+    answers.recording_attach = () => ok({ clipId: 'c-9' });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-takes-add-again'));
+    });
+    const same = ['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }];
+    expect(calls().filter(([name]) => name === 'recording_attach')).toEqual([same, same]);
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+  });
+
+  it('a take that may be on its track already is not offered once more', async () => {
+    const message = "The project's disk went away while the take was being added.";
+    answers.recording_attach = () => ({ success: false, message, error: 'ATTACH_PENDING', remediation: { category: 'engine_unreachable', retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe(message);
+  });
+
+  it('a refused take keeps its words and Try again when the project changes, until it is on its track', async () => {
+    const subs = new Map<string, () => void>();
+    const w = window as unknown as { electronAPI: { tools: unknown; events?: unknown } };
+    w.electronAPI.events = { onDomainEvent: (type: string, cb: () => void) => { subs.set(type, cb); return () => subs.delete(type); } };
+    const changed = () => act(async () => { subs.get('core:document-changed')?.(); });
+    const { recording_sessions: real } = answers;
+    answers.recording_attach = () => ({ success: false, message: 'It is kept.', error: 'IMPORT_FAILED', remediation: { retryable: true } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    await changed();
+    // Not even a list that can not be read just now hides them.
+    answers.recording_sessions = () => ({ success: false, message: 'busy', error: 'X' });
+    await changed();
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try again');
+    answers.recording_sessions = (p) => (p.sessionId ? ok({ sid: SID, state: 'stopped', chunks: [{ chunkIndex: 2, attached: true, trackName: 'Pad' }] }) : real(p));
+    await changed();
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+    delete w.electronAPI.events;
+  });
+
+  it('a project that can only be read says so without its path', async () => {
+    answers.recording_attach = () => ({ success: false, message: "'recording_attach' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toMatch(/^This project can only be read just now, so nothing was changed\. [^/]+$/);
   });
 
   it('a storeFull refusal shows its way out', async () => {

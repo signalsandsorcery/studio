@@ -17,6 +17,8 @@ export interface StoreToolAnswer {
   /** The refusal's code and `why` (storeBlocked, storeFull, ...), when it names them. */
   code?: string;
   why?: string;
+  /** The same once more may help, and does no harm. */
+  retryable?: true;
   notDispatched?: true;
 }
 
@@ -31,7 +33,7 @@ export async function runStoreTool(name: string, params: Record<string, unknown>
     if (env.success !== true || env.result === undefined) return { ok: false, data: {}, message: typeof env.error === 'string' ? env.error : 'The app did not answer' };
     const why = rec(r.details).why;
     const code = r.success === true ? undefined : r.error;
-    const category = rec(r.remediation).category;
+    const { category, retryable } = rec(r.remediation);
     // Only a matching structured pre-dispatch refusal can rule out deletion.
     const notDispatched = name === 'recording_audio_delete' && r.action === name && r.success === false &&
       typeof r.message === 'string' && typeof code === 'string' && (
@@ -46,6 +48,7 @@ export async function runStoreTool(name: string, params: Record<string, unknown>
       message: typeof r.message === 'string' ? r.message : '',
       ...(typeof code === 'string' ? { code } : {}),
       ...(typeof why === 'string' ? { why } : {}),
+      ...(r.success !== true && retryable === true ? { retryable } : {}),
     };
   } catch (e) {
     return { ok: false, data: {}, message: e instanceof Error ? e.message : String(e) };

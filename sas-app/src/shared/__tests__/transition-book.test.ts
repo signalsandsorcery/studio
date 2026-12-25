@@ -277,7 +277,7 @@ describe('singing, which the service refuses', () => {
     const calls = book(disk(), answers);
     const reply = await calls.make([{ pair: 'v>d' }, { pair: 'v>b' }]);
     if (!reply.ok) throw Error(reply.error);
-    expect([...sound.mock.calls.map(([, , , unsung]) => unsung && [...unsung])]).toEqual([['d'], undefined]);
+    expect(sound.mock.calls.map(([, , , unsung, around]) => unsung && [[...unsung], [...around!].sort()])).toEqual([[['d'], ['d', 'v']], undefined]);
     const [[first], [second]] = answers.heard;
     expect(strength(first.subarray(0, 2 * BAR), BAND)).toBeCloseTo(1500, -1);
     expect(strength(first.subarray(0, 2 * BAR), VOICE)).toBeLessThan(5);
