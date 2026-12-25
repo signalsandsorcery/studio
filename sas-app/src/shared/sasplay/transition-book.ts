@@ -156,9 +156,11 @@ export class TransitionBook implements SceneTransitions {
   private of(projectId: string): Promise<Pairs> {
     const known = this.projects.get(projectId);
     if (known) return known;
+    // Only the open project's: elsewhere, or under another folder, a list may change meanwhile.
+    this.projects.clear();
     const read = this.host.store.index(projectId).then(readPairs);
     this.projects.set(projectId, read);
-    read.catch(() => this.projects.delete(projectId));
+    read.catch(() => { if (this.projects.get(projectId) === read) this.projects.delete(projectId); });
     return read;
   }
 

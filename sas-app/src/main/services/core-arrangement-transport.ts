@@ -155,7 +155,7 @@ export function coreArrangementTarget(): { ok: true; target: CoreArrangementTarg
   if (!active) return { ok: false, absence: 'not-loaded', error: 'The project document is not loaded yet.' };
   const which = coreProjectArrangementId(active.doc);
   if (!which.ok) return { ok: false, absence: which.absence, error: CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence] };
-  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc, place: { uuid: active.state.uuid, folder: active.state.path } } };
+  return { ok: true, target: { projectId: active.state.id, arrangementId: which.arrangementId, doc: active.doc, place: { uuid: active.state.uuid, folder: active.state.path, known: active.state.identity?.state === 'ok' } } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

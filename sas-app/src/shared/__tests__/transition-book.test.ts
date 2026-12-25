@@ -71,6 +71,18 @@ beforeEach(() => {
 const book = (kept: ReturnType<typeof disk>, { request }: ReturnType<typeof service>, signedIn = true) => new TransitionBook({
   store: kept.store, request, signedIn: async () => signedIn, song: async () => ({ ok: true, data: { ...song, sound } }),
 });
+
+it('a project that comes back to a place it had is read anew: elsewhere it may have got more', async () => {
+  const kept = disk();
+  const index = jest.fn(kept.store.index);
+  const one = book({ ...kept, store: { ...kept.store, index } }, service());
+  for (const place of ['E', 'E', 'F', 'E']) {
+    song = { ...song, place };
+    await one.list();
+  }
+  expect(index.mock.calls.map(([place]) => place)).toEqual(['E', 'F', 'E']);
+});
+
 const pairsOf = (changes: unknown): TransitionPair[] => (changes as { pairs: TransitionPair[] }).pairs;
 
 describe('the ways between the scenes', () => {
