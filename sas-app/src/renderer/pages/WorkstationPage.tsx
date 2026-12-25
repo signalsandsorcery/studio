@@ -80,8 +80,9 @@ const WorkstationPage: React.FC = () => {
   // lock a registered user out — and ignores the transient isLoading so
   // window-focus refetches don't unmount/remount the overlay.
   const showSignupGate = shouldShowSignupGate(
-    { clerkUser, isProfileChecked, profileCheckFailure },
-    isE2ETestMode
+    { clerkUser, isProfileChecked, profileCheckFailure, isAuthenticating, loginError },
+    isE2ETestMode,
+    isBrowserMode
   );
   // Re-auth: this person HAD a session (expired token / auth-expired event).
   // Show "sign back in" copy instead of "create your free account".
@@ -824,6 +825,11 @@ const WorkstationPage: React.FC = () => {
                     className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
                   >
                     Already have an account? Sign in
+                  </button>
+                )}
+                {isBrowserMode && !isReauth && (
+                  <button onClick={() => dispatch(cancelLogin())} className="sas-btn-secondary py-2 px-4 text-sm">
+                    Not now
                   </button>
                 )}
               </div>

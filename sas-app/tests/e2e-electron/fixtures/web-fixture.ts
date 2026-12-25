@@ -16,6 +16,8 @@ import { test as base, expect, type BrowserContext, type ConsoleMessage, type Pa
 
 export { expect };
 
+export const preloadedFixturePages = new WeakSet<Page>();
+
 export const DEFAULT_WEB_LAB_URL = 'http://127.0.0.1:12865/studio/';
 
 export interface WebLabDiagnostics {
@@ -152,6 +154,7 @@ export const test = base.extend<WebFixtures, { policyLines: void }>({
       { timeout: 30000 },
     );
 
+    preloadedFixturePages.add(page);
     await use(page);
 
     // Strict zero-error assertions after every spec

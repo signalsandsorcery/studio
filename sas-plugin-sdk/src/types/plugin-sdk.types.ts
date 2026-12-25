@@ -897,6 +897,9 @@ export interface PluginHost {
   /** Get info about a specific owned track. */
   getTrackInfo(trackId: string): Promise<PluginTrackInfo>;
 
+  /** Whether a panel says so when a part it has just made is muted. Optional: the page of a newcomer needs it (Web). */
+  readonly tellsMutedPart?: boolean;
+
   /** Set track mute state. Only works on owned tracks. */
   setTrackMute(trackId: string, muted: boolean): Promise<void>;
 

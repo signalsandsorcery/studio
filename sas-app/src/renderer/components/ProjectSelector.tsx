@@ -90,6 +90,8 @@ function getDisplayName(name: string, path?: string): string {
   return filename.replace(projectExtension, '');
 }
 
+let firstSongAsked = false;
+
 interface ProjectSelectorProps {
   /** Callback when a project is successfully opened */
   onProjectBound?: () => void;
@@ -109,6 +111,8 @@ interface ProjectSelectorProps {
 export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, mode }: ProjectSelectorProps): React.ReactElement {
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  /** Web: nobody has made a song in this browser yet, so there is nothing to select. */
+  const [isFirstVisit, setIsFirstVisit] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const displayedError = openError ?? error;
@@ -144,6 +148,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
 
       if (result.success) {
         setProjects(result.projects || []);
+        setIsFirstVisit(result.firstVisit === true);
       } else {
         setError(plainError(result.error, 'The list of projects could not be read. Try again.'));
       }
@@ -288,14 +293,14 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
    * Handle creating a new project
    * Creates and opens a new-engine project (the core makes its package)
    */
-  const handleNewProject = async (): Promise<void> => {
+  const handleNewProject = async (options?: { firstVisit: true }): Promise<void> => {
     try {
       setIsCreatingNew(true);
       setOpenError(null);
       setError(null);
 
       // Step 1: Create new project (S-880 P10b: every New is a core package)
-      const result = await window.electronAPI.binding.newProject();
+      const result = await window.electronAPI.binding.newProject(options);
 
       if (!result.success) {
         if (!result.cancelled) await reportOpenFailure(result.error || 'The project was not made. Try again.');
@@ -320,6 +325,14 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       setIsCreatingNew(false);
     }
   };
+
+  // Somebody's first visit opens a new song by itself. Once: when that is refused, the page says why and offers the button.
+  useEffect(() => {
+    if (!isFirstVisit || isSwitchMode || firstSongAsked) return;
+    firstSongAsked = true;
+    void handleNewProject({ firstVisit: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFirstVisit, isSwitchMode]);
 
   // Filter out the currently bound project when in switch mode
   const currentProjectId = boundProject?.projectId;

@@ -1482,6 +1482,9 @@ export function useGeneratorPanelCore({
             ),
           run: (reportStep) => adapter.generation.generate(track, { ...makeServices(run.host), reportStep }),
         });
+        if (host.tellsMutedPart && (await host.getTrackInfo(trackId).catch(() => null))?.muted) {
+          host.showToast('success', 'Made. Tap M to hear it.');
+        }
       } catch (error: unknown) {
         if (run.wasStopped(error)) return; // the row clears below; the track keeps what it had
         const msg = error instanceof Error ? error.message : 'Generation failed';
