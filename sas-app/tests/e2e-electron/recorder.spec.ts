@@ -219,10 +219,12 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await tool(page, 'scene_activate', { sceneId });
     const enable = (on: boolean) => page.evaluate(([id, value]) => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id as string, value as boolean), [RECORDER, on] as const);
     const leave = () => tool(page, 'scene_activate', { sceneId: other }), close = () => enable(false), end = () => endTake(electronApp, 'deviceLost');
+    // Of two things at once either may come first: a take that is over already cannot be ended by the engine.
+    const endAtOnce = () => end().catch((error: unknown) => { if (!String(error).includes('no take is recording')) throw error; });
     let kept = 0;
     for (const [what, go] of [
-      ['ended, then the scene left', async () => { await end(); await leave(); }], ['both at once', async () => { await Promise.all([leave(), end()]); }],
-      ['ended, then the panel closed', async () => { await end(); await close(); }], ['the panel closed at once', async () => { await Promise.all([end(), close()]); }],
+      ['ended, then the scene left', async () => { await end(); await leave(); }], ['both at once', async () => { await Promise.all([leave(), endAtOnce()]); }],
+      ['ended, then the panel closed', async () => { await end(); await close(); }], ['the panel closed at once', async () => { await Promise.all([endAtOnce(), close()]); }],
     ] as const) {
       const before = await calls(electronApp, 'boundary');
       await recorder(page).getByTestId('recorder-record-button').click();
@@ -261,7 +263,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await tool(page, 'scene_rename', { sceneId, newName: 'My last edit' });
     await refuseTakes(electronApp, true);
     await threePasses(page, electronApp);
-    await expect(recorder(page).getByTestId('recorder-error')).toContainText('nothing was changed');
+    await expect(recorder(page).getByTestId('recorder-error')).toContainText('The take could not be added to the track. It is kept under "Recorded takes".');
     expect(await takes(page)).toEqual([]);
     expect(await owned(page, sceneId), 'no empty track').toEqual([]);
     await expect(page.getByTestId('accordion-section-recorder')).toContainText('0 of 3 part(s) on a track, 3 waiting');
