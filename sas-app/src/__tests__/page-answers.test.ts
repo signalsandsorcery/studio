@@ -14,7 +14,6 @@ const ROOT = path.resolve(__dirname, '../..');
 const KNOWN: Readonly<Record<string, string>> = {
   'projectBinding.getCurrentProject': 'main builds the project from the document as a plain record',
   'scene.setTimeSignature': 'main names more reasons than the page knows; it shows the error text',
-  'audioRouting.probeMicLatency': 'a refusal has no samples; the page reads its error first',
   'pluginHost.subscribe': 'the preload answers with its own function to end it',
   // The engine client may answer "done" without data, by its type; the engine never does for these.
   'audioDevice.list': 'by type maybe nothing', 'audioDevice.listInputs': 'by type maybe nothing',

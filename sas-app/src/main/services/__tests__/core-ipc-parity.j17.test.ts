@@ -12,7 +12,6 @@
  *     channels and refuses the document writes.
  *  3. A refused channel names its twin's reason (the tool ledger's family words), not only "not available".
  */
-import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 const mockHandlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
@@ -220,10 +219,9 @@ describe('J17 forks: the track rows and the audio device on a core project run t
     }
   );
 
-  it('Calibrate is refused at the gate and says why; no tool runs, no microphone opens', async () => {
-    const r = await invoke('audioRouting:probeMicLatency', {});
+  it('Calibrate is refused at the gate while recording is off', async () => {
+    expect(await invoke('audioRouting:probeMicLatency')).toMatchObject({ success: false, errorCode: 'unsupported_in_core_project', error: RECORDING_PREVIEW_MESSAGE });
     expect(mockExecutes).toEqual([]);
-    expect(r).toMatchObject({ success: false, errorCode: 'unsupported_in_core_project', error: LATENCY_CALIBRATION_OFF });
   });
 
   it('a read-only document still runs the session channels and refuses the document writes before the handler', async () => {

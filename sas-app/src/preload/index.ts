@@ -1282,7 +1282,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getRecordingLatencyOffset: () =>
       ipcRenderer.invoke('audioDevice:getRecordingLatencyOffset') as Promise<{
         samples: number;
-        measureAgain?: boolean;
+        measureAgain?: 'oldEngine' | 'otherDevices';
         error?: string;
       }>,
     setRecordingLatencyOffset: (samples: number) =>
@@ -1491,11 +1491,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * via wav-internals, and finds the first sample exceeding the
      * noise-floor threshold. Persists the result + returns it.
      */
-    probeMicLatency: (opts: { captureMs?: number; threshold?: number } = {}) =>
-      ipcRenderer.invoke('audioRouting:probeMicLatency', opts) as Promise<{
+    probeMicLatency: () =>
+      ipcRenderer.invoke('audioRouting:probeMicLatency') as Promise<{
         samples: number;
-        sampleRate?: number;
-        channels?: number;
+        message?: string;
         error?: string;
       }>,
     /**
@@ -2822,8 +2821,8 @@ export interface ElectronAPI {
     onInputDeviceChanged: (callback: (deviceId: string) => void) => (() => void);
     getRecordingLatencyOffset: () => Promise<{
       samples: number;
-      /** The saved value was measured with an older engine that placed recordings late on this system. */
-      measureAgain?: boolean;
+      /** Measured with an older engine that placed recordings late on this system, or with another input or output. */
+      measureAgain?: 'oldEngine' | 'otherDevices';
       error?: string;
     }>;
     setRecordingLatencyOffset: (samples: number) => Promise<{
@@ -2938,10 +2937,10 @@ export interface ElectronAPI {
       data?: import('../shared/types/audio-routing.types').AudioRoutingConfig;
       error?: string;
     }>;
-    probeMicLatency: (opts?: { captureMs?: number; threshold?: number }) => Promise<{
+    probeMicLatency: () => Promise<{
       samples: number;
-      sampleRate?: number;
-      channels?: number;
+      /** The measured delay in words. */
+      message?: string;
       error?: string;
     }>;
     useSystemDefault: () => Promise<{

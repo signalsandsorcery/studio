@@ -93,12 +93,12 @@ describe('the latency offset follows settings:changed', () => {
   });
 
   it('says that the offset is an old one until a new one is set', async () => {
-    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValueOnce({ samples: 2000, measureAgain: true });
+    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValue({ samples: 2000, measureAgain: 'oldEngine' });
     const { result } = renderHook(() => useAudioRouting(), { wrapper });
-    await waitFor(() => expect(result.current.latencyIsOld).toBe(true));
-    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValueOnce({ samples: 280, measureAgain: false });
+    await waitFor(() => expect(result.current.staleLatency).toBe('oldEngine'));
+    mockElectronAPI.audioDevice.getRecordingLatencyOffset.mockResolvedValue({ samples: 280 });
     await act(async () => emit('settings:changed', { key: RECORDING_LATENCY_SETTING_KEY }));
-    await waitFor(() => expect(result.current.latencyIsOld).toBe(false));
+    await waitFor(() => expect(result.current.staleLatency).toBeNull());
     expect(result.current.config.recordingLatencyOffsetSamples).toBe(280);
   });
 

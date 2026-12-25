@@ -1,6 +1,5 @@
 /**
- * input-calibration-service (Phase 4) — extracted VERBATIM from the
- * audioDevice:autoSetInputGain / audioRouting:probeMicLatency IPC handlers.
+ * input-calibration-service: the auto input-gain probe.
  *
  * The load-bearing assertions:
  *   - autoCalibrateInputGain restores prevGainDb on EVERY failure path
@@ -8,10 +7,6 @@
  *     persists to the store on a real adjustment. S-866 A1: it reads the
  *     input's level (no recording, no file), opening the input only if it
  *     was closed and closing it again, and refuses during a store take.
- *   - probeMicLatency (S-866 K4b) asks the engine's file-less onset probe
- *     (audio.probeInputOnset) with the window and threshold, and the
- *     measured offset is persisted via BOTH the engine setter and the store
- *     key (none crossing: 0); a refused or malformed probe persists nothing.
  */
 
 const mockEngine = {
@@ -19,9 +14,7 @@ const mockEngine = {
   setRecordingInputGainDb: jest.fn<any>(),
   startRecording: jest.fn<any>(),
   stopRecording: jest.fn<any>(),
-  setRecordingLatencyOffsetSamples: jest.fn<any>(),
   getRecordingInputLevel: jest.fn<any>(),
-  probeInputOnset: jest.fn<any>(),
   startInputMonitoring: jest.fn<any>(),
   stopInputMonitoring: jest.fn<any>(),
 };
@@ -49,7 +42,7 @@ jest.mock('../../config-store', () => jest.requireMock('../../index'));
 
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { autoCalibrateInputGain, probeMicLatency } from '../input-calibration-service';
+import { autoCalibrateInputGain } from '../input-calibration-service';
 
 /** Small capture window so tests don't sleep the handler's 1500ms default. */
 const FAST = { captureMs: 5 };
@@ -64,7 +57,6 @@ beforeEach(() => {
     ok: true,
     data: { finalChunkPath: '/tmp/userData/gain-probes/take.wav', durationMs: 5 },
   });
-  mockEngine.setRecordingLatencyOffsetSamples.mockResolvedValue({ ok: true });
   mockLive.sid = null;
   levels(false, 0.25, 0.1);
   mockEngine.getRecordingInputLevel.mockImplementation(async () => mockLevels.length > 1 ? mockLevels.shift() : mockLevels[0]);
@@ -194,66 +186,6 @@ describe('autoCalibrateInputGain', () => {
     expect(result).toEqual({ db: 4, error: 'kaboom', adjusted: false });
     expect(mockEngine.setRecordingInputGainDb.mock.calls).toEqual([[0], [4]]);
     expect(mockEngine.stopInputMonitoring).toHaveBeenCalledTimes(1);
-    expect(mockStoreSet).not.toHaveBeenCalled();
-  });
-});
-
-describe('probeMicLatency', () => {
-  beforeEach(() => {
-    mockEngine.probeInputOnset.mockResolvedValue({
-      ok: true,
-      data: { onsetFrames: 384, sampleRate: 48000, channels: 2, frames: 12000, peakDb: -3 },
-    });
-  });
-
-  it('asks the onset probe (no recording) and persists its onset (engine + store)', async () => {
-    const result = await probeMicLatency(FAST);
-
-    expect(result).toEqual({ samples: 384, sampleRate: 48000, channels: 2 });
-    expect(mockEngine.probeInputOnset).toHaveBeenCalledWith({ captureMs: 5, threshold: 0.02 });
-    expect(mockEngine.setRecordingLatencyOffsetSamples).toHaveBeenCalledWith(384);
-    expect(mockStoreSet).toHaveBeenCalledWith('audioDevice.recordingLatencyOffsetSamples', 384);
-    expect(mockEngine.startRecording).not.toHaveBeenCalled();
-  });
-
-  it('passes the defaults (250 ms, 0.02) and a caller-supplied threshold', async () => {
-    await probeMicLatency();
-    await probeMicLatency({ ...FAST, threshold: 0.6 });
-    expect(mockEngine.probeInputOnset.mock.calls).toEqual([[{ captureMs: 250, threshold: 0.02 }], [{ captureMs: 5, threshold: 0.6 }]]);
-  });
-
-  it('keeps the value set before, and says so, when it hears nothing', async () => {
-    mockEngine.probeInputOnset.mockResolvedValue({ ok: true, data: { onsetFrames: null, sampleRate: 48000, channels: 1, frames: 12000, peakDb: null } });
-    const result = await probeMicLatency(FAST);
-
-    expect(result.error).toContain('No sound was heard');
-    expect(mockEngine.setRecordingLatencyOffsetSamples).not.toHaveBeenCalled();
-    expect(mockStoreSet).not.toHaveBeenCalled();
-  });
-
-  it('fails without persisting when the probe is refused (a take is live: deviceBusy)', async () => {
-    mockEngine.probeInputOnset.mockResolvedValue({ ok: false, error: 'the input is busy recording', errorCode: 'RECORDING_REFUSED' });
-    const result = await probeMicLatency(FAST);
-
-    expect(result).toEqual({ samples: 0, error: 'the input is busy recording' });
-    expect(mockEngine.setRecordingLatencyOffsetSamples).not.toHaveBeenCalled();
-    expect(mockStoreSet).not.toHaveBeenCalled();
-  });
-
-  it('fails without persisting on a malformed onset', async () => {
-    for (const onsetFrames of [-1, 1.5, '3']) {
-      mockEngine.probeInputOnset.mockResolvedValue({ ok: true, data: { onsetFrames, sampleRate: 48000, channels: 1, frames: 1, peakDb: null } });
-      const result = await probeMicLatency(FAST);
-      expect(result).toEqual({ samples: 0, error: 'the engine answered the probe with an invalid onset' });
-    }
-    expect(mockEngine.setRecordingLatencyOffsetSamples).not.toHaveBeenCalled();
-  });
-
-  it('returns a structured error (never throws) when the probe call explodes', async () => {
-    mockEngine.probeInputOnset.mockRejectedValue(new Error('socket closed'));
-    const result = await probeMicLatency(FAST);
-
-    expect(result).toEqual({ samples: 0, error: 'socket closed' });
     expect(mockStoreSet).not.toHaveBeenCalled();
   });
 });

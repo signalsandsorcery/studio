@@ -1,29 +1,10 @@
 /**
- * Input calibration service — auto input-gain probe + mic round-trip
- * latency probe.
- *
- * Extracted VERBATIM from the inline bodies of the
- * `audioDevice:autoSetInputGain` and `audioRouting:probeMicLatency` IPC
- * handlers (src/main/ipc-handlers/audio-device.ts) so the Phase 4 agent
- * tools (`input_set_gain`, `input_set_latency --probe`) and the UI share
- * ONE implementation. The handlers now delegate here; behavior on the UI
- * path is unchanged — including the prevGainDb restore on every failure
- * path of the gain probe.
- *
- * Both probes listen to the configured input device (microphone): the gain
- * probe through level reads (S-866 A1), the latency probe through the
- * engine's onset probe (S-866 K4b); neither records a file. The
- * agent surface gates that: `input_set_gain` is `irreversible: true`
- * (registry approval flow) and `input_set_latency`'s probe mode calls
- * `requireConsent()` before invoking `probeMicLatency`.
- *
- * The electron-store singleton is lazily imported from '../config-store' at call
- * time (same instance the handlers used directly; precedent:
- * project-switch-service.ts) so this module stays load-order-safe and
- * Jest-mockable.
+ * Input calibration service: the auto input-gain probe. The settings page (`audioDevice:autoSetInputGain`) and the tool
+ * `input_set_gain` share this one body, with the restore of the gain before on every way it can fail. It listens to
+ * the input through level reads and records no file; the tool asks for approval first. The recording delay is
+ * measured in measure-recording-delay.ts.
  */
 
-import { markRecordingOffset } from './recording-offset-mark';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 
 export interface AutoCalibrateInputGainOptions {
@@ -184,68 +165,5 @@ export async function autoCalibrateInputGain(
       return { db: 0, error: `${message} (the previous gain of ${prevGainDb} dB could not be restored)`, adjusted: false };
     }
     return { db: 0, error: message, adjusted: false };
-  }
-}
-
-export interface ProbeMicLatencyOptions {
-  /** Probe capture window in ms. Default 250. */
-  captureMs?: number;
-  /** Absolute-amplitude onset threshold (linear 0..1). Default 0.02. */
-  threshold?: number;
-}
-
-export interface ProbeMicLatencyResult {
-  /** Measured (and persisted) round-trip latency offset in samples. */
-  samples: number;
-  sampleRate?: number;
-  channels?: number;
-  /** Present when the probe failed; nothing was persisted. */
-  error?: string;
-}
-
-/**
- * Probe mic-to-output round-trip latency.
- *
- * S-866 K4b: the engine captures a short window from the configured input with no file (`audio.probeInputOnset`)
- * and answers the first frame whose channel-0 magnitude exceeds the threshold: the onset relative to the probe's
- * start, which we treat as the round-trip latency offset. The offset is then persisted via the same path
- * as audioDevice:setRecordingLatencyOffset (engine + electron-store). Nothing is recorded or written to disk.
- */
-export async function probeMicLatency(
-  opts: ProbeMicLatencyOptions = {}
-): Promise<ProbeMicLatencyResult> {
-  const captureMs = opts.captureMs ?? 250;
-  const threshold = opts.threshold ?? 0.02;
-  try {
-    const engine = await getSharedEngine();
-    const r = await engine.probeInputOnset({ captureMs, threshold });
-    if (!r.ok || !r.data) {
-      return { samples: 0, error: r.error ?? 'probeInputOnset failed' };
-    }
-    const onset = r.data.onsetFrames;
-    if (onset !== null && (typeof onset !== 'number' || !Number.isSafeInteger(onset) || onset < 0)) {
-      return { samples: 0, error: 'the engine answered the probe with an invalid onset' };
-    }
-
-    // Persist via the same path the explicit setter uses, so engine
-    // + electron-store both update.
-    // Nothing heard is no measurement: what was set before stays.
-    if (onset === null) return { samples: 0, error: 'No sound was heard, so the latency was not measured. The earlier value was kept.' };
-    const offsetSamples = onset;
-    await engine.setRecordingLatencyOffsetSamples(offsetSamples);
-    const { store } = await import('../config-store');
-    store.set('audioDevice.recordingLatencyOffsetSamples', offsetSamples);
-    await markRecordingOffset();
-
-    return {
-      samples: offsetSamples,
-      sampleRate: r.data.sampleRate,
-      channels: r.data.channels,
-    };
-  } catch (error) {
-    return {
-      samples: 0,
-      error: error instanceof Error ? error.message : String(error),
-    };
   }
 }
