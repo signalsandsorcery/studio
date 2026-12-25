@@ -276,7 +276,7 @@ describe('PendingTakesPanel', () => {
   });
 
   it.each([true, false])('a take that could not be copied into the song says why; whether it is offered once more is the engine\'s to say: %s', async (retryable) => {
-    const message = 'The take was not added to the track, and is kept. Access is denied.';
+    const message = 'The take could not be written into the project. It is kept under "Recorded takes".';
     answers.recording_attach = () => ({ success: false, message, error: 'IMPORT_FAILED', remediation: { category: 'engine_unreachable', retryable } });
     await mounted();
     fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
@@ -296,6 +296,17 @@ describe('PendingTakesPanel', () => {
     const same = ['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }];
     expect(calls().filter(([name]) => name === 'recording_attach')).toEqual([same, same]);
     expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+  });
+
+  it('a take that may be on its track already is not offered once more', async () => {
+    const message = "The project's disk went away while the take was being added.";
+    answers.recording_attach = () => ({ success: false, message, error: 'ATTACH_PENDING', remediation: { category: 'engine_unreachable', retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe(message);
   });
 
   it('a storeFull refusal shows its way out', async () => {

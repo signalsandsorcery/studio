@@ -249,22 +249,38 @@ describe('attach and settle', () => {
     chunk(SID, 1);
     await stopStoreTake();
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
-    expect(r).toEqual({ ok: false, error: expect.stringContaining('ATTACH_ALREADY_CLAIMED'), errorCode: 'ATTACH_ALREADY_CLAIMED', retryable: false, uncertain: false });
+    expect(r).toEqual({ ok: false, error: 'This take is on a track already.', errorCode: 'ATTACH_ALREADY_CLAIMED', retryable: false, uncertain: false });
     await flush();
     expect(methods()).not.toContain('recStore.retireSession');
   });
 
   it.each([
-    ['part: Access is denied. (os error 5)', 'IMPORT_FAILED', 'part: Access is denied.'],
-    ['Permission denied (os error 13)', 'IMPORT_FAILED', 'Permission denied.'],
-    [undefined, 'noSpace', 'The disk is full. Free up space, then try again.'],
-  ])('a take that the song cannot take in says why, and that it is kept: %s', async (reason, code, words) => {
-    happyCore({ 'recStore.attach': (p) => ({ ok: true, data: { operationId: p.operationId, outcome: { kind: 'refused', code, retryable: true, reason } } }) });
+    ['IMPORT_FAILED', /could not be written into the project\. It is kept under "Recorded takes"/],
+    ['noSpace', /^Not enough free disk space to add the take.*It is kept under "Recorded takes"/],
+    ['somethingNew', /could not be added to the track\. It is kept under "Recorded takes"/],
+  ])('a take refused with %s says in words where it is, and can be added again', async (code, words) => {
+    let refuse = true;
+    happyCore({ 'recStore.attach': (p) => ({ ok: true, data: { operationId: p.operationId, outcome: refuse ? { kind: 'refused', code, reason: 'part: Access is denied. (os error 5)', retryable: true } : { kind: 'inserted', clipId: p.clipId } } }) });
     await startStoreTake('core:/p', '', {});
     chunk(SID, 1);
     await stopStoreTake();
+    const take = storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!;
+    const r = await attachStoreChunk(take, TRACK, 0);
+    expect(r).toMatchObject({ ok: false, errorCode: code, retryable: true, uncertain: false });
+    const said = r.ok ? '' : r.error;
+    expect(said).toMatch(words);
+    expect(said).not.toMatch(/os error|IMPORT_FAILED|noSpace|somethingNew/);
+    refuse = false;
+    expect(await attachStoreChunk(take, TRACK, 0)).toMatchObject({ ok: true });
+  });
+
+  it('a take whose project went away while it was added may be on its track: the outcome is not known', async () => {
+    happyCore({ 'recStore.attach': () => ({ ok: false, error: 'append intents.jsonl: (os error 21); the next open of the project settles it', errorCode: 'ATTACH_PENDING', retryable: false }) });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
-    expect(r).toEqual({ ok: false, error: `The take was not added to the track, and is kept. ${words}`, errorCode: code, retryable: true, uncertain: false });
+    expect(r).toMatchObject({ ok: false, errorCode: 'ATTACH_PENDING', uncertain: true });
+    expect(r.ok ? '' : r.error).toMatch(/^The project's disk went away while the take was being added\./);
   });
 
   it('a typed engine refusal (an admission error) is not read back', async () => {
