@@ -33,8 +33,10 @@
     "generated-tools",
     "history-cut",
     "library-tools",
+    "match-levels",
     "mixer",
     "older-songs",
+    "opened-in-a-row",
     "output-after-a-loss",
     "own-fonts",
     "plugin-host-stops",
@@ -67,8 +69,10 @@
     "contract-words",
     "diagnostics",
     "drawn-note",
+    "engine-dies",
     "engine-restart-meters",
     "everyday-tools",
+    "export-dialog",
     "export-tools",
     "flac-files",
     "freeze-scene",
@@ -113,7 +117,8 @@
     "match-levels",
     "missing-plugins",
     "opened-in-a-row",
-    "second-song"
+    "second-song",
+    "song-by-tools"
   ],
   "timing": [
     "changed-while-playing",
