@@ -103,6 +103,9 @@ const ALIVE_POLL_MS = 2000;
  */
 export const PENDING_CAP_MS = 30_000;
 
+/** What a list says that is empty because the plug-ins are still being looked for. */
+export const STILL_LOOKING = 'Studio is still looking for plug-ins.';
+
 /**
  * One first-scan run. `abort` settles it at once (outcome `failed`, toast taken away) and leaves its hung request
  * behind: whatever that request does later is muted (the run's deps become no-ops), so it can never touch the cache,
@@ -478,6 +481,8 @@ let armed: ReturnType<typeof setTimeout> | null = null;
 let armedStart: (() => Promise<unknown>) | null = null;
 let armedBusy: () => boolean = () => false;
 let armedAt = 0;
+/** This engine start has finished a scan that somebody else asked for: a plain request now answers from the record. */
+let recordReady = false;
 let unarmedPendingSince: number | null = null;
 
 /**
@@ -501,10 +506,11 @@ export function armCoreFirstScan(
   armedStart = start;
   armedBusy = busy;
   armedAt = Date.now();
+  recordReady = false;
   unarmedPendingSince = null;
   const tick = (): void => {
     armed = null;
-    if (idle()) {
+    if (idle() || (recordReady && !busy())) {
       fireArmed();
       return;
     }
@@ -514,6 +520,18 @@ export function armCoreFirstScan(
   armed = setTimeout(tick, everyMs);
   (armed as { unref?: () => void }).unref?.();
   return disarmCoreFirstScan;
+}
+
+/**
+ * The engine's scan events while no first scan runs. A scan that finished, whoever asked for it (a synth that was
+ * loaded too early starts one), leaves nothing to wait for: the armed first scan only reads the list then, so it
+ * starts at once, or when the open or the transition in flight is over. So "is the scan done" has one answer,
+ * {@link coreFirstScanPhase}, for the lists, for a new track and for a generated part.
+ */
+export function noteCoreScanProgress(params: Record<string, unknown>): void {
+  if (inFlight || !armedStart || parsePluginScanProgress(params)?.phase !== 'done') return;
+  recordReady = true;
+  if (!armedBusy()) fireArmed();
 }
 
 function fireArmed(): void {

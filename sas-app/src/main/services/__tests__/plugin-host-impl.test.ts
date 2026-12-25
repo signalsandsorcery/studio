@@ -715,6 +715,22 @@ describe('PluginHostImpl', () => {
   // =========================================================================
 
   describe('Plugin/Synth Operations', () => {
+    it('an empty list of instruments is refused while the plug-ins are still being looked for, so the picker asks again', async () => {
+      const { pluginScanCache } = await import('../plugin-scan-cache');
+      const cache = pluginScanCache as unknown as { isCacheValid?: boolean };
+      cache.isCacheValid = false;
+      try {
+        await expect(host.getAvailableInstruments()).rejects.toMatchObject({
+          message: 'Studio is still looking for plug-ins. Open the list again in a moment.',
+          details: { reason: 'PLUGIN_SCAN_IN_PROGRESS', retryable: true },
+        });
+        cache.isCacheValid = true;
+        await expect(host.getAvailableInstruments()).resolves.toEqual([]);
+      } finally {
+        delete cache.isCacheValid;
+      }
+    });
+
     it('loadSynthPlugin() throws NOT_OWNED for unowned track', async () => {
       await expect(host.loadSynthPlugin('foreign', 'Surge XT')).rejects.toMatchObject({
         code: 'NOT_OWNED',

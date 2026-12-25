@@ -356,7 +356,7 @@ export const list_instruments: ToolDefinition = {
 WHEN TO USE: The user asks "what instruments do I have?", or you need to pick an exact instrument name/id before rack_set_instrument.
 WHEN NOT TO USE: For per-track info use sas_inspect_track. For the installed effect (non-instrument) plugins use list_effects; for the effects already on a track, fx_list_plugins. For sampled instruments from the sample library, use the instrument-generator skills instead.
 INPUTS: query="piano" (optional case-insensitive filter on name/manufacturer).
-OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, type }], count, total } }. Never fails when the scan cache is empty — returns count=0 with a suggestion.`,
+OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, type }], count, total, notReady } }. Never fails when the scan cache is empty: returns count=0. notReady=true means Studio is still looking for plug-ins, so an empty list says nothing yet: ask again in a moment.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -371,7 +371,9 @@ OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, 
     const action = 'list_instruments';
     const query = typeof params.query === 'string' ? params.query.trim().toLowerCase() : '';
     const { pluginScanCache } = await import('../services/plugin-scan-cache');
+    const { STILL_LOOKING } = await import('../services/core-first-scan');
     const all = await pluginScanCache.getAvailableInstruments();
+    const notReady = pluginScanCache.isCacheValid === false;
     const filtered = query
       ? all.filter(
           (i) =>
@@ -383,7 +385,9 @@ OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, 
       action,
       message:
         filtered.length === 0
-          ? query
+          ? notReady
+            ? `${STILL_LOOKING} No instruments are listed so far.`
+            : query
             ? `No installed instruments match "${query}" (${all.length} installed total)`
             : 'No instrument plugins found in the scan cache'
           : `${filtered.length} instrument${filtered.length === 1 ? '' : 's'} available`,
@@ -396,6 +400,7 @@ OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, 
         })),
         count: filtered.length,
         total: all.length,
+        notReady,
       },
       nextSteps:
         filtered.length > 0
@@ -755,6 +760,7 @@ PREREQUISITES: none (works before any project is open, on either engine).`,
     const action = 'list_effects';
     const query = typeof params.query === 'string' ? params.query.trim().toLowerCase() : '';
     const { pluginScanCache } = await import('../services/plugin-scan-cache');
+    const { STILL_LOOKING } = await import('../services/core-first-scan');
     const { list: all, notReady } = await pluginScanCache.getAvailableFxStatus();
     const filtered = query
       ? all.filter(
@@ -765,7 +771,7 @@ PREREQUISITES: none (works before any project is open, on either engine).`,
     if (filtered.length > 0) {
       message = `${filtered.length} effect${filtered.length === 1 ? '' : 's'} available`;
     } else if (notReady) {
-      message = "The new engine's first plugin scan is not finished yet; no effects are listed so far";
+      message = `${STILL_LOOKING} No effects are listed so far.`;
     } else if (query) {
       message = `No installed effects match "${query}" (${all.length} installed total)`;
     } else {

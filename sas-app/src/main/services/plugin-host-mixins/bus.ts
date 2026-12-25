@@ -21,6 +21,7 @@ import {
 } from '../panel-bus-state-cache';
 import type { EngineEvent } from '../../../audio-engine/engine-client';
 import { acquirePanelBusLevelStream } from '../panel-bus-level-stream';
+import { STILL_LOOKING } from '../core-first-scan';
 import { isCoreProjectOpenOrOpening } from '../core-project-state';
 import { scheduleProjectSave } from '../debounced-project-save';
 import { readStableRawState } from '../plugin-state-read';
@@ -202,13 +203,14 @@ export async function answerFxList(pluginId: string, method: string): Promise<In
     console.log(`[PluginHost:${pluginId}] ${method} -> ${list.length} effect(s): ${why}${notReady && list.length === 0 ? ' (refused as not ready, retryable)' : ''}`);
   }
   if (notReady && list.length === 0) {
-    throw new PluginError('ENGINE_ERROR', 'The plugin list is not ready yet: the new engine is still scanning your plugins. Open the list again in a moment.', {
-      reason: 'PLUGIN_SCAN_IN_PROGRESS',
-      retryable: true,
-    });
+    throw stillLooking();
   }
   return list;
 }
+
+/** The refusal of a list that is empty because the plug-ins are still being looked for: the picker asks again. */
+export const stillLooking = (): PluginError =>
+  new PluginError('ENGINE_ERROR', `${STILL_LOOKING} Open the list again in a moment.`, { reason: 'PLUGIN_SCAN_IN_PROGRESS', retryable: true });
 
 /** Test seam: forget which panels' first FX answers were logged. */
 export function _resetFxAnswerLogForTests(): void {
