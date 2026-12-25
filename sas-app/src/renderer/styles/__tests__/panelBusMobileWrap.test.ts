@@ -10,7 +10,7 @@ describe('PanelMasterStrip mobile (<640px) wrap & FX + clip fix', () => {
     );
     expect(src).toContain('flex flex-wrap xl:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0');
     expect(src).toContain('flex-1 min-w-[4.5rem] sm:min-w-[8rem] flex flex-col gap-0.5');
-    expect(src).toContain('flex flex-wrap sm:flex-nowrap items-center gap-1 px-1.5 py-0.5 rounded-sm border max-w-full min-w-0 sm:whitespace-nowrap');
+    expect(src).toContain('flex flex-wrap sm:flex-nowrap items-center gap-1 px-1.5 py-0.5 rounded-sm border max-w-full min-w-0 xl:shrink-0 sm:whitespace-nowrap');
   });
 
   it('index.css scopes PanelMasterStrip wrap rules to @media (max-width: 639px)', () => {

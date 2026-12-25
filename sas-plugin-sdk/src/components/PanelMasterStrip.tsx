@@ -305,7 +305,7 @@ export function PanelMasterStrip({
         {showSidechain && (
           <div
             data-testid="bus-sidechain"
-            className={`flex flex-wrap sm:flex-nowrap items-center gap-1 px-1.5 py-0.5 rounded-sm border max-w-full min-w-0 sm:whitespace-nowrap ${
+            className={`flex flex-wrap sm:flex-nowrap items-center gap-1 px-1.5 py-0.5 rounded-sm border max-w-full min-w-0 xl:shrink-0 sm:whitespace-nowrap ${
               sidechain.amount > 0
                 ? 'border-sas-accent/60 bg-sas-accent/10'
                 : 'border-sas-border bg-sas-panel'

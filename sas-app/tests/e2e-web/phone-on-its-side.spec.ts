@@ -54,7 +54,7 @@ for (const [width, height] of [[844, 390], [740, 360], [640, 480], [1024, 480]] 
   });
 }
 
-test('the strip of a group with ducking, motion and an effect: no control lies on another, at any width @web @mobile', async ({ page }) => {
+test('the strip of a group with ducking, motion and five effects: no control lies on another, at any width @web @mobile', async ({ page }) => {
   const errors = await launchStudio(page, { viewport: { width: 844, height: 390 }, e2eTestMode: true });
   await page.getByTestId('contract-description-input').fill('4 bars minor funk 112 bpm');
   await page.getByTestId('contract-description-submit').click();
@@ -62,8 +62,10 @@ test('the strip of a group with ducking, motion and an effect: no control lies o
   const panel = page.getByTestId('accordion-section-ensemble');
   await panel.getByRole('button', { name: /^add\b/i }).first().click();
   await panel.getByTestId('bus-fx-add-button').click();
-  await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
-  await expect(panel.getByTestId('bus-fx-edit-0')).toBeVisible();
+  for (const slot of [0, 1, 2, 3, 4]) {
+    await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
+    await expect(panel.getByTestId(`bus-fx-edit-${slot}`)).toBeVisible();
+  }
   const covered = () => panel.getByTestId('panel-master-strip').evaluate((strip) => {
     const all = [...strip.querySelectorAll('[data-testid="bus-sidechain"], [data-testid="bus-motion"], button, select, input')]
       .filter(one => !one.closest('[data-testid="bus-fx-picker"]') && one.getBoundingClientRect().width > 0);
@@ -74,7 +76,7 @@ test('the strip of a group with ducking, motion and an effect: no control lies o
       return met && (one.contains(met) || met.contains(one)) ? '' : one.getAttribute('data-testid') ?? '?';
     })].filter(Boolean);
   });
-  for (const [width, height] of [[640, 360], [667, 375], [844, 390], [932, 430], [1100, 700], [1280, 800]] as const) {
+  for (const [width, height] of [[640, 360], [667, 375], [844, 390], [932, 430], [1100, 700], [1280, 800], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     await expect.poll(covered, `${width} wide`).toEqual([]);
   }
