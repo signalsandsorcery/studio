@@ -106,7 +106,15 @@ test('on a narrow page Match, Export and Publish are behind one button @web @mob
   }
   await page.getByTestId('arrangement-tab-arrangement').click();
   await expect(items).toBeHidden();
+  // The narrowest phone: the open menu, and every button in it, is on the screen.
+  await page.setViewportSize({ width: 320, height: 568 });
   await more.click();
+  const beside = await items.evaluate((menu) => [menu, ...menu.querySelectorAll('button')]
+    .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }))
+    .map((one) => ({ one, box: one.getBoundingClientRect() }))
+    .filter(({ one, box }) => box.left < 0 || box.right > innerWidth || box.bottom > innerHeight || one.scrollWidth > one.clientWidth + 1)
+    .map(({ one, box }) => `${one.getAttribute('data-testid')}: ${Math.round(box.left)} to ${Math.round(box.right)}, down to ${Math.round(box.bottom)}`));
+  expect(beside, 'beside the screen, or words cut off').toEqual([]);
   await items.getByTestId('arrangement-export').click();
   await expect(page.getByRole('dialog', { name: 'Export the arrangement' })).toBeVisible();
 });

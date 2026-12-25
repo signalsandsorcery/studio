@@ -1,8 +1,9 @@
 /** The musician's own samples: chosen as a folder in the import window, played by a drum track and by an instrument. */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import type { Page, TestInfo } from '@playwright/test';
+import { FlacFileWriter } from '../../src/main/services/arranger/flac-encoder';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { deck, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
@@ -177,7 +178,16 @@ function zipOf(files: Record<string, Buffer>): Buffer {
   return Buffer.concat([...bodies, ...list, end]);
 }
 
-test('own samples on a phone: files and a ZIP instead of a folder, and one of them plays @web @mobile', async ({ page }) => {
+/** Half a second of a tone, as a FLAC file. */
+async function flacTone(file: string): Promise<Buffer> {
+  const [sampleRate, totalFrames] = [44_100, 22_050];
+  const writer = new FlacFileWriter(file, { sampleRate, channels: 2, totalFrames });
+  writer.write(Float32Array.from({ length: totalFrames * 2 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 330 * (i >> 1)) / sampleRate)));
+  writer.close();
+  return readFile(file);
+}
+
+test('own samples on a phone: WAV, FLAC and a ZIP instead of a folder, and two of them play @web @mobile', async ({ page }, info) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 360, height: 800 });
   // What a page on a phone is told about its pointer.
@@ -195,14 +205,15 @@ test('own samples on a phone: files and a ZIP instead of a folder, and one of th
     await chooser.setFiles(files);
   };
   await open([{ name: 'song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') }]);
-  await expect(page.getByText('Choose WAV files, or a ZIP with WAV files in it.')).toBeVisible();
+  await expect(page.getByText('Choose WAV or FLAC files, or a ZIP with them in it.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).last().click();
 
   await open([
     { name: 'Big Kick.wav', mimeType: 'audio/wav', buffer: pulseLoop(240, 1, 220) },
+    { name: 'Low Tom.flac', mimeType: 'audio/flac', buffer: await flacTone(info.outputPath('Low Tom.flac')) },
     { name: 'Pack.zip', mimeType: 'application/zip', buffer: zipOf({ 'Kit/Snares/Crack.wav': pulseLoop(240, 1, 440), '__MACOSX/Kit/._Crack.wav': Buffer.from('x') }) },
   ]);
-  const start = page.getByRole('button', { name: 'Import 2', exact: true });
+  const start = page.getByRole('button', { name: 'Import 3', exact: true });
   await expect(start).toBeVisible();
   const at = await start.boundingBox();
   expect(at && at.x >= 0 && at.x + at.width <= 360 && at.y + at.height <= 800, 'the button is on the screen').toBe(true);
@@ -217,10 +228,14 @@ test('own samples on a phone: files and a ZIP instead of a folder, and one of th
   expect([snare, files.some(f => f.endsWith('/kick/Big Kick.wav'))], JSON.stringify(files)).toEqual([expect.any(String), true]);
   const { id } = await call<{ id: string }>(page, DRUMS, 'createTrack', { name: 'Snare', role: 'snare' });
   await call(page, DRUMS, 'writeMidiClip', id, beats);
-  await call(page, DRUMS, 'setTrackDrumKit', id, { samplePath: snare });
-  await deck(page, 'play');
-  await expect.poll(() => loudest(page, DRUMS, id), { timeout: 20_000 }).toBeGreaterThan(-20);
-  await deck(page, 'stop');
+  const tom = files.find(f => /\/Low Tom\.\w+$/.test(f))!;
+  expect(tom, JSON.stringify(files)).toBeTruthy();
+  for (const samplePath of [snare, tom]) {
+    await call(page, DRUMS, 'setTrackDrumKit', id, { samplePath });
+    await deck(page, 'play');
+    await expect.poll(() => loudest(page, DRUMS, id), { message: samplePath, timeout: 20_000 }).toBeGreaterThan(-20);
+    await deck(page, 'stop');
+  }
 });
 
 test('a ZIP of loops is taken by Loops, and they play @web', async ({ page }) => {
