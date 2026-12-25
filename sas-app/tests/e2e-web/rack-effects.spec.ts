@@ -582,3 +582,28 @@ test('rack effects: how long the making of a delay takes on the sound\'s own thr
   expect(report.made).toHaveLength(6);
   for (const ms of report.made) expect(typeof ms, String(ms)).toBe('number');
 });
+
+test('rack effects: their program starts when a stopped song has rung out, and not while the first Play of the page sounds @web', async ({ page }) => {
+  await start(page);
+  const { id } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string };
+  await call(page, 'writeMidiClip', id, { notes: Array.from({ length: 16 }, (_, startBeat) => ({ pitch: 40, velocity: 110, startBeat, durationBeats: 0.9 })) });
+  expect(await rackNodes(page), 'nothing has run yet').toBe(0);
+  const press = page.getByTestId('deck-play-button').first();
+  await press.click();
+  await expect(press).toHaveAttribute('title', /stop/i);
+  // Longer than the page needs to fetch the program and to read its script.
+  await page.waitForTimeout(4000);
+  await expect(press).toHaveAttribute('title', /stop/i);
+  expect(await rackNodes(page), 'while it plays').toBe(0);
+  await press.click();
+  await expect(press).toHaveAttribute('title', /play/i);
+  await page.waitForTimeout(15_000);
+  expect(await rackNodes(page), 'while a reverb would still ring').toBe(0);
+  await expect.poll(() => rackNodes(page), { message: 'when the voices are let go, 20 s after the stop', timeout: 15_000 }).toBe(1);
+  // It stays the one of this page.
+  await press.click();
+  await expect(press).toHaveAttribute('title', /stop/i);
+  await press.click();
+  await expect(press).toHaveAttribute('title', /play/i);
+  expect(await rackNodes(page), 'after another stop').toBe(1);
+});
