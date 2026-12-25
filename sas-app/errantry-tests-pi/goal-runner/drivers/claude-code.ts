@@ -77,7 +77,7 @@ export function buildClaudePrompt(goal: LoadedGoal, goalId: string): string {
 export function sasShimScript(realSas: string, proxyUrl: string): string {
   const quoted = `'${realSas.replace(/'/gu, `'\\''`)}'`;
   const pin = `--api ${new URL(proxyUrl).origin}`;
-  return `#!/bin/sh\n# S-393 goal-runner shim: every sas call goes through the recording door proxy.\nexec ${quoted} ${pin} "$@"\n`;
+  return `#!/bin/sh\n# goal-runner shim: every sas call goes through the recording door proxy.\nexec ${quoted} ${pin} "$@"\n`;
 }
 
 /** Write the shim into a fresh dir and return the dir (prepend it to PATH). */

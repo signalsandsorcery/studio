@@ -114,7 +114,7 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
 
   it('pins the real sas to the proxy in a shim, quoting the path', () => {
     expect(sasShimScript("/opt/my sas/it's", 'http://127.0.0.1:65000')).toBe(
-      "#!/bin/sh\n# S-393 goal-runner shim: every sas call goes through the recording door proxy.\nexec '/opt/my sas/it'\\''s' --api http://127.0.0.1:65000 \"$@\"\n"
+      "#!/bin/sh\n# goal-runner shim: every sas call goes through the recording door proxy.\nexec '/opt/my sas/it'\\''s' --api http://127.0.0.1:65000 \"$@\"\n"
     );
   });
 

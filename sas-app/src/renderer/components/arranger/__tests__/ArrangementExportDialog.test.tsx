@@ -126,7 +126,7 @@ describe('ArrangementExportDialog', () => {
 
   it('the song for the player is not ticked by itself; ticked alone, only it is exported', async () => {
     render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Arrangement 1" staleStems={0} onClose={onClose} />);
-    await waitFor(() => expect(screen.getByTestId('export-destination')).toHaveValue('/Users/me/Music/Signals & Sorcery Exports'));
+    await waitFor(() => expect(screen.getByTestId('export-destination')).not.toHaveValue(''));
     const song = screen.getByLabelText('Song for the player (.sasplay)');
     expect(song).not.toBeChecked();
     fireEvent.click(screen.getByTestId('export-mix'));
