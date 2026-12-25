@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -38,4 +39,22 @@ it('takes no export: nothing is written there, and it is said why', async () => 
   await writeExportBeside(path.join(top, 'Studio 2', 'a.wav'), write);
   expect(fs.readdirSync(path.join(top, 'Studio 2'))).toEqual(['a.wav']);
   expect(parseExportParams({ path: top }, top)).toMatchObject({ ok: true });
+});
+
+(platform === 'win32' ? it : it.skip)('is the same folder however Windows writes it, on both sides', () => {
+  const installed = path.join(top, 'Programs with a long name', 'Signals & Sorcery');
+  fs.mkdirSync(path.join(installed, 'Songs'), { recursive: true });
+  fs.symlinkSync(installed, path.join(top, 'by a link'), 'junction');
+  // The old short name, where the drive makes one (else the name itself).
+  const short = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${installed}').ShortPath`], { encoding: 'utf8' }).trim();
+  const spellings = [installed, installed.toUpperCase(), installed.toLowerCase(), short, path.join(top, 'by a link'), `\\\\?\\${installed}`, installed.replace(/\\/g, '/'), `${installed}\\`];
+  for (const program of spellings.slice(0, 5)) {
+    process.execPath = path.join(program, 'Studio.exe');
+    for (const at of spellings) {
+      for (const inside of ['Songs', 'Songs\\New.sasproject', 'not there\\yet\\New.sasproject']) {
+        expect([program, `${at}\\${inside}`, insideStudio(`${at}\\${inside}`)]).toEqual([program, `${at}\\${inside}`, true]);
+      }
+    }
+    expect(insideStudio(path.join(top, 'Programs with a long name', 'New.sasproject'))).toBe(false);
+  }
 });
