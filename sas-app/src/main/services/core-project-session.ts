@@ -2032,6 +2032,10 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
 /** The words for a copy that could not be written. A full disk and a folder that may not be written are said as such; the engine's own text names its temporary files. */
 export function copyFailedMessage(error: string, platform: NodeJS.Platform = process.platform): string {
   if (isDiskFullText(error)) return diskSpaceMessage('save this copy');
+  if (platform === 'win32' && /\(os error (32|33)\)/.test(error)) {
+    const file = /^clone (.+?) -> /.exec(error)?.[1];
+    return `Nothing was saved: another program is using ${file ? `the project's file ${path.win32.basename(file)}` : 'a file of the project'}. Close the other program, a sync or backup program for example, or restart the computer. Then try again.`;
+  }
   return isFolderClosedText(error, platform) ? 'Nothing was saved: you may not write to that folder. Choose another one.' : error;
 }
 
