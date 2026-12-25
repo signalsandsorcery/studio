@@ -1,8 +1,15 @@
 import { describe, it, expect, jest, afterEach, beforeEach } from '@jest/globals';
 import {
+  buildMetronomeClickWav,
+  buildMetronomeClickZones,
+  METRONOME_BEAT_GAIN,
   METRONOME_BEAT_HZ,
+  METRONOME_BEAT_NOTE,
   METRONOME_CLICK_DURATION_SEC,
+  METRONOME_CLICK_FLOOR_GAIN,
+  METRONOME_DOWNBEAT_GAIN,
   METRONOME_DOWNBEAT_HZ,
+  METRONOME_DOWNBEAT_NOTE,
   METRONOME_STORAGE_KEY,
   readMetronomePreference,
   scheduleMetronomeClick,
@@ -252,6 +259,111 @@ describe('browserMetronome', () => {
     expect(toggleMetronomeState(false, throwingStorage)).toEqual({
       enabled: true,
       persisted: false,
+    });
+  });
+
+  describe('buildMetronomeClickWav / buildMetronomeClickZones', () => {
+    function readAscii(view: DataView, offset: number, len: number): string {
+      let out = '';
+      for (let i = 0; i < len; i++) out += String.fromCharCode(view.getUint8(offset + i));
+      return out;
+    }
+
+    function readSamples(bytes: ArrayBuffer): { sampleRate: number; samples: number[] } {
+      const view = new DataView(bytes);
+      expect(readAscii(view, 0, 4)).toBe('RIFF');
+      expect(readAscii(view, 8, 4)).toBe('WAVE');
+      expect(readAscii(view, 12, 4)).toBe('fmt ');
+      expect(view.getUint16(20, true)).toBe(1); // PCM
+      expect(view.getUint16(22, true)).toBe(1); // mono
+      const sampleRate = view.getUint32(24, true);
+      expect(view.getUint16(34, true)).toBe(16); // 16-bit
+      expect(readAscii(view, 36, 4)).toBe('data');
+      const dataSize = view.getUint32(40, true);
+      expect(view.getUint32(4, true)).toBe(36 + dataSize);
+      expect(bytes.byteLength).toBe(44 + dataSize);
+      const count = dataSize / 2;
+      const samples = Array.from({ length: count }, (_, i) => view.getInt16(44 + i * 2, true) / 32767);
+      return { sampleRate, samples };
+    }
+
+    function dftMagnitude(samples: number[], sampleRate: number, freqHz: number): number {
+      let re = 0;
+      let im = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const angle = (2 * Math.PI * freqHz * i) / sampleRate;
+        re += samples[i] * Math.cos(angle);
+        im -= samples[i] * Math.sin(angle);
+      }
+      return Math.hypot(re, im);
+    }
+
+    it('synthesizes valid 48 kHz mono PCM WAVs at exact 1200 Hz and 800 Hz with exponential decay', () => {
+      const cases = [
+        { freqHz: METRONOME_DOWNBEAT_HZ, flatHz: 1174.66, peakGain: METRONOME_DOWNBEAT_GAIN },
+        { freqHz: METRONOME_BEAT_HZ, flatHz: 783.99, peakGain: METRONOME_BEAT_GAIN },
+      ];
+      for (const { freqHz, flatHz, peakGain } of cases) {
+        const wav = buildMetronomeClickWav({
+          sampleRate: 48000,
+          freqHz,
+          peakGain,
+          durationSec: METRONOME_CLICK_DURATION_SEC,
+        });
+        const { sampleRate, samples } = readSamples(wav);
+        expect(sampleRate).toBe(48000);
+        expect(samples).toHaveLength(1200);
+        expect(samples[samples.length - 1]).toBe(0);
+
+        // First quarter-period sample (t = 1 / (4 * freqHz)) has already decayed slightly.
+        const tQuarter = 1 / (4 * freqHz);
+        const expectedPeak = peakGain * Math.exp(
+          (-tQuarter * Math.log(peakGain / METRONOME_CLICK_FLOOR_GAIN)) / METRONOME_CLICK_DURATION_SEC,
+        );
+        const peak = samples.reduce((m, s) => Math.max(m, Math.abs(s)), 0);
+        expect(Math.abs(peak - expectedPeak)).toBeLessThan(0.002);
+
+        // Near the end, envelope has decayed close to METRONOME_CLICK_FLOOR_GAIN / peakGain
+        const tailPeak = samples.slice(1100, 1199).reduce((m, s) => Math.max(m, Math.abs(s)), 0);
+        expect(tailPeak).toBeLessThan(peakGain * 0.005);
+        expect(tailPeak).toBeGreaterThan(METRONOME_CLICK_FLOOR_GAIN * 0.25);
+
+        // Exact target frequency exceeds the ~35-cent flat MIDI pitch, and
+        // positive-going zero-crossings match freqHz (not the flat MIDI pitch).
+        expect(dftMagnitude(samples, sampleRate, freqHz)).toBeGreaterThan(
+          dftMagnitude(samples, sampleRate, flatHz),
+        );
+        const crossings: number[] = [];
+        for (let i = 1; i < 1100; i++) {
+          if (samples[i - 1] <= 0 && samples[i] > 0) {
+            const frac = -samples[i - 1] / (samples[i] - samples[i - 1]);
+            crossings.push(i - 1 + frac);
+          }
+        }
+        expect(crossings.length).toBeGreaterThan(10);
+        const avgPeriodSamples =
+          (crossings[crossings.length - 1] - crossings[0]) / (crossings.length - 1);
+        const measuredHz = sampleRate / avgPeriodSamples;
+        expect(Math.abs(measuredHz - freqHz)).toBeLessThan(1);
+      }
+    });
+
+    it('builds two non-overlapping sampler zones for downbeat (86) and beat (79)', () => {
+      const zones = buildMetronomeClickZones(48000);
+      expect(zones).toHaveLength(2);
+      expect(zones[0]).toMatchObject({
+        low: METRONOME_DOWNBEAT_NOTE,
+        high: METRONOME_DOWNBEAT_NOTE,
+        root: METRONOME_DOWNBEAT_NOTE,
+      });
+      expect(zones[1]).toMatchObject({
+        low: METRONOME_BEAT_NOTE,
+        high: METRONOME_BEAT_NOTE,
+        root: METRONOME_BEAT_NOTE,
+      });
+      expect(zones[0].low).not.toBe(zones[1].low);
+      expect(readSamples(zones[0].bytes).samples).toHaveLength(1200);
+      expect(readSamples(zones[1].bytes).samples).toHaveLength(1200);
     });
   });
 });

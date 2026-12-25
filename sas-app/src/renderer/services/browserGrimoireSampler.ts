@@ -18,6 +18,12 @@ import { auditionSurgePreset, createSurgeVoice } from './browserSurgeSynth';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { PAGE_HOME } from './browserWorklets';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import {
+  buildMetronomeClickZones,
+  METRONOME_BEAT_NOTE,
+  METRONOME_CLICK_DURATION_SEC,
+  METRONOME_DOWNBEAT_NOTE,
+} from './browserMetronome';
 
 const base = `${PAGE_HOME}sampler/`;
 /** What a list of sounds calls the folder it lies in. The lists name the page's first address, also where the page has moved. */
@@ -211,12 +217,8 @@ function voiceId(t: TrackControlState) {
   return (getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
 }
 
-const clickPatch: WebSynthPreset = {
-  ...resolveDefaultWebSynthPreset('synth'), id: 'transport-click',
-  osc1Type: 'sine', osc2Type: 'sine', osc2Mix: 0, vibratoDepthCents: 0,
-  attack: 0.0003, decay: 0.021, sustain: 0.001, release: 0.003,
-  filterFreqHz: 8000, filterEnvAmountHz: 0, filterQ: 0.7, gain: 1,
-};
+const CLICK_VOICE_ID = 'transport-click';
+
 function close(v: Voice) {
   v.node.port.postMessage({ type: 'dispose' });
   v.node.disconnect();
@@ -247,8 +249,11 @@ export async function offlineVoice(track: TrackControlState): ReturnType<typeof 
   return voiceOptions(sound, preset ?? undefined);
 }
 
-async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
-  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth)]);
+async function createVoiceFromOptions(
+  ctx: AudioContext,
+  module: WebAssembly.Module,
+  options: Record<string, unknown>,
+): Promise<Voice> {
   const node = new AudioWorkletNode(ctx, 'grimoire-sampler', {
     numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
     processorOptions: { module, ...options },
@@ -272,6 +277,19 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
     close(voice);
     throw error;
   }
+}
+
+async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
+  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth)]);
+  return createVoiceFromOptions(ctx, module, options);
+}
+
+async function createClickVoice(ctx: AudioContext): Promise<Voice> {
+  const module = await load(ctx);
+  return createVoiceFromOptions(ctx, module, {
+    drums: true,
+    zones: buildMetronomeClickZones(ctx.sampleRate),
+  });
 }
 
 /** The sound a track plays with now. */
@@ -400,13 +418,16 @@ export class BrowserSamplers {
   private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
     let slot = this.slots.get(key);
     if (!slot) {
-      const surgeId = key !== clickId && isSurgePresetId(id) && isSurgeAvailable() ? id : null;
-      const sound = surgeId ? undefined : soundOf(id);
-      const patch = surgeId ? null : (key === clickId ? clickPatch : getWebSynthPresetById(id));
-      if (!surgeId && !sound && !patch) throw soundMissing();
+      const isClick = key === clickId;
+      const surgeId = !isClick && isSurgePresetId(id) && isSurgeAvailable() ? id : null;
+      const sound = isClick || surgeId ? undefined : soundOf(id);
+      const patch = isClick || surgeId ? null : getWebSynthPresetById(id);
+      if (!isClick && !surgeId && !sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
       this.slots.set(key, next);
-      const making = surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined);
+      const making = isClick
+        ? createClickVoice(ctx)
+        : surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined);
       next.ready = making.then(voice => {
         if (this.slots.get(key) !== next) close(voice);
         else next.voice = voice;
@@ -511,11 +532,13 @@ export class BrowserSamplers {
     }
     if (metronome) {
       const notes = Array.from({ length: Math.round(barBeats / clickStep) }, (_, i) => ({
-        pitch: i === 0 ? 86 : 79, velocity: i === 0 ? 1 : 0.63, startBeat: i * clickStep,
-        durationBeats: 0.025 * bpm / 60,
+        pitch: i === 0 ? METRONOME_DOWNBEAT_NOTE : METRONOME_BEAT_NOTE,
+        velocity: 1,
+        startBeat: i * clickStep,
+        durationBeats: METRONOME_CLICK_DURATION_SEC * bpm / 60,
       }));
       jobKeys.push(clickId);
-      jobs.push(stage(clickId, clickPatch.id, { bpm, barBeats, loopBeats: barBeats, notes }));
+      jobs.push(stage(clickId, CLICK_VOICE_ID, { bpm, barBeats, loopBeats: barBeats, notes }));
     } else {
       const click = this.slots.get(clickId);
       if (click?.voice) {
