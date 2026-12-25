@@ -112,6 +112,8 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const [error, setError] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const displayedError = openError ?? error;
+  /** The project whose open was refused for something that may be over in a moment. */
+  const [retryId, setRetryId] = useState<string | null>(null);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -168,8 +170,9 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
 
   // A failed replacement may have detached the previous project. Re-read
   // the binding without letting a secondary read or list reload hide the error.
-  const reportOpenFailure = async (message: string): Promise<void> => {
+  const reportOpenFailure = async (message: string, tryAgain: string | null = null): Promise<void> => {
     setOpenError(plainError(message));
+    setRetryId(tryAgain);
     try {
       await refreshState({ quiet: true });
     } catch (err) {
@@ -201,7 +204,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       } else if (result.cancelled) {
         // User cancelled the unsaved-changes prompt — keep the current project.
       } else {
-        await reportOpenFailure(result.error || 'The project did not open. Try again.');
+        await reportOpenFailure(result.error || 'The project did not open. Try again.', result.mayWorkLater ? projectId : null);
         if (result.projectNotFound) {
           // Refresh the list to update file existence status
           loadProjects();
@@ -244,7 +247,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         onProjectBound?.();
       } else if (result.error !== 'Open cancelled') {
         // 'Open cancelled' = user dismissed the native dialog — not an error.
-        await reportOpenFailure(result.error || 'The project did not open. Try again.');
+        await reportOpenFailure(result.error || 'The project did not open. Try again.', result.mayWorkLater ? result.projectId ?? null : null);
       }
     } catch (err) {
       console.error('[ProjectSelector] Error opening project from disk:', err);
@@ -339,6 +342,11 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       {displayedError && (
         <div className="project-selector-error" role="alert">
           {displayedError}
+          {openError && retryId && (
+            <button type="button" className="block mt-2 underline" disabled={isTransitioning} onClick={() => void handleOpenProject(retryId)}>
+              Try again
+            </button>
+          )}
         </div>
       )}
 

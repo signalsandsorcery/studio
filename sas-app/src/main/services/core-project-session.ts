@@ -623,6 +623,25 @@ export function describeOpenFailure(code: string, error: string): string {
 // Preflight (B2): nothing closes until these pass
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Refusals of an open that changed nothing and may be over in a moment: the same project can be asked for again. */
+const MAY_WORK_LATER: ReadonlySet<string> = new Set(['FILE_HELD', 'FILE_UNREADABLE', 'PROJECT_LOCKED', 'ENGINE_BUSY']);
+export const openMayWorkLater = (errorCode: string | undefined): boolean => errorCode !== undefined && MAY_WORK_LATER.has(errorCode);
+
+/**
+ * A file of a project that is there but cannot be read now. That is no damage, and never a reason to take an older one.
+ * Null: it is not there, or it was read and its content is wrong.
+ */
+function cannotBeRead(what: string, err: unknown): PreflightResult | null {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (!code || code === 'ENOENT' || code === 'ENOTDIR') return null;
+  const refused = code === 'EACCES' || code === 'EPERM';
+  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && process.platform === 'win32')) {
+    return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}, for example a backup or a virus scanner. Nothing was changed. Try again in a moment.` };
+  }
+  const why = refused ? 'this account is not allowed to read it' : `its drive or network folder does not answer (${code})`;
+  return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed.` };
+}
+
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
@@ -664,18 +683,20 @@ export function preflightOpenTarget(packagePath: string, home: string): Prefligh
   let st: fs.Stats;
   try {
     st = fs.statSync(packagePath);
-  } catch {
-    return { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
+  } catch (err) {
+    return cannotBeRead('the project folder', err) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
   }
   if (!st.isDirectory()) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   let manifest: unknown;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.json'), 'utf8')) as unknown;
-  } catch {
+  } catch (err) {
+    const held = cannotBeRead('the project\'s file manifest.json', err);
+    if (held) return held;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.prev.json'), 'utf8')) as unknown;
-    } catch {
-      return { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
+    } catch (older) {
+      return cannotBeRead('the project\'s file manifest.prev.json', older) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
     }
   }
   const schema = typeof manifest === 'object' && manifest !== null ? (manifest as { schema?: unknown }).schema : undefined;

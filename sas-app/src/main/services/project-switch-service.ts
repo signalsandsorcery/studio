@@ -21,6 +21,7 @@ import { toProjectRef, type ProjectRef } from '../../shared/types/project-ref';
 import {
   LEGACY_PROJECT_REFUSED_CODE,
   openCoreProject,
+  openMayWorkLater,
   prepareLegacyOpen,
   REFUSE_LEGACY_IN_CORE_ONLY,
 } from './core-project-session';
@@ -45,6 +46,8 @@ export interface ProjectSwitchResult {
   readOnly?: boolean;
   /** S-483: the core's machine-readable refusal or failure code. */
   errorCode?: string;
+  /** The refusal changed nothing and may be over in a moment: the page offers to try again. */
+  mayWorkLater?: true;
   projectPath?: string;
   projectId?: string;
   switchedTab?: boolean;
@@ -107,7 +110,7 @@ async function switchToCoreProject(
     broadcastLoadingState: hooks?.broadcastLoadingState,
     emitSwitchedEvent: hooks?.emitSwitchedEvent,
   });
-  if (!r.success) return { success: false, error: r.error, errorCode: r.errorCode };
+  if (!r.success) return { success: false, error: r.error, errorCode: r.errorCode, ...(openMayWorkLater(r.errorCode) ? { mayWorkLater: true as const } : {}) };
   return { success: true, kind: 'core', projectId: r.projectId, projectPath: r.projectPath, switchedTab: true, readOnly: r.readOnly };
 }
 

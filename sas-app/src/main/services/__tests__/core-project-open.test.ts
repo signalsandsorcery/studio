@@ -1154,6 +1154,40 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     expect(preflightOpenTarget(torn, path.join(scratch, 'home'))).toEqual({ ok: true });
   });
 
+  describe('a project whose files cannot be read now is not damaged and not missing', () => {
+    const refuse = (name: string, code: string): void => {
+      const real = jest.requireActual<typeof fs>('fs');
+      for (const how of ['readFileSync', 'statSync'] as const) {
+        const was = real[how] as (...a: unknown[]) => unknown;
+        jest.spyOn(real, how).mockImplementation(((file: unknown, ...rest: unknown[]) => {
+          if (path.basename(String(file)) === name) throw Object.assign(new Error(`${code}: ${name}`), { code });
+          return was(file, ...rest);
+        }) as never);
+      }
+    };
+    const check = (): unknown => {
+      writePackage(path.join(scratch, 'H.sasproject'), 'u-h', 'H');
+      return preflightOpenTarget(path.join(scratch, 'H.sasproject'), path.join(scratch, 'home'));
+    };
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it.each([
+      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Try again in a moment\.$/],
+      ['manifest.json', 'EIO', 'FILE_UNREADABLE', /^The project's file manifest\.json could not be read: its drive or network folder does not answer \(EIO\)\. Nothing was changed\.$/],
+      ['H.sasproject', 'ETIMEDOUT', 'FILE_UNREADABLE', /^The project folder could not be read: /],
+    ])('%s answers %s: %s', (name, code, errorCode, words) => {
+      writePackage(path.join(scratch, 'H.sasproject'), 'u-h', 'H');
+      fs.copyFileSync(path.join(scratch, 'H.sasproject', 'manifest.json'), path.join(scratch, 'H.sasproject', 'manifest.prev.json'));
+      refuse(name, code);
+      expect(preflightOpenTarget(path.join(scratch, 'H.sasproject'), path.join(scratch, 'home'))).toEqual({ ok: false, errorCode, error: expect.stringMatching(words) });
+    });
+
+    it('one that is not there is still said to be missing', () => {
+      expect(preflightOpenTarget(path.join(scratch, 'Gone.sasproject'), path.join(scratch, 'home'))).toMatchObject({ errorCode: 'PROJECT_NOT_FOUND' });
+      expect(check()).toEqual({ ok: true });
+    });
+  });
+
   it('N3: core to core, B answers ENGINE_BUSY while the close drains: waited out once, then B opens', async () => {
     const [a, ra] = pkg('A.sasproject', 'u-a');
     const [b, rb] = pkg('B.sasproject', 'u-b');

@@ -124,6 +124,33 @@ describe('ProjectSelector — busy gate', () => {
     jest.restoreAllMocks();
   });
 
+  it.each(['recent', 'disk'])('a project that another program holds (%s): Try again asks for the same one, and is gone when it opens', async (route) => {
+    const held = { success: false, error: 'Another program is using it.', mayWorkLater: true, projectId: projects[0].id };
+    mockOpenProject.mockResolvedValue(held);
+    mockOpenProjectFile.mockResolvedValue(held);
+    const switched = jest.fn();
+    render(<ProjectSelector mode="bind" onCancel={jest.fn()} onProjectSwitched={switched} />);
+    await screen.findByText('My Song');
+    fireEvent.click(route === 'disk' ? openFromDiskButton() : rowButton('My Song'));
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+    mockOpenProject.mockClear();
+    mockOpenProject.mockResolvedValue({ success: true, projectId: projects[0].id });
+    fireEvent.click(again);
+    await waitFor(() => expect(switched).toHaveBeenCalledWith(projects[0].id));
+    expect(mockOpenProject).toHaveBeenCalledWith(projects[0].id);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('any other refusal offers no Try again', async () => {
+    mockOpenProject.mockResolvedValue({ success: false, error: 'This project is damaged.' });
+    render(<ProjectSelector mode="bind" onCancel={jest.fn()} />);
+    await screen.findByText('My Song');
+    fireEvent.click(rowButton('My Song'));
+    await screen.findByText('This project is damaged.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it.each(['recent', 'disk', 'new'])('keeps %s failure visible and stays busy while reconciling the binding', async (route) => {
     const read = deferred<void>();
     const refreshState = jest.fn(() => read.promise);

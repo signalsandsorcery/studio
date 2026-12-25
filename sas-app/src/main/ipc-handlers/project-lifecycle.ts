@@ -455,7 +455,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       if (isSasprojectPath(sourcePath)) {
         const { coreProjectId } = await import('../../shared/types/project-ref');
         const opened = await switchToProjectById(coreProjectId(sourcePath), switchHooks);
-        if (!opened.success) return { success: false, error: opened.error, warnings: [] };
+        if (!opened.success) return { success: false, error: opened.error, warnings: [], ...(opened.mayWorkLater ? { mayWorkLater: true as const, projectId: coreProjectId(sourcePath) } : {}) };
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched' as const, warnings: [] };
       }
       if (isWebSongPath(sourcePath)) {

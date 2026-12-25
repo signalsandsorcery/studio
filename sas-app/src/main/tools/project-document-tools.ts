@@ -304,7 +304,7 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
         action: 'project_open',
         message: `Open failed: ${opened.error ?? 'unknown'}`,
         error: opened.error ?? 'open_failed',
-        remediation: mkRemediation('unknown', { retryable: false }),
+        remediation: mkRemediation('unknown', { retryable: opened.mayWorkLater === true }),
         changes: { warnings: [] },
       };
     }
