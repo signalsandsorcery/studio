@@ -6,7 +6,7 @@
  * disabled with the reason; it is never offered and then refused. A host that states nothing can make them (Desktop).
  */
 export const TRANSITIONS_UNSUPPORTED_REASON =
-  'Transitions are not available in the browser yet. Use the desktop app to make one.';
+  "A transition scene cannot be made in the browser yet. The Arranger's Transitions tab makes drum fills, risers, sweeps and breakdowns.";
 export const TRANSITIONS_NEED_TWO_SCENES = 'Add at least 2 scenes to create a transition';
 export const TRANSITIONS_READY = 'Create a transition between two scenes';
 

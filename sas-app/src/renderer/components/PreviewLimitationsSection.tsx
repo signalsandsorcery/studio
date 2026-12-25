@@ -10,13 +10,15 @@ import {
   previewRequirement,
   PROVENANCE_DISCLOSURE,
   STEM_SEPARATION_NOT_INCLUDED,
+  WEB_LIMITATIONS,
   type PreviewLimitation,
 } from '../../shared/preview/preview-limitations';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 import { runTool } from '../utils/run-tool';
 
-type Item = Omit<PreviewLimitation, 'decision'>;
+type Item = Pick<PreviewLimitation, 'id' | 'kind' | 'title' | 'text' | 'now'>;
 
 /** What only this copy of the app lacks: the tool knows, because it can look at the files. */
 function useMissingFromThisCopy(): Item[] {
@@ -36,18 +38,19 @@ function useMissingFromThisCopy(): Item[] {
 
 export function PreviewLimitationsSection(): React.ReactElement {
   const missing = useMissingFromThisCopy();
-  const items = inAppPreviewLimitations();
+  const onWeb = isBrowserShimActive(window.electronAPI);
+  const items: ReadonlyArray<Omit<Item, 'kind'> & { kind: string }> = onWeb ? WEB_LIMITATIONS : inAppPreviewLimitations();
   // The system this app runs on. The Web app names none: a browser tab has no system to require.
-  const platform = window.electronAPI?.setup?.platform;
-  const notYet: Item[] = [...items.filter((item: PreviewLimitation): boolean => item.kind === 'not-yet'), ...missing];
-  const removed = items.filter((item: PreviewLimitation): boolean => item.kind === 'removed');
+  const platform = onWeb ? undefined : window.electronAPI?.setup?.platform;
+  const notYet = [...items.filter((item) => item.kind === 'not-yet'), ...(onWeb ? [] : missing)];
+  const removed = items.filter((item) => item.kind === (onWeb ? 'not-planned' : 'removed'));
   return (
     <div className="space-y-3" data-testid="preview-limitations">
       <p className="text-xs text-gray-400">
         Version <span data-testid="preview-version">{packageJson.version}</span> is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
       </p>
       <ul className="space-y-2">
-        {notYet.map((item: Item) => (
+        {notYet.map((item) => (
           <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
             <span className="font-semibold text-gray-100">{previewLimitationWords(item).title}.</span> {previewLimitationWords(item).text}
           </li>
@@ -55,8 +58,8 @@ export function PreviewLimitationsSection(): React.ReactElement {
       </ul>
       {removed.length > 0 && (
         <div className="pt-2 border-t border-gray-700 space-y-1">
-          <p className="text-xs text-gray-400">Removed</p>
-          {removed.map((item: PreviewLimitation) => (
+          <p className="text-xs text-gray-400">{onWeb ? 'Not planned' : 'Removed'}</p>
+          {removed.map((item) => (
             <p key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
               {previewLimitationWords(item).text}
             </p>

@@ -332,6 +332,50 @@ export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> =
   tools: [],
 };
 
+/**
+ * What Studio lacks in a browser tab; the list above is the desktop app's. A test asks the Web app for each of these: when
+ * one is built, take it out here.
+ */
+export interface WebLimitation { id: string; kind: 'not-yet' | 'not-planned'; title: string; text: string }
+export const WEB_LIMITATIONS: readonly WebLimitation[] = [
+  {
+    id: 'web-plug-ins',
+    kind: 'not-yet',
+    title: 'Plug-ins',
+    text: "Surge XT is not in Studio Web yet, and your own VST3 or Audio Unit plug-ins cannot run in a browser. Parts play through Studio's own sounds here.",
+  },
+  {
+    id: 'web-factory-samples',
+    kind: 'not-yet',
+    title: 'Factory samples',
+    text: 'The drum, instrument and loop packs that the desktop app downloads cannot be downloaded here. You can import your own samples.',
+  },
+  {
+    id: 'web-transitions',
+    kind: 'not-yet',
+    title: 'Transition scenes',
+    text: "The + Transition button between scenes does not work here yet. Drum fills, risers, sweeps and breakdowns between two sections can be made in the Arranger's Transitions tab.",
+  },
+  {
+    id: 'web-agents',
+    kind: 'not-yet',
+    title: 'Agents and the command line',
+    text: 'A coding agent or the sas command cannot connect to a browser tab.',
+  },
+  {
+    id: 'web-ableton',
+    kind: 'not-yet',
+    title: 'Ableton Live hand-off',
+    text: 'Scenes and the arrangement cannot be sent to Ableton Live. Export audio instead.',
+  },
+  {
+    id: 'web-desktop-projects',
+    kind: 'not-planned',
+    title: 'Desktop projects',
+    text: 'A project of the desktop app cannot be opened here, because it can use plug-ins installed on that computer. Studio Web opens .sasplay files.',
+  },
+];
+
 /** The items the app shows (the release notes show all of them). */
 export function inAppPreviewLimitations(): PreviewLimitation[] {
   return PREVIEW_LIMITATIONS.filter((item: PreviewLimitation): boolean => item.inApp);

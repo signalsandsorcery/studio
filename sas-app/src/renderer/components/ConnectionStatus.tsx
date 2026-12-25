@@ -3,6 +3,7 @@ import { CheckCircle, AlertCircle, Download, Loader2, Play, RefreshCw, Info, Che
 import { useConnection } from '../contexts/ConnectionContext';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
 import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 import { plainError } from '../../shared/plain-error';
 
 interface ConnectionStatusProps {
@@ -26,6 +27,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
     isAllSystemsConnected,
     notReady
   } = useConnection();
+  // A browser tab has no plug-ins, no installed parts and no port for an agent: it says nothing of them.
+  const onWeb = isBrowserShimActive(window.electronAPI);
   const [showDetails, setShowDetails] = useState(false);
   const toolPortTaken = useToolPortNotice(showDetails);
   const [isFlashing, setIsFlashing] = useState(false);
@@ -155,7 +158,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
             {/* Gateway Authentication Status */}
             <div className="mb-3 pb-3 border-b border-sas-border">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Gateway Auth</span>
+                <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">{onWeb ? 'Account' : 'Gateway Auth'}</span>
                 <div className="flex items-center space-x-2">
                   {apiKeyStatus === 'checking' ? (
                     <>
@@ -165,8 +168,10 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   ) : apiKeyStatus === 'valid' ? (
                     <>
                       <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Authenticated</span>
+                      <span className="text-xs text-sas-accent">{onWeb ? 'Signed in' : 'Authenticated'}</span>
                     </>
+                  ) : onWeb ? (
+                    <span className="text-xs text-sas-muted">Not signed in</span>
                   ) : apiKeyStatus === 'invalid' ? (
                     <>
                       <AlertCircle className="h-3 w-3 text-sas-danger" />
@@ -181,13 +186,15 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </div>
               </div>
               <div className="text-xs text-sas-muted">
-                {apiKeyStatus === 'valid'
+                {onWeb
+                  ? apiKeyStatus === 'valid' ? 'You can generate parts.' : 'Sign in, at the top right, to generate parts.'
+                  : apiKeyStatus === 'valid'
                   ? 'LLM requests routed through gateway'
                   : apiKeyStatus === 'checking'
                   ? 'Verifying authentication...'
                   : 'Please log in via Settings to use the assistant'}
               </div>
-              {apiKeyStatus === 'invalid' && (
+              {!onWeb && apiKeyStatus === 'invalid' && (
                 <div className="mt-2 p-2 bg-sas-danger/20 border border-sas-danger/50 rounded-sm text-sas-danger text-xs">
                   <strong>Authentication Required:</strong> Log in via Settings → Authentication to enable AI features
                 </div>
@@ -195,6 +202,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
             </div>
 
             {/* Surge XT Status */}
+            {!onWeb && (
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Surge XT</span>
@@ -267,8 +275,10 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </div>
               )}
             </div>
+            )}
 
             {/* Presets Status */}
+            {!onWeb && (
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Presets</span>
@@ -312,8 +322,10 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </div>
               )}
             </div>
+            )}
 
             {/* Audio Tool Status */}
+            {!onWeb && (
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Audio Tool</span>
@@ -382,6 +394,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </>
               )}
             </div>
+            )}
 
             {/* Audio Engine Status */}
             <div className="mb-3">
@@ -471,6 +484,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
             </div>
 
             {/* DeclarAgent Status */}
+            {!onWeb && (
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-sas-muted uppercase tracking-wide flex items-center gap-1">
@@ -556,8 +570,10 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </>
               )}
             </div>
+            )}
 
-            {/* Sample Library Status */}
+            {/* Sample Library Status: a browser tab cannot download the factory packs, so there it speaks only of packs it has */}
+            {(!onWeb || sampleLibraryStatus.status === 'installed') && (
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Sample Library</span>
@@ -619,6 +635,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 </div>
               )}
             </div>
+            )}
 
             {/* Error details - only show if there's an actual connection problem */}
             {status.lastError && !allConnected && (
