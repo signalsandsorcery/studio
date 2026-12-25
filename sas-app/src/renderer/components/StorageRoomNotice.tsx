@@ -18,7 +18,7 @@ export const StorageRoomNotice: React.FC = () => {
   if (used < sayFrom) return null;
   return (
     <div role="status" data-testid="storage-room-notice"
-      className="fixed bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-accent bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
+      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-accent bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
       <div className="font-semibold">Your browser is running out of room for songs</div>
       <p className="mt-1 text-sas-muted">
         About {Math.round(used * 100)}% is used. When it is full, changes can no longer be saved. Save a copy of your songs

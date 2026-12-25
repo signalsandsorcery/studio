@@ -198,7 +198,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
       {fxLoading && availableFx.length === 0 ? (
         <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {filtered.map((candidate: InstrumentDescriptor) => (
             <button
               key={candidate.pluginId}
@@ -214,7 +214,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
             </button>
           ))}
           {filtered.length === 0 && (
-            <div className="col-span-3 text-xs text-sas-muted/60 text-center py-2">
+            <div className="sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
               {search.trim() ? 'No matches' : 'No FX plugins found'}
             </div>
           )}

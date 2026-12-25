@@ -25,7 +25,7 @@ export const OtherTabNotice: React.FC = () => {
   const download = (): void => { downloadUnplacedRecording().then(() => setFailed(false), () => setFailed(true)); };
   return (
     <div role="alert" data-testid="other-tab-notice"
-      className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] rounded border border-sas-accent bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
+      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] rounded border border-sas-accent bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
       <div className="font-semibold">This project changed in another tab</div>
       <p className="mt-1 text-sas-muted">Nothing you change here is saved until you load the latest version.</p>
       {recording && (

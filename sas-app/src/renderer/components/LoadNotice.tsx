@@ -12,7 +12,7 @@ export const LoadNotice: React.FC = () => {
   if (!behind) return null;
   return (
     <div role="status" data-testid="load-notice"
-      className="fixed bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
+      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
       This computer cannot play all of this at once. Freeze some tracks to make room.
     </div>
   );
