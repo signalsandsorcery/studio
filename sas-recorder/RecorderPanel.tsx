@@ -525,8 +525,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   }, []);
 
   /**
-   * Record: the input first, then the scene from its start, then the take. An input that opened after the scene would
-   * miss its first moment. Without an input the scene does not start, and without the scene there is no take. An older
+   * Record: the input first, then the scene from where it stands, then the take. An input that opened after the scene
+   * would miss still more of it: the take begins a moment after the scene as it is. Without an input the scene does not start, and without the scene there is no take. An older
    * host cannot open the input alone: there the scene starts, and the take after it.
    */
   const record = useCallback(async (sceneId: string): Promise<void> => {
