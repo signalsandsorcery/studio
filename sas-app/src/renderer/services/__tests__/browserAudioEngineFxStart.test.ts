@@ -1,7 +1,8 @@
 /**
  * When the program that plays delay, chorus, filter, drive and tremolo is fetched and started (browserAudioEngine.ts):
- * fetched while the page is idle, started when a context runs and nothing plays or when the music is stopped, never
- * while it plays and never between a press on Play and its sound. Nothing waits for it.
+ * fetched while the page is idle, started when a context begins to run and nothing plays, or when the voices are let
+ * go after a Pause or Stop (a reverb has rung out by then), never while it plays and never between a press on Play and
+ * its sound. Nothing waits for it.
  * The program itself is a stand-in that counts what it is asked.
  */
 const asked = {
@@ -47,6 +48,8 @@ const engineOn = (...contexts: Array<ReturnType<typeof context>>): BrowserAudioE
   let made = 0;
   return new BrowserAudioEngine(() => contexts[Math.min(made++, contexts.length - 1)] as unknown as AudioContext);
 };
+/** How long after Pause or Stop the engine lets its voices go (REST_AFTER_MS there). */
+const REST = 20_000;
 /** Lets every promise that is due come about. */
 const settle = (): Promise<void> => jest.advanceTimersByTimeAsync(0).then(() => undefined);
 
@@ -86,22 +89,41 @@ it('does not start it while the browser still wants a press, and starts it when 
   engine.reset();
 });
 
-it('does not start it at a press on Play nor while the music plays, however long: it starts at Stop', async () => {
+it('does not start it at a press on Play, while the music plays, or while it rings out: it starts when the voices rest', async () => {
   const ctx = context();
   const engine = engineOn(ctx);
   // The first press of the visit is Play: the context is made and runs inside it.
   expect((await engine.play()).success).toBe(true);
   await settle();
   await engine.resume(); // as a second press does, while it plays
-  await jest.advanceTimersByTimeAsync(60_000);
+  await jest.advanceTimersByTimeAsync(5_000);
   expect([asked.prepared.length, asked.starts.length]).toEqual([0, 0]);
   engine.stop();
-  await settle();
+  await jest.advanceTimersByTimeAsync(REST / 2);
+  await engine.resume(); // a press while the reverb rings out
+  await jest.advanceTimersByTimeAsync(REST / 2 - 1);
+  expect([asked.prepared.length, asked.starts.length]).toEqual([0, 0]);
+  await jest.advanceTimersByTimeAsync(1);
   expect(asked.starts).toEqual([ctx]);
   engine.reset();
 });
 
-it('does not start it when a Play came while it was being prepared: the next stop starts it', async () => {
+it('does not start it at the rest of a Stop that a new Play has followed', async () => {
+  const ctx = context();
+  const engine = engineOn(ctx);
+  await engine.play();
+  engine.stop();
+  await jest.advanceTimersByTimeAsync(REST / 2);
+  await engine.play();
+  await jest.advanceTimersByTimeAsync(REST); // past the time at which the Stop's rest was due
+  expect([asked.prepared.length, asked.starts.length]).toEqual([0, 0]);
+  engine.pause();
+  await jest.advanceTimersByTimeAsync(REST);
+  expect(asked.starts).toEqual([ctx]);
+  engine.reset();
+});
+
+it('does not start it when a Play came while it was being prepared: the rest after the next stop starts it', async () => {
   const ctx = context();
   const engine = engineOn(ctx);
   asked.hold = [];
@@ -113,7 +135,7 @@ it('does not start it when a Play came while it was being prepared: the next sto
   expect(asked.starts).toEqual([]);
   asked.hold = null;
   engine.pause();
-  await settle();
+  await jest.advanceTimersByTimeAsync(REST);
   expect(asked.starts).toEqual([ctx]);
   engine.reset();
 });
@@ -125,14 +147,15 @@ it('does not start it while an arrangement plays or is about to', async () => {
   engine.setArranger({ plays: () => arranger.playing, starts: () => arranger.starting, cut: () => undefined });
   await engine.resume();
   await settle();
+  engine.stop();
+  await jest.advanceTimersByTimeAsync(REST);
   Object.assign(arranger, { playing: false, starting: true });
-  await engine.resume();
   engine.stop(); // an arrangement that begins stops the scenes first
-  await settle();
+  await jest.advanceTimersByTimeAsync(REST);
   expect([asked.prepared.length, asked.starts.length]).toEqual([0, 0]);
   arranger.starting = false;
-  await engine.resume();
-  await settle();
+  engine.stop();
+  await jest.advanceTimersByTimeAsync(REST);
   expect(asked.starts).toEqual([ctx]);
   engine.reset();
 });
@@ -153,7 +176,7 @@ it('starts it again for a new context, and not for one that was closed while it 
   engine.reset();
 });
 
-it('says nothing when the program cannot be fetched or started, and asks for the fetch again at the next silence', async () => {
+it('says nothing when the program cannot be fetched or started, and asks for the fetch again at the next rest', async () => {
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   const ctx = context();
@@ -165,11 +188,11 @@ it('says nothing when the program cannot be fetched or started, and asks for the
   asked.offline = false;
   asked.fails = true;
   engine.stop();
-  await settle();
+  await jest.advanceTimersByTimeAsync(REST);
   expect([asked.prepared.length, asked.starts.length]).toEqual([2, 1]);
   // It was started from here and failed: the effect that needs it asks again, not the engine.
   engine.stop();
-  await settle();
+  await jest.advanceTimersByTimeAsync(REST);
   expect(asked.starts).toHaveLength(1);
   expect(error).not.toHaveBeenCalled();
   expect(warn.mock.calls.filter(([words]) => !/load watch/.test(String(words)))).toEqual([]);

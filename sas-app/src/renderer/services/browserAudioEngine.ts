@@ -437,6 +437,7 @@ export class BrowserAudioEngine {
   public async resume(): Promise<AudioContextState | 'unsupported'> {
     const ctx = this.ensureContext();
     if (!ctx) return 'unsupported';
+    const ran = ctx.state === 'running';
     if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       try {
         await ctx.resume();
@@ -444,7 +445,7 @@ export class BrowserAudioEngine {
         // Ignore gesture-blocked resume until next user interaction
       }
     }
-    this.startFxRackWhileSilent();
+    if (!ran) this.startFxRackWhileSilent(); // it begins to run: nothing rings in it yet
     return ctx.state;
   }
 
@@ -462,9 +463,10 @@ export class BrowserAudioEngine {
    * Starts the program that plays delay, chorus, filter, drive and tremolo at a moment when nothing plays, whether the
    * song has such an effect or not. Starting takes the program's memory on the sound's own thread, which plays nothing
    * meanwhile: a part of a block on a fast machine, and maybe a whole one on a slow one. So it is done where no one can
-   * hear it: when a context runs and nothing plays, and when the music is stopped. Never while it plays, and never
-   * between a press on Play and its sound. Nothing waits for it. What is left for a song that plays is the effect that
-   * is added before any of this came about: it starts the program then, as it always did (browserFxInsert.ts).
+   * hear it: when a context begins to run and nothing plays, and when the voices are let go after a Pause or Stop, by
+   * which time a reverb has rung out. Never while it plays, and never between a press on Play and its sound. Nothing
+   * waits for it. What is left for a song that plays is the effect that is added before any of this came about: it
+   * starts the program then, as it always did (browserFxInsert.ts).
    * If the program cannot start, nothing is said here: the effect that needs it asks again and tells the musician.
    */
   private startFxRackWhileSilent(): void {
@@ -472,7 +474,7 @@ export class BrowserAudioEngine {
     const now = (): boolean => !!ctx && ctx.state === 'running' && !this.fxRackStarted.has(ctx) && this.silent();
     if (!ctx || !now()) return;
     // Fetching and reading the script take a while, and a Play may come meanwhile: so it is looked at again, and the
-    // first node is made in the same turn of the page as that look. The next stop asks again.
+    // first node is made in the same turn of the page as that look. The next rest after a stop asks again.
     void prepareFxRack(ctx).then(() => {
       if (!now()) return undefined;
       this.fxRackStarted.add(ctx);
@@ -977,7 +979,6 @@ export class BrowserAudioEngine {
       return await this.begin();
     } finally {
       this.playsOnTheWay -= 1;
-      this.startFxRackWhileSilent(); // a Play that failed leaves silence
     }
   }
 
@@ -1041,7 +1042,9 @@ export class BrowserAudioEngine {
     const version = ++this.transportVersion;
     clearTimeout(this.restTimer);
     this.restTimer = setTimeout(() => {
-      if (version === this.transportVersion) this.samplers.rest();
+      if (version !== this.transportVersion) return;
+      this.samplers.rest();
+      this.startFxRackWhileSilent(); // the tails have rung out
     }, REST_AFTER_MS);
     this.syncRevision++;
     this.tellWraps();
@@ -1055,7 +1058,6 @@ export class BrowserAudioEngine {
     }
     this.stopActiveSources();
     this.emitState();
-    this.startFxRackWhileSilent();
     return { success: true };
   }
 
