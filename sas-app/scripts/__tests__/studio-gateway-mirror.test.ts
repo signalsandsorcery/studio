@@ -101,6 +101,14 @@ describe('the preview server mirrors the gateway for /studio', () => {
     });
   });
 
+  it('sends a policy that is only reported when a run gives its text', async () => {
+    expect((await get('/studio/')).headers).not.toHaveProperty('content-security-policy-report-only');
+    process.env.STUDIO_REPORTED_POLICY = "default-src 'self'";
+    try {
+      for (const url of ['/studio/', '/studio/assets/missing.js']) expect((await get(url)).headers['content-security-policy-report-only']).toBe("default-src 'self'");
+    } finally { delete process.env.STUDIO_REPORTED_POLICY; }
+  });
+
   it.each([
     ['/studio/', 'the app\'s page'],
     ['/studio', 'no trailing slash: the page, not a redirect and not 404'],

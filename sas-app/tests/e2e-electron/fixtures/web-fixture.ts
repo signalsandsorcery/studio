@@ -11,7 +11,8 @@
  *                             Never hardcoded and never logged.
  */
 
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import { appendFileSync } from 'node:fs';
+import { test as base, expect, type BrowserContext, type ConsoleMessage, type Page } from '@playwright/test';
 
 export { expect };
 
@@ -38,7 +39,33 @@ function getTargetOrigin(targetUrl: string): string {
   return new URL(targetUrl).origin;
 }
 
-export const test = base.extend<WebFixtures>({
+/** What a content policy that is only reported would have blocked. It is no error of the page. */
+const REPORTED = /\[Report Only\]|policy is report-only/i;
+
+/** With SAS_POLICY_LINES=<file> every such line goes there with its spec, from every page and worker of the run. */
+function noteReported(message: ConsoleMessage): void {
+  const file = process.env.SAS_POLICY_LINES;
+  if (!file || !REPORTED.test(message.text())) return;
+  let spec = '?', title = '?';
+  try { [spec, title] = [base.info().file.split('/').pop()!, base.info().title]; } catch { /* between two tests */ }
+  const { url, lineNumber } = message.location();
+  appendFileSync(file, `${JSON.stringify({ spec, title, url, line: lineNumber, text: message.text() })}\n`);
+}
+
+export const test = base.extend<WebFixtures, { policyLines: void }>({
+  policyLines: [async ({ browser }, use) => {
+    const newContext = browser.newContext.bind(browser);
+    // Also the contexts that a spec makes for itself.
+    browser.newContext = async (...options) => {
+      const context = await newContext(...options);
+      context.on('console', noteReported);
+      context.on('page', (page) => page.on('worker', (worker) => worker.on('console', noteReported)));
+      return context;
+    };
+    await use();
+    browser.newContext = newContext;
+  }, { scope: 'worker', auto: true }],
+
   // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   webLabUrl: async ({}, use) => {
     await use(getTargetUrl());
@@ -95,7 +122,7 @@ export const test = base.extend<WebFixtures>({
       // Firefox logs a font download that a reload cut off as an error; this status is its NS_BINDING_ABORTED. A font
       // that is missing or broken has another status, and ../../flows/own-fonts.ts loads every face.
       const cutOff = msg.text().includes('downloadable font: download failed') && msg.text().includes('status=2152398850');
-      if (msg.type() === 'error' && !cutOff) {
+      if (msg.type() === 'error' && !cutOff && !REPORTED.test(msg.text())) {
         diagnostics.consoleErrors.push(msg.text());
       }
     });

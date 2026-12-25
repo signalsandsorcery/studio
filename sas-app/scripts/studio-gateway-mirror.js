@@ -27,6 +27,13 @@ const STUDIO_ISOLATION_HEADERS = Object.freeze({
   'Cross-Origin-Embedder-Policy': 'credentialless',
 });
 
+/**
+ * A content policy that the browser only reports, for a run that shows what the page loads. Its text is the gateway's
+ * own, given with the run; without one nothing is sent.
+ */
+const reportedPolicy = () => (process.env.STUDIO_REPORTED_POLICY
+  ? { 'Content-Security-Policy-Report-Only': process.env.STUDIO_REPORTED_POLICY } : {});
+
 /** '/studio/' for any spelling of the base ('/studio', 'studio/', '/studio/'). */
 function normalBase(base) {
   const trimmed = String(base || '/').replace(/^\/+|\/+$/g, '');
@@ -71,7 +78,7 @@ function studioGatewayMirror({ root, base }) {
     const query = at === -1 ? '' : url.slice(at);
     const kind = resolveStudioRequest(root, prefix, pathname);
     if (kind === 'outside') return next();
-    for (const [name, value] of Object.entries(STUDIO_ISOLATION_HEADERS)) res.setHeader(name, value);
+    for (const [name, value] of Object.entries({ ...STUDIO_ISOLATION_HEADERS, ...reportedPolicy() })) res.setHeader(name, value);
     // The gateway's route is GET only. Other methods keep the preview server's own answer.
     if (kind === 'index' && req.method === 'GET') req.url = `${prefix}index.html${query}`;
     return next();
