@@ -27,7 +27,6 @@ const STILL_MISSING: Record<string, (web: Web) => Promise<boolean>> = {
     return !web.capabilities.supportsNativeSurge && refused(await web.pluginManager.scan()) && instruments.map(({ name }) => name).join() === 'Web Poly Synth';
   },
   'web-factory-samples': async (web) => refused(await web.pack.startDownload('drums')) && refused(await web.samplePack.startDownload('drums')),
-  'web-transitions': async (web) => !web.capabilities.supportsTransitions && refused(await web.projectBinding.createTransitionScene({})),
   'web-agents': async (web) => {
     const calls = [await web.mcp.callTool('x', {}), await web.mcp.execute('x', {}), await web.bridge.install()];
     return (await web.mcp.getStatus()).connected === false && calls.every(refused);

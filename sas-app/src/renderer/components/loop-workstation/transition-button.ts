@@ -2,8 +2,9 @@
  * The "+ Transition" button: when it can be pressed, and the one line that says why not.
  *
  * A host that cannot make transitions says so in the capabilities its adapter states
- * (`electronAPI.capabilities.supportsTransitions === false`, the Web adapter today). There the button is shown
- * disabled with the reason; it is never offered and then refused. A host that states nothing can make them (Desktop).
+ * (`electronAPI.capabilities.supportsTransitions === false`). There the button is shown
+ * disabled with the reason; it is never offered and then refused. Hosts that state nothing or `true`
+ * (Desktop and Web) can make them.
  */
 export const TRANSITIONS_UNSUPPORTED_REASON =
   "A transition scene cannot be made in the browser yet. The Arranger's Transitions tab makes drum fills, risers, sweeps and breakdowns.";

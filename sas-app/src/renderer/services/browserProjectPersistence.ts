@@ -35,6 +35,7 @@ export interface PersistResult {
 import { toPanelBus, type BrowserPanelBus, toSceneLevelDb } from './browserMixer';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
+import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
@@ -344,6 +345,72 @@ export function createSceneInBrowser(
   // One call, one effect, as on Desktop: the scene is added and the active scene stays; the caller activates
   // (#683 3f). Only a project with no active scene takes the new one, so it is never left with none.
   if (!activeScene) state.activeSceneId = sceneId;
+  const res = saveProjectState(state, storage);
+  return res.success ? { ...res, sceneId } : res;
+}
+
+export interface CreateBrowserTransitionOptions {
+  fromSceneId: string;
+  toSceneId: string;
+  barLength: number;
+  chords?: string[];
+  contractPrompt?: string;
+  color?: string;
+}
+
+export function createTransitionSceneInBrowser(
+  projectId: string,
+  opts: CreateBrowserTransitionOptions,
+  storage?: StorageLike,
+): PersistResult {
+  if (!isSafeProjectId(projectId)) {
+    return { success: false, error: 'invalid projectId' };
+  }
+  if (!isSafeSceneId(opts.fromSceneId) || !isSafeSceneId(opts.toSceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
+  if (!(ALLOWED_SCENE_BARS as readonly number[]).includes(opts.barLength)) {
+    return {
+      success: false,
+      error: `barLength must be one of ${ALLOWED_SCENE_BARS.join(', ')} — got ${opts.barLength}`,
+    };
+  }
+  const state = loadProjectState(projectId, storage);
+  const from = state.scenes[opts.fromSceneId];
+  if (!from) {
+    return { success: false, error: `Source scene not found in current project: ${opts.fromSceneId}` };
+  }
+  const to = opts.toSceneId === opts.fromSceneId ? from : state.scenes[opts.toSceneId];
+  if (!to) {
+    return { success: false, error: `Target scene not found in current project: ${opts.toSceneId}` };
+  }
+  let sceneId = newBrowserEntityId();
+  while (Object.hasOwn(state.scenes, sceneId)) sceneId = newBrowserEntityId();
+  if (!isSafeSceneId(sceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
+  const fromName = from.name?.trim() || 'Scene';
+  const toName = to.name?.trim() || 'Scene';
+  const displayName = cutText(`${fromName} → ${toName}`, 80);
+  const timeSignature = to.timeSignature ?? '4/4';
+  const key = to.key ? { tonic: to.key.tonic, mode: to.key.mode } : { tonic: 'C', mode: 'major' };
+  const chords = normalizeSceneChords(opts.chords, opts.barLength, timeSignature);
+  state.scenes[sceneId] = {
+    id: sceneId,
+    name: displayName,
+    color: typeof opts.color === 'string' && opts.color.trim() ? opts.color.trim() : '#9333EA',
+    sceneType: 'transition',
+    transitionFromSceneId: from.id,
+    transitionToSceneId: to.id,
+    bars: opts.barLength,
+    timeSignature,
+    key,
+    chords,
+    ...(to.genre ? { genre: to.genre } : {}),
+    ...(opts.contractPrompt ? { contractPrompt: opts.contractPrompt } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  state.activeSceneId = sceneId;
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }

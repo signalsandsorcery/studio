@@ -60,6 +60,7 @@ import {
 } from './browserConnectionStatus';
 import {
   createSceneInBrowser as persistCreateScene,
+  createTransitionSceneInBrowser as persistCreateTransitionScene,
   deleteProjectState as deleteBrowserProjectState,
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
@@ -83,6 +84,8 @@ import {
 } from './browserProjectPersistence';
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
+import { generateBrowserTransitionChords } from './browserTransitionContract';
+import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type HeldSceneTracks, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
@@ -639,6 +642,12 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = 
     engine_folder_id: null,
     collapsed: false,
     frozen: Boolean(sc.frozen),
+    sceneType: sc.sceneType ?? 'scene',
+    scene_type: sc.sceneType ?? 'scene',
+    transitionFromSceneId: sc.transitionFromSceneId ?? null,
+    transition_from_scene_id: sc.transitionFromSceneId ?? null,
+    transitionToSceneId: sc.transitionToSceneId ?? null,
+    transition_to_scene_id: sc.transitionToSceneId ?? null,
     createdAt: sc.updatedAt,
     created_at: sc.updatedAt,
   };
@@ -2190,8 +2199,7 @@ function createBrowserElectronAPI() {
       supportsNativeSurge: false,
       supportsLocalFs: false,
       supportsWebAudio: true,
-      // The page shows "+ Transition" disabled with the reason, instead of offering what cannot work here.
-      supportsTransitions: false,
+      supportsTransitions: true,
       supportsOpfs: typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function',
     },
     store,
@@ -2727,6 +2735,103 @@ function createBrowserElectronAPI() {
           color: created?.color ?? color,
         };
       }),
+      createTransitionScene: async (fromSceneId: string, toSceneId: string, barLength: number) => {
+        if (!(ALLOWED_SCENE_BARS as readonly number[]).includes(barLength)) {
+          return {
+            success: false,
+            error: `barLength must be one of ${ALLOWED_SCENE_BARS.join(', ')} — got ${barLength}`,
+          };
+        }
+        const pid = currentId();
+        const initialState = loadBrowserProjectState(pid);
+        const initialFrom = initialState.scenes[fromSceneId];
+        if (!initialFrom) {
+          return { success: false, error: `Source scene not found in current project: ${fromSceneId}` };
+        }
+        const initialTo = toSceneId === fromSceneId ? initialFrom : initialState.scenes[toSceneId];
+        if (!initialTo) {
+          return { success: false, error: `Target scene not found in current project: ${toSceneId}` };
+        }
+        const fromKey = initialFrom.key ?? { tonic: 'C', mode: 'major' };
+        const toKey = initialTo.key ?? { tonic: 'C', mode: 'major' };
+        const meter = initialTo.timeSignature ?? '4/4';
+        const hasAuth = Boolean((await getAuthHeader()).Authorization);
+        const { chords, partial } = await generateBrowserTransitionChords(
+          {
+            fromKey,
+            toKey,
+            bars: barLength,
+            timeSignature: meter,
+            genre: initialTo.genre ?? null,
+            bpm: audioEngine.getState().bpm,
+          },
+          callGatewayJson,
+          hasAuth,
+        );
+        if (pid !== currentId()) {
+          return { success: false, error: 'Transition creation was superseded by a project change.' };
+        }
+        return edit('scenes', () => {
+          if (pid !== currentId()) {
+            return { success: false, error: 'Transition creation was superseded by a project change.' };
+          }
+          const latest = loadBrowserProjectState(pid);
+          const from = latest.scenes[fromSceneId];
+          if (!from) {
+            return { success: false, error: `Source scene not found in current project: ${fromSceneId}` };
+          }
+          const to = toSceneId === fromSceneId ? from : latest.scenes[toSceneId];
+          if (!to) {
+            return { success: false, error: `Target scene not found in current project: ${toSceneId}` };
+          }
+          const resolvedFromKey = from.key ?? { tonic: 'C', mode: 'major' };
+          const resolvedToKey = to.key ?? { tonic: 'C', mode: 'major' };
+          const fromKeyLabel = `${resolvedFromKey.tonic} ${resolvedFromKey.mode}`;
+          const toKeyLabel = `${resolvedToKey.tonic} ${resolvedToKey.mode}`;
+          const resolvedMeter = to.timeSignature ?? '4/4';
+          const fromName = from.name?.trim() || 'Scene';
+          const toName = to.name?.trim() || 'Scene';
+          const contractPrompt = `Transition from ${fromName} (${fromKeyLabel}) to ${toName} (${toKeyLabel})`;
+          const shown = activeSceneOf(pid);
+          const res = persistCreateTransitionScene(pid, {
+            fromSceneId: from.id,
+            toSceneId: to.id,
+            barLength,
+            chords,
+            contractPrompt,
+            color: '#9333EA',
+          });
+          if (!res.success || !res.sceneId || !res.state) {
+            return { success: false, error: res.error ?? 'Failed to create transition scene' };
+          }
+          recordScene('Add transition', pid, res.sceneId, true, null, shown);
+          void arrangement.stop(true);
+          const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+          audioEngine.setSceneBars(barLength);
+          const parsedMeter = tryParseTimeSignature(resolvedMeter);
+          if (parsedMeter) audioEngine.setTimeSignature(parsedMeter.slotsPerBar);
+          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: res.sceneId });
+          audioEngine.syncTracks(plugins.listAllTracks());
+          const created = res.state.scenes[res.sceneId];
+          const name = created?.name ?? `${fromName} → ${toName}`;
+          return {
+            success: true,
+            partial,
+            scene: {
+              id: res.sceneId,
+              engineSceneId: res.sceneId,
+              name,
+              displayName: name,
+              sceneType: 'transition' as const,
+              transitionFromSceneId: from.id,
+              transitionToSceneId: to.id,
+              barLength,
+              timeSignature: resolvedMeter,
+              key: toKeyLabel,
+            },
+          };
+        });
+      },
       deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
@@ -2959,6 +3064,24 @@ function createBrowserElectronAPI() {
             const audio = sceneId ? plugins.listSceneTracks(sceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
             return audio.sort((a, b) => Number(a.contentType === 'audio') - Number(b.contentType === 'audio'))
               .map(({ id, name, contentType, pluginId: owner }) => ({ dbId: id, name, kind: contentType, pluginId: owner }));
+          }
+          if (method === 'listSceneTracks') {
+            const st = loadBrowserProjectState(currentId());
+            const sid = (typeof args?.[0] === 'string' && args[0]) ? args[0] : (activeSceneId || st.activeSceneId || '');
+            return plugins.listAllTracks()
+              .filter((t) => t.sceneId === sid)
+              .map((t) => {
+                const prompt = plugins.get(t.pluginId, `track:${t.id}:prompt`, t.sceneId);
+                const savedMidi = plugins.get(t.pluginId, `track:${t.id}:midi`, t.sceneId);
+                const hasMidi = readSasplayMidi(savedMidi) !== null;
+                return {
+                  dbId: t.dbId ?? t.id,
+                  name: t.name,
+                  ...(t.role ? { role: t.role } : {}),
+                  ...(typeof prompt === 'string' && prompt.trim() ? { prompt } : {}),
+                  hasMidi,
+                };
+              });
           }
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
