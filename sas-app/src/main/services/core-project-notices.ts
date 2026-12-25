@@ -50,6 +50,8 @@ export interface CoreProjectBanner {
   untilClosed?: true;
   /** S-614: copyable details of a refusal (code, path, why) for "Copy details"; absent when there are none. */
   details?: string;
+  /** Its toast has a button that shows this folder. */
+  folder?: string;
 }
 
 function count(v: unknown): number {
@@ -68,6 +70,11 @@ export function withSaveTime(n: CoreProjectNotice, timeOf: (generation: number) 
   if (n.kind !== 'fellBack' || typeof n.generation !== 'number') return n;
   const at = timeOf(n.generation);
   return at === null ? n : { ...n, savedAt: at };
+}
+
+/** The same notice with the folder of the damaged save's files, when the engine kept them (in the project's trash). */
+export function withKeptFolder(n: CoreProjectNotice, trash: string): CoreProjectNotice {
+  return n.kind === 'fellBack' && count(n.keptAside) > 0 ? { ...n, keptIn: trash } : n;
 }
 
 function edits(n: number): string {
@@ -490,9 +497,10 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return {
         severity: 'warning',
         title: 'The last save was damaged',
-        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.`,
+        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.${count(n.keptAside) > 0 ? " The files of the damaged save are kept in the project's trash folder for 30 days, or until you empty the trash." : ''}`,
         sticky: false,
         untilClosed: true,
+        ...(typeof n.keptIn === 'string' ? { folder: n.keptIn } : {}),
       };
     case 'repaired':
       // Nothing was damaged here: the drive did not answer for the last save, and the project is open as it was saved.

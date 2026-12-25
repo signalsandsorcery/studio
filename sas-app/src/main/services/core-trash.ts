@@ -112,6 +112,8 @@ export function setAsideText(s: CoreSetAsideSummary | null | undefined): string 
 export interface CoreTrashTotals {
   files: number;
   bytes: number;
+  /** The files of a damaged last save are among them: the engine puts a `manifest.json` there only for that. */
+  damagedSave?: true;
 }
 
 /** The package's whole trash (null: `trash/` cannot be read). One readdir and an lstat per entry; never throws. */
@@ -125,17 +127,19 @@ export function readCoreTrashTotals(packagePath: string): CoreTrashTotals | null
   }
   let files = 0;
   let bytes = 0;
+  let damagedSave = false;
   for (const name of names) {
     try {
       const st = fs.lstatSync(path.join(dir, name));
       if (!st.isFile()) continue;
       files += 1;
       bytes += st.size;
+      damagedSave ||= trashOriginal(name) === 'manifest.json';
     } catch {
       /* gone since the readdir */
     }
   }
-  return { files, bytes };
+  return { files, bytes, ...(damagedSave ? { damagedSave } : {}) };
 }
 
 function filesWord(n: number): string {
@@ -146,9 +150,10 @@ function filesWord(n: number): string {
 export function emptyTrashQuestion(t: CoreTrashTotals, s: CoreSetAsideSummary | null): { message: string; detail: string; confirmLabel: string } {
   const tails = s?.files ?? 0;
   const sets = tails === 0 ? '' : tails === 1 ? ', 1 set of set-aside edits among them' : `, ${tails} sets of set-aside edits among them`;
+  const kept = t.damagedSave ? 'The files of the last save, which was damaged, are among them: look first whether the project has your last changes. ' : '';
   return {
     message: "Empty this project's trash?",
-    detail: `This deletes ${filesWord(t.files)} (${trashSizeText(t.bytes)}) for good${sets}. Set-aside edits can't be restored after this. Nothing else in the project changes.`,
+    detail: `This deletes ${filesWord(t.files)} (${trashSizeText(t.bytes)}) for good${sets}. ${kept}Set-aside edits can't be restored after this. Nothing else in the project changes.`,
     confirmLabel: 'Empty set-aside edits',
   };
 }

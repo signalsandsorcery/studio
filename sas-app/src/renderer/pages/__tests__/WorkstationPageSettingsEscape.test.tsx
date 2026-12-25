@@ -188,7 +188,7 @@ describe('WorkstationPage Settings modal Escape integration', () => {
       expect(mockRefresh).not.toHaveBeenCalled();
     } else {
       expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenCalledWith('Open Failed', error);
+      expect(toast.error).toHaveBeenCalledWith('Open Failed', error, 0); // until it is closed: it may say what to do
       expect(mockRefresh).toHaveBeenCalledWith({ quiet: true });
     }
   });

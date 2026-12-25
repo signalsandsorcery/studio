@@ -55,3 +55,11 @@ describe('an error as a musician reads it', () => {
     expect(plainError('The contract was not saved. read ECONNRESET')).toMatch(/^The contract was not saved\. The audio engine does not answer/);
   });
 });
+
+it.each([
+  "The project was not opened, because project.json cannot be read now: another program is using it. Its last save is as it was. Try again. If it stays like this, move the file out of the project's folder and keep it: the project then opens with its save before, or read-only.",
+  "The project was not opened, because project.json cannot be read now: Input/output error (os error 5). Its last save is as it was. Try again. If it stays like this, move the file out of the project's folder and keep it: the project then opens with its save before, or read-only.",
+  'The project was not opened, because clips/a.json cannot be read now: this user may not read it (Permission denied (os error 13)). Its last save is as it was. Give yourself the right to read it. Then try again.',
+])('what the engine says to do about a file it cannot read is shown whole: %s', (said) => {
+  expect(plainError(said)).toBe(said);
+});

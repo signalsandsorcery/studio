@@ -57,6 +57,7 @@ import { __resetDocumentDirtyForTesting, getDocumentDirtyState, handleDomainEven
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
 import { AUTO_RETRIED_ENGINE_METHODS } from '../../../audio-engine/engine-busy';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { SYSTEM_WORDS } from '../../../shared/system-words';
 import { noticeBanner } from '../core-project-notices';
 
 type Ev = { name: string; params: Record<string, unknown> };
@@ -488,6 +489,30 @@ describe('modes, notices and banners (S2, S3)', () => {
     const message = expect.stringContaining(`The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it, from ${when}. `) as unknown;
     expect(h.toasts).toEqual([expect.objectContaining({ type: 'warning', title: 'The last save was damaged', message, duration: 0 })]);
     expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ readOnly: false, notices: [{ kind: 'fellBack', banner: { message } }] });
+  });
+
+  it('the files of the damaged save, when the engine kept them: said with for how long, and a button shows their folder', async () => {
+    const [picked, real] = pkg('K.sasproject', 'u-k');
+    const notice = { kind: 'fellBack', generation: 2, keptAside: ['trash/project.json.1798160000', 'trash/manifest.json.1798160000'] };
+    h = harness([
+      stop,
+      { method: 'project.open', events: [{ name: 'projectNotice', params: notice }], reply: openReply(real, { notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-k', 'K') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: false });
+    const trash = path.join(real, 'trash');
+    expect(h.toasts).toEqual([expect.objectContaining({
+      title: 'The last save was damaged',
+      message: expect.stringMatching(/ Look whether your last changes are there\. The files of the damaged save are kept in the project's trash folder for 30 days, or until you empty the trash\.$/),
+      duration: 0,
+      action: { label: SYSTEM_WORDS.reveal, id: 'show-folder', path: trash },
+    })]);
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ notices: [{ kind: 'fellBack', notice: { keptIn: trash } }] }); // an agent reads the folder there
+    for (const keptAside of [undefined, []]) {
+      const banner = noticeBanner({ kind: 'fellBack', generation: 2, keptAside });
+      expect(banner?.message).toMatch(/Look whether your last changes are there\.$/);
+      expect(banner).not.toHaveProperty('folder');
+    }
   });
 
   it('a damaged save whose time is not known: the same sentence without one', () => {
@@ -1172,9 +1197,10 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     afterEach(() => { jest.restoreAllMocks(); });
 
     it.each([
-      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Try again in a moment\.$/],
-      ['manifest.json', 'EIO', 'FILE_UNREADABLE', /^The project's file manifest\.json could not be read: its drive or network folder does not answer \(EIO\)\. Nothing was changed\.$/],
-      ['H.sasproject', 'ETIMEDOUT', 'FILE_UNREADABLE', /^The project folder could not be read: /],
+      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Try again in a moment\. If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before\.$/],
+      ['manifest.json', 'EIO', 'FILE_UNREADABLE', /^The project's file manifest\.json could not be read: its drive or network folder does not answer \(EIO\)\. Nothing was changed\. Try again when it answers\. If it stays like this, move that file out .* keep it: .*\.$/],
+      ['manifest.json', 'EACCES', process.platform === 'win32' ? 'FILE_HELD' : 'FILE_UNREADABLE', process.platform === 'win32' ? /^Another program/ : /not allowed to read it\. Nothing was changed\. Give yourself the right to read it, then try again\.$/],
+      ['H.sasproject', 'ETIMEDOUT', 'FILE_UNREADABLE', /^The project folder could not be read: .*\. Nothing was changed\. Try again when it answers\.$/],
     ])('%s answers %s: %s', (name, code, errorCode, words) => {
       writePackage(path.join(scratch, 'H.sasproject'), 'u-h', 'H');
       fs.copyFileSync(path.join(scratch, 'H.sasproject', 'manifest.json'), path.join(scratch, 'H.sasproject', 'manifest.prev.json'));

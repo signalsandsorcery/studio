@@ -83,7 +83,7 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
     if (window.electronAPI?.toast?.onShow) {
       // #613 (F2): main's keyed toasts: a later toast with the same key replaces the one shown
       const byKey = new Map<string, string>();
-      const cleanup = window.electronAPI.toast.onShow((options: { type?: string; title: string; message?: string; duration?: number; action?: { label: string; id: string }; key?: string }) => {
+      const cleanup = window.electronAPI.toast.onShow((options: { type?: string; title: string; message?: string; duration?: number; action?: { label: string; id: string; path?: string }; key?: string }) => {
         const { action, key, ...rest } = options;
         if (key) {
           const was = byKey.get(key);
@@ -95,6 +95,11 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
           'engine-restart': () => {
             void window.electronAPI?.setup?.restartAudioEngine?.().then((done) => {
               if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Studio and open it again.'), duration: 0 });
+            });
+          },
+          'show-folder': () => {
+            void window.electronAPI?.appPaths?.reveal(action?.path ?? '').then((shown) => {
+              if (!shown.success) showToast({ type: 'warning', title: 'The folder was not shown', message: `${plainError(shown.error)} It is ${action?.path}`, duration: 0 });
             });
           },
         };
