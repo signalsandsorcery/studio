@@ -29,7 +29,7 @@ export class RecorderPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/recorder';
   readonly displayName = 'Recorder';
   readonly version = '1.0.0';
-  readonly description = 'Loop-aware microphone recording — each loop creates a muted take';
+  readonly description = recorderManifest.description;
   readonly generatorType = 'audio' as const;
   readonly minHostVersion = '2.3.0';
 

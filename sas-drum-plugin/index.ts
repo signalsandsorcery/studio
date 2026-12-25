@@ -137,7 +137,7 @@ export class DrumGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/drum-generator';
   readonly displayName = 'Drums';
   readonly version = '1.0.0';
-  readonly description = 'AI-powered drum-pattern MIDI generation with a built-in sample-based drum sampler';
+  readonly description = drumManifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';
 

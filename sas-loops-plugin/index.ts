@@ -25,7 +25,7 @@ export class LoopsPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/loops';
   readonly displayName = 'Loops';
   readonly version = '1.0.0';
-  readonly description = 'Audio loop / sample library browser with time-stretching and scene-scoped playback';
+  readonly description = loopsManifest.description;
   readonly generatorType = 'sample' as const;
   readonly minHostVersion = '1.0.0';
 

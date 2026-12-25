@@ -2,7 +2,7 @@
   "id": "@signalsandsorcery/recorder",
   "displayName": "Recorder",
   "version": "1.0.0",
-  "description": "Loop-aware microphone recording — each loop creates a muted take",
+  "description": "Record a microphone while the scene loops. Every pass becomes its own take, muted at first.",
   "generatorType": "audio",
   "main": "index.js",
   "author": "Signals & Sorcery",

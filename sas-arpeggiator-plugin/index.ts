@@ -23,8 +23,7 @@ class ArpGeneratorPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/arp-generator';
   readonly displayName = 'Arpeggiator';
   readonly version = '1.2.0';
-  readonly description =
-    'Multi-voice arpeggiator — one prompt becomes a repeating arp cell tiled over the scene\'s per-bar chords at 1/4, 1/8, or 1/16, split vertically (pitch bands) or horizontally (alternating bars) across 1-4 voices, each on its own Surge XT track';
+  readonly description = manifest.description;
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '1.0.0';
 

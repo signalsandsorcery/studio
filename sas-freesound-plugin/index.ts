@@ -20,8 +20,7 @@ class FreesoundPlugin implements GeneratorPlugin {
   readonly id = '@signalsandsorcery/freesound';
   readonly displayName = 'Freesound';
   readonly version = '0.1.0';
-  readonly description =
-    'Browse freesound.org one-shots (loops later) matching the scene, preview, one-click add. BYO credentials, license-aware.';
+  readonly description = manifest.description;
   /** 'midi' so createTrack births MIDI tracks for the sampler route. */
   readonly generatorType = 'midi' as const;
   readonly minHostVersion = '3.7.0';

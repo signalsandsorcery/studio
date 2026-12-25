@@ -28,8 +28,7 @@ class AnimatePlugin implements GeneratorPlugin {
   readonly id = ANIMATE_PLUGIN_ID;
   readonly displayName = 'Animate';
   readonly version = '1.0.0';
-  readonly description =
-    'Animation control panel — musical automations (pump, autopan, gate, fades, filter sweeps, duck) applied to any tracks in the scene';
+  readonly description = manifest.description;
   readonly generatorType = 'hybrid' as const;
   readonly minHostVersion = '2.64.0';
 

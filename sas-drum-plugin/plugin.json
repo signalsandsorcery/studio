@@ -2,7 +2,7 @@
   "id": "@signalsandsorcery/drum-generator",
   "displayName": "Drums",
   "version": "1.0.0",
-  "description": "AI-powered drum-pattern MIDI generation with a built-in sample-based drum sampler",
+  "description": "Describe a beat and get a drum pattern, played with drum samples.",
   "generatorType": "midi",
   "main": "index.js",
   "author": "Signals & Sorcery",
