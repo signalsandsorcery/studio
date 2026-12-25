@@ -348,11 +348,9 @@ export function useGeneratorPanelCore({
     getId: (t) => t.handle.dbId,
   });
 
-  /** The rows on the screen now, by their stable ids. */
-  const shownRowsRef = useRef<ReadonlySet<string>>(new Set());
-
   /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
   const leftRowsRef = useRef<{ sceneId: string; rows: GeneratorTrackState[] } | null>(null);
+  /** The rows on the screen now. Set while they are drawn: an effect would tell a load that starts right after of no row. */
   const rowsNowRef = useRef(tracks);
   rowsNowRef.current = tracks;
 
@@ -399,7 +397,7 @@ export function useGeneratorPanelCore({
       const soundChanged = soundEdits.beginLoad();
       const mixChanged = mixEdits.beginLoad();
       const orderChanged = orderEdits.beginLoad();
-      const shownBefore = switched && !incremental ? new Set<string>() : shownRowsRef.current;
+      const shownBefore = switched && !incremental ? new Set<string>() : new Set(rowsNowRef.current.map((track) => track.handle.dbId));
       try {
         await host.adoptSceneTracks();
         if (isStale()) return;
@@ -538,7 +536,6 @@ export function useGeneratorPanelCore({
       map.set(t.handle.id, t.handle.dbId);
     }
     engineToDbIdRef.current = map;
-    shownRowsRef.current = new Set(map.values());
   }, [tracks]);
 
   // --- Reload tracks incrementally as individual bulk tracks complete ----

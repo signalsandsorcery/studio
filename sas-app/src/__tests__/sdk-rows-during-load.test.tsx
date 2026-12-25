@@ -83,8 +83,8 @@ function TestPanel({ ui, adapter }: { ui: any; adapter: GeneratorPanelAdapter })
   return <GeneratorPanelShell core={core} />;
 }
 
-/** The panel, and a way to hold the answer of the load that runs next. */
-function renderPanel(handles: MockTrackHandle[]) {
+/** What a panel is made of, and a way to hold the answer of the load that runs next. */
+function panelParts(handles: MockTrackHandle[]) {
   const mock = createMockPluginHost({ handles, sceneData: {} });
   const read = mock.host.getAllSceneData as jest.Mock;
   const answer = read.getMockImplementation()!;
@@ -94,19 +94,29 @@ function renderPanel(handles: MockTrackHandle[]) {
     sceneContext: { hasContract: true, sceneType: 'scene' }, isExpanded: true,
     onHeaderContent: (content: React.ReactNode) => { header = content; },
   };
-  const adapter = makeAdapter();
+  /** Holds the next load's answer. Call the result to let it end. */
+  const holdNext = (): (() => Promise<void>) => {
+    let release = (): void => {};
+    read.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(answer()); }));
+    return () => act(async () => { release(); });
+  };
+  return { mock, read, ui, adapter: makeAdapter(), holdNext, header: () => header };
+}
+
+/** The panel on the screen, with its parts. */
+function renderPanel(handles: MockTrackHandle[]) {
+  const { mock, read, ui, adapter, holdNext, header } = panelParts(handles);
   const view = render(<TestPanel ui={ui as any} adapter={adapter} />);
   /** Starts a load as the engine's return does. It has read the list of tracks, and waits. Call the result to let it end. */
   const loadHeld = async (): Promise<() => Promise<void>> => {
-    let release = (): void => {};
-    read.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(answer()); }));
+    const end = holdNext();
     const calls = read.mock.calls.length;
     act(() => { mock.fire.engineReady(); });
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(calls));
-    return () => act(async () => { release(); });
+    return end;
   };
   const pressAdd = async (): Promise<void> => {
-    const { getByTestId, unmount } = render(<>{header}</>);
+    const { getByTestId, unmount } = render(<>{header()}</>);
     await act(async () => { fireEvent.click(getByTestId('add-rowtest-track-button')); });
     unmount();
   };
@@ -139,6 +149,31 @@ describe('a panel that loads while a row is added or deleted', () => {
     await act(async () => { fireEvent.click(view.getByTestId('stub-delete-eng-1')); });
     expect(view.queryByTestId('stub-trackrow-eng-1')).toBeNull();
     await end();
+    expect(view.queryByTestId('stub-trackrow-eng-1')).toBeNull();
+    expect(view.getByTestId('stub-trackrow-eng-2')).toBeTruthy();
+  });
+
+  it('does not bring it back either when the load began in the moment the rows were drawn', async () => {
+    const { mock, ui, adapter, holdNext } = panelParts([H1, H2]);
+    let end: (() => Promise<void>) | null = null;
+    // A layout effect runs after the rows are in the page and before the panel's own later effects.
+    function StartsALoad(): null {
+      React.useLayoutEffect(() => {
+        if (end || !document.querySelector('[data-testid="stub-trackrow-eng-1"]')) return;
+        end = holdNext();
+        mock.fire.engineReady();
+      });
+      return null;
+    }
+    function PanelAndLoad(): React.ReactElement {
+      const core = useGeneratorPanelCore({ ui: ui as any, adapter });
+      return <><GeneratorPanelShell core={core} /><StartsALoad /></>;
+    }
+    const view = render(<PanelAndLoad />);
+    await waitFor(() => expect(end).not.toBeNull());
+    await act(async () => { fireEvent.click(view.getByTestId('stub-delete-eng-1')); });
+    expect(view.queryByTestId('stub-trackrow-eng-1')).toBeNull();
+    await end!();
     expect(view.queryByTestId('stub-trackrow-eng-1')).toBeNull();
     expect(view.getByTestId('stub-trackrow-eng-2')).toBeTruthy();
   });
