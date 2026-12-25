@@ -4,7 +4,7 @@
  * The microphone is open only while somebody looks at its level or a recording runs, never because the page loaded.
  * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
  */
-import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent } from '../../shared/types/plugin-sdk.types';
+import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent, type RecordingInputReady } from '../../shared/types/plugin-sdk.types';
 import type { RecordedPass, RecordingGap } from '../../shared/recording-gap';
 import { outputDelay } from './browserFade';
 import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
@@ -13,6 +13,10 @@ const INPUT_KEY = 'sas-web-audio-input';
 const LATENCY_KEY = 'sas-web-recording-latency-samples';
 /** Without a question about the level for this long, nobody looks at the meter and the microphone closes. */
 const LEVEL_LEASE_MS = 2000;
+/** A microphone that is not open by then is told, and the scene does not start. */
+const OPENS_WITHIN_MS = 1000;
+/** Opened for a take that does not come, it closes again after this long. */
+const HELD_FOR_MS = 10_000;
 const FLOOR_DB = -120;
 
 export interface InputLevel { peakDb: number; peakLinear: number; clipped: boolean; active: boolean }
