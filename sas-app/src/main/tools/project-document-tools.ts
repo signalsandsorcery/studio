@@ -295,6 +295,7 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
   const { switchToProjectById } = await import('../services/project-switch-service');
   const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
   const { getCurrentCoreProject } = await import('../services/core-project-state');
+  const { openNoticeBanners } = await import('../services/core-project-notices');
   const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
     const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false });
     if (!opened.success) {
@@ -308,11 +309,14 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
       };
     }
     const projectId = opened.projectId ?? coreProjectId(sourcePath);
+    const now = getCurrentCoreProject();
+    // What the musician is told on the page about this open is told here too.
+    const warnings = openNoticeBanners(now?.notices ?? []).filter(({ severity }) => severity !== 'info').map(({ message }) => message);
     return {
       success: true,
       action: 'project_open',
-      message: `Project '${getCurrentCoreProject()?.name ?? sourcePath}' opened`,
-      changes: { projectId, projectName: getCurrentCoreProject()?.name ?? null, kind: 'core', outcome: 'switched', warnings: [] },
+      message: [`Project '${now?.name ?? sourcePath}' opened.`, ...warnings].join(' '),
+      changes: { projectId, projectName: now?.name ?? null, kind: 'core', outcome: 'switched', warnings },
       events: [makeDomainEvent('project:switched', { projectId })],
     };
   });

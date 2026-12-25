@@ -17,7 +17,7 @@ jest.mock('../../services/web-song-open', () => ({ openWebSong: (file: string) =
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
-const mockCore = { value: null as null | { id: string; path: string; name: string } };
+const mockCore = { value: null as null | { id: string; path: string; name: string; notices?: { kind: string }[] } };
 jest.mock('../../services/core-project-state', () => ({ getCurrentCoreProject: () => mockCore.value }));
 
 const mockClose = jest.fn();
@@ -88,6 +88,16 @@ describe('project_open: the core fork', () => {
     expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false });
     expect(r.changes).toEqual({ projectId: `core:${pkg}`, projectName: 'Jazz Funk', kind: 'core', outcome: 'switched', warnings: [] });
     expect(r.events?.map((e) => e.type)).toEqual(['project:switched']);
+  });
+
+  it('says what the page says about the open: a damaged save and a newer format, and nothing that only informs', async () => {
+    mockSwitch.mockImplementationOnce(async (id: string) => {
+      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk', notices: [{ kind: 'fellBack' }, { kind: 'upgraded' }, { kind: 'formatNewer' }] };
+      return { success: true, projectId: id };
+    });
+    const r = await project_open.handler({ path: pkg });
+    expect(r.changes).toMatchObject({ warnings: [expect.stringMatching(/^The last save of this project was damaged\. /), expect.stringMatching(/made by a newer version/)] });
+    expect(r.message).toMatch(/^Project 'Jazz Funk' opened\. The last save of this project was damaged\. /);
   });
 
   it('a trailing slash and a relative path resolve to the absolute package', async () => {

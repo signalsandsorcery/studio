@@ -36,6 +36,7 @@ import {
   emitCoreSwitch,
   preflightOpenTarget,
   coreBindingState,
+  coreProjectStatus,
   describeOpenFailure,
   isCoreTransitionInFlight,
   listCoreAwareProjects,
@@ -55,6 +56,8 @@ import { currentBindingRevision, updateCurrentCoreProject, setCurrentCoreProject
 import { __resetDocumentDirtyForTesting, getDocumentDirtyState, handleDomainEvent, isDocumentDirty } from '../document-dirty-service';
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
 import { AUTO_RETRIED_ENGINE_METHODS } from '../../../audio-engine/engine-busy';
+import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { noticeBanner } from '../core-project-notices';
 
 type Ev = { name: string; params: Record<string, unknown> };
 type Step = { method: string; params?: Record<string, unknown>; events?: Ev[]; reply: BridgeResult<unknown> | (() => Promise<BridgeResult<unknown>>) };
@@ -465,6 +468,30 @@ describe('modes, notices and banners (S2, S3)', () => {
     expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
     expect(await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'))).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
     expect(h.engine.remaining()).toBe(0);
+  });
+
+  it.each([
+    ['manifest.prev.json', 'the damaged save is still there'],
+    ['manifest.json', 'the older save is the current one again'],
+  ])('a save that was damaged: said once, with the time of the save that is open, until it is closed (%s: %s)', async (file) => {
+    const [picked, real] = pkg('F.sasproject', 'u-f');
+    const manifest = JSON.parse(fs.readFileSync(path.join(real, 'manifest.json'), 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(path.join(real, file), JSON.stringify({ ...manifest, generation: 2, savedAt: '2026-11-04T16:05:00Z' }));
+    const notice = { kind: 'fellBack', generation: 2 };
+    h = harness([
+      stop,
+      { method: 'project.open', events: [{ name: 'projectNotice', params: notice }], reply: openReply(real, { notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-f', 'F') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: false });
+    const when = new Date('2026-11-04T16:05:00Z').toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const message = expect.stringContaining(`The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it, from ${when}. `) as unknown;
+    expect(h.toasts).toEqual([expect.objectContaining({ type: 'warning', title: 'The last save was damaged', message, duration: 0 })]);
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ readOnly: false, notices: [{ kind: 'fellBack', banner: { message } }] });
+  });
+
+  it('a damaged save whose time is not known: the same sentence without one', () => {
+    expect(noticeBanner({ kind: 'fellBack', generation: 2 })?.message).toMatch(/opened the one before it\. /);
   });
 
   it('writeFailed: read-only from then on; the banner names the cause and Save As as the way out; a refused Save As is told', async () => {

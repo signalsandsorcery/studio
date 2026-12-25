@@ -67,6 +67,7 @@ import {
   saveAsReadOnlyMessage,
   saveReadOnlyMessage,
   stickyBanner,
+  withSaveTime,
   withConvertedSceneNames,
   withStemPluginNames,
   type CoreProjectBanner,
@@ -709,10 +710,23 @@ function keepNotices(prev: readonly CoreProjectNotice[], add: readonly CoreProje
   return all.length > MAX_KEPT_NOTICES ? all.slice(all.length - MAX_KEPT_NOTICES) : all;
 }
 
+/** When this save of a package was made, by its number: null when neither manifest is that save. Never throws. */
+function savedAtOf(packagePath: string, generation: number): string | null {
+  for (const name of ['manifest.json', 'manifest.prev.json']) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(packagePath, name), 'utf8')) as { generation?: unknown; savedAt?: unknown };
+      if (manifest.generation === generation && typeof manifest.savedAt === 'string') return manifest.savedAt;
+    } catch {
+      // The damaged one, or none: the other may be it.
+    }
+  }
+  return null;
+}
+
 function toastBanner(d: CoreProjectSessionDeps, b: CoreProjectBanner): void {
   // S-572: told in the log too (a toast leaves no trace there; Steve's trial-5 log showed the notice, not the telling).
   console.log(`[CoreProject] told (${b.severity}): ${b.title}: ${b.message}`);
-  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.sticky ? 15000 : 6000 });
+  d.toast({ type: b.severity, title: b.title, message: b.message, duration: b.untilClosed ? 0 : b.sticky ? 15000 : 6000 });
 }
 
 /** S-516: the package's set-aside edits (null: none, or no reader). Never throws. */
@@ -1627,7 +1641,7 @@ async function adopt(
     // S-504 (D31 B2): only when the core sent one, so a core before track B leaves the state as it was.
     ...((head.data.openEpoch ?? reply.openEpoch) !== undefined ? { openEpoch: head.data.openEpoch ?? reply.openEpoch } : {}),
     committed: reply.committed,
-    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null)), head.data.refused)),
+    notices: keepNotices([], withSnapshotRefusal(reply.notices.map((n) => withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation))), head.data.refused)),
     setAside: readSetAsideOf(d, pkg),
     // S-533: the busy retry reopens the package in place, and the core does not send its playback notices again.
     ...(prior?.path === pkg && prior.playbackIssues && prior.playbackIssues.length > 0 ? { playbackIssues: prior.playbackIssues } : {}),

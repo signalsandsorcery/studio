@@ -46,12 +46,28 @@ export interface CoreProjectBanner {
   message: string;
   /** A banner that stays until the project closes (read-only, unsaved edits); others are toasts. */
   sticky: boolean;
+  /** Its toast stays until somebody closes it: what it says must not be missed. */
+  untilClosed?: true;
   /** S-614: copyable details of a refusal (code, path, why) for "Copy details"; absent when there are none. */
   details?: string;
 }
 
 function count(v: unknown): number {
   return Array.isArray(v) ? v.length : 0;
+}
+
+/** ", from December 24, 4:05 PM", or nothing for a time that is not known. */
+function savedAt(at: unknown): string {
+  const when = new Date(typeof at === 'string' ? at : NaN);
+  if (Number.isNaN(when.getTime())) return '';
+  return `, from ${when.toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+}
+
+/** The notice of an open that went back one save, with the time of the save that is open now (`timeOf` its number). */
+export function withSaveTime(n: CoreProjectNotice, timeOf: (generation: number) => string | null): CoreProjectNotice {
+  if (n.kind !== 'fellBack' || typeof n.generation !== 'number') return n;
+  const at = timeOf(n.generation);
+  return at === null ? n : { ...n, savedAt: at };
 }
 
 function edits(n: number): string {
@@ -472,10 +488,11 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       };
     case 'fellBack':
       return {
-        severity: 'info',
-        title: 'Project restored',
-        message: 'The last save was incomplete, so the project opened at the save before it.',
+        severity: 'warning',
+        title: 'The last save was damaged',
+        message: `The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it${savedAt(n.savedAt)}. Look whether your last changes are there.`,
         sticky: false,
+        untilClosed: true,
       };
     case 'repaired':
       // Nothing was damaged here: the drive did not answer for the last save, and the project is open as it was saved.
