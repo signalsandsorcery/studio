@@ -79,7 +79,7 @@ jest.mock('../../services/core-project-session', () => ({
 
 import { dialog } from 'electron';
 import type { BrowserWindow } from 'electron';
-import { registerProjectLifecycleHandlers } from '../project-lifecycle';
+import { registerProjectLifecycleHandlers, saveOpenProjectAs } from '../project-lifecycle';
 import { switchToProjectById } from '../../services/project-switch-service';
 import * as session from '../../services/core-project-session';
 import { currentBindingRevision, notifyCoreProjectMoved, setCoreProjectOpening, setCurrentCoreProject, updateCurrentCoreProject, type CoreProjectState } from '../../services/core-project-state';
@@ -532,6 +532,34 @@ describe('core projects', () => {
       expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
       expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
       expect(getProjectTransitionInProgress()).toBeNull();
+    });
+
+    describe('files that the song needs are gone', () => {
+      const missing = [{ file: 'audio/a.wav', scene: 'Verse', track: 'Keys', clip: 'c1' }];
+      const gone = { success: false, errorCode: 'SAVE_AS_SOUNDS_MISSING', error: 'Nothing was saved: 1 file …', missing };
+      const save = { menu: () => call('project:saveAs', core.id), question: () => saveOpenProjectAs({ isDestroyed: () => false, webContents: { send: (_: string, state: unknown) => told.push(state) } } as never) };
+      const told: unknown[] = [];
+      it.each(['menu', 'question'] as const)('from the %s: asked by name with nothing held, and a yes saves without them at the same place', async (door) => {
+        pick('Song.sasproject');
+        (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => gone);
+        let held: unknown = 'unset';
+        (dialog.showMessageBox as jest.Mock).mockImplementation(async () => { held = getProjectTransitionInProgress(); return { response: 0 }; });
+        expect(await save[door]()).toMatchObject({ success: true, filePath: path.join(dir, 'Song.sasproject') });
+        const [, question] = (dialog.showMessageBox as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>];
+        expect(question).toMatchObject({ message: expect.stringMatching(/Save without it\?$/), detail: expect.stringContaining('an audio clip on "Keys" in "Verse"') });
+        expect(held).toBeNull();
+        expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }], [path.join(dir, 'Song.sasproject'), { replace: true, leaveOut: true }]]);
+        expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+        if (door === 'question') expect(told).toEqual([{ loading: true, saving: true }, { loading: false }, { loading: true, saving: true }, { loading: false }]);
+      });
+
+      it.each(['menu', 'question'] as const)('from the %s: a no saves nothing and is no failure', async (door) => {
+        pick('New.sasproject');
+        (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => gone);
+        (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 1 } as never);
+        expect(await save[door]()).toMatchObject({ success: false, cancelled: true });
+        expect(session.saveCoreProjectAs).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('a refused replace reaches the user in the session\'s words', async () => {

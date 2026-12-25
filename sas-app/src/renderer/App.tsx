@@ -31,8 +31,8 @@ import { CommandLayer } from './commands/AgentCursorOverlay';
 
 /** Wrapper that reads projectLoading from EngineContext (must be a child of EngineProvider) */
 function ProjectLoadingOverlayWrapper(): React.ReactElement | null {
-  const { projectLoading } = useEngine();
-  return <ProjectLoadingOverlay visible={projectLoading} />;
+  const { projectLoading, projectSaving } = useEngine();
+  return <ProjectLoadingOverlay visible={projectLoading} saving={projectSaving} />;
 }
 
 function App() {

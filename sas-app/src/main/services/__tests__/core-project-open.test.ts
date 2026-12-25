@@ -130,9 +130,9 @@ class TranscriptEngine implements CoreProjectEngine {
   coreProjectSave(): Promise<BridgeResult<unknown>> {
     return this.answer('project.save', {});
   }
-  coreProjectSaveAs(p: string, replace?: boolean): Promise<BridgeResult<unknown>> {
-    // As the engine sends it: `replace` on the wire only when true.
-    return this.answer('project.saveAs', replace ? { path: p, replace: true } : { path: p });
+  coreProjectSaveAs(p: string, replace?: boolean, leaveOut?: boolean): Promise<BridgeResult<unknown>> {
+    // As the engine sends it: `replace` and `leaveOut` on the wire only when true.
+    return this.answer('project.saveAs', { path: p, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}) });
   }
   coreProjectClose(): Promise<BridgeResult<unknown>> {
     return this.answer('project.close', {});
@@ -784,6 +784,38 @@ describe('new, save, save as, close', () => {
     expect(h.library.get(real)?.uuid).toBe('u-src');
     expect(h.library.get(dst)?.uuid).toBe('u-copy');
     expect(h.calls[h.calls.length - 1]).toBe(`switched:core:${dst}`);
+  });
+
+  it('save as with files gone: refused by name, then saved without them, and told once with how far Undo goes', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const dst = path.join(scratch, 'Copy.sasproject');
+    const missing = [{ file: 'audio/a.wav', scene: 'Verse', track: 'Keys', trackId: 't1', clip: 'c1' }];
+    const refuse = (errorCode: string, details: Record<string, unknown>): Step => ({ method: 'project.saveAs', params: { path: dst }, reply: { ...fail(errorCode, `raw ${errorCode}`), details } as BridgeResult<unknown> });
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      refuse('SAVE_AS_SOUNDS_MISSING', { missing }),
+      refuse('SAVE_AS_NO_SPACE', { neededBytes: 3e9, freeBytes: 1e9 }),
+      refuse('FILE_UNREADABLE', { retryable: true }),
+      {
+        method: 'project.saveAs',
+        params: { path: dst, leaveOut: true },
+        reply: () => {
+          writePackage(dst, 'u-copy', 'Src');
+          return Promise.resolve(ok({ success: true, path: dst, projectId: 'u-copy', committed: { generation: 1, lastSeq: 4 }, fallback: false, fromSession: true, leftOut: missing, undoMissing: ['audio/b.wav'] }));
+        },
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-copy', 'Src') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(await saveCoreProjectAs(dst)).toEqual({ success: false, errorCode: 'SAVE_AS_SOUNDS_MISSING', missing, error: expect.stringContaining('an audio clip on "Keys" in "Verse"') });
+    expect((await saveCoreProjectAs(dst)).error).toMatch(/It needs about 3\.0 GB, and only 1\.0 GB is free/);
+    expect(await saveCoreProjectAs(dst)).toMatchObject({ errorCode: 'FILE_UNREADABLE', retryable: true, error: expect.stringMatching(/could not be read just now/) });
+    expect(getCurrentCoreProject()).toMatchObject({ uuid: 'u-src' });
+    expect(h.toasts).toEqual([]);
+    expect(await saveCoreProjectAs(dst, { leaveOut: true })).toMatchObject({ success: true, fromSession: true, leftOut: missing, undoMissing: ['audio/b.wav'] });
+    expect(h.toasts).toEqual([expect.objectContaining({ type: 'warning', message: expect.stringMatching(/Left out, .*"Keys".* Undo goes back to the first step that needs it, and no further\.$/) })]);
   });
 
   it('S7: the quit close waits for a Save As copy in flight', async () => {

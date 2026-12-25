@@ -71,6 +71,8 @@ interface EngineContextValue {
 
   // Project loading state (true while engine is loading a project)
   projectLoading: boolean;
+  /** It waits for a Save As, not for a project to open. */
+  projectSaving: boolean;
 
   // Track commands
   // deckContext is optional - when provided, mute/solo is gated by PlaybackRuleEngine
@@ -100,10 +102,13 @@ interface EngineProviderProps {
 
 /** Safety timeout for project loading spinner (30 seconds) */
 const PROJECT_LOADING_TIMEOUT_MS = 30000;
+/** A Save As copies every sound, from a slow drive for minutes: the engine is given up after ten and a half. */
+const PROJECT_SAVING_TIMEOUT_MS = 11 * 60_000;
 
 export function EngineProvider({ children }: EngineProviderProps): React.ReactElement {
   const [state, setState] = useState<EngineState>(EMPTY_STATE);
   const [projectLoading, setProjectLoading] = useState<boolean>(false);
+  const [projectSaving, setProjectSaving] = useState<boolean>(false);
   const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Safety timeout: auto-hide spinner if loading:false is never received
@@ -112,7 +117,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
       loadingTimeoutRef.current = setTimeout(() => {
         console.warn('[EngineContext] Project loading safety timeout reached, hiding spinner');
         setProjectLoading(false);
-      }, PROJECT_LOADING_TIMEOUT_MS);
+      }, projectSaving ? PROJECT_SAVING_TIMEOUT_MS : PROJECT_LOADING_TIMEOUT_MS);
     } else {
       if (loadingTimeoutRef.current) {
         clearTimeout(loadingTimeoutRef.current);
@@ -124,7 +129,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
         clearTimeout(loadingTimeoutRef.current);
       }
     };
-  }, [projectLoading]);
+  }, [projectLoading, projectSaving]);
 
   // Subscribe to engine events on mount
   useEffect(() => {
@@ -178,6 +183,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
     const unsubProjectLoading = window.electronAPI.engineState.onProjectLoadingState((data) => {
       console.log('[EngineContext] Project loading state:', data.loading);
       setProjectLoading(data.loading);
+      setProjectSaving(data.loading && data.saving === true);
     });
 
     // Cleanup subscriptions on unmount
@@ -342,6 +348,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
   const value: EngineContextValue = {
     state,
     projectLoading,
+    projectSaving,
     setTrackMute,
     setTrackSolo,
     setTrackVolume,

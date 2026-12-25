@@ -1,4 +1,5 @@
 import { beginCoreMutation, assertCoreMutationContinuation } from './core-mutation-evidence';
+import { lostFilesOf, type LostFile } from './lost-files';
 import { assertCoreOperationCurrent } from './core-operation-guard';
 /**
  * S-483 (L5 slice S2, doc 12 §2.2): the engine core's package lifecycle as the app sees it.
@@ -141,6 +142,12 @@ export interface CoreSaveAsReply {
   warnings?: CoreSaveWarning[];
   /** C-7 amendment 3: true when the copy took the name of an existing project (present only then). */
   replaced?: true;
+  /** The copy was made of the open song, because the project's own files are not the ones it knows (present only then). */
+  fromSession?: true;
+  /** What was saved without, after `leaveOut` (present only when anything was). */
+  leftOut?: LostFile[];
+  /** Files that only an older Undo needs, and that are gone (present only when any). */
+  undoMissing?: string[];
 }
 
 /** #233 item 10 follow-up: `project.export {dest}`'s answer. */
@@ -158,8 +165,8 @@ export interface CoreProjectClient {
   open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>>;
   create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>>;
   save(): Promise<CoreCallResult<CoreSaveReply>>;
-  /** `replace`: replace an existing project at that path (sent to the core only when true). */
-  saveAs(packagePath: string, replace?: boolean): Promise<CoreCallResult<CoreSaveAsReply>>;
+  /** `replace`: replace an existing project at that path; `leaveOut`: save without missing files (each sent only when true). */
+  saveAs(packagePath: string, replace?: boolean, leaveOut?: boolean): Promise<CoreCallResult<CoreSaveAsReply>>;
   /** #233 item 10 follow-up: `project.export {dest}` (optional: a lifecycle-only fake has none). */
   exportPackage?(dest: string): Promise<CoreCallResult<CoreExportReply>>;
   /** S-614: `data` is the close's outcome (undefined from a fake or a core that says nothing). */
@@ -351,6 +358,8 @@ export function parseSaveAsReply(r: BridgeResult<unknown>): CoreCallResult<CoreS
   if (typeof d.path !== 'string') return shapeError(method, 'path');
   if (typeof d.projectId !== 'string' || d.projectId.length === 0) return shapeError(method, 'projectId');
   if (!committed) return shapeError(method, 'committed');
+  const leftOut = lostFilesOf(d.leftOut);
+  const undoMissing = Array.isArray(d.undoMissing) ? d.undoMissing.filter((file): file is string => typeof file === 'string') : [];
   return {
     ok: true,
     data: {
@@ -358,6 +367,9 @@ export function parseSaveAsReply(r: BridgeResult<unknown>): CoreCallResult<CoreS
       projectId: d.projectId,
       committed,
       fallback: d.fallback === true,
+      ...(d.fromSession === true ? { fromSession: true as const } : {}),
+      ...(leftOut.length > 0 ? { leftOut } : {}),
+      ...(undoMissing.length > 0 ? { undoMissing } : {}),
       ...(d.identity !== undefined ? { identity: parseCoreIdentity(d.identity) } : {}),
       ...(d.replaced === true ? { replaced: true as const } : {}),
       ...saveWarningsOf(d),
@@ -419,7 +431,7 @@ export interface CoreProjectEngine {
   coreProjectOpen(packagePath: string): Promise<BridgeResult<unknown>>;
   coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>>;
   coreProjectSave(): Promise<BridgeResult<unknown>>;
-  coreProjectSaveAs(packagePath: string, replace?: boolean): Promise<BridgeResult<unknown>>;
+  coreProjectSaveAs(packagePath: string, replace?: boolean, leaveOut?: boolean): Promise<BridgeResult<unknown>>;
   /** #233 item 10 follow-up (optional so a lifecycle-only fake still implements the interface). */
   coreProjectExport?(dest: string): Promise<BridgeResult<unknown>>;
   coreProjectClose(timeoutMs?: number): Promise<BridgeResult<unknown>>;
@@ -457,8 +469,9 @@ export function makeCoreProjectClient(
       assertCoreMutationContinuation();
       return reply;
     },
-    async saveAs(packagePath: string, replace = false): Promise<CoreCallResult<CoreSaveAsReply>> {
+    async saveAs(packagePath: string, replace = false, leaveOut = false): Promise<CoreCallResult<CoreSaveAsReply>> {
       const engine = await getEngine();
+      if (leaveOut) return parseSaveAsReply(await engine.coreProjectSaveAs(packagePath, replace, true));
       // Without `replace` the call is the old one, argument for argument.
       return parseSaveAsReply(replace ? await engine.coreProjectSaveAs(packagePath, true) : await engine.coreProjectSaveAs(packagePath));
     },

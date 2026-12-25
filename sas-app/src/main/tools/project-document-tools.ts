@@ -92,8 +92,8 @@ export const project_save_as: ToolDefinition = {
   },
   description: `Save the bound project to an EXPLICIT .sas path, bind the document to that path, and rename the project to the file's basename (standard document-app Save As). May overwrite an existing file — requires user approval.
 
-INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing). replace (boolean, optional): true replaces the project that already exists at outputPath; without it an existing project is kept and the call fails with SAVE_AS_EXISTS.
-OUTPUTS: success → { changes: { filePath, projectName, warnings, replaced? } }.`,
+INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing). replace (boolean, optional): true replaces the project that already exists at outputPath; without it an existing project is kept and the call fails with SAVE_AS_EXISTS. leaveOut (boolean, optional): true saves without files that are gone; without it the call fails with SAVE_AS_SOUNDS_MISSING and names them in changes.missing.
+OUTPUTS: success → { changes: { filePath, projectName, warnings, replaced?, fromSession?, leftOut?, undoMissing? } }.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -104,6 +104,10 @@ OUTPUTS: success → { changes: { filePath, projectName, warnings, replaced? } }
       replace: {
         type: 'boolean',
         description: 'true: replace the project that already exists at outputPath (it is deleted once the copy is open there). Without it an existing project is never touched and the call fails with SAVE_AS_EXISTS.',
+      },
+      leaveOut: {
+        type: 'boolean',
+        description: 'true: save without the files that are missing or damaged in the open project\'s folder. Pass it only after a call failed with SAVE_AS_SOUNDS_MISSING, whose changes.missing says what is lost.',
       },
     },
     required: ['outputPath'],

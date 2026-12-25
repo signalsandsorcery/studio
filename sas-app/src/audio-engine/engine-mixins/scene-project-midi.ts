@@ -372,9 +372,10 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
    * `project.saveAs {path}` (core ask C-7): copy the open package to `path` and move the document there.
    * `replace` (C-7 amendment 3) is sent only when true: the core then replaces an existing project at `path`. Only a
    * caller that holds the user's confirmation of that exact path, or a tool call that names it, may pass it.
+   * `leaveOut` likewise: save without the files that are missing (after a `SAVE_AS_SOUNDS_MISSING` that named them).
    */
-  async coreProjectSaveAs(packagePath: string, replace = false): Promise<BridgeResult<unknown>> {
-    const params = replace ? { path: packagePath, replace: true } : { path: packagePath };
+  async coreProjectSaveAs(packagePath: string, replace = false, leaveOut = false): Promise<BridgeResult<unknown>> {
+    const params = { path: packagePath, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}) };
     return this.callMethod<unknown>('project.saveAs', params, 0, CORE_SAVE_AS_TIMEOUT_MS);
   }
 

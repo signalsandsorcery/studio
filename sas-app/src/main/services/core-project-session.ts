@@ -29,6 +29,7 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { copyMadeOfOpenSong, lostFilesMessage, lostFilesOf, type LostFile } from './lost-files';
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
 import { isDriveGoneText, mayBeDriveGoneText } from '../../shared/drive-gone';
 import { isFolderClosedText } from '../../shared/folder-closed';
@@ -346,6 +347,14 @@ export interface CoreSaveResult {
   warnings?: CoreSaveWarning[];
   /** C-7 amendment 3: a Save As that took the name of an existing project (present only then). */
   replaced?: true;
+  /** `SAVE_AS_SOUNDS_MISSING`: what the song needs and is gone. The same Save As with `leaveOut` saves without it. */
+  missing?: LostFile[];
+  /** A refusal that can pass by itself (a drive that is away, a file in use). */
+  retryable?: true;
+  /** A Save As made of the open song, what it left out, and the files older Undo steps miss (each present only then). */
+  fromSession?: true;
+  leftOut?: LostFile[];
+  undoMissing?: string[];
 }
 
 /**
@@ -367,6 +376,14 @@ function tellSaveWarnings(d: CoreProjectSessionDeps, warnings: CoreSaveWarning[]
     sticky: true,
   });
   return { warnings };
+}
+
+/** A copy that was made of the open song says so once, with what it had to leave out. */
+function tellCopyMadeOfOpenSong(d: CoreProjectSessionDeps, { fromSession, leftOut, undoMissing }: Pick<CoreSaveResult, 'fromSession' | 'leftOut' | 'undoMissing'>): Pick<CoreSaveResult, 'fromSession' | 'leftOut' | 'undoMissing'> {
+  const made = { ...(fromSession ? { fromSession } : {}), ...(leftOut ? { leftOut } : {}), ...(undoMissing ? { undoMissing } : {}) };
+  const words = copyMadeOfOpenSong(made);
+  if (words !== null) toastBanner(d, { severity: leftOut || undoMissing ? 'warning' : 'info', title: 'Saved from the open song', message: words, sticky: true });
+  return made;
 }
 
 /**
@@ -2172,20 +2189,30 @@ export function coreSaveAsRefusal(): CoreSaveResult | null {
   return saveAsMayCopy(cur) ? null : { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
 }
 
-async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean): Promise<CoreSaveResult> {
+const numberOr = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+
+async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean, leaveOut: boolean): Promise<CoreSaveResult> {
   const originalBinding = currentBindingRevision();
   const mark = documentSaveMark();
   d.document?.savingAs();
-  const r = replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
+  const r = leaveOut ? await d.client.saveAs(target, replace, true) : replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
   if (!r.ok) {
     // No copy exists: re-arm the store's foreign-document check and checkpoint identity (savingAs cleared them).
     d.document?.saveAsRefused?.();
+    const details = r.details !== null && typeof r.details === 'object' ? (r.details as Record<string, unknown>) : {};
+    const retryable = details.retryable === true ? { retryable: true as const } : {};
+    if (r.errorCode === 'SAVE_AS_SOUNDS_MISSING') {
+      const missing = lostFilesOf(details.missing);
+      return { success: false, errorCode: r.errorCode, error: lostFilesMessage(missing), missing };
+    }
     const replaceWords = saveAsReplaceRefusalMessage(r.errorCode, r.details);
     const msg =
       replaceWords !== null
         ? replaceWords
         : r.errorCode === 'SAVE_AS_EXISTS'
         ? 'A project with that name already exists there.'
+        : r.errorCode === 'SAVE_AS_NO_SPACE'
+        ? diskSpaceMessage('save this copy', numberOr(details.neededBytes), numberOr(details.freeBytes))
         : r.errorCode === 'READ_ONLY'
           ? isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)
             ? saveAsAfterWriteFailedMessage(cur.readOnlyWhy, unsavedAfterWriteFailed(cur))
@@ -2196,8 +2223,12 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
               ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
               : (isDriveGoneText(r.error, process.platform) || mayBeDriveGoneText(r.error, process.platform)) && await projectFolderAway(cur.path)
                 ? 'Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again.'
-                : copyFailedMessage(r.error);
-    return { success: false, errorCode: r.errorCode, error: msg };
+                : r.errorCode === 'FILE_HELD'
+                  ? 'Nothing was saved: another program is using a file of the project. Close the other program, a sync or backup program for example, then try again.'
+                  : r.errorCode === 'FILE_UNREADABLE'
+                    ? 'Nothing was saved: a file of the project could not be read just now. Try again in a moment.'
+                    : copyFailedMessage(r.error);
+    return { success: false, errorCode: r.errorCode, error: msg, ...retryable };
   }
   const newPath = canonicalPackagePath(r.data.path);
   // S7: the project may have been closed while the copy ran; the copy stands, but nothing is re-pointed at it.
@@ -2256,6 +2287,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
     success: true, projectId: newId, bindingRevision, filePath: newPath,
     ...(r.data.replaced ? { replaced: true as const } : {}),
     ...tellSaveWarnings(d, r.data.warnings, 'Save As'),
+    ...tellCopyMadeOfOpenSong(d, r.data),
   };
 }
 
@@ -2267,7 +2299,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
  */
 export async function saveCoreProjectAs(targetPath: string, opts: SaveAsOptions = {}): Promise<CoreSaveResult> {
   const d = deps();
-  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true));
+  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true, opts.leaveOut === true));
 }
 
 /**
@@ -2278,9 +2310,11 @@ export async function saveCoreProjectAs(targetPath: string, opts: SaveAsOptions 
  */
 export interface SaveAsOptions {
   replace?: boolean;
+  /** Save without the files that are gone: only after a refusal that named them (`missing`), on the user's or the caller's word. */
+  leaveOut?: boolean;
 }
 
-async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean): Promise<CoreSaveResult> {
+async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean, leaveOut: boolean): Promise<CoreSaveResult> {
   stopBusyRetries();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
@@ -2290,7 +2324,7 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
-  return track(saveAsNow(d, cur, path.resolve(targetPath), replace));
+  return track(saveAsNow(d, cur, path.resolve(targetPath), replace, leaveOut));
 }
 
 /**

@@ -1638,8 +1638,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('engine:graphReady', handler);
     },
     /** Subscribe to project loading state changes (for spinner overlay) */
-    onProjectLoadingState: (callback: (data: { loading: boolean }) => void) => {
-      const handler = (_: unknown, data: { loading: boolean }) => callback(data);
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => {
+      const handler = (_: unknown, data: { loading: boolean; saving?: true }) => callback(data);
       ipcRenderer.on('project:loadingState', handler);
       return () => ipcRenderer.removeListener('project:loadingState', handler);
     }
@@ -3042,7 +3042,7 @@ export interface ElectronAPI {
     onPlaybackStalled: (callback: (data: { deckId: string; reason: string }) => void) => () => void;
     onProjectLoaded: (callback: (state: import('../main/services/engine-state-manager').EngineState) => void) => () => void;
     onGraphReady: (callback: (data: { graphReady: boolean }) => void) => () => void;
-    onProjectLoadingState: (callback: (data: { loading: boolean }) => void) => () => void;
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => () => void;
   };
   setup: {
     linuxSurgeSetup?: boolean;

@@ -14,6 +14,7 @@
  * The legacy tools are unchanged; these run only on a core project (the registry's core route).
  */
 
+import { copyMadeOfOpenSong } from '../../services/lost-files';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -163,19 +164,30 @@ const projectSaveAs: Handler = async (params) => {
     return fail(action, "'replace' must be true or false", 'invalid_replace', 'Pass replace=true to replace the project at outputPath, or leave it out.');
   }
   const replace = params.replace === true;
+  if (params.leaveOut !== undefined && typeof params.leaveOut !== 'boolean') {
+    return fail(action, "'leaveOut' must be true or false", 'invalid_leave_out', 'Pass leaveOut=true to save without files that are gone, or leave it out.');
+  }
+  const leaveOut = params.leaveOut === true;
   const { saveCoreProjectAs } = await import('../../services/core-project-session');
-  const r = replace ? await saveCoreProjectAs(target, { replace: true }) : await saveCoreProjectAs(target);
+  const r = replace || leaveOut
+    ? await saveCoreProjectAs(target, { ...(replace ? { replace } : {}), ...(leaveOut ? { leaveOut } : {}) })
+    : await saveCoreProjectAs(target);
   if (!r.success) {
     const hint = r.errorCode === 'SAVE_AS_EXISTS' && !replace
       ? 'Pick another path, or pass replace=true to replace the project that is there.'
-      : 'Pick another path, or fix what the message names.';
-    return fail(action, r.error ?? 'Save As failed', r.errorCode ?? 'save_as_failed', hint, r.errorCode === 'ENGINE_BUSY');
+      : r.errorCode === 'SAVE_AS_SOUNDS_MISSING'
+        ? "Put the files back into the project's folder, or pass leaveOut=true to save without them (changes.missing names each)."
+        : r.retryable ? 'Try again once what the message names is over.' : 'Pick another path, or fix what the message names.';
+    const failed = fail(action, r.error ?? 'Save As failed', r.errorCode ?? 'save_as_failed', hint, r.errorCode === 'ENGINE_BUSY' || r.retryable === true);
+    return r.missing ? { ...failed, changes: { missing: r.missing } } : failed;
   }
+  const made = copyMadeOfOpenSong(r);
   return {
     success: true,
     action,
-    message: withSaveWarnings(`${r.replaced ? 'Replaced the project' : 'Saved a copy'} at ${r.filePath ?? target}; it is the open project now.`, r.warnings),
-    changes: { filePath: r.filePath ?? target, projectId: r.projectId, ...(r.replaced ? { replaced: true } : {}), warnings: r.warnings ?? [] },
+    message: withSaveWarnings(`${r.replaced ? 'Replaced the project' : 'Saved a copy'} at ${r.filePath ?? target}; it is the open project now.${made ? ` ${made}` : ''}`, r.warnings),
+    changes: { filePath: r.filePath ?? target, projectId: r.projectId, ...(r.replaced ? { replaced: true } : {}),
+      ...(r.fromSession ? { fromSession: true } : {}), ...(r.leftOut ? { leftOut: r.leftOut } : {}), ...(r.undoMissing ? { undoMissing: r.undoMissing } : {}), warnings: r.warnings ?? [] },
     events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '', dirtyStateHandled: true })],
   };
 };

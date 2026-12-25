@@ -17,9 +17,11 @@ import React from 'react';
 
 interface ProjectLoadingOverlayProps {
   visible: boolean;
+  /** It waits for a Save As. */
+  saving?: boolean;
 }
 
-export function ProjectLoadingOverlay({ visible }: ProjectLoadingOverlayProps): React.ReactElement | null {
+export function ProjectLoadingOverlay({ visible, saving = false }: ProjectLoadingOverlayProps): React.ReactElement | null {
   if (!visible) {
     return null;
   }
@@ -31,7 +33,7 @@ export function ProjectLoadingOverlay({ visible }: ProjectLoadingOverlayProps): 
     >
       <div className="text-center">
         <div className="w-12 h-12 border-4 border-sas-accent border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-        <p className="text-sas-muted text-sm">Loading project...</p>
+        <p className="text-sas-muted text-sm">{saving ? 'Saving the project in its new place. With many sounds or a slow drive this can take some minutes.' : 'Loading project...'}</p>
       </div>
     </div>
   );

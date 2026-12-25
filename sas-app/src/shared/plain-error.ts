@@ -18,6 +18,7 @@ const REFUSED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bAnother render is in progress\b|\bThe engine is rendering\b|\bwhile the arrangement renders\b/i, 'The engine is making an audio file just now. Wait until it is done, then try again.'],
   [/^Render exception\b|\brender passed its deadline\b|\bcould not create the render graph\b/i, 'The audio could not be made. Try again.'],
   [/\bThe import of .* failed: /i, 'That file could not be brought into the project. Try again, or choose another file.'],
+  [/\bBLOB_MISSING\b/, "A file it needs is missing from the project's folder, so nothing was changed. Put the file back, then try again."],
   [/\bis frozen: /i, 'That track is frozen. Unfreeze it, then try again.'],
   [/\b(Track not found|No tracks found for scene)\b/i, 'That track is not in the song any more.'],
   [/\bScene not found\b/i, 'That scene is not in the song any more.'],
