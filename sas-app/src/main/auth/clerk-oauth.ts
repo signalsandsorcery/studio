@@ -211,7 +211,7 @@ async function exchangeCodeForToken(
     // forcing the user to re-login. Absent for legacy / no-offline_access
     // logins — fine, we just can't auto-refresh in that case.
     if (data.refresh_token) {
-      storeRefreshToken(data.refresh_token);
+      await storeRefreshToken(data.refresh_token);
       console.log('[Auth] Stored refresh token');
     }
 
@@ -258,7 +258,7 @@ export async function refreshAccessToken(): Promise<string> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async (): Promise<string> => {
-    const refreshToken = getRefreshToken();
+    const refreshToken = await getRefreshToken();
     if (!refreshToken) {
       throw new Error('No refresh token available');
     }
@@ -284,11 +284,11 @@ export async function refreshAccessToken(): Promise<string> {
       throw new Error('No id_token in refresh response');
     }
 
-    storeToken(newIdToken);
+    await storeToken(newIdToken);
     // Clerk rotates refresh tokens — persist the replacement so the NEXT
     // refresh uses the current one.
     if (data.refresh_token) {
-      storeRefreshToken(data.refresh_token);
+      await storeRefreshToken(data.refresh_token);
     }
     console.log('[Auth] Refreshed id_token via refresh_token grant');
     return newIdToken;
@@ -321,13 +321,13 @@ const TOKEN_REFRESH_SKEW_SEC = 30;
 export async function getValidAuthToken(): Promise<string | null> {
   if (process.env.CLERK_AUTH_TOKEN) return process.env.CLERK_AUTH_TOKEN;
 
-  const token = getToken();
+  const token = await getToken();
   if (!token) return null;
 
-  const exp = getTokenExpiry();
+  const exp = await getTokenExpiry();
   const now = Math.floor(Date.now() / 1000);
   const nearExpiry = exp !== null && exp - now < TOKEN_REFRESH_SKEW_SEC;
-  if (nearExpiry && getRefreshToken()) {
+  if (nearExpiry && (await getRefreshToken())) {
     try {
       return await refreshAccessToken();
     } catch (err) {

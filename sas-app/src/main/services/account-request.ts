@@ -9,7 +9,7 @@ export const accountSignedIn = async (): Promise<boolean> => !!process.env.CLERK
 
 /** Whose sign-in is kept here, also when it has run out. Null: nobody's. */
 export async function accountId(): Promise<string | null> {
-  const token = process.env.CLERK_AUTH_TOKEN || (await import('../auth/token-storage')).getToken();
+  const token = process.env.CLERK_AUTH_TOKEN || (await (await import('../auth/token-storage')).getToken());
   if (!token) return null;
   const own: unknown = token.split('.').length === 3 ? ((await import('../auth/clerk-oauth')).decodeJWT(token) as { sub?: unknown } | null)?.sub : null;
   return typeof own === 'string' && own ? own : 'account';

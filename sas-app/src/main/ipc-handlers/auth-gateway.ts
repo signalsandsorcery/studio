@@ -48,7 +48,7 @@ export function registerAuthGatewayHandlers(): void {
         const idToken = await startOAuthFlow();
 
         const { storeToken } = await import('../auth/token-storage');
-        storeToken(idToken);
+        await storeToken(idToken);
 
         console.log('[IPC] Auth token stored successfully');
 
@@ -155,7 +155,7 @@ export function registerAuthGatewayHandlers(): void {
   ipcMain.handle('auth:is-token-expired', async () => {
     try {
       const { isTokenExpired } = await import('../auth/token-storage');
-      return { expired: isTokenExpired() };
+      return { expired: await isTokenExpired() };
     } catch (error) {
       console.error('[IPC] Token expiry check failed:', error);
       return { expired: true };
