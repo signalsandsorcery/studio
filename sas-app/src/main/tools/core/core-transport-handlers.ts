@@ -58,6 +58,7 @@ import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { inOrderHeard, layerSeconds, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
+import { isSinging } from '../../../shared/sasplay/scene-pairs';
 import { coreSceneCatalog, readArrangedSong, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
@@ -1358,22 +1359,30 @@ const exportTool: CoreTransportToolHandler = async (params) => {
  * legacy export's does, and its folder is removed.
  */
 /** What the engine renders so that each scene is a file of its own: together they are the mix. */
-function sceneOutputs(tracks: CoreArrangementState['tracks'], fileOf: (index: number) => string): { sceneId: string; path: string; busKeys?: string[]; trackKeys?: string[] }[] {
-  const sceneOf = (key: string): string => key.slice(0, key.indexOf('|'));
-  const ids = [...new Set(tracks.map(({ trackKey }) => sceneOf(trackKey)))];
-  return ids.map((sceneId, index) => {
-    const own = tracks.filter(({ trackKey }) => sceneOf(trackKey) === sceneId);
-    const busKeys = [...new Set(own.flatMap(({ busKey }) => (busKey === null ? [] : [busKey])))];
-    const trackKeys = own.filter(({ busKey }) => busKey === null).map(({ trackKey }) => trackKey);
-    return { sceneId, path: fileOf(index), ...(busKeys.length ? { busKeys } : {}), ...(trackKeys.length ? { trackKeys } : {}) };
+function sceneOutputs(tracks: CoreArrangementState['tracks'], fileOf: (index: number) => string, leftOut: ReadonlySet<string> = new Set()): { sceneId: string; path: string; busKeys?: string[]; trackKeys?: string[]; exceptTrackKeys?: string[] }[] {
+  const ids = [...new Set(tracks.map(({ sceneId }) => sceneId))];
+  return ids.flatMap((sceneId, index) => {
+    const own = tracks.filter((track) => track.sceneId === sceneId);
+    const kept = own.filter(({ trackKey }) => !leftOut.has(trackKey));
+    // Without a key an output is the whole song: a scene that has nothing left gets no file.
+    if (!kept.length) return [];
+    const busKeys = [...new Set(kept.flatMap(({ busKey }) => (busKey === null ? [] : [busKey])))];
+    const trackKeys = kept.filter(({ busKey }) => busKey === null).map(({ trackKey }) => trackKey);
+    const exceptTrackKeys = own.filter(({ trackKey, busKey }) => leftOut.has(trackKey) && busKey !== null && busKeys.includes(busKey)).map(({ trackKey }) => trackKey);
+    return [{ sceneId, path: fileOf(index), ...(busKeys.length ? { busKeys } : {}), ...(trackKeys.length ? { trackKeys } : {}), ...(exceptTrackKeys.length ? { exceptTrackKeys } : {}) }];
   });
 }
+
+const singingInTheWay = (names: readonly string[]): string => {
+  const [one, it, is] = names.length > 1 ? ['them', 'they', 'are'] : ['it', 'it', 'is'];
+  return `The service that makes transitions does not take singing, and ${names.join(', ')} cannot be left out here, because other tracks share its panel. Mute ${one} in the Arranger for this and try again, or give ${one} another role if ${it} ${is} no singing. No transition was asked for.`;
+};
 
 /**
  * The song as it is in its player's file, without writing one: what a transition is made from. It takes the export's place, so
  * the two never render at once, and arrangement_export_cancel stops it as well. Throws in words.
  */
-export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal): Promise<[Int16Array, Int16Array]> {
+export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung: ReadonlySet<string> = new Set()): Promise<[Int16Array, Int16Array]> {
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error('An export is rendering. Make the transition when it has ended.');
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
@@ -1392,7 +1401,15 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
     if (never) throw Error(never);
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-song-'));
     const here = folder;
-    const outputs = sceneOutputs(stems.data.state.tracks, (index) => path.join(here, `scene-${index + 1}.wav`));
+    const { tracks, renderExcept } = stems.data.state;
+    const voices = new Map(coreSceneCatalog(t.doc.project).tracks.filter((track) => unsung.has(track.homeSceneId) && isSinging(track)).map(({ homeSceneId, id, name }) => [`${homeSceneId}|${id}`, name]));
+    // A row that is muted in the Arranger is not in the mix.
+    const singing = new Set(tracks.flatMap(({ trackKey, muted }) => (voices.has(trackKey) && !muted ? [trackKey] : [])));
+    const outputs = sceneOutputs(tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
+    if (!outputs.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
+    const inTheWay = outputs.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
+    // An engine that does not know the wish would leave the singing in without a word.
+    if (inTheWay.length && !renderExcept) throw Error(singingInTheWay([...new Set(inTheWay.map((key) => voices.get(key)!))]));
     run.phase = 'render';
     say('Mixing the song');
     const done = await runCoreRender({ outputs: outputs.map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: 0 }, {

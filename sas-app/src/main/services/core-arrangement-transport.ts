@@ -167,6 +167,8 @@ export interface CoreArrangementTrackState {
   busKey: string | null;
   missingStem: boolean;
   stemFresh: boolean;
+  /** Its row is silent in the Arranger, by its own Mute or another's Solo. */
+  muted: boolean;
 }
 
 export interface CoreMissingStem {
@@ -199,6 +201,8 @@ export interface CoreArrangementState {
   renderLock: { held: boolean; holders: number };
   /** `capabilities.seekRollIn` (S-632): a seek with `rollIn` respects the loop (C++'s seekRespectingLoop). */
   seekRollIn: boolean;
+  /** `capabilities.renderExcept`: a render's output can leave single layers of a bus out (`exceptTrackKeys`). */
+  renderExcept: boolean;
   /** `capabilities.treatments`: the placed treatments this engine plays; an engine without the list plays bar loops only. */
   treatments: readonly string[];
   /** The placed treatments the cued arrangement plays without. */
@@ -234,7 +238,7 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     if (!r || !key || !ids) continue;
     const treatments = key !== played;
     if (treatments && layers.has(key)) continue;
-    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true || (treatments && noStem.has(key)), stemFresh: treatments || r.stemFresh === true });
+    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true || (treatments && noStem.has(key)), stemFresh: treatments || r.stemFresh === true, muted: r.muted === true });
   }
   const missingStems: CoreMissingStem[] = [];
   const seen = new Set<string>();
@@ -280,6 +284,7 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     stemsLoading: o.stemsLoading === true,
     renderLock: { held: lock?.held === true, holders: num(lock?.holders) },
     seekRollIn: rec(o.capabilities)?.seekRollIn === true,
+    renderExcept: rec(o.capabilities)?.renderExcept === true,
     treatments: playable(rec(o.capabilities)?.treatments),
     treatmentsFailed: parseFailedTreatments(o.treatmentsFailed),
     busFx,

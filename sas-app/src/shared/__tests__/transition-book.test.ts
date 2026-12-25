@@ -5,8 +5,8 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { runTransitionCall } from '../../main/tools/lib/song-transition-calls';
-import { proposeTransitions, scenePairs, type TransitionScene } from '../sasplay/scene-pairs';
-import { stereoWav } from '../sasplay/song-bridge';
+import { isSinging, proposeTransitions, scenePairs, singingOf, type TransitionScene } from '../sasplay/scene-pairs';
+import { readStereoWav, stereoWav } from '../sasplay/song-bridge';
 import { writePlayerSong } from '../sasplay/player-song';
 import { TransitionBook, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
 import type { TransitionPair } from '../types/song-transitions.types';
@@ -26,16 +26,19 @@ const tone = (frames: number): [Int16Array, Int16Array] => {
 };
 
 /** The service: a tone of another height for each request, with a bar of each side around it. */
-function service(answers: (number | undefined)[] = []) {
+function service(answers: (number | undefined)[] = [], refusedWith: unknown = {}) {
+  const heard: [Int16Array, Int16Array][] = [];
   const asked: { type: string; bars: { gap: number }; gapFrames: [number, number]; chords: string[] }[] = [];
   let used = 0;
   const request = jest.fn(async (path: string, { body }: RequestInit) => {
     expect(path).toBe('/v1/lyria/transitions');
     const refusal = answers.shift();
-    if (refusal) return { ok: false, status: refusal, json: async () => ({}) } as Response;
+    if (refusal) return { ok: false, status: refusal, json: async () => refusedWith } as Response;
     const words = Buffer.from(body as Uint8Array).toString('latin1');
     const wish = JSON.parse(words.slice(words.lastIndexOf('\r\n\r\n', words.lastIndexOf('\r\n--')) + 4, words.lastIndexOf('\r\n--'))) as (typeof asked)[number];
     asked.push(wish);
+    const wav = Buffer.from(body as Uint8Array);
+    heard.push(readStereoWav(new Uint8Array(wav.subarray(wav.indexOf('RIFF'), wav.indexOf('\r\n--', wav.indexOf('RIFF'))))));
     used += 1;
     const [first, last] = [wish.gapFrames[0] - BAR, wish.gapFrames[1] + BAR];
     const side = Int16Array.from({ length: last - first }, (_, i) => Math.round(5000 * Math.sin((i * used) / 40)));
@@ -44,7 +47,7 @@ function service(answers: (number | undefined)[] = []) {
       result_sha256: 'a'.repeat(64), audio_usage_info: { daily_transitions_used: used, daily_transition_limit: 30 },
     }) } as unknown as Response;
   });
-  return { asked, request };
+  return { asked, heard, request };
 }
 
 /** What the computer keeps: it is still there for the next book. */
@@ -227,6 +230,91 @@ describe('what changes afterwards', () => {
     await calls.make([{ pair: 'v>d' }]);
     kept.files.clear();
     await expect(calls.bridges(song)).rejects.toThrow('The transition from Verse to Drop cannot be read any more');
+  });
+});
+
+describe('singing, which the service refuses', () => {
+  const [BAND, VOICE] = [100, 1000];
+  /** How strong a tone of this height is in it. */
+  const strength = (side: Int16Array, hertz: number): number => {
+    const [sin, cos] = [Math.sin, Math.cos].map((wave) => side.reduce((sum, value, i) => sum + value * wave((2 * Math.PI * hertz * i) / RATE), 0));
+    return (2 * Math.hypot(sin, cos)) / side.length;
+  };
+  const mixed = (voice: boolean): [Int16Array, Int16Array] => {
+    const side = Int16Array.from({ length: song.sections.length * 2 * BAR + 5000 }, (_, i) => Math.round(1500 * Math.sin((2 * Math.PI * BAND * i) / RATE) + (voice ? 9000 * Math.sin((2 * Math.PI * VOICE * i) / RATE) : 0)));
+    return [side, side.slice()];
+  };
+  const sungDrop = (): void => {
+    song.scenes = [{ ...VERSE, files: ['Old record'] }, { ...DROP, singing: 'some' }, BREAK, OUTRO];
+    sound.mockImplementation(async (_cuts, _say, _signal, unsung) => mixed(!unsung));
+  };
+
+  it.each<[string, Parameters<typeof isSinging>[0], boolean]>([
+    ['the voice panel, whatever its role', { panelId: '@signalsandsorcery/text2voice-generator', role: 'lead' }, true],
+    ['the vocals panel', { panelId: '@signalsandsorcery/synthv-generator' }, true],
+    ['a role', { panelId: '@signalsandsorcery/loops', role: 'Vocals' }, true],
+    ['split off from a file', { panelId: '@signalsandsorcery/stems', name: 'Chorus (vocals)' }, true],
+    ['only a name', { role: 'pads', name: 'Vocal pad' }, false],
+    ['nothing said', { name: 'Take 1' }, false],
+  ])('is known by %s', (_, track, sings) => expect(isSinging(track)).toBe(sings));
+
+  it('of a scene is some of it, all of it or none, and the other sound files are named', () => {
+    const [voice, file, notes] = [{ role: 'vocals', name: 'Ann', file: true }, { name: 'Take 1', file: true }, { name: 'Bass', file: false }];
+    expect([[voice, file, notes], [voice], [file, notes], []].map(singingOf)).toEqual([{ singing: 'some', files: ['Take 1'] }, { singing: 'only', files: [] }, { files: ['Take 1'] }, { files: [] }]);
+  });
+
+  it('is not in what is sent, and is in what the musician listens to', async () => {
+    sungDrop();
+    const answers = service();
+    const calls = book(disk(), answers);
+    const reply = await calls.make([{ pair: 'v>d' }, { pair: 'v>b' }]);
+    if (!reply.ok) throw Error(reply.error);
+    expect([...sound.mock.calls.map(([, , , unsung]) => unsung && [...unsung])]).toEqual([['d'], undefined]);
+    const [[first], [second]] = answers.heard;
+    expect(strength(first.subarray(0, 2 * BAR), BAND)).toBeCloseTo(1500, -1);
+    expect(strength(first.subarray(0, 2 * BAR), VOICE)).toBeLessThan(5);
+    expect(strength(second.subarray(0, 2 * BAR), VOICE)).toBeCloseTo(9000, -1);
+    const listen = await calls.sound(reply.data.made[0].option);
+    if (!listen.ok) throw Error(listen.error);
+    expect(strength(readStereoWav(listen.data)[0].subarray(0, 2 * BAR), VOICE)).toBeCloseTo(9000, -1);
+  });
+
+  it('counts for the level: what comes back is held against the song as it is heard', async () => {
+    sungDrop();
+    const calls = book(disk(), service());
+    await calls.make([{ pair: 'v>d' }]);
+    // Louder than the band alone and softer than the song: it stays as it came.
+    expect((await calls.bridges(song)).bridges.get('v>d')!.provenance).not.toHaveProperty('approveGainDb');
+  });
+
+  it.each<[string, () => void]>([
+    ['its tracks say so', () => { song.scenes = [VERSE, { ...DROP, singing: 'only' }, BREAK]; }],
+    ['nothing sounds without it', () => { sungDrop(); sound.mockImplementation(async (_cuts, _say, _signal, unsung) => { const mix = mixed(true); if (unsung) mix.forEach((side) => side.fill(0, 2 * BAR)); return mix; }); }],
+  ])('alone in a scene: nothing is sent (%s)', async (_, how) => {
+    how();
+    const answers = service();
+    expect(await book(disk(), answers).make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'ONLY_SINGING', error: expect.stringMatching(/^Drop has nothing but singing here/) });
+    expect(answers.request).not.toHaveBeenCalled();
+  });
+
+  it('alone in a scene leaves the other ways: all that are missing are made without that one', async () => {
+    song.scenes = [VERSE, DROP, { ...BREAK, singing: 'only' }];
+    const calls = book(disk(), service());
+    const list = await calls.list();
+    expect(list.ok && list.data.pairs.map(({ from, to, blocked }) => `${from}>${to}${blocked ? ' no' : ''}`)).toEqual(['Verse>Drop', 'Verse>Break no', 'Drop>Verse', 'Drop>Break no', 'Break>Verse no', 'Break>Drop no']);
+    expect(await runTransitionCall(calls, 'generate_transition_options', { missing: true, count: 2 })).toMatchObject({ success: true, changes: { missing: 0 } });
+  });
+
+  it('that nobody has named: the refusal says so, with the files it may be in, and the try is counted', async () => {
+    sungDrop();
+    const calls = book(disk(), service([undefined, 422], { detail: 'Lyria declined this prompt (content filter)' }));
+    await calls.make([{ pair: 'v>d' }]);
+    expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringMatching(/does not take singing.*Mute it in the Arranger, then try again: Old record\. This try counts/) });
+    expect(await calls.list()).toMatchObject({ data: { left: 28 } });
+  });
+
+  it('is not blamed for a request of the wrong form', () => {
+    for (const error of ['invalid_transition_request', 'context_mismatch']) expect(transitionRefusal(422, { detail: { error, message: 'content filter' } })).toMatch(/another kind/);
   });
 });
 

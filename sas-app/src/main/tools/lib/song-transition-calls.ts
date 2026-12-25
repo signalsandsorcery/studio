@@ -33,7 +33,7 @@ OUTPUTS: { changes: { pairs: [{ id, from, to, inSong (how often the song goes th
       'sas run generate_transition_options -p from=Verse -p to=Drop -p type=breakdown -p bars=4',
       'sas run generate_transition_options -p missing=true -p count=6',
     ],
-    description: `Have the account's service make a transition for one way between two scenes, or for every way that has none (missing=true). It is made from the end of the first scene and the start of the second, which are sent. Each one that is made uses up one of the account's transitions for the day, also when it is not taken, and is chosen at once. Without a type the first proposal of list_transition_pairs is made.
+    description: `Have the account's service make a transition for one way between two scenes, or for every way that has none (missing=true). It is made from the end of the first scene and the start of the second, which are sent without the singing: the tracks of the two voice panels and those with the role vocals. Each one that is made uses up one of the account's transitions for the day, also when it is not taken, and is chosen at once. Without a type the first proposal of list_transition_pairs is made.
 COST: with missing=true pass count, the number that will be made. Without it, or with another number, nothing is made and the answer says how many it would be.
 INPUTS: pair, or from and to; or missing=true with count. type (${TRANSITION_TYPES.join(' | ')}), bars (1, 2 or 4).
 OUTPUTS: { changes: { made: [{ pair, option }], pairs, missing, left } }. When one fails, those before it stay.`,

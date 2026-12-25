@@ -5,10 +5,10 @@
  * On the way from one scene to another it can have a transition that the account's service made (the Transitions tab); the
  * Arranger itself does not play those. The player has no code for alternatives, so nothing here writes them.
  */
-import type { SceneCatalog } from '@signalsandsorcery/arranger-contract';
+import { silentTracks, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
 import { makeMaster } from '../../shared/audio/master';
 import { pieceName, writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
-import { hasDrums, type TransitionScene } from '../../shared/sasplay/scene-pairs';
+import { hasDrums, isSinging, singingOf, type TransitionScene } from '../../shared/sasplay/scene-pairs';
 import { TransitionBook, type TransitionSong, type TransitionStore } from '../../shared/sasplay/transition-book';
 import type { ArrangementIpcReply } from '../../shared/types/arrangement-editor.types';
 import { MOST_SONG_BYTES, type PublishedSong, type PublishedSongState, type SongPublishing, type SongPublishRequest } from '../../shared/types/song-publish.types';
@@ -112,9 +112,16 @@ const fail = (error: string, errorCode?: string): { ok: false; error: string; er
 
 type Sound = [Int16Array, Int16Array];
 
+const named = ({ pluginId, role, name }: SongPlan['layers'][number]['track']): { panelId: string; role?: string | null; name: string } => ({ panelId: pluginId, role, name });
+/** These scenes without the tracks that sing. As with one panel alone, what the others duck to stays. */
+const withoutSinging = (plan: SongPlan, scenes: ReadonlySet<string>): SongPlan =>
+  ({ ...plan, layers: plan.layers.filter(({ track }) => !scenes.has(track.sceneId) || !isSinging(named(track))) });
+
 /** What the song is, for its transitions. */
 export function transitionSong(plan: SongPlan, { scenes, tracks }: SceneCatalog): Omit<TransitionSong, 'sound'> {
   const { markers } = plan.lowered;
+  // Silent in the Arranger: not in the song.
+  const silent = new Set<string>(plan.project.arrangement ? silentTracks(plan.project.arrangement, { tracks }) : []);
   return {
     projectId: plan.project.projectId, bpm: plan.bpm,
     sections: songPieces(plan, plan.frames).map(({ start, end, bar }, index) => ({ sceneId: markers[index].sceneId, meter: markers[index].meter, start, end: Math.min(end, plan.frames), bar })),
@@ -125,6 +132,7 @@ export function transitionSong(plan: SongPlan, { scenes, tracks }: SceneCatalog)
       return {
         id, name, layers: own.length, drums: hasDrums(own), key: scene?.key ? `${scene.key.tonic} ${scene.key.mode}` : 'C major',
         chords: (scene?.chords ?? []).filter((_, beat) => beat % beats === 0),
+        ...singingOf(plan.layers.filter(({ track }) => track.sceneId === id && !silent.has(track.id)).map(({ track }) => ({ ...named(track), file: track.contentType !== 'midi' }))),
         content: JSON.stringify([scene, plan.layers.filter(({ track }) => track.sceneId === id).map(({ track }) => [track, stemInputs(track)])]),
       };
     }),
@@ -147,7 +155,7 @@ export class BrowserSongPublish implements SongPublishing {
         if (!read.ok) return read;
         const { project, catalog, bpm } = read.data;
         const plan = this.plan(project, catalog, bpm, RATE);
-        return { ok: true, data: { ...transitionSong(plan, catalog), sound: (cuts, progress, signal) => this.sound(plan, cuts, (_, message) => progress(message), signal) } };
+        return { ok: true, data: { ...transitionSong(plan, catalog), sound: (cuts, progress, signal, unsung) => this.sound(unsung ? withoutSinging(plan, unsung) : plan, cuts, (_, message) => progress(message), signal) } };
       },
     });
   }

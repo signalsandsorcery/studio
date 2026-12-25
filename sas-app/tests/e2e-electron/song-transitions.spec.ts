@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { ElectronApplication } from '@playwright/test';
-import { arrangeSong } from './arranged';
+import { arrangement, arrangeSong } from './arranged';
+import { decodeFlac } from '../../src/main/services/arranger/__tests__/flac-decode-fixture';
 import { expect, test } from './fixtures/electron-fixture';
+import { howMuch } from '../e2e-web/helpers/song-by-ear';
 import { isolated } from './isolated-profile';
 import { readSong, spoiled } from './player-file';
-import { allow, settled, tool } from './tones';
+import { allow, panel, settled, tone, tool } from './tones';
+
+const SINGERS = '@signalsandsorcery/text2voice-generator';
 
 type Pair = { from: string; to: string; proposals: { type: string }[]; made: { id: string; changed?: true }[]; chosen: string | null };
 
@@ -14,11 +18,13 @@ const BAR = 96_000; // frames at 120 BPM
 const service = (app: ElectronApplication): Promise<void> => app.evaluate((_, bar) => {
   const real = globalThis.fetch;
   const asked: number[] = (globalThis as unknown as { asked: number[] }).asked = [];
+  const sent: string[] = (globalThis as unknown as { sent: string[] }).sent = [];
   process.env.CLERK_AUTH_TOKEN = 'stand-in';
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.endsWith('/lyria/transitions')) return url.startsWith('http://127.0.0.1') ? real(input, init) : new Response('{}', { status: 404 });
     const words = Buffer.from(init!.body as Uint8Array).toString('latin1');
+    sent.push(Buffer.from(init!.body as Uint8Array).toString('base64'));
     const end = words.lastIndexOf('\r\n--');
     const { gapFrames: [from, to] } = JSON.parse(words.slice(words.lastIndexOf('\r\n\r\n', end) + 4, end)) as { gapFrames: [number, number] };
     const [first, last] = [from - bar, to + bar], frames = last - first;
@@ -82,5 +88,41 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
     expect((await exported('Deleted by hand')).transitions, 'deleted in the tab').toBe(1);
     await expect(page.getByTestId('transition-problem')).toHaveCount(0);
+  });
+
+  test('the singing of a scene is not in what the service hears, and is in the song file', async ({ page, electronApp }, info) => {
+    test.setTimeout(120_000);
+    await allow(electronApp);
+    const [BAND, VOICE] = [600, 1700];
+    await tool(page, 'plugin_enable', { pluginId: SINGERS });
+    await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool', async (name, sceneId) => {
+      if (name !== 'B') return;
+      const file = info.outputPath('voice.wav');
+      writeFileSync(file, tone(VOICE, 0.1));
+      const { id } = await panel(page, SINGERS, sceneId, 'createTrack', { name: 'Ann', role: 'lead' }) as { id: string };
+      await panel(page, SINGERS, sceneId, 'setTrackInstrumentSampler', id, { name: 'Ann', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+      await panel(page, SINGERS, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] });
+    });
+    await tool(page, 'set_musical_context', { bpm: 120 });
+    await service(electronApp);
+    const before = await arrangement(page);
+    await settled(page, 'generate_transition_options', { from: 'A', to: 'B' });
+    expect(await arrangement(page), 'nothing was muted or changed for it').toEqual(before);
+
+    const body = Buffer.from((await electronApp.evaluate(() => (globalThis as unknown as { sent: string[] }).sent))[0]!, 'base64');
+    const { gapFrames: [, back] } = JSON.parse(/\{.*\}/.exec(body.subarray(-2000).toString('latin1'))![0]) as { gapFrames: [number, number] };
+    const wav = body.subarray(body.indexOf('RIFF') + 44);
+    const heard = Float32Array.from({ length: BAR }, (_, i) => wav.readInt16LE((back + i) * 4) / 32768);
+    expect(howMuch(heard, BAND, 48_000), 'the other track of the scene is there').toBeGreaterThan(0.01);
+    expect(howMuch(heard, VOICE, 48_000), 'the voice is not').toBeLessThan(0.0005);
+
+    const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'Sung', outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
+    expect(sasplay.transitions).toBe(1);
+    const { manifest, files } = readSong(readFileSync(sasplay.path));
+    const scene = Object.values(manifest.song.scenes).find(({ displayName }) => displayName === 'B')!;
+    const flac = info.outputPath('b.flac');
+    writeFileSync(flac, files.get(manifest.assets[scene.asset]!.path)!);
+    const [left] = decodeFlac(flac).samples;
+    expect(howMuch(Float32Array.from({ length: BAR }, (_, i) => left![i]! / 32768), VOICE, 48_000), 'the song has it').toBeGreaterThan(0.01);
   });
 });

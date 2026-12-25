@@ -5,9 +5,10 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { silentTracks } from '@signalsandsorcery/arranger-contract';
 import { getConsistentUserDataPath } from '../../../shared/paths';
 import { retryOnBusy } from '../../../shared/retry-fs';
-import { hasDrums, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
+import { hasDrums, singingOf, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
 import { TransitionBook, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { GATEWAY_URL } from '../../../shared/types/gateway-client.types';
@@ -15,7 +16,7 @@ import type { StempackTimelineInput } from '../../services/arranger/stempack-exp
 import { piecesOf } from '../../services/arranger/player-song-export';
 import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget, type CoreArrangementTarget } from '../../services/core-arrangement-transport';
-import { coreSceneCatalog } from '../../services/core-arrangement-doc';
+import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
 import { coreScenes } from '../../services/core-document';
 import { coreMusicalContextFor } from '../../services/core-musical-context';
 import { generationSignal } from '../../services/generations';
@@ -26,7 +27,7 @@ import { madeAnswer, runTransitionCall, transitionWishes, TRANSITION_TOOLS } fro
 const ANSWER_MS = 180_000;
 
 /** What the open song is, for its transitions. */
-export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackTimelineInput): Omit<TransitionSong, 'sound'> {
+export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackTimelineInput, silent: ReadonlySet<string> = new Set()): Omit<TransitionSong, 'sound'> {
   const { pieces } = piecesOf(timeline, new Map());
   const played = timeline.sections.filter(({ lengthBars }) => lengthBars > 0);
   const { scenes, tracks } = coreSceneCatalog(t.doc.project);
@@ -43,6 +44,7 @@ export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackT
         key: `${context?.key ?? 'C'} ${context?.mode ?? 'major'}`,
         chords: chords.length ? Array.from({ length: scene.lengthBars }, (_, index) => chords.find(({ startQn, endQn }) => startQn <= index * bar && index * bar < endQn)?.symbol ?? '') : [],
         content: JSON.stringify(scene),
+        ...singingOf(own.filter(({ id }) => !silent.has(id)).map((track) => ({ ...track, file: !!scene.tracks.find(({ id }) => id === String(track.id))?.audioClips.length }))),
       };
     }),
   };
@@ -95,7 +97,10 @@ export const coreTransitionHost: TransitionHost = {
     const t = target.target;
     const timeline = await coreSongTimeline(t);
     if (!timeline.ok) return { ok: false, error: timeline.error };
-    return { ok: true, data: { ...coreTransitionSong(t, timeline.data), sound: (cuts, say, signal) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal) } };
+    const read = await readCoreArrangement();
+    // Silent in the Arranger: not in the song.
+    const silent = new Set<string>(read.ok ? silentTracks(read.data.doc, read.data.catalog) : []);
+    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), sound: (cuts, say, signal, unsung) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung) } };
   },
 };
 export const coreSongTransitions = new TransitionBook(coreTransitionHost);

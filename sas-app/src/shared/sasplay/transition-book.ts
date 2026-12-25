@@ -7,7 +7,7 @@ import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
 import type { SceneTransitions, TransitionOption, TransitionPair, TransitionPairList, TransitionProgress, TransitionsMade, TransitionWish } from '../types/song-transitions.types';
 import { toErrorMessage } from '../utils/error-message';
 import { fits, proposeTransitions, scenePairs, type ScenePair, type TransitionScene, type TransitionSection } from './scene-pairs';
-import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, readBridge, readStereoWav, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
+import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
 
 const RATE = 48_000;
 /** Hits farther from the beat than this are heard as late or early. */
@@ -21,8 +21,11 @@ export interface TransitionSong {
   sections: TransitionSection[];
   /** All scenes of the project. */
   scenes: TransitionScene[];
-  /** The song as loud as in its file, in 16 bits at 48 kHz. At each of the `cuts` it begins anew: nothing before it rings on. */
-  sound(cuts: readonly number[], progress: (message: string) => void, signal: AbortSignal): Promise<Sound>;
+  /**
+   * The song as loud as in its file, in 16 bits at 48 kHz. At each of the `cuts` it begins anew: nothing before it rings on.
+   * The scenes in `unsung` are mixed without their singing; what they had of it is in no effect either.
+   */
+  sound(cuts: readonly number[], progress: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>): Promise<Sound>;
 }
 
 /** Where the made ones are kept, beside the project: they are not in its file. */
@@ -49,12 +52,20 @@ const WORDS = {
   lost: 'The connection broke before the transition arrived. It may count as one of your day. Try again.',
   used: 'You have made as many transitions as one day allows. Try again tomorrow.',
   refused: 'The service did not make this transition. Try another kind.',
+  onlySinging: (scene: string): string => `${scene} has nothing but singing here, and the service that makes transitions does not take singing.`,
+  heardSinging: (files: readonly string[]): string => `The service refused this music. It does not take singing, so singing in a sound file or a recording is the likely reason.${
+    files.length ? ` Mute ${files.length > 1 ? 'the one that sings' : 'it'} in the Arranger, then try again: ${files.slice(0, 4).join(', ')}.` : ''} This try counts as one of your day.`,
   stopped: 'You stopped waiting. The transition may still count as one of your day.',
   busy: 'Transitions are being made already. Wait for them, or stop them.',
 };
 
+/** Did the service refuse what it heard? The wrong form of a request is a 422, too, and that one says so with a code. */
+const isContentRefusal = (status: number, answer: unknown): boolean =>
+  status === 422 && isObject(answer) && typeof answer.detail === 'string' && /content filter/i.test(answer.detail);
+
 /** What an answer without a transition means. */
-export function transitionRefusal(status: number): string {
+export function transitionRefusal(status: number, answer?: unknown, files: readonly string[] = []): string {
+  if (isContentRefusal(status, answer)) return WORDS.heardSinging(files);
   if (status === 401 || status === 403) return WORDS.signIn;
   if (status === 429) return WORDS.used;
   return status >= 500 || status === 404 ? WORDS.noService : WORDS.refused;
@@ -95,6 +106,8 @@ function readPairs(text: string | null): Pairs {
 }
 
 const fail = (error: string, errorCode?: string): { ok: false; error: string; errorCode?: string } => ({ ok: false, error, errorCode });
+/** The scene of the two that would be silent without its singing. */
+const voiceAlone = ({ from, to }: ScenePair): TransitionScene | undefined => [from, to].find(({ singing }) => singing === 'only');
 const heardName = (id: string): string => `${id}-heard`;
 
 export class TransitionBook implements SceneTransitions {
@@ -145,8 +158,9 @@ export class TransitionBook implements SceneTransitions {
     const list = await Promise.all(scenePairs(song.sections, song.scenes, song.bpm).map(async (pair): Promise<TransitionPair> => {
       const { all, chosen } = this.fitting(pairs, pair);
       const now = all.length ? await around(song, pair) : '';
+      const alone = voiceAlone(pair);
       const made = all.map(({ id, type, bars, note, around: then }): TransitionOption => ({ id, type, bars, ...(note ? { note } : {}), ...(then === now ? {} : { changed: true as const }) }));
-      return { id: pair.id, from: pair.from.name, to: pair.to.name, inSong: pair.inSong, blocked: pair.blocked, bars: pair.bars, proposals: proposeTransitions(pair.from, pair.to, pair.bars), made, chosen: chosen?.id ?? null };
+      return { id: pair.id, from: pair.from.name, to: pair.to.name, inSong: pair.inSong, blocked: pair.blocked ?? (alone && WORDS.onlySinging(alone.name)), bars: pair.bars, proposals: proposeTransitions(pair.from, pair.to, pair.bars), made, chosen: chosen?.id ?? null };
     }));
     const notInSong = song.scenes.filter(({ id }) => !song.sections.some(({ sceneId }) => sceneId === id)).map(({ name }) => name);
     return { projectId: song.projectId, pairs: list, notInSong, left: this.left, signedIn: await this.host.signedIn() };
@@ -244,23 +258,38 @@ export class TransitionBook implements SceneTransitions {
       const usable = way.bars.filter((count) => fits(kind, count));
       const count = bars ?? (usable.includes(2) ? 2 : usable[0]);
       if (!usable.includes(count)) return fail(`${way.from.name} to ${way.to.name}: a transition of this kind can have ${usable.join(' or ') || 'no'} bars here.`, 'BARS');
+      const voice = voiceAlone(way);
+      if (voice) return fail(`${WORDS.onlySinging(voice.name)} Nothing was sent.`, 'ONLY_SINGING');
       orders.push({ way, type: kind, bars: count });
     }
     if (!orders.length) return fail('Say which transitions to make.', 'NO_WISH');
     const made: { pair: string; option: string }[] = [];
     // Mixed once for all of them. It is not kept for a later call: until then any level may have changed.
     let mix: Promise<Sound> | undefined;
+    let unsungMix: Promise<Sound> | undefined;
+    const cuts = song.sections.slice(1).map(({ start }) => start);
+    const unsung = new Set(orders.flatMap(({ way: { from, to } }) => [from, to]).flatMap(({ id, singing }) => (singing ? [id] : [])));
     for (const { way, type, bars } of orders) {
       const say = (message: string): void => { if (!signal.aborted) for (const watch of this.watchers) watch({ pair: way.id, message, done: made.length, of: orders.length }); };
-      const reply = await this.makeOne(song, () => (mix ??= song.sound(song.sections.slice(1).map(({ start }) => start), say, signal)), way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
+      const mixes = {
+        heard: () => (mix ??= song.sound(cuts, say, signal)),
+        unsung: () => (unsungMix ??= song.sound(cuts, say, signal, unsung)),
+      };
+      const reply = await this.makeOne(song, mixes, way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
       if (!reply.ok) return made.length ? { ...reply, error: `${made.length} of ${orders.length} were made. ${reply.error}` } : reply;
       made.push({ pair: way.id, option: reply.data });
     }
     return { ok: true, data: { list: await this.listOf(song), made } };
   }
 
-  private async makeOne(song: TransitionSong, mixed: () => Promise<Sound>, way: ScenePair, type: TransitionType, bars: number, say: (message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<string>> {
-    const context = bridgeContext(await mixed(), way.place, bars);
+  private async makeOne(song: TransitionSong, mixes: { heard(): Promise<Sound>; unsung(): Promise<Sound> }, way: ScenePair, type: TransitionType, bars: number, say: (message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<string>> {
+    const sung = way.from.singing || way.to.singing;
+    // What the service hears. All that it could be refused for comes before the request.
+    const context = bridgeContext(await (sung ? mixes.unsung() : mixes.heard()), way.place, bars);
+    // What the listener hears around it: its level is held against that, and that is what the musician listens to.
+    const heard = sung ? bridgeContext(await mixes.heard(), way.place, bars) : context;
+    const empty = way.from.singing && isSilent(context, 'before') ? way.from : way.to.singing && isSilent(context, 'after') ? way.to : null;
+    if (empty) return fail(`${WORDS.onlySinging(empty.name)} Nothing was sent.`, 'ONLY_SINGING');
     const home = way.from.key.replace(/^(\S+)\s*(min)?.*$/i, (_, tonic: string, minor?: string) => tonic + (minor ? 'm' : ''));
     const { chords } = way.from;
     const { contentType, body } = await bridgeRequest(context, {
@@ -281,12 +310,16 @@ export class TransitionBook implements SceneTransitions {
     const answer: unknown = await response.json().catch(() => null);
     if (!response.ok || !isObject(answer)) {
       console.warn('[transitions] none made', response.status);
-      return fail(transitionRefusal(response.ok ? 502 : response.status), response.status === 429 ? 'DAILY_LIMIT' : undefined);
+      if (isContentRefusal(response.status, answer)) {
+        if (this.left !== null) this.left = Math.max(0, this.left - 1);
+        return fail(transitionRefusal(response.status, answer, [...new Set([way.from, way.to].flatMap(({ files = [] }) => files))]), 'CONTENT_REFUSED');
+      }
+      return fail(transitionRefusal(response.ok ? 502 : response.status, answer), response.status === 429 ? 'DAILY_LIMIT' : undefined);
     }
     const usage = isObject(answer.audio_usage_info) ? answer.audio_usage_info : {};
     const left = Number(usage.daily_transition_limit) - Number(usage.daily_transitions_used);
     if (Number.isFinite(left)) this.left = Math.max(0, left);
-    const { bridge, quiet, offMs } = await readBridge(answer, context, (60 * RATE) / song.bpm, new Date());
+    const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date());
     const notes = [
       ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
       ...(quiet ? ['Much quieter than its scenes.'] : []),
@@ -294,7 +327,7 @@ export class TransitionBook implements SceneTransitions {
     this.count += 1;
     const id = `transition-${Date.now().toString(36)}-${this.count}`;
     const { store } = this.host;
-    const places: [string, string] = [await store.write(id, stereoWav(bridge.channels)), await store.write(heardName(id), bridgeAudition(context, bridge, way.place.bar))];
+    const places: [string, string] = [await store.write(id, stereoWav(bridge.channels)), await store.write(heardName(id), bridgeAudition(heard, bridge, way.place.bar))];
     const pairs = await this.of(song.projectId);
     pairs.set(way.id, {
       all: [...pairs.get(way.id)?.all ?? [], { id, type, bars, bar: way.place.bar, around: await around(song, way), note: notes.join(' ') || undefined, provenance: bridge.provenance, places }],

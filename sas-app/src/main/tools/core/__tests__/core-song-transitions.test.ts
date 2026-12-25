@@ -42,7 +42,7 @@ const BAR = 57_600;
 const realFetch = global.fetch;
 let dir: string;
 let fake: FakeCoreTransport;
-let outputs: { path: string; busKeys?: string[]; trackKeys?: string[] }[];
+let outputs: { path: string; busKeys?: string[]; trackKeys?: string[]; exceptTrackKeys?: string[] }[];
 let service: jest.Mock<(url: string, init: RequestInit) => Promise<Response>>;
 
 async function ended(answer: OperationResult): Promise<{ status: string; result?: unknown; error?: string }> {
@@ -231,4 +231,51 @@ describe('transitions between the scenes, by command', () => {
     try { expect(await coreTransitionHost.signedIn()).toBe(true); }
     finally { delete process.env.CLERK_AUTH_TOKEN; }
   }, 60_000);
+
+  describe('with singing in the chorus', () => {
+    const [BUS, BAND, VOICE] = ['aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+    /** The chorus has a band and a voice, on one bus or each by itself. */
+    const chorus = (busId: string | null, tracks: ('band' | 'voice')[] = ['band', 'voice']): string => {
+      const { scene } = coreScenes(activeCoreDocument()!.doc.project)[1];
+      const like = scene.tracks[0];
+      Object.assign(scene, { tracks: tracks.map((kind) => ({ ...like, id: kind === 'band' ? BAND : VOICE, name: kind === 'band' ? 'Band' : 'Ann', role: kind === 'band' ? 'pads' : 'vocals', meta: {}, busId, audioClips: [], altGroupId: undefined })) });
+      return scene.id;
+    };
+    const rendered = () => fake.calls.flatMap(({ method, params }) => (method === 'arrangement.renderStart' ? [(params as { outputs: typeof outputs }).outputs] : []));
+    const make = async () => (await ended(await H.generate_transition_options({ from: 'Verse', to: 'Chorus' }))).error;
+
+    it('a voice by itself is left out of what the transition is made from, and stays in the song', async () => {
+      const scene = chorus(null);
+      expect(await make()).toBeUndefined();
+      const [unsung, whole] = rendered().map((all) => all.map(({ busKeys = [], trackKeys = [] }) => [...busKeys, ...trackKeys]).filter((keys) => keys.some((key) => key.startsWith(scene))));
+      expect([unsung, whole]).toEqual([[[`${scene}|${BAND}`]], [[`${scene}|${BAND}`, `${scene}|${VOICE}`]]]);
+      expect(rendered().flat().some(({ exceptTrackKeys }) => exceptTrackKeys)).toBe(false);
+      expect((await exported()).sasplay.transitions).toBe(1);
+      expect(outputs.flatMap(({ trackKeys = [] }) => trackKeys)).toContain(`${scene}|${VOICE}`);
+    }, 60_000);
+
+    it('a voice beside others on a bus is left out by an engine that can; with an older one nothing is sent, and it is said which track stands in the way', async () => {
+      const scene = chorus(BUS);
+      const before = await make();
+      expect(before).toMatch(/does not take singing, and Ann cannot be left out here.*Mute it in the Arranger.*another role/);
+      expect([rendered().length, service.mock.calls.length]).toEqual([0, 0]);
+      fake.renderExcept = true;
+      expect(await make()).toBeUndefined();
+      expect(rendered().map((all) => all.filter(({ busKeys = [] }) => busKeys.some((key) => key.startsWith(scene))).map(({ exceptTrackKeys }) => exceptTrackKeys))).toEqual([[[`${scene}|${VOICE}`]], [undefined]]);
+    }, 60_000);
+
+    it('a voice that is muted in the Arranger stands in nobody\'s way', async () => {
+      chorus(BUS);
+      fake.mutedRows.add(VOICE);
+      expect(await make()).toBeUndefined();
+      expect(service).toHaveBeenCalledTimes(1);
+    }, 60_000);
+
+    it('a voice alone: nothing is rendered or sent', async () => {
+      chorus(null, ['voice']);
+      const answer = await H.generate_transition_options({ from: 'Verse', to: 'Chorus' });
+      expect(answer.success ? (await ended(answer)).error : answer.message).toMatch(/^Chorus has nothing but singing here/);
+      expect([rendered().length, service.mock.calls.length]).toEqual([0, 0]);
+    });
+  });
 });

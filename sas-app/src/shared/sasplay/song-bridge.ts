@@ -116,6 +116,12 @@ export function bridgeContext(song: Stereo, { start, at, next, end, bar }: SongP
   return { bars: { before, gap: gapBars, after }, gap, channels };
 }
 
+/** Is there nothing to hear on this side of the gap? */
+export function isSilent({ gap, channels }: BridgeContext, side: 'before' | 'after'): boolean {
+  const [from, to] = side === 'before' ? [0, gap[0]] : [gap[1], channels[0].length];
+  return channels.every((channel) => channel.subarray(from, to).every((value) => Math.abs(value) < 16));
+}
+
 /** "A:min7" as the service reads it: "Am7". What it would not know is the plain triad, and no chord is null. */
 export function chordForService(chord: string): string | null {
   const [, root, quality] = /^([A-G][#b]?):?([^/]*)/.exec(chord.trim()) ?? [];

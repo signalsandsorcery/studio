@@ -19,6 +19,10 @@ function strength(samples: ArrayLike<number>, from: number, length: number, hert
   return last * last + before * before - turn * last * before;
 }
 
+/** The amplitude of a tone of this height among others: 1 is a full one. */
+export const howMuch = (samples: ArrayLike<number>, hertz: number, rate: number): number =>
+  (4 * Math.sqrt(strength(samples, 0, samples.length, hertz, rate))) / samples.length;
+
 /** The parts in the order they are heard, each known by a pitch of its own. A piece shorter than a quarter of a second is the join itself. */
 export function partsHeard(samples: ArrayLike<number>, pitches: Record<string, number>, rate = 48_000): HeardPart[] {
   const [length, step] = [Math.round(LOOK * rate), Math.round(STEP * rate)];

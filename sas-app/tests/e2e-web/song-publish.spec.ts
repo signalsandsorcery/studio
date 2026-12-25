@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { readSong, spoiled } from '../e2e-electron/player-file';
 import { asked, transition } from './helpers/pretended-services';
+import { howMuch } from './helpers/song-by-ear';
 import { launchStudio, startArrangement } from './helpers/studio-harness';
 
 const BASS = '@signalsandsorcery/bass-generator';
@@ -39,11 +40,11 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
   return seen;
 }
 
-/** Two scenes with a bass, arranged one after the other, and the dialog open. */
-async function open(page: Page, url: string, signedIn = true): Promise<void> {
+/** Two scenes with a bass, arranged one after the other, and the dialog open. With `voice` someone sings that note in the second. */
+async function open(page: Page, url: string, signedIn = true, voice?: number): Promise<void> {
   if (signedIn) await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await launchStudio(page, { url, e2eTestMode: true });
-  await page.evaluate(async (bass) => {
+  await page.evaluate(async ([bass, voice]) => {
     const { pluginHost, projectBinding } = (window as unknown as Lab).electronAPI;
     const first = (await projectBinding.getCurrentProject()).project.activeSceneId;
     const { sceneId: second } = await projectBinding.createScene('Drop');
@@ -51,7 +52,10 @@ async function open(page: Page, url: string, signedIn = true): Promise<void> {
       const { id } = await pluginHost.invoke(bass, 'createTrack', [{ name: 'Low' }], scene) as { id: string };
       await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch, velocity: 110, startBeat, durationBeats: 2 })) }], scene);
     }
-  }, BASS);
+    if (!voice) return;
+    const { id } = await pluginHost.invoke(bass, 'createTrack', [{ name: 'Ann', role: 'vocals' }], second) as { id: string };
+    await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: voice, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
+  }, [BASS, voice] as const);
   await startArrangement(page);
   await page.getByTestId('arrangement-publish').click();
 }
@@ -233,6 +237,51 @@ test('song-publish: every way between the scenes gets its transition by command,
   const song = readSong(seen.songs[0].bytes);
   expect(spoiled(song)).toEqual([]);
   expect(Object.values(song.manifest.assets).filter((asset) => asset.provenance)).toHaveLength(2);
+  await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
+});
+
+test('song-publish: singing is not in what a transition is made from, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {
+  test.setTimeout(180_000);
+  const seen = await site(page);
+  const VOICE = 82;
+  const hertz = 440 * 2 ** ((VOICE - 69) / 12);
+  const bodies: Buffer[] = [];
+  let refuse = true;
+  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
+    bodies.push(route.request().postDataBuffer()!);
+    if (refuse) return route.fulfill({ status: 422, json: { detail: 'Lyria declined this prompt (content filter)' } });
+    return route.fulfill({ json: transition(bodies.at(-1)!).answer });
+  });
+  await open(page, webLabUrl, true, VOICE);
+  await transitionsTab(page);
+  const place = page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
+  await place.getByTestId('transition-make').click();
+  // The page's way through a refusal of what was heard.
+  await expect(page.getByTestId('transition-problem')).toContainText('It does not take singing', { timeout: 60_000 });
+  asked(diagnostics, '/v1/lyria/transitions', 422);
+  refuse = false;
+  await place.getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
+  const { request, context } = transition(bodies[1]);
+  const { gapFrames: [, back] } = request as { gapFrames: [number, number] };
+  const heard = Float32Array.from({ length: 96_000 }, (_, i) => context.readInt16LE((back + i) * 4) / 32768);
+  const low = 440 * 2 ** ((45 - 69) / 12);
+  expect(howMuch(heard, low, 48_000)).toBeGreaterThan(0.01);
+
+  // The musician listens to it with the voice around it, and the song has it.
+  await publishDialog(page);
+  await page.getByTestId('publish-start').click();
+  await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
+  const { manifest, files } = readSong(seen.songs[0].bytes);
+  const { asset } = Object.values(manifest.song.scenes).find(({ displayName }) => displayName === 'Drop')!;
+  const song = await page.evaluate(async (flac) => {
+    const sound = await new OfflineAudioContext(2, 1, 48_000).decodeAudioData(Uint8Array.from(atob(flac), (letter) => letter.charCodeAt(0)).buffer);
+    return Array.from(sound.getChannelData(0).subarray(0, 96_000));
+  }, files.get(manifest.assets[asset].path)!.toString('base64'));
+  const [sent, whole] = [howMuch(heard, hertz, 48_000), howMuch(song, hertz, 48_000)];
+  expect(whole, `the voice in the song ${whole}, in what was sent ${sent}`).toBeGreaterThan(0.005);
+  expect(sent, `the voice in the song ${whole}, in what was sent ${sent}`).toBeLessThan(whole / 50);
   await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
   asked(diagnostics, `/v1/songs/${ID}`, 503);
 });
