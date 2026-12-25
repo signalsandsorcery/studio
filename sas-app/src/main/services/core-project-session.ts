@@ -1442,7 +1442,8 @@ const unresolvedDepartures = new WeakSet<CoreProjectClient>();
 const closingClients = new WeakMap<CoreProjectClient, Promise<void>>();
 const departureUnknown = 'Studio could not verify that the previous project closed. Restart Studio and check the original project before switching.';
 
-async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false): Promise<CoreCloseResult> {
+/** `chosen`: whoever closes has said that the changes that are not saved may go, so nobody is told once more. */
+async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false, chosen = false): Promise<CoreCloseResult> {
   // Join an outgoing close even if Quit exhausted its transition wait. Never
   // issue another commit or reuse the other caller's receipt for relaunch.
   const pending = closingClients.get(d.client);
@@ -1459,11 +1460,11 @@ async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireRe
   }
   let done!: () => void;
   closingClients.set(d.client, new Promise<void>(resolve => { done = resolve; }));
-  try { return await closeOwned(d, timeoutMs, requireReceipt); }
+  try { return await closeOwned(d, timeoutMs, requireReceipt, chosen); }
   finally { closingClients.delete(d.client); done(); }
 }
 
-async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefined, requireReceipt: boolean | 'switch'): Promise<CoreCloseResult> {
+async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefined, requireReceipt: boolean | 'switch', chosen: boolean): Promise<CoreCloseResult> {
   const cur = getCurrentCoreProject();
   if (!cur) return { success: true };
   // S-496 (§8.1): panel data the host still holds goes out BEFORE the close starts (bounded); none is sent after.
@@ -1544,7 +1545,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
     rememberUnsavedClose({ path: cur.path, projectName: cur.name, saved: false, refused: o.refused, code: o.code, unsavedCount: o.unsavedCount, failed: o.failed, message: said, at: d.now().toISOString() });
     endedRefusalTold = o.refused ? `${String(o.code)}|${o.path ?? ''}|${cur.path}` : endedRefusalTold;
     d.warn(`[CoreProject] Closed ${cur.path} UNSAVED (${o.refused ? `refused ${o.code ?? '?'}` : `failed: ${o.failed ?? '?'}`}, ${o.unsavedCount ?? '?'} unsaved)`);
-    toastBanner(d, { severity: o.refused ? 'warning' : 'error', title: 'Closed without saving', message: said, sticky: false });
+    if (!chosen) toastBanner(d, { severity: o.refused ? 'warning' : 'error', title: 'Closed without saving', message: said, sticky: false });
     return { success: true, saved: false, message: said, ...told };
   }
   d.log(`[CoreProject] Closed ${cur.path}`);
@@ -1585,7 +1586,7 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
       const dropped = await unsavedInMemory();
       if (dropped && !opts?.discardUnsaved) return leavingRefusal(dropped);
       stopBusyRetries();
-      const closed = await closeNow(d, opts?.timeoutMs);
+      const closed = await closeNow(d, opts?.timeoutMs, false, dropped !== null);
       return dropped && closed.success ? { ...closed, saved: false, message: closed.message ?? unsavedInMemoryMessage(dropped), dropped } : closed;
     });
   }
@@ -1890,7 +1891,7 @@ async function establish(
     const cur = getCurrentCoreProject();
     const outgoing: Outgoing = cur ? { kind: 'core', path: cur.path, name: cur.name } : null;
     if (cur) {
-      const closed = await closeNow(d, undefined, 'switch');
+      const closed = await closeNow(d, undefined, 'switch', dropped !== null);
       if (!closed.success) {
         return { success: false, restored: false, errorCode: 'OUTGOING_UNCONFIRMED',
           error: unresolvedDepartures.has(d.client) ? departureUnknown : closed.error };

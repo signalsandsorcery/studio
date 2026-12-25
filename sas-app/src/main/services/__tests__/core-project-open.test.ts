@@ -613,6 +613,7 @@ describe('modes, notices and banners (S2, S3)', () => {
       const { other } = await opened(stuck(), stop, { method: 'project.close', reply });
       expect(await openCoreProject({ kind: 'core', path: other }, { discardUnsaved: true })).toMatchObject({ success: true, projectName: 'Other', dropped: DROPPED });
       expect(h.engine.remaining()).toBe(0);
+      expect(h.toasts.map(({ title }) => title)).not.toContain('Closed without saving');
     });
 
     it.each([[true, 'Studio tries again every few seconds.'], [false, 'Before you close this project, use Save As…']])('an engine that tries again (likely to help: %s): Save reaches it, and once it could write the project is as before', async (retryable, words) => {

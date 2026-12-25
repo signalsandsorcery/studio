@@ -52,6 +52,18 @@ describe('create_project makes a core package', () => {
     expect(mockPrepare).not.toHaveBeenCalled();
   });
 
+  it('changes that are not saved: the job ends with the code, one sentence and the way on, as the other doors do', async () => {
+    const error = 'The last change to "W" is not saved, because the disk is full. Nothing was closed. Save As… keeps it: choose a place with free space.';
+    for (const tool of [create_project, project_create_new_engine]) {
+      mockNewCore.mockResolvedValueOnce({ success: false, errorCode: 'OUTGOING_UNSAVED', error });
+      await expectAsyncJob({ handler: tool.handler, args: { name: 'Synthetic' }, expectStatus: 'failed', expectError: (e) => expect(e).toBe(error) });
+      const job = JobManager.getInstance().listJobs().at(-1)!;
+      expect(job.result).toMatchObject({ success: false, action: tool.name, error: 'OUTGOING_UNSAVED', message: error });
+      expect(job.remediation).toMatchObject({ fix: expect.stringContaining('discardUnsaved: true') });
+      resetJobMgr();
+    }
+  });
+
   it('P2 headless create: with no legacy DB (its layer is deleted, D-879) and no window, create_project and project_create_new_engine make a core package', async () => {
     for (const tool of [create_project, project_create_new_engine]) {
       mockNewCore.mockClear();
