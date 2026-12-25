@@ -28,6 +28,11 @@ export interface TransitionSong {
   sound(cuts: readonly number[], progress: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>): Promise<Sound>;
 }
 
+/** The sound of a transition is there and cannot be read just now: nobody needs to make another one. */
+export class TransitionHeld extends Error {
+  constructor(which = 'This transition') { super(`${which} cannot be read just now: another program may be using it. Try again in a moment.`); }
+}
+
 /** Where the made ones are kept, beside the project: they are not in its file. */
 export interface TransitionStore {
   index(projectId: string): Promise<string | null>;
@@ -217,8 +222,12 @@ export class TransitionBook implements SceneTransitions {
       const { chosen } = this.fitting(pairs, pair);
       if (!chosen) continue;
       const { provenance, places, id } = chosen;
-      const wav = await this.host.store.read(id, places[0]).catch(() => null);
-      if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`The transition from ${pair.from.name} to ${pair.to.name} cannot be read any more. Make another one, or choose none.`);
+      const which = `The transition from ${pair.from.name} to ${pair.to.name}`;
+      const wav = await this.host.store.read(id, places[0]).catch((error: unknown) => {
+        if (error instanceof TransitionHeld) throw new TransitionHeld(which);
+        return null;
+      });
+      if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`${which} cannot be read any more. Make another one, or choose none.`);
       const bridge = { channels: readStereoWav(wav), provenance };
       bridges.set(pair.id, bridge);
       if (pair.inSong) inSong.push({ from: pair.from.id, to: pair.to.id, frames: bridge.channels[0].length, times: pair.inSong });

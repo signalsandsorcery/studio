@@ -63,10 +63,19 @@ export interface FinishedSong {
 /** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
 export const pieceName = (label: string, scene: string): string => (label.startsWith(`${scene} `) && /^\d+$/.test(label.slice(scene.length + 1)) ? scene : label);
 
+/** What many sections in one are called: both names of two, and of more the first and the last. */
+function joinedName(names: readonly string[]): string {
+  const [first, last] = [names[0], names[names.length - 1]];
+  const kinds = new Set(names).size;
+  if (kinds < 3) return [...new Set(names)].join(', ');
+  return first === last ? `${first} and ${kinds - 1} more` : `${first} to ${last}`;
+}
+
 /** As many pieces as the player takes: short neighbours become one, a long piece or a song of one or two is cut at a bar. */
 export function fitPieces(pieces: readonly SongPiece[], bridges: SongBridges = NO_BRIDGES): SongPiece[] {
   if (!pieces.length) throw Error('Add a section to publish the arrangement.');
   const out = pieces.filter(({ start, end }) => end > start).map((piece) => ({ ...piece }));
+  const names = new Map(out.map((piece) => [piece, [piece.name]]));
   const length = ({ start, end }: SongPiece): number => end - start;
   while (out.length > MOST_SCENES) {
     // A transition stands between two scenes, so those two stay apart.
@@ -76,7 +85,10 @@ export function fitPieces(pieces: readonly SongPiece[], bridges: SongBridges = N
     }
     if (at < 0) throw Error(`A published song has at most ${MOST_SCENES - 1} transitions. Take some away.`);
     const [first, second] = out.slice(at, at + 2);
-    out.splice(at, 2, { ...first, end: second.end, leave: second.leave, name: first.name === second.name ? first.name : `${first.name}, ${second.name}` });
+    const all = [...names.get(first)!, ...names.get(second)!];
+    const one = { ...first, end: second.end, leave: second.leave, name: joinedName(all) };
+    names.set(one, all);
+    out.splice(at, 2, one);
   }
   for (;;) {
     const longest = out.reduce((a, b) => (length(b) > length(a) ? b : a));

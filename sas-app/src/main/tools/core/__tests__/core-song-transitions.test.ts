@@ -205,7 +205,7 @@ describe('transitions between the scenes, by command', () => {
     const read = jest.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(busy());
     expect([...await store.read('one', '')]).toEqual([1, 2, 3]);
     read.mockRejectedValue(busy());
-    await expect(store.read('one', '')).rejects.toThrow(/cannot be read now: .*Try again/);
+    await expect(store.read('one', '')).rejects.toThrow('This transition cannot be read just now: another program may be using it. Try again in a moment.');
     read.mockRestore();
     rename.mockRestore();
     await store.remove('one', '');

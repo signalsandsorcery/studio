@@ -8,7 +8,7 @@ import { runTransitionCall } from '../../main/tools/lib/song-transition-calls';
 import { isSinging, proposeTransitions, scenePairs, singingOf, type TransitionScene } from '../sasplay/scene-pairs';
 import { readStereoWav, stereoWav } from '../sasplay/song-bridge';
 import { writePlayerSong } from '../sasplay/player-song';
-import { TransitionBook, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
+import { TransitionBook, TransitionHeld, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
 import type { TransitionPair } from '../types/song-transitions.types';
 
 const RATE = 48_000;
@@ -230,6 +230,14 @@ describe('what changes afterwards', () => {
     await calls.make([{ pair: 'v>d' }]);
     kept.files.clear();
     await expect(calls.bridges(song)).rejects.toThrow('The transition from Verse to Drop cannot be read any more');
+  });
+
+  it('a sound that another program holds stops it too, and nobody is told to make another one', async () => {
+    const kept = disk();
+    const calls = book(kept, service());
+    await calls.make([{ pair: 'v>d' }]);
+    kept.store.read = async () => { throw new TransitionHeld(); };
+    await expect(calls.bridges(song)).rejects.toThrow('The transition from Verse to Drop cannot be read just now: another program may be using it. Try again in a moment.');
   });
 });
 

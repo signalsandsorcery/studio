@@ -9,7 +9,7 @@ import { silentTracks } from '@signalsandsorcery/arranger-contract';
 import { getConsistentUserDataPath } from '../../../shared/paths';
 import { retryOnBusy } from '../../../shared/retry-fs';
 import { hasDrums, singingOf, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
-import { TransitionBook, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
+import { TransitionBook, TransitionHeld, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { GATEWAY_URL } from '../../../shared/types/gateway-client.types';
 import type { StempackTimelineInput } from '../../services/arranger/stempack-export';
@@ -70,7 +70,8 @@ const store: TransitionStore = {
   read: async (name) => {
     const bytes = await retryOnBusy(() => fs.promises.readFile(soundFile(name))).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') throw Error('This transition is not on this computer any more. Make another one.');
-      throw Error(`This transition cannot be read now: ${error.message}. Try again.`);
+      console.warn('[transitions] a sound cannot be read', error);
+      throw new TransitionHeld();
     });
     return new Uint8Array(bytes);
   },
