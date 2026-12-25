@@ -66,6 +66,21 @@ beforeEach(() => { localStorage.clear(); jest.useFakeTimers({ doNotFake: ['queue
 afterEach(() => jest.useRealTimers());
 
 describe('recording in a browser', () => {
+  it('says once, after the recording, what is missing in it; nothing for a whole one', async () => {
+    const s = studio();
+    const told: unknown[] = [];
+    s.recorder.onGap((gap, rate) => void told.push([gap, rate, s.saved.length]));
+    await s.recorder.start('panel', 'desk');
+    s.hear(0, 1024); s.hear(1024, 1024);
+    await s.recorder.stop();
+    expect(told).toEqual([]);
+    await s.recorder.start('panel', 'desk');
+    s.hear(5000, 1024); s.hear(5000 + 1024 + 4800, 1024);
+    expect(told).toEqual([]);
+    await s.recorder.stop();
+    expect(told).toEqual([[{ lostFrames: 4800, lostAtFrame: 1024 }, RATE, 2]]);
+  });
+
   it('saves a take that did not fit once what is only a second copy has made room', async () => {
     let room = false;
     const s = studio({

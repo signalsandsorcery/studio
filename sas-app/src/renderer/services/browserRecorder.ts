@@ -5,6 +5,7 @@
  * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
  */
 import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent } from '../../shared/types/plugin-sdk.types';
+import type { RecordingGap } from '../../shared/recording-gap';
 import { outputDelay } from './browserFade';
 import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
 
@@ -97,6 +98,7 @@ export class BrowserRecorder {
   private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[], recording: object) => void>();
   private readonly finished = new Set<TakeFinished>();
   private readonly sounding = new Set<Sounding>();
+  private readonly gaps = new Set<(gap: RecordingGap, rate: number) => void>();
 
   constructor(private readonly host: RecorderHost, private readonly workletUrl: string) {
     // A microphone was plugged in or pulled out: the page asks again what there is.
@@ -137,6 +139,12 @@ export class BrowserRecorder {
   onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[], recording: object) => void): () => void {
     this.ended.add(listener);
     return () => { this.ended.delete(listener); };
+  }
+
+  /** The recording is over, and sound of the microphone is missing in it. */
+  onGap(listener: (gap: RecordingGap, rate: number) => void): () => void {
+    this.gaps.add(listener);
+    return () => { this.gaps.delete(listener); };
   }
 
   onInputChanged = (listener: (deviceId: string) => void): (() => void) => {
@@ -284,6 +292,8 @@ export class BrowserRecorder {
       // A new recording may have started while the last take was saved.
       if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
       for (const listener of [...this.ended]) listener(session.kept, session);
+      const { gap } = session.takes;
+      if (gap) for (const listener of [...this.gaps]) listener(gap, session.rate);
       if (session.unsaved.length > 0) for (const listener of [...this.unsaved]) listener(session.unsaved, session.rate);
     })();
     return session.finishing;

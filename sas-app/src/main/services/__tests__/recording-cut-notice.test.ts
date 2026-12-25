@@ -1,4 +1,4 @@
-import { recordingCutNotice, recordingEnded } from '../recording-cut-notice';
+import { recordingCutNotice, recordingEnded, recordingGapNotice } from '../recording-cut-notice';
 
 const chunk = (interrupted?: unknown) => ({
   eventName: 'recording.chunkFinalized',
@@ -38,5 +38,19 @@ describe('a recording that ended by itself is told', () => {
     expect(recordingCutNotice(chunk())).toBeNull();
     expect(recordingCutNotice(chunk('superseded'))).toBeNull();
     expect(recordingCutNotice({ eventName: 'transportState', params: { interrupted: 'noSpace' } })).toBeNull();
+  });
+});
+
+describe('sound that is missing in a take is told on its last file', () => {
+  const last = (more: object) => ({ eventName: 'recording.chunkFinalized', params: { filePath: '/t/chunk-2.wav', chunkIndex: 2, sampleRate: 48_000, ...more } });
+  it.each([
+    [{ lostFrames: 14_400, lostAtFrame: 599_000 }, '0.3 s of this recording are missing at 0:12. There is silence in their place.'],
+    [{ lostFrames: 43_200, lostAtFrame: 3_840_000, lostCount: 3 }, '0.9 s of this recording are missing in 3 places, the first at 1:20. There is silence in their place.'],
+    [{ lostFrames: 512, lostAtFrame: 0 }, 'Less than 0.1 s of this recording is missing at 0:00. There is silence in its place.'],
+  ])('%j', (gap, message) => {
+    expect(recordingGapNotice(last(gap))).toEqual({ type: 'warning', title: 'Part of the recording is missing', message, duration: 0 });
+  });
+  it('nothing is said when nothing is missing, or when the engine does not say', () => {
+    for (const none of [last({}), last({ lostFrames: 0, lostAtFrame: 0 }), last({ lostFrames: '5' }), { eventName: 'transportState', params: { lostFrames: 5, sampleRate: 48_000 } }]) expect(recordingGapNotice(none)).toBeNull();
   });
 });

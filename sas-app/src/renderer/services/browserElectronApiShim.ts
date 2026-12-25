@@ -1,4 +1,5 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
+import { RECORDING_GAP_TITLE, recordingGapWords } from '../../shared/recording-gap';
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
@@ -1817,6 +1818,7 @@ function createBrowserElectronAPI() {
   recorder.onEnded((takes) => holdUnplacedRecording(takes));
   recorder.onEnded((_takes, recording) => { void lostTakes.end(recording); });
   recorder.onUnsaved(holdUnsavedRecording);
+  recorder.onGap((gap, rate) => warnMusician(RECORDING_GAP_TITLE, recordingGapWords(gap, rate)));
   recorder.onInterrupted((pluginId, event, failure) => {
     changes.recordingEnded(pluginId, event);
     const cause = event.reason === 'deviceLost' ? 'The microphone was disconnected. Connect it again, or choose another one.'

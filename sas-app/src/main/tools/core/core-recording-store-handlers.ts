@@ -16,6 +16,7 @@
  * - `recording_store_resolve`: `recStore.resolve{kind, ...}`, the headless way out of every blocked state (D-499).
  */
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
+import { recordingGapOf, recordingGapWords } from '../../../shared/recording-gap';
 import { mkRemediation } from '../../services/next-steps-engine';
 import { getSharedEngine } from '../../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../../audio-engine/engine-mixins/audio';
@@ -155,14 +156,15 @@ const recording_stop: Handler = async () => {
   const chunks = take?.written ? take.chunks : Number.isSafeInteger(chunkIndex) && chunkIndex >= 0 ? chunkIndex : null;
   // The engine's reply is the length of the last chunk; the store has the whole take's.
   const ms = take?.durationMs ?? (Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null);
+  const gap = recordingGapOf(r.data), { sampleRate } = r.data;
   const count = chunks === null ? 'Chunk count unknown' : chunks === 0 ? 'No chunks reported' : `Reported chunks: ${chunks}`;
   const result: OperationResult = {
     success: true,
     action,
-    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. ${take && !take.written
+    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. ${gap && sampleRate > 0 ? `${recordingGapWords(gap, sampleRate)} ` : ''}${take && !take.written
       ? `The take is still being written after ${TAKE_WRITTEN_MS / 1000} seconds: ask recording_sessions with sessionId ${sessionId} until its state is "stopped", then attach it.`
       : 'Review the recording store for available audio.'}`,
-    changes: { sessionId, chunks, durationMs: ms, ...(take ? { finished: take.written } : {}) },
+    changes: { sessionId, chunks, durationMs: ms, ...(take ? { finished: take.written } : {}), ...gap },
     nextSteps: [{
       description: 'Review recording sessions and available chunks',
       cli: sessionId ? `sas run recording_sessions -p sessionId=${sessionId}` : 'sas run recording_sessions',

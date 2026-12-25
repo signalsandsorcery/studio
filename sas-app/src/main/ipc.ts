@@ -93,11 +93,10 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
     // S-563: the core's engine notices (an audio output refused, memory, recording recovery, ...) may arrive before the
     // core project session listens: held for it (it tells each once).
     const noticeKind: unknown = event.params?.kind;
-    if ((event.eventName === 'recording.chunkFinalized' && event.params?.interrupted) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
+    if ((event.eventName === 'recording.chunkFinalized' && (event.params?.interrupted || event.params?.lostFrames)) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
       void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper')])
         .then(([r, t]) => {
-          const notice = r.recordingCutNotice(event);
-          if (notice) t.showToast(notice);
+          for (const notice of [r.recordingCutNotice(event), r.recordingGapNotice(event)]) if (notice) t.showToast(notice);
         })
         .catch(() => undefined);
     }
