@@ -10,7 +10,7 @@
 import pin from './browserFxRack.pin.json';
 import type { RackFx } from './browserPanelFx';
 import { sha256Hex } from './browserWavImport';
-import { FX_RACK_WORKLET } from './browserWorklets';
+import { FX_RACK_WORKLET, PAGE_HOME } from './browserWorklets';
 
 /** The module this page was built with: the pinned one, or one that was built from the same source on another computer. */
 const SHA256 = process.env.FX_RACK_SHA256 || pin.sha256;
@@ -31,7 +31,7 @@ let fetched: Promise<Program> | undefined;
 function program(): Promise<Program> {
   if (fetched) return fetched;
   const fetching = (async () => {
-    const reply = await fetch(`./fx-rack/fx_rack.wasm?v=${SHA256.slice(0, 12)}`, { signal: AbortSignal.timeout(FETCH_MS) });
+    const reply = await fetch(`${PAGE_HOME}fx-rack/fx_rack.wasm?v=${SHA256.slice(0, 12)}`, { signal: AbortSignal.timeout(FETCH_MS) });
     const bytes = new Uint8Array(await reply.arrayBuffer());
     // The gateway answers a missing file with the app's page and status 200, so the digest is the check.
     if (!reply.ok || await sha256Hex(bytes) !== SHA256) throw Error('the effects of this page were not found');

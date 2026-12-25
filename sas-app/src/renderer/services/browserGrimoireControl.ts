@@ -1,3 +1,4 @@
+import { PAGE_HOME } from './browserWorklets';
 import type { NormalizedMidiNote, PluginTrackSnapshot } from './browserAudioEngine';
 
 interface Control {
@@ -39,9 +40,9 @@ export function grimoireModule() {
       reject(Error(`the audio engine took longer than ${GRIMOIRE_LOAD_TIMEOUT_MS / 1000} s to load`));
     }, GRIMOIRE_LOAD_TIMEOUT_MS);
   });
-  const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=6', { signal: abort.signal }).then(reply => {
+  const response = fetch(`${PAGE_HOME}sampler/grimoire_web_sampler.wasm?v=6`, { signal: abort.signal }).then(reply => {
     if (!reply.ok) throw notDownloaded(`HTTP ${reply.status}`);
-    // The gateway answers a missing file under /studio/ with the app's page and status 200, never 404. Say that in
+    // The gateway answers a missing file under the page's address with the app's page and status 200, never 404. Say that in
     // the same words, before the compiler refuses the page for its type.
     const type = reply.headers?.get?.('content-type');
     if (type && !type.toLowerCase().startsWith('application/wasm')) {

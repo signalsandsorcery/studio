@@ -13,6 +13,9 @@ const { loopEnginePlugin, loopEngineSha256 } = createRequire(import.meta.url)('.
 const { fxRackPlugin, fxRackSha256 } = createRequire(import.meta.url)('./scripts/check-fx-rack.js');
 const { webPanelsPlugin } = createRequire(import.meta.url)('./scripts/web-panels.js');
 
+/** Where the server keeps the page. */
+const HOME = process.env.STUDIO_BASE || '/studio/';
+
 export default defineConfig({
   plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), fxRackPlugin(), {
     name: 'studio-browser-entry',
@@ -20,7 +23,7 @@ export default defineConfig({
       // The gateway serves the app at its base with or without the last slash,
       // and does not redirect. Vite preview answers 404 without it, so a test
       // of the address without the slash could never pass here.
-      const bare = (process.env.STUDIO_BASE || '/studio/').replace(/\/$/, '');
+      const bare = HOME.replace(/\/$/, '');
       server.middlewares.use((req, _res, next) => {
         const url = req.url ?? '';
         if (req.method === 'GET' && bare && (url === bare || url.startsWith(`${bare}?`))) {
@@ -90,6 +93,7 @@ export default defineConfig({
     exclude: ['electron', 'fs', 'path', 'crypto', 'os', 'util', 'stream', 'buffer', 'child_process'],
   },
   define: {
+    'process.env.STUDIO_HOME': JSON.stringify(HOME),
     'process.env.LOOP_ENGINE_SHA256': JSON.stringify(loopEngineSha256()),
     'process.env.FX_RACK_SHA256': JSON.stringify(fxRackSha256()),
     'process.env.VITE_ENABLE_LOOP_WORKSTATION': JSON.stringify('false'),
@@ -97,7 +101,7 @@ export default defineConfig({
     'process.env': {},
     'global': 'globalThis',
   },
-  base: process.env.STUDIO_BASE || '/studio/',
+  base: HOME,
   root: '.',
   publicDir: 'public',
   build: {

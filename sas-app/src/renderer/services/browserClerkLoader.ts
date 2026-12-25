@@ -2,6 +2,8 @@
 // Fetches same-origin GET /s/_/config.json -> { clerk: { scriptUrl, publishableKey, integrity } }
 // and wires window.__SAS_CLERK_GET_TOKEN__, __SAS_CLERK_OPEN_SIGN_IN__, and __SAS_CLERK_LOGOUT__.
 
+import { PAGE_HOME } from './browserWorklets';
+
 interface ClerkConfigResponse {
   clerk?: {
     scriptUrl?: string;
@@ -217,7 +219,7 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
         // A redirect to the current hash route only changes the fragment.
         // Force a fresh document so Clerk hydrates the new session before
         // Studio reads account-scoped storage. consumeReturnTo restores it.
-        const destination = new URL('/studio/', window.location.origin);
+        const destination = new URL(PAGE_HOME, window.location.origin);
         destination.searchParams.set('studio_signin', 'complete');
         const redirect = destination.href;
         try {

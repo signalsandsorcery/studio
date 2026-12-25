@@ -92,7 +92,7 @@ it('fetches the module by its digest, loads the worklet, and starts the program 
   const ctx = context();
   expect(rack.fxRackReady(as(ctx))).toBe(false);
   expect(await outcome(rack.loadFxRack(as(ctx)))).toBe('ready');
-  expect(net.fetched).toEqual([`./fx-rack/fx_rack.wasm?v=${pin.sha256.slice(0, 12)}`]);
+  expect(net.fetched).toEqual([`/studio/fx-rack/fx_rack.wasm?v=${pin.sha256.slice(0, 12)}`]);
   expect(ctx.modules).toEqual([FX_RACK_WORKLET]);
   const [first] = FakeNode.made;
   expect(first.name).toBe('fx-rack');
