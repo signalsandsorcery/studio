@@ -55,7 +55,7 @@ function studio(change: Partial<RecorderHost> = {}) {
   const events: { panel: string; take: RecordingChunkFinalizedEvent }[] = [];
   recorder.onTakeFinished((panel, take) => void events.push({ panel, take }));
   return {
-    recorder, ports, tracks, saved, modules, opened, asked, events, media,
+    ctx, recorder, ports, tracks, saved, modules, opened, asked, events, media,
     hear: (frame: number, length: number, peak = 0.5) => ports.at(-1)!.say({ frame, samples: new Int16Array(length).fill(7), peak }),
     refuse: (name: string) => { refuse = new DOMException('no', name); },
     setInputs: (next: typeof inputs) => { inputs = next; media.dispatchEvent(new Event('devicechange')); },
@@ -334,5 +334,16 @@ describe('recording in a browser', () => {
     recorder.setLatencySamples(300.4);
     expect(recorder.latencySamples()).toBe(300);
     expect(() => recorder.setLatencySamples(NaN)).toThrow();
+  });
+
+  it('says whether the browser has told its delay: it says 0 while the sound has only just begun', () => {
+    const { recorder, ctx } = studio();
+    ctx.outputLatency = 0;
+    expect([recorder.latencySamples(), recorder.latencyKnown()]).toEqual([480, false]);
+    ctx.outputLatency = 0.25;
+    expect([recorder.latencySamples(), recorder.latencyKnown()]).toEqual([12000, true]);
+    ctx.outputLatency = 0;
+    recorder.setLatencySamples(300);
+    expect(recorder.latencyKnown()).toBe(true);
   });
 });

@@ -203,6 +203,11 @@ export class BrowserRecorder {
     return Math.round((outputDelay(ctx) + this.inputLatency) * ctx.sampleRate);
   }
 
+  /** Whether that is the true figure. A browser says 0 for the way out while its sound has only just begun, and some always do. */
+  latencyKnown(): boolean {
+    return Number.isFinite(Number(localStorage.getItem(LATENCY_KEY) ?? NaN)) || (this.host.contextNow()?.outputLatency ?? 0) > 0;
+  }
+
   setLatencySamples(samples: number): void {
     if (!Number.isFinite(samples)) throw new PluginError('VALIDATION_ERROR', 'The recording latency must be a number of samples.');
     localStorage.setItem(LATENCY_KEY, String(Math.round(samples)));

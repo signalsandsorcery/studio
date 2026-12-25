@@ -1827,8 +1827,9 @@ function createBrowserElectronAPI() {
   const lostTakes = new BrowserLostTakes({
     place: () => {
       const { sceneId, bars, bpm, timeSignature } = recordedScene();
-      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
+      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature };
     },
+    latency: () => ({ frames: recorder.latencySamples(), known: recorder.latencyKnown() }),
     hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
     pieces: { store: createByteStore('sas-recording-v1'), save: keepAudio },
     invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
