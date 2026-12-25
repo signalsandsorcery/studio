@@ -1,19 +1,22 @@
 import './styles/index.css';
-import { initBrowserClerk } from './services/browserClerkLoader';
+import { areVisitorSongsKept, initBrowserClerk } from './services/browserClerkLoader';
 import { grimoireLoadError, initGrimoire } from './services/browserGrimoireControl';
 import { initSamplerCatalog } from './services/browserGrimoireSampler';
 
 /** A notice the musician can see even before the app's toast host mounts. */
-function showEngineLoadNotice(reason: string) {
+function showNotice(testId: string, text: string) {
   const notice = document.createElement('div');
   notice.setAttribute('role', 'alert');
-  notice.dataset.testid = 'engine-load-error';
+  notice.dataset.testid = testId;
   notice.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;'
     + 'max-width:560px;padding:10px 14px;border-radius:6px;background:#3b1d1d;color:#fff;font:13px system-ui,sans-serif;'
     + 'box-shadow:0 2px 12px rgba(0,0,0,.4);cursor:pointer';
-  notice.textContent = `Audio engine unavailable: ${reason}. Play will try again; reload the page if it keeps failing. (Click to dismiss.)`;
+  notice.textContent = `${text} (Click to dismiss.)`;
   notice.addEventListener('click', () => notice.remove());
   document.body.appendChild(notice);
+}
+function showEngineLoadNotice(reason: string) {
+  showNotice('engine-load-error', `Audio engine unavailable: ${reason}. Play will try again; reload the page if it keeps failing.`);
 }
 
 // Names and other fields are stored when they are left. A page that goes away does not leave them by itself.
@@ -85,5 +88,8 @@ async function startBrowserStudio() {
   }
   const loadError = grimoireLoadError();
   if (loadError) showEngineLoadNotice(loadError);
+  if (areVisitorSongsKept()) {
+    showNotice('visitor-songs-kept', 'The songs from before you signed in could not be moved into your account. They are safe in this browser: sign out to see them.');
+  }
 }
 void startBrowserStudio();

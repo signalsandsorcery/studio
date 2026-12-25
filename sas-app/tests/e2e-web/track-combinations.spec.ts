@@ -208,11 +208,11 @@ test('new Web project plays every generated MIDI track alone and in all combinat
   await errors.assertClean();
 });
 
-test('live Web Clerk opens the project selector on the workstation without manual refresh @web', async ({webContext, webLabUrl}) => {
+test('live Web Clerk opens Studio on the workstation without manual refresh @web', async ({webContext, webLabUrl}) => {
   test.skip(process.env.WEB_STUDIO_LIVE_LOGIN !== '1', 'Dedicated E2E account required');
   const page = await webContext.newPage();
   await signIn(page, new URL('/studio#/workstation', webLabUrl).href, true);
   await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
-  await expect(page.getByTestId('project-binding-modal')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign up / Sign in' })).toHaveCount(0);
   await expect(page).toHaveURL(/#\/workstation$/);
 });

@@ -2,6 +2,7 @@
 // Fetches same-origin GET /s/_/config.json -> { clerk: { scriptUrl, publishableKey, integrity } }
 // and wires window.__SAS_CLERK_GET_TOKEN__, __SAS_CLERK_OPEN_SIGN_IN__, and __SAS_CLERK_LOGOUT__.
 
+import { bringVisitorSongs, noteVisitorSignsIn } from './browserVisitorSongs';
 import { PAGE_HOME } from './browserWorklets';
 
 interface ClerkConfigResponse {
@@ -36,13 +37,23 @@ declare global {
 let loaderPromise: Promise<void> | null = null;
 let account: string | null | undefined;
 let leaving = false;
+let visitorSongsKept = false;
+/** Whether the songs from before this sign-in could not be taken along. */
+export const areVisitorSongsKept = (): boolean => visitorSongsKept;
+/** Whether this page was opened by somebody who is not signed in. It stays so until the page is loaded again. */
+export const isVisitorPage = (): boolean => account === null;
+/** Somebody asks to sign in here, in this page or in a tab that it opens. */
+export function noteSignInAsked(): void {
+  if (account === null) noteVisitorSignsIn();
+}
+const GUEST = 'guest';
+const scopeKey = (scope: string, key: string): string => 'studio:v2:' + scope + ':' + key;
 
 // A document belongs to one identity for its entire lifetime. Never relabel
 // old data whose owner was not recorded, even on the first authenticated load.
 export function browserStorageKey(key: string): string {
   if (account === undefined) return key;
-  const scope = account ? 'user:' + encodeURIComponent(account) : 'guest';
-  return 'studio:v2:' + scope + ':' + key;
+  return scopeKey(account ? 'user:' + encodeURIComponent(account) : GUEST, key);
 }
 
 function identityChanged(clerk: ClerkInstance): boolean {
@@ -179,6 +190,7 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
         },
       });
       if (bootstrap) account = clerk.user?.id ?? null;
+      if (bootstrap && account) visitorSongsKept = bringVisitorSongs(scopeKey(GUEST, ''), browserStorageKey('')) === 'kept';
       if (identityChanged(clerk)) return;
       clerk.addListener?.(() => { identityChanged(clerk); });
       window.addEventListener('pageshow', () => { identityChanged(clerk); });

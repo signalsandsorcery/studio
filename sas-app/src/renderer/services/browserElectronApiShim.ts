@@ -19,7 +19,7 @@ import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './br
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
-import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
+import { browserStorageKey, initBrowserClerk, isVisitorPage, noteSignInAsked } from './browserClerkLoader';
 import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
@@ -156,7 +156,9 @@ function getGatewayBase(): string {
 
 async function getAuthHeader(renew = false): Promise<Record<string, string>> {
   try {
-    await initBrowserClerk();
+    // A visitor's page has no token to wait for, and works while the sign-in service does not answer.
+    const ready = initBrowserClerk();
+    if (!isVisitorPage()) await ready;
     const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: (renew?: boolean) => Promise<string | null> };
     if (typeof win.__SAS_CLERK_GET_TOKEN__ === 'function') {
       const token = await win.__SAS_CLERK_GET_TOKEN__(renew);
@@ -529,6 +531,15 @@ function onSongListChanged(cb: () => void): Unsub {
   return () => window.removeEventListener('storage', heard);
 }
 
+/** Nobody has made a song in this browser yet. A list that cannot be read, or that somebody has emptied, is something else. */
+function nothingHere(): boolean {
+  try {
+    return localStorage.getItem(BROWSER_PROJECTS_KEY) === null && localStorage.getItem(BROWSER_ACTIVE_PROJECT_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
 function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; error?: string } {
   try {
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
@@ -728,6 +739,16 @@ function emitProjectSwitched(projectId: string, projectName: string): void {
   } catch {
     // Ignore event dispatch errors in headless/non-DOM environments
   }
+}
+
+let previewTold = false;
+/** Once a page: a part made without an account is not what the musician described. */
+function tellPreview(): void {
+  if (previewTold) return;
+  previewTold = true;
+  window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+    detail: { pluginId: 'studio', type: 'info', title: 'A preview', message: 'These notes are an example. Sign in, and the AI writes the part you describe. Your song comes with you.' },
+  }));
 }
 
 function emitOpenErrorToast(message: string): void {
@@ -2203,6 +2224,7 @@ function createBrowserElectronAPI() {
       },
       isTokenExpired: async () => false,
       clerkLogin: async () => {
+        noteSignInAsked();
         const win = window as unknown as { __SAS_CLERK_OPEN_SIGN_IN__?: () => void };
         if (typeof win.__SAS_CLERK_OPEN_SIGN_IN__ !== 'function') {
           await initBrowserClerk();
@@ -2319,18 +2341,26 @@ function createBrowserElectronAPI() {
           try {
             const remote = await studioFetch<{ projects?: StudioProjectMeta[] }>('/v1/studio/projects');
             if (Array.isArray(remote?.projects)) {
-              return { success: true, projects: remote.projects.map(mapRemoteProjectMeta) };
+              // Songs that are only in this browser belong to the list, too.
+              const here = readLocalProjects().filter(({ id }) => isLocalOnlyProjectId(id));
+              const projects = [...remote.projects.map(mapRemoteProjectMeta), ...here];
+              return { success: true, projects, firstVisit: projects.length === 0 && nothingHere() };
             }
           } catch (err) {
             console.warn('[studio-shim] listProjects failed, using local fallback', {
               error: toErrorMessage(err),
             });
           }
+          return { success: true, projects: readLocalProjects() };
         }
-        return { success: true, projects: readLocalProjects() };
+        return { success: true, projects: readLocalProjects(), firstVisit: nothingHere() };
       },
       newProject: opensProject(async (payload?: Record<string, unknown>) => {
-        const request = ++bindingRequest;
+        // The song that a first visit opens by itself gives way to every song that somebody opens.
+        const byItself = payload?.firstVisit === true, givesWay = { success: false, cancelled: true };
+        if (byItself && (openings.size > 0 || !nothingHere())) return givesWay;
+        const request = byItself ? bindingRequest : ++bindingRequest;
+        const adopt = (rec: BrowserProjectRecord) => commit(() => (byItself && !nothingHere() ? givesWay : adoptProject(rec, request)));
         const rawName =
           typeof payload?.title === 'string' && payload.title.trim()
             ? payload.title.trim()
@@ -2356,16 +2386,14 @@ function createBrowserElectronAPI() {
               kind: 'core',
               updatedAt: meta?.updated_at ?? new Date().toISOString(),
             };
-            return commit(() => adoptProject(rec, request));
+            return adopt(rec);
           } catch (err) {
             console.warn('[studio-shim] newProject failed, using local fallback', {
               error: toErrorMessage(err),
             });
           }
         }
-        return commit(() => adoptProject({
-          id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString(),
-        }, request));
+        return adopt({ id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString() });
       }),
       openProject: opensProject(async (id: string) => {
         const request = ++bindingRequest;
@@ -3162,6 +3190,7 @@ function createBrowserElectronAPI() {
             if (!result.success || !content) throw new Error(result.error || 'The AI service sent no notes. Try again, or describe the part in other words.');
             return { content, model, tokensUsed: 0 };
           }
+          tellPreview();
           return {
             content: JSON.stringify(browserFill(String(req.system ?? ''), String(req.user ?? ''), sc) ?? browserPattern(pluginId ?? '', userText, sc)),
             model: 'browser-offline-pattern',

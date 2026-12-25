@@ -1,6 +1,7 @@
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
+import { trackNameFor } from './browserTrackNames';
 import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
 import { ownDrumPreset, ownPitchedPreset, ownSoundDigest } from '../../shared/audio/own-sounds';
 import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
@@ -409,7 +410,7 @@ export class BrowserPluginStateStore {
       altGroupOrder: null,
       pluginId,
       sceneId,
-      name: typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : 'Track',
+      name: typeof opts.name === 'string' && opts.name.trim() ? trackNameFor(opts.name.trim(), this.tracks.map((t) => t.name)) : 'Track',
       role: typeof opts.role === 'string' ? opts.role : null,
       contentType,
       volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? Math.max(0, Math.min(1, opts.volume)) : SLIDER_UNITY,

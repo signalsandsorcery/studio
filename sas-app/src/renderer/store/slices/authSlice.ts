@@ -382,15 +382,20 @@ export default authSlice.reducer;
  *   (offline launch / outage), and blocking there locks registered users out
  *   of an otherwise-local app. Cloud actions surface their own errors.
  * - null / 'no_token' / 'auth' failures gate — genuinely signed out.
+ * - Where visitors may try first (Web), only a session that has expired gates:
+ *   somebody who never signed in makes a song and signs in when they want to.
+ *   While that sign-in waits, or when it failed, the gate says so.
  *
  * Deliberately ignores isLoading: window-focus profile refetches used to
  * unmount/remount the overlay through the transient pending state.
  */
 export function shouldShowSignupGate(
-  auth: Pick<AuthState, 'clerkUser' | 'isProfileChecked' | 'profileCheckFailure'>,
-  isE2ETestMode: boolean
+  auth: Pick<AuthState, 'clerkUser' | 'isProfileChecked' | 'profileCheckFailure'> & Partial<Pick<AuthState, 'isAuthenticating' | 'loginError'>>,
+  isE2ETestMode: boolean,
+  visitorsMayTry = false
 ): boolean {
   if (isE2ETestMode || auth.clerkUser || !auth.isProfileChecked) return false;
+  if (visitorsMayTry && auth.profileCheckFailure !== 'auth') return Boolean(auth.isAuthenticating || auth.loginError);
   return auth.profileCheckFailure !== 'unreachable';
 }
 

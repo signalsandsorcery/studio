@@ -253,6 +253,7 @@ const capsFinalizer: FinalizationRegistry<() => void> | null =
   typeof FinalizationRegistry === 'function' ? new FinalizationRegistry<() => void>(releaseCapabilitySubscription) : null;
 
 export class RendererPluginHost implements PluginHost {
+  readonly tellsMutedPart?: boolean;
   private readonly pluginId: string;
   private readonly _settings: RendererSettingsStore;
   private _activeSceneId: string | null = null;
@@ -268,6 +269,7 @@ export class RendererPluginHost implements PluginHost {
       for (const missing of ['onPanelBusLevels', 'startSamplePackDownload']) {
         Object.defineProperty(this, missing, { value: undefined });
       }
+      this.tellsMutedPart = true;
     }
   }
 
