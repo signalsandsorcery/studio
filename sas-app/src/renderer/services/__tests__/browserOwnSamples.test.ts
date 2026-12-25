@@ -82,6 +82,16 @@ it('a folder of drums becomes a pack whose files stand under their roles', async
   expect(own.words('opfs://else/kick.txt')).toBeNull();
 });
 
+it('a FLAC file is taken beside WAV files, and is a WAV in the pack', async () => {
+  const { own, scan, commit } = setup();
+  const found = await scan('drums', [file('Kit/Kicks/Dusty.wav'), file('Kit/Kicks/Dusty.FLAC', 'other')]);
+  expect(found).toMatchObject({ totalImportableFiles: 2, skipped: { nonWavAudio: 0 } });
+  expect(await commit(found)).toMatchObject({ success: true, importedFiles: 2 });
+  const paths = own.audioFiles(own.roots('drums')[0]);
+  expect(paths.map(p => p.split('/').at(-1))).toEqual(['Dusty.wav', 'Dusty (2).wav']);
+  expect(own.words(paths[1].replace('.wav', '.txt'))).toContain('dusty');
+});
+
 it('an instrument plays at the key its file says, then its name, then middle C', async () => {
   const { own, scan, commit } = setup();
   await commit(await scan('instruments', [file('Keys/Piano/in C3 file.wav', keyed(50)), file('Keys/Piano/Bell C3.wav'), file('Keys/Piano/plain.wav')]));
@@ -152,6 +162,6 @@ describe('on a phone, which gives files and no folders', () => {
 
   it('says what to choose when no WAV is among them', async () => {
     const { own } = setup();
-    expect(await pick(own, [loose('song.mp3')])).toEqual({ success: false, error: expect.stringContaining('Choose WAV files, or a ZIP') });
+    expect(await pick(own, [loose('song.mp3')])).toEqual({ success: false, error: expect.stringContaining('Choose WAV or FLAC files, or a ZIP') });
   });
 });

@@ -55,6 +55,22 @@ jest.mock('../sample-ingestion-service', () => ({
     }),
 }));
 
+jest.mock('../audio-tool-installer', () => ({ AudioToolInstallerService: { getBinaryPath: () => 'the-tool' } }));
+jest.mock('../arranger/audio-tool-master', () => ({
+  ...(jest.requireActual('../arranger/audio-tool-master') as object),
+  // The tool: a WAV at the output, or its refusal.
+  runAudioTool: async (_tool: unknown, [, , input, , output]: string[]) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const f = require('fs'), name = require('path').basename(input);
+    const sound = f.readFileSync(input, 'utf8');
+    const refuse = (code: string, message: string) => ({ code: 1, stdout: '', stderr: JSON.stringify({ type: 'error', code, message }), timedOut: false, aborted: false });
+    if (sound === 'broken') return refuse('AUDIO_FILE_ERROR', `"${name}" is damaged at 1.5 seconds.`);
+    if (sound === 'no room') return refuse('OUTPUT_WRITE_ERROR', `There is not enough room on the disk for "${name}".`);
+    f.writeFileSync(output, `wav of ${sound}`);
+    return { code: 0, stdout: '{}', stderr: '', timedOut: false, aborted: false };
+  },
+}));
+
 import { UserSampleImportService } from '../user-sample-import-service';
 import { UserSampleLibraryService } from '../user-sample-library-service';
 
@@ -113,6 +129,53 @@ describe('UserSampleImportService.scanSource', () => {
 
     expect(scan.validTargets).toContain('kick');
     expect(scan.suggestedPackName).toBe('My Drum Pack');
+  });
+});
+
+describe('a folder with FLAC files among the WAV files', () => {
+  const folder = (files: Record<string, string>): string => {
+    for (const [name, sound] of Object.entries(files)) writeFile(path.join(tmpSource, 'Mixed', name), sound);
+    return path.join(tmpSource, 'Mixed');
+  };
+  const take = async (kind: 'drums' | 'instruments', files: Record<string, string>, folderRoles: Record<string, string>) => {
+    const scan = await UserSampleImportService.scanSource(folder(files), kind);
+    expect([scan.totalImportableFiles, scan.skipped.nonWavAudio]).toEqual([Object.keys(files).length, 0]);
+    const result = await UserSampleImportService.commitImport({ scanId: scan.scanId, packName: 'Mixed', folderRoles, skipDuplicates: true });
+    const root = path.join(tmpUserData, 'user-samples', kind, 'mixed');
+    const there = fs.existsSync(root) ? (fs.readdirSync(root, { recursive: true }) as string[]).map(f => f.split(path.sep).join('/')).filter(f => !path.basename(f).startsWith('_')).sort() : [];
+    return { scan, result, root, there };
+  };
+
+  it('a FLAC is a WAV in the pack, a damaged one is named and left out, and all the others are in', async () => {
+    const { result, root, there } = await take('drums',
+      { 'Kicks/dry.wav': 'one', 'Kicks/dry.flac': 'two', 'Kicks/hurt.flac': 'broken', 'Claps/bad.flac': 'broken' }, { Kicks: 'kick', Claps: 'clap' });
+    expect(result).toMatchObject({ success: true, importedFiles: 2 });
+    expect([...result.unreadable!].sort()).toEqual(['"bad.flac" is damaged at 1.5 seconds.', '"hurt.flac" is damaged at 1.5 seconds.']);
+    expect(there).toEqual(['kick', 'kick/dry (2).txt', 'kick/dry (2).wav', 'kick/dry.txt', 'kick/dry.wav']);
+    expect(['kick/dry.wav', 'kick/dry (2).wav'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).sort()).toEqual(['one', 'wav of two']);
+    // The same folder again: what is in the pack is known by the file it came from.
+    const again = await UserSampleImportService.scanSource(path.join(tmpSource, 'Mixed'), 'drums');
+    expect(again.groups.find(g => g.sourceFolder === 'Kicks')).toMatchObject({ fileCount: 3, duplicateCount: 2 });
+  });
+
+  it('an instrument from a FLAC names its WAV, and a damaged one leaves no folder', async () => {
+    const { result, root, there } = await take('instruments', { 'Pianos/Bell C3.flac': 'bell', 'Pianos/hurt.flac': 'broken' }, { Pianos: 'pianos' });
+    expect(result).toMatchObject({ success: true, importedFiles: 1, unreadable: [expect.stringContaining('hurt.flac')] });
+    const wav = there.filter(f => f.endsWith('.wav'));
+    expect([wav.length, there.length]).toEqual([1, 4]);
+    expect(fs.readFileSync(path.join(root, wav[0]), 'utf8')).toBe('wav of bell');
+    const { zones } = JSON.parse(fs.readFileSync(path.join(root, path.dirname(wav[0]), 'manifest.json'), 'utf8'));
+    expect(zones).toMatchObject([{ sample: path.basename(wav[0]), root_midi: 48 }]);
+  });
+
+  it.each([
+    ['none can be read', 'broken', /^Nothing was imported\. "a\.flac" is damaged/],
+    ['the disk is full', 'no room', /not enough room on the disk/],
+  ])('%s: the library stays as it was', async (_what, sound, words) => {
+    const { result, there } = await take('drums', { 'Kicks/a.flac': sound, ...(sound === 'no room' ? { 'Kicks/b.wav': 'b' } : {}) }, { Kicks: 'kick' });
+    expect(result).toEqual({ success: false, error: expect.stringMatching(words) });
+    expect(there).toEqual([]);
+    expect(fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums')).filter(f => f.startsWith('.staging'))).toEqual([]);
   });
 });
 

@@ -36,14 +36,19 @@ function tidyOnce(): void {
 
 const writing = new Map<string, Promise<string>>();
 
-async function write(file: string, output: string): Promise<string> {
-  await fs.mkdir(path.dirname(output), { recursive: true });
-  await dropOld(path.dirname(output));
+/** The sound of a FLAC file as a WAV at `output`, in a folder that is there. Throws in words for the person who chose it. */
+export async function writeFlacAsWav(file: string, output: string): Promise<void> {
   const { AudioToolInstallerService } = await import('./audio-tool-installer');
   const { failure, runAudioTool } = await import('./arranger/audio-tool-master');
   // The tool writes beside the output and renames, so a WAV that is there is whole.
   const run = await runAudioTool({ command: AudioToolInstallerService.getBinaryPath() }, ['decode', '--input', file, '--output', output], { timeoutMs: 120_000 });
   if (run.code !== 0) throw failure(run, `Reading "${path.basename(file)}"`);
+}
+
+async function write(file: string, output: string): Promise<string> {
+  await fs.mkdir(path.dirname(output), { recursive: true });
+  await dropOld(path.dirname(output));
+  await writeFlacAsWav(file, output);
   return output;
 }
 

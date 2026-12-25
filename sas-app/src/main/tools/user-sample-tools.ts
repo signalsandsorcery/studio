@@ -92,10 +92,10 @@ export const user_sample_scan: ToolDefinition = {
   },
   description: `Scan a folder of the user's OWN samples for import into the drum or instrument library. Asks the user for consent (modal dialog) before reading anything — the folder is arbitrary user disk, outside the app sandbox. Read-only: nothing is copied until user_sample_import.
 
-WHEN TO USE: First step of "import my sample pack" — the scan groups WAV files by folder, suggests a role/category per folder, flags duplicates, and returns a scanId the import step references.
+WHEN TO USE: First step of "import my sample pack" — the scan groups WAV and FLAC files by folder, suggests a role/category per folder, flags duplicates, and returns a scanId the import step references.
 WHEN NOT TO USE: To list ALREADY-imported packs, use user_sample_list. For the shared loop/sample library (not the drum/instrument plugins), use library_import_directory.
 INPUTS: sourcePath="~/Music/My Pack" (required — supports tilde). kind="drums"|"instruments" (required).
-OUTPUTS: success → { changes: { scanId, groups: [{sourceFolder, folderName, suggestedRole, fileCount, duplicateCount}], validTargets, totalImportableFiles, skipped, suggestedPackName } }. Only WAV files are importable (v1); skipped counts non-WAV audio. Failure → { error: 'consent_denied' } when the user cancels.
+OUTPUTS: success → { changes: { scanId, groups: [{sourceFolder, folderName, suggestedRole, fileCount, duplicateCount}], validTargets, totalImportableFiles, skipped, suggestedPackName } }. WAV and FLAC files are importable; skipped counts other audio. Failure → { error: 'consent_denied' } when the user cancels.
 NEXT: build folderRoles from groups (sourceFolder → a role from validTargets; leave a folder out to skip it) and call user_sample_import with the scanId.`,
   inputSchema: {
     type: 'object',
@@ -190,12 +190,12 @@ export const user_sample_import: ToolDefinition = {
       'sas run user_sample_import -p scanId=<id> -p packName="My Pack" -p folderRoles=\'{"Kicks":"kick"}\'',
     ],
   },
-  description: `Commit a reviewed scan into a new user sample pack: copies the mapped WAV files into the app's user-samples library. Asks the user for consent before copying. NOT irreversible — user_sample_remove deletes the pack again.
+  description: `Commit a reviewed scan into a new user sample pack: copies the mapped WAV and FLAC files (a FLAC as a WAV with the same samples) into the app's user-samples library. Asks the user for consent before copying. NOT irreversible — user_sample_remove deletes the pack again.
 
 WHEN TO USE: After user_sample_scan, once folderRoles maps each source folder to a target role/category. This is the "Import" button of the wizard.
 WHEN NOT TO USE: Without a prior scan — the scanId references a main-process scan cache (bounded; a stale scanId fails with "Scan expired", just re-run user_sample_scan).
 INPUTS: scanId (required — from user_sample_scan). packName (required — display name for the new pack). folderRoles (required object — sourceFolder → role, using values from the scan's validTargets; omit a folder to skip it). skipDuplicates=true (optional — drop files whose md5 already exists in an imported pack). analyzePitch=false (optional, instruments only — estimate root notes via detect-key for files that don't reveal one).
-OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skippedDuplicates } } and a pack:installed event. Failure → { error: 'consent_denied' } when the user cancels, or the service error (e.g. scan expired, nothing mapped).`,
+OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skippedDuplicates, warnings } } and a pack:installed event. warnings names each file that could not be read; the others are imported. Failure → { error: 'consent_denied' } when the user cancels, or the service error (e.g. scan expired, nothing mapped).`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -288,13 +288,14 @@ OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skip
       return {
         success: true,
         action,
-        message: `Imported ${result.importedFiles ?? 0} file(s) as pack '${result.displayName ?? packName}'`,
+        message: `Imported ${result.importedFiles ?? 0} file(s) as pack '${result.displayName ?? packName}'${result.unreadable?.length ? `. Left out: ${result.unreadable.join(' ')}` : ''}`,
         changes: {
           packId: result.packId,
           slug: result.slug,
           displayName: result.displayName,
           importedFiles: result.importedFiles,
           skippedDuplicates: result.skippedDuplicates,
+          ...(result.unreadable?.length ? { warnings: result.unreadable } : {}),
         },
         events: [makeDomainEvent('pack:installed', { packId: result.packId })],
         nextSteps: [

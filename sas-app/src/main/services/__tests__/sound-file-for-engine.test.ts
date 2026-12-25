@@ -16,7 +16,7 @@ jest.mock('../arranger/audio-tool-master', () => ({
     if (tool.command !== 'the-tool' || what !== 'decode') throw Error(`asked for ${tool.command} ${what}`);
     decoded.push(input);
     const sound = fs.readFileSync(input, 'utf8');
-    if (sound === 'broken') return { code: 1, stdout: '', stderr: '{"type":"error","code":"INVALID_INPUT","message":"\\"hat.flac\\" is damaged at 1.5 seconds."}', timedOut: false, aborted: false };
+    if (sound === 'broken') return { code: 1, stdout: '', stderr: '{"type":"error","code":"AUDIO_FILE_ERROR","message":"\\"hat.flac\\" is damaged at 1.5 seconds."}', timedOut: false, aborted: false };
     fs.writeFileSync(output, `wav of ${sound}`);
     return { code: 0, stdout: '{}', stderr: '', timedOut: false, aborted: false };
   },
