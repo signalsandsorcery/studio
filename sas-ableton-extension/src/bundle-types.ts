@@ -65,10 +65,11 @@ export interface AbletonExportManifest {
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 // ---------------------------------------------------------------------------
-// Arrangement (mix) bundles — written by the S&S "Export Mix to Ableton" flow
-// (sas-app/src/main/services/arranger/ableton-mix-export-service.ts). A
-// different manifest FILENAME (arrangement.json) keeps old extension versions
-// safely blind to these bundles. KEEP IN SYNC with that service's manifest.
+// Arrangement (mix) bundles — written by the S&S arrangement export
+// (sas-app/src/main/services/ableton-arrangement-bundle.ts). A different
+// manifest FILENAME (arrangement.json) keeps old extension versions safely
+// blind to these bundles. KEEP IN SYNC with sas-app's
+// shared/types/ableton-export.types.ts (AbletonArrangement*).
 // ---------------------------------------------------------------------------
 
 export interface ArrangementClipEntry {

@@ -268,10 +268,10 @@ describe('J17 forks: the deck output', () => {
 });
 
 describe('a refused button says it in words', () => {
-  it('what is not there, and what to do instead', () => {
-    const r = coreIpcRefusal('ableton:exportScene');
+  it('what is not there, in its own words', () => {
+    const r = coreIpcRefusal('reconcile:surface');
     expect(r).toMatchObject({ errorCode: 'unsupported_in_core_project' });
-    expect(r?.message).toBe('Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.');
+    expect(r?.message).toBe('There is nothing to repair: the tracks of this project cannot get out of step.');
   });
 
   it('never its own name, a code or an engine', () => {

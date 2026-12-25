@@ -77,6 +77,10 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
   'user-samples:remove-pack',
   'user-samples:disable-factory-pack',
   'audio:exportScene',
+  // The bundle for Ableton Live: files in Live's folder for its extension, made from the open document
+  'ableton:exportScene',
+  'ableton:exportProject',
+  'ableton:clearExports',
 ];
 
 /**
@@ -321,13 +325,8 @@ export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
   return null;
 }
 
-const ABLETON_NOT_YET = 'Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.';
-
 /** What a refused button says: what is not there, and what to do instead. */
 const NOT_YET_WORDS: Readonly<Record<string, string>> = {
-  'ableton:exportScene': ABLETON_NOT_YET,
-  'ableton:exportProject': ABLETON_NOT_YET,
-  'ableton:clearExports': 'There are no Ableton exports to clear: exporting to Ableton Live is not available yet.',
   'reconcile:surface': 'There is nothing to repair: the tracks of this project cannot get out of step.',
 };
 

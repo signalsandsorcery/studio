@@ -36,9 +36,9 @@ describe('the IPC write gate on core projects', () => {
 
   it('refuses a DB-writing channel before its handler runs', async () => {
     setCurrentCoreProject(coreState());
-    expect(shouldGateIpcChannel('ableton:exportScene')).toBe(true);
+    expect(shouldGateIpcChannel('reconcile:surface')).toBe(true);
     const handler = jest.fn((): string => 'ran');
-    await expect(gateIpcListener('ableton:exportScene', handler)(EVENT)).resolves.toEqual(
+    await expect(gateIpcListener('reconcile:surface', handler)(EVENT)).resolves.toEqual(
       expect.objectContaining({ success: false, errorCode: 'unsupported_in_core_project' })
     );
     expect(handler).not.toHaveBeenCalled();
@@ -63,6 +63,15 @@ describe('the IPC write gate on core projects', () => {
     expect(coreIpcRefusal('project-binding:save-tempo')).toEqual(expect.objectContaining({ errorCode: 'read_only_project' }));
     expect(coreIpcRefusal('project:saveAs')).toBeNull(); // leaving with a copy stays possible
     expect(coreIpcRefusal('binding:newProject')).toBeNull();
+  });
+
+  it('the exports to Ableton Live reach their handlers, also on a read-only document: they write no project', () => {
+    for (const readOnly of [false, true]) {
+      setCurrentCoreProject(coreState(readOnly ? { readOnly, mode: 'reader', readOnlyWhy: 'schemaNewer' } : {}));
+      for (const channel of ['ableton:exportScene', 'ableton:exportProject', 'ableton:clearExports']) {
+        expect({ channel, refusal: coreIpcRefusal(channel) }).toEqual({ channel, refusal: null });
+      }
+    }
   });
 
   it('S-656: the scene ❄ (freeze:scene, freeze and unfreeze) reaches its handler on a core project; not on a read-only one', async () => {

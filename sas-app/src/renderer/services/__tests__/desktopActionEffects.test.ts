@@ -57,6 +57,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['edit-history', 'removing the open project takes it off the list only: it stays open, on disk, and opens again', [
     'binding.removeProject',
   ]],
+  ['ableton-export', 'a scene, the whole project and the arrangement; what is muted is named and not sent', [
+    'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton',
+  ]],
   ['edit-history', 'reopen shows the saved second scene, never another one on the way, and reads its own notes', [
     'binding.openProject', 'pluginHost:createTrack', 'projectBinding.switchActiveScene',
   ]],
@@ -207,7 +210,6 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'a file, an import or an export, and no test opens it': [
     'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder',
     'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
-    'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton',
     'binding.launchProject', 'binding.openProjectFile', 'binding.saveProject', 'bridge.install',
     'bridge.openScriptsFolder', 'bridge.uninstall', 'convertCopy.cancel', 'convertCopy.dryRun', 'convertCopy.make',
     'pluginHost:downloadFile', 'pluginHost:exportTrackAudio',
@@ -263,7 +265,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'does nothing on Desktop, whose page does not vanish under the musician; Web has the test': ['pluginHost:noteEdit'],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 222;
+const UNSEEN_COUNT = 220;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

@@ -3,17 +3,9 @@
  * service glue with the IPC handlers.
  */
 
-const mockAbletonBundlePath = jest.fn();
-const mockRunLockedExport = jest.fn();
-const mockExportScene = jest.fn();
-const mockExportProject = jest.fn();
-jest.mock('../../services/ableton-export-service', () => ({
-  abletonBundlePath: (...args: unknown[]) => mockAbletonBundlePath(...args),
-  runLockedAbletonExport: (...args: unknown[]) => mockRunLockedExport(...args),
-  exportSceneToAbletonBundle: (...args: unknown[]) => mockExportScene(...args),
-  exportProjectToAbletonBundle: (...args: unknown[]) => mockExportProject(...args),
-  ABLETON_EXPORT_ROOT: '/handoff',
-}));
+const mockSend = jest.fn();
+jest.mock('../../services/ableton-core-export', () => ({ sendToAbleton: (...args: unknown[]) => mockSend(...args) }));
+jest.mock('../../services/ableton-bundle', () => ({ ABLETON_EXPORT_ROOT: '/handoff' }));
 
 // ableton_clear_exports reuses the SAME pure deletion function the
 // 'ableton:clearExports' IPC handler calls (app-paths-core) — the mock proves
@@ -75,24 +67,9 @@ beforeEach(() => {
     sceneId: 'scene-1',
     sceneName: 'Chorus',
   });
-  mockAbletonBundlePath.mockImplementation(async (name: unknown) => `/handoff/${String(name)} (Ableton)`);
-  mockRunLockedExport.mockImplementation(async (run: (deps: unknown) => Promise<unknown>) =>
-    run({ onProgress: undefined }),
-  );
-  mockExportScene.mockResolvedValue({
-    success: true,
-    outputDir: '/handoff/My Set - Chorus (Ableton)',
-    sceneCount: 1,
-    trackCount: 4,
-    warnings: [],
-  });
-  mockExportProject.mockResolvedValue({
-    success: true,
-    outputDir: '/handoff/My Set (Ableton)',
-    sceneCount: 3,
-    trackCount: 12,
-    warnings: ['one empty scene skipped'],
-  });
+  mockSend.mockImplementation(async (sceneId: unknown) => (sceneId === null
+    ? { success: true, outputDir: '/handoff/My Set (Ableton)', sceneCount: 3, trackCount: 12, warnings: ['"Pad" is muted, so its audio is not sent.'] }
+    : { success: true, outputDir: '/handoff/My Set - Chorus (Ableton)', sceneCount: 1, trackCount: 4, warnings: [] }));
 });
 
 describe('ableton_export_scene', () => {
@@ -101,15 +78,10 @@ describe('ableton_export_scene', () => {
     expect(ableton_export_project.irreversible).toBe(true);
   });
 
-  it('runs the locked export into the handoff bundle dir and emits completion', async () => {
+  it('sends the scene and tells where it is', async () => {
     const result = await ableton_export_scene.handler({ scene: 'Chorus' });
     expect(result.success).toBe(true);
-    expect(mockAbletonBundlePath).toHaveBeenCalledWith('My Set - Chorus');
-    expect(mockExportScene).toHaveBeenCalledWith(expect.anything(), {
-      projectId: 'p1',
-      sceneId: 'scene-1',
-      outputDir: '/handoff/My Set - Chorus (Ableton)',
-    });
+    expect(mockSend).toHaveBeenCalledWith('scene-1', expect.any(Function));
     expect(mockEmitAll).toHaveBeenCalledWith([
       expect.objectContaining({
         type: 'ableton:export-completed',
@@ -129,7 +101,7 @@ describe('ableton_export_scene', () => {
   });
 
   it('export failure surfaces as a failed outcome (no completion event)', async () => {
-    mockExportScene.mockResolvedValue({ success: false, warnings: [], error: 'render died' });
+    mockSend.mockResolvedValue({ success: false, warnings: [], error: 'render died' });
     const result = await ableton_export_scene.handler({ scene: 'Chorus' });
     const outcome = (result.changes as { outcome: Outcome }).outcome;
     expect(outcome.ok).toBe(false);
@@ -142,11 +114,8 @@ describe('ableton_export_project', () => {
   it('exports all scenes into the project bundle dir', async () => {
     const result = await ableton_export_project.handler({});
     expect(result.success).toBe(true);
-    expect(mockAbletonBundlePath).toHaveBeenCalledWith('My Set');
-    expect(mockExportProject).toHaveBeenCalledWith(expect.anything(), {
-      projectId: 'p1',
-      outputDir: '/handoff/My Set (Ableton)',
-    });
+    expect(mockSend).toHaveBeenCalledWith(null, expect.any(Function));
+    expect((result.changes as { outcome: Outcome }).outcome.data).toMatchObject({ sceneCount: 3, warnings: ['"Pad" is muted, so its audio is not sent.'] });
     expect(mockEmitAll).toHaveBeenCalledWith([
       expect.objectContaining({
         type: 'ableton:export-completed',

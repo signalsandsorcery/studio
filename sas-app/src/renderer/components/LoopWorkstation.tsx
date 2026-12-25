@@ -14,6 +14,7 @@ import type { CoreSceneContractView } from '../../shared/types/core-scene-contra
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { isFingerPage, useFingerPage } from '../utils/fingerPage';
 import { whenQuiet } from '../utils/when-quiet';
+import { abletonSent } from '../utils/ableton-sent';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
 import { subscribePluginPanelRefresh } from '../utils/plugin-panel-refresh';
 import { LoopProjectService } from '../../music-engine/services/loop-project-service';
@@ -2785,12 +2786,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       const result = await window.electronAPI.binding.exportSceneToAbleton(project.id, sceneId);
       if (result.canceled) return;
       if (result.success) {
-        const clips = result.trackCount ?? 0;
-        showToast({
-          type: 'success',
-          title: 'Sent to Ableton',
-          message: `${clips} clip${clips === 1 ? '' : 's'} ready. In Ableton: right-click a scene → Import S&S scene.`,
-        });
+        const tracks = result.trackCount ?? 0;
+        showToast(abletonSent(`${tracks} track${tracks === 1 ? '' : 's'}`, result));
       } else if (isUnsupportedOnWeb(result)) {
         showToast({ type: 'info', title: 'Ableton export is in the desktop app', message: result.error });
       } else {

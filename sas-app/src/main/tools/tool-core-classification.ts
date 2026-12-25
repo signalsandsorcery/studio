@@ -29,7 +29,7 @@ import { CORE_UI_COMMANDS, toolNameForCommand } from '../../shared/ui-commands/c
 
 export type CoreUnsupportedFamily =
   | 'plugin-hosting' // what is left of it: the automation of a plug-in's own parameter
-  | 'freeze-render' // what is left of it: the hand-off to Ableton Live
+  | 'freeze-render' // what is left of it: the hand-off of a cloud mix to Ableton Live
   | 'arrangement' // what is left of it: the arranger cloud
   | 'decks' // deck controls the core does not serve: the clip launcher, scene loop markers (S-642 follow-ups)
   | 'recording' // recording/routing app adapters still pending
@@ -46,7 +46,7 @@ export type CoreToolClass =
 
 export const CORE_FAMILY_REASON: Readonly<Record<CoreUnsupportedFamily, string>> = {
   'plugin-hosting': 'sweeping a parameter of an instrument or effect over a scene is not available yet',
-  'freeze-render': 'sending to Ableton Live is not available yet; export the audio instead (arrangement_export, or a scene or track by itself)',
+  'freeze-render': 'sending a cloud mix to Ableton Live is not available yet; send the arrangement of the open project (arrangement_export with ableton) or a scene (ableton_export_scene)',
   arrangement: 'sending the arrangement to the cloud is not available yet; it is played, edited and exported here',
   decks: 'the clip launcher and scene loop markers are not served by the new engine yet',
   // S-871 P12 (D-714): the preview's words (src/shared/preview/preview-limitations.ts), lower-cased into the sentence
@@ -655,6 +655,10 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       // S-871 P4b: verifies the file it is given, read-only (a .sasproj archive, or a .sasproject folder through its
       // manifest); never the open project's truth, the DB or the engine
       'project_verify_backup',
+      // The bundle for Ableton Live: read from the open document, written into Live's own folder; the project is not changed
+      'ableton_export_scene',
+      'ableton_export_project',
+      'ableton_clear_exports',
     ],
     MACHINE
   ),
@@ -666,9 +670,7 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   // audio_texture_generate (CORE_ROUTED_TOOLS)
   ...each(
     [
-      'ableton_export_scene',
-      'ableton_export_project',
-      'ableton_clear_exports',
+      // A cloud mix; the local arrangement is sent by arrangement_export
       'arranger_export_ableton',
     ],
     no('freeze-render')

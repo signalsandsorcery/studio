@@ -1,6 +1,6 @@
 /**
  * Ableton export bundle — the on-disk contract between the S&S exporter
- * (main-process `ableton-export-service.ts`) and the `sas-ableton-extension`
+ * (main-process `ableton-bundle.ts`, `ableton-core-export.ts`) and the `sas-ableton-extension`
  * (the `.ablx` that materializes the bundle as a Session-view scene in Live).
  *
  * A bundle is a folder:
@@ -188,4 +188,61 @@ export interface AbletonExportResult {
   error?: string;
   /** True when the user dismissed the destination-folder dialog. */
   canceled?: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The arrangement bundle (`arrangement.json`), written by main/services/ableton-arrangement-bundle.ts and read
+// by the extension's plan-arrangement.ts. KEEP IN SYNC with sas-ableton-extension/src/bundle-types.ts (Arrangement*).
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface AbletonArrangementClip {
+  /** The track's ref, or 'master'. */
+  trackRef: string;
+  /** Bundle-relative audio path. */
+  fileRel: string;
+  /** Arrangement position, in quarter notes. */
+  startQn: number;
+  durationQn: number;
+  /** True → a warped looping clip (the SDK requires isWarped). */
+  looped: boolean;
+  startMarkerQn: number;
+  endMarkerQn: number;
+  loopStartQn: number;
+  loopEndQn: number;
+  label: string;
+}
+
+export interface AbletonArrangementTrack {
+  ref: string;
+  name: string;
+  /** Intended mix trim (cloud bundles only; local bundles always 0). */
+  gainDb: number;
+  muted: boolean;
+  /** Local bundles: a panel stem (sums to the mix), an editable pre-bus layer (muted), or the reference mix (muted). */
+  kind?: 'stem' | 'editable' | 'reference';
+  note?: string;
+}
+
+export interface AbletonArrangementCuePoint {
+  timeQn: number;
+  name: string;
+}
+
+export interface AbletonArrangementManifest {
+  schemaVersion: 1;
+  kind: 'arrangement';
+  /** 'local': stems with faders, pans and bus effects baked in; imported at 0 dB, centred, no fader mapping. */
+  source?: 'local' | 'cloud';
+  sampleRate?: number;
+  generator: string;
+  exportedAt: string;
+  project: string;
+  draftId: string;
+  contractHash: string;
+  tempoBpm: number;
+  tracks: AbletonArrangementTrack[];
+  clips: AbletonArrangementClip[];
+  cuePoints: AbletonArrangementCuePoint[];
+  totalQn: number;
+  warnings: string[];
 }

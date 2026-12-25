@@ -11,9 +11,9 @@
  *     own words);
  *   - a test tone longer than 30 s, or one that `dsl_stop` stops (KI-5: the preview player plays it);
  *   - routing to any output but its one pair (`UNSUPPORTED`), any device read on a real device until T5
- *     (`NOT_AVAILABLE`);
- *   - the export's Ableton hand-off (J10: the mix, the panel stems and the editable stems render on the core, and the
- *     master is `sas-audio-tool master` on that mix, app-side, as on the legacy engine).
+ *     (`NOT_AVAILABLE`).
+ * The export's mix, panel stems and editable stems render on the core; the master (`sas-audio-tool master` on that mix)
+ * and the bundle for Ableton Live (ableton-arrangement-bundle.ts) are made from those files, app-side.
  * There is no arrange mode on the core: the arrangement is cued when it plays (or a loop is set, or
  * `arrangement_start` renders its stems).
  */
@@ -618,8 +618,8 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 /** How long the end fades when it is still heard at the automatic tail's limit. */
 const CAP_FADE_SECONDS = 0.25;
 /** What an export may be asked for and does not make, in words. */
-const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
-const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack', 'sasplay']);
+const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { score: 'export.json with the score' };
+const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack', 'sasplay', 'ableton']);
 
 /**
  * S-877 (D-694 / D-698): what a stem package is made from that only the arrangement knows: its sections (instance ids,
@@ -817,7 +817,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   if (params.score === true || params.scoreNotes === true) notDone.push('score');
   const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
   if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems, the stem package and the playable song. ${notWritten}`);
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems, the stem package, the playable song and the Ableton hand-off. ${notWritten}`);
   }
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
@@ -892,6 +892,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         try {
           // S-877 F6: with a stem package the package phase gets a real share of the bar (render ≤ 60, package 62-99)
           const wantsPack = doing.includes('stempack');
+          const wantsAbleton = doing.includes('ableton');
           const P = wantsPack || wantsSong
             ? { stems: [2, 20], render: [20, 60], resample: 60, master: 61, pack: [62, 99] }
             : { stems: [2, 40], render: [45, 95], resample: 96, master: 97, pack: [98, 99] };
@@ -928,8 +929,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
           let transitions: Awaited<ReturnType<typeof coreSongTransitions.bridges>> | null = null;
           let cuts: number[] = [];
-          if (wantsPack || wantsSong) {
-            let what = wantsPack ? 'STEMPACK_FAILED' : 'SASPLAY_FAILED';
+          if (wantsPack || wantsSong || wantsAbleton) {
+            let what = wantsPack ? 'STEMPACK_FAILED' : wantsSong ? 'SASPLAY_FAILED' : 'ABLETON_FAILED';
             const tl = await stempackSource.timeline(t);
             if (!tl.ok) return { ok: false, error: `${what}: ${tl.error} Nothing was exported.` };
             try {
@@ -974,14 +975,14 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 now.dev === folderIdentity.dev && now.ino === folderIdentity.ino;
             } catch { return false; }
           };
-          // S-877: `transient` outputs are the stem package's sources the user did not ask for as files (removed after).
+          // `transient`: what the stem package and the Ableton hand-off are made from and nobody asked for as files (removed after).
           const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: ArrangementExportSummary['files'][number]['kind']; label: string; transient?: true; sceneId?: string }> = [];
           // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
           // afterwards when it was not asked for itself), as on the legacy engine.
           // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
-          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack || wantsSong, safeName);
+          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack || wantsSong || wantsAbleton, safeName);
           if (names.mixPath) outputs.push({ path: names.mixPath, kind: 'mix', label: 'Mix' });
-          if (doing.includes('stems') || wantsPack) {
+          if (doing.includes('stems') || wantsPack || wantsAbleton) {
             const transient = doing.includes('stems') ? {} : { transient: true as const };
             const busKeys = [...new Set(s.data.tracks.map((x) => x.busKey).filter((k): k is string => k !== null))];
             for (const busKey of busKeys) {
@@ -996,10 +997,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           // J10: editable stems, the legacy export's: each BUSSED layer alone, before its bus (fader and pan, no bus FX;
           // the core's `preBus`). An unbussed layer's stem already is one, so it gets none beside that stem.
-          if (doing.includes('editableStems')) {
-            for (const tr of s.data.tracks.filter((x) => x.busKey !== null || !doing.includes('stems'))) {
+          const wantsEditable = doing.includes('editableStems');
+          if (wantsEditable || wantsAbleton) {
+            for (const tr of s.data.tracks.filter((x) => x.busKey !== null || (wantsEditable && !doing.includes('stems')))) {
               const label = labels.trackLabel(tr.trackKey);
-              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label });
+              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label, ...(wantsEditable ? {} : { transient: true as const }) });
             }
           }
           // A song that begins anew at a transition is put together from its scenes. Those files are the song's only.
@@ -1266,12 +1268,6 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
               return { ok: false, error: `STEMPACK_FAILED: ${err instanceof Error ? err.message : String(err)}; nothing was exported.` };
             }
-            // the package's sources the user did not ask for as files
-            for (const o of outputs.filter((x) => x.transient)) {
-              await drop([o.path]);
-              const at = files.findIndex((f) => path.resolve(f.path) === path.resolve(o.path));
-              if (at >= 0) files.splice(at, 1);
-            }
           }
           if (wantsSong && packTimeline && names.mixPath && tool) {
             const audioTool = tool;
@@ -1298,14 +1294,57 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               return { ok: false, error: `SASPLAY_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
             }
           }
-          // The mix stays only when it was asked for (the master, the stem package or the playable song needed it).
+          // The Ableton hand-off comes last: it goes into Live's own folder, so nothing after it may fail. (A trial run keeps
+          // it inside its export folder.)
+          let abletonBundle: string | null = null;
+          if (wantsAbleton && packTimeline && names.mixPath) {
+            run.phase = 'package';
+            reportProgress(P.pack[1], 'Writing the files for Ableton Live');
+            const { abletonBundlePath, bundleAppVersion, isDiskFull } = await import('../../services/ableton-bundle');
+            const { writeArrangementBundle } = await import('../../services/ableton-arrangement-bundle');
+            try {
+              const project = t.doc.project.name || 'Project';
+              const bundleName = `${project} - Arrangement`;
+              const pick = (kind: 'stem' | 'editable' | 'mix') => outputs.filter((o) => o.kind === kind && o.sceneId === undefined && (kind !== 'editable' || o.preBus));
+              const bundle = await writeArrangementBundle({
+                outputDir: trial ? path.join(folder, safeName(`${bundleName} (Ableton)`)) : await abletonBundlePath(bundleName),
+                project,
+                draftId: `local:${t.arrangementId}@${t.doc.seq}`,
+                tempoBpm: packTimeline.bpm,
+                sampleRate: files.find((x) => x.kind === 'mix')?.sampleRate ?? s.data.sampleRate,
+                lengthSeconds,
+                pickupBars: packTimeline.pickupBars,
+                sections: packTimeline.sections,
+                files: [
+                  ...pick('stem').map((o) => ({ path: o.path, label: o.label, kind: 'stem' as const })),
+                  ...pick('editable').map((o) => ({ path: o.path, label: `${o.label} (editable)`, kind: 'editable' as const })),
+                  ...pick('mix').map((o) => ({ path: o.path, label: 'Mix (reference)', kind: 'reference' as const })),
+                ],
+                appVersion: await bundleAppVersion(),
+                warnings,
+                signal,
+              });
+              abletonBundle = bundle.outputDir;
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `ABLETON_FAILED: ${isDiskFull(err) ? diskSpaceMessage('export to Ableton Live') : err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            }
+          }
+          // What was only needed on the way (the stem package's and the hand-off's stems).
+          for (const o of outputs.filter((x) => x.transient)) {
+            await drop([o.path]);
+            const at = files.findIndex((x) => path.resolve(x.path) === path.resolve(o.path));
+            if (at >= 0) files.splice(at, 1);
+          }
+          // The mix stays only when it was asked for (the master, the stem package, the song or the hand-off needed it).
           if (!doing.includes('mix') && names.mixPath) {
             await drop([names.mixPath]);
             const at = files.findIndex((f) => f.kind === 'mix');
             if (at >= 0) files.splice(at, 1);
           }
           // A cancel that came as the last file was being finished was answered with "cancelling": it holds.
-          if (signal.aborted) {
+          if (signal.aborted && abletonBundle === null) {
             discard();
             return { ok: false, error: CANCELLED_RENDER };
           }
@@ -1324,7 +1363,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 ...(song ? { sasplay: { ...song, transitions: transitions?.bridges.size ?? 0 } } : {}),
                 nullTest: null,
                 monoContent: null,
-                abletonBundle: null,
+                abletonBundle,
                 metadataPath: null,
                 notDone,
                 warnings,

@@ -1,8 +1,8 @@
 /**
  * @jest-environment jsdom
  *
- * The export writes neither a score file nor an Ableton hand-off, so the dialog offers neither. A choice that an
- * older version saved is not sent.
+ * The export writes no score file, so the dialog does not offer one, and a choice that an older version saved is not
+ * sent. The hand-off to Ableton Live is offered and sent.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -42,13 +42,26 @@ describe('the dialog', () => {
     window.localStorage.setItem('sas.arrangement-export.form.v1', JSON.stringify({ stems: true, ableton: true, scoreNotes: true }));
     render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Song" staleStems={0} onClose={jest.fn()} />);
     await waitFor(() => expect((screen.getByTestId('export-destination') as HTMLInputElement).value).toBe('/Exports'));
-    expect(screen.queryByTestId('export-ableton')).toBeNull();
+    expect((screen.getByTestId('export-to-ableton') as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByTestId('export-score-notes')).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByTestId('export-start'));
     });
     await waitFor(() => expect(exportCalls()).toHaveLength(1));
-    expect(exportCalls()[0][1]).toMatchObject({ outputs: ['mix', 'master', 'stems'] });
+    expect(exportCalls()[0][1]).toMatchObject({ outputs: ['mix', 'master', 'stems', 'ableton'] });
     expect(exportCalls()[0][1]).not.toHaveProperty('scoreNotes');
+  });
+
+  it('where the browser saves the files there is no hand-off to Ableton Live, also with the choice saved before', async () => {
+    window.localStorage.setItem('sas.arrangement-export.form.v1', JSON.stringify({ ableton: true }));
+    (window.electronAPI.arrangement as unknown as { exportContext: jest.Mock }).exportContext = jest.fn(async () => ({ ok: true, data: { defaultFolder: '', runningJobId: null, download: true } }));
+    render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Song" staleStems={0} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('export-download')).toBeTruthy());
+    expect(screen.queryByTestId('export-to-ableton')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('export-start'));
+    });
+    await waitFor(() => expect(exportCalls()).toHaveLength(1));
+    expect(exportCalls()[0][1]).toMatchObject({ outputs: ['mix', 'master'] });
   });
 });

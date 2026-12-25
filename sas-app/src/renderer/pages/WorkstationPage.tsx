@@ -7,6 +7,7 @@ import Settings from '../components/Settings';
 import { ProjectBindingModal } from '../components/ProjectBindingModal';
 import { ProjectSelector } from '../components/ProjectSelector';
 import { AbletonExportProgressBanner } from '../components/AbletonExportProgressBanner';
+import { abletonSent } from '../utils/ableton-sent';
 import { ProjectSaveProgressModal } from '../components/ProjectSaveProgressModal';
 import { UserSampleImportWizard } from '../components/UserSampleImportWizard';
 import { useBinding } from '../contexts/BindingContext';
@@ -250,9 +251,9 @@ const WorkstationPage: React.FC = () => {
 
   type ToastApi = {
     toast?: {
-      success: (title: string, msg?: string) => void;
+      success: (title: string, msg?: string, duration?: number) => void;
       error: (title: string, msg?: string, duration?: number) => void;
-      warning: (title: string, msg?: string) => void;
+      warning: (title: string, msg?: string, duration?: number) => void;
     };
   };
 
@@ -392,10 +393,9 @@ const WorkstationPage: React.FC = () => {
     const result = await window.electronAPI.binding.exportProjectToAbleton(boundProject.projectId);
     if (result.canceled) return;
     if (result.success) {
-      (window as ToastApi).toast?.success(
-        'Sent to Ableton',
-        `${result.sceneCount ?? 0} scene(s) ready. In Ableton: right-click a scene → Import S&S scene.`
-      );
+      const scenes = result.sceneCount ?? 0;
+      const said = abletonSent(`${scenes} scene${scenes === 1 ? '' : 's'}`, result);
+      (window as ToastApi).toast?.[said.type](said.title, said.message, said.duration);
     } else {
       (window as ToastApi).toast?.error('Ableton Export Failed', result.error || '');
     }

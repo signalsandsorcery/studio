@@ -48,7 +48,7 @@ Misnamed: it is the app's GENERAL render lock. `withLock({ kind, silent?, timeou
 `useTransitionRenderState()`; released in `finally`. Background holders step aside for the user (S-115/S-190): a user
 action can ask a background render to yield. `RenderLockKind` (`:54-65`): `transition` (default), `scene-mastering`,
 `ableton-export`, `track-freeze`, `track-bounce-export`, `arranger-push`, `anchor-mix`, `arrangement-prep`,
-`arrangement-export`. Holders today: `core-render-mastering.ts` (`scene-mastering`), `ableton-export-service.ts` (its IPC and tool entry points refuse today, see `sas-app/docs/ableton-export.md`),
+`arrangement-export`. Holders today: `core-render-mastering.ts` (`scene-mastering`), `ableton-bundle.ts` (its IPC and tool entry points refuse today, see `sas-app/docs/ableton-export.md`),
 `core-track-freeze.ts` (`track-freeze`, per track; the whole batch is covered by the separate freeze busy state,
 `FREEZE_IN_PROGRESS`), `services/track-bounce.ts` (via `tools/export-audio.ts`) and `core-scene-export.ts`
 (`track-bounce-export`), `anchor-mix-service.ts` + `tools/core/core-anchor-mix-handler.ts` (`anchor-mix`),

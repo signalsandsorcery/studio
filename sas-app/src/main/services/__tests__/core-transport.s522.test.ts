@@ -539,13 +539,13 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
   });
 
   it('what is asked for and not made is named in words, when it starts and in the result; alone it is refused by name', async () => {
-    const words = 'Not written, this export cannot make it yet: the Ableton hand-off and export.json with the score.';
-    const r = await H.arrangement_export({ path: dir, name: 'Words', outputs: ['mix', 'ableton'], scoreNotes: true });
-    expect(r).toMatchObject({ success: true, message: expect.stringContaining(words), changes: { notDone: ['ableton', 'score'] } });
+    const words = 'Not written, this export cannot make it yet: export.json with the score.';
+    const r = await H.arrangement_export({ path: dir, name: 'Words', outputs: ['mix'], scoreNotes: true });
+    expect(r).toMatchObject({ success: true, message: expect.stringContaining(words), changes: { notDone: ['score'] } });
     const j = await job((r.changes as { jobId?: string }).jobId);
-    expect((j.result as { changes: Record<string, unknown> }).changes).toMatchObject({ notDone: ['ableton', 'score'], warnings: expect.arrayContaining([words]) });
-    expect(await H.arrangement_export({ path: dir, outputs: ['ableton'] })).toMatchObject({
-      success: false, error: 'UNSUPPORTED', message: expect.stringContaining('cannot make it yet: the Ableton hand-off.'),
+    expect((j.result as { changes: Record<string, unknown> }).changes).toMatchObject({ notDone: ['score'], warnings: expect.arrayContaining([words]) });
+    expect(await H.arrangement_export({ path: dir, outputs: ['lyrics'] })).toMatchObject({
+      success: false, error: 'UNSUPPORTED', message: expect.stringContaining('cannot make it yet: lyrics.'),
     });
   });
 
@@ -699,8 +699,8 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
-  it('refused up front: the Ableton hand-off alone, a bad master option, a missing audio tool', async () => {
-    expect(await H.arrangement_export({ path: dir, outputs: ['ableton'] })).toMatchObject({ success: false, error: 'UNSUPPORTED' });
+  it('refused up front: an output it does not know, a bad master option, a missing audio tool', async () => {
+    expect(await H.arrangement_export({ path: dir, outputs: ['lyrics'] })).toMatchObject({ success: false, error: 'UNSUPPORTED' });
     expect(await H.arrangement_export({ path: dir, preset: 'quiet' })).toMatchObject({ success: false, message: expect.stringMatching(/^preset must be one of/) });
     _setCoreExportMasteringForTests({ tool: async () => null });
     expect(await H.arrangement_export({ path: dir })).toMatchObject({ success: false, error: 'AUDIO_TOOL_MISSING' });
@@ -793,11 +793,11 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     // Trial 1 r3: deck:play is core-aware now (and safe on a read-only document); a DB-writing channel is still refused
     // (S-600: deck:setBPM, the example here before, is core-aware now: a deck's BPM is the project tempo)
     expect(coreIpcRefusal('deck:play')).toBeNull();
-    const r = coreIpcRefusal('ableton:exportScene');
+    const r = coreIpcRefusal('reconcile:surface');
     expect(r).toMatchObject({
       ok: false,
       errorCode: 'unsupported_in_core_project',
-      userMessage: 'Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.',
+      userMessage: 'There is nothing to repair: the tracks of this project cannot get out of step.',
     });
     setCurrentCoreProject(st);
   });

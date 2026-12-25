@@ -489,14 +489,14 @@ export async function coreExportSceneIpc(
 
 /**
  * A single-track bounce on a core project (track-bounce.ts's recipe: its own scene, only it, as heard, under the
- * render lock). `stepAsideIf` is the lock's own (a background reader never stops the user's playback).
+ * render lock). `lockHeld`: the caller holds that lock for more than this one track.
  */
-export async function coreBounceTrack(trackId: string): Promise<CoreRender & { trackName: string; sceneId: string; sceneName: string }> {
+export async function coreBounceTrack(trackId: string, { lockHeld = false }: { lockHeld?: boolean } = {}): Promise<CoreRender & { trackName: string; sceneId: string; sceneName: string }> {
   const doc = docOrThrow();
   const place = findCoreTrack(doc.project, trackId);
   if (!place) throw new CoreExportError('track_not_found', `Track not found: ${trackId}`);
   const { scene, track } = place;
-  const r = await deps.withRenderLock('track-bounce-export', () =>
+  const bounce = (): Promise<CoreRender> =>
     render(
       scene,
       doc,
@@ -512,8 +512,8 @@ export async function coreBounceTrack(trackId: string): Promise<CoreRender & { t
         endAllowanceSeconds: 0,
       },
       `track '${track.name}'`
-    )
-  );
+    );
+  const r = lockHeld ? await bounce() : await deps.withRenderLock('track-bounce-export', bounce);
   return { ...r, trackName: track.name, sceneId: scene.id, sceneName: scene.name };
 }
 

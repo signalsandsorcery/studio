@@ -240,6 +240,10 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-song" checked={form.song} onChange={(e): void => set('song', e.target.checked)} />
                 Song for the player (.sasplay)
               </label>}
+              {!download && <label className={check} title="The stems and the sections, for the Signals &amp; Sorcery extension in Ableton Live">
+                <input type="checkbox" data-testid="export-to-ableton" checked={form.ableton} onChange={(e): void => set('ableton', e.target.checked)} />
+                Ableton Live
+              </label>}
             </div>
 
             {form.master && (
@@ -492,7 +496,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
       </ul>
       {bundle && (
         <p className="text-[11px] text-sas-muted mb-2" data-testid="export-ableton">
-          Ableton hand-off ready — import it from the S&amp;S extension in Live.{' '}
+          Ready for Ableton Live. There, right-click a scene and choose “Import S&amp;S mix…”.{' '}
           <button className="underline hover:text-sas-text" onClick={(): void => onReveal?.(bundle)}>
             Show
           </button>

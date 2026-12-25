@@ -4,31 +4,7 @@ Send a Signals & Sorcery **scene** (or a whole **project**) into Ableton Live's
 **Session view** as a row of clips — one per layer, audio + MIDI — so you can
 arrange, mix, and master in Live.
 
-> **Status: unavailable on Core.** Every project is now an engine-core project, and no path
-> in the app writes an Ableton bundle today:
->
-> - The agent tools `ableton_export_scene`, `ableton_export_project` and
->   `ableton_clear_exports` are refused on core projects (`no('freeze-render')`
->   in `sas-app/src/main/tools/tool-core-classification.ts`).
-> - `arranger_export_ableton` is refused on core projects (`no('arrangement')`,
->   same file), and its handler (`sas-app/src/main/tools/arranger-tools.ts`)
->   answers `legacyArrangementRefusal`
->   (`sas-app/src/main/tools/lib/legacy-arrangement-refusal.ts`).
-> - The scene ▦ button and the Project menu item call `ableton:exportScene` /
->   `ableton:exportProject` (`sas-app/src/main/ipc-handlers/ableton-export.ts`),
->   which answer `LegacyDatabaseRetiredError`: the project and scene names they
->   need were the retired music DB's (D-672).
-> - The in-app notice is the preview limitation `ableton` (D-671, "not
->   available yet"; `sas-app/src/shared/preview/preview-limitations.ts`, listed
->   in Settings by `PreviewLimitationsSection.tsx`).
-> - `sas-ableton-extension` still imports a bundle, but the app does not produce
->   one on the core yet.
->
-> S-591C (#268) removed only unreachable legacy code: the arrangement mix
-> exporter, which read the retired music DB. The scene bundle producer
-> (`sas-app/src/main/services/ableton-export-service.ts`) and the extension are
-> kept for #605. The rest of this page describes the feature as it worked on the
-> legacy engine; it is kept as the design reference.
+A scene, the whole project and the arrangement can be sent. A cloud mix (`arranger_export_ableton`) cannot yet.
 
 ---
 
@@ -51,11 +27,19 @@ Session row per scene**.
 
 ---
 
-## How to export (S&S side — legacy engine; not available on the engine core yet, D-671)
+## How to export (S&S side)
 
 - **One scene:** click the **▦ Export to Ableton** button on a scene card (next
   to the ⤓ audio-export button).
 - **Whole project:** **Project menu → Export to Ableton…**
+- **The arrangement:** **Export → Ableton Live**. Its stems arrive as full-length clips at 0 dB with a locator at
+  every section (in Live: *Import S&S mix…*).
+
+What is sent is what is heard: every track with its fader, pan, bus fader and scene level in the WAV. The audio of a
+muted track or of an alternative that is not chosen is left out, effects on a panel's bus are not in the tracks of a
+scene, and a track that cannot be rendered is named with the reason; the notice after the export lists all of these.
+The same three exports from the command line: `sas ableton export-scene`, `sas ableton export-project` and
+`sas run arrangement_export -p ableton=true`.
 
 There's **no destination picker** — S&S renders the audio (reusing the normal
 render pipeline), writes the MIDI, and drops the bundle into the extension's
@@ -180,22 +164,21 @@ meter changes.
 
 | Piece | Location |
 |---|---|
-| Bundle producer (render + MIDI + manifest) | `sas-app/src/main/services/ableton-export-service.ts` |
+| Bundle producer (render + MIDI) | `sas-app/src/main/services/ableton-core-export.ts`; the arrangement's: `ableton-arrangement-bundle.ts` |
+| Bundle writer (files, manifest, folder) | `sas-app/src/main/services/ableton-bundle.ts` |
 | Manifest types | `sas-app/src/shared/types/ableton-export.types.ts` |
-| IPC handlers (`ableton:exportScene` / `ableton:exportProject`; both answer `LegacyDatabaseRetiredError` today) | `sas-app/src/main/ipc-handlers/ableton-export.ts` |
+| IPC handlers (`ableton:exportScene` / `ableton:exportProject`) | `sas-app/src/main/ipc-handlers/ableton-export.ts` |
 | Preload methods (`binding.exportSceneToAbleton` / `exportProjectToAbleton`) | `sas-app/src/preload/index.ts` |
 | Per-scene button | `sas-app/src/renderer/components/VerticalSceneNavigator.tsx` (`onExportSceneToAbleton`, wired to `handleExportSceneToAbleton` in `LoopWorkstation.tsx`) |
 | Global menu item | `sas-app/src/renderer/pages/WorkstationPage.tsx` |
 | The extension | `sas-platform/sas-ableton-extension/` |
 
-**Reuse:** audio is rendered via `LayerRenderService.renderSceneLayers` (the same
-per-track stem render the transition generator uses); MIDI via
-`engine.getTrackMidiNotes` + `encodeTrackToSMF` (the same path the `.sasproj`
-exporter and the MIDI-bundle export use).
+**Reuse:** audio is rendered via `coreBounceTrack` (the same per-track bounce as a track's own export); MIDI via
+`coreMidiBundleTracks` + `encodeTrackToSMF` (the same path as the MIDI bundle).
 
 ### Re-export & re-import behavior
-- **Re-export the same scene** → same deterministic bundle folder, wiped + rewritten
-  clean (`freshDir`), so no stale orphan files from renamed/removed tracks linger.
+- **Re-export the same scene** → the same bundle folder. The new one is built beside it and takes its place whole, so
+  no file of a renamed or removed track lingers, and an export that fails leaves the last one as it was.
 - **Different exports accumulate** as separate bundle folders in the handoff dir;
   the extension imports the **newest** (by `scene.json` mtime).
 - **Re-import is additive** — each import appends a fresh block (new scene rows +
@@ -207,22 +190,20 @@ exporter and the MIDI-bundle export use).
   version-gated auto-installer re-copies it on the next S&S launch.
 
 ### Known limitations / follow-ups
-- Stems (`audio_tracks`) are copied from their processed file on disk rather than
-  re-rendered through the engine; loops + the 3 MIDI layers are engine-rendered.
-- Render happens at **44.1 kHz**. Clips carry the render's natural tail; warp/loop
-  in Live as needed (exact-loop trimming is a planned refinement).
+- The extension makes MIDI clips in the project's meter; a scene in another meter gets clips of the wrong length, and
+  the notice after the export says which length to set.
 - The extension is reconciled against the real SDK 1.0.0 API
   (`ClipSlot.createAudioClip/createMidiClip`, `Song.tempo/createScene/createTrack`,
   `Resources.importIntoProject`) and builds/packages — see the extension README.
 
 ## Arrangement (mix) bundles — "Export Mix to Ableton"
 
-> **Unavailable on Core.** `arranger_export_ableton` is refused (`no('arrangement')`, see the
-> status note at the top), and the app's mix exporter was removed in S-591C
-> (#268) as unreachable. The text below records the bundle format and the
-> extension's import, which are unchanged.
+The app writes this bundle for the open project's arrangement (**Export → Ableton Live**, `arrangement_export` with
+`ableton`): `source: 'local'`, stems from the first bar to the end of what rings on, every fader, pan and bus effect in
+them, 0 dB in Live, and a locator per section. A cloud mix is not available yet (`arranger_export_ableton` says so);
+what follows describes that older kind, which the extension still imports.
 
-A second bundle kind, written by the cloud-arranger flow (select a mix in the
+The cloud kind, written by the cloud-arranger flow (select a mix in the
 Arranger panel → **→ ABLETON**, or `sas run arranger_export_ableton -p
 draftId=<uuid>`). Manifest filename is **`arrangement.json`** (`kind:
 'arrangement'`, own `schemaVersion`), so pre-1.3.0 extensions are safely blind
