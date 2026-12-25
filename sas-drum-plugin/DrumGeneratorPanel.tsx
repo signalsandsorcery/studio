@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -975,7 +975,7 @@ export function DrumGeneratorPanel({
       // silent — which is fine; the user has to type a prompt + click
       // Generate anyway.
       const handle = await host.createTrack({
-        name: `drum-${Date.now()}`,
+        name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)),
       });
       const newTrack: DrumTrackState = {
         handle,
@@ -1035,7 +1035,7 @@ export function DrumGeneratorPanel({
       if (!host.readImportableTrackMidi) return;
       let handle: PluginTrackHandle | null = null;
       try {
-        handle = await host.createTrack({ name: `drum-${Date.now()}` });
+        handle = await host.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
         if (notes.length > 0) {

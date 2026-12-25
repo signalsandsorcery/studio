@@ -33,7 +33,7 @@ import { useTrackLevels, type TrackLevelsHandle } from '../hooks/useTrackLevels'
 import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
-import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows } from './track-state';
+import { type GeneratorTrackState, newTrackState, carryTrackViewState, friendlyTrackLabel, nextFriendlyTrackName, keepNewerEdits, keepNewerRows } from './track-state';
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
 import { useGenerationStops } from '../hooks/useGenerationStops';
@@ -667,7 +667,7 @@ export function useGeneratorPanelCore({
     const before = document.activeElement;
     try {
       const handle = await host.createTrack({
-        name: `${identity.trackNamePrefix}-${Date.now()}`,
+        name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
         ...adapter.createTrackOptions(),
       });
       // A load that ran meanwhile may have read it already.
@@ -734,7 +734,7 @@ export function useGeneratorPanelCore({
       let handle: PluginTrackHandle | null = null;
       try {
         handle = await host.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}`,
+          name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
           ...adapter.createTrackOptions(),
         });
         if (sel.role) {
