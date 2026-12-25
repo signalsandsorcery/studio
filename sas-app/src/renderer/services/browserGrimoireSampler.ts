@@ -64,7 +64,15 @@ function keepList(packs: readonly WebSamplePackManifest[]): void {
   try { localStorage.setItem(LIST_KEY, JSON.stringify(packs)); } catch { /* Full or refused storage: the list is asked for each time. */ }
 }
 
-function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerVoices: boolean): void {
+function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerVoices: boolean, replace = false): void {
+  if (replace) {
+    catalog.clear();
+    if (registerVoices) {
+      stock.clear();
+      drums.length = 0;
+      instruments.length = 0;
+    }
+  }
   for (const listed of packs) {
     if (!BESIDE_THE_LIST.includes(listed.baseUrl) || listed.format !== 'wav') continue;
     const pack = { ...listed, baseUrl: base };
@@ -98,18 +106,23 @@ function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerV
       } });
     }
   }
+  if (replace) {
+    for (const packId of Array.from(downloads.keys())) {
+      if (!catalog.has(packId)) downloads.delete(packId);
+    }
+  }
 }
 
 /** Fetches starter pack metadata (`packs.json`) only; never downloads audio bundles. */
-export async function refreshStarterPackCatalog(): Promise<WebSamplePackManifest[]> {
-  if (catalog.size > 0) return starterPackCatalog();
+export async function refreshStarterPackCatalog(force = false): Promise<WebSamplePackManifest[]> {
+  if (!force && catalog.size > 0) return starterPackCatalog();
   const came = await fetchWebSamplePackIndex(base + 'packs.json', {
     fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
   });
   if (came.length > 0) keepList(came);
   const packs = came.length > 0 ? came : keptList();
   const registerVoices = typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined';
-  registerCatalogPacks(packs, registerVoices);
+  registerCatalogPacks(packs, registerVoices, came.length > 0);
   return starterPackCatalog();
 }
 
@@ -122,10 +135,14 @@ export async function initSamplerCatalog() {
   });
   if (came.length > 0) keepList(came);
   const packs = came.length > 0 ? came : keptList();
-  registerCatalogPacks(packs, true);
+  registerCatalogPacks(packs, true, came.length > 0);
 }
 
-const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");
+const SOUND_MISSING_MESSAGE = "This track's sound could not be downloaded. Check your connection, then try again";
+const soundMissing = () => Error(SOUND_MISSING_MESSAGE);
+class StaleSoundPackError extends Error {
+  constructor() { super(SOUND_MISSING_MESSAGE); }
+}
 
 let loading: Promise<void> | null = null;
 const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading = null; });
@@ -166,6 +183,9 @@ function bytesFor(pack: WebSamplePackManifest) {
     promise = fetchAndCacheSamplePack(pack, { storeLater: true }).then(r => {
       if (!r.ok) {
         console.warn(`Sound pack ${pack.packId}: ${r.code} ${r.error}`);
+        if (r.code === 'SIZE_MISMATCH' || r.code === 'SHA256_MISMATCH') {
+          throw new StaleSoundPackError();
+        }
         throw soundMissing();
       }
       return r.bytes;
@@ -226,15 +246,35 @@ function close(v: Voice) {
   v.node.port.close();
 }
 
-async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
+async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id?: string) {
   if (sound?.own) {
     const bytes = await readTrackAudio({ sha256: sound.own, storage: 'opfs' });
     return { synth, surgePresetId: undefined as string | undefined, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
   }
-  const bytes = sound?.pack ? await bytesFor(sound.pack) : undefined;
-  const zones = sound?.pack && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
+  let current = sound;
+  let bytes: Uint8Array | undefined;
+  if (current?.pack) {
+    try {
+      bytes = await bytesFor(current.pack);
+    } catch (error) {
+      // An open tab can hold an older packs.json across a deploy (SPA fallback returns index.html -> SIZE_MISMATCH).
+      if (error instanceof StaleSoundPackError && id?.startsWith(prefix)) {
+        await askAgain();
+        const refreshed = soundOf(id);
+        if (refreshed?.pack) {
+          current = refreshed;
+          bytes = await bytesFor(refreshed.pack);
+        } else {
+          throw error;
+        }
+      } else {
+        throw error;
+      }
+    }
+  }
+  const zones = current?.pack && bytes ? current.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
     ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
-  return { synth, surgePresetId: undefined as string | undefined, drums: sound?.pack?.category === 'drums', zones };
+  return { synth, surgePresetId: undefined as string | undefined, drums: current?.pack?.category === 'drums', zones };
 }
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
@@ -246,7 +286,7 @@ export async function offlineVoice(track: TrackControlState): ReturnType<typeof 
   const preset = getWebSynthPresetById(id);
   const sound = soundOf(id);
   if (!sound && !preset) throw soundMissing();
-  return voiceOptions(sound, preset ?? undefined);
+  return voiceOptions(sound, preset ?? undefined, id);
 }
 
 async function createVoiceFromOptions(
@@ -279,8 +319,8 @@ async function createVoiceFromOptions(
   }
 }
 
-async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
-  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth)]);
+async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset, id?: string): Promise<Voice> {
+  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth, id)]);
   return createVoiceFromOptions(ctx, module, options);
 }
 
@@ -427,7 +467,7 @@ export class BrowserSamplers {
       this.slots.set(key, next);
       const making = isClick
         ? createClickVoice(ctx)
-        : surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined);
+        : surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined, id);
       next.ready = making.then(voice => {
         if (this.slots.get(key) !== next) close(voice);
         else next.voice = voice;

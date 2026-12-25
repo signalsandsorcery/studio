@@ -39,3 +39,33 @@ it('asks again when a sound is wanted, once for all that wait, and says so in wo
   await offlineVoice(DRUMS);
   expect(fetched).toHaveBeenCalledTimes(3);
 });
+
+it('re-fetches packs.json once and recovers when an open tab holds a stale pack manifest (SIZE_MISMATCH)', async () => {
+  const { fetchAndCacheSamplePack } = jest.requireMock('../browserSamplePackCache') as {
+    fetchAndCacheSamplePack: jest.Mock;
+  };
+  const oldPack = {
+    packId: 'old-kit', category: 'drums', format: 'wav', byteSize: 4, sha256: 'b'.repeat(64), baseUrl: '/studio/sampler/',
+    slices: { 'kick-stale': { offsetBytes: 0, lengthBytes: 4, label: 'kick' } },
+  };
+  const newPack = {
+    packId: 'new-kit', category: 'drums', format: 'wav', byteSize: 4, sha256: 'c'.repeat(64), baseUrl: '/studio/sampler/',
+    slices: { 'kick-stale': { offsetBytes: 0, lengthBytes: 4, label: 'kick' } },
+  };
+
+  fetched.mockReset();
+  fetchAndCacheSamplePack.mockClear();
+  fetched.mockResolvedValueOnce({ ok: true, json: async () => ({ packs: [oldPack] }) });
+  await initSamplerCatalog();
+  expect(fetched).toHaveBeenCalledTimes(1);
+
+  fetchAndCacheSamplePack
+    .mockResolvedValueOnce({ ok: false, code: 'SIZE_MISMATCH', error: 'Expected 4 bytes, received 511' })
+    .mockResolvedValueOnce({ ok: true, bytes: new Uint8Array([9, 8, 7, 6]) });
+  fetched.mockResolvedValueOnce({ ok: true, json: async () => ({ packs: [newPack] }) });
+
+  const voice = await offlineVoice({ ...DRUMS, presetId: 'grimoire:kick-stale' });
+  expect(fetched).toHaveBeenCalledTimes(2);
+  expect(fetchAndCacheSamplePack).toHaveBeenCalledTimes(2);
+  expect(voice).toMatchObject({ drums: true, zones: [{ low: 0, high: 127, root: 60 }] });
+});

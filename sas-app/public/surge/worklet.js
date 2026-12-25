@@ -4,7 +4,9 @@
 // Zero ES imports; zero allocations inside process().
 
 const QUANTUM = 128;
-const TRACKS_PER_ROOM = 4;
+// surge_headless.wasm uses fixed non-growable memory sized for one SurgeSynthesizer handle;
+// sharing an Emscripten room across tracks hits abortOnCannotGrowMemory (RuntimeError: unreachable).
+const TRACKS_PER_ROOM = 1;
 const LAGS_AT_MOST = 8;
 const rooms = [];
 let newest = -1;
