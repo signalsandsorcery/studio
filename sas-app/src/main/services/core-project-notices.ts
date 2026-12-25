@@ -447,14 +447,19 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return checkpointDeferredBanner(n);
     case 'writeFailed': {
       const edits = count(n.unsaved);
-      const cause = writeFailedCause(n.why);
+      const gone = n.driveGone === true || isDriveGoneText(n.why, process.platform);
+      const cause = gone ? DRIVE_GONE : writeFailedCause(n.why);
       const kept = edits === 0 ? '' : ` ${edits === 1 ? 'Your last change is' : `Your last ${edits} changes are`} still here, but not saved.`;
       return {
         severity: 'error',
         title: "Changes can't be saved",
-        message: n.retryable === true
-          ? `${cause}.${kept} Studio tries again every few seconds. Or use Save As… and choose another place: the copy gets every change and you can go on working in it. Until then nothing more can be changed here.`
-          : `${cause}.${kept} Before you close this project, use Save As… and choose a place with free space: the copy gets every change and you can go on working in it. Until then nothing more can be changed here.`,
+        message: `${cause}.${kept} ${gone
+          ? n.retryable === true
+            ? `${BRING_BACK}: Studio tries to save every few seconds.`
+            : `${BRING_BACK}, then use Save As… before you close this project: the copy gets every change and you can go on working in it.`
+          : n.retryable === true
+            ? 'Studio tries again every few seconds. Or use Save As… and choose another place: the copy gets every change and you can go on working in it.'
+            : 'Before you close this project, use Save As… and choose a place with free space: the copy gets every change and you can go on working in it.'} Until then nothing more can be changed here.`,
         sticky: true,
       };
     }
@@ -798,10 +803,13 @@ export function isWriteFailedReadOnly(mode: CoreDocumentMode, why: string | null
   return mode === 'readWrite' && (why ?? '').startsWith('a write failed');
 }
 
+const BRING_BACK = 'Connect the drive again, or put the folder back where it was';
+const DRIVE_GONE = 'The drive or folder with this project was not there when a change was to be written';
+
 /** Why the project's own file could not be written, as the start of a sentence. */
 function writeFailedCause(why: unknown): string {
   if (isDiskFullText(why)) return 'The disk is full';
-  if (isDriveGoneText(why, process.platform)) return 'The drive or folder with this project was not there when a change was to be written';
+  if (isDriveGoneText(why, process.platform)) return DRIVE_GONE;
   return "The project's folder can't be written";
 }
 
@@ -826,14 +834,15 @@ export function unsavedInMemoryMessage({ projectName, changes, cause }: UnsavedI
 export function keepUnsavedAdvice({ changes, cause }: UnsavedInMemory): string {
   const keeps = `Save As… keeps ${changes === 1 ? 'it' : 'them'}: choose`;
   if (cause === 'disk-full') return `${keeps} a place with free space. Or make room on this disk first, then Save As… works here too.`;
-  return cause === 'drive-gone' ? `${keeps} another place.` : `${keeps} a folder that can be written.`;
+  // A copy is made of the project's own files too, so there is none while they are away.
+  return cause === 'drive-gone' ? `${BRING_BACK} first, then Save As… keeps ${changes === 1 ? 'it' : 'them'}.` : `${keeps} a folder that can be written.`;
 }
 
 /** S-572: Save refused on a read-only project, in words: why, then Save As when it may write a copy. */
 export function saveReadOnlyMessage(why: string | null, saveAsMayCopy: boolean): string {
   // The system's own refusal: its line holds folders and a number, and says nothing that a musician can act on.
   if (saveAsMayCopy && /^a write failed: .*\(os error \d+\)/s.test(why ?? '')) {
-    return `${writeFailedCause(why)}, and this project takes no more changes. Use Save As… to write a copy: it gets everything you see here.`;
+    return `${writeFailedCause(why)}, and this project takes no more changes. ${isDriveGoneText(why, process.platform) ? `${BRING_BACK}, then use` : 'Use'} Save As… to write a copy: it gets everything you see here.`;
   }
   const because = `This project can't be saved: it is read-only${why ? ` (${why})` : ''}.`;
   return saveAsMayCopy ? `${because} Use Save As… to write a copy.` : `${because} Save As can't copy it either.`;

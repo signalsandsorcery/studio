@@ -89,18 +89,20 @@ const sas = (...args: string[]): Promise<{ code: number; out: string; err: strin
 });
 
 /** A disk of 8 MB of the test's own, thrown away afterwards. */
-async function onSmallDisk(info: TestInfo, work: (disk: string) => Promise<void>): Promise<void> {
+async function onSmallDisk(info: TestInfo, work: (disk: string, cable: { pull(): void; plug(): void }) => Promise<void>): Promise<void> {
   test.skip(process.platform !== 'darwin', 'The small disk is a macOS disk image');
   const image = info.outputPath('small.dmg');
   const disk = info.outputPath('small');
+  let there = false;
+  const plug = (): void => { mkdirSync(disk, { recursive: true }); execFileSync('hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', disk, image]); there = true; };
+  const pull = (): void => { execFileSync('hdiutil', ['detach', '-quiet', '-force', disk]); there = false; };
   try {
     execFileSync('hdiutil', ['create', '-quiet', '-size', '8m', '-fs', 'HFS+', '-volname', `Small${process.pid}`, image]);
-    mkdirSync(disk);
-    execFileSync('hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', disk, image]);
+    plug();
   } catch (error) {
     test.skip(true, `This Mac makes no disk image: ${String(error)}`);
   }
-  try { await work(disk); } finally { execFileSync('hdiutil', ['detach', '-quiet', '-force', disk]); }
+  try { await work(disk, { pull, plug }); } finally { if (there) pull(); }
 }
 /** Nothing fits on it any more. */
 const fill = (disk: string): void => {
@@ -334,6 +336,50 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
         await open(newPage, `core:${kept}`);
         expect(await takeOf(newPage, sceneId, id!), 'the copy has the change').toBe(1);
       } finally { await newApp.close(); }
+    });
+  });
+
+  test('the drive with the song is pulled out: the window asks before another project opens or Studio quits, `sas quit` refuses, and Save As keeps the change', async ({ page, electronApp }, info) => {
+    const { sceneId, ids: [id], project } = await newSong(page);
+    await onSmallDisk(info, async (disk, { pull, plug }) => {
+      const song = path.join(disk, `Song${EXT}`);
+      await pick(electronApp, song);
+      expect(await page.evaluate(id => (window as unknown as Studio).electronAPI.binding.saveProjectAs(id), project)).toMatchObject({ success: true });
+      await expect.poll(() => projectId(page)).toBe(`core:${song}`);
+      pull();
+      await invoke(page, sceneId, 'writeMidiClip', id, part(1));
+      await expect(page.getByText(/Your last change is still here, but not saved\./).first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/^The drive or folder with this project was not there when a change was to be written\./).first()).toBeVisible();
+      const question = (without: string) => 'Your last change is not saved | The last change to "Song" is not saved, because the project\'s drive or folder is not there.\n\n' +
+        `Connect the drive again, or put the folder back where it was first, then Save As… keeps it. | Save As… / ${without} / Cancel`;
+
+      await press(electronApp, 'Cancel');
+      expect(await askToOpen(page, project)).toMatchObject({ success: false, cancelled: true });
+      expect(await asked(electronApp)).toEqual([question('Open without the last change')]);
+      await press(electronApp, 'Cancel');
+      await electronApp.evaluate(({ app }) => { setTimeout(() => app.quit(), 0); });
+      await expect.poll(() => asked(electronApp)).toEqual([question('Quit without it')]);
+      const refused = await sas('quit');
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('sas quit --discard-unsaved');
+      expect([await projectId(page), await takeOf(page, sceneId, id!)], 'Studio goes on with the change').toEqual([`core:${song}`, 1]);
+
+      const kept = info.outputPath(`Kept${EXT}`);
+      await press(electronApp, 'Save As…', 'OK', 'Cancel');
+      await pick(electronApp, kept);
+      expect(await askToOpen(page, project)).toMatchObject({ success: false, cancelled: true });
+      expect((await asked(electronApp))![1]).toBe('Save As did not work | Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again. | OK');
+      expect(existsSync(kept)).toBe(false);
+      plug();
+      await press(electronApp, 'Save As…');
+      expect(await askToOpen(page, project)).toMatchObject({ success: true });
+      await press(electronApp);
+      await open(page, `core:${kept}`);
+      expect(await takeOf(page, sceneId, id!), 'the copy has the change').toBe(1);
+      await open(page, `core:${song}`);
+      expect(await takeOf(page, sceneId, id!), 'the drive has all that was saved before').toBe(0);
+      expect(await asked(electronApp), 'nothing is asked when all is saved').toEqual([]);
+      await open(page, project); // let go of the disk
     });
   });
 

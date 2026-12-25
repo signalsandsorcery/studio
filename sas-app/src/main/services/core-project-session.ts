@@ -30,6 +30,7 @@
  */
 
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
+import { isDriveGoneText, mayBeDriveGoneText } from '../../shared/drive-gone';
 import { isFolderClosedText } from '../../shared/folder-closed';
 import { withoutDeviceName } from '../../shared/path-name';
 import { SYSTEM_WORDS } from '../../shared/system-words';
@@ -1055,8 +1056,18 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
       d.warn(`[CoreProject] library index refresh after a re-identification failed: ${message(err)}`);
     }
   }
-  const banner = noticeBanner(notice);
-  if (banner) toastBanner(d, banner, notice.kind === 'writeFailed' ? WRITE_TOAST : undefined);
+  const tell = (told: CoreProjectNotice): void => {
+    const banner = noticeBanner(told);
+    if (banner) toastBanner(d, banner, told.kind === 'writeFailed' ? WRITE_TOAST : undefined);
+  };
+  if (notice.kind !== 'writeFailed' || !mayBeDriveGoneText(notice.why, process.platform)) return tell(notice);
+  void projectFolderAway(cur.path).then((away) => {
+    const now = getCurrentCoreProject();
+    if (now?.id !== cur.id || !now.notices.includes(notice)) return; // saved after all, or another project
+    const told = away ? { ...notice, driveGone: true } : notice;
+    if (away) updateCurrentCoreProject({ notices: now.notices.map((n) => (n === notice ? told : n)) });
+    tell(told);
+  });
 }
 
 /** The engine could write again, and everything that was not saved is: the project is as before the failure. */
@@ -1820,6 +1831,15 @@ async function rollBack(
 
 /** So long a door waits for the engine's word on what is not saved. */
 const LEAVING_ANSWER_MS = 3_000;
+const FOLDER_ANSWER_MS = 1_000;
+
+/** The project's folder is not there, or its drive does not answer. One that may only not be read is there. */
+async function projectFolderAway(folder: string): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const there = fs.promises.stat(folder).then((stat) => stat.isDirectory(), (err: NodeJS.ErrnoException) => err.code === 'EACCES' || err.code === 'EPERM');
+  const silent = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), FOLDER_ANSWER_MS); });
+  return !(await Promise.race([there, silent]).finally(() => clearTimeout(timer)));
+}
 /** How many engines had ended when the write failed: one more, and what it held is gone. */
 let enginesEndedAtFailure = 0;
 
@@ -1843,7 +1863,8 @@ export async function unsavedInMemory(): Promise<UnsavedInMemory | null> {
   const kept = reply?.ok ? isWriteFailedReadOnly(reply.data.mode, reply.data.readOnly)
     : reply?.errorCode !== 'NO_PROJECT' && enginesEnded() === enginesEndedAtFailure;
   if (!kept) return null;
-  return { projectName: cur.name, changes: unsaved, cause: unsavedCause(cur.readOnlyWhy) };
+  const gone = mayBeDriveGoneText(cur.readOnlyWhy, process.platform) && await projectFolderAway(cur.path);
+  return { projectName: cur.name, changes: unsaved, cause: gone ? 'drive-gone' : unsavedCause(cur.readOnlyWhy) };
 }
 
 /** The refusal to leave them, for every door that was not told to go on without them. */
@@ -2169,7 +2190,9 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
             ? 'The running engine cannot Save As a .sasproject project.'
             : r.errorCode === 'PROJECT_CLOUD_SYNCED'
               ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
-              : copyFailedMessage(r.error);
+              : (isDriveGoneText(r.error, process.platform) || mayBeDriveGoneText(r.error, process.platform)) && await projectFolderAway(cur.path)
+                ? 'Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again.'
+                : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   const newPath = canonicalPackagePath(r.data.path);

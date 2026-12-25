@@ -14,3 +14,13 @@ export function isDriveGoneText(text: unknown, platform: NodeJS.Platform): boole
   const codes = platform === 'win32' ? '3|21|53|55|59|64|67|121|433|1006|1167|1617' : '6|19';
   return typeof text === 'string' && new RegExp(`\\b(ENXIO|ENODEV)\\b|\\(os error (${codes})\\)`).test(text);
 }
+
+/**
+ * May the project's drive or folder be gone? The engine says that the folder is not where it was, by its place alone; and on
+ * macOS and Linux a drive that was pulled out answers like one that is damaged, or like a file that was deleted: ENOENT
+ * (2), EIO (5), EBADF (9), ENOTDIR (20). Whoever reads one of these looks whether the project's folder is still there.
+ */
+export function mayBeDriveGoneText(text: unknown, platform: NodeJS.Platform): boolean {
+  if (typeof text !== 'string') return false;
+  return text.includes('the package folder was moved, renamed or replaced') || (platform !== 'win32' && /\(os error (2|5|9|20)\)/.test(text));
+}
