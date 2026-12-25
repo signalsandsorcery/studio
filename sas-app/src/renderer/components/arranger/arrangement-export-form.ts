@@ -18,6 +18,8 @@ export interface ExportForm {
   sampleRate: 44100 | 48000 | 96000 | null;
   stems: boolean;
   editableStems: boolean;
+  /** The song as one file for the player (.sasplay). */
+  song: boolean;
   stemBitDepth: 24 | 32;
   renderStale: boolean;
   destination: string;
@@ -51,6 +53,7 @@ export const DEFAULT_FORM: ExportForm = {
   sampleRate: null,
   stems: false,
   editableStems: false,
+  song: false,
   stemBitDepth: 32,
   renderStale: true,
   destination: '',
@@ -59,14 +62,14 @@ export const DEFAULT_FORM: ExportForm = {
   tailSeconds: 1,
 };
 
-/** The form where the browser chooses the place and there are no editable stems (Web). */
+/** The form where the browser chooses the place. Editable stems and the song for the player are not made there (Web). */
 export function forDownload(form: ExportForm): ExportForm {
-  return { ...form, editableStems: false, destination: 'downloads' };
+  return { ...form, editableStems: false, song: false, destination: 'downloads' };
 }
 
 /** Why the form can't be exported yet, or null. */
 export function formProblem(form: ExportForm): string | null {
-  if (!(form.mix || form.master || form.stems || form.editableStems)) return 'Choose at least one thing to export.';
+  if (!(form.mix || form.master || form.stems || form.editableStems || form.song)) return 'Choose at least one thing to export.';
   if (!form.destination.trim()) return 'Choose a destination folder.';
   if (form.tailMode === 'fixed' && (!Number.isFinite(form.tailSeconds) || form.tailSeconds < FIXED_TAIL_MIN || form.tailSeconds > FIXED_TAIL_MAX)) {
     return `A fixed tail must be between ${FIXED_TAIL_MIN} and ${FIXED_TAIL_MAX} seconds.`;
@@ -85,6 +88,7 @@ export function formToParams(form: ExportForm, arrangementId: string | null): Re
   if (form.master) outputs.push('master');
   if (form.stems) outputs.push('stems');
   if (form.editableStems) outputs.push('editableStems');
+  if (form.song) outputs.push('sasplay');
   return {
     outputs,
     ...(arrangementId ? { arrangementId } : {}),
@@ -176,7 +180,7 @@ const FORM_STORAGE_KEY = 'sas.arrangement-export.form.v1';
 export function validFormFields(raw: unknown): Partial<ExportForm> {
   if (!isRecord(raw)) return {};
   const out: Partial<ExportForm> = {};
-  for (const key of ['mix', 'master', 'stems', 'editableStems', 'renderStale'] as const) {
+  for (const key of ['mix', 'master', 'stems', 'editableStems', 'song', 'renderStale'] as const) {
     if (typeof raw[key] === 'boolean') out[key] = raw[key] as boolean;
   }
   if (raw.preset === 'streaming' || raw.preset === 'loud' || raw.preset === 'custom') out.preset = raw.preset;

@@ -10,7 +10,7 @@ import React from 'react';
 
 import type { ArrangementExportSummary } from '../../../../shared/types/arrangement-editor.types';
 import { ArrangementExportDialog } from '../ArrangementExportDialog';
-import { DEFAULT_FORM, formProblem, formToParams, readExportSummary, validFormFields, warningText } from '../arrangement-export-form';
+import { DEFAULT_FORM, forDownload, formProblem, formToParams, readExportSummary, validFormFields, warningText } from '../arrangement-export-form';
 
 const SUMMARY: ArrangementExportSummary = {
   folder: '/Exports/Song 2026-09-29 1432',
@@ -50,6 +50,16 @@ describe('export form helpers', () => {
     expect(formToParams({ ...DEFAULT_FORM, destination: '/x', preset: 'custom', targetLufs: -16, ceilingDbtp: -1.5, sampleRate: 96000 }, null)).toMatchObject({
       preset: 'custom', targetLufs: -16, ceilingDbtp: -1.5, sampleRate: 96000,
     });
+  });
+
+  it('asks for the song for the player beside the others or alone, and never where the browser saves the files', () => {
+    expect(formToParams({ ...DEFAULT_FORM, destination: '/x', song: true }, null)).toMatchObject({ outputs: ['mix', 'master', 'sasplay'] });
+    const alone = { ...DEFAULT_FORM, destination: '/x', mix: false, master: false, song: true };
+    expect(formProblem(alone)).toBeNull();
+    expect(formToParams(alone, 'arr-1')).toEqual({ outputs: ['sasplay'], arrangementId: 'arr-1', path: '/x', renderStale: true });
+    expect(formProblem(forDownload(alone))).toMatch(/at least one/);
+    expect(validFormFields({ song: true })).toEqual({ song: true });
+    expect(validFormFields({ song: 'yes' })).toEqual({});
   });
 
   it('refuses nothing-to-export, a missing folder and out-of-range custom values', () => {
@@ -112,6 +122,18 @@ describe('ArrangementExportDialog', () => {
       outputs: ['mix', 'master'], arrangementId: 'arr-1', path: '/Users/me/Music/Signals & Sorcery Exports', renderStale: true, preset: 'streaming', bitDepth: 24,
     });
     await waitFor(() => expect(screen.getByTestId('export-progress').textContent).toBe('42% — Rendering 1/2'));
+  });
+
+  it('the song for the player is not ticked by itself; ticked alone, only it is exported', async () => {
+    render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Arrangement 1" staleStems={0} onClose={onClose} />);
+    await waitFor(() => expect(screen.getByTestId('export-destination')).toHaveValue('/Users/me/Music/Signals & Sorcery Exports'));
+    const song = screen.getByLabelText('Song for the player (.sasplay)');
+    expect(song).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('export-mix'));
+    fireEvent.click(screen.getByTestId('export-master'));
+    fireEvent.click(song);
+    await act(async () => { fireEvent.click(screen.getByTestId('export-start')); });
+    expect(execute).toHaveBeenCalledWith('arrangement_export', expect.objectContaining({ outputs: ['sasplay'] }));
   });
 
   it('custom master + delivery rate + stems + a chosen folder; bad values never start a job', async () => {

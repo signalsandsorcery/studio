@@ -3,7 +3,7 @@
  *
  *   form     Mix · Master (Streaming / Loud / Custom target + ceiling, bit
  *            depth, delivery rate) · panel stems · editable pre-bus stems ·
- *            destination folder
+ *            the song for the player (.sasplay) · destination folder
  *   running  the job's progress + Cancel
  *   done     the loudness report (in / out LUFS-I, LRA, true peak, PLR, gain
  *            reduction), warnings in plain words, the stems null test, the
@@ -233,6 +233,10 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               {!download && <label className={check} title="Each bussed layer before its panel's bus effects">
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
+              </label>}
+              {!download && <label className={check} title="One file with the whole song, its sections and its chosen transitions, as loud as a published song">
+                <input type="checkbox" data-testid="export-song" checked={form.song} onChange={(e): void => set('song', e.target.checked)} />
+                Song for the player (.sasplay)
               </label>}
             </div>
 
