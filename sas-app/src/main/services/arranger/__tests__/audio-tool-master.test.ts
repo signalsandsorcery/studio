@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { getNativeBinaryArchDir } from '../../../../shared/paths';
+import { getNativeBinaryArchDir, withExecutableExtension } from '../../../../shared/paths';
 import { AudioToolError, RESAMPLER, masterMix, resampleFloat, runAudioTool, type AudioToolCommand } from '../audio-tool-master';
 import { makeWavBuffer } from '../../__tests__/wav-fixture';
 import { openWav } from '../wav-stream';
@@ -101,7 +101,7 @@ describe('against a fake tool', () => {
 });
 
 // ── The real binary (skipped when it isn't staged or predates `master`) ──
-const BINARY = path.resolve(__dirname, '../../../../../resources/audio-tool', getNativeBinaryArchDir(), 'sas-audio-tool');
+const BINARY = path.resolve(__dirname, '../../../../../resources/audio-tool', getNativeBinaryArchDir(), withExecutableExtension('sas-audio-tool'));
 const hasMaster = ((): boolean => {
   if (!fs.existsSync(BINARY)) return false;
   // eslint-disable-next-line @typescript-eslint/no-var-requires

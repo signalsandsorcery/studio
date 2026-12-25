@@ -16,9 +16,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { getNativeBinaryArchDir } from '../../../../shared/paths';
+import { getNativeBinaryArchDir, withExecutableExtension } from '../../../../shared/paths';
 
-const mockBinary = path.resolve(__dirname, '../../../../../resources/audio-tool', getNativeBinaryArchDir(), 'sas-audio-tool');
+const mockBinary = path.resolve(__dirname, '../../../../../resources/audio-tool', getNativeBinaryArchDir(), withExecutableExtension('sas-audio-tool'));
 const HAS_BINARY = fs.existsSync(mockBinary);
 
 jest.mock('../../audio-tool-installer', () => ({ AudioToolInstallerService: { getBinaryPath: (): string => mockBinary } }));
