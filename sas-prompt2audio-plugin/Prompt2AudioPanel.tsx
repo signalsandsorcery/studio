@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type {
+  PluginAudioUsageInfo,
   PluginTrackHandle,
   PluginTrackRuntimeState,
   PluginUIProps,
@@ -31,6 +32,8 @@ interface PromptAudioMeta {
   songPlan?: string | null;
   durationSeconds?: number;
   model?: string | null;
+  fittedToScene?: boolean;
+  fitWarning?: string | null;
 }
 
 interface AudioTrackRow {
@@ -66,6 +69,8 @@ function parseMeta(raw: unknown): PromptAudioMeta {
         ? { durationSeconds: o.durationSeconds }
         : {}),
       ...(typeof o.model === 'string' && o.model ? { model: o.model } : {}),
+      ...(o.fittedToScene === true ? { fittedToScene: true } : {}),
+      ...(typeof o.fitWarning === 'string' && o.fitWarning ? { fitWarning: o.fitWarning } : {}),
     };
   }
   return { prompt: '', generation: 'song', instrumental: true };
@@ -104,12 +109,18 @@ export function Prompt2AudioPanel({
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<GenerationMode>('song');
   const [instrumental, setInstrumental] = useState(true);
+  const [fitToScene, setFitToScene] = useState(true);
+  const [usageInfo, setUsageInfo] = useState<PluginAudioUsageInfo | null>(null);
   const [negativePrompt, setNegativePrompt] = useState('');
   const [rows, setRows] = useState<AudioTrackRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
+
+  const canFitToScene = sceneContext
+    ? sceneContext.bars === 2 || sceneContext.bars === 4 || sceneContext.bars === 8 || sceneContext.bars === 16
+    : false;
 
   const loadTracks = useCallback(async (): Promise<void> => {
     if (!activeSceneId) {
@@ -186,6 +197,7 @@ export function Prompt2AudioPanel({
       genMode: GenerationMode;
       isInstrumental: boolean;
       negPrompt: string;
+      shouldFitToScene?: boolean;
       existing?: AudioTrackRow;
     }): Promise<void> => {
       const cleanPrompt = opts.promptText.trim();
@@ -205,8 +217,12 @@ export function Prompt2AudioPanel({
           generation: opts.genMode,
           instrumental: opts.genMode === 'song' ? opts.isInstrumental : undefined,
           negativePrompt: opts.negPrompt.trim() || undefined,
+          ...(opts.genMode === 'clip' ? { fitToScene: Boolean(opts.shouldFitToScene && canFitToScene) } : {}),
         });
         if (run.stopAsked()) return;
+        if (result.audioUsageInfo) {
+          setUsageInfo(result.audioUsageInfo);
+        }
 
         let handle = opts.existing?.handle;
         if (!handle) {
@@ -224,6 +240,8 @@ export function Prompt2AudioPanel({
           ...(result.songPlan ? { songPlan: result.songPlan } : {}),
           ...(typeof result.durationSeconds === 'number' ? { durationSeconds: result.durationSeconds } : {}),
           ...(result.model ? { model: result.model } : {}),
+          ...(result.fittedToScene ? { fittedToScene: true } : {}),
+          ...(result.fitWarning ? { fitWarning: result.fitWarning } : {}),
         };
         await host.setSceneData(activeSceneId, trackMetaKey(handle.dbId), nextMeta);
         if (result.songPlan) {
@@ -246,7 +264,7 @@ export function Prompt2AudioPanel({
         setIsGenerating(false);
       }
     },
-    [activeSceneId, host, isAuthenticated, loadTracks, stops],
+    [activeSceneId, canFitToScene, host, isAuthenticated, loadTracks, stops],
   );
 
   const handleMute = async (row: AudioTrackRow): Promise<void> => {
@@ -281,20 +299,35 @@ export function Prompt2AudioPanel({
 
   const canGenerate = Boolean(isAuthenticated && isConnected && activeSceneId && prompt.trim() && !isGenerating);
   const keyLabel = sceneContext?.key ? `${sceneContext.key.tonic} ${sceneContext.key.mode}` : null;
+  const chordCount = sceneContext?.chords?.length ?? 0;
   const sceneSummary = sceneContext
-    ? [keyLabel, `${sceneContext.bpm} BPM`, `${sceneContext.bars} bars`].filter(Boolean).join(' · ')
+    ? [
+        keyLabel,
+        `${sceneContext.bpm} BPM`,
+        '4/4',
+        `${sceneContext.bars} ${sceneContext.bars === 1 ? 'bar' : 'bars'}`,
+        chordCount > 0 ? `${chordCount} ${chordCount === 1 ? 'chord' : 'chords'}` : null,
+      ].filter(Boolean).join(' · ')
+    : null;
+  const usageSummary = usageInfo
+    ? [
+        `${usageInfo.dailyRemaining}/${usageInfo.dailyLimit} audio left today`,
+        typeof usageInfo.dailySongLimit === 'number' && typeof usageInfo.dailySongsUsed === 'number'
+          ? `${Math.max(0, usageInfo.dailySongLimit - usageInfo.dailySongsUsed)}/${usageInfo.dailySongLimit} Lyria 4 songs left`
+          : null,
+      ].filter(Boolean).join(' · ')
     : null;
 
   return (
     <div className="p-2.5 flex flex-col gap-2.5 text-sas-text" data-testid="prompt2audio-panel">
-      {/* Mode toggle + scene context */}
+      {/* Mode toggle + quota */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-sm border border-sas-border overflow-hidden text-[10px] font-mono">
           <button
             type="button"
             data-testid="prompt2audio-mode-song"
             onClick={() => setMode('song')}
-            className={`px-2.5 py-1 transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 transition-colors ${
               mode === 'song' ? 'bg-sas-accent text-sas-bg font-semibold' : 'bg-sas-panel text-sas-muted hover:text-sas-text'
             }`}
           >
@@ -304,15 +337,20 @@ export function Prompt2AudioPanel({
             type="button"
             data-testid="prompt2audio-mode-clip"
             onClick={() => setMode('clip')}
-            className={`px-2.5 py-1 border-l border-sas-border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 border-l border-sas-border transition-colors ${
               mode === 'clip' ? 'bg-sas-accent text-sas-bg font-semibold' : 'bg-sas-panel text-sas-muted hover:text-sas-text'
             }`}
           >
             Quick Clip (30s)
           </button>
         </div>
-        {sceneSummary && (
-          <span className="text-[10px] font-mono text-sas-muted">{sceneSummary}</span>
+        {usageSummary && (
+          <span
+            data-testid="prompt2audio-usage"
+            className="text-[10px] font-mono text-sas-muted"
+          >
+            {usageSummary}
+          </span>
         )}
       </div>
 
@@ -331,9 +369,18 @@ export function Prompt2AudioPanel({
         className="w-full rounded-sm bg-sas-bg border border-sas-border px-2.5 py-2 text-xs text-sas-text placeholder:text-sas-muted focus:outline-none focus:border-sas-accent resize-y"
       />
 
+      {sceneSummary && (
+        <div
+          data-testid="prompt2audio-scene-context"
+          className="inline-flex self-start items-center rounded-sm border border-sas-border bg-sas-bg/60 px-2 py-0.5 text-[10px] font-mono text-sas-muted"
+        >
+          {sceneSummary}
+        </div>
+      )}
+
       {/* Options */}
       <div className="flex flex-wrap items-center gap-3 text-[11px]">
-        {mode === 'song' && (
+        {mode === 'song' ? (
           <label className="inline-flex items-center gap-1.5 text-sas-muted cursor-pointer select-none">
             <input
               type="checkbox"
@@ -343,6 +390,23 @@ export function Prompt2AudioPanel({
               className="accent-sas-accent"
             />
             Instrumental
+          </label>
+        ) : (
+          <label
+            className={`inline-flex items-center gap-1.5 select-none ${
+              canFitToScene ? 'text-sas-muted cursor-pointer' : 'text-sas-muted/60 cursor-not-allowed'
+            }`}
+            title={canFitToScene ? 'Time-stretch and trim the clip to exact scene bars' : 'Scene must be 4/4 with 2, 4, 8, or 16 bars'}
+          >
+            <input
+              type="checkbox"
+              data-testid="prompt2audio-fit-to-scene"
+              checked={fitToScene && canFitToScene}
+              disabled={!canFitToScene}
+              onChange={(e) => setFitToScene(e.target.checked)}
+              className="accent-sas-accent"
+            />
+            Fit to scene bars
           </label>
         )}
         <input
@@ -364,9 +428,10 @@ export function Prompt2AudioPanel({
               genMode: mode,
               isInstrumental: instrumental,
               negPrompt: negativePrompt,
+              shouldFitToScene: fitToScene,
             })
           }
-          className="px-3 py-1.5 rounded-sm bg-sas-accent text-sas-bg font-mono text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-110 transition"
+          className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-sm bg-sas-accent text-sas-bg font-mono text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-110 transition"
         >
           {isGenerating ? 'Generating…' : 'Generate Audio'}
         </button>
@@ -419,6 +484,14 @@ export function Prompt2AudioPanel({
                     <span className="text-[9px] font-mono uppercase px-1 py-0.5 rounded-sm border border-sas-border text-sas-muted">
                       {row.meta.generation === 'song' ? 'Lyria 4' : 'Clip'}
                     </span>
+                    {row.meta.fittedToScene && (
+                      <span
+                        data-testid={`prompt2audio-fitted-${row.handle.dbId}`}
+                        className="text-[9px] font-mono uppercase px-1 py-0.5 rounded-sm border border-emerald-500/40 text-emerald-300 bg-emerald-500/10"
+                      >
+                        Fitted
+                      </span>
+                    )}
                     {row.meta.durationSeconds ? (
                       <span className="text-[10px] font-mono text-sas-muted">
                         {formatDuration(row.meta.durationSeconds)}
@@ -430,7 +503,7 @@ export function Prompt2AudioPanel({
                       type="button"
                       onClick={() => void handleMute(row)}
                       aria-label={`Mute ${row.handle.name}`}
-                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
+                      className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
                         row.runtime.muted ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'border-sas-border text-sas-muted hover:text-sas-text'
                       }`}
                     >
@@ -440,7 +513,7 @@ export function Prompt2AudioPanel({
                       type="button"
                       onClick={() => void handleSolo(row)}
                       aria-label={`Solo ${row.handle.name}`}
-                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
+                      className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
                         row.runtime.solo ? 'bg-sas-accent/20 text-sas-accent border-sas-accent/50' : 'border-sas-border text-sas-muted hover:text-sas-text'
                       }`}
                     >
@@ -456,12 +529,13 @@ export function Prompt2AudioPanel({
                             genMode: row.meta.generation,
                             isInstrumental: row.meta.instrumental,
                             negPrompt: row.meta.negativePrompt ?? '',
+                            shouldFitToScene: row.meta.generation === 'clip' ? fitToScene : false,
                             existing: row,
                           })
                         }
                         title="Regenerate this track"
                         aria-label={`Regenerate ${row.handle.name}`}
-                        className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-40"
+                        className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-40"
                       >
                         ↻
                       </button>
@@ -471,7 +545,7 @@ export function Prompt2AudioPanel({
                       onClick={() => void handleDelete(row)}
                       title="Delete track"
                       aria-label={`Delete ${row.handle.name}`}
-                      className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-red-400"
+                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-red-400"
                     >
                       ×
                     </button>
@@ -497,6 +571,15 @@ export function Prompt2AudioPanel({
                 {row.meta.prompt && (
                   <p className="text-[10px] text-sas-muted truncate" title={row.meta.prompt}>
                     {row.meta.prompt}
+                  </p>
+                )}
+
+                {row.meta.fitWarning && (
+                  <p
+                    data-testid={`prompt2audio-fit-warning-${row.handle.dbId}`}
+                    className="text-[10px] font-mono text-amber-300"
+                  >
+                    {row.meta.fitWarning}
                   </p>
                 )}
 

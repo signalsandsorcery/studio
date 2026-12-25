@@ -18,13 +18,25 @@ function makeMockHost() {
     }),
     setSceneData: jest.fn(async (_sceneId: string, k: string, v: unknown) => { data.set(k, v); }),
     deleteSceneData: jest.fn(async (_sceneId: string, k: string) => { data.delete(k); }),
-    generateAudioTexture: jest.fn(async (req: { generation?: string }) => ({
+    generateAudioTexture: jest.fn(async (req: { generation?: string; fitToScene?: boolean }) => ({
       filePath: 'browser-audio://opfs/' + 'a'.repeat(64),
-      durationSeconds: req.generation === 'clip' ? 30 : 92,
+      durationSeconds: req.generation === 'clip' ? 8 : 92,
       cuePoints: null,
       generation: req.generation ?? 'song',
       model: req.generation === 'clip' ? 'lyria-3' : 'lyria-4',
       songPlan: req.generation === 'clip' ? null : '[0:00 - 0:20] Intro\n[0:20 - 1:32] Main',
+      fittedToScene: Boolean(req.generation === 'clip' && req.fitToScene),
+      fitWarning: null,
+      audioUsageInfo: {
+        dailyUsed: 3,
+        dailyLimit: 20,
+        dailyRemaining: 17,
+        monthlyUsed: 10,
+        monthlyLimit: 100,
+        monthlyRemaining: 90,
+        dailySongsUsed: 2,
+        dailySongLimit: 10,
+      },
     })),
     createTrack: jest.fn(async (opts: { name: string; contentType: string }) => {
       const h = { id: 't1', dbId: 'db1', name: opts.name, contentType: opts.contentType };
@@ -105,6 +117,91 @@ describe('Prompt2AudioPanel', () => {
         expect.objectContaining({ prompt: 'warm rain texture', generation: 'clip' }),
         expect.any(Object),
       );
+    });
+  });
+
+  it('shows scene context pill, passes fitToScene in Quick Clip mode, and displays quota + fitted badge', async () => {
+    const host = makeMockHost();
+    render(
+      <Prompt2AudioPanel
+        host={host}
+        activeSceneId="scene-1"
+        isAuthenticated
+        isConnected
+        isExpanded
+        sceneContext={{
+          hasContract: true,
+          contractPrompt: 'night drive',
+          genre: 'synthwave',
+          key: { tonic: 'F', mode: 'minor' },
+          chords: ['Fm', 'Db', 'Ab', 'Eb'],
+          bpm: 112,
+          bars: 4,
+          hasTracks: false,
+          isBulkGenerating: false,
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('prompt2audio-scene-context').textContent).toBe('F minor · 112 BPM · 4/4 · 4 bars · 4 chords');
+
+    fireEvent.click(screen.getByTestId('prompt2audio-mode-clip'));
+    const fitCheckbox = screen.getByTestId('prompt2audio-fit-to-scene') as HTMLInputElement;
+    expect(fitCheckbox.checked).toBe(true);
+    expect(fitCheckbox.disabled).toBe(false);
+
+    fireEvent.change(screen.getByTestId('prompt2audio-prompt'), { target: { value: 'analog arp loop' } });
+    fireEvent.click(screen.getByTestId('prompt2audio-generate'));
+
+    await waitFor(() => {
+      expect(host.generateAudioTexture).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: 'analog arp loop', generation: 'clip', fitToScene: true }),
+        expect.any(Object),
+      );
+      expect(screen.getByTestId('prompt2audio-usage').textContent).toContain('17/20 audio left today');
+      expect(screen.getByTestId('prompt2audio-usage').textContent).toContain('8/10 Lyria 4 songs left');
+      expect(screen.getByTestId('prompt2audio-fitted-db1').textContent).toBe('Fitted');
+    });
+  });
+
+  it('renders fitWarning when host reports tempo could not be confirmed', async () => {
+    const host = makeMockHost();
+    (host.generateAudioTexture as jest.Mock).mockResolvedValueOnce({
+      filePath: 'browser-audio://opfs/' + 'b'.repeat(64),
+      durationSeconds: 30,
+      cuePoints: null,
+      generation: 'clip',
+      model: 'lyria-3',
+      fittedToScene: false,
+      fitWarning: 'Could not confirm tempo; placed unfitted.',
+    });
+    render(
+      <Prompt2AudioPanel
+        host={host}
+        activeSceneId="scene-1"
+        isAuthenticated
+        isConnected
+        isExpanded
+        sceneContext={{
+          hasContract: false,
+          contractPrompt: null,
+          genre: null,
+          key: { tonic: 'C', mode: 'major' },
+          chords: [],
+          bpm: 120,
+          bars: 4,
+          hasTracks: false,
+          isBulkGenerating: false,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('prompt2audio-mode-clip'));
+    fireEvent.change(screen.getByTestId('prompt2audio-prompt'), { target: { value: 'soft rain' } });
+    fireEvent.click(screen.getByTestId('prompt2audio-generate'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('prompt2audio-fit-warning-db1').textContent).toContain('Could not confirm tempo');
     });
   });
 

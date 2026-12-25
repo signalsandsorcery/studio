@@ -149,6 +149,18 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
       model: result.model ?? null,
       songPlan: result.songPlan ?? null,
       promptUsed: result.promptUsed ?? null,
+      audioUsageInfo: result.audio_usage_info
+        ? {
+            dailyUsed: result.audio_usage_info.daily_used,
+            dailyLimit: result.audio_usage_info.daily_limit,
+            dailyRemaining: result.audio_usage_info.daily_remaining,
+            monthlyUsed: result.audio_usage_info.monthly_used,
+            monthlyLimit: result.audio_usage_info.monthly_limit,
+            monthlyRemaining: result.audio_usage_info.monthly_remaining,
+            dailySongsUsed: result.audio_usage_info.daily_songs_used ?? null,
+            dailySongLimit: result.audio_usage_info.daily_song_limit ?? null,
+          }
+        : null,
     };
   } catch (err: unknown) {
     if (err instanceof PluginError) throw err;

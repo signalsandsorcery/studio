@@ -35,6 +35,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
 import { buildLyriaChordTimeline } from '../../shared/audio/lyria-chord-timeline';
 import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
+import { fitLoop } from '../../shared/audio/loop-fit';
 import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
@@ -3534,6 +3535,7 @@ function createBrowserElectronAPI() {
               barCount?: number;
               chordTimeline?: Array<{ symbol: string; start_qn: number; end_qn: number }>;
               sections?: Array<{ label: string; bars: number }>;
+              fitToScene?: boolean;
             };
             const promptText = typeof rawReq.prompt === 'string' ? rawReq.prompt.trim() : '';
             if (!promptText) {
@@ -3624,6 +3626,16 @@ function createBrowserElectronAPI() {
                 model?: string | null;
                 song_plan?: string | null;
                 prompt_used?: string | null;
+                audio_usage_info?: {
+                  daily_used?: number;
+                  daily_limit?: number;
+                  daily_remaining?: number;
+                  monthly_used?: number;
+                  monthly_limit?: number;
+                  monthly_remaining?: number;
+                  daily_songs_used?: number | null;
+                  daily_song_limit?: number | null;
+                } | null;
               };
               if (!data.audio_content) {
                 return asPluginError(new SampleError('ENGINE_ERROR', 'Lyria returned empty audio. Please try again.'));
@@ -3678,6 +3690,57 @@ function createBrowserElectronAPI() {
                 }
               }
 
+              let fittedToScene = false;
+              let fitWarning: string | null = null;
+              const canFitBars = bars === 2 || bars === 4 || bars === 8 || bars === 16;
+              if (rawReq.fitToScene === true && generation === 'clip' && beatsPerBar === 4 && canFitBars) {
+                try {
+                  const detectedBpm = await browserLoopEngine.bpm(wavBytes);
+                  if (detectedBpm == null) {
+                    fitWarning = 'Could not confirm tempo; placed unfitted.';
+                  } else {
+                    const fit = await fitLoop(
+                      { wav: wavBytes, filename: 'lyria.wav', bpm: detectedBpm },
+                      { bpm, bars },
+                      browserLoopEngine.stretch,
+                    );
+                    if (fit.wav) {
+                      wavBytes = fit.wav;
+                      const fittedFmt = parseWavHeader(wavBytes);
+                      if (fittedFmt.byteRate > 0) {
+                        durationSeconds = fittedFmt.dataSize / fittedFmt.byteRate;
+                      }
+                      fittedToScene = true;
+                    } else {
+                      fitWarning = fit.warning ?? 'Placed unfitted.';
+                    }
+                  }
+                } catch {
+                  fitWarning = 'Could not fit clip to scene bars; placed unfitted.';
+                }
+              }
+
+              const rawUsage = data.audio_usage_info;
+              const audioUsageInfo =
+                rawUsage && typeof rawUsage === 'object' &&
+                typeof rawUsage.daily_used === 'number' &&
+                typeof rawUsage.daily_limit === 'number' &&
+                typeof rawUsage.daily_remaining === 'number' &&
+                typeof rawUsage.monthly_used === 'number' &&
+                typeof rawUsage.monthly_limit === 'number' &&
+                typeof rawUsage.monthly_remaining === 'number'
+                  ? {
+                      dailyUsed: rawUsage.daily_used,
+                      dailyLimit: rawUsage.daily_limit,
+                      dailyRemaining: rawUsage.daily_remaining,
+                      monthlyUsed: rawUsage.monthly_used,
+                      monthlyLimit: rawUsage.monthly_limit,
+                      monthlyRemaining: rawUsage.monthly_remaining,
+                      dailySongsUsed: rawUsage.daily_songs_used ?? null,
+                      dailySongLimit: rawUsage.daily_song_limit ?? null,
+                    }
+                  : null;
+
               const filePath = await keepAudio(wavBytes);
               return {
                 filePath,
@@ -3687,6 +3750,9 @@ function createBrowserElectronAPI() {
                 model: data.model ?? null,
                 songPlan: data.song_plan ?? null,
                 promptUsed: data.prompt_used ?? null,
+                audioUsageInfo,
+                fittedToScene,
+                fitWarning,
               };
             } catch (error) {
               return asPluginError(error);

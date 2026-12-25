@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { BrowserPanels } from '../browserPanels';
+import { browserLoopEngine } from '../browserLoopEngine';
 import { loadBrowserShim } from './loadBrowserShim';
 
 if (!globalThis.crypto?.subtle) {
@@ -186,5 +187,173 @@ describe('Lyria 4 prompt2audio Web Lab integration', () => {
         message: expect.stringMatching(/Daily song limit/i),
       },
     });
+  });
+
+  it('maps audio_usage_info including dailySongsUsed and dailySongLimit', async () => {
+    const wavB64 = makeTinyWavBase64(4800);
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/v1/lyria/generate') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            audio_content: wavB64,
+            mime_type: 'audio/wav',
+            duration_seconds: 60,
+            generation: 'song',
+            model: 'lyria-4',
+            audio_usage_info: {
+              daily_used: 2,
+              daily_limit: 20,
+              daily_remaining: 18,
+              monthly_used: 5,
+              monthly_limit: 100,
+              monthly_remaining: 95,
+              daily_songs_used: 1,
+              daily_song_limit: 10,
+            },
+          }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ meta: { id: 'p-usage', title: 'Usage', current_generation: 1 } }) } as Response;
+    }) as typeof fetch;
+
+    const api = loadBrowserShim<ShimApi>(() => {
+      localStorage.setItem('sas-auth_token', JSON.stringify('jwt-usage'));
+    });
+    await api.binding.newProject({ name: 'Usage' });
+
+    const res = (await api.pluginHost.invoke('@signalsandsorcery/prompt2audio', 'generateAudioTexture', [
+      { prompt: 'ambient pads', generation: 'song' },
+    ])) as { audioUsageInfo: Record<string, unknown> };
+
+    expect(res.audioUsageInfo).toEqual({
+      dailyUsed: 2,
+      dailyLimit: 20,
+      dailyRemaining: 18,
+      monthlyUsed: 5,
+      monthlyLimit: 100,
+      monthlyRemaining: 95,
+      dailySongsUsed: 1,
+      dailySongLimit: 10,
+    });
+  });
+
+  it('fits clip WAV to exact scene bars when fitToScene is true and BPM is detected', async () => {
+    const sampleRate = 48000;
+    const fourBars120Frames = sampleRate * 8; // 4 bars at 120 BPM = 8.0s
+    const bytes = new Uint8Array(44 + fourBars120Frames * 2);
+    const view = new DataView(bytes.buffer);
+    const put = (at: number, s: string) => { for (let i = 0; i < s.length; i += 1) bytes[at + i] = s.charCodeAt(i); };
+    put(0, 'RIFF');
+    view.setUint32(4, 36 + fourBars120Frames * 2, true);
+    put(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    put(36, 'data');
+    view.setUint32(40, fourBars120Frames * 2, true);
+    for (let i = 0; i < fourBars120Frames; i += 1) {
+      view.setInt16(44 + i * 2, Math.round(Math.sin(i * 0.05) * 16000), true);
+    }
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    const wavB64 = btoa(bin);
+
+    const bpmSpy = jest.spyOn(browserLoopEngine, 'bpm').mockResolvedValue(120);
+    const stretchSpy = jest.spyOn(browserLoopEngine, 'stretch').mockImplementation(async (wav, speed) => {
+      // Return a WAV scaled to 1/speed duration to mimic time-stretching
+      const outFrames = Math.max(1, Math.round(fourBars120Frames / speed));
+      const out = new Uint8Array(44 + outFrames * 2);
+      const ov = new DataView(out.buffer);
+      out.set(wav.subarray(0, 44), 0);
+      ov.setUint32(4, 36 + outFrames * 2, true);
+      ov.setUint32(40, outFrames * 2, true);
+      return out;
+    });
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/v1/lyria/generate') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            audio_content: wavB64,
+            mime_type: 'audio/wav',
+            duration_seconds: 8,
+            generation: 'clip',
+            model: 'lyria-3',
+          }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ meta: { id: 'p-fit', title: 'Fit', current_generation: 1 } }) } as Response;
+    }) as typeof fetch;
+
+    try {
+      const api = loadBrowserShim<ShimApi>(() => {
+        localStorage.setItem('sas-auth_token', JSON.stringify('jwt-fit'));
+      });
+      await api.binding.newProject({ name: 'Fit' });
+
+      const res = (await api.pluginHost.invoke('@signalsandsorcery/prompt2audio', 'generateAudioTexture', [
+        { prompt: 'funky clav loop', generation: 'clip', bpm: 128, barCount: 4, fitToScene: true },
+      ])) as { filePath: string; durationSeconds: number; fittedToScene: boolean; fitWarning: string | null };
+
+      expect(bpmSpy).toHaveBeenCalledTimes(1);
+      expect(stretchSpy).toHaveBeenCalledTimes(1);
+      expect(stretchSpy.mock.calls[0][1]).toBeCloseTo(128 / 120, 4);
+      expect(res.fittedToScene).toBe(true);
+      expect(res.fitWarning).toBeNull();
+      expect(res.durationSeconds).toBeCloseTo((4 * 240) / 128, 2);
+    } finally {
+      bpmSpy.mockRestore();
+      stretchSpy.mockRestore();
+    }
+  });
+
+  it('keeps raw clip and returns fitWarning when BPM cannot be detected', async () => {
+    const wavB64 = makeTinyWavBase64(4800);
+    const bpmSpy = jest.spyOn(browserLoopEngine, 'bpm').mockResolvedValue(null);
+    const stretchSpy = jest.spyOn(browserLoopEngine, 'stretch');
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/v1/lyria/generate') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            audio_content: wavB64,
+            mime_type: 'audio/wav',
+            duration_seconds: 30,
+            generation: 'clip',
+            model: 'lyria-3',
+          }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ meta: { id: 'p-nofit', title: 'NoFit', current_generation: 1 } }) } as Response;
+    }) as typeof fetch;
+
+    try {
+      const api = loadBrowserShim<ShimApi>(() => {
+        localStorage.setItem('sas-auth_token', JSON.stringify('jwt-nofit'));
+      });
+      await api.binding.newProject({ name: 'NoFit' });
+
+      const res = (await api.pluginHost.invoke('@signalsandsorcery/prompt2audio', 'generateAudioTexture', [
+        { prompt: 'rain wash', generation: 'clip', bpm: 120, barCount: 4, fitToScene: true },
+      ])) as { fittedToScene: boolean; fitWarning: string | null };
+
+      expect(bpmSpy).toHaveBeenCalledTimes(1);
+      expect(stretchSpy).not.toHaveBeenCalled();
+      expect(res.fittedToScene).toBe(false);
+      expect(res.fitWarning).toMatch(/confirm tempo/i);
+    } finally {
+      bpmSpy.mockRestore();
+      stretchSpy.mockRestore();
+    }
   });
 });

@@ -4670,6 +4670,17 @@ export interface PluginSampleTrackInfo {
 // Phase 2: Audio Generation Types
 // ============================================================================
 
+export interface PluginAudioUsageInfo {
+  dailyUsed: number;
+  dailyLimit: number;
+  dailyRemaining: number;
+  monthlyUsed: number;
+  monthlyLimit: number;
+  monthlyRemaining: number;
+  dailySongsUsed?: number | null;
+  dailySongLimit?: number | null;
+}
+
 export interface PluginAudioTextureRequest {
   /** Text prompt describing the audio texture */
   prompt: string;
@@ -4689,6 +4700,8 @@ export interface PluginAudioTextureRequest {
   sections?: Array<{ label: string; bars: number }>;
   /** Optional explicit bar count override */
   barCount?: number;
+  /** Web clip mode: when true on 4/4 scenes with 2/4/8/16 bars, fit returned WAV to exact scene tempo & bars. */
+  fitToScene?: boolean;
 }
 
 export interface PluginAudioTextureResult {
@@ -4704,6 +4717,12 @@ export interface PluginAudioTextureResult {
   songPlan?: string | null;
   /** Prompt text sent to Lyria */
   promptUsed?: string | null;
+  /** Quota / usage snapshot returned by the gateway, when available */
+  audioUsageInfo?: PluginAudioUsageInfo | null;
+  /** Whether a clip was fitted to exact scene bars and tempo */
+  fittedToScene?: boolean;
+  /** Warning when scene fitting was skipped or tempo could not be confirmed */
+  fitWarning?: string | null;
   /**
    * Beat positions inside the generated audio file plus the detected BPM.
    * Sample positions are relative to the file at `filePath`. Null when the

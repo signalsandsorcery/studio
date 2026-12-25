@@ -155,6 +155,7 @@ export type {
   // Per-file importSamples outcome (since SDK 3.18.0)
   PluginImportedSample,
   PluginSampleTrackInfo,
+  PluginAudioUsageInfo,
   PluginAudioTextureRequest,
   PluginAudioTextureResult,
   PluginCuePoints,
