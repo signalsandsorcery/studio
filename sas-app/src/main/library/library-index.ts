@@ -75,6 +75,8 @@ export interface PackageSummary {
   projectSha: string;
   /** True when manifest.json did not verify and manifest.prev.json was used. */
   fellBack: boolean;
+  /** Why the newest save could not be read although it is there (held by a program, a drive that does not answer): this is an older one. */
+  unread?: string;
 }
 
 export type PackageReadResult = { ok: true; summary: PackageSummary } | { ok: false; missing: boolean; error: string };
@@ -116,15 +118,23 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** Why a file that is there gives nothing now, or null: it is not there. No damage, and no sign that the project is gone. */
+function unreadWhy(err: unknown): string | null {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return !code || code === 'ENOENT' || code === 'ENOTDIR' ? null : code;
+}
+
 /** A listed file's bytes, verified against the manifest entry, at its path or in the journal under its hash. */
-function readListedFile(pkg: string, rel: string, files: FileTable): Buffer | null {
+function readListedFile(pkg: string, rel: string, files: FileTable, unread: (why: string) => void): Buffer | null {
   const entry = files[rel];
   if (!entry || typeof entry.sha256 !== 'string') return null;
   for (const candidate of [path.join(pkg, rel), path.join(pkg, COMMIT_JOURNAL, entry.sha256)]) {
     let bytes: Buffer;
     try {
       bytes = fs.readFileSync(candidate);
-    } catch {
+    } catch (e) {
+      const why = unreadWhy(e);
+      if (why) unread(why);
       continue;
     }
     if (typeof entry.size === 'number' && bytes.length !== entry.size) continue;
@@ -133,7 +143,7 @@ function readListedFile(pkg: string, rel: string, files: FileTable): Buffer | nu
   return null;
 }
 
-function summaryFromManifest(pkg: string, manifest: unknown, fellBack: boolean, known?: KnownPackage): PackageSummary | string {
+function summaryFromManifest(pkg: string, manifest: unknown, fellBack: boolean, unread: (why: string) => void, known?: KnownPackage): PackageSummary | string {
   if (!isRecord(manifest)) return 'manifest is not an object';
   if (manifest.schema !== SUPPORTED_PACKAGE_SCHEMA) return `schema ${String(manifest.schema)} is not ${SUPPORTED_PACKAGE_SCHEMA}`;
   if (!isRecord(manifest.files)) return 'manifest has no file table';
@@ -150,7 +160,7 @@ function summaryFromManifest(pkg: string, manifest: unknown, fellBack: boolean, 
   };
   // S8: the same project.json as last read: its fields are known, nothing is read or hashed.
   if (known && known.projectSha === listed.sha256) return { ...head, uuid: known.uuid, name: known.name, tempo: known.tempo };
-  const bytes = readListedFile(pkg, 'project.json', files);
+  const bytes = readListedFile(pkg, 'project.json', files, unread);
   if (!bytes) return 'project.json is missing or does not match the manifest';
   let doc: unknown;
   try {
@@ -173,21 +183,26 @@ export function readPackageSummary(packagePath: string, known?: KnownPackage): P
   let stat: fs.Stats;
   try {
     stat = fs.statSync(pkg);
-  } catch {
-    return { ok: false, missing: true, error: 'the package folder does not exist' };
+  } catch (e) {
+    const why = unreadWhy(e);
+    return why ? { ok: false, missing: false, error: `the package folder cannot be read now (${why})` } : { ok: false, missing: true, error: 'the package folder does not exist' };
   }
   if (!stat.isDirectory()) return { ok: false, missing: false, error: 'not a folder' };
   const errors: string[] = [];
+  let unread: string | undefined;
+  const note = (why: string): void => { unread ??= why; };
   for (const [name, fellBack] of [['manifest.json', false], ['manifest.prev.json', true]] as const) {
     let manifest: unknown;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(pkg, name), 'utf8')) as unknown;
     } catch (e) {
+      const why = unreadWhy(e);
+      if (why) note(why);
       errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
-    const s = summaryFromManifest(pkg, manifest, fellBack, known);
-    if (typeof s !== 'string') return { ok: true, summary: s };
+    const s = summaryFromManifest(pkg, manifest, fellBack, note, known);
+    if (typeof s !== 'string') return { ok: true, summary: fellBack && unread ? { ...s, unread } : s };
     errors.push(`${name}: ${s}`);
   }
   return { ok: false, missing: false, error: errors.join('; ') };
@@ -293,6 +308,8 @@ export class LibraryIndex {
     const known: KnownPackage | undefined =
       row?.project_sha ? { projectSha: row.project_sha, uuid: row.uuid, name: row.name, tempo: row.tempo } : undefined;
     const r = readPackageSummary(key, known);
+    // The list knows the newer save already: its name and time stay until that one can be read again.
+    if (r.ok && r.summary.unread && row) return { ok: false, missing: false, error: `the newest save cannot be read now (${r.summary.unread})` };
     if (r.ok) {
       const s = r.summary;
       this.upsert({ path: s.path, uuid: s.uuid, name: s.name, tempo: s.tempo, updatedAt: s.savedAt, projectSha: s.projectSha });

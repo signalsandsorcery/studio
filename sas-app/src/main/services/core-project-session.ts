@@ -647,6 +647,17 @@ function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult |
   return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed. ${refused ? 'Give yourself the right to read it, then try again.' : `Try again when it answers.${lasts}`}` };
 }
 
+/** Another program often holds a file for less than a second. The engine waits about two seconds for one, and so does this. */
+async function preflightOpenTargetWaiting(packagePath: string, home: string): Promise<PreflightResult> {
+  let target = preflightOpenTarget(packagePath, home);
+  for (const ms of [100, 200, 400, 600, 700]) {
+    if (target.ok || target.errorCode !== 'FILE_HELD') break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    target = preflightOpenTarget(packagePath, home);
+  }
+  return target;
+}
+
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
@@ -1789,7 +1800,8 @@ async function establish(
     checkNotQuitting('the open');
     // 1. Check first (B2): nothing has been closed when these refuse.
     if (!how.create) {
-      const target = preflightOpenTarget(packagePath, d.homeDir());
+      const target = await preflightOpenTargetWaiting(packagePath, d.homeDir());
+      checkNotQuitting('the open');
       if (!target.ok) return { success: false, errorCode: target.errorCode, error: target.error };
     }
     if (how.create) {

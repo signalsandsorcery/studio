@@ -52,6 +52,7 @@ import {
   type CoreProjectSessionDeps,
   type CoreSessionToast,
 } from '../core-project-session';
+import { heldByAnotherProgram } from './fixtures/held-file';
 import { currentBindingRevision, updateCurrentCoreProject, setCurrentCoreProject, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpenOrOpening } from '../core-project-state';
 import { __resetDocumentDirtyForTesting, getDocumentDirtyState, handleDomainEvent, isDocumentDirty } from '../document-dirty-service';
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
@@ -317,6 +318,21 @@ describe('openCoreProject: the order (core mode)', () => {
     expect(getCurrentCoreProject()?.notices).toEqual([{ kind: 'repaired', why: 'x' }]);
     expect(h.toasts.map((t) => t.title)).toEqual(['Project repaired']);
   });
+
+  // Windows: a virus scanner has the manifest open, with no sharing. For a moment it is waited for; for good it is named.
+  (process.platform === 'win32' ? it : it.skip).each([700, 0])('a manifest that another program has open (%i ms; 0: for good)', async (ms) => {
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    const held = await heldByAnotherProgram(path.join(real, 'manifest.json'), 'None');
+    try {
+      h = harness(ms ? [stop, { method: 'project.open', params: { path: picked }, reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') }] : []);
+      if (ms) setTimeout(() => void held.letGo(), ms);
+      const r = await openCoreProject({ kind: 'core', path: picked });
+      expect(r).toMatchObject(ms ? { success: true, projectPath: real } : { success: false, errorCode: 'FILE_HELD', error: expect.stringMatching(/^Another program is using the project's file manifest\.json/) });
+      expect(h.engine.remaining()).toBe(0);
+    } finally {
+      await held.letGo();
+    }
+  }, 20_000);
 
   it('core to core: closes the open core project (its commit event), cleans up, no engine swap', async () => {
     const [a, ra] = pkg('A.sasproject', 'u-a');
