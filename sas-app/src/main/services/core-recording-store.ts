@@ -14,7 +14,7 @@
  * The app keeps no ledger and no file of its own (D-674): the store is the record. Only the core's `recStore.deleteAudio`
  * removes anything under `recordings/` (section 1 rule 6).
  */
-import { diskSpaceMessage } from '../../shared/disk-space-message';
+import { diskSpaceMessage, NO_SPACE_WHY } from '../../shared/disk-space-message';
 import path from 'path';
 import { captureCoreOperationGuard } from './core-operation-guard';
 import { getCurrentCoreProject, onCoreProjectMoved, onCoreProjectStateChanged } from './core-project-state';
@@ -499,6 +499,24 @@ async function call<T>(method: RecStoreMethod, params: Record<string, unknown>, 
   return engine.recStoreCall<T>(method, params, timeoutMs);
 }
 
+const KEPT = 'It is kept under "Recorded takes".';
+/** The attach was sent and the song's drive went away before it was written: the clip may be on its track. */
+const PENDING = 'ATTACH_PENDING';
+
+/** Why a take is not on its track, as the person who sang it reads it. The code goes beside it. */
+function refusedWords(code: string): string {
+  switch (code) {
+    case NO_SPACE_WHY:
+      return `${diskSpaceMessage('add the take to the project')} ${KEPT}`;
+    case 'ATTACH_ALREADY_CLAIMED':
+      return 'This take is on a track already.';
+    case 'IMPORT_FAILED':
+      return `The take could not be written into the project. ${KEPT} Make sure that the project's disk is connected and may be written, then add it from there.`;
+    default:
+      return `The take could not be added to the track. ${KEPT} Try to add it from there.`;
+  }
+}
+
 /** An attach outcome (`inserted` / `refused` / `abandoned`) as a result. */
 function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   const r = record(o);
@@ -506,7 +524,8 @@ function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   if (r.kind === 'inserted') return { ok: true, clipId: typeof r.clipId === 'string' ? r.clipId : clipId };
   if (r.kind === 'refused') {
     const code = typeof r.code === 'string' ? r.code : 'ATTACH_REFUSED';
-    return { ok: false, error: `the recording store refused the attach (${code})`, errorCode: code, retryable: r.retryable === true, uncertain: false };
+    console.warn(`[CoreRecordingStore] attach refused: ${code}${typeof r.reason === 'string' ? ` (${r.reason})` : ''}`);
+    return { ok: false, error: refusedWords(code), errorCode: code, retryable: r.retryable === true, uncertain: false };
   }
   if (r.kind === 'abandoned') {
     return { ok: false, error: `the attach was abandoned (${typeof r.why === 'string' ? r.why : 'unknown'})`, errorCode: 'ATTACH_ABANDONED', retryable: true, uncertain: false };
@@ -563,6 +582,8 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
   } else if (r.errorCode === undefined || r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN') {
     // The transport lost the reply (an engine refusal always carries its code): it may have applied.
     result = await readBack(operationId, clipId);
+  } else if (r.errorCode === PENDING) {
+    result = { ok: false, error: "The project's disk went away while the take was being added. Connect it again, then look at the track before you add the take once more.", errorCode: PENDING, retryable: false, uncertain: true };
   } else {
     const why = record(r.details)?.why;
     result = { ok: false, error: r.error ?? 'the attach failed', errorCode: r.errorCode, retryable: r.retryable, uncertain: false, ...(typeof why === 'string' ? { why } : {}) };
