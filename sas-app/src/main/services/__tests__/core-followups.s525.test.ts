@@ -407,10 +407,19 @@ describe('a layer that this computer cannot play', () => {
     }
   });
 
-  it('the export says it before a folder is made', async () => {
-    fake.causeOf.set(IDS.bass, 'tooLong');
+  it.each(['tooLong', 'noRoom'])('%s: it is in the export all the same, and Play still says that it is silent', async (cause) => {
+    fake.causeOf.set(IDS.bass, cause);
+    fake.exportsFromDisk = true;
     const done = await job(jobIdOf(await H.arrangement_export({ path: outDir, outputs: ['mix'] })));
-    expect(done).toMatchObject({ status: 'failed', error: expect.stringMatching(/cannot be exported: it is too long .*Nothing was exported\.$/) });
+    expect(done).toMatchObject({ status: 'completed' });
+    expect(fs.readdirSync(outDir)).not.toEqual([]);
+    expect(((await coreIpcPlay()) as { userMessage: string }).userMessage).toMatch(/ is silent: /);
+  });
+
+  it('a file that cannot be read stops the export before a folder is made', async () => {
+    fake.causeOf.set(IDS.bass, 'unreadable');
+    const done = await job(jobIdOf(await H.arrangement_export({ path: outDir, outputs: ['mix'] })));
+    expect(done).toMatchObject({ status: 'failed', error: expect.stringMatching(/cannot be exported: this computer could not read its file.*Nothing was exported\.$/) });
     expect(fs.readdirSync(outDir)).toEqual([]);
     expect(fake.methods()).not.toContain('arrangement.renderStart');
   });
@@ -421,7 +430,8 @@ describe('a layer that this computer cannot play', () => {
       fake.causeOf.set(IDS.bass, cause);
       return runCoreRender({ outputs: [{ path: path.join(outDir, 'a.wav') }] });
     };
-    expect(await refused('noRoom')).toMatchObject({ ok: false, errorCode: 'STEMS_MISSING', error: expect.stringMatching(/cannot be exported: it does not fit/) });
+    expect(await refused('unreadable')).toMatchObject({ ok: false, errorCode: 'STEMS_MISSING', error: expect.stringMatching(/cannot be exported: this computer could not read/) });
+    expect(await refused('noRoom')).toMatchObject({ ok: false, error: 'In the words of the engine' });
     expect(await refused('damaged')).toMatchObject({ ok: false, error: expect.stringMatching(/made again\. Press Play/) });
   });
 });

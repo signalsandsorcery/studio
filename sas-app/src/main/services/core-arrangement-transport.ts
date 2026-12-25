@@ -112,6 +112,7 @@ function refusedLayersWords(details: unknown): string | null {
     const trackId = layerIdOfTrackKey(String(r?.trackKey));
     return cause ? [{ cause, name: (project && findCoreTrack(project, trackId)?.track.name) ?? trackId }] : [];
   }), 'export');
+  if (!words && named.some((r) => notPlayedCause(r?.cause))) return null; // an engine that refuses what others export says so itself
   return words ?? 'The sound of the arrangement has to be made again. Press Play in the Arranger, then try again.';
 }
 

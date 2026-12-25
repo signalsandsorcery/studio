@@ -5,14 +5,14 @@ import { project } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, compose, panel, PARTS, pitchOf, tool } from './tones';
+import { allow, compose, panel, PARTS, pitchOf, readWav, tool } from './tones';
 
 /** The first Play of a long song: every layer of it is still to be rendered. */
 
 const SCENES = 60;
 type Seen = { sound: number; words: string[]; levels: [at: number, db: number][] };
 type Api = { electronAPI: {
-  arrangement: { getPosition(): Promise<{ data: { positionSeconds: number; playing: boolean } | null }>; seek(seconds: number): Promise<unknown> };
+  arrangement: { getPosition(): Promise<{ data: { positionSeconds: number; playing: boolean } | null }>; seek(seconds: number): Promise<unknown>; stop(rewind: boolean): Promise<unknown> };
   projectBinding: { deleteScene(id: string): Promise<{ success: boolean }> };
   masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number }> };
 } };
@@ -153,6 +153,36 @@ test.describe('A long song in the Arranger, in a disposable desktop profile', ()
     expect(thinAt(again, 0.25, 1), 'the same after Stop and Play').toEqual([]);
     expect(again.sound, 'ms from the second Play to its sound').toBeLessThan(1_000);
     expect(pitches, 'what the file has in each scene').toEqual([480, 480, 480, 480, 480, 960]);
+  });
+
+  test('layers that do not all fit into the memory: Play names the silent ones, and the file has every layer of every scene', async ({ page, electronApp }, info) => {
+    // Seven scenes of 128 seconds with four layers each: 1.28 GiB, and no computer keeps more than 1 GiB for sound.
+    const [scenes, seconds] = [7, 128];
+    const { sceneId } = await compose(page, name => info.outputPath(name), [...PARTS, ...PARTS]);
+    await tool(page, 'dsl_set_tempo', { bpm: 60 });
+    await tool(page, 'scene_set_bars', { sceneId, barLength: seconds / 4 });
+    await arrange(page, sceneId, scenes);
+    await playAndFollow(page, 30_000, { to: 3 });
+    await expect.poll(async () => (await engine('arrangement.getState')).missingStems.map((one: { cause?: string }) => one.cause), { timeout: 60_000 }).toEqual(expect.arrayContaining(['noRoom']));
+    await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(true));
+    const { warnings } = await tool(page, 'arrangement_status', {});
+    await allow(electronApp);
+    const folder = info.outputPath('out');
+    mkdirSync(folder);
+    const job = await tool(page, 'arrangement_export', { outputs: ['mix'], path: folder, name: 'Long' });
+    const done = await tool(page, 'wait_for_job', { jobId: job.jobId, timeoutSeconds: 100 });
+    const mix = readdirSync(folder, { recursive: true }).map(String).find(name => name.endsWith('.wav'));
+    console.log('MEASURED no room', JSON.stringify({ warnings, done }));
+    expect((warnings as string[]).join(' '), 'Play says which layers are silent').toMatch(/silent: .* not fit into this computer's memory/);
+    expect(mix, 'the file').toBeTruthy();
+    const { rate, left } = readWav(join(folder, mix!));
+    /** The level of one second in each scene, in dB. */
+    const levels = Array.from({ length: scenes }, (_, i) => {
+      const second = left.subarray(rate * (i * seconds + 8), rate * (i * seconds + 9));
+      return 10 * Math.log10(second.reduce((sum, v) => sum + v * v, 0) / rate);
+    });
+    expect(levels, 'every scene is as loud as the first, which has all its layers').toEqual(Array.from({ length: scenes }, () => expect.closeTo(levels[0]!, 1)));
+    expect(levels[0], 'and that is not silence').toBeGreaterThan(-30);
   });
 
   test('an edit in the last scene, which is not made yet: its new notes are in the song and in the file, the old ones never', async ({ page, electronApp }, info) => {
