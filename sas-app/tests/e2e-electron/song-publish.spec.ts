@@ -19,7 +19,7 @@ const services = (app: ElectronApplication): Promise<void> => app.evaluate((_, b
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname === '127.0.0.1') return real(input, init);
-    if (url.pathname === '/v1/me') return Response.json({ email: 'ben@example.com' });
+    if (url.pathname === '/v1/me') return Response.json({ email: 'ben of the band' });
     if (url.pathname.endsWith('/lyria/transitions')) {
       const words = Buffer.from(init!.body as Uint8Array).toString('latin1'), end = words.lastIndexOf('\r\n--');
       const { gapFrames: [from, to] } = JSON.parse(words.slice(words.lastIndexOf('\r\n\r\n', end) + 4, end)) as { gapFrames: [number, number] };
@@ -100,7 +100,7 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     // Somebody else at this computer sees whose songs these are, and not the songs.
     await signInAs(electronApp, 'ben');
     await page.getByTestId('arrangement-publish').click();
-    await expect(page.getByTestId('publish-account')).toContainText('You are signed in as ben@example.com.');
+    await expect(page.getByTestId('publish-account')).toContainText('You are signed in as ben of the band.');
     await expect(page.getByTestId('publish-songs')).toHaveCount(0);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await signInAs(electronApp, 'ann');

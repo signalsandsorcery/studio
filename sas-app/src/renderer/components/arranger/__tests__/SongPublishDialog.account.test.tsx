@@ -12,7 +12,7 @@ const shown = async (switchedTo?: string): Promise<string | null> => {
 };
 
 it('says who is signed in when another account has songs of this project', async () => {
-  expect(await shown('ben@example.com')).toMatch(/^You are signed in as ben@example\.com\. Another account has published songs from this project too\./);
+  expect(await shown('ben of the band')).toMatch(/^You are signed in as ben of the band\. Another account has published songs from this project too\./);
 });
 it('says so without a name when the service does not tell it', async () => {
   expect(await shown('')).toMatch(/^You are signed in with another account than before\./);

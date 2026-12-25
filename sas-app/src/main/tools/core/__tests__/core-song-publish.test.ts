@@ -55,7 +55,7 @@ beforeEach(() => {
     const headers = new Headers(init.headers);
     asked.push({ method: init.method ?? 'GET', path: pathname, token: headers.get('Authorization') });
     if (pathname === '/v1/lyria/transitions') return transition(init.body);
-    if (pathname === '/v1/me') return Response.json({ email: 'ben@example.com' });
+    if (pathname === '/v1/me') return Response.json({ email: 'ben of the band' });
     if (init.method === 'POST') {
       const bytes = Buffer.from(init.body as Uint8Array);
       const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
@@ -114,7 +114,7 @@ describe('publishing the open song', () => {
     expect(sent.bytes.equals(fs.readFileSync(changes.sasplay.path))).toBe(true);
     // Nothing of this computer or of the plug-ins that made the sound.
     const { manifest } = readSong(sent.bytes);
-    expect(JSON.stringify(manifest)).not.toMatch(/VST3|\.vst|\.component|\/private|\/Users/i);
+    expect(JSON.stringify(manifest)).not.toMatch(/VST3|\.vst|\/private|\/Users|\.component/i);
     expect(sent.bytes.includes(rig.dir)).toBe(false);
     expect(await publisher.state(id)).toMatchObject({ ok: true, data: { state: 'live' } });
     expect(await songs()).toEqual(['Night Drive']);
@@ -177,7 +177,7 @@ describe('publishing the open song', () => {
   it('each account has its own list: nobody loses a song that somebody else took a look at', async () => {
     await publish();
     mockToken.now = signedInAs('ben');
-    expect(await publisher.context()).toMatchObject({ data: { songs: [], switchedTo: 'ben@example.com' } });
+    expect(await publisher.context()).toMatchObject({ data: { songs: [], switchedTo: 'ben of the band' } });
     mockToken.now = signedInAs('ann');
     expect(await songs()).toEqual(['Night Drive']);
     expect(await publisher.context()).not.toHaveProperty('data.switchedTo');
