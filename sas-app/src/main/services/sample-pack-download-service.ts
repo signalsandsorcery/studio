@@ -9,7 +9,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { exec } from 'child_process';
+import { exec, execFile } from 'child_process';
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { promisify } from 'util';
@@ -33,6 +33,7 @@ import {
 import { trackSamplePackInstallStarted, trackSamplePackInstall } from './analytics';
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const store = new Store();
 
 /** Storage key for sample pack installations in electron-store */
@@ -344,14 +345,11 @@ export class SamplePackDownloadService {
     const extractDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-sample-pack-'));
     console.log(`[SamplePackDownloadService] Extracting ZIP: ${zipPath} -> ${extractDir}`);
 
-    // Paths come from os.tmpdir(), which embeds the username — an apostrophe
-    // there (C:\Users\O'Brien\...) would end the PS single-quoted literal, so
-    // escape ' as '' (PowerShell's single-quote escape).
-    const psQuote = (p: string): string => p.replace(/'/g, "''");
-    await execAsync(
-      `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ` +
-      `"Expand-Archive -LiteralPath '${psQuote(zipPath)}' -DestinationPath '${psQuote(extractDir)}' -Force"`,
-      { maxBuffer: 16 * 1024 * 1024 }
+    // The folders hold the user's name, and may hold ', ’, & or %: as variables no shell reads them.
+    await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'Expand-Archive -LiteralPath $env:SAS_ZIP -DestinationPath $env:SAS_FOLDER -Force'],
+      { env: { ...process.env, SAS_ZIP: zipPath, SAS_FOLDER: extractDir }, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }
     );
 
     console.log(`[SamplePackDownloadService] Extracted to: ${extractDir}`);

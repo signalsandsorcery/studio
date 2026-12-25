@@ -41,6 +41,7 @@ import { requestSingleInstanceLockAfterPathOverrides } from './startup-single-in
 import { userDataDisagreement } from './user-data-agreement';
 import { isServerMode, serverModeRequested } from './server-mode';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
+import { isWebAddress } from '../shared/web-address';
 
 // S-242 (10-04): installed before ANY handler registers — a project-writing IPC handler waits out an in-flight
 // project open / create / bind (bounded), so no write lands in a half-switched state.
@@ -793,7 +794,7 @@ async function createWindow() {
 
   // Open external links in the default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isWebAddress(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
 
