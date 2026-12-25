@@ -786,7 +786,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // PluginHost for plugin @signalsandsorcery/mix-assets").
     '@signalsandsorcery/mix-assets': false,
     '@signalsandsorcery/loops': true, // ships enabled (2026-09-20) — mirrors src/plugins/index.ts
-    '@signalsandsorcery/prompt2audio': true,
+    '@signalsandsorcery/prompt2audio': false,
     '@signalsandsorcery/stems': false,
     '@signalsandsorcery/recorder': false,
     '@signalsandsorcery/chat-panel': false,

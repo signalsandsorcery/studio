@@ -77,11 +77,11 @@ describe('Lyria 4 prompt2audio Web Lab integration', () => {
     global.fetch = origFetch;
   });
 
-  it('BrowserPanels enables @signalsandsorcery/prompt2audio and excludes instruments on Web Lab', async () => {
+  it('BrowserPanels hides both @signalsandsorcery/prompt2audio and instruments on Web Lab for now', async () => {
     const panels = await new BrowserPanels('test:', () => undefined).list();
     const p2a = panels.find((p) => p.id === '@signalsandsorcery/prompt2audio');
     const instr = panels.find((p) => p.id === '@signalsandsorcery/instrument-generator');
-    expect(p2a).toMatchObject({ id: '@signalsandsorcery/prompt2audio', enabled: true, generatorType: 'audio' });
+    expect(p2a).toBeUndefined();
     expect(instr).toBeUndefined();
   });
 

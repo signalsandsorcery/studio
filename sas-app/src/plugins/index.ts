@@ -184,11 +184,11 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       defaultEnabled: true,
     },
     {
-      // Lyria 4 prompt-to-audio panel: ships enabled on both Desktop Lab and Web Lab.
+      // Lyria 4 prompt-to-audio panel: kept registered in codebase, hidden/default-off until ready.
       plugin: new Prompt2AudioPlugin(),
       manifest: prompt2AudioManifest as PluginManifest,
       sortOrder: 10,
-      defaultEnabled: true,
+      defaultEnabled: false,
     },
     {
       // Ships disabled by default — users opt in via the plugins panel.
