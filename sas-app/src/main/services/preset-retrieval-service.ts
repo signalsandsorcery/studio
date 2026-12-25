@@ -264,6 +264,8 @@ export type SemanticPreset = EnginePresetInfo & { patchId: string };
 
 interface Deps {
   embed: (texts: string[]) => Promise<EmbedTextResponse>;
+  /** Whether the embed hop has an account to ask with. */
+  signedIn: () => Promise<boolean>;
   getIndex: () => PatchIndexService;
 }
 
@@ -306,6 +308,11 @@ export class PresetRetrievalService {
         const { embedText } = await import('./gateway-client');
         return embedText(texts);
       }),
+      signedIn: deps?.signedIn ?? (async (): Promise<boolean> => {
+        if (deps?.embed) return true;
+        const { getValidAuthToken } = await import('../auth/clerk-oauth');
+        return Boolean(await getValidAuthToken());
+      }),
       getIndex: deps?.getIndex ?? ((): PatchIndexService => {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const { getPatchIndexService } = require('./patch-index-service') as
@@ -326,6 +333,10 @@ export class PresetRetrievalService {
       return null;
     }
     try {
+      // Before the index: its first load reads every installed Surge XT patch (some 3,000 files, seconds).
+      if (!this.queryVecCache.has(description) && !(await this.canAsk())) {
+        return null;
+      }
       const index = this.deps.getIndex();
       await index.initialize();
       const status = index.getStatus();
@@ -460,6 +471,23 @@ export class PresetRetrievalService {
   private resetEmbedBreaker(): void {
     this.embedFailures = 0;
     this.embedBreakerOpenUntil = 0;
+  }
+
+  /** True when a description that is not known yet could be asked for now. */
+  private async canAsk(): Promise<boolean> {
+    return !this.embedBreakerOpen() && (await this.deps.signedIn());
+  }
+
+  /**
+   * Loads the index ahead of its first use, when it can be used at all: the first choice of a sound then does not
+   * wait for it. Best effort: a missing pack or a failed read is met again, and handled, by the choice itself.
+   */
+  async warm(): Promise<void> {
+    try {
+      if (await this.canAsk()) await this.deps.getIndex().initialize();
+    } catch {
+      /* getSemanticPreset says it */
+    }
   }
 
   private async getQueryVector(

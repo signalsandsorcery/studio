@@ -230,3 +230,35 @@ describe('PresetRetrievalService embed circuit breaker', () => {
     await expect(service.prewarmQueryVectors(['a', 'b'])).resolves.toBeUndefined();
   });
 });
+
+describe('PresetRetrievalService and its index of installed patches', () => {
+  const setup = (signedIn: boolean, embed = makeFlakyEmbed(0)): { service: PresetRetrievalService; loads: jest.SpyInstance; embed: typeof embed } => {
+    const index = makeFakeIndex();
+    return { service: new PresetRetrievalService({ embed: embed.embed, signedIn: async () => signedIn, getIndex: () => index }), loads: jest.spyOn(index, 'initialize'), embed };
+  };
+
+  it('is not read, and nothing is asked, while nobody is signed in: by a choice or ahead of one', async () => {
+    const { service, loads, embed } = setup(false);
+    await expect(service.getSemanticPreset(requestFor(1))).resolves.toBeNull();
+    await service.warm();
+    expect(loads).not.toHaveBeenCalled();
+    expect(embed.count()).toBe(0);
+  });
+
+  it('is read ahead of the first choice for a person who is signed in, and a failed read is left to the choice', async () => {
+    const { service, loads } = setup(true);
+    await service.warm();
+    expect(loads).toHaveBeenCalledTimes(1);
+    loads.mockRejectedValueOnce(new Error('no pack'));
+    await expect(service.warm()).resolves.toBeUndefined();
+    await expect(service.getSemanticPreset(requestFor(1))).resolves.toMatchObject({ patchId: 'p1' });
+  });
+
+  it('still serves a description that is already known after the person signed out', async () => {
+    let signedIn = true;
+    const service = new PresetRetrievalService({ embed: makeFlakyEmbed(0).embed, signedIn: async () => signedIn, getIndex: () => makeFakeIndex() });
+    await service.getSemanticPreset(requestFor(1));
+    signedIn = false;
+    await expect(service.getSemanticPreset(requestFor(1))).resolves.toMatchObject({ patchId: 'p1' });
+  });
+});

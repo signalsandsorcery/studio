@@ -1059,6 +1059,16 @@ async function loadInstrumentAfterScan(call: CoreHostingCall, trackId: string, p
   await loadInstrumentAt0(call, trackId, plugin);
 }
 
+/** A track with the default synth is there: its sound is chosen soon, so what that choice reads is read now. */
+async function warmSoundChoice(): Promise<void> {
+  try {
+    const { semanticPatchesEnabled, getPresetRetrievalService } = await import('./preset-retrieval-service');
+    if (semanticPatchesEnabled()) await getPresetRetrievalService().warm();
+  } catch {
+    /* the choice itself reads it then */
+  }
+}
+
 async function loadNewTrackInstrument(call: CoreHostingCall, trackId: string, plugin: string): Promise<void> {
   const uncertain = (): PluginError =>
     new PluginError('TIMEOUT', `The track was added, but loading "${plugin}" on it timed out; it may still finish loading (check the track before generating)`, { trackId, plugin, reason: 'INSTRUMENT_LOAD_UNCERTAIN' });
@@ -1154,6 +1164,7 @@ const createTrack: CoreHostingHandler = async (call, [raw]) => {
       if (options.loadSynth === true) {
         const plugin = instrumentPluginId ?? (typeof options.synthName === 'string' && options.synthName.length > 0 ? options.synthName : DEFAULT_SYNTH);
         await loadNewTrackInstrument(call, trackId, plugin);
+        if (DEFAULT_SURGE_IDS.has(plugin)) void warmSoundChoice();
       }
       if (instrumentPluginId) instrumentName = (await scanInstrument(instrumentPluginId))?.name ?? instrumentPluginId;
       console.log(`[CoreHosting:${call.pluginId}] Created track: ${name} (${trackId})`);

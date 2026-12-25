@@ -32,6 +32,9 @@ jest.mock('../plugin-scan-cache', () => ({
 let mockPhase: 'pending' | 'running' | 'settled' = 'pending';
 jest.mock('../core-first-scan', () => ({ coreFirstScanPhase: () => mockPhase, coreFirstScanInFlight: () => null }));
 
+const mockWarm = jest.fn(async () => undefined);
+jest.mock('../preset-retrieval-service', () => ({ semanticPatchesEnabled: () => true, getPresetRetrievalService: () => ({ warm: mockWarm }) }));
+
 let fake: FakeHostingCore;
 let loads: number;
 let refusal: BridgeResult<unknown>;
@@ -104,5 +107,20 @@ describe('the default synth, asked for while the first scan runs', () => {
     await expect(load()).rejects.toMatchObject({ code: 'PLUGIN_NOT_FOUND' });
     expect(waited).not.toHaveBeenCalled();
     expect(loads).toBe(1);
+  });
+});
+
+describe('what the choice of a sound reads', () => {
+  const create = (loadSynth: boolean): Promise<unknown> =>
+    dispatchCoreHostMethod({ pluginId: 'sas-synth', activeSceneId: IDS.verse, projectRef: PROJECT_REF_ID }, 'createTrack', [{ name: 'Part', loadSynth }]) as Promise<unknown>;
+
+  it('is read as soon as a track with the default synth is there, and not for a track without it', async () => {
+    mockPhase = 'settled';
+    mockWarm.mockClear();
+    await create(false);
+    expect(mockWarm).not.toHaveBeenCalled();
+    await create(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockWarm).toHaveBeenCalledTimes(1);
   });
 });
