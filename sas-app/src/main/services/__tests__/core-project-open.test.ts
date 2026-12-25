@@ -615,12 +615,12 @@ describe('modes, notices and banners (S2, S3)', () => {
       expect(h.engine.remaining()).toBe(0);
     });
 
-    it('an engine that tries again: Save reaches it, and once it could write the project is as before', async () => {
+    it.each([[true, 'Studio tries again every few seconds.'], [false, 'Before you close this project, use Save As…']])('an engine that tries again (likely to help: %s): Save reaches it, and once it could write the project is as before', async (retryable, words) => {
       await opened({ method: 'project.save', reply: fail('SAVE_WRITE_FAILED', 'raw words') });
       expect(await saveCoreProject()).toMatchObject({ errorCode: 'READ_ONLY' });
       expect(h.engine.calls.slice(3)).toEqual([]);
-      h.engine.emit({ ...NOTE, params: { ...NOTE.params, retryable: true } });
-      expect(h.toasts.at(-1)).toMatchObject({ key: 'project-write', message: expect.stringContaining('Studio tries again every few seconds.') });
+      h.engine.emit({ ...NOTE, params: { ...NOTE.params, retryable } });
+      expect(h.toasts.at(-1)).toMatchObject({ key: 'project-write', message: expect.stringContaining(words) });
       expect(await saveCoreProject()).toMatchObject({ success: false, error: expect.stringMatching(/^The disk is full, and this project/) });
       expect(getCurrentCoreProject()?.readOnly).toBe(true);
       h.engine.emit({ name: 'projectNotice', params: { kind: 'writeResumed' } });

@@ -2123,11 +2123,14 @@ function saveAsMayCopy(cur: CoreProjectState): boolean {
   return saveAsAllowed(cur) || isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy);
 }
 
-/** S-572: the edits a failed write left in memory only (its notice's `unsaved`). */
-/** After a failed write: whether the engine tries again by itself (it says so with the failure). */
+/**
+ * After a failed write: does this engine try again by itself? One that does says with the failure whether that is likely to
+ * help. A drive that was pulled out answers like a bad one, so "no" decides the words only.
+ */
 const writeIsRetried = (cur: CoreProjectState): boolean =>
-  isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy) && [...cur.notices].reverse().find((x) => x.kind === 'writeFailed')?.retryable === true;
+  isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy) && typeof [...cur.notices].reverse().find((x) => x.kind === 'writeFailed')?.retryable === 'boolean';
 
+/** The edits a failed write left in memory only (its notice's `unsaved`). */
 function unsavedAfterWriteFailed(cur: CoreProjectState): number {
   const n = [...cur.notices].reverse().find((x) => x.kind === 'writeFailed');
   return n && Array.isArray(n.unsaved) ? n.unsaved.length : 0;
