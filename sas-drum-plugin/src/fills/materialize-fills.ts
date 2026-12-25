@@ -84,7 +84,8 @@ export interface MaterializedFill {
 
 /** User-presentable failure (budget, no roles, LLM shape) — not a bug. */
 export class FillGenerationError extends Error {
-  constructor(message: string) {
+  /** `noRoom`: too few track slots are free, so trying again does not help. */
+  constructor(message: string, readonly noRoom = false) {
     super(message);
     this.name = 'FillGenerationError';
   }
@@ -184,6 +185,10 @@ export async function generateAndMaterializeFill(
     throw new FillGenerationError(
       'Generate a drum groove first — fills borrow the kit sounds the groove already uses.'
     );
+  }
+  // No answer fits then, so nothing is asked.
+  if (ctx.currentTrackCount >= ctx.maxTracks) {
+    throw new FillGenerationError(`All ${ctx.maxTracks} track slots are used, so a fill has no room. Delete a track or a fill first.`, true);
   }
   const response = await generateFillResponse(host, ctx, grooveRoles);
   return materializeFromResponse(host, ctx, response);
@@ -336,7 +341,8 @@ async function materializeFromResponse(
 ): Promise<MaterializedFill> {
   if (ctx.currentTrackCount + response.parts.length > ctx.maxTracks) {
     throw new FillGenerationError(
-      `Not enough track slots for a ${response.parts.length}-sound fill (${ctx.currentTrackCount}/${ctx.maxTracks} used) — delete a track or a fill first.`
+      `Not enough track slots for a ${response.parts.length}-sound fill (${ctx.currentTrackCount}/${ctx.maxTracks} used) — delete a track or a fill first.`,
+      true
     );
   }
   const unitOrder = nextUnitOrder(ctx.existingFills);

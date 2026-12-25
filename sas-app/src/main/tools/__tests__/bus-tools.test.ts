@@ -37,6 +37,7 @@ jest.mock('../../services/plugin-scan-cache', () => ({
 }));
 
 import { busTools } from '../bus-tools';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 const [dslBusInspect, dslBusVolume, dslBusSetFx] = busTools;
 
@@ -85,7 +86,7 @@ describe('dsl_bus_inspect', () => {
   });
 
   it('maps an inactive plugin host to an engine_unreachable envelope', async () => {
-    mockInvoke.mockRejectedValue(new Error('No active PluginHost for plugin "@signalsandsorcery/drum-generator"'));
+    mockInvoke.mockRejectedValue(new PanelNotActiveError('@signalsandsorcery/drum-generator'));
     const result = await dslBusInspect.handler({ panel: 'drums' });
     expect(result.success).toBe(false);
     expect(result.error).toBe('panel_not_active');

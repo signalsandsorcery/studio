@@ -25,6 +25,7 @@ jest.mock('../lib/prerequisites', () => ({
 }));
 
 import { busTools } from '../bus-tools';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 const dslBusSidechain = busTools.find((t) => t.name === 'dsl_bus_sidechain');
 if (!dslBusSidechain) throw new Error('dsl_bus_sidechain not registered in busTools');
@@ -114,7 +115,7 @@ describe('dsl_bus_sidechain', () => {
   });
 
   it('maps an inactive plugin host to the engine_unreachable envelope', async () => {
-    mockInvoke.mockRejectedValue(new Error('No active PluginHost for plugin "@signalsandsorcery/bass-generator"'));
+    mockInvoke.mockRejectedValue(new PanelNotActiveError('@signalsandsorcery/bass-generator'));
     const result = await dslBusSidechain.handler({ panel: 'bass' });
     expect(result.success).toBe(false);
     expect(result.error).toBe('panel_not_active');

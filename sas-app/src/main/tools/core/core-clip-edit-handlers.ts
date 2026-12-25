@@ -38,6 +38,7 @@ import { isScratchSampleId, keepInScratch } from '../../services/sample-fit-scra
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector } from '../lib/prerequisites';
 import { LOOPS_PLUGIN_ID, docOrFail, fail, invokeHost, librarySample, ownedTarget, panelFailure, sampleTrackRow } from './core-sample-handlers';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -54,7 +55,7 @@ function clipEditFailure(action: string, message: string, err: unknown, fix: str
   const reason = errText(err);
   const code = err instanceof PluginError ? err.code : 'ENGINE_ERROR';
   const retryable = err instanceof PluginError && err.details?.retryable === true;
-  if (reason.includes('No active PluginHost')) return panelFailure(action, message, err, fix);
+  if (err instanceof PanelNotActiveError) return panelFailure(action, message, err, fix);
   const category = code === 'VALIDATION_ERROR' ? 'unsupported_value' : code === 'FILE_NOT_FOUND' ? 'fs_path_invalid' : code === 'NOT_OWNED' ? 'track_not_found' : 'engine_unreachable';
   const remediation = mkRemediation(category, { reason, fix, retryable });
   return { success: false, action, message, error: reason, suggestion: remediationToSuggestion(remediation), remediation };

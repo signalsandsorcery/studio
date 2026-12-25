@@ -35,6 +35,7 @@ let db: Database.Database;
 const { animateTools, animateToolHandlers, noSelectorsResult, selectorList } = require('../animate-tools') as typeof import('../animate-tools');
 import type { AnimateToolEnv } from '../animate-tools';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
+import { PanelNotActiveError } from '../../services/panel-not-active';
 
 const toolByName = (name: string) => {
   const tool = animateTools.find((t) => t.name === name);
@@ -168,7 +169,7 @@ describe('dsl_animate_add', () => {
   });
 
   it('maps a dead PluginHost to the panel_not_active envelope', async () => {
-    invokePluginHostMethod.mockRejectedValue(new Error('No active PluginHost for @signalsandsorcery/animate'));
+    invokePluginHostMethod.mockRejectedValue(new PanelNotActiveError('@signalsandsorcery/animate'));
 
     const result = await add(envResolving({ Pads: 'track-uuid-pads' }), { type: 'pumper', targets: 'pads' });
     expect(result.success).toBe(false);

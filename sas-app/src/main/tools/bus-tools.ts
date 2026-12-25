@@ -24,6 +24,7 @@ import { PANEL_PLUGIN_IDS, panelNamed } from '../../shared/constants/panel-names
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { mkRemediation } from '../services/next-steps-engine';
 import { requireProjectAsync, requireActiveSceneAsync } from './lib/prerequisites';
+import { PanelNotActiveError } from '../services/panel-not-active';
 
 /** Shared with the core handlers (core/core-api-gap-handlers.ts). */
 export function resolvePanel(
@@ -57,7 +58,7 @@ async function invokeBusHostMethod<T>(
 
 function hostFailure(action: string, panel: string, err: unknown): OperationResult {
   const msg = err instanceof Error ? err.message : String(err);
-  const inactive = msg.includes('No active PluginHost');
+  const inactive = err instanceof PanelNotActiveError;
   return {
     success: false,
     action,

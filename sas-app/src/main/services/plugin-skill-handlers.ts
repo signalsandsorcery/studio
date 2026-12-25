@@ -844,7 +844,7 @@ const drumFills: SkillHandler = async (params, host) => {
           const msg = err instanceof Error ? err.message : String(err);
           failures.push(msg);
           // Out of track slots — retrying cannot succeed.
-          if (err instanceof FillGenerationError && msg.includes('track slots')) break;
+          if (err instanceof FillGenerationError && err.noRoom) break;
         }
       }
       if (generated > 0) {

@@ -1607,7 +1607,7 @@ export function DrumGeneratorPanel({
           const msg = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Fill generation failed', msg);
           // Out of track slots — no point retrying; earlier fills stand.
-          if (err instanceof FillGenerationError && msg.includes('track slots')) break;
+          if (err instanceof FillGenerationError && err.noRoom) break;
         } finally {
           run.end();
         }

@@ -297,4 +297,14 @@ describe('Stop, while fills are made', () => {
     await expect(regenerateFill(host, context, old, new Map([['db-f1', 'f1']]), stopped)).rejects.toThrow('stopped');
     expect(deleteTrack).not.toHaveBeenCalled();
   });
+
+  it.each([[16, 0], [15, 1]])('with %i of 16 track slots used, the service is asked %i times for fills that have no room', async (used, asked) => {
+    const [kick] = JSON.parse(answer('kick').content).parts;
+    const two = { content: JSON.stringify({ name: 'Roll', lengthBars: 1, parts: [kick, { ...kick, role: 'snare' }] }) };
+    const generateWithLLM = jest.fn(async () => two);
+    const { host, fns } = makeHost({ ...GROOVE, generateWithLLM, getPluginTracks: async () => Array.from({ length: used }, (_, i) => ({ ...handle(`t${i}`), role: i ? 'kick' : 'snare' })) });
+    await renderPanel(host);
+    await press('[data-testid="drum-fills-cta"]');
+    expect([generateWithLLM.mock.calls.length, fns.createTrack?.mock.calls.length ?? 0, told(fns, 'error')]).toEqual([asked, 0, 1]);
+  });
 });
