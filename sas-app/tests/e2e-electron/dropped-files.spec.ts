@@ -6,17 +6,28 @@ import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { compose, PARTS, tone, tool } from './tones';
 
-/** Real files let go over Studio, as Finder does it. Answers what of it the page heard. */
-async function letGo(page: Page, files: string[], at: { x: number; y: number }): Promise<string> {
+type Heard = { heard: string[] };
+
+/** Real files let go over Studio, as Finder does it. The page writes down, in milliseconds, what it heard of it and when the notice came and went. */
+async function letGo(page: Page, files: string[], at: { x: number; y: number }): Promise<void> {
   await page.evaluate(() => {
-    const heard: string[] = (window as unknown as { heard: string[] }).heard = [];
-    for (const what of ['dragenter', 'dragover', 'dragleave', 'drop']) window.addEventListener(what, () => heard.push(what), { capture: true, once: true });
+    const start = performance.now(), heard: string[] = (window as unknown as Heard).heard = [];
+    const note = (what: string): void => { heard.push(`${what} ${Math.round(performance.now() - start)}`); };
+    for (const what of ['dragenter', 'dragover', 'dragleave', 'drop']) window.addEventListener(what, () => note(what), { capture: true, once: true });
+    let shown = false;
+    const watch = new MutationObserver(() => {
+      const now = document.body.textContent!.includes('Files cannot be dropped here');
+      if (now !== shown) note((shown = now) ? 'notice shown' : 'notice gone');
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => watch.disconnect(), 70_000);
+    Object.assign(window, { letGoReturned: () => note('test goes on') });
   });
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files, dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
   await cdp.detach();
-  return page.evaluate(() => (window as unknown as { heard: string[] }).heard.join(', '));
+  await page.evaluate(() => (window as unknown as { letGoReturned(): void }).letGoReturned());
 }
 
 test.describe('Files dropped on Studio in a disposable desktop profile', () => {
@@ -36,8 +47,10 @@ test.describe('Files dropped on Studio in a disposable desktop profile', () => {
     const words = page.getByRole('status').filter({ hasText: 'Files cannot be dropped here' });
     const over = async (what: string, files: string[], target: ReturnType<Page['locator']>) => {
       const { x, y, width, height } = await box(target);
-      const heard = await letGo(page, files, { x: x + width / 2, y: y + Math.min(height / 2, 60) });
-      await expect(words.first(), `${what}: the page heard ${heard}`).toBeVisible();
+      await letGo(page, files, { x: x + width / 2, y: y + Math.min(height / 2, 60) });
+      await expect(words.first(), what).toBeVisible().catch(async (error: Error) => {
+        throw new Error(`${error.message}\nThe page heard: ${await page.evaluate(() => (window as unknown as Heard).heard.join(', '))}`);
+      });
       await expect(words.first()).toContainText('"From disk" in the Loops panel');
       await words.first().locator('..').getByRole('button', { name: 'Close' }).click();
       await expect(words, `${what}: told once`).toHaveCount(0);

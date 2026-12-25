@@ -29,6 +29,7 @@ it('is the folder of the program and all that is in it, on Windows only', () => 
   expect(places.map(insideStudio)).toEqual([false, false, false, false]);
 });
 
+// Not covered: the export to Ableton, and a file that a panel writes where its own save dialog was told to.
 it('takes no export: nothing is written there, and it is said why', async () => {
   const write = jest.fn(async (staged: string) => fs.writeFileSync(staged, 'x'));
   const why = /^An export can't be kept in the folder that .* the next update deletes everything there\. Choose another folder\.$/;
