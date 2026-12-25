@@ -6,6 +6,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { getConsistentUserDataPath } from '../../../shared/paths';
+import { retryOnBusy } from '../../../shared/retry-fs';
 import { hasDrums, type TransitionScene } from '../../../shared/sasplay/scene-pairs';
 import { TransitionBook, type TransitionHost, type TransitionSong, type TransitionStore } from '../../../shared/sasplay/transition-book';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
@@ -50,12 +51,12 @@ export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackT
 const folder = (): string => path.join(getConsistentUserDataPath(), 'song-transitions');
 const listFile = (projectId: string): string => path.join(folder(), `${encodeURIComponent(projectId)}.json`);
 const soundFile = (name: string): string => path.join(folder(), `${path.basename(name)}.wav`);
-/** Whole or not at all: an app that ends meanwhile leaves the old one. */
+/** Whole or not at all: an app that ends meanwhile leaves the old one. A program that holds the old one for a moment is waited for. */
 async function replaceFile(file: string, content: string | Uint8Array): Promise<void> {
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
   const fresh = `${file}.new`;
   await fs.promises.writeFile(fresh, content);
-  await fs.promises.rename(fresh, file);
+  await retryOnBusy(() => fs.promises.rename(fresh, file));
 }
 const store: TransitionStore = {
   index: (projectId) => fs.promises.readFile(listFile(projectId), 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -65,10 +66,13 @@ const store: TransitionStore = {
   keepIndex: (projectId, text) => replaceFile(listFile(projectId), text),
   write: async (name, bytes) => { await replaceFile(soundFile(name), bytes); return 'file'; },
   read: async (name) => {
-    const bytes = await fs.promises.readFile(soundFile(name)).catch(() => { throw Error('This transition is not on this computer any more. Make another one.'); });
+    const bytes = await retryOnBusy(() => fs.promises.readFile(soundFile(name))).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') throw Error('This transition is not on this computer any more. Make another one.');
+      throw Error(`This transition cannot be read now: ${error.message}. Try again.`);
+    });
     return new Uint8Array(bytes);
   },
-  remove: (name) => fs.promises.rm(soundFile(name), { force: true }),
+  remove: (name) => retryOnBusy(() => fs.promises.rm(soundFile(name), { force: true })),
 };
 
 export const coreTransitionHost: TransitionHost = {
