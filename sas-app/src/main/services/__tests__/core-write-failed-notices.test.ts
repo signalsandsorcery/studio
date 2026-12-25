@@ -28,7 +28,7 @@ describe('changes that cannot be saved', () => {
     expect(saveReadOnlyMessage(`a write failed: ${why}`, true)).toBe('The drive or folder with this project was not there when a change was to be written, and this project takes no more changes. Use Save As… to write a copy: it gets everything you see here.');
   });
   it('a number means a drive that is gone only on its own system', () => {
-    for (const n of [3, 21, 53, 433, 1006, 1167, 1617]) expect(isDriveGoneText(`write: x (os error ${n})`, 'win32')).toBe(true);
+    for (const n of [3, 21, 53, 55, 59, 64, 67, 121, 433, 1006, 1167, 1617]) expect(isDriveGoneText(`write: x (os error ${n})`, 'win32')).toBe(true);
     expect(isDriveGoneText('write: write protected (os error 19)', 'win32')).toBe(false);
     expect(isDriveGoneText('write: No such device (os error 19)', 'linux')).toBe(true);
     expect(isDriveGoneText('write: No such process (os error 3)', 'darwin')).toBe(false);

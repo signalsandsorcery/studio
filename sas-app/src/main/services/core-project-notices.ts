@@ -816,10 +816,10 @@ export const unsavedCause = (why: string | null): UnsavedInMemory['cause'] =>
   (isDiskFullText(why) ? 'disk-full' : isDriveGoneText(why, process.platform) ? 'drive-gone' : 'not-writable');
 
 /** What is not saved and why. */
+const CAUSE_WORDS: Record<UnsavedInMemory['cause'], string> = { 'disk-full': 'the disk is full', 'drive-gone': "the project's drive or folder is not there", 'not-writable': "the project's folder can't be written" };
 export function unsavedInMemoryMessage({ projectName, changes, cause }: UnsavedInMemory): string {
   const last = changes === 1 ? 'The last change' : `The last ${changes} changes`;
-  const why = { 'disk-full': 'the disk is full', 'drive-gone': "the project's drive or folder is not there", 'not-writable': "the project's folder can't be written" }[cause];
-  return `${last} to "${projectName}" ${changes === 1 ? 'is' : 'are'} not saved, because ${why}.`;
+  return `${last} to "${projectName}" ${changes === 1 ? 'is' : 'are'} not saved, because ${CAUSE_WORDS[cause]}.`;
 }
 
 /** The ways to keep them. */
@@ -891,7 +891,7 @@ export function closeUnsavedMessage(projectName: string, o: CoreCloseOutcome): s
   const k = o.unsavedCount ?? 0;
   const what = k > 0 ? edits(k) : 'its last changes';
   if (o.failed !== null || !o.refused) {
-    return `${name} closed, but ${what} could not be written: a write failed${o.failed ? ` (${o.failed})` : ''}. Edits already on disk replay the next time you open it; check the drive (for example free up disk space), then reopen it to see what was kept.`;
+    return `${name} closed, but ${what} could not be written, because ${CAUSE_WORDS[unsavedCause(o.failed)]}. What was written before is there when you open it again.`;
   }
   if (o.code === 'FILE_HELD') return fileHeldClosed(name, k);
   return `${name} closed with ${what} that could not be saved: ${refusalCause(o.code, o.path ?? null)}. Nothing is lost: ${k === 1 ? 'it is' : 'they are'} kept and replay${k === 1 ? 's' : ''} the next time you open it, ${replayCondition(o.code, k === 1 ? 'it' : 'they')}.`;
