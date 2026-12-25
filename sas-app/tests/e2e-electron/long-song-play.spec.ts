@@ -155,8 +155,9 @@ test.describe('A long song in the Arranger, in a disposable desktop profile', ()
     expect(pitches, 'what the file has in each scene').toEqual([480, 480, 480, 480, 480, 960]);
   });
 
-  test('layers that do not all fit into the memory: Play names the silent ones, and the file has every layer of every scene', async ({ page, electronApp }, info) => {
-    // Seven scenes of 128 seconds with four layers each: 1.28 GiB, and no computer keeps more than 1 GiB for sound.
+  test('layers that do not all fit into the memory: every one is heard, also in the last scene, and the file has them all', async ({ page, electronApp }, info) => {
+    // Seven scenes of 128 seconds with four layers each: 1.28 GiB, and no computer keeps more than 1 GiB for sound. The
+    // engine plays from the disk what does not fit.
     const [scenes, seconds] = [7, 128];
     const { sceneId } = await compose(page, name => info.outputPath(name), [...PARTS, ...PARTS]);
     await tool(page, 'dsl_set_tempo', { bpm: 60 });
@@ -173,9 +174,18 @@ test.describe('A long song in the Arranger, in a disposable desktop profile', ()
         }
       }
     });
-    await playAndFollow(page, 30_000, { to: 3 });
-    await expect.poll(async () => (await engine('arrangement.getState')).missingStems.map((one: { cause?: string }) => one.cause), { timeout: 60_000 }).toEqual(expect.arrayContaining(['noRoom']));
-    await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(true));
+    const stop = () => page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(true));
+    const first = await playAndFollow(page, 30_000, { to: 4 });
+    await expect.poll(async () => {
+      const { stemsLoading, missingStems } = await engine('arrangement.getState');
+      return { stemsLoading, missing: missingStems.map((one: { cause?: string }) => one.cause) };
+    }, { timeout: 60_000, message: 'every layer is rendered and read, and none is left out' }).toEqual({ stemsLoading: false, missing: [] });
+    await stop();
+    const landed = (scenes - 1) * seconds + 4;
+    const last = await playAndFollow(page, 20_000, { jump: landed, to: landed + 4 });
+    await stop();
+    /** The loudest of the three seconds from there on. */
+    const heard = ({ levels }: Seen, from: number): number => Math.max(-120, ...levels.filter(([at]) => at >= from && at < from + 3).map(([, db]) => db));
     const { warnings } = await tool(page, 'arrangement_status', {});
     await allow(electronApp);
     const folder = info.outputPath('out');
@@ -183,8 +193,10 @@ test.describe('A long song in the Arranger, in a disposable desktop profile', ()
     const job = await tool(page, 'arrangement_export', { outputs: ['mix'], path: folder, name: 'Long' });
     const done = await tool(page, 'wait_for_job', { jobId: job.jobId, timeoutSeconds: 100 });
     const mix = readdirSync(folder, { recursive: true }).map(String).find(name => name.endsWith('.wav'));
-    console.log('MEASURED no room', JSON.stringify({ warnings, done }));
-    expect((warnings as string[]).join(' '), 'Play says which layers are silent').toMatch(/silent: .* not fit into this computer's memory/);
+    console.log('MEASURED more than the memory', JSON.stringify({ first: heard(first, 1), last: heard(last, landed + 1), warnings, status: done.status }));
+    expect(((warnings ?? []) as string[]).join(' '), 'nothing is called silent').not.toMatch(/silent/);
+    expect(heard(first, 1), 'the first scene is heard').toBeGreaterThan(-30);
+    expect(Math.abs(heard(last, landed + 1) - heard(first, 1)), 'the last scene is as loud as the first: one soft layer less is 1 dB').toBeLessThan(0.5);
     expect(mix, 'the file').toBeTruthy();
     const { rate, left } = readWav(join(folder, mix!));
     /** The level of one second in each scene, in dB. */
