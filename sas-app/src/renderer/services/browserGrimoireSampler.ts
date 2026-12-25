@@ -26,9 +26,11 @@ function soundOf(id: string | undefined): Sound | undefined {
 }
 const drums: string[] = [];
 const instruments: Array<{ categoryId: string; subdir: string; manifest: Record<string, unknown> }> = [];
+const catalog = new Map<string, WebSamplePackManifest>();
 
 export function drumFiles() { return drums.slice(); }
 export function instrumentFolders() { return instruments.slice(); }
+export function starterPackCatalog(): WebSamplePackManifest[] { return Array.from(catalog.values()); }
 export function presetForSample(path: string, category: WebSamplePackManifest['category']) {
   const id = prefix + path.split('/').pop()?.replace(/\.wav$/i, '').replace(/-root-\d+$/, '');
   return stock.get(id)?.pack?.category === category ? id : undefined;
@@ -49,30 +51,26 @@ function keepList(packs: readonly WebSamplePackManifest[]): void {
   try { localStorage.setItem(LIST_KEY, JSON.stringify(packs)); } catch { /* Full or refused storage: the list is asked for each time. */ }
 }
 
-// Same folder/role and ordered zone contracts as the desktop plug-in resolvers.
-// This fetches metadata only. Audio is requested for selected voices on play.
-export async function initSamplerCatalog() {
-  if (typeof AudioWorkletNode === 'undefined' || typeof WebAssembly === 'undefined') return;
-  const came = await fetchWebSamplePackIndex(base + 'packs.json', {
-    fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
-  });
-  if (came.length > 0) keepList(came);
-  const packs = came.length > 0 ? came : keptList();
+function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerVoices: boolean): void {
   for (const listed of packs) {
     if (!BESIDE_THE_LIST.includes(listed.baseUrl) || listed.format !== 'wav') continue;
     const pack = { ...listed, baseUrl: base };
+    catalog.set(pack.packId, pack);
+    if (!registerVoices) continue;
     if (pack.category === 'drums') {
       for (const [id, slice] of Object.entries(pack.slices ?? {})) {
         if (!slice.label || !/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(slice.label)) continue;
         const role = slice.label === 'snare-standard' ? 'snare' : slice.label === 'hat-closed' ? 'hat' : slice.label;
-        drums.push('opfs://browser-packs/' + role + '/' + id + '.wav');
+        const path = 'opfs://browser-packs/' + role + '/' + id + '.wav';
+        if (!drums.includes(path)) drums.push(path);
         stock.set(prefix + id, { pack, zones: [{ ...slice, low: 0, high: 127, root: 60 }] });
       }
-    } else {
+    } else if (pack.category === 'instruments') {
       const notes = Object.values(pack.notes ?? {}).filter(n => n.rootMidi !== undefined)
         .sort((a,b) => a.rootMidi! - b.rootMidi!);
       const categoryId = notes[0]?.label;
       if (!categoryId || notes.length > 32 || notes.some((n,i) => i && n.rootMidi === notes[i-1].rootMidi)) continue;
+      if (stock.has(prefix + pack.packId)) continue;
       const zones = notes.map((n,i) => ({
         ...n, root: n.rootMidi!,
         low: i ? Math.floor((notes[i-1].rootMidi! + n.rootMidi!) / 2) + 1 : 0,
@@ -87,6 +85,31 @@ export async function initSamplerCatalog() {
       } });
     }
   }
+}
+
+/** Fetches starter pack metadata (`packs.json`) only; never downloads audio bundles. */
+export async function refreshStarterPackCatalog(): Promise<WebSamplePackManifest[]> {
+  if (catalog.size > 0) return starterPackCatalog();
+  const came = await fetchWebSamplePackIndex(base + 'packs.json', {
+    fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
+  });
+  if (came.length > 0) keepList(came);
+  const packs = came.length > 0 ? came : keptList();
+  const registerVoices = typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined';
+  registerCatalogPacks(packs, registerVoices);
+  return starterPackCatalog();
+}
+
+// Same folder/role and ordered zone contracts as the desktop plug-in resolvers.
+// This fetches metadata only. Audio is requested for selected voices on play.
+export async function initSamplerCatalog() {
+  if (typeof AudioWorkletNode === 'undefined' || typeof WebAssembly === 'undefined') return;
+  const came = await fetchWebSamplePackIndex(base + 'packs.json', {
+    fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
+  });
+  if (came.length > 0) keepList(came);
+  const packs = came.length > 0 ? came : keptList();
+  registerCatalogPacks(packs, true);
 }
 
 const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");

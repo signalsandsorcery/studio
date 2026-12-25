@@ -10,10 +10,10 @@ export { PACK_BASE_URL, type PackVariantName };
 export const WEB_SAMPLE_PACK_VARIANT: PackVariantName = 'small';
 
 export type SamplePackFormat = 'opus' | 'ogg' | 'wav' | 'qoa';
-export type SamplePackCategory = 'drums' | 'instruments';
+export type SamplePackCategory = 'drums' | 'instruments' | 'loops';
 
 export const SAMPLE_PACK_FORMATS: readonly SamplePackFormat[] = ['opus', 'ogg', 'wav', 'qoa'];
-export const SAMPLE_PACK_CATEGORIES: readonly SamplePackCategory[] = ['drums', 'instruments'];
+export const SAMPLE_PACK_CATEGORIES: readonly SamplePackCategory[] = ['drums', 'instruments', 'loops'];
 
 /** Default mobile-Safari-safe pack ceiling (15 MiB). */
 export const DEFAULT_MAX_SAMPLE_PACK_BYTES = 15 * 1024 * 1024;
@@ -23,6 +23,7 @@ export interface SamplePackSlice {
   lengthBytes: number;
   durationMs?: number;
   rootMidi?: number;
+  bpm?: number;
   label?: string;
 }
 
@@ -34,6 +35,8 @@ export interface WebSamplePackManifest {
   sha256: string;
   baseUrl: string;
   version?: string;
+  displayName?: string;
+  description?: string;
   notes?: Record<string, SamplePackSlice>;
   slices?: Record<string, SamplePackSlice>;
 }
@@ -131,6 +134,14 @@ function validateSliceMap(
     ) {
       slice.rootMidi = s.rootMidi;
     }
+    if (typeof s.bpm === 'number') {
+      if (!Number.isFinite(s.bpm) || s.bpm < 20 || s.bpm > 400) {
+        return { ok: false, error: `${label}.${k}.bpm must be a finite number between 20 and 400` };
+      }
+      slice.bpm = s.bpm;
+    } else if (s.bpm !== undefined) {
+      return { ok: false, error: `${label}.${k}.bpm must be a number` };
+    }
     if (typeof s.label === 'string' && s.label.length > 0 && s.label.length <= 128) {
       slice.label = s.label;
     }
@@ -160,7 +171,7 @@ export function validateWebSamplePackManifest(
     typeof m.category !== 'string' ||
     !(SAMPLE_PACK_CATEGORIES as readonly string[]).includes(m.category)
   ) {
-    return { ok: false, error: 'Invalid category (expected drums or instruments)' };
+    return { ok: false, error: 'Invalid category (expected drums, instruments, or loops)' };
   }
   if (
     typeof m.format !== 'string' ||
@@ -187,6 +198,19 @@ export function validateWebSamplePackManifest(
   const slicesRes = validateSliceMap(m.slices, 'slices', m.byteSize);
   if (!slicesRes.ok) return slicesRes;
 
+  if (m.category === 'loops' && (!slicesRes.map || Object.keys(slicesRes.map).length === 0)) {
+    return { ok: false, error: 'Loop starter packs must include at least one slice' };
+  }
+
+  const displayName =
+    typeof m.displayName === 'string' && m.displayName.trim().length > 0
+      ? m.displayName.trim().slice(0, 128)
+      : undefined;
+  const description =
+    typeof m.description === 'string' && m.description.trim().length > 0
+      ? m.description.trim().slice(0, 320)
+      : undefined;
+
   const manifest: WebSamplePackManifest = {
     packId: m.packId,
     category: m.category as SamplePackCategory,
@@ -195,6 +219,8 @@ export function validateWebSamplePackManifest(
     sha256: m.sha256.trim().toLowerCase(),
     baseUrl: m.baseUrl.trim(),
     ...(typeof m.version === 'string' && m.version.trim().length > 0 ? { version: m.version.trim() } : {}),
+    ...(displayName ? { displayName } : {}),
+    ...(description ? { description } : {}),
     ...(notesRes.map ? { notes: notesRes.map } : {}),
     ...(slicesRes.map ? { slices: slicesRes.map } : {}),
   };

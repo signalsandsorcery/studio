@@ -8,6 +8,7 @@ import { ownSoundDigest } from '../../shared/audio/own-sounds';
 import { fitLoop } from '../../shared/audio/loop-fit';
 import { parseFilenameBpm } from '../../shared/audio/loop-bpm-label';
 import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
+import type { WebSamplePackManifest } from '../../shared/audio/webSamplePackManifest';
 import { isTrackAudio, openedAudio, type KeptAudio, type TrackAudio } from '../../shared/sasplay/track-audio';
 import { AUDIO_FILE_EXTENSIONS, extractAudioExtension } from '../../shared/utils/audio-extensions';
 import type {
@@ -34,6 +35,8 @@ interface StoredSample {
   seconds: number;
   bytes: number;
   importedAt: string;
+  /** Set when this loop came from a downloaded starter pack so removing the pack removes only its own loops. */
+  packId?: string;
 }
 /** What a track's `meta.sample` says: the library's sample and how it was fitted. */
 interface SampleMeta { sampleId?: string; filename?: string; fit?: { bars: number; bpm: number }; effect?: LoopEffect }
@@ -413,6 +416,65 @@ export class BrowserSamples {
     this.save(sample);
     await this.restoreTracks(sample);
     return { id, duplicate: false };
+  }
+
+  /** Registers slices from a downloaded loop starter pack into this account's sample list. */
+  async importStarterPack(
+    packId: string,
+    manifest: WebSamplePackManifest,
+    bundleBytes: Uint8Array,
+  ): Promise<{ imported: number }> {
+    await ready;
+    let imported = 0;
+    const importedAt = new Date().toISOString();
+    for (const [sliceId, slice] of Object.entries(manifest.slices ?? {})) {
+      if (
+        slice.offsetBytes < 0 ||
+        slice.lengthBytes <= 0 ||
+        slice.offsetBytes + slice.lengthBytes > bundleBytes.byteLength
+      ) {
+        continue;
+      }
+      const rawSlice = bundleBytes.slice(slice.offsetBytes, slice.offsetBytes + slice.lengthBytes);
+      const wav = await asWav(rawSlice, this.host.engine);
+      const source = await sha256Hex(wav);
+      const id = `web-starter:${packId}:${sliceId}`;
+      const baseLabel = (slice.label?.trim() || sliceId).replace(/\.wav$/i, '');
+      const filename = `${baseLabel}.wav`;
+      const bpm =
+        typeof slice.bpm === 'number' && Number.isFinite(slice.bpm)
+          ? Math.round(slice.bpm)
+          : parseFilenameBpm(filename);
+      const audio = await keep(wav);
+      this.save({
+        id,
+        source,
+        filename,
+        audio,
+        bpm,
+        seconds: secondsOf(wav),
+        bytes: wav.byteLength,
+        importedAt,
+        packId,
+      });
+      imported += 1;
+    }
+    return { imported };
+  }
+
+  /** Removes only loops registered from `packId`, leaving user-imported samples untouched. */
+  removeStarterPack(packId: string): number {
+    const existing = readList();
+    const kept = existing.filter((s) => s.packId !== packId);
+    const removed = existing.length - kept.length;
+    if (removed > 0) {
+      try {
+        localStorage.setItem(listKey(), JSON.stringify(kept));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return removed;
   }
 
   /** A tempo that could not be heard at the import (the engine did not load) is heard before the fit. */

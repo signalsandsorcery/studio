@@ -348,7 +348,7 @@ export const WEB_LIMITATIONS: readonly WebLimitation[] = [
     id: 'web-factory-samples',
     kind: 'not-yet',
     title: 'Factory samples',
-    text: 'The drum, instrument and loop packs that the desktop app downloads cannot be downloaded here. You can import your own samples.',
+    text: 'The full drum, instrument and loop libraries of the desktop app cannot be downloaded here. You can download starter packs in Settings or import your own samples.',
   },
   {
     id: 'web-agents',
