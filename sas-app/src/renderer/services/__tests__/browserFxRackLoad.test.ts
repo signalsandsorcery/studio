@@ -9,23 +9,37 @@ const net = { digest: pin.sha256, ok: true, fetched: [] as string[], down: false
 jest.mock('../browserWavImport', () => ({ sha256Hex: async () => net.digest }));
 
 type Answer = { ready?: boolean; problem?: string };
+type Given = { module?: unknown; wasm?: ArrayBuffer };
+/** A module that the page compiled: the bytes it was made from. */
+class FakeModule { constructor(readonly from: ArrayBuffer) {} }
 class FakeNode {
   static made: FakeNode[] = [];
   /** What the sound's thread answers a new node, or nothing. */
   static answer: Answer | null = { ready: true };
+  /** What this browser does with a module that is handed over: takes it, refuses the node, loses it on the way, or fails in the worklet. */
+  static module: 'arrives' | 'refused' | 'lost' | 'error' = 'arrives';
   sent: unknown[] = [];
   port = { onmessage: null as null | ((event: { data: Answer }) => void), postMessage: (data: unknown) => { this.sent.push(data); } };
+  onprocessorerror: null | (() => void) = null;
   constructor(readonly ctx: unknown, readonly name: string, readonly options: AudioWorkletNodeOptions) {
+    const given = (options.processorOptions ?? {}) as Given;
+    const how = given.module ? FakeNode.module : 'arrives';
+    if (how === 'refused') throw new DOMException('a module cannot be cloned', 'DataCloneError');
     FakeNode.made.push(this);
-    const { answer } = FakeNode;
-    if (answer) setTimeout(() => this.port.onmessage?.({ data: answer }), 5);
+    const answer = how === 'lost' ? { problem: 'the effects have not been loaded' } : FakeNode.answer;
+    if (how === 'error') setTimeout(() => this.onprocessorerror?.(), 5);
+    else if (answer) setTimeout(() => this.port.onmessage?.({ data: answer }), 5);
   }
 }
+const given = (node: FakeNode): Given => node.options.processorOptions as Given;
 const context = () => {
   const modules: string[] = [];
   return { modules, audioWorklet: { addModule: async (address: string) => { modules.push(address); } } };
 };
 const as = (ctx: unknown): BaseAudioContext => ctx as BaseAudioContext;
+
+/** What the page compiled, and whether compiling fails. */
+const compiles: ArrayBuffer[] & { fails?: boolean } = [];
 
 /** The file under test, new for each test: it remembers what it fetched. */
 let rack: typeof import('../browserFxRack');
@@ -38,9 +52,19 @@ beforeEach(() => {
   Object.assign(net, { digest: pin.sha256, ok: true, fetched: [], down: false });
   FakeNode.made = [];
   FakeNode.answer = { ready: true };
+  FakeNode.module = 'arrives';
+  compiles.length = 0;
+  compiles.fails = false;
   toasts.length = 0;
   Object.assign(globalThis, {
     AudioWorkletNode: FakeNode,
+    WebAssembly: {
+      compile: async (bytes: ArrayBuffer) => {
+        compiles.push(bytes);
+        if (compiles.fails) throw Error('these bytes are no program');
+        return new FakeModule(bytes);
+      },
+    },
     fetch: async (address: string) => {
       net.fetched.push(address);
       if (net.down) throw Error('no connection');
@@ -72,9 +96,43 @@ it('fetches the module by its digest, loads the worklet, and starts the program 
   expect(ctx.modules).toEqual([FX_RACK_WORKLET]);
   const [first] = FakeNode.made;
   expect(first.name).toBe('fx-rack');
-  expect(new Uint8Array((first.options.processorOptions as { wasm: ArrayBuffer }).wasm)).toEqual(new Uint8Array([1, 2, 3]));
+  // The page compiled the bytes, once, and the node got the module and not the bytes: nothing is left to compile on
+  // the sound's thread.
+  expect(compiles.map((bytes) => [...new Uint8Array(bytes)])).toEqual([[1, 2, 3]]);
+  expect(given(first)).toEqual({ module: new FakeModule(compiles[0]) });
   expect(first.sent).toEqual([{ close: true }]);
+  expect(FakeNode.made).toHaveLength(1);
   expect(rack.fxRackReady(as(ctx))).toBe(true);
+});
+
+it.each([
+  ['refuses a node that is given a module', 'refused', 1],
+  ['loses the module on the way to the sound\'s thread', 'lost', 2],
+  ['fails on the sound\'s thread with it', 'error', 2],
+] as const)('gives the bytes to a browser that %s', async (_, how, nodes) => {
+  const ctx = context();
+  FakeNode.module = how;
+  expect(await outcome(rack.loadFxRack(as(ctx)))).toBe('ready');
+  expect(FakeNode.made).toHaveLength(nodes);
+  expect([...new Uint8Array(given(FakeNode.made[nodes - 1]).wasm!)]).toEqual([1, 2, 3]);
+  // The node that got no program is ended too: it would go on passing sound that nobody sends.
+  expect(FakeNode.made.map((node) => node.sent)).toEqual(FakeNode.made.map(() => [{ close: true }]));
+  expect(rack.fxRackReady(as(ctx))).toBe(true);
+});
+
+it('gives the bytes as they are when the page cannot compile them: the sound\'s thread says what is wrong', async () => {
+  const ctx = context();
+  compiles.fails = true;
+  FakeNode.answer = { problem: 'WebAssembly.Module(): expected magic word' };
+  expect(await outcome(rack.loadFxRack(as(ctx)))).toBe('WebAssembly.Module(): expected magic word');
+  expect(FakeNode.made.map((node) => Object.keys(given(node)))).toEqual([['wasm']]);
+});
+
+it('does not try the bytes after trouble that they would have too', async () => {
+  const ctx = context();
+  FakeNode.answer = { problem: 'the effects do not run at 4000 Hz' };
+  expect(await outcome(rack.loadFxRack(as(ctx)))).toBe('the effects do not run at 4000 Hz');
+  expect(FakeNode.made).toHaveLength(1);
 });
 
 it('does it once for a context however often it is asked, and fetches once for the page', async () => {

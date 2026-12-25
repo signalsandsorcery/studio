@@ -4,6 +4,9 @@
 //
 // One program serves a whole context: every track's and every panel's chain. A mix made into a file has a context of
 // its own, and so a program of its own, which is gone when the file is made.
+//
+// The page compiles the program and hands the compiled module to the sound's thread, which then only starts it:
+// compiling there stops the sound for as long as it takes. A browser that cannot hand a module over gets the bytes.
 import pin from './browserFxRack.pin.json';
 import type { RackFx } from './browserPanelFx';
 import { sha256Hex } from './browserWavImport';
@@ -14,20 +17,28 @@ const SHA256 = process.env.FX_RACK_SHA256 || pin.sha256;
 const FETCH_MS = 60_000;
 /** A program that has not started in this time will not. */
 const START_MS = 10_000;
+/** What a node answers that was given nothing to start the program from (public/fx-rack/worklet.js). */
+const NOT_HERE = 'the effects have not been loaded';
 
 const options = (processorOptions: object): AudioWorkletNodeOptions =>
   ({ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions });
 
-/** The program's bytes: fetched once for the page, and again after a fetch that failed. */
-let fetched: Promise<ArrayBuffer> | undefined;
-function program(): Promise<ArrayBuffer> {
+/** The program as it goes to the sound's thread: its bytes, and the module compiled from them if that could be done. */
+type Program = { wasm: ArrayBuffer; module: WebAssembly.Module | null };
+
+/** Fetched and compiled once for the page, and again after a fetch that failed. */
+let fetched: Promise<Program> | undefined;
+function program(): Promise<Program> {
   if (fetched) return fetched;
   const fetching = (async () => {
     const reply = await fetch(`./fx-rack/fx_rack.wasm?v=${SHA256.slice(0, 12)}`, { signal: AbortSignal.timeout(FETCH_MS) });
     const bytes = new Uint8Array(await reply.arrayBuffer());
     // The gateway answers a missing file with the app's page and status 200, so the digest is the check.
     if (!reply.ok || await sha256Hex(bytes) !== SHA256) throw Error('the effects of this page were not found');
-    return bytes.buffer as ArrayBuffer;
+    const wasm = bytes.buffer as ArrayBuffer;
+    // Bytes that do not compile here go as they are: the sound's thread says what is wrong with them.
+    const module = await Promise.resolve().then(() => WebAssembly.compile(wasm)).catch(() => null);
+    return { wasm, module };
   })();
   fetched = fetching;
   fetching.catch(() => { if (fetched === fetching) fetched = undefined; });
@@ -46,18 +57,33 @@ export function loadFxRack(ctx: BaseAudioContext): Promise<void> {
   if (held) return held;
   const load = (async () => {
     if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') throw Error('this browser has no AudioWorklet');
-    const [wasm] = await Promise.all([program(), ctx.audioWorklet.addModule(FX_RACK_WORKLET)]);
+    const [{ wasm, module }] = await Promise.all([program(), ctx.audioWorklet.addModule(FX_RACK_WORKLET)]);
     // The first node starts the program for all that follow. It plays nothing and is closed when it has answered.
-    const first = new AudioWorkletNode(ctx, 'fx-rack', options({ wasm }));
-    await new Promise<void>((resolve, reject) => {
-      const late = setTimeout(() => reject(Error('the effects did not start')), START_MS);
-      first.port.onmessage = ({ data }: MessageEvent<{ ready?: boolean; problem?: string }>) => {
-        clearTimeout(late);
-        if (data.ready) resolve();
-        else reject(Error(data.problem ?? 'the effects did not start'));
-      };
-    });
-    first.port.postMessage({ close: true });
+    const start = async (from: { module: WebAssembly.Module } | { wasm: ArrayBuffer }): Promise<void> => {
+      let first: AudioWorkletNode;
+      // A browser that cannot hand a module over refuses here, or tells the node that nothing arrived.
+      try { first = new AudioWorkletNode(ctx, 'fx-rack', options(from)); } catch { throw Error(NOT_HERE); }
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const late = setTimeout(() => reject(Error('the effects did not start')), START_MS);
+          const no = (words: string): void => {
+            clearTimeout(late);
+            reject(Error(words));
+          };
+          first.port.onmessage = ({ data }: MessageEvent<{ ready?: boolean; problem?: string }>) => {
+            clearTimeout(late);
+            if (data.ready) resolve();
+            else no(data.problem ?? 'the effects did not start');
+          };
+          first.onprocessorerror = () => no(NOT_HERE);
+        });
+      } finally {
+        first.port.postMessage({ close: true });
+      }
+    };
+    // The bytes are the second way, and only where the module did not arrive: any other trouble is the same with them.
+    if (module) await start({ module }).catch((error: Error) => { if (error.message !== NOT_HERE) throw error; return start({ wasm }); });
+    else await start({ wasm });
     ready.add(ctx);
   })();
   loading.set(ctx, load);
