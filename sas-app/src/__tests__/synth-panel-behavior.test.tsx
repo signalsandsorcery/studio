@@ -277,7 +277,6 @@ describe('generate pipeline', () => {
       invocationOrder(mock.host.generateWithLLM),
       invocationOrder(mock.host.postProcessMidi),
       invocationOrder(mock.host.writeMidiClip),
-      invocationOrder(mock.host.setTrackMute),
       invocationOrder(mock.host.setTrackRole),
       invocationOrder(mock.host.shufflePreset),
     ];
@@ -294,8 +293,8 @@ describe('generate pipeline', () => {
       'eng-1',
       expect.objectContaining({ startTime: 0, endTime: (4 * 4 * 60) / 172, tempo: 172 }),
     );
-    // Fresh generations mute by default.
-    expect(mock.host.setTrackMute).toHaveBeenCalledWith('eng-1', true);
+    // Fresh synth generations stay unmuted by default.
+    expect(mock.host.setTrackMute).not.toHaveBeenCalled();
     // Role persisted to scene data (dbId key) AND the tracks table.
     expect(mock.host.setSceneData).toHaveBeenCalledWith('scene-1', 'track:db-1:role', 'bass');
     expect(mock.host.setTrackRole).toHaveBeenCalledWith('eng-1', 'bass');

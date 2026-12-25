@@ -121,15 +121,6 @@ async function generateSynthTrack(
   };
   await host.writeMidiClip(trackId, clipData);
 
-  // Mute newly generated tracks by default — fresh generations must not blast
-  // out while the user is still setting up the next track. Optimistic local
-  // update so the UI doesn't wait for the trackStateChanged round-trip.
-  await host.setTrackMute(trackId, true).catch(() => {});
-  services.updateTrack(trackId, (t) => ({
-    ...t,
-    runtimeState: { ...t.runtimeState, muted: true },
-  }));
-
   // Store role in scene data for shuffle/duplicate to use (stable DB UUID key)
   const genDbId = services.engineToDbId(trackId);
   const newRole = parsed.role ?? track.role;
