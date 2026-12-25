@@ -62,7 +62,7 @@ test.describe('A frozen scene in a disposable desktop profile', () => {
     /** A track with two seconds of sound at the start of the scene, which is eight seconds long. */
     const loop = async (name: string, hertz: number): Promise<string> => {
       const file = info.outputPath(`${name}.wav`);
-      writeFileSync(file, tone(hertz, 0.1).subarray(0, 44 + 48_000 * 2 * 2));
+      writeFileSync(file, tone(hertz, 0.1, 2));
       const { samples } = await panel(page, loops, sceneId, 'importSamples', [file]) as { samples: { id: string }[] };
       return (await panel(page, loops, sceneId, 'createSampleTrack', samples[0]!.id, { name }) as { id: string }).id;
     };
