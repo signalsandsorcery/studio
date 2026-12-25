@@ -101,7 +101,7 @@ export const coreTransitionHost: TransitionHost = {
     const read = await readCoreArrangement();
     // Silent in the Arranger: not in the song.
     const silent = new Set<string>(read.ok ? silentTracks(read.data.doc, read.data.catalog) : []);
-    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), sound: (cuts, say, signal, unsung) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung) } };
+    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), sound: (cuts, say, signal, unsung, around) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung, around) } };
   },
 };
 export const coreSongTransitions = new TransitionBook(coreTransitionHost);

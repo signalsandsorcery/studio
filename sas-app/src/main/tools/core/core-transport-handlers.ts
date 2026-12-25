@@ -1382,7 +1382,7 @@ const singingInTheWay = (names: readonly string[]): string => {
  * The song as it is in its player's file, without writing one: what a transition is made from. It takes the export's place, so
  * the two never render at once, and arrangement_export_cancel stops it as well. Throws in words.
  */
-export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung: ReadonlySet<string> = new Set()): Promise<[Int16Array, Int16Array]> {
+export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung: ReadonlySet<string> = new Set(), around?: ReadonlySet<string>): Promise<[Int16Array, Int16Array]> {
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error('An export is rendering. Make the transition when it has ended.');
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
@@ -1405,7 +1405,8 @@ export async function renderCoreSongSound(t: CoreArrangementTarget, timeline: St
     const voices = new Map(coreSceneCatalog(t.doc.project).tracks.filter((track) => unsung.has(track.homeSceneId) && isSinging(track)).map(({ homeSceneId, id, name }) => [`${homeSceneId}|${id}`, name]));
     // A row that is muted in the Arranger is not in the mix.
     const singing = new Set(tracks.flatMap(({ trackKey, muted }) => (voices.has(trackKey) && !muted ? [trackKey] : [])));
-    const outputs = sceneOutputs(tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
+    // Each scene is a file as long as the song, so those that nobody listens to are left out.
+    const outputs = sceneOutputs(around ? tracks.filter(({ sceneId }) => around.has(sceneId)) : tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
     if (!outputs.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
     const inTheWay = outputs.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
     // An engine that does not know the wish would leave the singing in without a word.
