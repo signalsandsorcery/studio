@@ -774,10 +774,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [builtinEnabled, setBuiltinEnabled] = useState<Record<string, boolean>>({
     '@signalsandsorcery/synth-generator': true,
-    '@signalsandsorcery/bass-generator': true,
-    '@signalsandsorcery/ensemble-generator': true,
-    '@signalsandsorcery/arp-generator': true,
-    '@signalsandsorcery/pad-generator': true,
+    '@signalsandsorcery/bass-generator': !isBrowserMode,
+    '@signalsandsorcery/ensemble-generator': !isBrowserMode,
+    '@signalsandsorcery/arp-generator': !isBrowserMode,
+    '@signalsandsorcery/pad-generator': !isBrowserMode,
     '@signalsandsorcery/drum-generator': true,
     '@signalsandsorcery/instrument-generator': !isBrowserMode,
     '@signalsandsorcery/animate': false,
@@ -785,7 +785,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // plugin:list answered, and every one of its pluginHost:* calls hit a registration with no host ("No active
     // PluginHost for plugin @signalsandsorcery/mix-assets").
     '@signalsandsorcery/mix-assets': false,
-    '@signalsandsorcery/loops': true, // ships enabled (2026-09-20) — mirrors src/plugins/index.ts
+    '@signalsandsorcery/loops': !isBrowserMode, // ships enabled on Desktop (2026-09-20); hidden on Web Lab pending manual test
     '@signalsandsorcery/prompt2audio': false,
     '@signalsandsorcery/stems': false,
     '@signalsandsorcery/recorder': false,
