@@ -155,6 +155,59 @@ describe('Unified track drawer — tab switching (controlled)', () => {
     );
     expect(screen.queryByTestId('sdk-track-drawer')).toBeNull();
   });
+
+  it('renders close button on FX and Synth tabs and closes via button or Escape', () => {
+    const onCloseDrawer = jest.fn();
+    const { rerender } = render(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'fx',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+          onInstrumentSelect: jest.fn(),
+          availableInstruments: [],
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'pick',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+          onInstrumentSelect: jest.fn(),
+          availableInstruments: [],
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(screen.getByTestId('sdk-track-drawer'), { key: 'Escape' });
+    expect(onCloseDrawer).toHaveBeenCalledTimes(3);
+  });
+
+  it('renders close button on single-tab (FX-only) drawers too', () => {
+    const onCloseDrawer = jest.fn();
+    render(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'fx',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+        })}
+      />,
+    );
+    expect(screen.getByTestId('sdk-drawer-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Unified track drawer — the default instrument', () => {

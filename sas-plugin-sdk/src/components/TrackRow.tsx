@@ -104,6 +104,8 @@ export interface SDKTrackRowProps {
   altTracks?: TrackDrawerProps['altTracks'];
   /** Open/close FX (optional — omit to hide FX button) */
   onToggleFxDrawer?: () => void;
+  /** Explicitly close the drawer from any active tab (used by the drawer's close button and Escape). */
+  onCloseDrawer?: () => void;
   /** Progress persistence callback */
   onProgressChange?: (pct: number) => void;
   /** Left border accent color */
@@ -232,6 +234,7 @@ export function TrackRow({
   externalFxHost,
   altTracks,
   onToggleFxDrawer,
+  onCloseDrawer,
   onProgressChange,
   accentColor = '#A78BFA',
   instrumentName,
@@ -347,6 +350,7 @@ export function TrackRow({
   // FX → the 'fx' tab; ▾ → a non-FX tab (History/Pick/Import).
   const fxTabOpen = drawerOpen && drawerTab === 'fx';
   const soundTabOpen = drawerOpen && drawerTab !== 'fx';
+  const closeDrawer = onCloseDrawer ?? (drawerTab === 'fx' ? onToggleFxDrawer : onToggleDrawer) ?? onToggleFxDrawer ?? onToggleDrawer;
 
   // What a screen reader calls this row's controls, which show one letter or a sign.
   const spokenName = track.name?.trim() || 'track';
@@ -755,11 +759,18 @@ export function TrackRow({
       {drawerOpen && (
         <div
           data-testid="sdk-track-drawer"
+          onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+            if (e.key === 'Escape' && closeDrawer) {
+              e.stopPropagation();
+              closeDrawer();
+            }
+          }}
           className="border border-t-0 border-sas-border bg-sas-bg rounded-b-sm px-3 py-2 max-h-[260px] overflow-y-auto"
         >
           <TrackDrawer
             activeTab={drawerTab}
             onTabChange={onTabChange}
+            onClose={closeDrawer}
             trackId={track.id}
             externalFxHost={externalFxHost}
             altTracks={altTracks}

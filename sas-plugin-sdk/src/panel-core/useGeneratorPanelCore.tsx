@@ -216,6 +216,7 @@ export interface GeneratorPanelCore {
   handleTabChange(trackId: string, tab: DrawerTab): void;
   handleToggleDrawer(trackId: string): void;
   toggleFxDrawer(trackId: string): void;
+  closeDrawer(trackId: string): void;
   handleNotesChange(trackId: string, notes: PluginMidiNote[]): void;
   handleProgressChange(trackId: string, pct: number): void;
   handleCopy(trackId: string): Promise<void>;
@@ -1808,6 +1809,12 @@ export function useGeneratorPanelCore({
     );
   }, []);
 
+  const closeDrawer = useCallback((trackId: string): void => {
+    setTracks((prev) =>
+      prev.map((t: GeneratorTrackState) => (t.handle.id === trackId ? { ...t, drawerOpen: false, editorStage: false } : t)),
+    );
+  }, []);
+
   const handleInstrumentSelect = useCallback(
     async (trackId: string, pluginId: string): Promise<void> => {
       const isDefaultInstrument = pluginId === (identity.defaultInstrumentPluginId ?? 'Surge XT');
@@ -2046,6 +2053,7 @@ export function useGeneratorPanelCore({
       tabChange: handleTabChange,
       toggleDrawer: handleToggleDrawer,
       toggleFxDrawer,
+      closeDrawer,
       notesChange: handleNotesChange,
       progressChange: handleProgressChange,
     }),
@@ -2063,6 +2071,7 @@ export function useGeneratorPanelCore({
       handleTabChange,
       handleToggleDrawer,
       toggleFxDrawer,
+      closeDrawer,
       handleNotesChange,
       handleProgressChange,
     ],
@@ -2134,6 +2143,7 @@ export function useGeneratorPanelCore({
     handleTabChange,
     handleToggleDrawer,
     toggleFxDrawer,
+    closeDrawer,
     handleNotesChange,
     handleProgressChange,
     handleCopy,

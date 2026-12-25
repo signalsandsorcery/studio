@@ -372,6 +372,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         onPanChange: (pan: number) => handlers.panChange(id, pan),
         externalFxHost: host,
         onToggleFxDrawer: () => handlers.toggleFxDrawer(id),
+        onCloseDrawer: handlers.closeDrawer ? () => handlers.closeDrawer!(id) : undefined,
         onProgressChange: (pct: number) => handlers.progressChange(id, pct),
         accentColor: identity.accentColor,
         ...pickerProps,

@@ -40,7 +40,7 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
       <div ref={box} role="dialog" aria-label={fx.pluginId} tabIndex={-1} data-testid="web-fx-editor" onKeyDown={onKeyDown} className={BOX}>
         <div className="flex items-center justify-between">
           <span className="font-semibold">{fx.pluginId}</span>
-          <button type="button" onClick={close} aria-label="Close" className="min-h-[36px] sm:min-h-0 px-2 py-1 text-sas-muted">✕</button>
+          <button type="button" onClick={close} aria-label="Close" className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 flex items-center justify-center rounded-sm border border-sas-border/60 text-sas-muted hover:text-sas-text">✕</button>
         </div>
         <p className="mt-1 text-sas-muted" data-testid="web-fx-not-available">
           This effect is {FX_NOT_AVAILABLE}. It is not heard here. It stays in the song with its settings.
@@ -57,7 +57,7 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
     <div ref={box} role="dialog" aria-label={spec.name} tabIndex={-1} data-testid="web-fx-editor" onKeyDown={onKeyDown} className={BOX}>
       <div className="flex items-center justify-between">
         <span className="font-semibold">{spec.name}</span>
-        <button type="button" onClick={close} aria-label="Close" className="min-h-[36px] sm:min-h-0 px-2 py-1 text-sas-muted">✕</button>
+        <button type="button" onClick={close} aria-label="Close" className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 flex items-center justify-center rounded-sm border border-sas-border/60 text-sas-muted hover:text-sas-text">✕</button>
       </div>
       {spec.params.map((p) => {
         const value = fx.params[p.key] ?? p.initial;

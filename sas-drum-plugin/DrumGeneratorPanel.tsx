@@ -2068,6 +2068,10 @@ export function DrumGeneratorPanel({
     }));
   }, []);
 
+  const closeDrawer = useCallback((trackId: string): void => {
+    setTracks(prev => prev.map(t => (t.handle.id === trackId ? { ...t, drawerOpen: false, editorStage: false } : t)));
+  }, []);
+
   // --- Shuffle: cycle through every sample in the role before repeating ---
   // Each track maintains a per-track shuffleHistory Set of already-used
   // sample paths. We pass it to kitResolver.pick as the excludePaths; when
@@ -2883,6 +2887,7 @@ export function DrumGeneratorPanel({
         onPanChange={(pan: number) => handlePanChange(track.handle.id, pan)}
         externalFxHost={host}
         onToggleFxDrawer={() => toggleFxDrawer(track.handle.id)}
+        onCloseDrawer={() => closeDrawer(track.handle.id)}
         onProgressChange={(pct: number) => handleProgressChange(track.handle.id, pct)}
         accentColor={DRUM_ACCENT_COLOR}
         instrumentName={track.instrumentName ?? (track.samplePath ? sampleNameForDisplay(track.samplePath) : null)}

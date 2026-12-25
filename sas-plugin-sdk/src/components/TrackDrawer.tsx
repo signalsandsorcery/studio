@@ -68,6 +68,8 @@ export interface TrackDrawerProps {
   activeTab: DrawerTab;
   /** Switch tabs (strip clicks). */
   onTabChange?: (tab: DrawerTab) => void;
+  /** Close the enclosing track drawer (renders a sticky close button, essential on mobile). */
+  onClose?: () => void;
 
   // --- FX tab (enabled when externalFxHost supports the external-FX surface) ---
   trackId: string;
@@ -182,6 +184,7 @@ export interface TrackDrawerProps {
 export function TrackDrawer({
   activeTab,
   onTabChange,
+  onClose,
   trackId,
   fxDisabled = false,
   externalFxHost,
@@ -289,32 +292,52 @@ export function TrackDrawer({
     : enabledTabs[0] ?? 'fx';
 
   const tabClass = (active: boolean): string =>
-    `px-2 py-0.5 text-xs rounded-sm transition-colors ${
+    `min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-xs rounded-sm transition-colors ${
       active ? 'bg-sas-accent/20 text-sas-accent font-medium' : 'text-sas-muted hover:text-sas-accent'
     }`;
 
-  // The tab strip replaces the old "Sound" title. Hidden when only one tab is
-  // enabled (e.g. loops = FX only) — that single view renders directly.
+  // Sticky top bar with tabs (or single-tab title) + close button so a drawer opened on
+  // mobile can always be dismissed without hunting back to the row buttons.
   const strip =
-    enabledTabs.length > 1 ? (
+    enabledTabs.length > 1 || onClose ? (
       <div
-        className="flex flex-wrap items-center gap-1 border-b border-sas-border pb-1"
-        data-testid="sdk-drawer-tabs"
+        className="sticky top-0 z-10 bg-sas-bg -mx-3 px-3 -mt-2 pt-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-sas-border pb-1.5"
+        data-testid={enabledTabs.length > 1 ? 'sdk-drawer-tabs' : 'sdk-drawer-bar'}
       >
-        {enabledTabs.map((tab: DrawerTab) => (
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          {enabledTabs.length > 1 ? (
+            enabledTabs.map((tab: DrawerTab) => (
+              <button
+                key={tab}
+                type="button"
+                data-testid={`sdk-drawer-tab-${tab}`}
+                onClick={() => onTabChange?.(tab)}
+                aria-pressed={effectiveTab === tab}
+                className={tabClass(effectiveTab === tab)}
+              >
+                {tab === 'history' && history.length > 0
+                  ? `History (${history.length})`
+                  : TAB_LABELS[tab]}
+              </button>
+            ))
+          ) : (
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-sas-muted px-0.5">
+              {TAB_LABELS[effectiveTab]}
+            </span>
+          )}
+        </div>
+        {onClose && (
           <button
-            key={tab}
             type="button"
-            data-testid={`sdk-drawer-tab-${tab}`}
-            onClick={() => onTabChange?.(tab)}
-            aria-pressed={effectiveTab === tab}
-            className={tabClass(effectiveTab === tab)}
+            data-testid="sdk-drawer-close"
+            onClick={onClose}
+            aria-label="Close track drawer"
+            title="Close"
+            className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent flex items-center justify-center flex-shrink-0 ml-auto"
           >
-            {tab === 'history' && history.length > 0
-              ? `History (${history.length})`
-              : TAB_LABELS[tab]}
+            ✕
           </button>
-        ))}
+        )}
       </div>
     ) : null;
 

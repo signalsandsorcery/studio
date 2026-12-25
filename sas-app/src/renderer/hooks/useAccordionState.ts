@@ -76,6 +76,9 @@ export interface UseAccordionStateOptions {
    *  When a section in a group is expanded, all other sections in that group collapse.
    *  Sections not in any group behave independently. */
   mutuallyExclusiveGroups?: AccordionSectionId[][];
+  /** Optional visibility predicate so wrapping away from the sole expanded section
+   *  skips panels that are currently hidden/disabled. */
+  isSectionVisible?: (sectionId: AccordionSectionId) => boolean;
 }
 
 /**
@@ -99,7 +102,7 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
   const options: UseAccordionStateOptions = typeof optionsOrPersist === 'boolean'
     ? { persistToStorage: optionsOrPersist }
     : optionsOrPersist;
-  const { persistToStorage = true, mutuallyExclusiveGroups } = options;
+  const { persistToStorage = true, mutuallyExclusiveGroups, isSectionVisible } = options;
   const [expandedSections, setExpandedSections] = useState<AccordionState>(() => {
     let state = { ...DEFAULT_STATE };
 
@@ -167,9 +170,11 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
       const isOnlyExpandedInGroup = wasExpanded && expandedInGroup.length === 1 && expandedInGroup[0] === sectionId;
 
       if (isOnlyExpandedInGroup) {
-        // Close this section and open the next one below it in the group (wraps around)
-        const currentIndex = group.indexOf(sectionId);
-        const nextId = group[(currentIndex + 1) % group.length];
+        // Close this section and open the next visible one below it in the group (wraps around)
+        const visibleGroup = isSectionVisible ? group.filter((id) => isSectionVisible(id)) : group;
+        const cycle = visibleGroup.length > 0 ? visibleGroup : group;
+        const currentIndex = cycle.indexOf(sectionId);
+        const nextId = cycle[(currentIndex + 1) % cycle.length];
         const next = { ...prev, [sectionId]: false };
         for (const otherId of group) {
           next[otherId] = otherId === nextId;
@@ -189,7 +194,7 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
       }
       return next;
     });
-  }, [mutuallyExclusiveGroups]);
+  }, [mutuallyExclusiveGroups, isSectionVisible]);
 
   const openSection = useCallback((sectionId: AccordionSectionId): void => {
     setExpandedSections((prev) => {
@@ -205,11 +210,21 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
    * Set expanded state for a specific section
    */
   const setExpanded = useCallback((sectionId: AccordionSectionId, expanded: boolean): void => {
-    setExpandedSections((prev) => ({
-      ...prev,
-      [sectionId]: expanded,
-    }));
-  }, []);
+    setExpandedSections((prev) => {
+      if (!expanded || !mutuallyExclusiveGroups) {
+        return { ...prev, [sectionId]: expanded };
+      }
+      const group = mutuallyExclusiveGroups.find((g) => g.includes(sectionId));
+      if (!group) {
+        return { ...prev, [sectionId]: expanded };
+      }
+      const next = { ...prev };
+      for (const otherId of group) {
+        next[otherId] = otherId === sectionId;
+      }
+      return next;
+    });
+  }, [mutuallyExclusiveGroups]);
 
   /**
    * Expand all sections (system + any currently tracked plugin sections)

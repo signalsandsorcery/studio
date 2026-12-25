@@ -314,6 +314,7 @@ export interface CoreTrackHandlers {
   tabChange(trackId: string, tab: DrawerTab): void;
   toggleDrawer(trackId: string): void;
   toggleFxDrawer(trackId: string): void;
+  closeDrawer?(trackId: string): void;
   notesChange(trackId: string, notes: PluginMidiNote[]): void;
   progressChange(trackId: string, pct: number): void;
 }

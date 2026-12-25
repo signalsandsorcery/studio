@@ -449,8 +449,14 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     ]],
     [externalPlugins]
   );
+  const visibleSectionIdsRef = useRef<Set<string> | null>(null);
+  const isSectionVisible = useCallback((id: AccordionSectionId): boolean => {
+    const visible = visibleSectionIdsRef.current;
+    return !visible || visible.has(id);
+  }, []);
   const { expandedSections, toggleSection, openSection, isExpanded, setExpanded } = useAccordionState({
     mutuallyExclusiveGroups,
+    isSectionVisible,
   });
 
   // UIOrchestrator bridge: react to `orchestrator:expand-section` window
@@ -469,7 +475,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (deckId !== 'left') return;
     const applySection = (section: string): void => {
       const resolved = LEGACY_SECTION_ALIASES[section] ?? section;
-      setExpanded(resolved as AccordionSectionId, true);
+      openSection(resolved as AccordionSectionId);
     };
     const onExpand = (e: Event): void => {
       const detail = (e as CustomEvent<{ section: string }>).detail;
@@ -506,7 +512,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       },
       openPanel: (panelId: string): boolean => {
         if (revealExpandedRef.current(panelId)) return false;
-        setExpanded(panelId, true);
+        openSection(panelId);
         return true;
       },
     });
@@ -523,7 +529,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           selectScene: (sceneId: string): Promise<void> => handleSceneSwitch(sceneId),
           createScene: (): Promise<void> => handleSceneCreate(),
           isPanelOpen: (panelId: string): boolean => isExpanded(LEGACY_SECTION_ALIASES[panelId] ?? panelId),
-          openPanel: (panelId: string): void => setExpanded((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId, true),
+          openPanel: (panelId: string): void => openSection((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId),
           closePanel: (panelId: string): void => setExpanded((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId, false),
           expandedSections: (): string[] => Object.keys(expandedSections).filter((id: string): boolean => expandedSections[id] === true),
         }
@@ -827,6 +833,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     return () => { cancelled = true; off(); };
   }, []);
 
+  visibleSectionIdsRef.current = new Set([
+    'scenes',
+    'chords',
+    ...builtinOrder.filter(
+      (id) => !(isBrowserMode && id === '@signalsandsorcery/instrument-generator') && builtinEnabled[id],
+    ),
+    ...externalPlugins.map((ep) => ep.info.id),
+  ]);
+
   const { getBackgroundStyle } = useArcaneBackgrounds();
 
   // Plugins referenced by this project but not installed on this machine.
@@ -934,9 +949,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
     if (contractOpenedForProject.current === openedProjectId) return;
     contractOpenedForProject.current = openedProjectId;
-    setExpanded('chords' as AccordionSectionId, true);
+    openSection('chords' as AccordionSectionId);
     offerCursor(() => contractInputRef.current, 350);
-  }, [deckId, visible, openedProjectId, effectiveSceneId, setExpanded]);
+  }, [deckId, visible, openedProjectId, effectiveSceneId, openSection]);
 
   // S-921: the queue state is loop-a's (this workstation's deck when it is the composition deck).
   const queueOnThisDeck = !deckId || uiDeckIdToEngineId(deckId) === 'loop-a';
@@ -2150,7 +2165,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (!sceneHasContract) {
           // Extra delay for new-project event — state needs to settle before accordion renders
           setTimeout(() => {
-            setExpanded('chords' as AccordionSectionId, true);
+            openSection('chords' as AccordionSectionId);
             offerCursor(() => contractInputRef.current, 400);
           }, 500);
         }
@@ -2728,7 +2743,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           const cp = switchedScene?.chordProgression;
           const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
-            setExpanded('chords' as AccordionSectionId, true);
+            openSection('chords' as AccordionSectionId);
             offerCursor(() => contractInputRef.current, 400);
           }
         }
@@ -4414,7 +4429,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           variant={deckId === 'left' ? 'source' : 'target'}
           sourceSceneName={deckId === 'left' ? selectedSceneName : undefined}
           testIdPrefix={`${deckId}-deck-scene-tab`}
-          onSelectScene={deckId === 'left' ? (): void => setExpanded('scenes', true) : undefined}
+          onSelectScene={deckId === 'left' ? (): void => openSection('scenes') : undefined}
           hasContract={synthSceneContext?.hasContract ?? false}
           onGenerateContract={deckId === 'left' ? openContractWithFocus : undefined}
           contractSummary={synthSceneContext?.hasContract && synthSceneContext.key
