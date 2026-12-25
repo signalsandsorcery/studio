@@ -10,7 +10,7 @@ import { getConsistentUserDataPath } from '../../../shared/paths';
 import { SongPublisher, type SongPublisherHost } from '../../../shared/sasplay/song-publisher';
 import type { PublishedSong } from '../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
-import { accountId, accountOrigin, accountRequest, accountSignedIn } from '../../services/account-request';
+import { accountId, accountName, accountOrigin, accountRequest, accountSignedIn } from '../../services/account-request';
 import { checkPlayerSong } from '../../services/arranger/player-song-export';
 import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget } from '../../services/core-arrangement-transport';
@@ -18,15 +18,29 @@ import { getCurrentCoreProject } from '../../services/core-project-state';
 import { generationSignal } from '../../services/generations';
 import { trialOffline } from '../../services/trial-offline';
 import { songCuts } from '../../../shared/sasplay/transition-book';
-import { coreSongTransitions, coreTransitionSong, replaceFile } from './core-song-transitions';
+import { coreSongTransitions, coreTransitionSong, projectKey, replaceFile } from './core-song-transitions';
 
 const RATE = 48_000;
 /** A large song on a slow line. */
 const SEND_MS = 15 * 60_000;
+/** How long a cancelled song may take to put its work away before the next one begins all the same. */
+const PUT_AWAY_MS = 10_000;
 
+const lists = (): string => path.join(getConsistentUserDataPath(), 'published-songs');
+const listName = (projectId: string): string => `${encodeURIComponent(projectId)}.json`;
 async function listFile(projectId: string): Promise<string | null> {
   const account = await accountId();
-  return account && path.join(getConsistentUserDataPath(), 'published-songs', encodeURIComponent(account), `${encodeURIComponent(projectId)}.json`);
+  return account && path.join(lists(), encodeURIComponent(account), listName(projectId));
+}
+
+/** Another account of this computer has songs of this project on the site. */
+async function othersPublished(projectId: string, own: string): Promise<boolean> {
+  for (const account of await fs.promises.readdir(lists()).catch(() => [])) {
+    if (account === encodeURIComponent(own)) continue;
+    const text = await fs.promises.readFile(path.join(lists(), account, listName(projectId)), 'utf8').catch(() => '');
+    if (text.includes('"id"')) return true;
+  }
+  return false;
 }
 
 export const coreSongPublishHost: SongPublisherHost = {
@@ -34,6 +48,10 @@ export const coreSongPublishHost: SongPublisherHost = {
   online: () => !trialOffline() && net.isOnline(),
   request: (address, init) => accountRequest(address, init, { what: 'publishing a song', answerMs: SEND_MS }),
   origin: accountOrigin,
+  switchedTo: async (projectId) => {
+    const own = await accountId();
+    return own && await othersPublished(projectId, own) ? accountName() : null;
+  },
   list: {
     read: async (projectId) => {
       const file = await listFile(projectId);
@@ -58,7 +76,7 @@ export const coreSongPublishHost: SongPublisherHost = {
     const song = coreTransitionSong(t, timeline);
     const songSeconds = (song.sections[song.sections.length - 1]?.end ?? 0) / RATE;
     return { ok: true, data: {
-      projectId: t.projectId, name: getCurrentCoreProject()?.name ?? 'Song',
+      projectId: projectKey(t), name: getCurrentCoreProject()?.name ?? 'Song',
       length: async () => {
         const { count, frames } = await coreSongTransitions.chosen(song);
         return { seconds: songSeconds + frames / RATE, transitions: count };
@@ -74,21 +92,32 @@ export const coreSongPublishHost: SongPublisherHost = {
   },
 };
 
-/** One song at a time: Cancel means the one that is being made. */
+/**
+ * One song at a time. Cancel, a job that is stopped and a window that is gone all end it, and make room for the next one at
+ * once: that one only waits until the engine is free.
+ */
 class CoreSongPublisher extends SongPublisher {
-  private running: AbortController | null = null;
+  private running: { stop: AbortController; signal: AbortSignal; over: Promise<void> } | null = null;
 
   start = async (request: { title: string; listed: boolean }, progress: (percent: number, message: string) => void, outer?: AbortSignal | null): ReturnType<SongPublisher['publish']> => {
-    if (this.running) return { ok: false, error: 'A song is being published already. Wait for it, or cancel it.', errorCode: 'BUSY' };
-    const own = this.running = new AbortController();
+    const before = this.running;
+    if (before && !before.signal.aborted) return { ok: false, error: 'A song is being published already. Wait for it, or cancel it.', errorCode: 'BUSY' };
+    const stop = new AbortController();
+    const signal = outer ? AbortSignal.any([stop.signal, outer]) : stop.signal;
+    let end!: () => void;
+    const own = this.running = { stop, signal, over: new Promise<void>((resolve) => { end = resolve; }) };
+    let wait: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await this.publish(request, progress, outer ? AbortSignal.any([own.signal, outer]) : own.signal);
+      if (before) await Promise.race([before.over, new Promise<void>((resolve) => { wait = setTimeout(resolve, PUT_AWAY_MS); })]);
+      return await this.publish(request, progress, signal);
     } finally {
-      this.running = null;
+      clearTimeout(wait);
+      end();
+      if (this.running === own) this.running = null;
     }
   };
 
-  stop = (): void => this.running?.abort();
+  stop = (): void => this.running?.stop.abort();
 }
 export const coreSongPublisher = new CoreSongPublisher(coreSongPublishHost);
 

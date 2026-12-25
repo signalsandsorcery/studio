@@ -48,6 +48,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const [seconds, setSeconds] = useState<number | null>(null);
   const [signedIn, setSignedIn] = useState(true);
   const [songs, setSongs] = useState<PublishedSong[]>([]);
+  const [switchedTo, setSwitchedTo] = useState<string | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
   const [states, setStates] = useState<Record<string, string>>({});
   /** The song whose Take down asks once more. */
@@ -80,6 +81,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     setTransitions(reply.data.transitions);
     setSignedIn(reply.data.signedIn);
     setSongs(reply.data.songs);
+    setSwitchedTo(reply.data.switchedTo);
   }, [publishing]);
   useEffect(() => void load(), [load]);
 
@@ -219,6 +221,11 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
           </div>
         )}
 
+        {switchedTo !== undefined && !running && (
+          <p className="text-[11px] text-sas-muted mt-2" data-testid="publish-account">
+            {switchedTo ? `You are signed in as ${switchedTo}.` : 'You are signed in with another account than before.'} Another account has published songs from this project too. Sign in with that one to see them or to take them down.
+          </p>
+        )}
         {problem && <p className="text-[11px] text-red-300 mt-2" role="alert" data-testid="publish-problem">{problem}</p>}
 
         {!running && songs.length > 0 && (

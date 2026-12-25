@@ -60,8 +60,10 @@ export interface SongPublisherHost {
   online(): boolean;
   /** A signed request to the account's service. */
   request(path: string, init: RequestInit): Promise<Response>;
-  /** Where the links lead. */
+  /** Where the links lead when the service does not say it. */
   origin(): string;
+  /** Who is signed in, when songs of this project belong to another account ('' without a name). Null: nobody changed it. */
+  switchedTo?(projectId: string): Promise<string | null>;
   /** The project's list of published songs, as text. */
   list: { read(projectId: string): Promise<string | null>; write(projectId: string, text: string): Promise<void> };
 }
@@ -70,6 +72,18 @@ function isSong(value: unknown): value is PublishedSong {
   if (typeof value !== 'object' || value === null) return false;
   const { id, title, link, publishedAt } = value as Record<string, unknown>;
   return typeof id === 'string' && SONG_ID.test(id) && typeof title === 'string' && typeof link === 'string' && /^https?:\/\//.test(link) && typeof publishedAt === 'string';
+}
+
+/** The song's page as the service tells it: only a secure address of exactly this song. An older service does not tell one. */
+function linkOf(told: unknown, id: string, origin: string): string {
+  const page = `/s/${id}`;
+  try {
+    const url = new URL(String(told));
+    if (url.protocol === 'https:' && url.pathname === page) return `${url.origin}${page}`;
+  } catch {
+    // Not told, or no address.
+  }
+  return `${origin}${page}`;
 }
 
 const bodyOf = (response: Response): Promise<Record<string, unknown>> => response.json().then((body: unknown) => (typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}), () => ({}));
@@ -84,7 +98,8 @@ export class SongPublisher implements SongPublishing {
     const { projectId, name } = read.data;
     try {
       const { seconds, transitions } = await read.data.length();
-      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), songs: await this.songs(projectId) } };
+      const switchedTo = await this.host.switchedTo?.(projectId) ?? null;
+      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), songs: await this.songs(projectId), ...(switchedTo === null ? {} : { switchedTo }) } };
     } catch (error) {
       return fail(toErrorMessage(error));
     }
@@ -180,7 +195,7 @@ export class SongPublisher implements SongPublishing {
     const again = response.status === 200;
     // The same song sent once more keeps what the site has, so its title and who sees it are said again.
     const said = plainTitle && !again || await this.change(id, { title, visibility: listed ? 'public' : 'unlisted' });
-    const song: PublishedSong = { id, title, link: `${this.host.origin()}/s/${id}`, publishedAt: new Date().toISOString(), listed };
+    const song: PublishedSong = { id, title, link: linkOf(body.pageUrl, id, this.host.origin()), publishedAt: new Date().toISOString(), listed };
     await this.keep(projectId, [song, ...(await this.songs(projectId)).filter((one) => one.id !== id)]);
     return { ok: true, data: { song, again }, ...(said ? {} : { userMessage: 'The song is published, but the site did not take its title or who may see it. Change them on the site.' }) };
   }

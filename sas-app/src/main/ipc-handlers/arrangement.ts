@@ -29,6 +29,7 @@ import type { Provenance } from '../../shared/types/domain-events';
 import type { SceneLevelAnnounce } from '../services/scene-level-service';
 import { setArrangementLevelStream } from '../services/arrangement-level-stream';
 import { getCurrentCoreProject } from '../services/core-project-state';
+import { windowGone } from './window-gone';
 import type { SongPublishRequest } from '../../shared/types/song-publish.types';
 import type { TransitionWish } from '../../shared/types/song-transitions.types';
 
@@ -363,8 +364,14 @@ export function registerArrangementHandlers(): void {
   // The Publish dialog: the user's click there is the approval that publish_song and take_down_song ask for.
   const publisher = async (): Promise<typeof import('../tools/core/core-song-publish').coreSongPublisher> => (await import('../tools/core/core-song-publish')).coreSongPublisher;
   ipcMain.handle('arrangement:publish:context', async () => (await publisher()).context());
-  ipcMain.handle('arrangement:publish:start', userIntentHandler('arrangement:publish:start', async (_e, request: SongPublishRequest) =>
-    (await publisher()).start(request, (percent, message) => tellWindows('arrangement:publish-progress', { percent, message }))));
+  ipcMain.handle('arrangement:publish:start', userIntentHandler('arrangement:publish:start', async (e, request: SongPublishRequest) => {
+    const gone = windowGone(e.sender);
+    try {
+      return await (await publisher()).start(request, (percent, message) => tellWindows('arrangement:publish-progress', { percent, message }), gone.signal);
+    } finally {
+      gone.forget();
+    }
+  }));
   ipcMain.handle('arrangement:publish:stop', async () => (await publisher()).stop());
   ipcMain.handle('arrangement:publish:state', async (_e, id: string) => (await publisher()).state(id));
   ipcMain.handle('arrangement:publish:takeDown', userIntentHandler('arrangement:publish:takeDown', async (_e, id: string) => (await publisher()).takeDown(id)));

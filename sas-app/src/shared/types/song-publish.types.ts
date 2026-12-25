@@ -25,8 +25,11 @@ export interface SongPublishRequest {
 }
 
 export interface SongPublishing {
-  /** The name to begin with, how many ways between two scenes have a transition, and the songs that were published from this project in this browser. */
-  context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; transitions: number; signedIn: boolean; songs: PublishedSong[] }>>;
+  /**
+   * The name to begin with, how many ways between two scenes have a transition, and the songs that this account published from
+   * this project here. `switchedTo`: who is signed in ('' without a name), when another account has songs of this project.
+   */
+  context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; transitions: number; signedIn: boolean; songs: PublishedSong[]; switchedTo?: string }>>;
   /** `progress` hears how far it is, in percent. Nothing is sent before the song is whole. */
   publish(request: SongPublishRequest, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<{ song: PublishedSong; again: boolean }>>;
   /** `retryAfter`: seconds the song site asks to wait before the next question. */

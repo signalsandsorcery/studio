@@ -24,6 +24,7 @@ import { readSong } from '../../../../../tests/e2e-electron/player-file';
 import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
 import { JobManager } from '../../../services/job-manager';
+import { getCurrentCoreProject, setCurrentCoreProject } from '../../../services/core-project-state';
 import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublisher as publisher } from '../core-song-publish';
 import { coreSongTransitions } from '../core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from '../core-transport-handlers';
@@ -52,6 +53,7 @@ beforeEach(() => {
     const headers = new Headers(init.headers);
     asked.push({ method: init.method ?? 'GET', path: pathname, token: headers.get('Authorization') });
     if (pathname === '/v1/lyria/transitions') return transition(init.body);
+    if (pathname === '/v1/me') return Response.json({ email: 'ben@example.com' });
     if (init.method === 'POST') {
       const bytes = Buffer.from(init.body as Uint8Array);
       const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
@@ -70,6 +72,7 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 afterEach(() => {
+  publisher.stop();
   global.fetch = realFetch;
   rig.end();
 });
@@ -170,9 +173,41 @@ describe('publishing the open song', () => {
   it('each account has its own list: nobody loses a song that somebody else took a look at', async () => {
     await publish();
     mockToken.now = signedInAs('ben');
-    expect(await songs()).toEqual([]);
+    expect(await publisher.context()).toMatchObject({ data: { songs: [], switchedTo: 'ben@example.com' } });
     mockToken.now = signedInAs('ann');
     expect(await songs()).toEqual(['Night Drive']);
+    expect(await publisher.context()).not.toHaveProperty('data.switchedTo');
+  });
+
+  it.each([
+    ['cancelled', () => { publisher.stop(); }],
+    ['whose window is gone', (window: AbortController) => { window.abort(); }],
+  ])('a song that is %s makes room for the next one at once', async (_, end) => {
+    const window = new AbortController();
+    let next: ReturnType<typeof publish> | undefined;
+    const first = await publish({}, window.signal, (percent) => {
+      if (percent <= 60 || next) return;
+      end(window);
+      next = publish({ title: 'The next one' });
+    });
+    expect(first).toMatchObject({ ok: false, errorCode: 'CANCELLED' });
+    expect(await next).toMatchObject({ ok: true });
+    expect([...site.values()].map(({ title }) => title)).toEqual(['The next one']);
+  });
+
+  it('a site that does not answer in time ends it too, and the next song goes', async () => {
+    instead = () => { throw new DOMException('The operation timed out.', 'TimeoutError'); };
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'CONNECTION' });
+    expect(await publish()).toMatchObject({ ok: true, data: { again: true } });
+  });
+
+  it('the list belongs to the project, not to its folder: it is there after the folder has moved', async () => {
+    await publish();
+    const open = getCurrentCoreProject()!;
+    setCurrentCoreProject({ ...open, id: 'core:/elsewhere/Song', path: '/elsewhere/Song' });
+    expect(await songs()).toEqual(['Night Drive']);
+    setCurrentCoreProject({ ...open, uuid: '99999999-9999-4999-8999-999999999999' });
+    expect(await songs()).toEqual([]);
   });
 });
 

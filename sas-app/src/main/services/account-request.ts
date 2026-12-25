@@ -24,3 +24,13 @@ export async function accountRequest(address: string, init: RequestInit, { what,
     signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(answerMs)]),
   });
 }
+
+/** The address that is signed in, to tell one account from another. '' when the service does not say it now. */
+export async function accountName(): Promise<string> {
+  try {
+    const { email } = await (await accountRequest('/v1/me', { method: 'GET' }, { what: 'the account', answerMs: 5_000 })).json() as { email?: unknown };
+    return typeof email === 'string' ? email : '';
+  } catch {
+    return '';
+  }
+}

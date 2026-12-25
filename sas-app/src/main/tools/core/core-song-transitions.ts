@@ -18,6 +18,7 @@ import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget, type CoreArrangementTarget } from '../../services/core-arrangement-transport';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
 import { coreScenes } from '../../services/core-document';
+import { getCurrentCoreProject } from '../../services/core-project-state';
 import { coreMusicalContextFor } from '../../services/core-musical-context';
 import { generationSignal } from '../../services/generations';
 import { madeAnswer, runTransitionCall, transitionWishes, TRANSITION_TOOLS } from '../lib/song-transition-calls';
@@ -25,13 +26,16 @@ import { madeAnswer, runTransitionCall, transitionWishes, TRANSITION_TOOLS } fro
 /** The service takes up to half a minute for one. */
 const ANSWER_MS = 180_000;
 
+/** What is kept beside a project belongs to the id in its package: its folder may be moved or renamed. */
+export const projectKey = (t: CoreArrangementTarget): string => getCurrentCoreProject()?.uuid ?? t.projectId;
+
 /** What the open song is, for its transitions. */
 export function coreTransitionSong(t: CoreArrangementTarget, timeline: StempackTimelineInput, silent: ReadonlySet<string> = new Set()): Omit<TransitionSong, 'sound'> {
   const { pieces } = piecesOf(timeline, new Map());
   const played = timeline.sections.filter(({ lengthBars }) => lengthBars > 0);
   const { scenes, tracks } = coreSceneCatalog(t.doc.project);
   return {
-    projectId: t.projectId, bpm: timeline.bpm,
+    projectId: projectKey(t), bpm: timeline.bpm,
     sections: pieces.map(({ start, end, bar }, index) => ({ sceneId: played[index].sceneId ?? '', meter: `${played[index].meter.num}/${played[index].meter.den}`, start, end, bar })),
     scenes: coreScenes(t.doc.project).map(({ scene }): TransitionScene => {
       const own = tracks.filter(({ homeSceneId }) => String(homeSceneId) === scene.id);
@@ -59,11 +63,16 @@ export async function replaceFile(file: string, content: string | Uint8Array): P
   await fs.promises.writeFile(fresh, content);
   await retryOnBusy(() => fs.promises.rename(fresh, file));
 }
+const readList = (key: string): Promise<string | null> => fs.promises.readFile(listFile(key), 'utf8').catch((error: NodeJS.ErrnoException) => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
 const store: TransitionStore = {
-  index: (projectId) => fs.promises.readFile(listFile(projectId), 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }),
+  index: async (projectId) => {
+    const open = getCurrentCoreProject();
+    // Lists of older versions are filed under the project's folder.
+    return await readList(projectId) ?? (open?.uuid === projectId ? readList(open.id) : null);
+  },
   keepIndex: (projectId, text) => replaceFile(listFile(projectId), text),
   write: async (name, bytes) => { await replaceFile(soundFile(name), bytes); return 'file'; },
   read: async (name) => {
