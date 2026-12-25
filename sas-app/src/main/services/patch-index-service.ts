@@ -167,13 +167,16 @@ export class PatchIndexService {
   private async scanLocalLibrary(): Promise<Map<string, string>> {
     let cache: Record<string, HashCacheEntry> = {};
     try {
-      cache = JSON.parse(await fs.readFile(this.cachePath, 'utf8')) as Record<string, HashCacheEntry>;
+      const read: unknown = JSON.parse(await fs.readFile(this.cachePath, 'utf8'));
+      // The list stays for good, so one that is damaged is made again, not met at every start.
+      if (read && typeof read === 'object') cache = read as Record<string, HashCacheEntry>;
     } catch {
       cache = {};
     }
 
     const bySha = new Map<string, string>();
     const nextCache: Record<string, HashCacheEntry> = {};
+    let hashed = 0;
     // The pack CARRIES curated generated patches (no file exists on user machines
     // otherwise) — its generated/ dir is scanned exactly like the Surge library,
     // so hash-intersection resolves generated rows with zero special-casing.
@@ -189,6 +192,7 @@ export class PatchIndexService {
             sha = cached.sha256;
           } else {
             sha = crypto.createHash('sha256').update(await fs.readFile(file)).digest('hex');
+            hashed += 1;
           }
           nextCache[file] = { size: stat.size, mtimeMs: stat.mtimeMs, sha256: sha };
           if (!bySha.has(sha)) {
@@ -199,6 +203,7 @@ export class PatchIndexService {
         }
       }
     }
+    if (hashed === 0 && Object.keys(nextCache).length === Object.keys(cache).length) return bySha;
     try {
       await fs.mkdir(path.dirname(this.cachePath), { recursive: true });
       await fs.writeFile(this.cachePath, JSON.stringify(nextCache));
@@ -359,11 +364,15 @@ let instance: PatchIndexService | null = null;
 export function getPatchIndexService(): PatchIndexService {
   if (!instance) {
     let packDir = process.env.SAS_PATCH_INDEX_DIR;
+    let cacheDir = os.tmpdir();
     if (!packDir) {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { PackDownloadService } = require('./pack-download-service') as
         typeof import('./pack-download-service');
       packDir = PackDownloadService.getSampleRoot('sas-patch-index-pack') ?? undefined;
+      // The hashes of the installed patches (3,000 files, 230 MB with the full library) take seconds to make, so they
+      // stay in the app's own folder: beside the packs, as an update of the pack replaces the pack's folder.
+      if (packDir) cacheDir = path.join(path.dirname(path.dirname(packDir)), 'patch-index-cache');
     }
     if (!packDir) {
       // registry misconfiguration — construct against a never-existing dir so
@@ -372,7 +381,7 @@ export function getPatchIndexService(): PatchIndexService {
     }
     instance = new PatchIndexService({
       packDir,
-      cacheDir: process.env.SAS_PATCH_INDEX_CACHE_DIR ?? os.tmpdir(),
+      cacheDir: process.env.SAS_PATCH_INDEX_CACHE_DIR ?? cacheDir,
     });
   }
   return instance;
