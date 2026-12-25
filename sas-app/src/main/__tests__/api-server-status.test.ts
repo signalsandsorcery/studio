@@ -8,6 +8,8 @@ import http from 'http';
 import os from 'os';
 import { SASApiServer } from '../api-server';
 
+let mockLeft: { projectName: string; changes: number; diskFull: boolean } | null = null;
+jest.mock('../services/core-project-session', () => ({ ...(jest.requireActual('../services/core-project-session') as object), unsavedInMemory: async () => mockLeft }));
 jest.mock('../services/tool-registry', () => ({
   ToolRegistry: { getInstance: () => ({ listTools: () => [], execute: jest.fn(), has: () => false, isReadOnly: () => false, reloadsUi: () => true }) },
 }));
@@ -84,7 +86,30 @@ describe('GET /api/v1/status (S-135)', () => {
     expect(await asked(`127.0.0.1:${PORT}`, 'GET', '/api/v1/quit')).toBe(404);
     expect(quit).not.toHaveBeenCalled();
     expect(await asked(`127.0.0.1:${PORT}`, 'POST', '/api/v1/quit')).toBe(202);
-    expect(quit).toHaveBeenCalledTimes(1);
+    expect(quit.mock.calls).toEqual([[false]]);
+  });
+
+  it('refuses to quit while changes could not be saved, unless they may go', async () => {
+    const quit = jest.fn();
+    server.setQuit(quit);
+    mockLeft = { projectName: 'Song', changes: 2, diskFull: true };
+    const post = async (body?: object) => {
+      const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+        http.request({ host: '127.0.0.1', port: PORT, path: '/api/v1/quit', method: 'POST', headers: { 'Content-Type': 'application/json' } }, resolve).on('error', reject).end(body ? JSON.stringify(body) : undefined);
+      });
+      let text = '';
+      for await (const part of res) text += String(part);
+      return [res.statusCode, JSON.parse(text)];
+    };
+    for (const body of [undefined, {}, { discardUnsaved: 'yes' }]) {
+      expect(await post(body)).toEqual([409, { success: false, errorCode: 'OUTGOING_UNSAVED', error: expect.stringMatching(/^The last 2 changes to "Song" are not saved, .*sas quit --discard-unsaved/) }]);
+    }
+    expect(quit).not.toHaveBeenCalled();
+    expect(await post({ discardUnsaved: true })).toEqual([202, { success: true, data: { quitting: true, pid: process.pid, dropped: mockLeft } }]);
+    expect(quit.mock.calls).toEqual([[true]]);
+    mockLeft = null;
+    await post({ discardUnsaved: true });
+    expect(quit.mock.calls).toEqual([[true], [false]]);
   });
 
   it('answers 200 with one ok-line per service (not a 404)', async () => {

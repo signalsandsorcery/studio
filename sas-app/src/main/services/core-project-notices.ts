@@ -795,6 +795,27 @@ export function isWriteFailedReadOnly(mode: CoreDocumentMode, why: string | null
   return mode === 'readWrite' && (why ?? '').startsWith('a write failed');
 }
 
+/** Changes of the open project that a failed write left in the engine's memory: whoever leaves the project loses them. */
+export interface UnsavedInMemory {
+  projectName: string;
+  changes: number;
+  diskFull: boolean;
+}
+
+/** What is not saved and why, in one sentence. */
+export function unsavedInMemoryMessage({ projectName, changes, diskFull }: UnsavedInMemory): string {
+  const last = changes === 1 ? 'The last change' : `The last ${changes} changes`;
+  return `${last} to "${projectName}" ${changes === 1 ? 'is' : 'are'} not saved, because ${diskFull ? 'the disk is full' : "the project's folder can't be written"}.`;
+}
+
+/** The ways to keep them. */
+export function keepUnsavedAdvice({ changes, diskFull }: UnsavedInMemory): string {
+  const them = changes === 1 ? 'it' : 'them';
+  return diskFull
+    ? `Save As… keeps ${them}: choose a place with free space. Or make room on this disk first, then Save As… works here too.`
+    : `Save As… keeps ${them}: choose a folder that can be written.`;
+}
+
 /** S-572: Save refused on a read-only project, in words: why, then Save As when it may write a copy. */
 export function saveReadOnlyMessage(why: string | null, saveAsMayCopy: boolean): string {
   const because = `This project can't be saved: it is read-only${why ? ` (${why})` : ''}.`;

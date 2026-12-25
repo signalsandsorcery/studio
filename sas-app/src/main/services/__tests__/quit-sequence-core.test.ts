@@ -1,5 +1,5 @@
 /**
- * S-483 (doc 12 §2.2 Quit): with a core project open the quit has no prompt, no pending-save flush, no capture and
+ * S-483 (doc 12 §2.2 Quit): with a core project open the quit asks first (the gate answers at once when all is saved), then has no pending-save flush, no capture and
  * no engine save; it closes the core project (the core commits) before the engine stops, and the DB still closes
  * last. With no core project open (or without the core deps, as before S2) the legacy order is unchanged.
  */
@@ -46,7 +46,7 @@ const LEGACY_ORDER = [
 ];
 
 describe('S-483: the quit with a core project', () => {
-  it('core project open: close it (no prompt, flush, capture or engine save), then stop, services, DB last', async () => {
+  it('core project open: ask, then close it (no flush, capture or engine save), then stop, services, DB last', async () => {
     const order: string[] = [];
     const outcome = await runQuitSequence(
       deps(order, {
@@ -58,7 +58,16 @@ describe('S-483: the quit with a core project', () => {
       })
     );
     expect(outcome).toBe('done');
-    expect(order).toEqual(['editors', 'uploader', 'core-close', 'stop-engine', 'stop-services', 'close-db']);
+    expect(order).toEqual(['prompt', 'editors', 'uploader', 'core-close', 'stop-engine', 'stop-services', 'close-db']);
+  });
+
+  it('changes that could not be saved: Cancel closes nothing; without them it quits, and may start again', async () => {
+    const close = { isCoreProject: () => true, closeCoreProject: async () => ({ success: true }) };
+    const order: string[] = [];
+    expect(await runQuitSequenceWithReport(deps(order, { ...close, promptSaveIfDirty: async () => 'cancelled' }))).toEqual({ outcome: 'cancelled', canRestart: false });
+    expect(order).toEqual([]);
+    expect(await runQuitSequenceWithReport(deps([], { ...close, promptSaveIfDirty: async () => 'discarded' }))).toEqual({ outcome: 'done', canRestart: true });
+    expect(await runQuitSequenceWithReport(deps([], { ...close, promptSaveIfDirty: async () => 'clean' }))).toEqual({ outcome: 'done', canRestart: false });
   });
 
   it('a failed or throwing core close never holds the quit', async () => {

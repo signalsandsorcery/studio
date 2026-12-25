@@ -18,6 +18,7 @@
  * the only engine.
  */
 
+import { DISCARD_UNSAVED, droppedFields, droppedWords, isUnsavedRefusal, unsavedRefusal } from './leaving-unsaved';
 import * as path from 'path';
 
 import type {
@@ -215,12 +216,13 @@ export const project_switch: ToolDefinition = {
   },
   description: `Switch the app to another known project by DB id: saves the current project, loads the target into the engine, rebinds, and resyncs track/scene ids. Same battle-tested flow the UI's project list uses.
 
-INPUTS: projectId (string, required — get it from list_projects).
-OUTPUTS: success → { changes: { projectId, projectPath } }.`,
+INPUTS: projectId (string, required — get it from list_projects); discardUnsaved (optional).
+OUTPUTS: success → { changes: { projectId, projectPath, dropped? } }.`,
   inputSchema: {
     type: 'object',
     properties: {
       projectId: { type: 'string', description: 'DB id of the project to switch to' },
+      discardUnsaved: DISCARD_UNSAVED,
     },
     required: ['projectId'],
   },
@@ -244,12 +246,13 @@ OUTPUTS: success → { changes: { projectId, projectPath } }.`,
       // registry stamps it with the caller's (agent) provenance exactly once.
       // One project transition at a time — same guard as binding:openProject.
       const result = await runExclusiveProjectTransition('open', projectId, () =>
-        switchToProjectById(projectId, { emitSwitchedEvent: false })
+        switchToProjectById(projectId, { emitSwitchedEvent: false, discardUnsaved: params.discardUnsaved === true })
       );
       if (isProjectTransitionBusyResult(result)) {
         return projectTransitionBusyFailure('project_switch', result);
       }
       if (!result.success) {
+        if (isUnsavedRefusal(result.errorCode)) return unsavedRefusal('project_switch', result.error);
         const notFound = result.error === 'Project not found';
         return {
           success: false,
@@ -269,8 +272,8 @@ OUTPUTS: success → { changes: { projectId, projectPath } }.`,
       return {
         success: true,
         action: 'project_switch',
-        message: `Switched to project ${adoptedId}`,
-        changes: { projectId: adoptedId, projectPath: result.projectPath ?? '' },
+        message: `Switched to project ${adoptedId}.${droppedWords(result.dropped)}`,
+        changes: { projectId: adoptedId, projectPath: result.projectPath ?? '', ...droppedFields(result.dropped) },
         events: [makeDomainEvent('project:switched', { projectId: adoptedId })],
       };
     } catch (err) {
@@ -290,14 +293,15 @@ OUTPUTS: success → { changes: { projectId, projectPath } }.`,
  * S-704: `project_open` of a `.sasproject` package (an absolute path), exactly as the project:open IPC opens one:
  * `switchToProjectById('core:<path>')` in ONE `open-file` transition.
  */
-async function openCorePackage(sourcePath: string): Promise<OperationResult> {
+async function openCorePackage(sourcePath: string, discardUnsaved: boolean): Promise<OperationResult> {
   const { coreProjectId } = await import('../../shared/types/project-ref');
   const { switchToProjectById } = await import('../services/project-switch-service');
   const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
   const { getCurrentCoreProject } = await import('../services/core-project-state');
   const { openNoticeBanners, modeBanner } = await import('../services/core-project-notices');
   const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
-    const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false });
+    const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false, discardUnsaved });
+    if (isUnsavedRefusal(opened.errorCode)) return unsavedRefusal('project_open', opened.error);
     if (!opened.success) {
       return {
         success: false,
@@ -318,8 +322,8 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
     return {
       success: true,
       action: 'project_open',
-      message: [`Project '${now?.name ?? sourcePath}' opened.`, ...warnings].join(' '),
-      changes: { projectId, projectName: now?.name ?? null, kind: 'core', outcome: 'switched', warnings },
+      message: [`Project '${now?.name ?? sourcePath}' opened.${droppedWords(opened.dropped)}`, ...warnings].join(' '),
+      changes: { projectId, projectName: now?.name ?? null, kind: 'core', outcome: 'switched', warnings, ...droppedFields(opened.dropped) },
       events: [makeDomainEvent('project:switched', { projectId })],
     };
   });
@@ -328,12 +332,13 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
 }
 
 /** A song file from Studio on the Web: always a new project, never the open one. */
-async function importWebSong(sourcePath: string): Promise<OperationResult> {
+async function importWebSong(sourcePath: string, discardUnsaved: boolean): Promise<OperationResult> {
   const { openWebSong } = await import('../services/web-song-open');
   const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
   const outcome = await runExclusiveProjectTransition('new', sourcePath, async (): Promise<OperationResult> => {
-    const opened = await openWebSong(sourcePath);
+    const opened = await openWebSong(sourcePath, { discardUnsaved });
     if (!opened.success) {
+      if (isUnsavedRefusal(opened.errorCode)) return unsavedRefusal('project_open', opened.error);
       return {
         success: false,
         action: 'project_open',
@@ -347,8 +352,8 @@ async function importWebSong(sourcePath: string): Promise<OperationResult> {
     return {
       success: true,
       action: 'project_open',
-      message: [`Opened the Web song as a new project, '${projectName}'.`, ...warnings].join(' '),
-      changes: { projectId, projectName, path: projectPath, kind: 'core', outcome: 'imported', warnings },
+      message: [`Opened the Web song as a new project, '${projectName}'.${droppedWords(opened.dropped)}`, ...warnings].join(' '),
+      changes: { projectId, projectName, path: projectPath, kind: 'core', outcome: 'imported', warnings, ...droppedFields(opened.dropped) },
       events: [makeDomainEvent('project:created', { projectId, name: projectName })],
     };
   });
@@ -371,12 +376,13 @@ A .sas document or a .sasproj file uses the retired engine format: it is refused
 
 A .sasplay song file saved by Studio on the Web opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
 
-INPUTS: path (string, required; supports ~).
+INPUTS: path (string, required; supports ~); discardUnsaved (optional).
 OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
+      discardUnsaved: DISCARD_UNSAVED,
     },
     required: ['path'],
   },
@@ -412,7 +418,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
           };
         }
         if (isWebSongPath(sourcePath)) {
-          return importWebSong(path.resolve(sourcePath));
+          return importWebSong(path.resolve(sourcePath), params.discardUnsaved === true);
         }
         return {
           success: false,
@@ -431,7 +437,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
           remediation: mkRemediation('fs_path_invalid', { retryable: false }),
         };
       }
-      return openCorePackage(path.resolve(sourcePath));
+      return openCorePackage(path.resolve(sourcePath), params.discardUnsaved === true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return {
@@ -463,10 +469,10 @@ export const project_close: ToolDefinition = {
   description: `Close the open new-engine (.sasproject) project: the engine commits it to its package, then releases it; the app is left with no project open. Reopen it with project_open {path}.
 
 WHEN NOT TO USE: a legacy (.sas) project has no close (switch to another project instead).
-INPUTS: none.
-OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (closed: false when no project was open; unsaved: true when the close's commit did not land, with the words why).`,
-  inputSchema: { type: 'object', properties: {} },
-  async handler(): Promise<OperationResult> {
+INPUTS: discardUnsaved (optional).
+OUTPUTS: success → { changes: { closed: true|false, unsaved, message?, dropped? } } (closed: false when no project was open; unsaved: true when the close's commit did not land, with the words why).`,
+  inputSchema: { type: 'object', properties: { discardUnsaved: DISCARD_UNSAVED } },
+  async handler(params): Promise<OperationResult> {
     try {
       const { getCurrentCoreProject } = await import('../services/core-project-state');
       const core = getCurrentCoreProject();
@@ -485,7 +491,8 @@ OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (clo
       const { closeCoreProject } = await import('../services/core-project-session');
       const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
       const outcome = await runExclusiveProjectTransition('close', core.path, async (): Promise<OperationResult> => {
-        const r = await closeCoreProject({ expected: core });
+        const r = await closeCoreProject({ expected: core, discardUnsaved: params?.discardUnsaved === true });
+        if (isUnsavedRefusal(r.errorCode)) return unsavedRefusal('project_close', r.error);
         if (!r.success) {
           return {
             success: false,
@@ -501,7 +508,7 @@ OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (clo
           action: 'project_close',
           message: unsaved ? (r.message ?? `Closed '${core.name}' without saving`) : `Closed '${core.name}'`,
           // #233 item 10 (D-499): the close's save warnings, unchanged (present only when the core sent any).
-          changes: { closed: true, unsaved, ...(r.message ? { message: r.message } : {}), ...(r.warnings ? { warnings: r.warnings } : {}) },
+          changes: { closed: true, unsaved, ...(r.message ? { message: r.message } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...droppedFields(r.dropped) },
           events: [makeDomainEvent('project:closed', { projectId, unsaved })],
         };
       });

@@ -81,7 +81,7 @@ export interface CoreOpenFileOpenerDeps {
   /** The unsaved-changes prompt for the outgoing project: 'cancelled' aborts. */
   promptSave(): Promise<string>;
   /** The one open path, with the loading overlay up (re-read N7). */
-  open(packagePath: string): Promise<{ success: boolean; error?: string }>;
+  open(packagePath: string, discardUnsaved: boolean): Promise<{ success: boolean; error?: string }>;
   showError(message: string): void;
   /** D-672: a legacy project (.sas / .sasproj) was opened from Finder: tell the refusal; nothing is read. */
   refuseLegacy?(): void;
@@ -95,8 +95,9 @@ export function makeCoreOpenFileOpener(d: CoreOpenFileOpenerDeps): OpenFileOpene
       return;
     }
     const result = await d.runExclusive(packagePath, async () => {
-      if ((await d.promptSave()) === 'cancelled') return { success: false, error: 'Open cancelled' };
-      return d.open(packagePath);
+      const gate = await d.promptSave();
+      if (gate === 'cancelled') return { success: false, error: 'Open cancelled' };
+      return d.open(packagePath, gate === 'discarded');
     });
     if (!result.success && result.error !== 'Open cancelled') d.showError(result.error ?? 'Unknown error');
   };

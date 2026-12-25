@@ -550,6 +550,53 @@ describe('modes, notices and banners (S2, S3)', () => {
     expect(await saveCoreProjectAs(path.join(scratch, 'X.sasproject'))).toMatchObject({ errorCode: 'READ_ONLY' });
   });
 
+  describe('the last changes are in memory only, because a write failed', () => {
+    const NOTE = { name: 'projectNotice', params: { kind: 'writeFailed', op: 'append', why: 'No space left on device (os error 28)', unsaved: [{ seq: 10, command: 'track.setVolume' }] } };
+    const stuck = (readOnly: string | null = 'a write failed: No space left on device (os error 28)'): Step => ({ method: 'project.snapshot', reply: snapshotReply('u-w', 'W', { readOnly }) });
+    const REFUSED = { success: false, errorCode: 'OUTGOING_UNSAVED', error: 'The last change to "W" is not saved, because the disk is full. Nothing was closed. Save As… keeps it: choose a place with free space. Or make room on this disk first, then Save As… works here too.' };
+    const DROPPED = { projectName: 'W', changes: 1, diskFull: true };
+    const opened = async (...then: Step[]): Promise<{ there: string; other: string }> => {
+      const [picked, real] = pkg('W.sasproject', 'u-w');
+      const [other, otherReal] = pkg('Other.sasproject', 'u-o');
+      h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') }, ...then,
+        { method: 'project.open', reply: openReply(otherReal) }, { method: 'project.snapshot', reply: snapshotReply('u-o', 'Other') }]);
+      await openCoreProject({ kind: 'core', path: picked });
+      h.engine.emit(NOTE);
+      return { there: real, other };
+    };
+
+    it('neither another project nor New nor a close leaves them unasked: nothing is stopped or closed', async () => {
+      const { there, other } = await opened(stuck(), stuck(), stuck());
+      const loads: boolean[] = [];
+      expect(await openCoreProject({ kind: 'core', path: other }, { broadcastLoadingState: (on) => loads.push(on) })).toEqual(REFUSED);
+      expect(loads).toEqual([true, false]);
+      expect(await newCoreProject({ name: 'Next', folder: scratch })).toEqual(REFUSED);
+      expect(fs.existsSync(path.join(scratch, 'Next.sasproject'))).toBe(false);
+      expect(await closeCoreProject()).toEqual(REFUSED);
+      expect(h.engine.calls.slice(3).map(({ method }) => method)).toEqual(['project.snapshot', 'project.snapshot', 'project.snapshot']);
+      expect(getCurrentCoreProject()?.path).toBe(there);
+    });
+
+    it.each([ok({ success: true }), ok({ success: true, saved: false, failed: 'ENOSPC', unsavedCount: 1 })])('goes on without them when it is told to, and says what was given up: %j', async (reply) => {
+      const { other } = await opened(stuck(), stop, { method: 'project.close', reply });
+      expect(await openCoreProject({ kind: 'core', path: other }, { discardUnsaved: true })).toMatchObject({ success: true, projectName: 'Other', dropped: DROPPED });
+      expect(h.engine.remaining()).toBe(0);
+    });
+
+    it('a close that may give them up says so', async () => {
+      await opened(stuck(), { method: 'project.close', reply: ok({ success: true }) });
+      expect(await closeCoreProject({ discardUnsaved: true })).toMatchObject({ success: true, saved: false, message: 'The last change to "W" is not saved, because the disk is full.', dropped: DROPPED });
+      expect(getCurrentCoreProject()).toBeNull();
+    });
+
+    it.each([['an engine that was started again has them no more', fail('NO_PROJECT')], ['one that can write again saves them at the close', null]])('%s: nothing is in the way', async (_what, reply) => {
+      const { other } = await opened(reply ? { method: 'project.snapshot', reply } : stuck(null), stop, { method: 'project.close', reply: ok({ success: true, saved: true }) });
+      const done = await openCoreProject({ kind: 'core', path: other });
+      expect(done).toMatchObject({ success: true, projectName: 'Other' });
+      expect(done).not.toHaveProperty('dropped');
+    });
+  });
+
   it('S-572: after a writeFailed, Save says why and offers Save As; Save As is asked of the core and its refusal is worded; the telling is logged', async () => {
     const [picked, real] = pkg('W2.sasproject', 'u-w2');
     const dst = path.join(scratch, 'W2 copy.sasproject');

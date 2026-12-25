@@ -64,6 +64,9 @@ import {
   openNoticeBanners,
   READ_ONLY_NOTICE_KINDS,
   isWriteFailedReadOnly,
+  keepUnsavedAdvice,
+  unsavedInMemoryMessage,
+  type UnsavedInMemory,
   saveAsAfterWriteFailedMessage,
   saveAsReadOnlyMessage,
   saveReadOnlyMessage,
@@ -267,6 +270,8 @@ export interface CoreOpenHooks {
   broadcastLoadingState?: (loading: boolean) => void;
   /** Set false to suppress the `project:switched` emit (a tool returns the event through the registry). */
   emitSwitchedEvent?: boolean;
+  /** Go on although the open project's last changes could not be saved: they are gone then. Never a default. */
+  discardUnsaved?: boolean;
 }
 
 export interface CoreOpenResult {
@@ -281,6 +286,8 @@ export interface CoreOpenResult {
   errorCode?: string;
   /** Set on a failure after the outgoing project was closed: whether it was reopened (B2). */
   restored?: boolean;
+  /** The changes of the project before that `discardUnsaved` gave up. */
+  dropped?: UnsavedInMemory;
 }
 
 /** S-614: a close's result: `saved: false` + `message` when its commit did not land (never told as a clean save). */
@@ -294,6 +301,8 @@ export interface CoreCloseResult {
   message?: string;
   /** #233 item 10: the close's save warnings (present only when the core sent any). */
   warnings?: CoreSaveWarning[];
+  /** The changes that `discardUnsaved` gave up. */
+  dropped?: UnsavedInMemory;
 }
 
 /** S-614: the last close whose commit did not land (headless: project_get_status `lastClose`). */
@@ -1522,7 +1531,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
  * Close the open core project, if any. An open or save-as in flight is waited for first, at most `waitMs` (default
  * the close bound), so the quit never closes under a running transition (red team S7, N6).
  */
-export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number; requireReceipt?: boolean; expected?: CoreProjectState }): Promise<CoreCloseResult> {
+export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number; requireReceipt?: boolean; expected?: CoreProjectState; discardUnsaved?: boolean }): Promise<CoreCloseResult> {
   const d = deps();
   const expected = opts?.expected;
   if (opts?.requireReceipt) stopBusyRetries();
@@ -1542,9 +1551,12 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
     if (expected && expected !== getCurrentCoreProject()) {
       return { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed. Check it before closing.' };
     }
-    return withRecordingGuard(d, () => {
+    return withRecordingGuard(d, async () => {
+      const dropped = await unsavedInMemory();
+      if (dropped && !opts?.discardUnsaved) return leavingRefusal(dropped);
       stopBusyRetries();
-      return closeNow(d, opts?.timeoutMs);
+      const closed = await closeNow(d, opts?.timeoutMs);
+      return dropped && closed.success ? { ...closed, saved: false, message: closed.message ?? unsavedInMemoryMessage(dropped), dropped } : closed;
     });
   }
   const closed = await closeNow(d, opts?.timeoutMs, opts?.requireReceipt);
@@ -1775,6 +1787,26 @@ async function rollBack(
   return { success: false, errorCode: failure.errorCode, error: `${failure.error}${note}`, restored };
 }
 
+/**
+ * The changes that would be gone if the open project were left now, or null: a write failed, and they are in the
+ * engine's memory only. The engine's close does not say so. It is asked each time, because an engine that was started
+ * again has them no more, and one that can write again saves them at the close.
+ */
+export async function unsavedInMemory(): Promise<UnsavedInMemory | null> {
+  const cur = getCurrentCoreProject();
+  if (!cur || !isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return null;
+  const unsaved = unsavedAfterWriteFailed(cur);
+  if (unsaved === 0) return null;
+  const head = await deps().client.snapshotHead();
+  if (!head.ok || !isWriteFailedReadOnly(head.data.mode, head.data.readOnly)) return null;
+  return { projectName: cur.name, changes: unsaved, diskFull: isDiskFullText(cur.readOnlyWhy) };
+}
+
+/** The refusal to leave them, for every door that was not told to go on without them. */
+export const leavingRefusal = (left: UnsavedInMemory): { success: false; errorCode: 'OUTGOING_UNSAVED'; error: string } => ({
+  success: false, errorCode: 'OUTGOING_UNSAVED', error: `${unsavedInMemoryMessage(left)} Nothing was closed. ${keepUnsavedAdvice(left)}`,
+});
+
 /** The steps every core open shares, after the target is chosen (see the header: check, close, open, roll back). */
 async function establish(
   d: CoreProjectSessionDeps,
@@ -1788,6 +1820,8 @@ async function establish(
   try {
     checkNotQuitting('the open');
     // 1. Check first (B2): nothing has been closed when these refuse.
+    const dropped = await unsavedInMemory();
+    if (dropped && !hooks?.discardUnsaved) return leavingRefusal(dropped);
     if (!how.create) {
       const target = preflightOpenTarget(packagePath, d.homeDir());
       if (!target.ok) return { success: false, errorCode: target.errorCode, error: target.error };
@@ -1817,7 +1851,7 @@ async function establish(
         return { success: false, restored: false, errorCode: 'OUTGOING_UNCONFIRMED',
           error: unresolvedDepartures.has(d.client) ? departureUnknown : closed.error };
       }
-      if (closed.saved === false || closed.warnings?.length) {
+      if (!dropped && (closed.saved === false || closed.warnings?.length)) {
         return { success: false, restored: false, errorCode: 'OUTGOING_UNSAVED',
           error: closed.message ?? 'The previous project closed with save warnings. Check the original project before switching.' };
       }
@@ -1858,7 +1892,7 @@ async function establish(
       if (!adopted.success) {
         return await rollBack(d, outgoing, { errorCode: adopted.errorCode ?? 'OPEN_FAILED', error: adopted.error ?? 'The project did not open.' }, hooks);
       }
-      return adopted;
+      return dropped ? { ...adopted, dropped } : adopted;
     } catch (err) {
       if (err instanceof QuitAbort) return { success: false, errorCode: 'APP_QUITTING', error: err.message };
       throw err;

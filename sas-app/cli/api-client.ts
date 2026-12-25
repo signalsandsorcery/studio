@@ -114,9 +114,9 @@ export class ApiClient {
     return (await this.request<ApiEnvelope<Record<string, { ok: boolean }>>>('/api/v1/status')).data ?? {};
   }
 
-  /** Asks Studio to quit; it answers before it does. */
-  async quit(): Promise<{ pid: number }> {
-    const { data } = await this.request<ApiEnvelope<{ pid: number }>>('/api/v1/quit', { method: 'POST' });
+  /** Asks Studio to quit; it answers before it does, and refuses while changes are not saved unless they may go. */
+  async quit(discardUnsaved = false): Promise<{ pid: number; dropped?: unknown }> {
+    const { data } = await this.request<ApiEnvelope<{ pid: number; dropped?: unknown }>>('/api/v1/quit', { method: 'POST', ...(discardUnsaved ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ discardUnsaved }) } : {}) });
     if (!data) throw new Error('Studio did not say that it quits.');
     return data;
   }

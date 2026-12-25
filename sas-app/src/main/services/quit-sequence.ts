@@ -12,7 +12,8 @@
  * sync flush → uploader → [unless saves are suppressed] engine save → engine stop →
  * the rest of the shutdown → DB close. Every step is isolated: a failure is logged and the quit goes on.
  *
- * S-483 (doc 12 §2.2 Quit): with a core project open (`isCoreProject()`), there is no prompt, no pending-save flush
+ * With a core project open (`isCoreProject()`), the prompt asks only when changes could not be saved (leaving would
+ * lose them; "Quit without" answers 'discarded'), and there is no pending-save flush
  * and no engine save: `closeCoreProject()` (project.close, which commits, bounded by the caller) runs
  * instead, then the engine stops and the DB still closes last (its machine tables). Without the core deps, or with
  * no core project open, the sequence is exactly the legacy one.
@@ -69,13 +70,27 @@ export async function runQuitSequenceWithReport(
     complete = false;
     warn('[Main] Core-project check failed on quit; using the legacy quit:', err);
   }
+  // Runs FIRST so Cancel can abort the quit entirely (nothing has been closed yet).
+  let without = false;
+  try {
+    const answer = await deps.promptSaveIfDirty();
+    if (answer === 'cancelled') {
+      log('[Main] Quit cancelled by user (unsaved-changes prompt)');
+      return { outcome: 'cancelled', canRestart: false };
+    }
+    without = answer === 'discarded';
+  } catch (err) {
+    complete = false;
+    warn('[Main] Save-changes prompt failed on quit; proceeding:', err);
+  }
+
   if (core) {
-    log('[Main] Quitting with a core project open: no prompt, the core commits on close');
+    log('[Main] Quitting with a core project open: the core commits on close');
     await step('close plugin editors', () => deps.closePluginEditors());
     await step('uploader', () => deps.disposeUploader());
     await step('close core project', async () => {
       const closed = await deps.closeCoreProject!();
-      confirmed = closed.success === true && closed.saved === true && !closed.warnings?.length;
+      confirmed = closed.success === true && (without || (closed.saved === true && !closed.warnings?.length));
       // S-614 (S-588 S8): a close whose commit did not land is never logged as a clean save.
       if (closed.success && closed.saved === false) warn(`[Main] Core project closed UNSAVED before shutdown: ${closed.message ?? 'its last changes did not land'}`);
       else if (confirmed) log('[Main] Core project closed (committed) before shutdown');
@@ -86,17 +101,6 @@ export async function runQuitSequenceWithReport(
     await step('stop services', () => deps.stopServices());
     await step('close database', () => deps.closeDatabase());
     return { outcome: 'done', canRestart: complete && confirmed };
-  }
-
-  // Runs FIRST so Cancel can abort the quit entirely (nothing has been closed yet).
-  try {
-    if ((await deps.promptSaveIfDirty()) === 'cancelled') {
-      log('[Main] Quit cancelled by user (unsaved-changes prompt)');
-      return { outcome: 'cancelled', canRestart: false };
-    }
-  } catch (err) {
-    complete = false;
-    warn('[Main] Save-changes prompt failed on quit; proceeding:', err);
   }
 
   await step('close plugin editors', () => deps.closePluginEditors());

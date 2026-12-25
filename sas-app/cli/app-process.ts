@@ -50,10 +50,10 @@ export async function startApp(words: readonly string[], connect: () => ApiClien
 }
 
 /** Quits Studio as its menu does and waits until it is gone. */
-export async function quitApp(client: ApiClient, waitMs = 45_000): Promise<Record<string, unknown>> {
+export async function quitApp(client: ApiClient, waitMs = 45_000, discardUnsaved = false): Promise<Record<string, unknown>> {
   if (!await answers(client)) return { running: false, message: 'Studio does not run.' };
-  const { pid } = await client.quit();
+  const { pid, dropped } = await client.quit(discardUnsaved);
   const gone = (): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code !== 'EPERM'; } };
-  for (const until = Date.now() + waitMs; Date.now() < until; await pause(100)) if (gone()) return { running: false };
+  for (const until = Date.now() + waitMs; Date.now() < until; await pause(100)) if (gone()) return { running: false, ...(dropped ? { dropped } : {}) };
   throw new Error('Studio still runs. It may be recording, or ask something in its window.');
 }

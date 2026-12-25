@@ -81,6 +81,15 @@ async function pickCoreSaveAsTarget(
   return { ok: true, target: choice.target, replace: choice.replace };
 }
 
+/** Save As from the question about unsaved changes: the same file window and the same copy. The caller holds the door. */
+export async function saveOpenProjectAs(mainWindow: BrowserWindow): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
+  const uuid = getCurrentCoreProject()?.uuid;
+  const picked = await pickCoreSaveAsTarget(mainWindow, () => uuid !== undefined && getCurrentCoreProject()?.uuid === uuid);
+  if (!picked.ok) return picked.result;
+  const { saveCoreProjectAs } = await import('../services/core-project-session');
+  return picked.replace ? saveCoreProjectAs(picked.target, { replace: true }) : saveCoreProjectAs(picked.target);
+}
+
 /**
  * S-572 (D-452, album safety): a legacy project id while a new-engine project is open or opening is a stale window's
  * or menu's id. The legacy Save / Save As would export that project's .sas and stamp or rename its DB row while the
@@ -160,11 +169,12 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     // renderer skips bindWithPath and Save As for `kind: 'core'`). The agent twins are create_project and
     // project_create_new_engine (project-tools.ts, S-573 / D-475).
     const { promptSaveIfDirty } = await import('../services/save-prompt-service');
-    if ((await promptSaveIfDirty(mainWindow, 'new')) === 'cancelled') {
+    const gate = await promptSaveIfDirty(mainWindow, 'new');
+    if (gate === 'cancelled') {
       return { success: false, cancelled: true, error: 'New project cancelled' };
     }
     const { newCoreProject } = await import('../services/core-project-session');
-    const created = await newCoreProject({ name }, { broadcastLoadingState: switchHooks.broadcastLoadingState });
+    const created = await newCoreProject({ name }, { broadcastLoadingState: switchHooks.broadcastLoadingState, discardUnsaved: gate === 'discarded' });
     if (!created.success) return { success: false, error: created.error, errorCode: created.errorCode };
     // S-880 P10b LOW-2: the retired legacy-engine New counted project creation; the core New keeps that count.
     // Lazy-require so analytics' electron-store dep stays out of this handler module's load graph in tests;
@@ -234,7 +244,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       if (gate === 'cancelled') {
         return { success: false, cancelled: true, error: 'Switch cancelled' };
       }
-      const switched = await switchToProjectById(projectId, switchHooks);
+      const switched = await switchToProjectById(projectId, { ...switchHooks, discardUnsaved: gate === 'discarded' });
       opened = switched.success;
       return switched;
     } finally {
@@ -454,14 +464,14 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       const sourcePath = result.filePaths[0];
       if (isSasprojectPath(sourcePath)) {
         const { coreProjectId } = await import('../../shared/types/project-ref');
-        const opened = await switchToProjectById(coreProjectId(sourcePath), switchHooks);
+        const opened = await switchToProjectById(coreProjectId(sourcePath), { ...switchHooks, discardUnsaved: gate === 'discarded' });
         if (!opened.success) return { success: false, error: opened.error, warnings: [], ...(opened.mayWorkLater ? { mayWorkLater: true as const, projectId: coreProjectId(sourcePath) } : {}) };
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched' as const, warnings: [] };
       }
       if (isWebSongPath(sourcePath)) {
         // Always a new project: from here on it is the New button's path.
         const { openWebSong } = await import('../services/web-song-open');
-        const opened = await openWebSong(sourcePath, { broadcastLoadingState: switchHooks.broadcastLoadingState });
+        const opened = await openWebSong(sourcePath, { broadcastLoadingState: switchHooks.broadcastLoadingState, discardUnsaved: gate === 'discarded' });
         if (!opened.success) return { success: false, errorCode: opened.errorCode, error: opened.error, warnings: [] };
         mainWindow?.webContents.send('project:reset');
         DomainEventBus.getInstance().emit(
