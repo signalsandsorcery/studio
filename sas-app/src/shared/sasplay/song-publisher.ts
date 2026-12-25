@@ -4,7 +4,7 @@
  * itself knows all songs of an account.
  */
 import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
-import { MOST_SONG_BYTES, type PublishedSong, type PublishedSongState, type SongPublishing, type SongPublishRequest } from '../types/song-publish.types';
+import { MOST_SONG_BYTES, MOST_SONG_SECONDS, type PublishedSong, type PublishedSongState, type SongPublishing, type SongPublishRequest } from '../types/song-publish.types';
 import { toErrorMessage } from '../utils/error-message';
 
 const TITLE_LETTERS = 200;
@@ -13,12 +13,18 @@ const CHECK_AGAIN_SECONDS = 15;
 /** How long the site may take to answer about a song that it has. */
 const ANSWER_MS = 5_000;
 
+const MOST_MB = MOST_SONG_BYTES / 1024 ** 2;
+const MOST_MINUTES = MOST_SONG_SECONDS / 60;
+const formatMinutes = (seconds: number): string => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
+
 const WORDS = {
   signIn: 'Sign in to publish a song.',
   offline: 'The music site cannot be reached, so nothing was published. Check your connection, then try again.',
   lost: 'The connection broke before the music site answered. Publish again: if the song had arrived, you get the same link.',
-  tooLarge: (bytes: number, seconds: number) => `This song takes ${(bytes / 1024 ** 2).toFixed(1)} MB, and the music site takes 16 MB. Take away about ${Math.ceil(seconds * (1 - MOST_SONG_BYTES / bytes))} seconds, with fewer or shorter sections, or export the song as a file.`,
-  tooLargeThere: 'This song is larger than the music site takes. Use fewer or shorter sections, or export it as a file.',
+  tooLarge: (bytes: number, seconds: number) => `This song takes ${(bytes / 1024 ** 2).toFixed(1)} MB, and the music site takes ${MOST_MB} MB. Take away about ${Math.ceil(seconds * (1 - MOST_SONG_BYTES / bytes))} seconds, with fewer or shorter sections, or export the song as a file.`,
+  tooLong: (seconds: number) => `This song is ${formatMinutes(seconds)} long, and the music site takes at most ${MOST_MINUTES} minutes. Use fewer or shorter sections, or export the song as a file.`,
+  tooLargeThere: `This song is larger than the ${MOST_MB} MB the music site takes. Use fewer or shorter sections, or export it as a file.`,
+  tooLongThere: `This song is longer than the ${MOST_MINUTES} minutes the music site takes. Use fewer or shorter sections, or export it as a file.`,
   daily: 'You have published as many songs as one day allows. Try again tomorrow.',
   songs: 'You have as many published songs as your account can hold. Take one down first.',
   storage: 'Your published songs fill the space of your account. Take one down first.',
@@ -40,7 +46,8 @@ const WORDS = {
 /** What a refusal of the site means for the musician. */
 export function refusalWords(status: number, error: unknown): string {
   if (status === 401 || status === 403) return WORDS.signIn;
-  if (status === 413) return WORDS.tooLargeThere;
+  if (error === 'song_too_long') return WORDS.tooLongThere;
+  if (status === 413 || error === 'song_too_large') return WORDS.tooLargeThere;
   if (error === 'publish_rate_limited') return WORDS.daily;
   if (error === 'song_limit_reached') return WORDS.songs;
   if (error === 'storage_limit_reached') return WORDS.storage;
@@ -137,8 +144,11 @@ export class SongPublisher implements SongPublishing {
       if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
       const short = (title: string): string => [...title.trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
       const title = request.title === undefined ? undefined : short(request.title);
+      const { seconds: plannedSeconds } = await read.data.length();
+      if (plannedSeconds > MOST_SONG_SECONDS) return fail(WORDS.tooLong(plannedSeconds), 'TOO_LONG');
       const { bytes, seconds, changed } = await read.data.make(progress, signal);
       signal.throwIfAborted();
+      if (seconds > MOST_SONG_SECONDS) return fail(WORDS.tooLong(seconds), 'TOO_LONG');
       if (bytes.length > MOST_SONG_BYTES) return fail(WORDS.tooLarge(bytes.length, seconds), 'TOO_LARGE');
       progress(95, 'Sending the song');
       const sent = await this.send(read.data.projectId, bytes, { title, listed: request.listed }, short(read.data.name), signal);

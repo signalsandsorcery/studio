@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-import { MOST_SONG_BYTES, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
+import { MOST_SONG_BYTES, MOST_SONG_SECONDS, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
 import { plainError } from '../../../shared/plain-error';
 
 type Phase =
@@ -29,8 +29,10 @@ const minutes = (seconds: number): string => `${Math.floor(Math.round(seconds) /
 /** How long the song is and how much of the site's space it takes, before anything is made. */
 function sizeWords(seconds: number): { text: string; much: boolean } {
   const [size, most] = [seconds * USUAL_BYTES_PER_SECOND, MOST_SONG_BYTES].map((bytes) => bytes / 1024 ** 2);
-  const text = `The song is ${minutes(seconds)} long: about ${Math.max(1, Math.round(size))} MB. The music site takes ${most} MB, about ${minutes(MOST_SONG_BYTES / USUAL_BYTES_PER_SECOND)} of full music, more when it is quiet.`;
-  return size > most ? { text: `${text} This song may be too long. Use fewer or shorter sections.`, much: true } : { text, much: false };
+  const mostMinutes = MOST_SONG_SECONDS / 60;
+  const text = `The song is ${minutes(seconds)} long: about ${Math.max(1, Math.round(size))} MB. The music site takes ${most} MB and at most ${mostMinutes} minutes.`;
+  if (seconds > MOST_SONG_SECONDS) return { text: `${text} This song is longer than ${mostMinutes} minutes. Use fewer or shorter sections.`, much: true };
+  return size > most ? { text: `${text} This song may be too large. Use fewer or shorter sections.`, much: true } : { text, much: false };
 }
 
 export interface SongPublishDialogProps {
