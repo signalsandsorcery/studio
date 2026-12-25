@@ -54,7 +54,7 @@ import { isScratchSampleId, keepInScratch, runWithFitScratch, type FitScratchSco
 import { getCoreProjectSample, importIntoCoreProject, isCoreProjectSampleId, projectSampleFilePath, projectSampleInfo, projectSampleTempoOf, type CoreProjectSample } from './core-project-samples';
 
 const OWNER_KEY = META_REGISTRY.track.owner;
-import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+import { ENGINE_SOUND_EXTENSIONS, READABLE_SOUNDS } from './sound-file-for-engine';
 import { isPlainRecord } from '../../shared/utils/safe-object-keys';
 import { toErrorMessage } from '../../shared/utils/error-message';
 
@@ -63,9 +63,6 @@ const SAMPLE_KEY = META_REGISTRY.track.sample;
 const DEFAULT_SAMPLE_SLIDER = 0.75;
 /** A meta value is at most 1 KiB (core-meta.ts): a long file name is cut. */
 const FILENAME_MAX = 240;
-/** The formats the legacy writeAudioClip takes (the core's decoder reads them all, ADR 0007). */
-const AUDIO_FORMATS: readonly string[] = AUDIO_FILE_EXTENSIONS;
-
 const isRecord = isPlainRecord;
 
 const errText = toErrorMessage;
@@ -618,7 +615,7 @@ const createSampleTrack: CoreHostingHandler = async (call, args): Promise<Plugin
           const out = await kit.takeOutNewTrack(trackId);
           throw new PluginError(
             // S-747: a database file is the file's fault, not the engine's
-            add.errorCode === DATABASE_FILE_REFUSED ? 'INVALID_FORMAT' : 'ENGINE_ERROR',
+            add.errorCode === DATABASE_FILE_REFUSED || add.errorCode === 'AUDIO_FILE_UNREADABLE' ? 'INVALID_FORMAT' : 'ENGINE_ERROR',
             `Failed to add the audio clip for "${name}": ${add.error} (${out.ok ? 'nothing was created' : `the empty track could not be taken out: ${out.error}; delete it or undo`})`,
             { ...(add.errorCode ? { reason: add.errorCode } : {}), ...(add.retryable !== undefined ? { retryable: add.retryable } : {}), trackRemoved: out.ok }
           );
@@ -662,8 +659,8 @@ const writeAudioClip: CoreHostingHandler = async (call, args) => {
   const resolved = resolveAudioPath(filePath, null);
   if (!resolved || !existingFile(resolved)) throw new PluginError('FILE_NOT_FOUND', `Audio file not found: ${resolved || filePath}`);
   const ext = path.extname(resolved).toLowerCase();
-  if (!AUDIO_FORMATS.includes(ext)) {
-    throw new PluginError('INVALID_FORMAT', `Unsupported audio format: ${ext}. Supported: ${AUDIO_FORMATS.join(', ')}`, { filePath: resolved, extension: ext });
+  if (!ENGINE_SOUND_EXTENSIONS.includes(ext)) {
+    throw new PluginError('INVALID_FORMAT', `This kind of file cannot be read. ${READABLE_SOUNDS}.`, { filePath: resolved, extension: ext });
   }
   const at = typeof position === 'number' ? position : 0;
   // S-866 A2: a chunk of this process's store take is attached (recStore.attach: the core imports it and the clip
@@ -675,7 +672,7 @@ const writeAudioClip: CoreHostingHandler = async (call, args) => {
     const add = chunk ? await attachChunk(track.id, chunk, at) : await addClip(call, track.id, resolved, at);
     if (!add.ok) {
       if (add.uncertain) await kit.resyncStore();
-      throw new PluginError(add.uncertain ? 'TIMEOUT' : add.errorCode === DATABASE_FILE_REFUSED ? 'INVALID_FORMAT' : 'ENGINE_ERROR', `Failed to replace the audio clip: ${add.error}${add.uncertain ? ' (it may still have been added: check the track)' : ' (nothing was changed)'}`, {
+      throw new PluginError(add.uncertain ? 'TIMEOUT' : add.errorCode === DATABASE_FILE_REFUSED || add.errorCode === 'AUDIO_FILE_UNREADABLE' ? 'INVALID_FORMAT' : 'ENGINE_ERROR', `Failed to replace the audio clip: ${add.error}${add.uncertain ? ' (it may still have been added: check the track)' : ' (nothing was changed)'}`, {
         ...(add.errorCode ? { reason: add.errorCode } : {}),
         ...(add.retryable !== undefined ? { retryable: add.retryable } : {}),
       });

@@ -23,6 +23,7 @@
  * Jest-mockable.
  */
 
+import { markRecordingOffset } from './recording-offset-mark';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 
 export interface AutoCalibrateInputGainOptions {
@@ -234,6 +235,7 @@ export async function probeMicLatency(
     await engine.setRecordingLatencyOffsetSamples(offsetSamples);
     const { store } = await import('../config-store');
     store.set('audioDevice.recordingLatencyOffsetSamples', offsetSamples);
+    await markRecordingOffset();
 
     return {
       samples: offsetSamples,

@@ -52,6 +52,7 @@ export function isSafeSamplePackId(packId: unknown): packId is string {
     !packId.includes('..') &&
     !packId.includes('/') &&
     !packId.includes('\\') &&
+    // eslint-disable-next-line no-control-regex
     !/[\x00-\x1f]/.test(packId)
   );
 }
@@ -63,6 +64,7 @@ export function isValidSha256Hex(sha256: unknown): sha256 is string {
 function isAllowedBaseUrl(baseUrl: unknown): baseUrl is string {
   if (typeof baseUrl !== 'string') return false;
   const trimmed = baseUrl.trim();
+  // eslint-disable-next-line no-control-regex
   if (!trimmed || /[\x00-\x1f\s]/.test(trimmed)) return false;
   if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
   try {

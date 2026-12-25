@@ -138,6 +138,7 @@ async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signa
   const mix = mixSong(ctx, ctx.destination, plan, layers, LEAD - start);
   try {
     if (!(await mix.ready())) throw Error('The ducking and curves could not be loaded. Try again.');
+    if (!(await mix.effectsReady())) throw Error('The effects could not be loaded. Try again.');
     signal.throwIfAborted();
     const from = Math.round(mix.latency * RATE);
     if (from > wait) throw Error('The effects hold the sound back too long.');

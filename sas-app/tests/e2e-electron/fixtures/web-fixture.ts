@@ -39,6 +39,7 @@ function getTargetOrigin(targetUrl: string): string {
 }
 
 export const test = base.extend<WebFixtures>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   webLabUrl: async ({}, use) => {
     await use(getTargetUrl());
   },
@@ -66,6 +67,7 @@ export const test = base.extend<WebFixtures>({
     await context.close();
   },
 
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   diagnostics: async ({}, use) => {
     await use({ pageErrors: [], consoleErrors: [], httpErrors: [] });
   },

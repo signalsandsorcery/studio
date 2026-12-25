@@ -9,7 +9,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const commander_1 = require("commander");
 const output_1 = require("./output");
 const status_1 = require("./commands/status");
-const logs_1 = require("./commands/logs");
 const deck_1 = require("./commands/deck");
 const fx_1 = require("./commands/fx");
 const audio_1 = require("./commands/audio");
@@ -59,7 +58,6 @@ program
 });
 // Register command groups
 (0, status_1.registerStatusCommand)(program);
-(0, logs_1.registerLogsCommand)(program);
 (0, deck_1.registerDeckCommand)(program);
 (0, fx_1.registerFxCommand)(program);
 (0, audio_1.registerAudioCommand)(program);

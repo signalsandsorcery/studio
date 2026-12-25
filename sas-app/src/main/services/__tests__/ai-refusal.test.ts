@@ -10,6 +10,8 @@ const mockToken: { now: string | null } = { now: 'a-token' };
 jest.mock('electron', () => ({ BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, app: { isPackaged: false, getPath: () => '/tmp', getVersion: () => '0' } }));
 jest.mock('../../auth/clerk-oauth', () => ({ getValidAuthToken: async () => mockToken.now, refreshAccessToken: async () => { throw new Error('no'); } }));
 jest.mock('../../auth/token-storage', () => ({ hasToken: () => true }));
+// The settings: the real ones would be made in the folder of the user who runs the tests.
+jest.mock('electron-store', () => ({ __esModule: true, default: class { get(): undefined { return undefined; } set(): void { /* not kept */ } } }));
 
 import { panelErrorOf } from '../ai-refusal';
 import { geminiChatCompletion } from '../gateway-client';

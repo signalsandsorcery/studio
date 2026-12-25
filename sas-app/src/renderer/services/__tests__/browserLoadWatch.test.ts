@@ -50,7 +50,7 @@ describe('the page', () => {
   /** A fresh page: whether it is shown belongs to the page, not to one watch. */
   const load = (): typeof import('../browserLoadWatch') => {
     let made!: typeof import('../browserLoadWatch');
-    jest.isolateModules(() => { made = require('../browserLoadWatch') as typeof made; });
+    jest.isolateModules(() => { made = jest.requireActual<typeof made>('../browserLoadWatch'); });
     return made;
   };
 

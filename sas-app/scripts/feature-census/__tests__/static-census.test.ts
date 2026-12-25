@@ -129,10 +129,11 @@ describe('feature census: static extractor', () => {
     expect(sections).toContain('What this preview does not do yet');
   });
 
-  test('CLI: the static sas commands, one per .command( call in sas-cli (generated per-tool commands excluded)', () => {
-    const commands = collectCliCommands(APP);
-    expect(commands.length).toBeGreaterThan(50);
-    for (const c of ['deck play', 'fx add-plugin', 'run', 'list-actions', 'history list']) expect(commands).toContain(c);
+  test('CLI: the own commands of the installed sas, each of a pair by itself, and no tool', () => {
+    expect(collectCliCommands(APP)).toEqual(expect.arrayContaining(
+      ['command add', 'command remove', 'events stream', 'health', 'jobs wait', 'list-actions', 'quit', 'run', 'start', 'status', 'tool_search'],
+    ));
+    expect(collectCliCommands(APP).filter((command) => /[^a-z _-]/.test(command))).toEqual([]);
   });
 
   test('preview limitations: every item, refused tools recorded', () => {

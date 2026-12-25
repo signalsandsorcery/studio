@@ -1,5 +1,7 @@
 /** The panels Web lists: which are on, in what order, and that the workstation hears of a change. */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { BUILTIN_HANDLERS } from '../../orchestration/handlers';
+import { BrowserChangeEvents } from '../browserChangeEvents';
 import { BrowserPanels } from '../browserPanels';
 
 const RECORDER = '@signalsandsorcery/recorder';
@@ -26,6 +28,21 @@ describe('Web: the panels', () => {
     // A panel the saved order does not name stays, after those it names.
     expect(list.slice(0, 3).map(({ id, enabled }) => [id, enabled])).toEqual([[RECORDER, true], [DRUMS, false], ['@signalsandsorcery/instrument-generator', true]]);
     expect(list).toHaveLength(10);
+  });
+
+  it('say nothing back to the person who used the switch: a notice is for somebody else\'s change', async () => {
+    const events = new BrowserChangeEvents();
+    const toast = jest.fn();
+    const heard: string[] = [];
+    events.onDomainEvent((event) => {
+      heard.push(event.type);
+      (BUILTIN_HANDLERS as Record<string, (e: unknown, c: unknown) => void>)[event.type]?.(event, { toast });
+    });
+    const panels = new BrowserPanels('t-', events.panelsChanged);
+    await panels.setEnabled(RECORDER, true);
+    await panels.setEnabled(RECORDER, false);
+    expect(heard).toEqual(['plugin:enabled', 'plugin:disabled']);
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('refuse what cannot be done or kept, and read a damaged choice as none', async () => {

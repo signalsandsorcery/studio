@@ -29,7 +29,8 @@ export type FetchAndCachePackResult =
   | {
       ok: true;
       bytes: Uint8Array;
-      source: 'cache-hit' | 'opfs' | 'cache' | 'memory' | 'rejected';
+      /** Where the bytes were found or put; 'fetched' while they are still being put away (`storeLater`). */
+      source: 'cache-hit' | 'opfs' | 'cache' | 'memory' | 'rejected' | 'fetched';
       manifest: WebSamplePackManifest;
     }
   | {
@@ -42,6 +43,8 @@ export interface FetchAndCachePackOptions {
   cache?: BrowserSamplePackCache;
   maxBytes?: number;
   fetcher?: (url: string) => Promise<Response>;
+  /** Hand the checked bytes out at once, and put them away for the next visit meanwhile. Somebody waits to hear them. */
+  storeLater?: boolean;
 }
 
 const CACHE_NAME = 'sas-studio-packs-v1';
@@ -197,8 +200,11 @@ export class BrowserSamplePackCache {
         const dir = await root.getDirectoryHandle('sas-packs', { create: false });
         const fh = await dir.getFileHandle(`${packId}.bin`, { create: false });
         const file = await fh.getFile();
-        this.knownPackIds.add(packId);
-        return { cached: true, location: 'opfs', byteSize: file.size };
+        // A tab closed in the middle of storing leaves an empty file behind.
+        if (file.size > 0) {
+          this.knownPackIds.add(packId);
+          return { cached: true, location: 'opfs', byteSize: file.size };
+        }
       } catch {
         // Fall through
       }
@@ -382,6 +388,10 @@ export async function fetchAndCacheSamplePack(
     };
   }
 
-  const { stored } = await cache.put(manifest.packId, bytes);
-  return { ok: true, bytes, source: stored, manifest };
+  const putting = cache.put(manifest.packId, bytes);
+  if (options?.storeLater) {
+    putting.catch((error: unknown) => console.warn(`Sound pack ${manifest.packId} was not kept for the next visit:`, error));
+    return { ok: true, bytes, source: 'fetched', manifest };
+  }
+  return { ok: true, bytes, source: (await putting).stored, manifest };
 }

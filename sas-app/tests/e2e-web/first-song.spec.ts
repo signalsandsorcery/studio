@@ -101,12 +101,13 @@ for (const [name, width, height] of [['a small phone', 360, 800], ['a phone', 39
     await firstVisit(page);
     /** Controls that begin or end beside the window, where no finger can reach them. */
     const look = async (step: string): Promise<void> => {
-      const beside = await page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role="slider"]')]
+      const beside = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role="slider"]')]
         .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && !one.closest('[data-testid="arrangement-timeline"]'))
         .map((one) => ({ one, box: one.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && (box.left < -1 || box.right > innerWidth + 1))
         .map(({ one, box }) => `${one.getAttribute('data-testid') ?? one.textContent}: ${Math.round(box.left)} to ${Math.round(box.right)}`));
-      expect(beside, `controls beside the window: ${step}`).toEqual([]);
+      // A notice slides in from beside the window; what stays there is a fault.
+      await expect.poll(beside, { message: `controls beside the window: ${step}`, timeout: 3_000 }).toEqual([]);
       const cut = await page.locator('[data-testid^="accordion-header-"]').evaluateAll((all) => all
         .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent));
       expect(cut, `panel names cut off: ${step}`).toEqual([]);

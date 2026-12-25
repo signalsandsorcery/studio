@@ -37,6 +37,7 @@ import { activeCoreDocument } from '../core-document-runtime';
 import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
 import {
+  _setCoreTransportBroadcastForTests,
   _setCoreTransportEngineForTests,
   CORE_STEM_RECIPE,
   coreStemCounts,
@@ -388,6 +389,41 @@ describe('the transport tools', () => {
     expect(r).toMatchObject({ success: true, changes: { positionSeconds: 3 } });
     expect(fake.methods()).toEqual(['arrangement.getState', 'arrangement.getState', 'arrangement.setLoopRange', 'arrangement.getState', 'arrangement.setPosition']);
     expect((await H.arrangement_seek({ seconds: -2 })).success).toBe(false);
+  });
+
+  it('the page is told of each loop that is set or cleared, by an agent too, and not of one that Play sets again or that is refused', async () => {
+    const told: unknown[] = [];
+    _setCoreTransportBroadcastForTests((channel, payload) => told.push([channel, payload]));
+    try {
+      const loops = () => told.map((one) => (one as [string, { type: string; loop?: unknown }])[1]).filter(({ type }) => type === 'loop-changed').map(({ loop }) => loop);
+      expect((await H.arrangement_set_loop({ startBeat: 0, endBeat: 6 })).success).toBe(true);
+      expect(loops()).toEqual([{ startBeat: 0, endBeat: 6 }]);
+      await H.arrangement_play({});
+      expect((await H.arrangement_set_loop({})).success).toBe(false);
+      expect(loops()).toHaveLength(1);
+      expect((await H.arrangement_set_loop({ enabled: false })).success).toBe(true);
+      expect(loops().slice(1)).toEqual([null]);
+    } finally {
+      _setCoreTransportBroadcastForTests(null);
+    }
+  });
+
+  it('the page is told once of each move: by an agent, by the page itself, and of a Stop that returns to the start; not of a refused one', async () => {
+    const told: unknown[] = [];
+    _setCoreTransportBroadcastForTests((channel, payload) => told.push([channel, payload]));
+    try {
+      await H.arrangement_seek({ seconds: 3 });
+      await coreIpcSeek(1.5);
+      const at = (positionSeconds: number) => ['arrangement:playback-event', { type: 'moved', positionSeconds }];
+      expect(told).toEqual([at(3), at(1.5)]);
+      await coreIpcStop(false);
+      await H.arrangement_seek({ seconds: -2 });
+      expect(told).toHaveLength(2);
+      await coreIpcStop(true);
+      expect(told.slice(2)).toEqual([at(0)]);
+    } finally {
+      _setCoreTransportBroadcastForTests(null);
+    }
   });
 
   it('status: not cued, then cued with its stems and position', async () => {

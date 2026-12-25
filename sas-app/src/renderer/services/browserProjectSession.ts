@@ -76,6 +76,7 @@ export class BrowserProjectSession {
 
   id = (): string => this.bound;
 
+  // eslint-disable-next-line @typescript-eslint/no-this-alias -- the page has one session, and others ask for it
   constructor() { opened = this; }
 
   isCurrent(): boolean {

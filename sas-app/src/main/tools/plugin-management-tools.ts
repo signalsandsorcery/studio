@@ -176,7 +176,7 @@ PREREQUISITES: none (works before any project is open, on either engine).`,
           enabled: true,
           status: registry.getStatus(pluginId),
         },
-        events: [makeDomainEvent('plugin:enabled', { pluginId })],
+        events: [makeDomainEvent('plugin:enabled', { pluginId, name: reg.manifest.displayName })],
       };
     } catch (err) {
       return {
@@ -251,7 +251,7 @@ PREREQUISITES: plugin_enabled (no project needed).`,
           enabled: false,
           status: registry.getStatus(pluginId),
         },
-        events: [makeDomainEvent('plugin:disabled', { pluginId })],
+        events: [makeDomainEvent('plugin:disabled', { pluginId, name: registry.get(pluginId)?.manifest.displayName })],
       };
     } catch (err) {
       return {

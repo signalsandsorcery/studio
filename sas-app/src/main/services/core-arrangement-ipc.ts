@@ -30,16 +30,18 @@ import {
 } from './core-arrangement-transport';
 import { whilePlayWaits } from './core-arrangement-ahead';
 import { findCoreTrack } from './core-document';
+import { toEveryPage, type Broadcast } from './arrangement-page-events';
 import { notPlayedWords } from './layers-not-played';
 import { readCoreArrangement, sectionEndQn } from './core-arrangement-doc';
-import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isHandoffBusy } from '../../audio-engine/engine-busy';
+import { startWait } from '../../audio-engine/engine-busy';
 import { isPlayCancelled, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE } from './play-cancelled';
 
 type Fail = { ok: false; errorCode: string; error: string; retryable: boolean; details?: unknown };
 
 function failReply(f: Fail): { ok: false; error: string; errorCode: string; userMessage: string } {
-  // S-675 (core S-672 / S-673, KI-75): a Play met a playback handoff under way: retryable, told in plain words.
-  if (isHandoffBusy(f)) return { ok: false, error: f.error, errorCode: ENGINE_BUSY_HANDOFF, userMessage: HANDOFF_BUSY_REFUSED_MESSAGE };
+  // A Play that has to wait for a moment: a playback handoff, or sounds that are still loading. Told in plain words.
+  const wait = startWait(f);
+  if (wait) return { ok: false, error: f.error, errorCode: wait.code, userMessage: wait.words };
   // S-761 (core S-716): a held Play that was cancelled: plain words (the pane shows them as a calm notice).
   if (isPlayCancelled(f)) return { ok: false, error: f.error, errorCode: PLAY_CANCELLED, userMessage: PLAY_CANCELLED_MESSAGE };
   return { ok: false, error: f.error, errorCode: f.errorCode, userMessage: f.error };
@@ -114,22 +116,10 @@ export function _setCorePlayLockForTests(next: (() => Promise<CorePlayLock | nul
   playLock = next ?? appRenderLock;
 }
 
-type Broadcast = (channel: string, payload: unknown) => void;
-
-function defaultBroadcast(channel: string, payload: unknown): void {
-  void import('electron')
-    .then(({ BrowserWindow }) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send(channel, payload);
-      }
-    })
-    .catch(() => undefined);
-}
-
-let broadcaster: Broadcast = defaultBroadcast;
+let broadcaster: Broadcast = toEveryPage;
 
 export function _setCorePlayBroadcastForTests(next: Broadcast | null): void {
-  broadcaster = next ?? defaultBroadcast;
+  broadcaster = next ?? toEveryPage;
 }
 
 /** How long a Play waits for the arrangement's stems job (its lock's own bound is 5 minutes; a long song, more). */
@@ -273,7 +263,7 @@ export async function coreIpcSeek(seconds: number): Promise<Done> {
 export async function coreIpcSetLoop(instanceId: string | null): Promise<Done> {
   const t = coreArrangementTarget();
   if (!t.ok) return refused('ARRANGEMENT_EMPTY', t.error);
-  if (instanceId === null) return asReply(await coreArrangementSetLoop(t.target.arrangementId, null));
+  if (instanceId === null) return asReply(await coreArrangementSetLoop(t.target.arrangementId, null, 1));
   const read = await readCoreArrangement();
   if (!read.ok) return refused(read.errorCode, read.error);
   const inst = read.data.summary.instances.find((i) => i.instanceId === instanceId);
@@ -283,7 +273,7 @@ export async function coreIpcSetLoop(instanceId: string | null): Promise<Done> {
   const fpb = framesPerBeat(t.target.doc, s.data);
   const startFrame = Math.round(inst.startQn * fpb);
   const endFrame = Math.min(s.data.lengthFrames, Math.round(sectionEndQn(inst) * fpb));
-  const r = await coreArrangementSetLoop(t.target.arrangementId, { startFrame, endFrame });
+  const r = await coreArrangementSetLoop(t.target.arrangementId, { startFrame, endFrame }, fpb);
   if (!r.ok && r.errorCode === 'UNSUPPORTED') {
     const words = `The new engine could not loop this section: ${r.error}`;
     return refused(r.errorCode, r.error, words);

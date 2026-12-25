@@ -132,7 +132,7 @@ The metrics reporter aggregates `turns`, `errorsEncountered`, `helpInvocations`,
 npm run test:errantry
 cp errantry-tests/baselines/latest.json errantry-tests/baselines/before.json
 
-# 2. Edit help text or error messages in sas-cli/src/commands/*
+# 2. Edit help text or error messages in sas-app/cli, or in the tools
 npm run build:cli
 
 # 3. Re-run and diff
@@ -155,7 +155,7 @@ When a Tier-3 composite fails, the friction lives in one specific upstream surfa
 3. Identify the pivot — usually a `--help` call, an error, then a sideways attempt
 4. Map back to which CLI command's help/error needed to be more specific
 
-Example: if the agent runs `sas track add ...` then `sas track list` and the list output doesn't show track IDs — the next mutation will fail because the agent has no ID to reference. Fix is in `sas-cli/src/commands/track.ts` (`printTable` columns).
+Example: if the agent runs `sas track add ...` then `sas track list` and the list output doesn't show track IDs — the next mutation will fail because the agent has no ID to reference. Fix is in what the tool behind it answers.
 
 ## Cost
 
@@ -163,7 +163,7 @@ Roughly:
 - gpt-4o-mini: ~$0.001/scenario × 50 scenarios ≈ **$0.05/run**
 - gpt-4o (override): ~10× that, but useful when mini fails to navigate
 
-Run the full suite **before/after** any change to `sas-cli/src/commands/*` help text or error messages — that's the workflow Errantry exists to support.
+Run the full suite **before/after** any change to `sas-app/cli` help text or error messages — that's the workflow Errantry exists to support.
 
 ## Troubleshooting
 

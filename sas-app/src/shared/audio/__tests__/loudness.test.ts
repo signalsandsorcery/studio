@@ -1,5 +1,5 @@
 /** The loudness of known tones, as ITU-R BS.1770 and EBU Tech 3341 give it. */
-import { hitLoudness, integratedLoudness, kWeightedPower, truePeakDb } from '../loudness';
+import { BETWEEN, hitLoudness, integratedLoudness, kWeightedPower, PEAK_REACH, truePeakDb } from '../loudness';
 
 const RATE = 48_000;
 const tone = (hz: number, db: number, seconds: number, phase = 0): Float32Array => {
@@ -35,6 +35,17 @@ it('the true peak is found between the samples', () => {
   expect(Math.max(...between)).toBeCloseTo(Math.SQRT1_2, 3);
   expect(truePeakDb([between])!).toBeGreaterThan(-0.4);
   expect(truePeakDb([between])!).toBeLessThan(0.4);
+});
+
+it('the true peak is found where both samples beside it are under half of the largest one', () => {
+  // Every sample pushes the place half way between 199 and 200 up, except the two beside it, which are quiet.
+  const x = new Float32Array(400);
+  for (let n = 192; n < 208; n++) x[n] = 0.5 * Math.sign(Math.sin(Math.PI * (199.5 - n)) / (199.5 - n));
+  x[199] = x[200] = 0.24;
+  const plain = Math.max(...Array.from(x, (_, i) => Math.max(...BETWEEN.map((taps) =>
+    Math.abs(taps.reduce((sum, tap, t) => sum + tap * (x[i + PEAK_REACH - t] ?? 0), 0))))));
+  expect(plain).toBeGreaterThan(0.5);
+  expect(truePeakDb([x])).toBeCloseTo(20 * Math.log10(plain), 9);
 });
 
 it('the numbers are those of the desktop audio tool for the same sound', () => {

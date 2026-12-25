@@ -411,10 +411,10 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
           // the user started (a freeze, an export) — waiting for it is not a failure.
           console.log(`[DeckContext] Play waits: ${result.error}`);
           if (window.toast) window.toast.info('One moment', result.error ?? 'A render is in progress.', 4000);
-        } else if (result.code === 'ENGINE_BUSY_HANDOFF') {
-          // S-675: the engine core was handing playback between the arrangement and the scenes — busy, not a failure.
-          console.log(`[DeckContext] Play waits for a playback handoff: ${result.error}`);
-          if (window.toast) window.toast.info('One moment', result.error ?? 'Playback is switching — press Play again in a moment', 4000);
+        } else if (result.code?.startsWith('ENGINE_BUSY_') && result.code !== 'ENGINE_BUSY_PLUGIN_LOADING') {
+          // The engine hands playback over, still loads sounds, or is not ready: not a failure.
+          console.log(`[DeckContext] Play has to wait: ${result.error}`);
+          if (window.toast) window.toast.info('One moment', result.error ?? 'Press Play again in a moment.', 4000);
         } else if (result.code === 'ENGINE_BUSY_PLUGIN_LOADING') {
           // S-333: a plugin holds the engine; its own "a plugin is loading" notice already shows — no red toast.
           console.log(`[DeckContext] Play refused while a plugin loads: ${result.error}`);

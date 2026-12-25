@@ -27,6 +27,7 @@
  * constants are exported so coordinate math can be unit-tested without a DOM.
  */
 import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { usePhoneWidth } from '../hooks/usePhoneWidth';
 import type { PluginMidiNote } from '../types/plugin-sdk.types';
 
 // ============================================================================
@@ -302,6 +303,7 @@ export function PianoRollEditor({
   className,
   testId = 'sdk-piano-roll',
 }: PianoRollEditorProps): React.ReactElement {
+  const phone = usePhoneWidth();
   const [snapState, setSnapState] = useState(snap);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -753,7 +755,7 @@ export function PianoRollEditor({
                 data-testid="sdk-pr-empty"
                 className="absolute inset-0 flex items-center justify-center text-[10px] text-sas-muted/50 pointer-events-none"
               >
-                No notes — click to add
+                No notes — {phone ? 'tap' : 'click'} to add
               </div>
             )}
           </div>

@@ -53,7 +53,7 @@ async function sas(...words: string[]): Promise<{ asked: Asked[]; said: string }
 
 const HERE = (): string[] => ['--host', '127.0.0.1', '--port', String(port), '--token', 'mine'];
 
-it.each([['job', 'status', 'j1'], ['job', 'list'], ['job', 'cancel', 'j1'], ['status'], ['logs', 'path']])('%s %s goes to the server it was given, with the token', async (...words) => {
+it.each([['job', 'status', 'j1'], ['job', 'list'], ['job', 'cancel', 'j1'], ['status']])('%s %s goes to the server it was given, with the token', async (...words) => {
   const { asked: got } = await sas(...HERE(), ...words.filter((word) => word !== undefined));
   expect(got.map(({ auth }) => auth)).toEqual(['Bearer mine']);
 });

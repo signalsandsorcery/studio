@@ -23,22 +23,24 @@ import { windowsCommand } from './windows-command';
 import { ApiClient, type JobState, type ToolInfo } from './api-client';
 import { readDoorToken, readDoorUrl } from './door';
 import { parseArgv, type InputSchema } from './argv';
+import { forPeople, planForPeople } from './for-people';
 import { comesFromElsewhere, readGiven } from './given-json';
 
 const PROGRAM = 'sas';
 
 interface ParsedArgv {
-  flags: { pretty: boolean; quiet: boolean; help: boolean; baseUrl?: string };
+  flags: { pretty: boolean; human: boolean; quiet: boolean; help: boolean; baseUrl?: string };
   rest: string[];
 }
 
 /** Pull out top-level flags before subcommand dispatch. */
 function extractTopFlags(argv: string[]): ParsedArgv {
-  const out: ParsedArgv = { flags: { pretty: false, quiet: false, help: false }, rest: [] };
+  const out: ParsedArgv = { flags: { pretty: false, human: false, quiet: false, help: false }, rest: [] };
   let i = 0;
   while (i < argv.length) {
     const t = argv[i];
     if (t === '--pretty') { out.flags.pretty = true; i++; continue; }
+    if (t === '--human') { out.flags.human = true; i++; continue; }
     if (t === '--json' && !argv[i + 1]?.startsWith('{') && !comesFromElsewhere(argv[i + 1])) { i++; continue; } // it prints JSON anyway
     if (t === '--quiet') { out.flags.quiet = true; i++; continue; }
     if (t === '--help' || t === '-h') { out.flags.help = true; i++; continue; }
@@ -49,9 +51,17 @@ function extractTopFlags(argv: string[]): ParsedArgv {
   return out;
 }
 
-function printJson(value: unknown, pretty: boolean): void {
+type Flags = ParsedArgv['flags'];
+
+/** The answer: JSON, or with --human text, a refusal then on stderr. */
+function print(value: unknown, flags: Pick<Flags, 'pretty' | 'human'>): void {
   if (value === undefined) return;
-  process.stdout.write(JSON.stringify(value, null, pretty ? 2 : 0) + '\n');
+  if (!flags.human) {
+    process.stdout.write(JSON.stringify(value, null, flags.pretty ? 2 : 0) + '\n');
+    return;
+  }
+  const said = forPeople(value);
+  (said.refused ? process.stderr : process.stdout).write(`${said.text}\n`);
 }
 
 function printError(message: string, quiet: boolean): void {
@@ -60,36 +70,44 @@ function printError(message: string, quiet: boolean): void {
 
 const EXIT_CODES = `EXIT CODES
   0  Done
-  1  Refused, failed, unknown or not reached; also a plan that is not valid, and a job that failed or was cancelled
+  1  Refused, failed, unknown or not reached; also a plan that is not valid, words whose tool still
+     lacks something, and a job that failed or was cancelled
   2  The parameters of an action were not understood; it was not run
   4  jobs wait: the time is over and the job still runs`;
+
+/** The program's own commands: how each is written, and what it does. Every tool of the app is one more. */
+export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
+  ['<action> [--key value]...', 'Run a tool action by name'],
+  ['run <action> [-p key=value]...', "The same, as the app's hints write it"],
+  ['<words> [--key value]...', `The same, by its words (for example: ${PROGRAM} scene create)`],
+  ['plan "<words>"', 'Say which tool the words lead to, and what has to be there first; nothing is run'],
+  ['list-actions', 'List the curated tool actions'],
+  ['tool_search --query "<terms>"', 'Search for tools (incl. hidden ones) by topic'],
+  ['help [action]', 'Show usage for a specific action'],
+  ['health', 'Check that the API is reachable'],
+  ['start [--no-window]', 'Start Studio and wait until it can work; without a window nothing is shown or asked'],
+  ['quit', 'Quit Studio as its menu does; the open song is kept'],
+  ['command add|remove|status', 'Windows: put sas on your PATH, take it off, or say which sas runs'],
+  ['status', 'Say what runs: API, engine, database, sign-in, project'],
+  ['events stream [--filter <name>]', 'Stream typed domain events (SSE); with a filter, those with it in their name'],
+  ['jobs list [--status <s>]', 'List background jobs'],
+  ['jobs get <id>', "Get one job's state"],
+  ['jobs wait <id> [--timeout <ms>]', 'Wait until a job ends (default: five minutes)'],
+  ['jobs cancel <id>', 'Cancel a running job'],
+];
 
 function topLevelHelp(): string {
   return `${PROGRAM} — Signals & Sorcery Studio CLI
 
 USAGE
-  ${PROGRAM} <action> [--key value]...        Run a tool action by name
-  ${PROGRAM} run <action> [-p key=value]...   The same, as the app's hints write it
-  ${PROGRAM} <words> [--key value]...         The same, by its words (for example: ${PROGRAM} scene create)
-  ${PROGRAM} list-actions                     List the curated tool actions
-  ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
-  ${PROGRAM} help [action]                    Show usage for a specific action
-  ${PROGRAM} health                           Check that the API is reachable
-  ${PROGRAM} start [--no-window]              Start Studio and wait until it can work; without a window nothing is shown or asked
-  ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
-  ${PROGRAM} command add|remove|status        Windows: put sas on your PATH, take it off, or say which sas runs
-  ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
-  ${PROGRAM} events stream [--filter <name>]  Stream typed domain events (SSE); with a filter, those with it in their name
-  ${PROGRAM} jobs list [--status <s>]         List background jobs
-  ${PROGRAM} jobs get <id>                    Get one job's state
-  ${PROGRAM} jobs wait <id> [--timeout <ms>]  Wait until a job ends (default: five minutes)
-  ${PROGRAM} jobs cancel <id>                 Cancel a running job
+${COMMANDS.map(([usage, does]) => `  ${PROGRAM} ${usage.padEnd(32)}${does}`).join('\n')}
 
 ON EVERY ACTION
   --json '{…}'             The parameters as JSON; --json @plan.json from a file, --json - from what is piped in
   --idempotency-key <key>  Safe to repeat: the same key, action and parameters answer the first result
 
 GLOBAL FLAGS
+  --human             The answer as text to read; without it, it is JSON
   --pretty            Indent JSON output (default: compact, pipe-friendly)
   --quiet             Suppress error messages on stderr
   --api <url>         Override API base URL (default $SAS_API_URL, or where Studio listens)
@@ -135,6 +153,8 @@ function actionHelp(tool: ToolInfo): string {
       lines.push(`  --${camelToKebab(key)} <${t}>${req}${desc}`);
     }
   }
+  if (tool.cli?.command) lines.push('', 'BY ITS WORDS', `  ${PROGRAM} ${tool.cli.command}`);
+  if (tool.cli?.examples?.length) lines.push('', 'EXAMPLES', ...tool.cli.examples.map((example) => `  ${example}`));
   if (tool.prerequisites && tool.prerequisites.length > 0) {
     lines.push('');
     lines.push('PREREQUISITES');
@@ -208,14 +228,14 @@ async function typedRefusal(client: ApiClient, action: string, rest: string[]): 
   }
 }
 
-async function cmdListActions(client: ApiClient, pretty: boolean): Promise<number> {
+async function cmdListActions(client: ApiClient, flags: Flags): Promise<number> {
   const [curated, full] = await Promise.all([
     client.listActions(),
     client.listActions({ includeDeferred: true }),
   ]);
   const hiddenCount = Math.max(0, full.length - curated.length);
   const codes = "exit codes: 0 done, 1 refused or failed, 2 parameters not understood, 4 'jobs wait' ran out of time";
-  if (pretty) {
+  if (flags.pretty || flags.human) {
     // Human-readable: name + description, alphabetized
     const sorted = [...curated].sort((a, b) => a.name.localeCompare(b.name));
     for (const a of sorted) {
@@ -229,7 +249,7 @@ async function cmdListActions(client: ApiClient, pretty: boolean): Promise<numbe
   } else {
     // Pipe-friendly: JSON array, with a deferred-count hint on stderr so
     // the agent sees it without polluting the JSON payload on stdout.
-    printJson(curated.map((a) => ({ name: a.name, description: a.description })), false);
+    print(curated.map((a) => ({ name: a.name, description: a.description })), flags);
     if (hiddenCount > 0) {
       process.stderr.write(
         `${PROGRAM}: hint: ${hiddenCount} additional tool(s) hidden by default. ` +
@@ -244,7 +264,7 @@ async function cmdListActions(client: ApiClient, pretty: boolean): Promise<numbe
 async function cmdHelp(
   client: ApiClient,
   rest: string[],
-  _flags: ParsedArgv['flags']
+  _flags: Flags
 ): Promise<number> {
   if (rest.length === 0) {
     process.stdout.write(topLevelHelp());
@@ -259,14 +279,14 @@ async function cmdHelp(
   return 0;
 }
 
-async function cmdHealth(client: ApiClient, pretty: boolean): Promise<number> {
+async function cmdHealth(client: ApiClient, flags: Flags): Promise<number> {
   const result = await client.health();
-  printJson(result, pretty);
+  print(result, flags);
   return 0;
 }
 
-async function cmdStatus(client: ApiClient, pretty: boolean): Promise<number> {
-  printJson(await client.status(), pretty);
+async function cmdStatus(client: ApiClient, flags: Flags): Promise<number> {
+  print(await client.status(), flags);
   return 0;
 }
 
@@ -304,7 +324,7 @@ async function waitFor(client: ApiClient, id: string, timeout: number): Promise<
   }
 }
 
-async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Promise<number> {
+async function cmdJobs(client: ApiClient, rest: string[], flags: Flags): Promise<number> {
   const sub = rest[0];
   if (sub === 'list') {
     const { params } = parseArgv(rest.slice(1), {
@@ -312,14 +332,14 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
       properties: { status: { type: 'string' } },
     });
     const jobs = await client.listJobs(params.status as string | undefined);
-    printJson(jobs, pretty);
+    print(jobs, flags);
     return 0;
   }
   if (sub === 'get') {
     const id = rest[1];
     if (!id) { process.stderr.write(`${PROGRAM}: jobs get: missing <id>\n`); return 1; }
     const job = await client.getJob(id);
-    printJson(job, pretty);
+    print(job, flags);
     return 0;
   }
   if (sub === 'wait') {
@@ -331,7 +351,7 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
     });
     const timeout = (params.timeout as number | undefined) ?? 300000;
     const job = await waitFor(client, id, timeout);
-    printJson(job, pretty);
+    print(job, flags);
     if (job.status === 'queued' || job.status === 'running') {
       process.stderr.write(`${PROGRAM}: job ${id} is still ${job.status} after ${timeout} ms\n`);
       return STILL_RUNNING;
@@ -342,7 +362,7 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
     const id = rest[1];
     if (!id) { process.stderr.write(`${PROGRAM}: jobs cancel: missing <id>\n`); return 1; }
     const result = await client.cancelJob(id);
-    printJson(result, pretty);
+    print(result, flags);
     return result.cancelled ? 0 : 1;
   }
   process.stderr.write(`${PROGRAM}: jobs: unknown subcommand: ${sub ?? '(none)'}\n`);
@@ -352,15 +372,21 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
 async function cmdAction(
   client: ApiClient,
   words: string[],
-  flags: ParsedArgv['flags']
+  flags: Flags
 ): Promise<number> {
   const { tool, name: action, rest } = await actionOf(client, words);
+  if (!tool && words[0] === 'plan' && words.length > 1 && !words.slice(1).some((word) => word.startsWith('-'))) {
+    const plan = await client.planForGoal(words.slice(1).join(' '));
+    if (flags.human) process.stdout.write(`${planForPeople(plan)}\n`);
+    else print(plan, flags);
+    return plan.prerequisiteChain.some((step) => step.status === 'missing') ? 1 : 0;
+  }
   if (!tool) {
     // S-871 P12 (D-714, D-499): /actions leaves out the tools the open project cannot run (recording_start in the
     // preview). Ask the app anyway: its typed refusal (unsupported_in_core_project + words) beats "unknown action".
     const refused = await typedRefusal(client, action, rest);
     if (refused !== null) {
-      printJson(refused, flags.pretty);
+      print(refused, flags);
       return 1;
     }
     process.stderr.write(
@@ -397,7 +423,7 @@ async function cmdAction(
   }
 
   const result = await client.execute(action, parsed.params);
-  printJson(result, flags.pretty);
+  print(result, flags);
 
   // Exit non-zero if the OperationResult itself reports failure, so `set -e`
   // works in shell scripts.
@@ -438,14 +464,14 @@ export async function main(argv: readonly string[]): Promise<number> {
 
   try {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
-    if (cmd === 'start') { printJson(await startApp(tail, connect), flags.pretty); return 0; }
-    if (cmd === 'quit' && tail.length === 0) { printJson(await quitApp(client), flags.pretty); return 0; }
-    if (cmd === 'command') { printJson(await windowsCommand(tail), flags.pretty); return 0; }
-    if (cmd === 'health') return await cmdHealth(client, flags.pretty);
-    if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags.pretty);
-    if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);
+    if (cmd === 'start') { print(await startApp(tail, connect), flags); return 0; }
+    if (cmd === 'quit' && tail.length === 0) { print(await quitApp(client), flags); return 0; }
+    if (cmd === 'command') { print(await windowsCommand(tail), flags); return 0; }
+    if (cmd === 'health') return await cmdHealth(client, flags);
+    if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags);
+    if (cmd === 'list-actions') return await cmdListActions(client, flags);
     if (cmd === 'events') return await cmdEvents(client, tail);
-    if (cmd === 'jobs') return await cmdJobs(client, tail, flags.pretty);
+    if (cmd === 'jobs') return await cmdJobs(client, tail, flags);
     return await cmdAction(client, rest, flags);
   } catch (err) {
     printError(err instanceof Error ? err.message : String(err), flags.quiet);

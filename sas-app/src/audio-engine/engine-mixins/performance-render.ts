@@ -453,7 +453,14 @@ export function PerformanceRenderMethods<TBase extends GConstructor<EngineClient
   async previewLoadFile(
     filePath: string
   ): Promise<BridgeResult<{ success: boolean; durationSeconds?: number; filePath?: string }>> {
-    const finalPath = await this.resamplePreviewToDeviceRate(filePath);
+    let sound: string;
+    try {
+      const { soundFileForEngine } = await import('../../main/services/sound-file-for-engine');
+      sound = await soundFileForEngine(filePath);
+    } catch (err: unknown) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err), errorCode: 'AUDIO_FILE_UNREADABLE' };
+    }
+    const finalPath = await this.resamplePreviewToDeviceRate(sound);
     return this.callMethod<{ success: boolean; durationSeconds?: number; filePath?: string }>(
       'preview.loadFile',
       { filePath: finalPath }

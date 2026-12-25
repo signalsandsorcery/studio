@@ -115,6 +115,7 @@ dependencies = [
  "hound",
  "libc",
  "rustfft",
+ "scriptorium-flac",
  "serde",
  "serde_json",
 ]
@@ -123,6 +124,11 @@ dependencies = [
 name = "scriptorium-codec"
 version = "0.3.0"
 source = "git+https://github.com/signalsandsorcery/scriptorium-audio-media.git?rev=d481c74aa896916121f74245df64a1509c664710#d481c74aa896916121f74245df64a1509c664710"
+
+[[package]]
+name = "scriptorium-flac"
+version = "0.3.0"
+source = "git+https://github.com/signalsandsorcery/scriptorium-audio-media.git?rev=4a604b47801390f6fa8822c94afd7d7fe6cdeefe#4a604b47801390f6fa8822c94afd7d7fe6cdeefe"
 
 [[package]]
 name = "serde"

@@ -88,17 +88,14 @@ interface AudioRoutingContextValue {
   inputDevices: AudioInputDeviceInfo[];
   /** True while a latency-calibration probe is running. */
   isCalibratingLatency: boolean;
+  /** The saved recording offset was measured with an older engine that placed recordings late on this system. */
+  latencyIsOld: boolean;
   /** True while an auto-gain probe is running (Phase 8.8). */
   isAutoSettingGain: boolean;
   /** Live input level (dBFS), updated by the renderer's polling loop. */
   inputLevelDb: number;
   /** Latched clip indicator from the engine — user clears explicitly. */
   inputClipped: boolean;
-
-  /**
-   * Set the output device
-   */
-  setOutputDevice: (deviceId: string) => Promise<void>;
 
   /**
    * Set the stereo pair everything plays on (1-based, e.g. {left:3,right:4})
@@ -212,6 +209,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   );
   const [inputDevices, setInputDevices] = useState<AudioInputDeviceInfo[]>([]);
   const [isCalibratingLatency, setIsCalibratingLatency] = useState(false);
+  const [latencyIsOld, setLatencyIsOld] = useState(false);
   const [isAutoSettingGain, setIsAutoSettingGain] = useState(false);
   const [inputLevelDb, setInputLevelDb] = useState(-120);
   const [inputClipped, setInputClipped] = useState(false);
@@ -340,59 +338,19 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         outputPair: newConfig.outputPair,
       });
       const result = await window.electronAPI.audioRouting.applyConfig(newConfig);
-      if (!result.success) {
-        // Engine had issues but config was saved to store by IPC handler
-        console.warn('[AudioRoutingContext] Engine returned error (config still saved):', result.error);
-      }
-      // Update local state - config was already persisted by IPC handler
+      // It was saved before the engine was asked: a refused choice stands too.
       setConfig(newConfig);
+      if (!result.success) {
+        console.warn('[AudioRoutingContext] The engine did not take the routing:', result.error);
+        // Without any output there is nothing to choose here, and the app says so elsewhere.
+        if (result.cause !== 'noOutputDevice') setError(plainError(result.error));
+      }
     } catch (err) {
       console.error('[AudioRoutingContext] Error applying config:', err);
-      // Only show user-actionable errors, not internal engine errors
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-        setError(plainError(errMsg));
-      }
+      setError(plainError(err));
       throw err;
     }
   }, []);
-
-  /**
-   * Set output device
-   */
-  const setOutputDevice = useCallback(
-    async (deviceId: string): Promise<void> => {
-      if (!deviceId) {
-        console.warn('[AudioRoutingContext] setOutputDevice called with empty deviceId, ignoring');
-        return;
-      }
-
-      setError(null); // Clear any existing errors
-
-      // Refresh device capabilities for the new device
-      try {
-        const capResult = await window.electronAPI.audioRouting.getDeviceCapabilities(deviceId);
-        if (capResult.success && capResult.data) {
-          setDeviceCapabilities(capResult.data);
-          await applyConfig({ ...config, outputDeviceId: deviceId });
-        } else {
-          // Log but don't fail - might be a timing issue with the engine
-          console.warn('[AudioRoutingContext] Could not get device capabilities:', capResult.error);
-          // Still try to apply the config
-          await applyConfig({ ...config, outputDeviceId: deviceId });
-        }
-      } catch (err) {
-        console.error('[AudioRoutingContext] Error setting output device:', err);
-        // Only show user-actionable errors
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-          setError(plainError(errMsg));
-          throw err;
-        }
-      }
-    },
-    [config, applyConfig]
-  );
 
   /**
    * Re-validate a config against current hardware after the engine's
@@ -567,6 +525,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
           throw new Error(audioReplyFailureText(result, 'The latency offset could not be set'));
         }
         setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
+        setLatencyIsOld(false);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setError(plainError(msg));
@@ -601,6 +560,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       // Main already persisted to engine + store; update local config so
       // the UI reflects the change without an extra round-trip.
       setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
+      setLatencyIsOld(false);
       return samples;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -738,6 +698,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         }
         const latency = await window.electronAPI.audioDevice.getRecordingLatencyOffset();
         if (!cancelled && !latency.error) {
+          setLatencyIsOld(latency.measureAgain === true);
           setConfig((prev) => ({
             ...prev,
             recordingLatencyOffsetSamples: latency.samples ?? 0,
@@ -773,7 +734,9 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       void window.electronAPI.audioDevice
         .getRecordingLatencyOffset()
         .then((latency) => {
-          if (live && !latency.error) setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
+          if (!live || latency.error) return;
+          setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: latency.samples ?? 0 }));
+          setLatencyIsOld(latency.measureAgain === true);
         })
         .catch(() => undefined);
     });
@@ -883,10 +846,10 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
+      latencyIsOld,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,
-      setOutputDevice,
       setOutputPair,
       refreshDeviceCapabilities,
       setFollowSystemDefault,
@@ -908,6 +871,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       deviceCapabilities,
       inputDevices,
       isCalibratingLatency,
+      latencyIsOld,
       isAutoSettingGain,
       inputLevelDb,
       inputClipped,
@@ -917,7 +881,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       setRecordingInputGainDb,
       runAutoSetInputGain,
       clearInputClipIndicator,
-      setOutputDevice,
       setOutputPair,
       refreshDeviceCapabilities,
       setFollowSystemDefault,

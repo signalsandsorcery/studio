@@ -21,6 +21,7 @@ import {
   isEngineBusy,
   isHandoffBusy,
   isHandoffBusyDetails,
+  START_WAITS,
 } from '../../../audio-engine/engine-busy';
 import { parseCoreSnapshot, type CoreDocument } from '../core-document';
 import { coreDeckPlay, type CoreDeckDeps, type CoreDeckEngine } from '../core-deck-play';
@@ -30,7 +31,8 @@ import { coreProjectStatus } from '../core-project-session';
 import { setCurrentCoreProject } from '../core-project-state';
 import { isGoalsBytesRefusal } from '../goals/core-goal-ledger';
 import { coreFailureResult } from '../../tools/lib/core-tool-result';
-import { handoffBusyRemediation, playRefusalRemediation } from '../../tools/lib/play-takeover-remediation';
+import { calmStartRefusal } from '../../ipc-handlers/deck';
+import { startWaitRemediation, playRefusalRemediation } from '../../tools/lib/play-takeover-remediation';
 import { coreState } from './fixtures/core-s4-fake-core';
 import { snapshot, IDS } from './fixtures/core-s3-transcripts';
 
@@ -118,9 +120,32 @@ describe('S-675: ENGINE_BUSY {why: "handoff"} is a playback handoff, not a plugi
     expect(coreIpcFailReply(stems)).toEqual({ ok: false, error: 'stems still loading', errorCode: 'SAMPLES_PENDING', userMessage: 'stems still loading' });
   });
 
+  it('sounds that are still loading, in the engine\'s own answer: said so to the person and to an agent, never a plugin', async () => {
+    const wire = {
+      code: -32603,
+      message: 'arrangement.play refused: sounds are still loading; retry in a moment',
+      data: { errorCode: 'ENGINE_BUSY', details: { retryable: true, details: { why: 'loading' }, cause: 'soundsLoading' } },
+    };
+    const loading = engineErrorResult<void>(wire);
+    const words = 'The sounds of this song are still loading. Try again in a moment.';
+    const code = 'ENGINE_BUSY_SOUNDS_LOADING';
+    const f = { ok: false as const, errorCode: 'ENGINE_BUSY', error: wire.message, retryable: true, details: loading.details };
+    expect(coreIpcFailReply(f)).toEqual({ ok: false, error: wire.message, errorCode: code, userMessage: words });
+    expect(calmStartRefusal(loading)).toEqual({ success: false, error: words, code });
+    expect(await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deckDeps({ deckPlay: async () => loading }, []))).toMatchObject({ success: false, error: words, code });
+    expect(playRefusalRemediation(code)).toMatchObject({ retryable: true, reason: expect.stringMatching(/sounds of this song were still loading/) });
+    expect(coreFailureResult('arrangement_play', f)).toMatchObject({ error: 'sounds_still_loading', remediation: { retryable: true } });
+    expect(isEngineBusy(loading)).toBe(true);
+  });
+
+  it('an engine that is not ready for another reason: said so, never a plugin and never the sounds', () => {
+    const notReady = engineErrorResult<void>({ code: -32603, message: 'arrangement.play refused: the engine is not ready to play yet; retry', data: { errorCode: 'ENGINE_BUSY', details: { retryable: true, details: { why: 'notReady' } } } });
+    expect(calmStartRefusal(notReady)).toEqual({ success: false, error: 'The song is not ready to play yet. Try again in a moment.', code: 'ENGINE_BUSY_NOT_READY' });
+  });
+
   it('agents: the deck tools\' remediation says retry in a moment, never a plugin; the legacy-engine code keeps its words', () => {
     const r = playRefusalRemediation(ENGINE_BUSY_HANDOFF);
-    expect(r).toEqual(handoffBusyRemediation());
+    expect(r).toEqual(startWaitRemediation(START_WAITS[0]));
     expect(r).toMatchObject({ retryable: true, reason: expect.stringMatching(/handed between the arrangement and the scenes/) });
     expect(r?.reason).not.toMatch(/plugin/i);
     expect(playRefusalRemediation('ENGINE_BUSY_PLUGIN_LOADING')?.reason).toMatch(/A plugin is loading/);

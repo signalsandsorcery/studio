@@ -1,6 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import type React from 'react';
 
+import { isLowFingerPage } from '../utils/fingerPage';
+
 /**
  * The workstation's two ROWS (D10, S-061): the composition on top, the local
  * arrangement editor at the bottom. Heights are percentages of the container,
@@ -82,6 +84,9 @@ export interface UseDeckRowResizeReturn {
 
 const other = (row: DeckRowId): DeckRowId => (row === 'top' ? 'bottom' : 'top');
 
+/** What is folded once a row has opened: nothing, or the other row where there is no height for two. */
+const foldedBeside = (opened: DeckRowId): DeckRowId | null => (isLowFingerPage() ? other(opened) : null);
+
 export interface DeckRowResizeOptions {
   /** The fold a fresh window starts with (default: the arranger folded, D-505). */
   initialCollapsed?: DeckRowId | null;
@@ -157,11 +162,11 @@ export function useDeckColumnResize(opts: DeckRowResizeOptions = {}): UseDeckRow
 
   // The split is untouched while a row is folded, so reopening restores it.
   const toggleCollapse = useCallback((rowId: DeckRowId): void => {
-    setCollapsed((prev: DeckRowId | null) => (prev === rowId ? null : rowId));
+    setCollapsed((prev: DeckRowId | null) => (prev === rowId ? foldedBeside(rowId) : rowId));
   }, []);
 
   const openRow = useCallback((rowId: DeckRowId): void => {
-    setCollapsed((prev: DeckRowId | null) => (prev === rowId ? null : prev));
+    setCollapsed((prev: DeckRowId | null) => (prev === rowId ? foldedBeside(rowId) : prev));
   }, []);
 
   const setLayout = useCallback((layout: WorkstationLayout): void => {
@@ -169,7 +174,7 @@ export function useDeckColumnResize(opts: DeckRowResizeOptions = {}): UseDeckRow
   }, []);
 
   const applyMode = useCallback((arrangeMode: boolean): void => {
-    if (arrangeMode) setCollapsed((prev: DeckRowId | null) => (prev === 'bottom' ? null : prev));
+    if (arrangeMode) setCollapsed((prev: DeckRowId | null) => (prev === 'bottom' ? foldedBeside('bottom') : prev));
     setSizes({ ...(arrangeMode ? ARRANGE_SIZES : COMPOSE_SIZES) });
   }, []);
 

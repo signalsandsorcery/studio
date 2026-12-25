@@ -77,6 +77,7 @@ test.describe('The second song of a session, in the same window', () => {
     page.setDefaultTimeout(10_000);
     const failed: string[] = [];
     const step = async (what: string, act: () => Promise<void>): Promise<void> => {
+      // eslint-disable-next-line no-control-regex -- the colours of the terminal
       await act().catch((error: Error) => { failed.push(`${what}: ${error.message.replace(/\x1b\[[0-9;]*m/g, '').split('\n').slice(0, 6).join(' ')}`); });
       console.log(`MEASURED ${what} ${failed.at(-1)?.startsWith(`${what}:`) ? failed.at(-1) : 'ok'}`);
       if (await page.getByTestId('deck-play-button').first().getAttribute('title').then(title => /stop/i.test(title ?? ''), () => false)) await play(page);

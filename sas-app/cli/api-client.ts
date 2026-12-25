@@ -25,13 +25,22 @@ export interface ToolInfo {
     required?: string[];
   };
   prerequisites?: ReadonlyArray<string>;
-  /** The words the tool goes by, for example `bus set-fx`. */
-  cli?: { command?: string };
+  /** The words the tool goes by, for example `bus set-fx`, and how it is used. */
+  cli?: { command?: string; examples?: string[] };
   outputs?: {
     type: 'object';
     properties?: Record<string, { type?: string; description?: string; source?: string }>;
     required?: string[];
   };
+}
+
+export interface GoalPlan {
+  goal: string;
+  tool: string;
+  /** The words that led to the tool; null when none did, and the tool is only a guess. */
+  matched: unknown;
+  role: string | null;
+  prerequisiteChain: { id: string; status: 'satisfied' | 'missing' | 'optional'; description: string; observed?: string; cli: string }[];
 }
 
 export interface JobState {
@@ -125,6 +134,17 @@ export class ApiClient {
       body: JSON.stringify({ action, params }),
     });
     return env.data;
+  }
+
+  /** Which tool the words lead to, and what it needs first. Nothing is run. */
+  async planForGoal(goal: string): Promise<GoalPlan> {
+    const { data } = await this.request<ApiEnvelope<GoalPlan>>('/api/v1/plan-for-goal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal }),
+    });
+    if (!data) throw new Error('Studio did not answer with a plan.');
+    return data;
   }
 
   async listJobs(status?: string): Promise<JobState[]> {

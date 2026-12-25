@@ -9,16 +9,29 @@ publish.workspace = true
 [[bin]]
 name = "sas-audio-tool"
 path = "src/main.rs"
+required-features = ["tool"]
+
+[features]
+default = ["tool"]
+# The command and everything that reads or writes files. The browser's loop engine is built without it, and a change of what
+# belongs to it does not concern that engine: sas-app/scripts/check-loop-web.js counts only the rest.
+tool = ["dep:hound", "dep:scriptorium-flac", "dep:serde", "dep:serde_json", "dep:libc"]
 
 [lib]
 name = "sas_native_audio_tool"
 path = "src/lib.rs"
 
 [dependencies]
-hound = "3.5"
+hound = { version = "3.5", optional = true }
 rustfft = "6.2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Reads FLAC for `decode`; it has no dependencies of its own.
+scriptorium-flac = { git = "https://github.com/signalsandsorcery/scriptorium-audio-media.git", rev = "4a604b47801390f6fa8822c94afd7d7fe6cdeefe", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
+# The room on the disk, for `decode` (MIT OR Apache-2.0).
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 hound = "3.5"

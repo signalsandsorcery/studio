@@ -18,6 +18,7 @@ const { createHash } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { loopSource } = require('./check-loop-web');
 
 const app = path.resolve(__dirname, '..');
 const native = path.resolve(app, '../sas-native-tools');
@@ -27,10 +28,7 @@ const target = process.env.CARGO_TARGET_DIR || path.join(native, 'target');
 const write = process.argv.includes('--pin');
 const read = (cmd, args) => execFileSync(cmd, args, { cwd: native, encoding: 'utf8' }).trim();
 
-const source = createHash('sha256');
-const files = read('git', ['ls-files', '--', 'Cargo.toml', 'Cargo.lock', 'audio-tool', 'loop-web']).split('\n');
-for (const file of files) source.update(`${file}\0`).update(fs.readFileSync(path.join(native, file))).update('\0');
-const built = { source: source.digest('hex'), rustc: read('rustc', ['--version']) };
+const built = { source: loopSource(native), rustc: read('rustc', ['--version']) };
 
 const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
 execFileSync('cargo', ['build', '--release', '--locked', '-p', 'sas-loop-web', '--target', 'wasm32-unknown-unknown'], {

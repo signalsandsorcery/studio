@@ -20,6 +20,7 @@ import {
   type AudioRoutingConfig,
 } from '../../shared/types/audio-routing.types';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
+import { engineCause, type EngineCause } from './engine-refusal';
 
 export const AUDIO_ROUTING_STORE_KEY = 'audioRouting';
 
@@ -78,6 +79,8 @@ export interface ApplyAudioRoutingResult {
   error?: string;
   /** S-468: the engine's typed code when it refused (e.g. METHOD_NOT_FOUND), for the agent remediation. */
   errorCode?: string;
+  /** What the engine refused for, where the app knows it. */
+  cause?: EngineCause;
 }
 
 /**
@@ -104,6 +107,7 @@ export async function persistAndApplyAudioRoutingConfig(
     const engine = await getEngine();
     const result = await engine.applyAudioRoutingConfig(config);
     if (!result.ok) {
+      const cause = engineCause(result);
       return {
         ok: false,
         config,
@@ -111,6 +115,7 @@ export async function persistAndApplyAudioRoutingConfig(
         persisted,
         error: result.error || 'Engine rejected the routing config',
         ...(result.errorCode !== undefined ? { errorCode: result.errorCode } : {}),
+        ...(cause !== null ? { cause } : {}),
       };
     }
 

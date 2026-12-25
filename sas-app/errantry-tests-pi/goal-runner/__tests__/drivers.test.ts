@@ -143,7 +143,7 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
     expect(seen[0].command).toBe('/opt/claude');
     expect(seen[0].env).toMatchObject({ SAS_API_URL: 'http://127.0.0.1:65000', SAS_RUN_ID: 'run_fake-0001' });
     expect(seen[0].env.PATH).toMatch(new RegExp(`^${shimRoot}/sas-goal-shim-[^:]+:/usr/bin$`));
-    expect(seen[0].shim).toContain("exec '/opt/sas/bin/sas' --host 127.0.0.1 --port 65000");
+    expect(seen[0].shim).toContain("exec '/opt/sas/bin/sas' --api http://127.0.0.1:65000");
     expect(proxyClosed).toBe(true);
     expect(fs.readdirSync(shimRoot)).toEqual([]); // the shim dir is removed afterwards
     fs.rmSync(shimRoot, { recursive: true, force: true });

@@ -74,6 +74,46 @@ it.each([[2048, 2048 + 600], [512, 512 + 600], [2048, 2048]])('blocks of %i fram
   unmount();
 });
 
+it('a position set elsewhere moves the line at once, and the ruler\'s own move is told once', async () => {
+  const seek = jest.fn(() => Promise.resolve({ ok: true, data: true }));
+  Object.assign((window as unknown as { electronAPI: { arrangement: object } }).electronAPI.arrangement, { seek });
+  const { result, unmount } = renderHook(() => useArrangementEditor('song'));
+  await act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+  const moved = (positionSeconds: number): void => act(() => handlers.get('arrangement:playback-event')!({ type: 'moved', positionSeconds }));
+  const line: number[] = [];
+  result.current.playhead.subscribe((beat) => line.push(beat));
+
+  moved(3);
+  expect(line).toEqual([6]);
+  await act(() => result.current.seekBeat(4));
+  moved(2); // the engine's word for the ruler's move
+  expect(seek).toHaveBeenCalledWith(2);
+  expect(line).toEqual([6, 4]);
+  moved(0);
+  expect(line).toEqual([6, 4, 0]);
+  unmount();
+});
+
+it('a loop set elsewhere moves the markers and holds the line, without reading the arrangement again', async () => {
+  const { electronAPI } = window as unknown as { electronAPI: { arrangement: { getView: () => Promise<unknown> } } };
+  const getView = jest.spyOn(electronAPI.arrangement, 'getView');
+  const { result, unmount } = renderHook(() => useArrangementEditor('song'));
+  await act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+  const send = (event: object): void => act(() => handlers.get('arrangement:playback-event')!(event));
+  getView.mockClear();
+
+  send({ type: 'loop-changed', loop: { startBeat: 4, endBeat: 8 } });
+  expect(result.current.view?.loop).toEqual({ startBeat: 4, endBeat: 8, enabled: true });
+  send({ type: 'advancing', startSeconds: 3.5, positionSeconds: 3.5, latencySeconds: 0 });
+  act(() => { jest.advanceTimersByTime(1000); }); // from beat 7 two beats on, and round at 8
+  expect(result.current.playhead.get()).toBeCloseTo(5, 1);
+
+  send({ type: 'loop-changed', loop: null });
+  expect(result.current.view?.loop).toEqual({ startBeat: 4, endBeat: 8, enabled: false });
+  expect(getView).not.toHaveBeenCalled();
+  unmount();
+});
+
 it('a line that is made while the song plays has the delay at once', async () => {
   const { electronAPI } = window as unknown as { electronAPI: { arrangement: { getView: () => Promise<{ ok: true; data: object }> } } };
   const { data } = await electronAPI.arrangement.getView();

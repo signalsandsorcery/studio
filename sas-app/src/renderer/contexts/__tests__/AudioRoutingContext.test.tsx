@@ -90,7 +90,6 @@ describe('AudioRoutingContext', () => {
 
       expect(result.current.config).toBeDefined();
       expect(result.current.setOutputPair).toBeDefined();
-      expect(result.current.setOutputDevice).toBeDefined();
     });
   });
 
@@ -237,65 +236,20 @@ describe('AudioRoutingContext', () => {
       );
       expect(result.current.config.outputPair).toEqual({ left: 3, right: 4 });
     });
-  });
 
-  describe('setOutputDevice', () => {
-    it('should update output device and refresh capabilities', async () => {
+    it('a refused one is kept and says why; without any output there is nothing to say here', async () => {
+      const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
       const { result } = renderHook(() => useAudioRouting(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false);
-      });
-
-      await act(async () => {
-        await result.current.setOutputDevice('new-device-id');
-      });
-
-      expect(mockElectronAPI.audioRouting.getDeviceCapabilities).toHaveBeenCalledWith('new-device-id');
-      expect(mockElectronAPI.audioRouting.applyConfig).toHaveBeenCalledWith(
-        expect.objectContaining({
-          outputDeviceId: 'new-device-id'
-        })
-      );
-    });
-
-    it('keeps the preferred pair when switching to a device without it (interface 3-4 → stereo)', async () => {
-      mockElectronAPI.audioRouting.getConfig.mockResolvedValueOnce({
-        success: true,
-        data: {
-          ...DEFAULT_AUDIO_ROUTING_CONFIG,
-          outputDeviceId: 'test-device-id',
-          outputPair: { left: 3, right: 4 },
-        }
-      });
-
-      const { result } = renderHook(() => useAudioRouting(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false);
-      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      mockElectronAPI.audioRouting.applyConfig.mockResolvedValueOnce({ success: false, error: 'The interface has gone.' });
+      await act(async () => { await result.current.setOutputPair({ left: 3, right: 4 }); });
+      expect(result.current.error).toBe('The interface has gone.');
       expect(result.current.config.outputPair).toEqual({ left: 3, right: 4 });
-
-      mockElectronAPI.audioRouting.getDeviceCapabilities.mockResolvedValueOnce({
-        success: true,
-        data: {
-          deviceId: 'stereo-only-device',
-          name: 'Stereo Only',
-          channelCount: 2,
-          availablePairs: [{ left: 1, right: 2 }],
-        }
-      });
-
-      await act(async () => {
-        await result.current.setOutputDevice('stereo-only-device');
-      });
-
-      expect(mockElectronAPI.audioRouting.applyConfig).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          outputDeviceId: 'stereo-only-device',
-          outputPair: { left: 3, right: 4 },
-        })
-      );
+      mockElectronAPI.audioRouting.applyConfig.mockResolvedValueOnce({ success: false, error: 'Nothing to play on.', cause: 'noOutputDevice' });
+      await act(async () => { await result.current.setOutputPair({ left: 1, right: 2 }); });
+      expect(result.current.error).toBeNull();
+      expect(result.current.config.outputPair).toEqual({ left: 1, right: 2 });
+      quiet.mockRestore();
     });
   });
 });

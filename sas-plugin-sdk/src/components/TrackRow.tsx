@@ -19,6 +19,7 @@ import { TrackMeterStrip } from './TrackMeterStrip';
 import type { TrackLevelsHandle } from '../hooks/useTrackLevels';
 import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote, TrackSoundNotice } from '../types/plugin-sdk.types';
 import type { TrackRowDragProps } from '../hooks/useTrackReorder';
+import { usePhoneWidth } from '../hooks/usePhoneWidth';
 import { useTrackFreeze } from '../hooks/useTrackFreeze';
 import { useRegenerateGuard } from '../hooks/useRegenerateGuard';
 import { VolumeSlider } from './VolumeSlider';
@@ -300,6 +301,7 @@ export function TrackRow({
   // Freeze state lives HERE (the row never unmounts while its drawer does) —
   // shared by the ❄ button below and the drawer's Freeze tab (@since 2.47.0).
   // Inert on hosts without the freeze surface.
+  const phone = usePhoneWidth();
   const freeze = useTrackFreeze(externalFxHost, track.id);
 
   // ❄ is a TOGGLE, not an ornament (@since 3.3.0). It renders on every
@@ -360,6 +362,228 @@ export function TrackRow({
   const borderClass = needsGeneration
     ? 'border-amber-400 animate-notice'
     : 'border-sas-border';
+
+  // The buttons, named: a phone has them in another order than a wide window.
+  const createButton = onGenerate && isGenerating && onStopGenerating ? (
+      <StopGeneratingButton onStop={onStopGenerating} className="w-14 py-0.5 text-xs" />
+    ) : onGenerate && (
+      <button
+        data-testid="sdk-generate-button"
+        onClick={regenerate.request}
+        disabled={!isAuthenticated || isGenerating || !prompt?.trim()}
+        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+          !isAuthenticated || isGenerating
+            ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+            : needsGeneration
+              ? 'bg-amber-500/30 border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-sas-bg animate-notice'
+              : prompt?.trim()
+                ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
+                : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+        }`}
+        title={
+          !isAuthenticated
+            ? 'Please log in'
+            : isGenerating
+              ? 'Generating...'
+              : hasMidi
+                ? 'Regenerate MIDI — replaces the current pattern'
+                : 'Generate MIDI'
+        }
+      >
+        Create
+      </button>
+    );
+  const copyButton = onCopy && (
+      <button
+        data-testid="sdk-copy-button"
+        onClick={onCopy}
+        disabled={!hasMidi || isGenerating}
+        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+          !hasMidi || isGenerating
+            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+        }`}
+        title={hasMidi ? 'Duplicate track with different preset' : 'Generate MIDI first'}
+      >
+        Copy
+      </button>
+    );
+  // Mute stays interactive during generation: users often regenerate
+  // because they dislike the current sound and want to silence the
+  // track while the new MIDI conjures. Solo + the rest stay disabled.
+  const muteButton = (
+      <button
+        data-testid="sdk-mute-button"
+        onClick={onMuteToggle}
+        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+          isMuted
+            ? 'bg-red-600 text-white'
+            : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+        }`}
+        title={isMuted ? 'Unmute track' : 'Mute track'}
+        aria-label={`Mute ${spokenName}`}
+        aria-pressed={isMuted}
+      >
+        M
+      </button>
+  );
+  const deleteButton = onDelete && (
+      <button
+        data-testid="sdk-delete-button"
+        onClick={() => setConfirmDelete(true)}
+        className="text-sas-danger/70 hover:text-sas-danger px-1 py-0.5 transition-colors text-sm"
+        title="Delete track"
+        aria-label={`Delete ${spokenName}`}
+      >
+        x
+      </button>
+    );
+  const shuffleButton = onShuffle && (
+      <button
+        data-testid="sdk-shuffle-button"
+        onClick={onShuffle}
+        disabled={!hasMidi || isGenerating || !!currentInstrumentPluginId}
+        className={`relative w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+          !hasMidi || isGenerating || !!currentInstrumentPluginId
+            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+        }`}
+        title={
+          currentInstrumentPluginId
+            ? 'Shuffle only works with default Surge XT'
+            : hasMidi
+              ? linkedSoundHint
+                ? `Re-roll sound (keep MIDI) — ${linkedSoundHint}`
+                : 'Re-roll sound (keep MIDI)'
+              : 'Generate MIDI first'
+        }
+      >
+        Shuffle
+        {linkedSoundHint && (
+          <span
+            aria-hidden
+            data-testid="sdk-shuffle-linked-marker"
+            className="absolute -top-1 -right-1 text-[8px] leading-none"
+          >
+            🔗
+          </span>
+        )}
+      </button>
+    );
+  const syncButton = onSyncSoundToGroup && (
+      <button
+        data-testid="sdk-sync-sound-button"
+        onClick={onSyncSoundToGroup}
+        disabled={isGenerating}
+        className={`px-1.5 py-0.5 rounded-sm text-xs font-medium transition-colors border whitespace-nowrap ${
+          isGenerating
+            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+        }`}
+        title="Apply THIS part's current sound to all linked parts — use after picking a patch inside the plugin's own editor"
+      >
+        → All
+      </button>
+    );
+  const freezeButton = showFreeze && freezeBadge && (
+      <button
+        data-testid="sdk-track-freeze-badge"
+        aria-label={freezeLabel}
+        disabled={freezeBusy || freezeBlocked || isGenerating}
+        onClick={() => {
+          void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
+        }}
+        className={`px-1 py-0.5 text-xs leading-none rounded-sm self-center transition-colors ${
+          freezeBusy
+            ? 'text-sas-muted/40 cursor-wait animate-pulse'
+            : freeze.error
+              ? 'text-red-400'
+              : freezeBadge === 'frozen'
+                ? 'text-sas-accent hover:bg-sas-accent/10'
+                : freezeBadge === 'live'
+                  ? 'text-sas-muted/50 hover:text-sas-accent hover:bg-sas-accent/10'
+                  : freezeBlocked
+                    ? 'text-amber-400 cursor-not-allowed'
+                    : 'text-amber-400 hover:bg-amber-400/10'
+        }`}
+        title={
+          freezeBusy
+            ? freeze.busy === 'freeze'
+              ? 'Rendering stem… (playback stops while it renders)'
+              : 'Unfreezing…'
+            : freeze.error
+              ? `Freeze failed: ${freeze.error} (click to retry)`
+              : freezeBadge === 'frozen'
+                ? 'Frozen — playing the rendered stem (mixer stays live). Click to unfreeze.'
+                : freezeBadge === 'stale'
+                  ? 'Frozen (stale) — sound edited since the stem rendered. Click to unfreeze, or re-freeze from the drawer.'
+                  : freezeBadge === 'missing'
+                    ? `Frozen — cannot unfreeze: plugin(s) missing on this machine: ${freezeState?.missingDeps.map((d) => d.name).join(', ')}`
+                    : 'Freeze track — renders its sound to a stem so it costs no CPU (playback stops while it renders)'
+        }
+      >
+        {freezeBadge === 'stale' ? '⚠❄' : freezeBadge === 'missing' ? '❄!' : !phone ? '❄' : freezeBadge === 'frozen' ? 'Frozen' : 'Freeze'}
+      </button>
+    );
+  const fxButton = onToggleFxDrawer && (
+      <button
+        data-testid="sdk-fx-button"
+        onClick={onToggleFxDrawer}
+        disabled={isGenerating}
+        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+          isGenerating
+            ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+            : fxTabOpen
+              ? 'bg-sas-accent border-sas-accent text-sas-bg'
+              : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+        }`}
+        title={fxTabOpen ? 'Hide FX controls' : 'Show FX controls'}
+        aria-label={`FX of ${spokenName}`}
+        aria-expanded={fxTabOpen}
+      >
+        FX
+      </button>
+    );
+  const soloButton = (
+      <button
+        data-testid="sdk-solo-button"
+        onClick={onSoloToggle}
+        disabled={isGenerating}
+        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+          isGenerating
+            ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
+            : isSoloed
+              ? 'bg-yellow-500 text-black'
+              : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+        }`}
+        title={isSoloed ? 'Unsolo track' : 'Solo track'}
+        aria-label={`Solo ${spokenName}`}
+        aria-pressed={isSoloed}
+      >
+        S
+      </button>
+  );
+  const soundButton = onToggleDrawer && (
+      <button
+        data-testid="sdk-plugin-button"
+        onClick={onToggleDrawer}
+        disabled={isGenerating}
+        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+          isGenerating
+            ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
+            : soundTabOpen
+              ? 'bg-sas-accent border-sas-accent text-sas-bg'
+              : instrumentMissing
+                ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/40'
+                : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+        }`}
+        title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
+        aria-label={`Sound of ${spokenName}${instrumentMissing ? ' (instrument missing)' : ''}`}
+        aria-expanded={soundTabOpen}
+      >
+        {phone ? 'Sound' : <ChevronDown className="w-3 h-3" strokeWidth={2.5} />}
+      </button>
+    );
 
   return (
     <div
@@ -492,228 +716,18 @@ export function TrackRow({
 
         {/* Right: Button grid (2 rows) - z-30 to stay above generating overlay */}
         <div ref={controlsRef} data-testid="sdk-track-buttons" className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
-          {/* Top row: [Create] [Copy] M x — Create/Copy only shown when handlers provided */}
-          <div className="flex gap-1 items-center">
-            {onGenerate && isGenerating && onStopGenerating ? (
-              <StopGeneratingButton onStop={onStopGenerating} className="w-14 py-0.5 text-xs" />
-            ) : onGenerate && (
-              <button
-                data-testid="sdk-generate-button"
-                onClick={regenerate.request}
-                disabled={!isAuthenticated || isGenerating || !prompt?.trim()}
-                className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-                  !isAuthenticated || isGenerating
-                    ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-                    : needsGeneration
-                      ? 'bg-amber-500/30 border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-sas-bg animate-notice'
-                      : prompt?.trim()
-                        ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
-                        : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-                }`}
-                title={
-                  !isAuthenticated
-                    ? 'Please log in'
-                    : isGenerating
-                      ? 'Generating...'
-                      : hasMidi
-                        ? 'Regenerate MIDI — replaces the current pattern'
-                        : 'Generate MIDI'
-                }
-              >
-                Create
-              </button>
-            )}
-            {onCopy && (
-              <button
-                data-testid="sdk-copy-button"
-                onClick={onCopy}
-                disabled={!hasMidi || isGenerating}
-                className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-                  !hasMidi || isGenerating
-                    ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
-                }`}
-                title={hasMidi ? 'Duplicate track with different preset' : 'Generate MIDI first'}
-              >
-                Copy
-              </button>
-            )}
-            {/* Mute stays interactive during generation: users often regenerate
-                because they dislike the current sound and want to silence the
-                track while the new MIDI conjures. Solo + the rest stay disabled. */}
-            <button
-              data-testid="sdk-mute-button"
-              onClick={onMuteToggle}
-              className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
-                isMuted
-                  ? 'bg-red-600 text-white'
-                  : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
-              }`}
-              title={isMuted ? 'Unmute track' : 'Mute track'}
-              aria-label={`Mute ${spokenName}`}
-              aria-pressed={isMuted}
-            >
-              M
-            </button>
-            {onDelete && (
-              <button
-                data-testid="sdk-delete-button"
-                onClick={() => setConfirmDelete(true)}
-                className="text-sas-danger/70 hover:text-sas-danger px-1 py-0.5 transition-colors text-sm"
-                title="Delete track"
-                aria-label={`Delete ${spokenName}`}
-              >
-                x
-              </button>
-            )}
-          </div>
-          {/* Bottom row: [Shuffle] [FX] Solo [▾] */}
-          <div className="flex gap-1 items-center">
-            {onShuffle && (
-              <button
-                data-testid="sdk-shuffle-button"
-                onClick={onShuffle}
-                disabled={!hasMidi || isGenerating || !!currentInstrumentPluginId}
-                className={`relative w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-                  !hasMidi || isGenerating || !!currentInstrumentPluginId
-                    ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
-                }`}
-                title={
-                  currentInstrumentPluginId
-                    ? 'Shuffle only works with default Surge XT'
-                    : hasMidi
-                      ? linkedSoundHint
-                        ? `Re-roll sound (keep MIDI) — ${linkedSoundHint}`
-                        : 'Re-roll sound (keep MIDI)'
-                      : 'Generate MIDI first'
-                }
-              >
-                Shuffle
-                {linkedSoundHint && (
-                  <span
-                    aria-hidden
-                    data-testid="sdk-shuffle-linked-marker"
-                    className="absolute -top-1 -right-1 text-[8px] leading-none"
-                  >
-                    🔗
-                  </span>
-                )}
-              </button>
-            )}
-            {onSyncSoundToGroup && (
-              <button
-                data-testid="sdk-sync-sound-button"
-                onClick={onSyncSoundToGroup}
-                disabled={isGenerating}
-                className={`px-1.5 py-0.5 rounded-sm text-xs font-medium transition-colors border whitespace-nowrap ${
-                  isGenerating
-                    ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
-                }`}
-                title="Apply THIS part's current sound to all linked parts — use after picking a patch inside the plugin's own editor"
-              >
-                → All
-              </button>
-            )}
-            {showFreeze && freezeBadge && (
-              <button
-                data-testid="sdk-track-freeze-badge"
-                aria-label={freezeLabel}
-                disabled={freezeBusy || freezeBlocked || isGenerating}
-                onClick={() => {
-                  void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
-                }}
-                className={`px-1 py-0.5 text-xs leading-none rounded-sm self-center transition-colors ${
-                  freezeBusy
-                    ? 'text-sas-muted/40 cursor-wait animate-pulse'
-                    : freeze.error
-                      ? 'text-red-400'
-                      : freezeBadge === 'frozen'
-                        ? 'text-sas-accent hover:bg-sas-accent/10'
-                        : freezeBadge === 'live'
-                          ? 'text-sas-muted/50 hover:text-sas-accent hover:bg-sas-accent/10'
-                          : freezeBlocked
-                            ? 'text-amber-400 cursor-not-allowed'
-                            : 'text-amber-400 hover:bg-amber-400/10'
-                }`}
-                title={
-                  freezeBusy
-                    ? freeze.busy === 'freeze'
-                      ? 'Rendering stem… (playback stops while it renders)'
-                      : 'Unfreezing…'
-                    : freeze.error
-                      ? `Freeze failed: ${freeze.error} (click to retry)`
-                      : freezeBadge === 'frozen'
-                        ? 'Frozen — playing the rendered stem (mixer stays live). Click to unfreeze.'
-                        : freezeBadge === 'stale'
-                          ? 'Frozen (stale) — sound edited since the stem rendered. Click to unfreeze, or re-freeze from the drawer.'
-                          : freezeBadge === 'missing'
-                            ? `Frozen — cannot unfreeze: plugin(s) missing on this machine: ${freezeState?.missingDeps.map((d) => d.name).join(', ')}`
-                            : 'Freeze track — renders its sound to a stem so it costs no CPU (playback stops while it renders)'
-                }
-              >
-                {freezeBadge === 'stale' ? '⚠❄' : freezeBadge === 'missing' ? '❄!' : '❄'}
-              </button>
-            )}
-            {onToggleFxDrawer && (
-              <button
-                data-testid="sdk-fx-button"
-                onClick={onToggleFxDrawer}
-                disabled={isGenerating}
-                className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-                  isGenerating
-                    ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-                    : fxTabOpen
-                      ? 'bg-sas-accent border-sas-accent text-sas-bg'
-                      : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
-                }`}
-                title={fxTabOpen ? 'Hide FX controls' : 'Show FX controls'}
-                aria-label={`FX of ${spokenName}`}
-                aria-expanded={fxTabOpen}
-              >
-                FX
-              </button>
-            )}
-            <button
-              data-testid="sdk-solo-button"
-              onClick={onSoloToggle}
-              disabled={isGenerating}
-              className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
-                isGenerating
-                  ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
-                  : isSoloed
-                    ? 'bg-yellow-500 text-black'
-                    : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
-              }`}
-              title={isSoloed ? 'Unsolo track' : 'Solo track'}
-              aria-label={`Solo ${spokenName}`}
-              aria-pressed={isSoloed}
-            >
-              S
-            </button>
-            {onToggleDrawer && (
-              <button
-                data-testid="sdk-plugin-button"
-                onClick={onToggleDrawer}
-                disabled={isGenerating}
-                className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
-                  isGenerating
-                    ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
-                    : soundTabOpen
-                      ? 'bg-sas-accent border-sas-accent text-sas-bg'
-                      : instrumentMissing
-                        ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/40'
-                        : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
-                }`}
-                title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
-                aria-label={`Sound of ${spokenName}${instrumentMissing ? ' (instrument missing)' : ''}`}
-                aria-expanded={soundTabOpen}
-              >
-                <ChevronDown className="w-3 h-3" strokeWidth={2.5} />
-              </button>
-            )}
-          </div>
+          {phone ? (
+            <>
+              <div>{createButton}{muteButton}{soloButton}{fxButton}{shuffleButton}</div>
+              {/* Delete stands last and at the edge, away from what one taps while playing */}
+              <div>{copyButton}{syncButton}{freezeButton}{soundButton}{deleteButton}</div>
+            </>
+          ) : (
+            <>
+              <div className="flex gap-1 items-center">{createButton}{copyButton}{muteButton}{deleteButton}</div>
+              <div className="flex gap-1 items-center">{shuffleButton}{syncButton}{freezeButton}{fxButton}{soloButton}{soundButton}</div>
+            </>
+          )}
         </div>
       </div>
 

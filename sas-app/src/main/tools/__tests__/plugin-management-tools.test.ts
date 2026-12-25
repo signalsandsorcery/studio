@@ -206,6 +206,7 @@ describe('Plugin Management Tools', () => {
       expect(mockSetEnabled).toHaveBeenCalledWith('@signalsandsorcery/stems', true);
       expect(mockSetPersistedEnabled).toHaveBeenCalledWith('@signalsandsorcery/stems', true);
       expect(result.events?.map((e) => e.type)).toEqual(['plugin:enabled']);
+      expect(result.events?.[0]?.payload).toEqual({ pluginId: '@signalsandsorcery/stems', name: 'Stems' });
     });
 
     it('S-600: activates a pending plugin with a fresh host (no "No active PluginHost" for its panel)', async () => {
@@ -254,6 +255,7 @@ describe('Plugin Management Tools', () => {
       expect(mockSetPersistedEnabled).toHaveBeenCalledWith('@signalsandsorcery/stems', false);
       expect(mockActivate).not.toHaveBeenCalled();
       expect(result.events?.map((e) => e.type)).toEqual(['plugin:disabled']);
+      expect(result.events?.[0]?.payload).toEqual({ pluginId: '@signalsandsorcery/stems', name: 'Stems' });
     });
 
     it('refuses to disable a non-enabled plugin (prereq blocks)', async () => {

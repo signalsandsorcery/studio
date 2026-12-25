@@ -11,6 +11,7 @@ import type { CoreSceneContractView } from '../../shared/types/core-scene-contra
  */
 
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
+import { isFingerPage, useFingerPage } from '../utils/fingerPage';
 import { whenQuiet } from '../utils/when-quiet';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
 import { subscribePluginPanelRefresh } from '../utils/plugin-panel-refresh';
@@ -111,7 +112,7 @@ import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, silentTracksNotice, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
-import { offerCursor } from '../utils/offer-cursor';
+import { offerCursor, showField } from '../utils/offer-cursor';
 
 /** A scene was chosen while the project changed underneath, as when it was still opening. */
 const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
@@ -417,6 +418,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
   const [isDeviceDropdownOpen, setIsDeviceDropdownOpen] = useState(false);
   const deviceDropdownRef = useRef<HTMLDivElement>(null);
+  const fingerPage = useFingerPage();
   const contractInputRef = useRef<HTMLInputElement>(null);
 
   // External plugins — loaded dynamically from ~/.signals-and-sorcery/plugins/.
@@ -539,8 +541,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (!isExpanded('chords')) toggleSection('chords');
     setTimeout(() => {
       const input = contractInputRef.current;
-      input?.scrollIntoView?.({ block: 'nearest' });
-      input?.focus({ preventScroll: true });
+      if (input) showField(input);
     }, 350);
   }, [isExpanded, toggleSection]);
 
@@ -3101,7 +3102,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         console.warn('[LoopWorkstation] Found ungenerated tracks:', ungeneratedTracks.map(t => t.id));
         window.toast?.warning(
           'Ungenerated Tracks',
-          `${ungeneratedTracks.length} track(s) have prompts but no MIDI: ${trackNames}. Press Enter in each track to generate.`
+          `${ungeneratedTracks.length} track(s) have prompts but no MIDI: ${trackNames}. ${isFingerPage() ? 'Press Create' : 'Press Enter'} in each track to generate.`
         );
         // Don't block playback, just warn
       }
@@ -3599,10 +3600,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
     setContractFailure(null);
     setGeneratingContractScenes(prev => new Set(prev).add(contractSceneId));
+    const sendKey = isFingerPage() ? 'Send' : 'Enter'; // A phone's keyboard has no Enter that a musician would look for
     const showContractFailure = (message: string, signedOut = false): void => {
       setContractFailure({
         sceneId: contractSceneId,
-        message: signedOut ? 'Sign in again and press Enter.' : message,
+        message: signedOut ? `Sign in again and press ${sendKey}.` : message,
       });
     };
 
@@ -3630,7 +3632,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (window.toast && result.refused !== 'SIGNED_OUT') {
           window.toast.error('Generation Failed', result.error || 'Nothing was made from the description. Try again.');
         }
-        showContractFailure(plainError(result.error, 'Nothing was made from the description. Press Enter to try again.'), result.refused === 'SIGNED_OUT');
+        showContractFailure(plainError(result.error, `Nothing was made from the description. Press ${sendKey} to try again.`), result.refused === 'SIGNED_OUT');
         return;
       }
 
@@ -4052,7 +4054,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         {storeRecordingLabInRenderer() && <RecordedClipsFreezeConfirm />}
 
         {/* Wrapper for non-Scenes sections. */}
-        <div className="flex-1 min-h-0 flex flex-col relative">
+        <div className="flex-1 min-h-[var(--sas-panel-rail-min-h)] flex flex-col relative">
           {/* Panel rail — THE scroller for every non-Scenes section.
               13 builtin panels + Contract can stack taller than the column;
               before this existed their headers overflowed `.accordion-container`
@@ -4151,7 +4153,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 placeholder={contractUnavailable ? `Contract description unavailable (${activeContractView?.status})` : 'Describe your scene (e.g. dark drum & bass, 174 BPM)'}
                 disabled={contractInputLocked || contractUnavailable}
                 data-testid="contract-description-input"
-                className={`flex-1 min-w-0 px-2 py-1.5 sm:py-1 text-base sm:text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none ${
+                className={`scroll-mt-10 scroll-mb-11 flex-1 min-w-0 px-2 py-1.5 sm:py-1 text-base sm:text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none ${
                   contractInputLocked ? 'opacity-50 cursor-not-allowed pointer-events-none' : ''
                 }`}
               />
@@ -4182,7 +4184,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             )}
             {!synthSceneContext?.hasContract && !contractInputLocked && !contractUnavailable && (
               <p className="px-2 text-xs text-sas-muted">
-                Describe the mood, genre or tempo, then press Enter to set the key, chords and tempo.
+                Describe the mood, genre or tempo, then press {fingerPage ? 'Send' : 'Enter'} to set the key, chords and tempo.
               </p>
             )}
 
@@ -4435,8 +4437,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         <DesktopMetronomeToggle />
         {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
             editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
-        {/* Center: Play button (absolutely positioned for true centering) */}
-        <div className="absolute left-1/2 -translate-x-1/2">
+        {/* Center: Play button (absolutely positioned for true centering; on a phone between its neighbours, which leave no room for that) */}
+        <div className="relative mx-auto sm:mx-0 sm:absolute sm:left-1/2 sm:-translate-x-1/2">
           {(() => {
             // Use deck state if available, otherwise fall back to local state
             const isDeckPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
@@ -4455,7 +4457,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 data-testid="deck-play-button"
                 onClick={handlePlayPause}
                 disabled={isDeckLoading || renderLockState.blocksPlayback || freezeBlocksPlay}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors ${
                   isDeckLoading || renderLockState.blocksPlayback || freezeBlocksPlay
                     ? 'bg-sas-accent/60 text-sas-bg cursor-wait'
                     : isVisuallyDisabled

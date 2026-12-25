@@ -61,9 +61,6 @@ jest.mock('../../store/hooks', () => ({
   useAppDispatch: jest.fn(() => jest.fn())
 }));
 jest.mock('../../../music-engine/services/chord-progression-generator');
-jest.mock('../../services/apiKeyValidator', () => ({
-  APIKeyValidator: jest.fn()
-}));
 jest.mock('../../contexts/ToastContext', () => ({
   useToast: jest.fn(() => ({
     toasts: [],

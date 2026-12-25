@@ -1273,6 +1273,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getRecordingLatencyOffset: () =>
       ipcRenderer.invoke('audioDevice:getRecordingLatencyOffset') as Promise<{
         samples: number;
+        measureAgain?: boolean;
         error?: string;
       }>,
     setRecordingLatencyOffset: (samples: number) =>
@@ -1462,6 +1463,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('audioRouting:applyConfig', config) as Promise<{
         success: boolean;
         error?: string;
+        /** What the engine refused for, where the app knows it (services/engine-refusal.ts). */
+        cause?: string;
       }>,
     /**
      * Get current audio routing configuration from store
@@ -2809,6 +2812,8 @@ export interface ElectronAPI {
     onInputDeviceChanged: (callback: (deviceId: string) => void) => (() => void);
     getRecordingLatencyOffset: () => Promise<{
       samples: number;
+      /** The saved value was measured with an older engine that placed recordings late on this system. */
+      measureAgain?: boolean;
       error?: string;
     }>;
     setRecordingLatencyOffset: (samples: number) => Promise<{
@@ -2916,6 +2921,7 @@ export interface ElectronAPI {
     applyConfig: (config: import('../shared/types/audio-routing.types').AudioRoutingConfig) => Promise<{
       success: boolean;
       error?: string;
+      cause?: string;
     }>;
     getConfig: () => Promise<{
       success: boolean;

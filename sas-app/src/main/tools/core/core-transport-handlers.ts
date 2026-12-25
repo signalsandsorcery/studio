@@ -27,8 +27,8 @@ import type { Remediation } from '../../../shared/types/tool-result';
 import { makeDomainEvent, type DomainEvent } from '../../../shared/types/domain-events';
 import { mkRemediation, engineFailureRemediation } from '../../services/next-steps-engine';
 import { startAsyncJob } from '../../services/async-job-helper';
-import { isHandoffBusy } from '../../../audio-engine/engine-busy';
-import { handoffBusyRemediation } from '../lib/play-takeover-remediation';
+import { startWait } from '../../../audio-engine/engine-busy';
+import { startWaitRemediation } from '../lib/play-takeover-remediation';
 import { isPlayCancelled, playCancelledRemediation, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE } from '../../services/play-cancelled';
 import { corePackageWriteRefusal } from '../../services/core-package-guard';
 import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, trialRenderFolderRefusal } from '../../services/trial-core-guards';
@@ -143,10 +143,11 @@ function refuse(action: string, code: string, message: string, retryable = false
 
 /** A core refusal in the core's own words (a KI note appended where one names it). */
 function coreRefusal(action: string, f: Failure, note?: string): OperationResult {
-  // S-675 (core S-672 / S-673, KI-75): a play that met a playback handoff under way: retry in a moment (not a plugin).
-  if (isHandoffBusy(f)) {
-    const remediation = handoffBusyRemediation();
-    return { ...refuse(action, f.errorCode, remediation.reason, true, { why: 'handoff' }), remediation };
+  // A play that met a playback handoff, or sounds that are still loading: retry in a moment (not a plugin).
+  const wait = startWait(f);
+  if (wait) {
+    const remediation = startWaitRemediation(wait);
+    return { ...refuse(action, f.errorCode, wait.reason, true, { why: wait.why }), remediation };
   }
   // S-761 (core S-716): a held play cancelled: plain words; the core's own message (which names the cause) is kept
   // beside them. The remediation never asks for an automatic retry (red team F3).
@@ -546,7 +547,7 @@ async function applyLoop(action: string, t: CoreArrangementTarget, startBeat: nu
       ? null
       : { startFrame: Math.max(0, Math.round(startBeat * fpb)), endFrame: Math.min(songEnd, Math.round(endBeat * fpb)) };
   if (range && range.endFrame <= range.startFrame) return invalid(action, 'The loop must end after it starts, inside the arrangement.');
-  const r = await coreArrangementSetLoop(t.arrangementId, range);
+  const r = await coreArrangementSetLoop(t.arrangementId, range, fpb);
   if (!r.ok) return coreRefusal(action, r);
   const after = await coreArrangementState();
   const view = after.ok ? loopView(t.doc, after.data, songEnd) : { looping: r.data.looping };

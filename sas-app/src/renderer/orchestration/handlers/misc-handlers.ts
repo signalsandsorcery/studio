@@ -94,12 +94,12 @@ export const handleAudioRoutingApplied: Handler<'audio-routing:applied'> = (
 
 export const handlePluginEnabled: Handler<'plugin:enabled'> = (event, ctx) => {
   if (event.provenance === 'user') return;
-  ctx.toast({ type: 'success', title: 'Plugin enabled', message: event.payload.pluginId });
+  ctx.toast({ type: 'success', title: 'Plugin enabled', message: event.payload.name ?? event.payload.pluginId });
 };
 
 export const handlePluginDisabled: Handler<'plugin:disabled'> = (event, ctx) => {
   if (event.provenance === 'user') return;
-  ctx.toast({ type: 'info', title: 'Plugin disabled', message: event.payload.pluginId });
+  ctx.toast({ type: 'info', title: 'Plugin disabled', message: event.payload.name ?? event.payload.pluginId });
 };
 
 export const handlePluginDataChanged: Handler<'plugin:data-changed'> = (

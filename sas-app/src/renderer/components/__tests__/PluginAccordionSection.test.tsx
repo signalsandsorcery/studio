@@ -141,7 +141,7 @@ describe('PluginAccordionSection', () => {
   it('opens for a panel that asks late, and never folds a section the musician opened meanwhile', () => {
     const asks: Array<() => void> = [];
     const plugin = makePlugin({
-      getUIComponent: (() => (props: PluginUIProps): React.ReactElement => {
+      getUIComponent: (() => function Asks(props: PluginUIProps): React.ReactElement {
         asks.push(() => props.onExpandSelf?.());
         return <div />;
       }) as unknown as GeneratorPlugin['getUIComponent'],

@@ -9,7 +9,8 @@ import { clockLag } from './browserFade';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
-import { panelFxLatency, type PanelFx } from './browserPanelFx';
+import { loadFxRack } from './browserFxRack';
+import { panelFxLatency, toRackFx, type PanelFx } from './browserPanelFx';
 import type { BusClock, BusShape } from './browserBusShape';
 import { BUS_SHAPE_WORKLET } from './browserWorklets';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
@@ -93,6 +94,8 @@ export class BrowserMixer {
   private wanted: Promise<void> | null = null;
   /** The connection is back: what could not be shaped without it is shaped now. */
   private readonly online = (): void => {
+    // A chain that waits for the effects' program asks for it again.
+    this.applyFx();
     if (this.shaping) return;
     for (const [id, bus] of this.buses) this.shape(id, bus);
     for (const id of this.inputs.keys()) this.applyLane(id);
@@ -271,6 +274,17 @@ export class BrowserMixer {
         return true;
       });
     }
+  }
+
+  /**
+   * When the effects that a program of their own plays (delay, chorus, filter, drive, tremolo) are in the sound, or
+   * cannot be (false): before a mix is made into a file. A mix without them waits for nothing.
+   */
+  async effectsReady(): Promise<boolean> {
+    const { ctx } = this;
+    const chains = [...Array.from(this.trackFx.values(), ({ fx }) => fx), ...Array.from(this.states.values(), ({ fx }) => fx ?? [])];
+    if (!ctx || !chains.some((fx) => fx.some((one) => toRackFx(one) !== null))) return true;
+    return loadFxRack(ctx).then(() => true, () => false);
   }
 
   /** When every curve asked for so far is in the sound, or cannot be (false): before a song starts. */

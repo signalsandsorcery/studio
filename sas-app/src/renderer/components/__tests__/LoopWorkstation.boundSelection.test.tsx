@@ -42,7 +42,6 @@ jest.mock('../../store/hooks', () => ({
   })),
   useAppDispatch: jest.fn(() => jest.fn()),
 }));
-jest.mock('../../services/apiKeyValidator', () => ({ APIKeyValidator: jest.fn() }));
 
 jest.mock('../../contexts/AudioRoutingContext', () => ({
   useAudioRouting: jest.fn(() => ({

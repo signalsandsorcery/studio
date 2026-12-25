@@ -28,7 +28,7 @@ export function panelFromMain(pluginId: string, main: Main): void {
     Panel = component as ComponentType<PluginUIProps>;
   } catch (error) {
     const why = `This panel can't be shown: ${error instanceof Error ? error.message : String(error)}`;
-    Panel = () => React.createElement('p', { className: 'p-3 text-xs text-red-400', 'data-testid': 'panel-not-shown' }, why);
+    Panel = function NotShown() { return React.createElement('p', { className: 'p-3 text-xs text-red-400', 'data-testid': 'panel-not-shown' }, why); };
   }
   (globalThis as unknown as Record<string, unknown>)[`SASPlugin_${sanitizePluginId(pluginId)}`] = { Panel };
 }

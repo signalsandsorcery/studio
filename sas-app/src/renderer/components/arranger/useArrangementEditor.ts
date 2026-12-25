@@ -147,6 +147,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   const [prep, setPrep] = useState<PrepProgress | null>(null);
   const [starting, setStarting] = useState(false);
   // S-217 (D-092): the playhead resyncs to the engine's real position (one read at a time).
+  /** Where this page itself sent the engine: the line is there already, and the engine's word for it is dropped. */
+  const ownMovesRef = useRef<number[]>([]);
   const playhead = useMemo(
     () =>
       createPlayheadStore(120, undefined, async () => {
@@ -322,13 +324,20 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         if (!v) return;
         if (e.type === 'build-progress') setView(patchView((cur) => ({ ...cur, buildProgress: { planId: e.planId, done: e.done, total: e.total } })));
         else if (e.type === 'built') void reload();
-        // S-178: the ruler loop moved (an agent's arrangement_set_loop too) — the markers follow.
-        else if (e.type === 'loop-changed') void reload();
+        // The markers and the running line follow the loop; the rest of the view is as it was.
+        else if (e.type === 'loop-changed') {
+          const { loop } = e;
+          playhead.setLoop(loop);
+          setView(patchView((cur) => ({ ...cur, loop: loop ? { ...loop, enabled: true } : cur.loop && { ...cur.loop, enabled: false } })));
+        }
         // S-176: Play waits for the arrangement's prep — say what's happening; it starts by itself.
         // S-245: the arrangement's audio started moving — the line starts here, drawn where it is heard.
         else if (e.type === 'advancing') {
           playhead.setLatency(e.latencySeconds);
           playhead.startAt(e.positionSeconds, e.startSeconds);
+        } else if (e.type === 'moved') {
+          const own = ownMovesRef.current.shift();
+          if (own === undefined || Math.abs(own - e.positionSeconds) > 0.001) playhead.report(e.positionSeconds);
         } else if (e.type === 'latency') {
           playhead.setLatency(e.latencySeconds);
         } else if (e.type === 'play-pending') {
@@ -563,7 +572,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       async (returnToStart = false): Promise<void> => {
         if (!api) return;
         setPlayPending(false); // Stop cancels a queued Play
-        unwrap(await api.stop(returnToStart));
+        if (returnToStart) ownMovesRef.current = [...ownMovesRef.current.slice(-3), 0];
+        if (unwrap(await api.stop(returnToStart)) === null) ownMovesRef.current = [];
         playhead.setPlaying(false);
         if (returnToStart) playhead.report(0);
         const v = viewRef.current;
@@ -578,7 +588,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         endedAtRef.current = -Infinity;
         const seconds = Math.max(0, (beat * 60) / v.bpm);
         playhead.report(seconds);
-        unwrap(await api.seek(seconds));
+        ownMovesRef.current = [...ownMovesRef.current.slice(-3), seconds];
+        if (unwrap(await api.seek(seconds)) === null) ownMovesRef.current = [];
       },
       [api, unwrap, playhead]
     ),

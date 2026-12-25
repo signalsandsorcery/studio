@@ -121,9 +121,11 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
       // neither by import nor by pack, so it reports no origin (SDK 3.18.0).
       const libraryFiles = new Set((all ?? []).map((s: DbSample): string => s.filePath));
 
-      return samples.map((s: DbSample): PluginSampleInfo =>
+      // A file the user brought in is kept in the project, not in the library, and is listed with it.
+      const { projectSamplesListed } = await import('../core-project-samples');
+      return [...samples.map((s: DbSample): PluginSampleInfo =>
         toPluginSampleInfo(s, !!s.originalPath && libraryFiles.has(s.originalPath))
-      );
+      ), ...await projectSamplesListed(filter)];
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new PluginError('ENGINE_ERROR', `Failed to get samples: ${msg}`);

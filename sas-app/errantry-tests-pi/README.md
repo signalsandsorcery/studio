@@ -201,7 +201,7 @@ npm run test:errantry-pi:diff -- \
 
 Negative friction deltas = the chat-plugin's tool surface got more legible. 🟢 / 🔴 emoji flag improvements / regressions per test.
 
-**Pairing with the CLI suite:** changes that affect tool descriptions or error envelopes (i.e. anything inside `src/main/tools/*` or `ToolRegistry`) impact **both** surfaces — run both diffs. Changes inside `sas-cli/src/commands/*` or `sas-chat-plugin/` are surface-specific.
+**Pairing with the CLI suite:** changes that affect tool descriptions or error envelopes (i.e. anything inside `src/main/tools/*` or `ToolRegistry`) impact **both** surfaces — run both diffs. Changes inside `sas-app/cli` or `sas-chat-plugin/` are surface-specific.
 
 ## Reading a failure
 

@@ -2,6 +2,7 @@
 import { getSharedEngine } from '../../audio-engine/engine-client';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
+import { markRecordingOffset } from './recording-offset-mark';
 import { getCurrentCoreProject } from './core-project-state';
 import { captureCoreOperationGuard, composeCoreOperationGuards, currentCoreOperationGuard, runInCoreOperationGuard, CoreOperationCancelledError } from './core-operation-guard';
 
@@ -52,6 +53,7 @@ export async function setCoreRecordingLatency(params: Record<string, unknown>): 
       throw new RecordingLatencyError('INVALID_ENGINE_RESPONSE', 'The engine did not confirm durable recording latency.', details);
     }
     details = { applied: true, persisted: true };
+    await markRecordingOffset();
     current();
     const readback = await peer.getOnce();
     current();

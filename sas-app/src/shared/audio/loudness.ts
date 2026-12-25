@@ -125,6 +125,11 @@ export const BETWEEN: readonly Float64Array[] = [1, 2, 3].map((place) => Float64
   return (Math.sin(Math.PI * x) / (Math.PI * x)) * (0.5 + 0.5 * Math.cos((Math.PI * x) / PEAK_REACH));
 }));
 
+/** No value between two samples is further from the largest sample around it than this factor; a little more, for the rounding. */
+export const FURTHEST = 1.001 * Math.max(...BETWEEN.map((taps) => taps.reduce((sum, tap) => sum + Math.abs(tap), 0)));
+/** So many samples are looked at together, to see whether they are too quiet for a peak. */
+export const STRETCH = 32;
+
 /** The highest level the sound reaches, also between its samples (four times oversampled), in dBTP. Null in silence. */
 export function truePeakDb(channels: readonly ArrayLike<number>[]): number | null {
   let peak = 0;
@@ -132,11 +137,17 @@ export function truePeakDb(channels: readonly ArrayLike<number>[]): number | nul
     for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
   }
   if (peak === 0) return null;
-  // Between two samples it can be higher only where they are near the peak already.
-  const near = peak / 2;
   for (const x of channels) {
     for (let i = 0; i < x.length; i++) {
-      if (Math.abs(x[i]) < near && Math.abs(x[i + 1] ?? 0) < near) continue;
+      if (i % STRETCH === 0) {
+        let largest = 0;
+        const until = Math.min(x.length, i + STRETCH + PEAK_REACH);
+        for (let n = Math.max(0, i - PEAK_REACH); n < until; n++) largest = Math.max(largest, Math.abs(x[n]));
+        if (largest * FURTHEST <= peak) {
+          i += STRETCH - 1;
+          continue;
+        }
+      }
       for (const taps of BETWEEN) {
         let y = 0;
         for (let t = 0; t < taps.length; t++) y += taps[t] * (x[i + PEAK_REACH - t] ?? 0);

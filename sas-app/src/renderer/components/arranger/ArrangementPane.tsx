@@ -15,7 +15,7 @@
  * compose mode and names the layers that instance plays (§4.5).
  */
 import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, type Op } from '@signalsandsorcery/arranger-contract';
-import { ArrangerTimeline, saveToLibraryOps, type ArrangerTheme } from '@signalsandsorcery/arranger-ui';
+import { ArrangerTimeline, saveToLibraryOps, type ArrangerEditState, type ArrangerTheme, type ArrangerTimelineHandle } from '@signalsandsorcery/arranger-ui';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 
 import { useDeck } from '../../contexts/DeckContext';
@@ -25,9 +25,11 @@ import { useArrangementClipboard, useSessionTool } from './useArrangementClipboa
 import { useArrangementEditor } from './useArrangementEditor';
 import { KickLevelsControl } from './KickLevels';
 import { AssignTakesControl } from './AssignTakes';
+import { FingerTools } from './FingerTools';
 import { TransitionsTab } from './TransitionsTab';
 import { LyricsTab } from './lyrics/LyricsTab';
 import { useSongHasWords } from './lyrics/useSongHasWords';
+import { useFingerPage } from '../../utils/fingerPage';
 import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../../shared/types/freeze-operation.types';
 import { useLanePeaks } from './useLanePeaks';
@@ -53,6 +55,7 @@ export interface ArrangementPaneProps {
 /** The app palette (tailwind sas-* tokens) over the editor's default theme. */
 /** The editor's corner Select / Draw button and its notice line, in the app's look. */
 const ARRANGER_CLASSNAMES = {
+  root: 'arranger-timeline',
   toolToggle: 'text-[11px] uppercase tracking-wider',
   notice: 'text-[11px]',
 };
@@ -83,6 +86,8 @@ const THEME: Partial<ArrangerTheme> = {
   accent: '#6AF2C5',
   playhead: '#6AF2C5',
 };
+/** Rows a finger can hit, and a narrower column of names. */
+const FINGER_THEME: Partial<ArrangerTheme> = { ...THEME, rowHeight: 40, groupHeight: 30, rulerHeight: 28, stripHeight: 40, gutterWidth: 112 };
 
 function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -107,6 +112,10 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [clipboard, setClipboard] = useArrangementClipboard(boundProjectId, (label: string) => setClipNotice(`Copied by an agent: ${label}`));
   const [tool, setTool] = useSessionTool();
+  const finger = useFingerPage();
+  const timeline = useRef<ArrangerTimelineHandle>(null);
+  const [edit, setEdit] = useState<ArrangerEditState | null>(null);
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     if (!clipNotice) return undefined;
     const timer = setTimeout(() => setClipNotice(null), 4000);
@@ -556,7 +565,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </button>
           </Empty>
         ) : (
+          <div className={`flex-1 min-h-0 flex flex-col ${finger ? 'landscape:flex-row' : ''}`}>
           <ArrangerTimeline
+            ref={timeline}
             doc={shownDoc ?? doc}
             catalog={view.catalog}
             onOps={onOps}
@@ -589,11 +600,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             onClipboardChange={setClipboard}
             onNotice={setClipNotice}
             classNames={ARRANGER_CLASSNAMES}
-            theme={THEME}
-            style={{ flex: 1, minHeight: 0 }}
+            theme={finger ? FINGER_THEME : THEME}
+            {...(finger ? { touchLayout: true, paletteOpen: adding, onPaletteOpenChange: setAdding, onEditStateChange: setEdit } : {})}
+            style={{ flex: 1, minWidth: 0, minHeight: 0 }}
           />
+          {finger && <FingerTools edit={edit} run={(action): void => timeline.current?.run(action)} onAdd={(): void => setAdding(true)} />}
+          </div>
         )}
-        {view && doc && total === 0 && <div className="px-3 py-1 text-[11px] text-sas-muted">Drag a scene from the palette onto the timeline.</div>}
+        {view && doc && total === 0 && <div className="px-3 py-1 text-[11px] text-sas-muted">{finger ? 'Press Add to put a scene on the timeline.' : 'Drag a scene from the palette onto the timeline.'}</div>}
       </div>
     </div>
   );

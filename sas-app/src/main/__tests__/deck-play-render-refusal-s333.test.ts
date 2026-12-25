@@ -115,8 +115,8 @@ describe('calmStartRefusal', () => {
   it('S-675: the engine core\'s playback handoff (ENGINE_BUSY, details.why "handoff") is not "a plugin is loading"', () => {
     const handoff: Reply = { ok: false, error: 'deck.play refused: a playback handoff is under way; retry', errorCode: 'ENGINE_BUSY', details: { retryable: true, details: { why: 'handoff' } } };
     expect(calmStartRefusal(handoff)).toEqual({ success: false, error: HANDOFF_BUSY_REFUSED_MESSAGE, code: ENGINE_BUSY_HANDOFF });
-    // Any other busy refusal (the legacy engine's, D-418) keeps the plugin words.
-    expect(calmStartRefusal({ ok: false, error: 'busy', errorCode: 'ENGINE_BUSY', retryable: true })).toEqual({ success: false, error: PLUGIN_BUSY_REFUSED_MESSAGE, code: 'ENGINE_BUSY_PLUGIN_LOADING' });
+    // A busy engine that names no plugin is not said to load one.
+    expect(calmStartRefusal({ ok: false, error: 'busy', errorCode: 'ENGINE_BUSY', retryable: true })?.error).not.toMatch(/plugin/i);
   });
 });
 

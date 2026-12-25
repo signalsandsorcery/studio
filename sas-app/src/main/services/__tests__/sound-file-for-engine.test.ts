@@ -1,0 +1,92 @@
+/** @jest-environment node */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+let userData: string;
+const decoded: string[] = [];
+jest.mock('../../../shared/paths', () => ({ getConsistentUserDataPath: (): string => userData }));
+jest.mock('../audio-tool-installer', () => ({ AudioToolInstallerService: { getBinaryPath: () => 'the-tool' } }));
+jest.mock('../arranger/audio-tool-master', () => ({
+  ...(jest.requireActual('../arranger/audio-tool-master') as object),
+  // The tool: a WAV beside the file, or its sentence.
+  runAudioTool: async (tool: { command: string }, args: string[]) => {
+    const [what, , input, , output] = args;
+    if (tool.command !== 'the-tool' || what !== 'decode') throw Error(`asked for ${tool.command} ${what}`);
+    decoded.push(input);
+    const sound = fs.readFileSync(input, 'utf8');
+    if (sound === 'broken') return { code: 1, stdout: '', stderr: '{"type":"error","code":"INVALID_INPUT","message":"\\"hat.flac\\" is damaged at 1.5 seconds."}', timedOut: false, aborted: false };
+    fs.writeFileSync(output, `wav of ${sound}`);
+    return { code: 0, stdout: '{}', stderr: '', timedOut: false, aborted: false };
+  },
+}));
+
+import { soundFileForEngine, withEngineSounds } from '../sound-file-for-engine';
+
+describe('a sound file for the engine', () => {
+  let hat: string;
+  beforeEach(() => {
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'sounds-'));
+    hat = path.join(userData, 'hat.FLAC');
+    fs.writeFileSync(hat, 'one');
+    decoded.length = 0;
+  });
+  afterEach(() => fs.rmSync(userData, { recursive: true, force: true }));
+
+  it('a FLAC is a WAV, written once for each state of the file, also when two ask at the same time', async () => {
+    const [first, same] = await Promise.all([soundFileForEngine(hat), soundFileForEngine(hat)]);
+    expect(path.extname(first)).toBe('.wav');
+    expect(fs.readFileSync(first, 'utf8')).toBe('wav of one');
+    expect([same, await soundFileForEngine(hat), decoded.length]).toEqual([first, first, 1]);
+    fs.writeFileSync(hat, 'another');
+    expect(fs.readFileSync(await soundFileForEngine(hat), 'utf8')).toBe('wav of another');
+  });
+
+  it('other files stay as they are, and a FLAC that is not there is for its reader to say', async () => {
+    expect(await soundFileForEngine('/x/kick.wav')).toBe('/x/kick.wav');
+    expect(await soundFileForEngine('/x/none.flac')).toBe('/x/none.flac');
+    expect(decoded).toEqual([]);
+  });
+
+  it('a damaged FLAC is refused in the tool\'s words, and asked again next time', async () => {
+    fs.writeFileSync(hat, 'broken');
+    await expect(soundFileForEngine(hat)).rejects.toThrow('"hat.flac" is damaged at 1.5 seconds.');
+    await expect(soundFileForEngine(hat)).rejects.toThrow('is damaged');
+    expect(decoded.length).toBe(2);
+  });
+
+  it('a WAV that nobody used for a day goes when the next is written', async () => {
+    const old = await soundFileForEngine(hat);
+    const recent = path.join(path.dirname(old), 'recent.wav');
+    fs.writeFileSync(recent, '');
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    fs.utimesSync(old, before, before);
+    fs.writeFileSync(hat, 'new');
+    await soundFileForEngine(hat);
+    expect([fs.existsSync(old), fs.existsSync(recent)]).toEqual([false, true]);
+  });
+
+  it('what an earlier run left is gone with the first sound of the next, a WAV too', async () => {
+    const [old, recent] = [await soundFileForEngine(hat), path.join(userData, 'audio', 'decoded', 'recent.wav')];
+    fs.writeFileSync(recent, '');
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    fs.utimesSync(old, before, before);
+    await jest.isolateModulesAsync(async () => {
+      const again = await import('../sound-file-for-engine');
+      expect(await again.soundFileForEngine('/x/kick.wav')).toBe('/x/kick.wav');
+      for (let i = 0; i < 100 && fs.existsSync(old); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect([fs.existsSync(old), fs.existsSync(recent)]).toEqual([false, true]);
+  });
+
+  it('every engine call that takes a sound gets the WAV: a clip, an import, a drum, each zone of an instrument', async () => {
+    const wav = await soundFileForEngine(hat);
+    expect(await withEngineSounds('audio.import', { filePath: hat })).toEqual({ filePath: wav });
+    expect(await withEngineSounds('audio.addClip', { trackId: 't', filePath: hat, position: 1 })).toEqual({ trackId: 't', filePath: wav, position: 1 });
+    expect(await withEngineSounds('sampler.setSingleSound', { samplePath: hat })).toEqual({ samplePath: wav });
+    expect(await withEngineSounds('sampler.setMultiZone', { zones: [{ samplePath: hat, rootKey: 60 }, { samplePath: '/x/a.wav', rootKey: 72 }] }))
+      .toEqual({ zones: [{ samplePath: wav, rootKey: 60 }, { samplePath: '/x/a.wav', rootKey: 72 }] });
+    expect(await withEngineSounds('project.save', { filePath: hat })).toEqual({ filePath: hat });
+  });
+});

@@ -649,14 +649,17 @@ button:not(:disabled):active {
  */
 :root {
   --sas-panel-focus-min-h: min(max(320px, 50%), 100%);
+  /* What the panels keep beside an open list of scenes, however little room there is. */
+  --sas-panel-rail-min-h: 200px;
 }
 
 /* Accordion container - flex column that fills available space.
-   NOT the scroller: it pins the Scenes section at the top and hands the rest
-   of the column to `accordion-panel-rail`, which scrolls (see
-   LoopWorkstation). Keep `overflow-hidden` here. */
+   It pins the Scenes section at the top and hands the rest of the column to
+   `accordion-panel-rail`, which scrolls (see LoopWorkstation). Only where the
+   column is too short for the open Scenes and the panels' least height, as
+   beside an open arranger, does it scroll itself. */
 .accordion-container {
-  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-hidden;
+  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-x-hidden overflow-y-auto;
 }
 
 /* =================================
@@ -807,6 +810,39 @@ button:not(:disabled):active {
 
 /* Phones (<sm) */
 @media (max-width: 639px) {
+  /* Whatever has no size of its own below is big enough for a finger. The timeline has rows of its own height. */
+  :where(:is(button, select, summary, a[role="button"]):not(.arranger-timeline *)) {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  /* Safari gives a selector its own height, whatever is asked for, unless the page draws it. */
+  select:not(.arranger-timeline *) {
+    appearance: none;
+    padding-right: 20px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23AAB8C7' stroke-width='1.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
+    background-size: 10px 6px;
+  }
+
+  :where(button:not(.arranger-timeline *):has(> svg:only-child)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* An iPhone zooms the page into a field with smaller letters than these, and stays there. */
+  input:is([type="text"], [type="search"], [type="number"], [type="email"], :not([type])),
+  textarea {
+    font-size: 16px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 12px;
+  }
+
   /*
    * A track on a phone (TrackRow, so every panel has it): four columns of one width. The description with Create at its
    * end, then name, volume and pan, then the other buttons, all of one height and wide enough for a finger.
@@ -906,6 +942,10 @@ button:not(:disabled):active {
     border-radius: 2px;
   }
 
+  [data-testid="sdk-track-buttons"] [data-testid="sdk-delete-button"] {
+    grid-column: 4;
+  }
+
   [data-testid="sdk-track-buttons"] button:not([class*="border-"]) {
     border-color: #1F2A3A;
   }
@@ -994,9 +1034,30 @@ button:not(:disabled):active {
     white-space: normal;
   }
 
+  /* The amount over the whole width, and the choices side by side under it */
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > input {
+    flex: 1 1 calc(100% - 100px);
+  }
+
+  :is([data-testid="bus-sidechain"], [data-testid="bus-motion"]) > select {
+    flex: 1 1 28%;
+    min-width: 0;
+    height: 40px;
+  }
+
   [data-testid="panel-master-strip"] button {
     min-width: 40px;
     min-height: 40px;
+  }
+
+  /* A long scene name does not push the buttons beside it into a second line. */
+  [data-testid="accordion-header-scenes"],
+  [data-testid="accordion-header-scenes"] span {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The buttons in the title of a panel */
@@ -1018,5 +1079,25 @@ button:not(:disabled):active {
   [data-testid="arrangement-header"] {
     height: auto;
     padding-block: 6px;
+  }
+}
+
+/* A phone on its side has no height for a second line: the Arranger's bar goes on to the right, and the button that closes it stays. */
+@media (min-width: 640px) and (pointer: coarse) {
+  [data-testid="arrangement-header"] {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-testid="arrangement-header"] > * {
+    flex-shrink: 0;
+  }
+
+  [data-testid="arrangement-header"] [data-testid="deck-collapse-arranger"] {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #050608;
+    box-shadow: 12px 0 0 #050608, -4px 0 0 #050608;
   }
 }

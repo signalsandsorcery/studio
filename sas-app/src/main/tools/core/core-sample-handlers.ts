@@ -382,7 +382,7 @@ const trackPlaceAudioClip: Handler = async (params) => {
   const t = await ownedTarget(action, params.trackId);
   if (!t.ok) return t.fail;
   const raw = str(params.filePath);
-  if (!raw) return fail(action, "Requires 'filePath'", 'validation_failed', 'Pass filePath: an audio file (wav, aiff, flac, mp3, ogg).');
+  if (!raw) return fail(action, "Requires 'filePath'", 'validation_failed', 'Pass filePath: an audio file (wav, aiff, flac).');
   const filePath = raw.startsWith('~/') || raw === '~' ? path.join(os.homedir(), raw.slice(1)) : raw;
   let position: number | undefined;
   if (params.position !== undefined && params.position !== null) {

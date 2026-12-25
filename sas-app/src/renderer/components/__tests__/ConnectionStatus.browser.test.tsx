@@ -82,7 +82,8 @@ describe('ConnectionStatus in browser shim mode', () => {
     expect(btn.className).toContain('sm:px-3');
 
     const compactLabel = screen.getByText('Connected');
-    expect(compactLabel.className).toContain('sm:hidden');
+    // On a phone the dot says it; the button's name says it to a screen reader.
+    expect(compactLabel.className).toBe('hidden');
     const desktopLabel = screen.getByText('All Systems Connected');
     expect(desktopLabel.className).toContain('hidden');
     expect(desktopLabel.className).toContain('sm:inline');

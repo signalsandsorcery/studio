@@ -466,12 +466,12 @@ export type AudioDeviceChangedEvent = BaseDomainEvent<
 
 export type PluginEnabledEvent = BaseDomainEvent<
   'plugin:enabled',
-  { pluginId: string }
+  { pluginId: string; /** The panel's name as people see it. */ name?: string }
 >;
 
 export type PluginDisabledEvent = BaseDomainEvent<
   'plugin:disabled',
-  { pluginId: string }
+  { pluginId: string; /** The panel's name as people see it. */ name?: string }
 >;
 
 export type PluginDataChangedEvent = BaseDomainEvent<
