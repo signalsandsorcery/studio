@@ -20,6 +20,7 @@ import type {
 } from '../../../shared/types/user-samples.types';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { StockLibrariesSection } from './StockLibrariesSection';
+import { WebStarterPacksSection } from './WebStarterPacksSection';
 import { plainError } from '../../../shared/plain-error';
 
 function formatBytes(n: number): string {
@@ -142,7 +143,7 @@ export const SampleLibrarySection: React.FC = () => {
   return (
     <div className="space-y-3">
       {/* What's installed of the shipped libraries (+ compact→complete upgrade) */}
-      {!isWeb && <StockLibrariesSection />}
+      {isWeb ? <WebStarterPacksSection /> : <StockLibrariesSection />}
 
       <p className="text-xs text-gray-400">
         Import your own sample packs into the drum and instrument plugins. Imported samples are kept

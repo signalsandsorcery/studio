@@ -7,7 +7,8 @@ import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-clie
 import { browserFill, browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
 import { BrowserChangeEvents } from './browserChangeEvents';
-import { drumFiles } from './browserGrimoireSampler';
+import { auditionGrimoire, drumFiles, refreshStarterPackCatalog } from './browserGrimoireSampler';
+import { BrowserStarterPacks } from './browserStarterPacks';
 import {
   getWebSynthPresetById,
   getWebSynthPresetCategories,
@@ -17,7 +18,6 @@ import {
 import { auditionWebSynthPreset } from './browserPolySynth';
 import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
-import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
 import { copySignInLink, openSignInTab } from './browserSignInTab';
@@ -1128,6 +1128,11 @@ function createBrowserElectronAPI() {
     warn: warnMusician,
   });
   const ownSamples = new BrowserOwnSamples(warnMusician);
+  const starterPacks = new BrowserStarterPacks({
+    loadCatalog: refreshStarterPackCatalog,
+    cache: getBrowserSamplePackCache(),
+    samples,
+  });
   /** A refusal with a code reaches the panel as the desktop's host sends it; anything else is thrown. */
   const asPluginError = (error: unknown): unknown => {
     const envelope = encodePluginErrorForIpc(error);
@@ -2239,8 +2244,11 @@ function createBrowserElectronAPI() {
       copyPendingAuthUrl: async () => copySignInLink(getGatewayBase()),
       ...fallbacks.authExtensions,
     },
-    invoke: async (channel: string, ...args: unknown[]) =>
-      ownSamples.handles(channel) ? ownSamples.invoke(channel, args) : unsupportedOnWeb('Desktop IPC')(),
+    invoke: async (channel: string, ...args: unknown[]) => {
+      if (ownSamples.handles(channel)) return ownSamples.invoke(channel, args);
+      if (starterPacks.handles(channel)) return starterPacks.invoke(channel, args);
+      return unsupportedOnWeb('Desktop IPC')();
+    },
     gateway: {
       getUser: async () => {
         const hdr = await getAuthHeader();
