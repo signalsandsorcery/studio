@@ -5,6 +5,7 @@
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionsMade, TransitionWish } from '../../../shared/types/song-transitions.types';
 import type { ArrangementIpcReply } from '../../../shared/types/arrangement-editor.types';
 import type { OperationResult, ToolInputSchema } from '../../../shared/types/tool-registry.types';
+import { changedWishes } from '../../../shared/sasplay/changed-transitions';
 import { TRANSITION_TYPES, type TransitionType } from '../../../shared/sasplay/song-bridge';
 import { resolveScene } from '../../services/entity-resolver';
 
@@ -32,17 +33,19 @@ OUTPUTS: { changes: { pairs: [{ id, from, to, inSong (how often the song goes th
       'sas run generate_transition_options -p from=Verse -p to=Drop',
       'sas run generate_transition_options -p from=Verse -p to=Drop -p type=breakdown -p bars=4',
       'sas run generate_transition_options -p missing=true -p count=6',
+      'sas run generate_transition_options -p changed=true -p count=2',
     ],
-    description: `Have the account's service make a transition for one way between two scenes, or for every way that has none (missing=true). It is made from the end of the first scene and the start of the second, which are sent without the singing: the tracks of the two voice panels and those with the role vocals. Each one that is made uses up one of the account's transitions for the day, also when it is not taken, and is chosen at once. Without a type the first proposal of list_transition_pairs is made.
-COST: with missing=true pass count, the number that will be made. Without it, or with another number, nothing is made and the answer says how many it would be.
-INPUTS: pair, or from and to; or missing=true with count. type (${TRANSITION_TYPES.join(' | ')}), bars (1, 2 or 4).
+    description: `Have the account's service make a transition for one way between two scenes, for every way that has none (missing=true), or again for every chosen one whose scenes have changed since (changed=true: in its own kind and length; the older ones stay). It is made from the end of the first scene and the start of the second, which are sent without the singing: the tracks of the two voice panels and those with the role vocals. Each one that is made uses up one of the account's transitions for the day, also when it is not taken, and is chosen at once. Without a type the first proposal of list_transition_pairs is made.
+COST: with missing=true or changed=true pass count, the number that will be made. Without it, or with another number, nothing is made and the answer says how many it would be.
+INPUTS: pair, or from and to; or missing=true or changed=true with count. type (${TRANSITION_TYPES.join(' | ')}), bars (1, 2 or 4).
 OUTPUTS: { changes: { made: [{ pair, option }], pairs, missing, left } }. When one fails, those before it stay.`,
     inputSchema: {
       type: 'object',
       properties: {
         ...PAIR,
         missing: { type: 'boolean', description: 'Every way that has no transition yet' },
-        count: { type: 'integer', description: 'With missing: how many you agree to have made' },
+        changed: { type: 'boolean', description: 'Every chosen transition whose scenes have changed since it was made. Takes no type and no bars' },
+        count: { type: 'integer', description: 'With missing or changed: how many you agree to have made' },
         type: { type: 'string', enum: [...TRANSITION_TYPES], description: 'The kind. Leave it out for what suits the two scenes.' },
         bars: { type: 'integer', enum: [1, 2, 4], description: 'How long. A breakdown has at least 2.' },
       },
@@ -101,16 +104,21 @@ export async function transitionWishes(transitions: SceneTransitions, params: Re
   if (bars !== undefined && !Number.isInteger(bars)) return refused(action, 'validation_failed', 'bars must be 1, 2 or 4.');
   const wish = { ...(type ? { type: type as TransitionType } : {}), ...(bars ? { bars } : {}) };
   if (!list.data.signedIn) return refused(action, 'SIGNED_OUT', 'Sign in to make a transition.');
-  if (params.missing !== true) {
+  if (params.missing === true && params.changed === true) return refused(action, 'validation_failed', 'Pass missing=true or changed=true, not both.');
+  if (params.missing !== true && params.changed !== true) {
     const pair = pairNamed(action, list.data, params);
     return isAnswer(pair) ? pair : { wishes: [{ pair: pair.id, ...wish }] };
   }
-  const missing = list.data.pairs.filter(isMissing);
-  if (!missing.length) return { success: true, action, message: 'No way between two scenes is without a transition. Nothing was made.', changes: { made: [], ...factsOf(list.data) } };
-  if (params.count !== missing.length) {
-    return refused(action, 'count_needed', `${missing.length} would be made: ${missing.map(({ from, to }) => `${from} to ${to}`).join(', ')}. They use ${missing.length} of the account's transitions for the day${list.data.left === null ? '' : `, which has ${list.data.left} left`}. Pass count=${missing.length} to have them made. Nothing was made.`, { wouldMake: missing.length, left: list.data.left });
+  const again = params.changed === true;
+  if (again && (type || bars)) return refused(action, 'validation_failed', 'With changed=true each one keeps its own kind and length: leave out type and bars.');
+  const wishes: TransitionWish[] = again ? changedWishes(list.data.pairs) : list.data.pairs.filter(isMissing).map(({ id }) => ({ pair: id, ...wish }));
+  const all = wishes.length;
+  if (!all) return { success: true, action, message: `${again ? 'No chosen transition has scenes that changed since it was made.' : 'No way between two scenes is without a transition.'} Nothing was made.`, changes: { made: [], ...factsOf(list.data) } };
+  if (params.count !== all) {
+    const ways = list.data.pairs.filter(({ id }) => wishes.some(({ pair }) => pair === id)).map(({ from, to }) => `${from} to ${to}`).join(', ');
+    return refused(action, 'count_needed', `${all} would be made${again ? ' again' : ''}: ${ways}. They use ${all} of the account's transitions for the day${list.data.left === null ? '' : `, which has ${list.data.left} left`}. Pass count=${all} to have them made. Nothing was made.`, { wouldMake: all, left: list.data.left });
   }
-  return { wishes: missing.map(({ id }) => ({ pair: id, ...wish })) };
+  return { wishes };
 }
 
 export function madeAnswer(reply: ArrangementIpcReply<TransitionsMade>): OperationResult {

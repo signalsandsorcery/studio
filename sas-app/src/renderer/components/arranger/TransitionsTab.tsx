@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { changedWishes } from '../../../shared/sasplay/changed-transitions';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
@@ -46,7 +47,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<TransitionProgress | null>(null);
-  const [asking, setAsking] = useState(false);
+  /** What was pressed and waits for a yes, as it uses up the day. */
+  const [asking, setAsking] = useState<'missing' | 'changed' | null>(null);
   const [problem, setProblem] = useState<{ pair: string | null; error: string } | null>(null);
   const mounted = useRef(true);
   /** Counts the questions, so that the answer to an older one does not undo a newer one. */
@@ -74,7 +76,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
 
   const make = async (all: TransitionWish[]): Promise<void> => {
     setProblem(null);
-    setAsking(false);
+    setAsking(null);
     setProgress(null);
     setBusy(true);
     const reply = await transitions.make(all);
@@ -96,6 +98,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
     return <p className="p-3 text-[11px] text-sas-muted" role={problem ? 'alert' : 'status'} data-testid="transitions-empty">{problem?.error ?? 'Reading the scenes…'}</p>;
   }
   const missing = list.pairs.filter(isMissing);
+  const changed = changedWishes(list.pairs);
+  const wanted: TransitionWish[] = asking === 'changed' ? changed : missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] }));
   const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
   const { left } = list;
   return (
@@ -108,14 +112,17 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
         <span className="text-[11px] text-sas-text" data-testid="transitions-count">{list.pairs.length} ways between {list.pairs.length === 1 ? 'scenes' : 'the scenes'}, {chosen} with a transition</span>
         {busy ? (
           <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>Stop</button>
-        ) : asking ? (
+        ) : asking && wanted.length > 0 ? (
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask">
-            Make {missing.length}? They use {missing.length} of your account&apos;s transitions for the day.
-            <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] })))}>Make them</button>
-            <button type="button" className={BUTTON} onClick={(): void => setAsking(false)}>Not now</button>
+            Make {wanted.length}{asking === 'changed' ? ' again' : ''}? They use {wanted.length} of your account&apos;s transitions for the day.{asking === 'changed' ? ' The older ones stay in the list.' : ''}
+            <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
+            <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
           </span>
-        ) : missing.length > 0 && (
-          <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking(true)}>Make the {missing.length} missing…</button>
+        ) : (
+          <>
+            {missing.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('missing')}>Make the {missing.length} missing…</button>}
+            {changed.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-changed" title="Their scenes have changed since they were made" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('changed')}>Make the {changed.length} changed again…</button>}
+          </>
         )}
         {busy && progress && progress.of > 1 && <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">{progress.done + 1} of {progress.of}</span>}
       </div>
