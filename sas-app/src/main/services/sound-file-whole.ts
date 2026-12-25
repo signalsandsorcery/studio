@@ -19,8 +19,8 @@ async function missingSound(handle: FileHandle, fileSize: number): Promise<{ mis
   for (let at = 12, n = 0; n < 1000 && (await read(at, 8)); n += 1) {
     const size = wav ? head.readUInt32LE(4) : head.readUInt32BE(4);
     if (head.toString('latin1', 0, 4) === (wav ? 'data' : 'SSND')) {
-      // All ones: a program that writes as it goes and never says how long the sound is.
-      return size === 0xffffffff ? null : { missing: at + 8 + size - fileSize, of: size };
+      // A program that writes as it goes cannot say how long the sound is. It puts all ones here, or just under 2 GiB.
+      return size === 0xffffffff || (size >= 0x7ffff000 && fileSize < size / 2) ? null : { missing: at + 8 + size - fileSize, of: size };
     }
     at += 8 + size + (size % 2);
   }

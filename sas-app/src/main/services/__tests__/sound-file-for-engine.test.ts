@@ -83,12 +83,17 @@ describe('a sound file for the engine', () => {
   it('a WAV that never says its length, one with a few bytes less, and one that is no sound are for their reader', async () => {
     const file = path.join(userData, 'beat.wav');
     const whole = sound('WAV');
-    const open = Buffer.from(whole);
-    open.writeUInt32LE(0xffffffff, whole.indexOf('data') + 4);
-    for (const bytes of [open.subarray(0, 9_000), whole.subarray(0, whole.length - 500), Buffer.from('no sound'), Buffer.alloc(0)]) {
+    const says = (size: number): Buffer => {
+      const open = Buffer.from(whole);
+      open.writeUInt32LE(size, whole.indexOf('data') + 4);
+      return open.subarray(0, 9_000);
+    };
+    for (const bytes of [says(0xffffffff), says(0x7ffff000), says(0x7fffffff), says(0), whole.subarray(0, whole.length - 500), Buffer.from('no sound'), Buffer.alloc(0)]) {
       fs.writeFileSync(file, bytes);
       expect(await soundFileForEngine(file)).toBe(file);
     }
+    fs.writeFileSync(file, says(0x7fffefff));
+    await expect(soundFileForEngine(file)).rejects.toThrow('is not whole yet: 0 percent');
   });
 
   (process.platform === 'win32' ? it : it.skip).each(['beat.wav', 'beat.flac'])('%s, which another program has for a moment, is waited for', async (name) => {
