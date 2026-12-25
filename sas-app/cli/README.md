@@ -43,6 +43,19 @@ The first-run wizard and Settings > Developer Tools do the same. Without a windo
 `"<Studio's folder>\bin\sas.cmd" command add`. No admin rights are needed. `hiddenBy` names another
 program's `sas` that stands before it on the PATH.
 
+**From a program, do not start `sas.cmd`.** Windows runs a `.cmd` file through cmd, which reads the words again: with a song
+called `Drum & Bass` it would run `Bass`, it replaces `%NAME%`, and it cuts a text at a line break. Start Studio's own program
+instead, with the words as a list:
+
+```python
+studio = r"C:\...\Signals & Sorcery"   # the folder above "bin" in the answer of "sas command status"
+subprocess.run([studio + r"\Signals & Sorcery.exe", studio + r"\resources\app.asar\dist\cli\sas.js", "health"],
+               env={**os.environ, "ELECTRON_RUN_AS_NODE": "1"})
+```
+
+In Node it is the same with `spawn`, without `shell: true`. In a `.cmd` file or at a cmd prompt, give such a text with
+`--json @file`.
+
 ### Global flags & `--api` override
 
 - `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
