@@ -75,7 +75,7 @@ async function startBrowserStudio() {
     return;
   }
   const signInAnswered = tellWhenSignInIsSlow();
-  await Promise.all([initBrowserClerk(true).finally(signInAnswered), import.meta.env.VITE_STUDIO_SAMPLER === '1' && Promise.all([
+  await Promise.all([initBrowserClerk(true).finally(signInAnswered), import.meta.env.VITE_STUDIO_SAMPLER !== '0' && Promise.all([
     initGrimoire().catch(() => console.warn('Grimoire WASM unavailable:', grimoireLoadError())),
     initSamplerCatalog(),
     initSurgeCatalog().catch(() => false),
