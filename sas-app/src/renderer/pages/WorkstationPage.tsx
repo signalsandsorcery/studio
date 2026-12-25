@@ -50,7 +50,19 @@ const WorkstationPage: React.FC = () => {
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
   const rows = useDeckColumnResize();
-  const { applyMode, openRow } = rows;
+  const { applyMode, openRow, toggleCollapse } = rows;
+  const [arrangerTabRequest, setArrangerTabRequest] = useState<{ tab: 'arrangement' | 'transitions'; seq: number } | null>(null);
+  const openMobileTransitions = useCallback((): void => {
+    if (rows.collapsed === 'top') {
+      openRow('top');
+      return;
+    }
+    setArrangerTabRequest((prev) => ({ tab: 'transitions', seq: (prev?.seq ?? 0) + 1 }));
+    openRow('bottom');
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      toggleCollapse('top');
+    }
+  }, [rows.collapsed, openRow, toggleCollapse]);
   // S-216 (D-091): an arranger track focus waits while Compose is folded away (never unfolding it)
   // and runs when it's shown again.
   const composeFolded = rows.collapsed === 'top';
@@ -748,6 +760,14 @@ const WorkstationPage: React.FC = () => {
             >
               ↷<span className="hidden sm:inline"> Redo</span>
             </button>
+            <button
+              type="button"
+              data-testid="mobile-transitions-btn"
+              onClick={openMobileTransitions}
+              className="sm:hidden min-h-[36px] px-2 py-1 text-xs rounded border border-sas-border text-sas-text hover:border-sas-accent transition-colors whitespace-nowrap"
+            >
+              {rows.collapsed === 'top' ? '← Compose' : 'Transitions'}
+            </button>
           </div>
           <div className="flex items-center flex-shrink-0 ml-auto">
             <ConnectionStatus onOpenAgentWorkflows={() => { setSettingsInitialSection('AI Agent Workflows'); setShowSettings(true); }} />
@@ -770,6 +790,7 @@ const WorkstationPage: React.FC = () => {
                 onShowComposer={showComposer}
                 onShowArranger={showArranger}
                 expandButton={toggle}
+                tabRequest={arrangerTabRequest}
                 cloudPanel={
                   <ArrangerPanel
                     hostSignedIn={!!clerkUser}

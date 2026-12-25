@@ -52,6 +52,8 @@ export interface ArrangementPaneProps {
   /** S-095: the arranger row is needed (arrangement playback started): reopen it when folded. */
   onShowArranger?(): void;
   expandButton?: React.ReactNode;
+  /** External request (e.g. mobile top bar) to switch the active arranger tab. */
+  tabRequest?: { tab: 'arrangement' | 'transitions'; seq: number } | null;
 }
 
 /** The app palette (tailwind sas-* tokens) over the editor's default theme. */
@@ -104,7 +106,7 @@ function newId(): string {
 
 type Editing = { kind: 'library'; value: string; instanceId?: string } | null;
 
-export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton }) => {
+export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton, tabRequest }) => {
   const editor = useArrangementEditor(boundProjectId);
   // S-255 (Steve, D-104): a freeze operation blocks Play from its first track to its last.
   const freezeOperation = useFreezeOperationState();
@@ -127,6 +129,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const deck = useDeck();
   const { view } = editor;
   const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics' | 'transitions'>('arrangement');
+  useEffect(() => {
+    if (tabRequest) setTab(tabRequest.tab);
+  }, [tabRequest?.seq]);
   const [selection, setSelection] = useState<string[]>([]);
   // S-390: ui_view_state reads the arranger selection (presence) through the command layer.
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });
@@ -301,14 +306,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
-      <div className="flex items-center gap-2 h-9 px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
         <div className="flex rounded overflow-hidden border border-sas-border flex-shrink-0">
           {(['arrangement', ...(sceneTransitions ? ['transitions' as const] : []), 'cloud', 'lyrics'] as const).map((t) => (
             <button
               key={t}
               data-testid={`arrangement-tab-${t}`}
               onClick={(): void => setTab(t)}
-              className={`px-2 py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
+              className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
             >
               {{ arrangement: 'Arrangement', transitions: 'Transitions', cloud: 'Cloud', lyrics: 'Lyrics' }[t]}
             </button>

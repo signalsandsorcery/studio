@@ -103,7 +103,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
   const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
   const { left } = list;
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3" data-testid="transitions-tab">
+    <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-8 sm:pb-3" data-testid="transitions-tab">
       <p className="text-[11px] text-sas-muted mb-2" data-testid="transitions-cost">
         A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.
         {' '}Each one that is made uses up one of your account&apos;s transitions for the day, also when you do not take it{left === null ? '' : `: ${left} left today`}.

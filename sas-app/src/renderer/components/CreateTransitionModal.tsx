@@ -83,7 +83,7 @@ export function CreateTransitionModal({
   };
 
   const selectClass =
-    'w-full mb-3 px-2 py-1 text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none';
+    'w-full mb-3 px-2 py-1 min-h-[36px] sm:min-h-0 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none';
   const labelClass = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
 
   return (
@@ -96,7 +96,7 @@ export function CreateTransitionModal({
       aria-label="Create a transition"
     >
       <div
-        className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-md p-4"
+        className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4"
         onClick={(e) => e.stopPropagation()}
         data-testid={testIdPrefix}
       >
@@ -153,7 +153,7 @@ export function CreateTransitionModal({
               aria-pressed={barLength === b}
               data-testid={`${testIdPrefix}-bars-option-${b}`}
               aria-label={`${b} bars`}
-              className={`px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
+              className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
                 barLength === b
                   ? 'bg-sas-accent border-sas-accent text-sas-bg'
                   : 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'
@@ -209,7 +209,7 @@ export function CreateTransitionModal({
             onClick={onClose}
             disabled={isCreating}
             data-testid={`${testIdPrefix}-cancel-btn`}
-            className="px-3 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-50"
+            className="min-h-[36px] sm:min-h-0 px-3 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-50"
           >
             Cancel
           </button>
@@ -218,7 +218,7 @@ export function CreateTransitionModal({
             onClick={() => void handleCreate()}
             disabled={!canCreate}
             data-testid={`${testIdPrefix}-create-btn`}
-            className={`px-3 py-1 text-xs rounded-sm border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 px-3 py-1 text-xs rounded-sm border transition-colors ${
               canCreate
                 ? 'bg-sas-accent border-sas-accent text-sas-bg hover:opacity-90'
                 : 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'

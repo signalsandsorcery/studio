@@ -36,7 +36,7 @@ export function DeckCollapseToggle({ row, collapsed, onToggle }: DeckCollapseTog
         e.stopPropagation();
         onToggle();
       }}
-      className="p-1 text-sas-muted hover:text-sas-accent transition-colors"
+      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-1 text-sas-muted hover:text-sas-accent transition-colors"
       title={title}
     >
       <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -51,7 +51,7 @@ export function CollapsedRowStrip({ row, onShow }: { row: DeckRowName; onShow: (
   return (
     <div
       data-testid={`deck-collapsed-${row}`}
-      className="flex items-center gap-2 h-full px-3 bg-sas-panel border-y border-sas-border cursor-pointer select-none flex-shrink-0"
+      className="flex items-center gap-2 h-full min-h-[40px] sm:min-h-0 px-3 bg-sas-panel border-y border-sas-border cursor-pointer select-none flex-shrink-0"
       onClick={onShow}
       title={`Show ${row}`}
     >
