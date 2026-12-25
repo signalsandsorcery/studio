@@ -632,14 +632,15 @@ export const openMayWorkLater = (errorCode: string | undefined): boolean => erro
 
 /**
  * A file of a project that is there but cannot be read now. That is no damage, and never a reason to take an older one.
- * Null: it is not there, or it was read and its content is wrong. `lasts`: what helps when trying again does not.
+ * Null: it is not there, or it was read and its content is wrong. `lasts`: what helps when trying again does not;
+ * not for a held file, which Windows does not let anybody move.
  */
 function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult | null {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (!code || code === 'ENOENT' || code === 'ENOTDIR') return null;
   const refused = code === 'EACCES' || code === 'EPERM';
   if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && process.platform === 'win32')) {
-    return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}, for example a backup or a virus scanner. Nothing was changed. Try again in a moment.${lasts}` };
+    return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}. Nothing was changed. Close the other program, a sync or backup program for example, or restart the computer. Then try again.` };
   }
   const why = refused ? 'this account is not allowed to read it' : `its drive or network folder does not answer (${code})`;
   return { ok: false, errorCode: 'FILE_UNREADABLE', error: `${what[0]!.toUpperCase()}${what.slice(1)} could not be read: ${why}. Nothing was changed. ${refused ? 'Give yourself the right to read it, then try again.' : `Try again when it answers.${lasts}`}` };

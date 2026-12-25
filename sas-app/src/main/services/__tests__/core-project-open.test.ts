@@ -1197,7 +1197,7 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     afterEach(() => { jest.restoreAllMocks(); });
 
     it.each([
-      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Try again in a moment\. If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before\.$/],
+      ['manifest.json', 'EBUSY', 'FILE_HELD', /^Another program is using the project's file manifest\.json.*Nothing was changed\. Close the other program, .* or restart the computer\. Then try again\.$/],
       ['manifest.json', 'EIO', 'FILE_UNREADABLE', /^The project's file manifest\.json could not be read: its drive or network folder does not answer \(EIO\)\. Nothing was changed\. Try again when it answers\. If it stays like this, move that file out .* keep it: .*\.$/],
       ['manifest.json', 'EACCES', process.platform === 'win32' ? 'FILE_HELD' : 'FILE_UNREADABLE', process.platform === 'win32' ? /^Another program/ : /not allowed to read it\. Nothing was changed\. Give yourself the right to read it, then try again\.$/],
       ['H.sasproject', 'ETIMEDOUT', 'FILE_UNREADABLE', /^The project folder could not be read: .*\. Nothing was changed\. Try again when it answers\.$/],
