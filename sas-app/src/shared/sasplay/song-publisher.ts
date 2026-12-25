@@ -10,6 +10,8 @@ import { toErrorMessage } from '../utils/error-message';
 const TITLE_LETTERS = 200;
 const SONG_ID = /^[0-9A-Za-z]{16}$/;
 const CHECK_AGAIN_SECONDS = 15;
+/** How long the site may take to say how a song is. */
+const ANSWER_MS = 8_000;
 
 const WORDS = {
   signIn: 'Sign in to publish a song.',
@@ -26,6 +28,7 @@ const WORDS = {
   title: 'The music site does not take this title. Choose another one.',
   unclear: 'The music site gave an answer that Studio does not know. Look at your songs on the site before you publish again.',
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
+  notAsked: 'The music site could not be asked about this song just now.',
   notTakenDown: 'The song was not taken down. Try again in a moment.',
   notListed: 'It could not be added to the list of your published songs here. Keep its link.',
   stillListed: 'The song is taken down. It could not be taken from the list here just now.',
@@ -110,7 +113,7 @@ export class SongPublisher implements SongPublishing {
   /** The list is read, changed and written by one at a time: two songs at once would lose one. */
   private lastChange: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly host: SongPublisherHost) {}
+  constructor(private readonly host: SongPublisherHost, private readonly answerMs = ANSWER_MS) {}
 
   context: SongPublishing['context'] = async () => {
     const read = await this.host.song();
@@ -146,15 +149,15 @@ export class SongPublisher implements SongPublishing {
 
   state: SongPublishing['state'] = async (id) => {
     try {
-      const response = await this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method: 'GET' });
+      const response = await this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method: 'GET', signal: AbortSignal.timeout(this.answerMs) });
       const { error } = await bodyOf(response);
       const states: Record<number, PublishedSongState | undefined> = { 200: 'live', 404: 'gone', 422: 'refused' };
       const state = response.status === 503 && error === 'song_checking' ? 'checking' : states[response.status];
       const asked = Number(response.headers.get('Retry-After'));
-      if (!state) return fail(refusalWords(response.status, error));
+      if (!state) return response.status === 401 || response.status === 403 ? fail(WORDS.signIn, 'SIGNED_OUT') : fail(WORDS.notAsked);
       return { ok: true, data: { state, retryAfter: asked > 0 ? Math.min(asked, 3600) : CHECK_AGAIN_SECONDS } };
     } catch {
-      return fail(WORDS.offline, 'CONNECTION');
+      return fail(WORDS.notAsked, 'CONNECTION');
     }
   };
 

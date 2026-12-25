@@ -104,3 +104,23 @@ describe('the list of published songs', () => {
     expect(site).toEqual({ title: 'Project', visibility: 'unlisted' });
   });
 });
+
+describe('how a published song is', () => {
+  const ask = (request: (init: RequestInit) => Promise<Response>) => new SongPublisher({
+    song: async () => ({ ok: false, error: 'not needed' }), signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
+    request: (_, init) => request(init), list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+  }, 20).state(ID);
+
+  it.each([
+    ['does not answer in its time', (init: RequestInit) => new Promise<Response>((_, refuse) => { init.signal?.addEventListener('abort', () => refuse(init.signal?.reason)); })],
+    ['cannot be reached', async () => { throw Error('no line'); }],
+    ['is too busy', async () => Response.json({}, { status: 500 })],
+  ])('is not known when the site %s, and nothing is said about publishing', async (_, request) => {
+    expect(await ask(request)).toMatchObject({ ok: false, error: 'The music site could not be asked about this song just now.' });
+  });
+
+  it('is gone only when the site says so', async () => {
+    expect(await ask(async () => Response.json({}, { status: 404 }))).toMatchObject({ ok: true, data: { state: 'gone' } });
+    expect(await ask(async () => Response.json({}, { status: 401 }))).toMatchObject({ ok: false, errorCode: 'SIGNED_OUT' });
+  });
+});

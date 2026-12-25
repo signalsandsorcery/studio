@@ -14,7 +14,7 @@ export const songPublishTools: ToolDefinition[] = [
   {
     ...common, name: 'list_published_songs', readOnly: true, handler: older('list_published_songs'),
     description: `The songs that were published to the music site from this project on this computer, each with its link and whether it plays.
-OUTPUTS: { changes: { songs: [{ id, title, link, publishedAt, listed, state: live | checking | refused | gone }], signedIn, now: { seconds, transitions } (the song as it would be published now) } }.`,
+OUTPUTS: { changes: { songs: [{ id, title, link, publishedAt, listed, state: live | checking | refused | gone, or null with problem when the site could not be asked }], signedIn, now: { seconds, transitions } (the song as it would be published now) } }.`,
     inputSchema: { type: 'object', properties: {} },
     cli: { command: 'list-published-songs', examples: ['sas run list_published_songs'] },
   },

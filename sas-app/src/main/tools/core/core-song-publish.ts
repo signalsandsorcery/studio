@@ -27,6 +27,8 @@ const RATE = 48_000;
 const SEND_MS = 15 * 60_000;
 /** How long a cancelled song may take to put its work away before the next one begins all the same. */
 const PUT_AWAY_MS = 10_000;
+/** The site counts questions, and a long list should not take long. */
+const ASKED_AT_ONCE = 4;
 
 const lists = (): string => path.join(getConsistentUserDataPath(), 'published-songs');
 const listName = (projectId: string): string => `${encodeURIComponent(projectId)}.json`;
@@ -156,13 +158,19 @@ const list: Handler = async () => {
   if (!context.ok) return refused(action, context.errorCode ?? 'song_unreadable', context.error);
   if (context.data.songsUnread) return refused(action, 'list_unreadable', 'The list of the songs that were published from this project cannot be read just now. The songs are still on the music site.');
   const { songs, signedIn, seconds, transitions } = context.data;
-  // One after the other: the site counts questions.
   const states: Record<string, unknown>[] = [];
-  for (const song of songs) {
-    const state = await coreSongPublisher.state(song.id);
-    states.push({ ...song, ...(state.ok ? { state: state.data.state } : { state: null, problem: state.error }) });
-  }
-  return { success: true, action, message: songs.length ? `${songs.length === 1 ? 'One song was' : `${songs.length} songs were`} published from this project on this computer.` : 'No song was published from this project on this computer.', changes: { songs: states, signedIn, now: { seconds, transitions } } };
+  const left = [...songs.entries()];
+  const ask = async (): Promise<void> => {
+    for (let next = left.shift(); next; next = left.shift()) {
+      const [at, song] = next;
+      const state = await coreSongPublisher.state(song.id);
+      states[at] = { ...song, ...(state.ok ? { state: state.data.state } : { state: null, problem: state.error }) };
+    }
+  };
+  await Promise.all(Array.from({ length: ASKED_AT_ONCE }, ask));
+  const unasked = states.filter(({ state }) => state === null).length;
+  const count = songs.length ? `${songs.length === 1 ? 'One song was' : `${songs.length} songs were`} published from this project on this computer.` : 'No song was published from this project on this computer.';
+  return { success: true, action, message: unasked ? `${count} The music site could not be asked about ${unasked === songs.length ? (unasked === 1 ? 'it' : 'them') : `${unasked} of them`} just now.` : count, changes: { songs: states, signedIn, now: { seconds, transitions } } };
 };
 
 const takeDown: Handler = async (params) => {

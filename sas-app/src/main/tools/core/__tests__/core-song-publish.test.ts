@@ -24,7 +24,7 @@ import { readSong } from '../../../../../tests/e2e-electron/player-file';
 import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
 import { JobManager } from '../../../services/job-manager';
-import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublisher as publisher } from '../core-song-publish';
+import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublishHost, coreSongPublisher as publisher } from '../core-song-publish';
 import { coreSongTransitions } from '../core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from '../core-transport-handlers';
 import { openAs, songRig, transitionService, type SongRig } from './fixtures/core-song-rig';
@@ -274,6 +274,29 @@ describe('by command', () => {
     expect(site.size).toBe(1);
     expect(await H.take_down_song({ id })).toMatchObject({ success: true, changes: { removed: id } });
     expect([site.size, (await H.list_published_songs({})).changes]).toEqual([0, expect.objectContaining({ songs: [] })]);
+  });
+
+  it('asks after four songs at a time, keeps their order, and does not call one gone that could not be asked', async () => {
+    const id = (n: number): string => `song${String(n).padStart(12, '0')}`;
+    const list = Array.from({ length: 10 }, (_, n) => ({ id: id(n), title: `Song ${n}`, link: `https://music.test/s/${id(n)}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: false }));
+    const read = jest.spyOn(coreSongPublishHost.list, 'read').mockResolvedValue(JSON.stringify(list));
+    let [now, most] = [0, 0];
+    global.fetch = (async (url: string) => {
+      const n = Number(new URL(url).pathname.slice(-12));
+      most = Math.max(most, ++now);
+      await new Promise((turn) => { setTimeout(turn, 30 - 2 * n); });
+      now -= 1;
+      if (n === 3) throw Error('no answer');
+      return Response.json({}, { status: n === 5 ? 404 : 200 });
+    }) as typeof fetch;
+    try {
+      const { message, changes } = await H.list_published_songs({});
+      const found = (changes as { songs: { id: string; state: string | null; problem?: string }[] }).songs;
+      expect(found.map((song) => [song.id, song.state])).toEqual(list.map((song, n) => [song.id, n === 3 ? null : n === 5 ? 'gone' : 'live']));
+      expect([most, found[3].problem, message]).toEqual([4, expect.stringContaining('could not be asked'), expect.stringMatching(/^10 songs were .* could not be asked about 1 of them just now\.$/)]);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('starts nothing when nobody is signed in', async () => {
