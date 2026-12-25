@@ -11,6 +11,7 @@ import drums from '../../../../sas-drum-plugin/plugin.json';
 import ensemble from '../../../../sas-ensemble-plugin/plugin.json';
 import loops from '../../../../sas-loops-plugin/plugin.json';
 import pads from '../../../../sas-pad-plugin/plugin.json';
+import prompt2audio from '../../../../sas-prompt2audio-plugin/plugin.json';
 import recorder from '../../../../sas-recorder/plugin.json';
 import synths from '../../../../sas-synth-plugin/plugin.json';
 import type { PluginInfo } from '../../shared/types/plugin-info.types';
@@ -22,7 +23,7 @@ interface Manifest {
 }
 /** In the order and with the defaults of src/plugins/index.ts: Animate and the Recorder are off until someone turns them on. */
 const PANELS: ReadonlyArray<{ manifest: Manifest; on: boolean }> = [
-  ...[drums, synths, bass, ensemble, arps, pads, loops].map((manifest) => ({ manifest: manifest as Manifest, on: true })),
+  ...[drums, synths, bass, ensemble, arps, pads, loops, prompt2audio].map((manifest) => ({ manifest: manifest as Manifest, on: true })),
   { manifest: animate as Manifest, on: false },
   { manifest: recorder as Manifest, on: false },
 ];

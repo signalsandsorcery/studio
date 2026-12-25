@@ -33,6 +33,7 @@ import { FreesoundPlugin, freesoundManifest } from '@signalsandsorcery/freesound
 import { ArpGeneratorPlugin, arpManifest } from '@signalsandsorcery/arp-generator';
 import { PadGeneratorPlugin, padManifest } from '@signalsandsorcery/pad-generator';
 import { LoopsPlugin, loopsManifest } from '@signalsandsorcery/loops';
+import { Prompt2AudioPlugin, prompt2AudioManifest } from '@signalsandsorcery/prompt2audio';
 import { StemsPlugin, stemsManifest } from '@signalsandsorcery/stems';
 import { RecorderPlugin, recorderManifest } from '@signalsandsorcery/recorder';
 import { DrumGeneratorPlugin, drumManifest } from '@signalsandsorcery/drum-generator';
@@ -54,6 +55,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
   const builtins: Array<{
     plugin: InstanceType<
       | typeof StemsPlugin
+      | typeof Prompt2AudioPlugin
       | typeof LoopsPlugin
       | typeof SynthGeneratorPlugin
       | typeof BassGeneratorPlugin
@@ -182,16 +184,23 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       defaultEnabled: true,
     },
     {
+      // Lyria 4 prompt-to-audio panel: ships enabled on both Desktop Lab and Web Lab.
+      plugin: new Prompt2AudioPlugin(),
+      manifest: prompt2AudioManifest as PluginManifest,
+      sortOrder: 10,
+      defaultEnabled: true,
+    },
+    {
       // Ships disabled by default — users opt in via the plugins panel.
       plugin: new StemsPlugin(),
       manifest: stemsManifest as PluginManifest,
-      sortOrder: 10,
+      sortOrder: 11,
       defaultEnabled: false,
     },
     {
       plugin: new RecorderPlugin(),
       manifest: recorderManifest as PluginManifest,
-      sortOrder: 11,
+      sortOrder: 12,
       // Ships disabled by default — users opt in via the plugins panel.
       // Microphone permission prompt is intrusive on first launch, and
       // many users won't need recording. Once toggled on, the DB
@@ -212,7 +221,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       // toggled on (main/index.ts refuses with "not active" otherwise).
       plugin: new ChatPanelPlugin({ awaitClarification }),
       manifest: chatManifest as PluginManifest,
-      sortOrder: 12,
+      sortOrder: 13,
       defaultEnabled: false,
     },
     {
@@ -229,7 +238,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       // rendered stems). Opt in via the plugins panel.
       plugin: new Text2VoiceGeneratorPlugin(),
       manifest: text2voiceManifest as PluginManifest,
-      sortOrder: 13,
+      sortOrder: 14,
       defaultEnabled: false,
     },
     {
@@ -242,7 +251,7 @@ export async function registerBuiltinPlugins(projectId?: string): Promise<void> 
       // Freesound account and talks to a third-party API.
       plugin: new FreesoundPlugin(),
       manifest: freesoundManifest as PluginManifest,
-      sortOrder: 14,
+      sortOrder: 15,
       defaultEnabled: false,
     },
     // Synth V (@signalsandsorcery/synthv-generator, sortOrder 15) was removed

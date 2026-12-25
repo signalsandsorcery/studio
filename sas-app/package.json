@@ -186,6 +186,7 @@
     "@signalsandsorcery/pad-generator": "file:../sas-pad-plugin",
     "@signalsandsorcery/plugin-sdk": "file:../sas-plugin-sdk",
     "@signalsandsorcery/recorder": "file:../sas-recorder",
+    "@signalsandsorcery/prompt2audio": "file:../sas-prompt2audio-plugin",
     "@signalsandsorcery/stems": "file:../sas-stems-plugin",
     "@signalsandsorcery/synth-generator": "file:../sas-synth-plugin",
     "@signalsandsorcery/text2voice-generator": "file:../sas-text2voice-plugin",

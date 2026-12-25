@@ -75,6 +75,7 @@ import type { GeneratorPlugin, PluginManifest, PluginSceneContext } from '../../
 // process imports in src/plugins/index.ts) — the renderer needs each
 // `supportedTimeSignatures` declaration for the panel meter gate.
 import { StemsPlugin, stemsManifest } from '@signalsandsorcery/stems';
+import { Prompt2AudioPlugin, prompt2AudioManifest } from '@signalsandsorcery/prompt2audio';
 import { SynthGeneratorPlugin, synthManifest } from '@signalsandsorcery/synth-generator';
 import { BassGeneratorPlugin, bassManifest } from '@signalsandsorcery/bass-generator';
 import { EnsembleGeneratorPlugin, ensembleManifest } from '@signalsandsorcery/ensemble-generator';
@@ -174,6 +175,7 @@ const DEFAULT_BUILTIN_PANEL_ORDER: readonly string[] = [
   '@signalsandsorcery/animate',
   '@signalsandsorcery/mix-assets',
   '@signalsandsorcery/loops',
+  '@signalsandsorcery/prompt2audio',
   '@signalsandsorcery/stems',
   '@signalsandsorcery/recorder',
   '@signalsandsorcery/chat-panel',
@@ -550,6 +552,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // SDK-based built-in plugins
   const stemsPlugin = useMemo(() => new StemsPlugin(), []);
   const stemsHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/stems'), []);
+  const prompt2AudioPlugin = useMemo(() => new Prompt2AudioPlugin(), []);
+  const prompt2AudioHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/prompt2audio'), []);
   const synthGeneratorPlugin = useMemo(() => new SynthGeneratorPlugin(), []);
   const synthGeneratorHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/synth-generator'), []);
   const bassGeneratorPlugin = useMemo(() => new BassGeneratorPlugin(), []);
@@ -688,6 +692,14 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         supportedTimeSignatures: (loopsManifest as PluginManifest).supportedTimeSignatures,
       },
       {
+        id: '@signalsandsorcery/prompt2audio',
+        testId: 'accordion-section-prompt2audio',
+        plugin: prompt2AudioPlugin,
+        host: prompt2AudioHost,
+        subtitle: contractGated('Lyria 4 · prompt to audio'),
+        supportedTimeSignatures: (prompt2AudioManifest as PluginManifest).supportedTimeSignatures,
+      },
+      {
         id: '@signalsandsorcery/stems',
         testId: 'accordion-section-audio',
         plugin: stemsPlugin,
@@ -744,6 +756,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     arpGeneratorPlugin, arpGeneratorHost,
     padGeneratorPlugin, padGeneratorHost,
     loopsPlugin, loopsHost,
+    prompt2AudioPlugin, prompt2AudioHost,
     stemsPlugin, stemsHost,
     recorderPlugin, recorderHost,
     chatPanelPlugin, chatPanelHost,
@@ -773,6 +786,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // PluginHost for plugin @signalsandsorcery/mix-assets").
     '@signalsandsorcery/mix-assets': false,
     '@signalsandsorcery/loops': true, // ships enabled (2026-09-20) — mirrors src/plugins/index.ts
+    '@signalsandsorcery/prompt2audio': true,
     '@signalsandsorcery/stems': false,
     '@signalsandsorcery/recorder': false,
     '@signalsandsorcery/chat-panel': false,

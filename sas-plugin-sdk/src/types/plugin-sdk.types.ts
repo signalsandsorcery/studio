@@ -4898,6 +4898,18 @@ export interface PluginAudioTextureRequest {
   durationSeconds?: number;
   /** Target BPM (default: project BPM) */
   bpm?: number;
+  /** 'clip' (Lyria 3, 30s) or 'song' (Lyria 4, 45s-5min). Defaults to 'clip' for legacy callers. */
+  generation?: 'clip' | 'song';
+  /** Optional negative prompt (what to avoid) */
+  negativePrompt?: string;
+  /** Song mode only: request instrumental output without vocals (default true) */
+  instrumental?: boolean;
+  /** Song mode only: optional explicit chord timeline in quarter notes */
+  chordTimeline?: Array<{ symbol: string; start_qn: number; end_qn: number }>;
+  /** Song mode only: optional labeled sections in bars */
+  sections?: Array<{ label: string; bars: number }>;
+  /** Optional explicit bar count override */
+  barCount?: number;
 }
 
 export interface PluginAudioTextureResult {
@@ -4905,6 +4917,14 @@ export interface PluginAudioTextureResult {
   filePath: string;
   /** Duration of the generated audio in seconds */
   durationSeconds: number;
+  /** Generation mode returned by the gateway */
+  generation?: 'clip' | 'song';
+  /** Model identifier used by the gateway */
+  model?: string | null;
+  /** Lyria 4 text song plan (sections/arrangement) when returned */
+  songPlan?: string | null;
+  /** Prompt text sent to Lyria */
+  promptUsed?: string | null;
   /**
    * Beat positions inside the generated audio file plus the detected BPM.
    * Sample positions are relative to the file at `filePath`. Null when the

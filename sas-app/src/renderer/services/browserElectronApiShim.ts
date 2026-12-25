@@ -33,6 +33,8 @@ import { browserStorageKey, initBrowserClerk, isVisitorPage, noteSignInAsked } f
 import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
+import { buildLyriaChordTimeline } from '../../shared/audio/lyria-chord-timeline';
+import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
 import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
@@ -3521,6 +3523,174 @@ function createBrowserElectronAPI() {
                   hasMidi,
                 };
               });
+          }
+          if (method === 'generateAudioTexture') {
+            const rawReq = (args?.[0] ?? {}) as {
+              prompt?: string;
+              generation?: 'clip' | 'song';
+              instrumental?: boolean;
+              negativePrompt?: string;
+              bpm?: number;
+              barCount?: number;
+              chordTimeline?: Array<{ symbol: string; start_qn: number; end_qn: number }>;
+              sections?: Array<{ label: string; bars: number }>;
+            };
+            const promptText = typeof rawReq.prompt === 'string' ? rawReq.prompt.trim() : '';
+            if (!promptText) {
+              return asPluginError(new SampleError('VALIDATION_ERROR', 'Please enter a prompt to generate audio.'));
+            }
+            const hdr = await getAuthHeader();
+            if (!hdr.Authorization) {
+              return asPluginError(new SampleError('AUTH_REQUIRED', 'Sign in to generate audio with Lyria 4.'));
+            }
+            const pid = currentId();
+            const projState = loadBrowserProjectState(pid);
+            const fallbackSceneId = activeSceneOf(pid);
+            const scene = activeSceneId
+              ? projState.scenes[activeSceneId]
+              : (fallbackSceneId ? projState.scenes[fallbackSceneId] : undefined);
+            const rawBpm = typeof rawReq.bpm === 'number' && Number.isFinite(rawReq.bpm) ? rawReq.bpm : (projState.bpm ?? audioEngine.getState().bpm ?? 120);
+            const bpm = Math.max(60, Math.min(200, Math.round(rawBpm)));
+            const timeSig = scene?.timeSignature ?? '4/4';
+            const beatsPerBar = tryParseTimeSignature(timeSig)?.slotsPerBar ?? 4;
+            const bars = typeof rawReq.barCount === 'number' && rawReq.barCount >= 1
+              ? Math.min(256, Math.round(rawReq.barCount))
+              : Math.max(1, scene?.bars ?? 4);
+            const tonic = scene?.key?.tonic ?? 'C';
+            const mode = scene?.key?.mode ?? 'major';
+            const generation: 'clip' | 'song' = rawReq.generation === 'clip' ? 'clip' : 'song';
+            const chordTimeline = generation === 'song'
+              ? (rawReq.chordTimeline && rawReq.chordTimeline.length > 0
+                  ? rawReq.chordTimeline
+                  : buildLyriaChordTimeline(scene?.chords, bars, beatsPerBar))
+              : undefined;
+            const body: Record<string, unknown> = {
+              bpm,
+              key: `${tonic} ${mode}`,
+              chords: [],
+              description: promptText.slice(0, 1000),
+              bar_count: generation === 'song' ? bars : Math.min(64, bars),
+              time_sig: timeSig,
+              generation,
+              ...(rawReq.negativePrompt?.trim() ? { negative_prompt: rawReq.negativePrompt.trim().slice(0, 500) } : {}),
+              ...(generation === 'song'
+                ? {
+                    instrumental: rawReq.instrumental !== false,
+                    ...(chordTimeline && chordTimeline.length > 0 ? { chord_timeline: chordTimeline } : {}),
+                    ...(rawReq.sections && rawReq.sections.length > 0 ? { sections: rawReq.sections } : {}),
+                  }
+                : {}),
+            };
+
+            try {
+              const timeoutMs = generation === 'song' ? 340_000 : 190_000;
+              const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+                ? AbortSignal.timeout(timeoutMs)
+                : undefined;
+              const res = await fetch('/v1/lyria/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...hdr },
+                body: JSON.stringify(body),
+                ...(signal ? { signal } : {}),
+              });
+              if (res.status === 401) {
+                return asPluginError(new SampleError('AUTH_REQUIRED', 'Your sign-in expired. Sign in again to generate audio.'));
+              }
+              if (res.status === 422) {
+                const errBody = await res.json().catch(() => ({})) as { detail?: string };
+                const msg = typeof errBody.detail === 'string' && errBody.detail ? errBody.detail : 'Lyria declined this prompt (content filter).';
+                return asPluginError(new SampleError('CONTENT_FILTER', msg));
+              }
+              if (res.status === 429) {
+                const errBody = await res.json().catch(() => ({})) as { detail?: string | { message?: string } };
+                const msg = typeof errBody.detail === 'string'
+                  ? errBody.detail
+                  : typeof errBody.detail?.message === 'string'
+                    ? errBody.detail.message
+                    : 'Audio generation limit reached. Try again later.';
+                return asPluginError(new SampleError('RATE_LIMIT', msg));
+              }
+              if (!res.ok) {
+                return asPluginError(new SampleError('ENGINE_ERROR', `Audio generation failed (HTTP ${res.status}). Please try again.`));
+              }
+
+              const data = (await res.json()) as {
+                audio_content?: string;
+                mime_type?: string;
+                duration_seconds?: number;
+                measured_seconds?: number | null;
+                requested_seconds?: number | null;
+                generation?: 'clip' | 'song';
+                model?: string | null;
+                song_plan?: string | null;
+                prompt_used?: string | null;
+              };
+              if (!data.audio_content) {
+                return asPluginError(new SampleError('ENGINE_ERROR', 'Lyria returned empty audio. Please try again.'));
+              }
+              const bin = atob(data.audio_content);
+              const rawBytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i += 1) rawBytes[i] = bin.charCodeAt(i);
+
+              let wavBytes: Uint8Array = rawBytes;
+              let durationSeconds = data.measured_seconds ?? data.requested_seconds ?? data.duration_seconds ?? 30;
+              const isRiffWave =
+                rawBytes.byteLength >= 44 &&
+                rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46 &&
+                rawBytes[8] === 0x57 && rawBytes[9] === 0x41 && rawBytes[10] === 0x56 && rawBytes[11] === 0x45;
+              if (isRiffWave) {
+                try {
+                  const parsed = parseWavHeader(rawBytes);
+                  if (parsed.sampleRate > 0 && parsed.blockAlign > 0) {
+                    durationSeconds = data.measured_seconds ?? parsed.dataSize / (parsed.sampleRate * parsed.blockAlign);
+                  }
+                } catch {
+                  // Keep gateway-reported duration
+                }
+              } else if (typeof AudioContext !== 'undefined') {
+                const decodeCtx = new AudioContext();
+                try {
+                  const decoded = await decodeCtx.decodeAudioData(
+                    rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength) as ArrayBuffer,
+                  );
+                  const ch = decoded.numberOfChannels;
+                  const frames = decoded.length;
+                  const interleaved = new Float64Array(frames * ch);
+                  for (let c = 0; c < ch; c += 1) {
+                    const src = decoded.getChannelData(c);
+                    for (let i = 0; i < frames; i += 1) interleaved[i * ch + c] = src[i];
+                  }
+                  const fmt: WavFmt = {
+                    audioFormat: 1,
+                    channels: ch,
+                    sampleRate: decoded.sampleRate,
+                    blockAlign: ch * 2,
+                    byteRate: decoded.sampleRate * ch * 2,
+                    bitsPerSample: 16,
+                    dataStart: 44,
+                    dataSize: frames * ch * 2,
+                    fmtChunkSize: 16,
+                  };
+                  wavBytes = buildWav(fmt, encodeSamples(interleaved, fmt));
+                  durationSeconds = decoded.duration;
+                } finally {
+                  await decodeCtx.close().catch(() => undefined);
+                }
+              }
+
+              const filePath = await keepAudio(wavBytes);
+              return {
+                filePath,
+                durationSeconds,
+                cuePoints: null,
+                generation: data.generation ?? generation,
+                model: data.model ?? null,
+                songPlan: data.song_plan ?? null,
+                promptUsed: data.prompt_used ?? null,
+              };
+            } catch (error) {
+              return asPluginError(error);
+            }
           }
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);

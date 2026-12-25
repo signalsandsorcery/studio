@@ -91,6 +91,7 @@ export const PANEL_NEEDS: Readonly<Record<string, ReadinessAction>> = {
   '@signalsandsorcery/arp-generator': 'track.addWithSynth',
   '@signalsandsorcery/pad-generator': 'track.addWithSynth',
   '@signalsandsorcery/loops': 'audio.import',
+  '@signalsandsorcery/prompt2audio': 'audio.import',
   '@signalsandsorcery/stems': 'audio.import',
   '@signalsandsorcery/text2voice-generator': 'audio.import',
   '@signalsandsorcery/recorder': 'audio.record',

@@ -1,0 +1,39 @@
+{
+  "name": "@signalsandsorcery/prompt2audio",
+  "version": "1.0.0",
+  "description": "Generate full songs or 30s audio textures from a text prompt with Lyria 4, aligned to your scene's tempo, key, and chords",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./plugin.json": "./plugin.json"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "jest",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@signalsandsorcery/plugin-sdk": "file:../sas-plugin-sdk",
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.3.0"
+  },
+  "peerDependencies": {
+    "@signalsandsorcery/plugin-sdk": "*",
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "license": "MIT"
+}

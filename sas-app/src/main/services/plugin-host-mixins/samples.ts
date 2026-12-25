@@ -649,27 +649,47 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         } catch { /* fallback to null */ }
       }
 
-      // Lyria can only deliver ~30s per call. For long scenes at slow tempos
-      // (8 bars @ 60 BPM, any 16-bar scene below 128 BPM, etc.) we ask Lyria
-      // for the largest power-of-two chunk that fits and let the service
-      // splice copies to fill the scene.
-      const { chunkBars, repeatCount } = computeLyriaChunkBars(targetBars, bpm);
+      const isSong = request.generation === 'song';
+      const effectiveTargetBars = typeof request.barCount === 'number' && request.barCount >= 1
+        ? Math.min(256, Math.round(request.barCount))
+        : targetBars;
+      const { formatLyriaChordSymbol } = await import('../../../shared/audio/lyria-chord-timeline');
+      const { chunkBars, repeatCount } = isSong
+        ? { chunkBars: effectiveTargetBars, repeatCount: 1 }
+        : computeLyriaChunkBars(effectiveTargetBars, bpm);
+      const chordTimeline = isSong
+        ? (request.chordTimeline ?? (context.chordProgression ?? []).map((c) => ({
+            symbol: formatLyriaChordSymbol(c.symbol),
+            start_qn: c.startQn,
+            end_qn: c.endQn,
+          })).filter((c) => c.symbol && c.end_qn > c.start_qn))
+        : undefined;
 
       const lyriaRequest = {
         bpm,
         key: `${context.key} ${context.mode}`,
-        chords: [] as string[],  // Omit chords — Lyria's language filter rejects structured chord notation
+        chords: [] as string[],  // Omit raw chords in clip mode — Lyria's language filter rejects structured chord notation
         description,
         bar_count: chunkBars,
         time_sig: context.timeSignature,
+        ...(request.negativePrompt?.trim() ? { negative_prompt: request.negativePrompt.trim() } : {}),
+        ...(isSong
+          ? {
+              generation: 'song' as const,
+              instrumental: request.instrumental !== false,
+              ...(chordTimeline && chordTimeline.length > 0 ? { chord_timeline: chordTimeline } : {}),
+              ...(request.sections && request.sections.length > 0 ? { sections: request.sections } : {}),
+            }
+          : {}),
       };
 
       console.log(`[PluginHost:${this.pluginId}] generateAudioTexture request → Lyria:`, {
         bpm: lyriaRequest.bpm,
         key: lyriaRequest.key,
         chunkBars: lyriaRequest.bar_count,
-        targetBars,
+        targetBars: effectiveTargetBars,
         repeatCount,
+        generation: isSong ? 'song' : 'clip',
         time_sig: lyriaRequest.time_sig,
         description: lyriaRequest.description,
       });
@@ -679,7 +699,7 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         projectPath,
         this.projectId ?? undefined,
         sceneId ?? undefined,
-        targetBars,
+        effectiveTargetBars,
       );
 
       if (!result.success) {
@@ -694,10 +714,8 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         fileUsedForEngine: filePath,
         cuePointsBeats: result.cuePoints?.beats.length ?? 0,
       });
-      // targetBars, not chunkBars: after the service splices `repeatCount`
-      // copies the saved file spans the whole scene, so the clip duration is
-      // the scene's length — not the length of the one chunk Lyria returned.
-      const durationSeconds = request.durationSeconds ?? barsToSeconds(targetBars, bpm);
+      const durationSeconds =
+        request.durationSeconds ?? result.durationSeconds ?? barsToSeconds(effectiveTargetBars, bpm);
 
       // Cue points only apply when we used the processed file (the trim
       // output the beats were detected against). If we fell back to the
@@ -716,6 +734,10 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         rawFilePath,
         rawCuePoints,
         inputStartSample,
+        generation: result.generation ?? (isSong ? 'song' : 'clip'),
+        model: result.model ?? null,
+        songPlan: result.songPlan ?? null,
+        promptUsed: result.promptUsed ?? null,
       };
     } catch (error: unknown) {
       if (error instanceof PluginError) throw error;

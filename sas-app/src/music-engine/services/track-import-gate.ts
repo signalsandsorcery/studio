@@ -158,7 +158,7 @@ export { parseSceneKey };
 /** What a panel imports: loops take sample tracks, stems take audio tracks, every other panel takes MIDI tracks. */
 export function importFamilyOfPanel(pluginId: string): 'midi' | 'sample' | 'audio' {
   if (pluginId === '@signalsandsorcery/loops') return 'sample';
-  if (pluginId === '@signalsandsorcery/stems') return 'audio';
+  if (pluginId === '@signalsandsorcery/stems' || pluginId === '@signalsandsorcery/prompt2audio') return 'audio';
   return 'midi';
 }
 

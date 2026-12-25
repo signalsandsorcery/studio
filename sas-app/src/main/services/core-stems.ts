@@ -96,26 +96,48 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
   const ctx = coreMusicalContextFor(call.activeSceneId);
   if (!ctx) throw new PluginError('NO_PROJECT', 'The project document is not loaded yet.', { reason: 'NOT_LOADED' });
   const bpm = typeof raw.bpm === 'number' && raw.bpm > 0 ? raw.bpm : ctx.bpm;
-  const targetBars = ctx.bars;
+  const targetBars = typeof raw.barCount === 'number' && raw.barCount >= 1 ? Math.min(256, Math.round(raw.barCount)) : ctx.bars;
+  const isSong = raw.generation === 'song';
   try {
     const { computeLyriaChunkBars } = await import('./audio-texture-service');
-    // Lyria delivers ~30 s per call: the largest power-of-two chunk that fits, spliced to fill the scene (legacy).
-    const { chunkBars } = computeLyriaChunkBars(targetBars, bpm);
+    const { formatLyriaChordSymbol } = await import('../../shared/audio/lyria-chord-timeline');
+    // Lyria 3 clips cap at ~30 s and splice chunks; Lyria 4 songs support up to 256 bars natively.
+    const barCount = isSong ? targetBars : computeLyriaChunkBars(targetBars, bpm).chunkBars;
+    const rawChordTimeline = Array.isArray(raw.chordTimeline) ? raw.chordTimeline : undefined;
+    const chordTimeline = isSong
+      ? (rawChordTimeline ?? (ctx.chordProgression ?? []).map((c) => ({
+          symbol: formatLyriaChordSymbol(c.symbol),
+          start_qn: c.startQn,
+          end_qn: c.endQn,
+        })).filter((c) => c.symbol && c.end_qn > c.start_qn))
+      : undefined;
     const request: AudioTextureRequest = {
       bpm,
       key: `${ctx.key} ${ctx.mode}`,
-      chords: [], // Lyria's language filter rejects structured chord notation (legacy)
+      chords: [], // Lyria's language filter rejects raw structured chord notation in clip mode
       description: raw.prompt,
-      bar_count: chunkBars,
+      bar_count: barCount,
       time_sig: ctx.timeSignature,
+      ...(typeof raw.negativePrompt === 'string' && raw.negativePrompt.trim() ? { negative_prompt: raw.negativePrompt.trim() } : {}),
+      ...(isSong
+        ? {
+            generation: 'song' as const,
+            instrumental: raw.instrumental !== false,
+            ...(chordTimeline && chordTimeline.length > 0 ? { chord_timeline: chordTimeline } : {}),
+            ...(Array.isArray(raw.sections) && raw.sections.length > 0 ? { sections: raw.sections } : {}),
+          }
+        : {}),
     };
     const result = await deps.generate(request, call.activeSceneId ?? undefined, targetBars);
     if (result.refused) throw panelErrorOf(new AiServiceError(result.refused, result.error ?? 'Audio generation was refused'), 'Audio generation failed');
     if (!result.success) throw new PluginError('ENGINE_ERROR', `Audio generation failed: ${result.error ?? 'Unknown error'}`);
     const filePath = result.processedFilePath ?? result.rawFilePath ?? '';
-    const durationSeconds = typeof raw.durationSeconds === 'number' ? raw.durationSeconds : barsToSeconds(targetBars, bpm);
+    const durationSeconds =
+      typeof raw.durationSeconds === 'number'
+        ? raw.durationSeconds
+        : result.durationSeconds ?? barsToSeconds(targetBars, bpm);
     const rawFilePath = result.rawFilePath ?? null;
-    console.log(`[CoreStems:${call.pluginId}] generateAudioTexture → ${filePath} (${targetBars} bars @ ${bpm}; machine-level, placed by writeAudioClip)`);
+    console.log(`[CoreStems:${call.pluginId}] generateAudioTexture → ${filePath} (${isSong ? 'Lyria 4 song' : `${targetBars} bars @ ${bpm}`}; machine-level, placed by writeAudioClip)`);
     return {
       filePath,
       durationSeconds,
@@ -123,6 +145,10 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
       rawFilePath,
       rawCuePoints: rawFilePath && result.rawCuePoints ? result.rawCuePoints : null,
       inputStartSample: result.inputStartSample ?? null,
+      generation: result.generation ?? (isSong ? 'song' : 'clip'),
+      model: result.model ?? null,
+      songPlan: result.songPlan ?? null,
+      promptUsed: result.promptUsed ?? null,
     };
   } catch (err: unknown) {
     if (err instanceof PluginError) throw err;
