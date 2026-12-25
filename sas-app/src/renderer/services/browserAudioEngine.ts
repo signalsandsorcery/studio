@@ -13,6 +13,7 @@ import {
   toggleMetronomeState,
   writeMetronomePreference,
 } from './browserMetronome';
+import { fetchFxRackAhead, loadFxRack } from './browserFxRack';
 import { BrowserNoteAudition } from './browserNoteAudition';
 import { playWebSynthNote } from './browserPolySynth';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -443,7 +444,27 @@ export class BrowserAudioEngine {
         // Ignore gesture-blocked resume until next user interaction
       }
     }
+    if (ctx.state === 'running') this.startFxRackSoon(ctx);
     return ctx.state;
+  }
+
+  /** The contexts on which the effects' program was asked to start. */
+  private readonly fxRackAsked = new WeakSet<AudioContext>();
+
+  /**
+   * Starts the program that plays delay, chorus, filter, drive and tremolo a moment after a context first runs, whether
+   * the song has such an effect or not. Starting takes the program's memory on the sound's own thread, which plays
+   * nothing meanwhile. So it happens once and early, and not at the moment a musician adds the first such effect to a
+   * song that plays. Nothing waits for it: Play goes on at once, and the first sound is out before the start comes.
+   * An effect that is there sooner starts the program sooner (browserFxInsert.ts). If the program cannot start, nothing
+   * is said here: the effect that needs it asks again and tells the musician.
+   */
+  private startFxRackSoon(ctx: AudioContext): void {
+    if (this.fxRackAsked.has(ctx)) return;
+    this.fxRackAsked.add(ctx);
+    setTimeout(() => {
+      if (ctx.state !== 'closed') void loadFxRack(ctx).catch(() => undefined);
+    }, FX_RACK_START_MS);
   }
 
   private anchor?: RenderAnchor;
@@ -1755,12 +1776,20 @@ export class BrowserAudioEngine {
   }
 }
 
+/** How long after a context first runs the effects' program is started: the first sound is out by then. */
+export const FX_RACK_START_MS = 1_000;
+/** The effects' program is fetched when the page is idle, and after this time if it never is. */
+const FX_RACK_FETCH_MS = 5_000;
+
 let singleton: BrowserAudioEngine | null = null;
 
 export function getBrowserAudioEngine(): BrowserAudioEngine {
   if (!singleton) {
     singleton = new BrowserAudioEngine();
     if (typeof window !== 'undefined') {
+      // Fetched and compiled ahead, so that starting the program waits for neither (startFxRackSoon).
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => fetchFxRackAhead(), { timeout: FX_RACK_FETCH_MS });
+      else setTimeout(fetchFxRackAhead, FX_RACK_FETCH_MS);
       (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {
         play: () => singleton!.play(),
         pause: () => singleton!.pause(),

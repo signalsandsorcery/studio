@@ -135,6 +135,26 @@ it('does not try the bytes after trouble that they would have too', async () => 
   expect(FakeNode.made).toHaveLength(1);
 });
 
+it('fetches and compiles ahead when asked, with no context and no node, and the start then fetches nothing more', async () => {
+  rack.fetchFxRackAhead();
+  rack.fetchFxRackAhead();
+  await jest.advanceTimersByTimeAsync(20);
+  expect([net.fetched.length, compiles.length, FakeNode.made.length]).toEqual([1, 1, 0]);
+  const ctx = context();
+  expect(await outcome(rack.loadFxRack(as(ctx)))).toBe('ready');
+  expect([net.fetched.length, compiles.length, FakeNode.made.length]).toEqual([1, 1, 1]);
+});
+
+it('says nothing when it cannot fetch ahead: the start fetches again', async () => {
+  net.down = true;
+  rack.fetchFxRackAhead();
+  await jest.advanceTimersByTimeAsync(20);
+  expect([net.fetched.length, toasts.length]).toEqual([1, 0]);
+  net.down = false;
+  expect(await outcome(rack.loadFxRack(as(context())))).toBe('ready');
+  expect(net.fetched).toHaveLength(2);
+});
+
 it('does it once for a context however often it is asked, and fetches once for the page', async () => {
   const ctx = context();
   const other = context();

@@ -45,6 +45,14 @@ function program(): Promise<Program> {
   return fetching;
 }
 
+/**
+ * Fetches and compiles the program ahead of its start, while the page has nothing else to do. The start then waits
+ * for neither. If it cannot be fetched now nothing is said: the start fetches again, and says so if that fails too.
+ */
+export function fetchFxRackAhead(): void {
+  if (typeof fetch === 'function') void program().catch(() => undefined);
+}
+
 const loading = new WeakMap<BaseAudioContext, Promise<void>>();
 const ready = new WeakSet<BaseAudioContext>();
 
