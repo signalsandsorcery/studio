@@ -418,6 +418,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Remove all tracks to unlock' : 'Generate new key and chords')}
+                aria-label={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Key locked — remove all tracks to unlock' : 'Generate new key and chords')}
               >
                 <RefreshIcon className="w-3 h-3" />
               </button>
@@ -437,6 +438,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Remove all tracks to unlock' : 'Generate new chords (keep key)')}
+                aria-label={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Chords locked — remove all tracks to unlock' : 'Generate new chords (keep key)')}
               >
                 <RefreshIcon className="w-3 h-3" />
               </button>

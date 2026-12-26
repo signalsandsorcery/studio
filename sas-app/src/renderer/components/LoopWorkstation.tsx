@@ -4503,6 +4503,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   isVisuallyDisabled ? disabledReason :
                   isDeckPlaying ? 'Stop' : 'Play'
                 }
+                aria-label={
+                  isDeckLoading ? 'Loading tracks' :
+                  freezeBlocksPlay ? `${describeFreezeOperation(freezeOperation)} Play disabled` :
+                  renderLockState.blocksPlayback ? 'Render in progress' :
+                  isVisuallyDisabled ? disabledReason :
+                  isDeckPlaying ? 'Stop playback' : 'Play'
+                }
               >
                 {isDeckLoading ? (
                   <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
