@@ -526,3 +526,20 @@ export {
   type ParsedTimeSignature,
   type MeterFamily,
 } from './utils/time-signature';
+
+// Conditional & probabilistic performance primitives (SAS-080). Since 3.25.0.
+export {
+  shouldTriggerNote,
+  evaluateNotesForPass,
+  type NoteTriggerMode,
+  type PerformanceCycleCondition,
+  type PassEvaluationContext,
+} from './utils/performance-conditions';
+
+// Vertical intensity layering helpers (SAS-079). Since 3.25.0.
+export {
+  INTENSITY_BANDS,
+  intensityBandGain,
+  type IntensityBand,
+  type IntensityBandName,
+} from './utils/intensity-band';

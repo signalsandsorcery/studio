@@ -3392,6 +3392,20 @@ export interface PluginMidiNote {
    * the engine; the flag is not persisted. @since SDK 2.54.0
    */
   slide?: boolean;
+  /**
+   * Conditional trigger probability in `[0, 1]` (default `1`). Evaluated deterministically
+   * per loop pass by `evaluateNotesForPass`. @since SDK 3.25.0
+   */
+  probability?: number;
+  /**
+   * Elektron-style `A:B` cycle rule (`pass` is 1-indexed in `1..=of`). When `invert` is true,
+   * the note plays on every cycle pass EXCEPT `pass`. @since SDK 3.25.0
+   */
+  cycleCondition?: { pass: number; of: number; invert?: boolean };
+  /**
+   * High-level pass trigger mode (`'always'` by default). @since SDK 3.25.0
+   */
+  triggerMode?: 'always' | 'first-pass' | 'on-exit-fill';
 }
 
 export interface MidiWriteResult {
