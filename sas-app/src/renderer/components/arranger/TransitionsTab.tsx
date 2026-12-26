@@ -41,10 +41,12 @@ export interface TransitionsTabProps {
   boundProjectId: string;
   /** Changes with the arrangement: the ways are read again. */
   arrangement: unknown;
-  /** Nested Minstrel publish & export actions for Web/Mobile Lab. */
+  /** Nested Minstrel publish & export actions for Mobile Lab (< 640px). */
   canExport?: boolean;
   onPublish?: () => void;
   onExport?: () => void;
+  /** Reports transition readiness to the parent header (used on Desktop Web Lab). */
+  onSummaryChange?: (summary: { pairs: number; chosen: number; busy: boolean }) => void;
 }
 
 export const TransitionsTab: React.FC<TransitionsTabProps> = ({
@@ -54,6 +56,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   canExport = false,
   onPublish,
   onExport,
+  onSummaryChange,
 }) => {
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
@@ -106,7 +109,14 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     void show(transitions.choose(pair.id, option), pair.id, 'That could not be changed. Try again.');
   };
 
-  if (!list || list.projectId !== boundProjectId) {
+  const validList = list && list.projectId === boundProjectId ? list : null;
+  const pairsCount = validList ? validList.pairs.length : 0;
+  const chosenCount = validList ? validList.pairs.filter((pair) => pair.chosen !== null).length : 0;
+  useEffect(() => {
+    onSummaryChange?.({ pairs: pairsCount, chosen: chosenCount, busy });
+  }, [onSummaryChange, pairsCount, chosenCount, busy]);
+
+  if (!validList) {
     return <p className="p-3 text-[11px] text-sas-muted" role={problem ? 'alert' : 'status'} data-testid="transitions-empty">{problem?.error ?? 'Reading the scenes…'}</p>;
   }
   const missing = list.pairs.filter(isMissing);

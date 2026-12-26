@@ -146,6 +146,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
   const closePublishing = useCallback((): void => setPublishingSong(null), []);
   const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number; song?: boolean } | null>(null);
+  const [transitionsSummary, setTransitionsSummary] = useState<{ pairs: number; chosen: number; busy: boolean }>({ pairs: 0, chosen: 0, busy: false });
 
   const arrangeMode = !!view?.arrangeMode;
   useEffect(() => onModeChange?.(arrangeMode), [arrangeMode, onModeChange]);
@@ -274,6 +275,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
 
   if (isBrowserMode) {
     const canOut = Boolean(doc && total > 0);
+    const canPublish = Boolean(canOut && !transitionsSummary.busy && transitionsSummary.pairs > 0 && transitionsSummary.chosen > 0);
     return (
       <div
         className="flex flex-col h-full min-h-0 bg-sas-bg border-t border-sas-border outline-none"
@@ -297,12 +299,50 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </button>
           )}
           <span className="text-[11px] font-mono uppercase tracking-wider text-sas-accent px-1 whitespace-nowrap">
-            Transitions
+            {narrow ? 'Transitions' : 'Transitions & Minstrel'}
           </span>
           <span className="hidden md:inline text-[11px] text-sas-muted truncate">
             Scenes play in order · Full timeline Arranger in Desktop Lab
           </span>
           <div className="ml-auto flex items-center gap-1.5 flex-shrink-0">
+            {!narrow && songPublishing && (
+              <button
+                type="button"
+                className="min-h-[36px] sm:min-h-0 px-2.5 py-1 sm:py-0.5 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                data-testid="arrangement-publish"
+                disabled={!canPublish}
+                title={
+                  !canOut
+                    ? 'Create scenes with tracks above first, then publish to Minstrel'
+                    : transitionsSummary.pairs === 0
+                      ? 'Add at least 2 scenes before generating transitions and publishing'
+                      : transitionsSummary.chosen === 0
+                        ? 'Generate and select at least 1 transition to publish to Minstrel'
+                        : 'Publish interactive .sasplay song to Minstrel and get its share link'
+                }
+                onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+              >
+                Publish to Minstrel…
+              </button>
+            )}
+            {!narrow && (
+              <button
+                type="button"
+                className="min-h-[36px] sm:min-h-0 px-2 py-1 sm:py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap"
+                data-testid="arrangement-export"
+                disabled={!canOut || transitionsSummary.busy}
+                title={
+                  !canOut
+                    ? 'Create scenes with tracks above first, then export .sasplay for Minstrel'
+                    : 'Export a playable .sasplay song (or WAVs) for Minstrel'
+                }
+                onClick={(): void =>
+                  setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+                }
+              >
+                Export .sasplay…
+              </button>
+            )}
             {expandButton}
           </div>
         </div>
@@ -346,14 +386,18 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               transitions={sceneTransitions}
               boundProjectId={boundProjectId}
               arrangement={doc}
-              canExport={canOut}
+              onSummaryChange={setTransitionsSummary}
+              canExport={narrow ? canOut : undefined}
               onPublish={
-                songPublishing
+                narrow && songPublishing
                   ? (): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })
                   : undefined
               }
-              onExport={(): void =>
-                setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+              onExport={
+                narrow
+                  ? (): void =>
+                      setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+                  : undefined
               }
             />
           ) : (

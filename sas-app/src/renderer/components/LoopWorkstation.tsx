@@ -4054,7 +4054,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               />
           )}
           {onOpenTransitions && project.scenes && project.scenes.length > 1 && (
-            <div className={`${isBrowserShimActive(window.electronAPI) ? '' : 'sm:hidden '}px-2 pb-2 pt-1 border-t border-sas-border/60`}>
+            <div className="sm:hidden px-2 pb-2 pt-1 border-t border-sas-border/60">
               <button
                 type="button"
                 data-testid="scenes-open-transitions"

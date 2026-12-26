@@ -6,6 +6,11 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { ArrangementPane } from '../ArrangementPane';
 
+let mockNarrow = false;
+jest.mock('../../../utils/fingerPage', () => ({
+  useNarrowPage: (): boolean => mockNarrow,
+  useFingerPage: (): boolean => mockNarrow,
+}));
 jest.mock('../../../services/browserModeAuth', () => ({
   isBrowserShimActive: (): boolean => true,
 }));
@@ -70,7 +75,8 @@ jest.mock('../useArrangementEditor', () => ({
 }));
 
 describe('ArrangementPane in Web/Mobile browser mode', () => {
-  it('hides the Desktop timeline Arranger tabs and shows TransitionsTab with Publish to Minstrel & Export .sasplay', () => {
+  beforeEach(() => {
+    mockNarrow = false;
     (window as unknown as { electronAPI: unknown }).electronAPI = {
       arrangement: {
         transitions: {
@@ -91,14 +97,27 @@ describe('ArrangementPane in Web/Mobile browser mode', () => {
         on: () => () => undefined,
       },
     };
-    const onShowComposer = jest.fn();
-    render(<ArrangementPane boundProjectId="p1" onShowComposer={onShowComposer} />);
+  });
+
+  it('keeps Publish to Minstrel & Export .sasplay in the header on desktop Web Lab', () => {
+    mockNarrow = false;
+    render(<ArrangementPane boundProjectId="p1" />);
     expect(screen.queryByTestId('arrangement-tab-arrangement')).toBeNull();
     expect(screen.queryByTestId('arrangement-tab-cloud')).toBeNull();
     expect(screen.queryByTestId('arrangement-tab-lyrics')).toBeNull();
     expect(screen.getByTestId('transitions-tab')).toBeTruthy();
+    expect(screen.getByTestId('arrangement-publish').textContent).toContain('Publish to Minstrel');
+    expect(screen.getByTestId('arrangement-export').textContent).toContain('Export .sasplay');
+    expect(screen.queryByTestId('nested-publish')).toBeNull();
+    expect(screen.queryByTestId('nested-export')).toBeNull();
+  });
+
+  it('nests Publish & Export inside TransitionsTab on mobile layout (< 640px)', () => {
+    mockNarrow = true;
+    const onShowComposer = jest.fn();
+    render(<ArrangementPane boundProjectId="p1" onShowComposer={onShowComposer} />);
+    expect(screen.getByTestId('transitions-tab')).toBeTruthy();
     expect(screen.getByTestId('transitions-back-compose').textContent).toContain('Compose');
-    // Publish & Export are nested inside TransitionsTab, not in the header bar.
     expect(screen.getByTestId('arrangement-header').textContent).not.toContain('Publish to Minstrel');
     expect(screen.getByTestId('arrangement-header').textContent).not.toContain('Export .sasplay');
     expect(screen.getByTestId('nested-can-export').textContent).toBe('true');
