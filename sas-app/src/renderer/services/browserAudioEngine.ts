@@ -668,6 +668,7 @@ export class BrowserAudioEngine {
     handle: { failed: FailedVoice[]; commit: () => void; cancel: () => void };
   } | null = null;
   private handoverGen = 0;
+  private stagingTargetId: string | null = null;
   /** The passes that began at the last wraps, each with the loop markers of that moment. */
   private begun: { at: number; from: number }[] = [];
 
@@ -694,6 +695,7 @@ export class BrowserAudioEngine {
 
   private cancelStagedHandover(): void {
     this.handoverGen++;
+    this.stagingTargetId = null;
     this.clearPreWrapTimer();
     if (this.stagedHandover) {
       this.stagedHandover.handle.cancel();
@@ -720,20 +722,22 @@ export class BrowserAudioEngine {
   private schedulePreWrapHandover(secLeft: number, nextBeat: number): void {
     this.clearPreWrapTimer();
     if (!this.queuedHandoverSpec || !this.playing || !this.ctx || !usesGrimoire()) return;
+    if (this.stagingTargetId === this.queuedHandoverSpec.targetSceneId) return;
     if (this.stagedHandover?.targetSceneId === this.queuedHandoverSpec.targetSceneId) return;
     const delayMs = Math.max(0, Math.min(60_000, Math.floor((secLeft - 0.16) * 1000)));
     const gen = this.handoverGen;
     const ctx = this.ctx;
     const spec = this.queuedHandoverSpec;
     const nowSec = ctx.currentTime;
-    const boundarySec = nowSec + secLeft;
-    // Align to 128-sample WebAudio render quantum so both hosts start cleanly on a block seam.
-    const boundaryFrame = Math.ceil((boundarySec * ctx.sampleRate) / 128) * 128;
-    void nextBeat;
+    // Match the exact sample frame where the active transport wraps (zero leaked downbeat samples).
+    const boundaryFrame = this.anchor
+      ? Math.round(this.anchor.frame + ((nextBeat - this.anchor.beat) * 60 * ctx.sampleRate) / safeEngineBpm(this.anchor.bpm))
+      : Math.round((nowSec + secLeft) * ctx.sampleRate);
     this.preWrapTimer = setTimeout(() => {
       this.preWrapTimer = null;
       if (gen !== this.handoverGen || !this.playing || this.ctx !== ctx || !this.queuedHandoverSpec) return;
-      if (this.stagedHandover?.targetSceneId === spec.targetSceneId) return;
+      if (this.stagingTargetId === spec.targetSceneId || this.stagedHandover?.targetSceneId === spec.targetSceneId) return;
+      this.stagingTargetId = spec.targetSceneId;
       void this.samplers.stageHandover(
         ctx,
         this.tracks,
@@ -768,7 +772,9 @@ export class BrowserAudioEngine {
           levelDb: spec.levelDb,
           handle,
         };
-      }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => {
+        if (gen === this.handoverGen) this.stagingTargetId = null;
+      });
     }, delayMs);
   }
 
@@ -1009,15 +1015,28 @@ export class BrowserAudioEngine {
       const drawn = lanePlaces(toVolumeLane(t.meta?.volumeLane));
       const fade = drawn.length > 0 ? undefined : faded.get(t.id)?.lane;
       const lane = fade ?? drawn;
+      const ownMuted = Boolean(t.muted);
+      const ownSolo = Boolean(t.soloed ?? t.solo);
+      const rawBus = t.pluginId && scene?.panelBuses
+        ? (scene.panelBuses[t.pluginId] as { volumeDb?: unknown; muted?: unknown; soloed?: unknown } | undefined)
+        : undefined;
+      const effectiveMix = withBus(
+        { pluginId: t.pluginId, ownMuted, ownSolo },
+        {
+          volumeDb: typeof rawBus?.volumeDb === 'number' && Number.isFinite(rawBus.volumeDb) ? rawBus.volumeDb : 0,
+          muted: Boolean(rawBus?.muted),
+          soloed: Boolean(rawBus?.soloed),
+        },
+      );
       map.set(t.id, {
         ...(lane.length > 0 ? { lane } : {}),
         ...(fade ? { fades: true as const } : {}),
         volume: lane.length > 0 ? 1 : sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
-        muted: false,
-        solo: false,
-        ownMuted: Boolean(t.muted),
-        ownSolo: Boolean(t.soloed ?? t.solo),
+        muted: effectiveMix.muted,
+        solo: effectiveMix.solo,
+        ownMuted,
+        ownSolo,
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
         ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
         ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
