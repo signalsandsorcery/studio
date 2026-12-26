@@ -74,6 +74,6 @@ Fill craft:
 - ANSWER the groove, don't restate it: read the concurrent tracks and place the fill's hits in and around their pattern. A fill that duplicates the groove's own kick/snare placement adds nothing.
 - Density rises toward the loop end — sparse entry, busiest in the final beats.
 - Land the last hit just BEFORE the loop restarts, then STOP: leave the downbeat itself to the groove. Silence on the last 16th before the restart is often stronger than one more hit.
-- One drummer, one kit: never require more than TWO stick-struck pieces at the same instant (kick is foot-played and exempt).
+- One drummer, one kit (including the un-muted groove): the fill layers on top of the active groove during the final bars, so count concurrent stick-struck groove hits (snares, toms, hats, cymbals) and NEVER stack the fill onto the same instant to exceed TWO stick-struck pieces total (no four-armed fills; kick is foot-played and exempt). Place fill strokes in the gaps between groove hits instead of doubling them.
 - Multi-part fills are ONE gesture across the kit (e.g. snare roll cascading into toms), not independent patterns per part.${meterRulesBlock}`;
 }
