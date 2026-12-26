@@ -8,7 +8,7 @@ import { runTransitionCall } from '../../main/tools/lib/song-transition-calls';
 import { isSinging, proposeTransitions, scenePairs, singingOf, type TransitionScene } from '../sasplay/scene-pairs';
 import { readStereoWav, stereoWav } from '../sasplay/song-bridge';
 import { writePlayerSong } from '../sasplay/player-song';
-import { TransitionBook, TransitionHeld, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
+import { bridgeChordsForPair, TransitionBook, TransitionHeld, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
 import type { TransitionPair } from '../types/song-transitions.types';
 
 const RATE = 48_000;
@@ -375,3 +375,23 @@ describe('singing, which the service refuses', () => {
 it.each([
   [429, /tomorrow/], [502, /does not count/], [503, /does not count/], [422, /another kind/], [401, /Sign in/],
 ])('no transition: %i', (status, words) => expect(transitionRefusal(status)).toMatch(words));
+
+describe('bridgeChordsForPair (SAS-077)', () => {
+  it('loops from.chords when both scenes share a key or bars < 2', () => {
+    expect(bridgeChordsForPair({ key: 'A minor', chords: ['A:min', 'F:maj'] }, { key: 'a minor', chords: ['C:maj'] }, 4)).toEqual(['Am', 'F', 'Am', 'F']);
+    expect(bridgeChordsForPair({ key: 'A minor', chords: ['A:min'] }, { key: 'C major', chords: ['C:maj'] }, 1)).toEqual(['Am']);
+  });
+
+  it('splits chords across from and to scenes on cross-key modulations', () => {
+    expect(bridgeChordsForPair(
+      { key: 'A minor', chords: ['A:min', 'F:maj'] },
+      { key: 'C major', chords: ['G:maj', 'C:maj'] },
+      4,
+    )).toEqual(['Am', 'F', 'G', 'C']);
+    expect(bridgeChordsForPair(
+      { key: 'A minor', chords: ['A:min', 'D:min'] },
+      { key: 'E minor', chords: [] },
+      3,
+    )).toEqual(['Am', 'Dm', 'Em']);
+  });
+});

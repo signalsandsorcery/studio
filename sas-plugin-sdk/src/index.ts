@@ -552,3 +552,14 @@ export {
   type ClipBoundaryWindow,
   type PartitionedClipNotes,
 } from './utils/clip-boundaries';
+
+// Pure per-bar chord/scale harmonic validation helpers (SAS-047). Since 3.25.0.
+export {
+  parseChordPitchClasses,
+  parseKeyScalePitchClasses,
+  validateNotesAgainstHarmony,
+  snapOutOfScaleNotes,
+  type HarmonicValidationOptions,
+  type HarmonicNoteViolation,
+  type HarmonicValidationReport,
+} from './utils/harmonic-validation';
