@@ -51,6 +51,8 @@ const CrashInfo: React.FC = () => {
           Crash Log Location
         </h3>
         <button
+          type="button"
+          aria-label="Close crash log location"
           onClick={() => setShowInfo(false)}
           aria-label="Close"
           className="text-gray-400 hover:text-gray-200"

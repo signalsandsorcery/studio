@@ -4291,6 +4291,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             {(project.scenes?.length ?? 0) > 0 && (
             <ChordProgressionBar
               bars={(getActiveScene()?.bars ?? 4) as 2 | 4 | 8 | 16}
+              hideBarsReadout
               timeSignature={getActiveScene()?.timeSignature ?? '4/4'}
               progression={{
                 ...(getActiveScene()?.chordProgression || project.currentLoop?.chordProgression),
