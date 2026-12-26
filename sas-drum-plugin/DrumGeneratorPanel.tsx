@@ -2805,6 +2805,7 @@ export function DrumGeneratorPanel({
             }}
             disabled={fill.busy}
             className="px-1 text-[11px] text-sas-muted hover:text-sas-accent disabled:opacity-40 shrink-0"
+            aria-label="Regenerate fill"
             title="Regenerate this whole fill (optionally describe it)"
           >
             {fill.busy ? '…' : '⟳'}
@@ -2814,6 +2815,7 @@ export function DrumGeneratorPanel({
             onClick={() => { void handleDeleteFill(fill); }}
             disabled={fill.busy}
             className="px-1 text-[11px] text-sas-muted hover:text-red-400 disabled:opacity-40 shrink-0"
+            aria-label="Delete fill"
             title="Delete this fill"
           >
             ✕

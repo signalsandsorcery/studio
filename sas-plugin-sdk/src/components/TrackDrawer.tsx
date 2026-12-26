@@ -554,6 +554,7 @@ export function TrackDrawer({
                           ? 'text-yellow-400'
                           : 'text-sas-muted/40 hover:text-yellow-400'
                       }`}
+                      aria-label={entry.favorite ? 'Unfavorite' : 'Favorite'}
                       title={entry.favorite ? 'Unfavorite' : 'Favorite (keeps it from being evicted)'}
                     >
                       {entry.favorite ? '★' : '☆'}

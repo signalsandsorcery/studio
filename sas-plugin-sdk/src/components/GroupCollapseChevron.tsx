@@ -35,6 +35,7 @@ export function GroupCollapseChevron({
       data-testid="sdk-group-collapse"
       onClick={onToggle}
       aria-expanded={!collapsed}
+      aria-label={collapsed ? `Expand ${what}` : `Collapse ${what}`}
       title={collapsed ? `Expand ${what}` : `Collapse ${what}`}
       className="shrink-0 px-0.5 py-0.5 rounded-sm text-sas-muted hover:text-sas-accent transition-colors"
     >

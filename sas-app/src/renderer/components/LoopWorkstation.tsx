@@ -3999,6 +3999,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   setIsAnchorMixOpen(true);
                 }}
                 className="px-1.5 py-0.5 text-xs rounded-sm transition-colors flex items-center text-sas-muted hover:text-sas-accent hover:bg-sas-accent/10 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-sas-muted"
+                aria-label="Anchor Mix"
                 title={
                   effectiveSceneId
                     ? 'Anchor Mix — set a reference track to a target peak and move every fader with it'

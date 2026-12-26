@@ -148,6 +148,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
                 data-testid={`master-fx-bypass-${entry.index}`}
                 onClick={() => onSetFxEnabled(entry.index, !entry.enabled)}
                 className="hover:opacity-70"
+                aria-label={entry.enabled ? `Bypass ${entry.name}` : `Enable ${entry.name}`}
                 title={entry.enabled ? `Bypass ${entry.name}` : `Enable ${entry.name}`}
               >
                 {entry.enabled ? '●' : '○'}
