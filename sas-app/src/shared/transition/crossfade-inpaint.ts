@@ -44,6 +44,8 @@ export interface CrossfadeInpaintInput {
   role: string;
   /** Transition length in bars (the morph timeline). */
   bars: number;
+  /** Quarter notes per bar of the scene meter (default 4 for 4/4). */
+  quarterNotesPerBar?: number;
   /** Display name of the ORIGIN source track (the part the bridge begins from). */
   originName: string;
   /** Display name of the TARGET source track (the part the bridge arrives at). */
@@ -87,13 +89,14 @@ function summarize(notes: readonly PluginMidiNote[], percussive: boolean): strin
 }
 
 /** Pitch-named (melodic) or rhythmic (drums) gloss, grouped by inferred bar. */
-function gloss(notes: readonly PluginMidiNote[], percussive: boolean): string {
+function gloss(notes: readonly PluginMidiNote[], percussive: boolean, beatsPerBar = 4): string {
+  const bpb = Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : 4;
   const sorted = [...notes].sort((a, b) => a.startBeat - b.startBeat);
   const maxEnd = Math.max(...sorted.map((n) => n.startBeat + n.durationBeats));
-  const bars = Math.max(1, Math.ceil(maxEnd / 4));
+  const bars = Math.max(1, Math.ceil(maxEnd / bpb));
   const lines: string[] = [];
   for (let b = 0; b < bars; b++) {
-    const inBar = sorted.filter((n) => n.startBeat >= b * 4 && n.startBeat < (b + 1) * 4);
+    const inBar = sorted.filter((n) => n.startBeat >= b * bpb && n.startBeat < (b + 1) * bpb);
     if (inBar.length === 0) continue;
     const body = percussive
       ? inBar.map((n) => `${round3(n.startBeat)}(v${n.velocity})`).join(' ')
@@ -109,11 +112,12 @@ function patternBlock(
   key: string | null | undefined,
   notes: readonly PluginMidiNote[],
   percussive: boolean,
+  beatsPerBar = 4,
 ): string {
   const keyLabel = key ? ` in ${key}` : '';
   const header = `${label} — "${name}"${keyLabel} (${summarize(notes, percussive)}):`;
   if (notes.length === 0) return `${header}\n  (no notes — treat this end as open)`;
-  return `${header}\n${gloss(notes, percussive)}\n    exact JSON: ${JSON.stringify(notes.map(compactNote))}`;
+  return `${header}\n${gloss(notes, percussive, beatsPerBar)}\n    exact JSON: ${JSON.stringify(notes.map(compactNote))}`;
 }
 
 /**
@@ -139,9 +143,9 @@ export function buildCrossfadeInpaintPrompt(input: CrossfadeInpaintInput): strin
     `frame, don't restate it. Each pattern below is shown as a pitch/rhythm gloss for musicality plus its exact`,
     `JSON; output your bridge in the same JSON note schema (per the system prompt).`,
     ``,
-    patternBlock('ORIGIN pattern (where the bridge BEGINS)', originName, originKey, originNotes, percussive),
+    patternBlock('ORIGIN pattern (where the bridge BEGINS)', originName, originKey, originNotes, percussive, input.quarterNotesPerBar),
     ``,
-    patternBlock('TARGET pattern (where the bridge must ARRIVE)', targetName, targetKey, targetNotes, percussive),
+    patternBlock('TARGET pattern (where the bridge must ARRIVE)', targetName, targetKey, targetNotes, percussive, input.quarterNotesPerBar),
     ``,
     `Requirements:`,
     `- The FIRST bar feels continuous with the ORIGIN — borrow its register, rhythm, and contour so the seam`,

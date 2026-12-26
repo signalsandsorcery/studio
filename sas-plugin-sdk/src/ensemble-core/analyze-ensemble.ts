@@ -15,8 +15,10 @@ import type { EnsembleNote } from './enforce-voice';
 export type MotionKind = 'contrary' | 'oblique' | 'similar' | 'parallel';
 
 export interface AdjacentPairAnalysis {
-  /** Upper voice index of the pair (pairs with upperVoice + 1). */
+  /** Upper voice index of the pair. */
   upperVoice: number;
+  /** Lower voice index of the pair (defaults to upperVoice + 1 when omitted). */
+  lowerVoice?: number;
   /** Fraction of the upper voice's onsets NOT shared with the lower voice. */
   onsetIndependence: number;
   /** Distribution of motion kinds across consecutive shared onsets. */
@@ -47,15 +49,18 @@ function onsetSet(voice: readonly EnsembleNote[]): number[] {
 }
 
 /**
- * Analyze adjacent voice pairs (voice i against voice i+1, top-down order).
- * Voices with no notes yield neutral entries rather than poisoning the run.
+ * Analyze all voice pairs (voice i against voice j with j > i, top-down order),
+ * catching both adjacent and outer-voice (e.g. Soprano–Bass) parallel perfects
+ * and crossings. Voices with no notes yield neutral entries rather than
+ * poisoning the run.
  */
 export function analyzeEnsemble(voices: ReadonlyArray<readonly EnsembleNote[]>): EnsembleAnalysis {
   const pairs: AdjacentPairAnalysis[] = [];
 
-  for (let i = 0; i + 1 < voices.length; i++) {
+  for (let i = 0; i < voices.length; i++) {
+    for (let j = i + 1; j < voices.length; j++) {
     const upper = voices[i];
-    const lower = voices[i + 1];
+    const lower = voices[j];
     const upperOnsets = onsetSet(upper);
     const lowerOnsets = new Set(onsetSet(lower));
 
@@ -101,11 +106,13 @@ export function analyzeEnsemble(voices: ReadonlyArray<readonly EnsembleNote[]>):
 
     pairs.push({
       upperVoice: i,
+      lowerVoice: j,
       onsetIndependence,
       motion,
       parallelPerfects,
       crossings: [...new Set(crossings)].sort((a, b) => a - b),
     });
+    }
   }
 
   // Homorhythm: how often the whole ensemble attacks together.
@@ -137,7 +144,9 @@ export function describeViolations(
 ): string[] {
   const out: string[] = [];
   for (const pair of analysis.pairs) {
-    const label = `between voice ${pair.upperVoice + 1} and voice ${pair.upperVoice + 2}`;
+    const lowerIdx = pair.lowerVoice ?? pair.upperVoice + 1;
+    const isAdjacent = lowerIdx === pair.upperVoice + 1;
+    const label = `between voice ${pair.upperVoice + 1} and voice ${lowerIdx + 1}`;
     if (rules.forbidParallelPerfects) {
       for (const p of pair.parallelPerfects) {
         out.push(`Parallel ${p.intervalPc === 0 ? 'octaves' : 'fifths'} ${label} at beat ${p.atBeat} — approach perfect intervals by contrary or oblique motion.`);
@@ -146,11 +155,11 @@ export function describeViolations(
     if (rules.forbidVoiceCrossing && pair.crossings.length > 0) {
       out.push(`Voice crossing ${label} at beat${pair.crossings.length > 1 ? 's' : ''} ${pair.crossings.join(', ')} — keep each voice inside its register lane.`);
     }
-    if (pair.onsetIndependence < rules.minOnsetIndependence) {
-      out.push(`Voices ${pair.upperVoice + 1} and ${pair.upperVoice + 2} attack together too often (independence ${pair.onsetIndependence.toFixed(2)} < ${rules.minOnsetIndependence}) — stagger entrances and let one voice move while the other holds.`);
+    if (isAdjacent && pair.onsetIndependence < rules.minOnsetIndependence) {
+      out.push(`Voices ${pair.upperVoice + 1} and ${lowerIdx + 1} attack together too often (independence ${pair.onsetIndependence.toFixed(2)} < ${rules.minOnsetIndependence}) — stagger entrances and let one voice move while the other holds.`);
     }
-    if (rules.maxOnsetIndependence !== undefined && pair.onsetIndependence > rules.maxOnsetIndependence) {
-      out.push(`Voices ${pair.upperVoice + 1} and ${pair.upperVoice + 2} don't attack together enough (independence ${pair.onsetIndependence.toFixed(2)} > ${rules.maxOnsetIndependence}) — this is a section: give every voice the SAME rhythm as the lead so the hits land as one.`);
+    if (isAdjacent && rules.maxOnsetIndependence !== undefined && pair.onsetIndependence > rules.maxOnsetIndependence) {
+      out.push(`Voices ${pair.upperVoice + 1} and ${lowerIdx + 1} don't attack together enough (independence ${pair.onsetIndependence.toFixed(2)} > ${rules.maxOnsetIndependence}) — this is a section: give every voice the SAME rhythm as the lead so the hits land as one.`);
     }
   }
   return out;

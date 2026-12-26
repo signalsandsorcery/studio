@@ -103,6 +103,21 @@ describe('shared/transition ↔ SDK parity', () => {
         sdkInpaint.buildCrossfadeInpaintPrompt(input),
       );
     });
+
+    test('non-4/4 meter (3/4 & 6/8) bar gloss is byte-identical (SAS-051)', () => {
+      const input = {
+        role: 'bass',
+        bars: 3,
+        quarterNotesPerBar: 3,
+        originName: 'Waltz Bass',
+        targetName: 'Waltz Drop',
+        originNotes: MELODIC_NOTES,
+        targetNotes: MELODIC_NOTES.slice(0, 2),
+      };
+      const appOut = appInpaint.buildCrossfadeInpaintPrompt(input);
+      expect(appOut).toBe(sdkInpaint.buildCrossfadeInpaintPrompt(input));
+      expect(appOut).toContain('Bar 3:');
+    });
   });
 
   describe('crossfade-meta: curves + identity + parsing', () => {

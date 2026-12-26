@@ -102,6 +102,12 @@ describe('chordToneOffsets', () => {
     expect(chordToneOffsets(0, new Set([0, 4, 7, 11]))).toEqual([0, 4, 7, 11]); // Cmaj7
     expect(chordToneOffsets(0, new Set([0, 4, 7, 10]))).toEqual([0, 4, 7, 10]); // C7
     expect(chordToneOffsets(0, new Set([0, 5, 7]))).toEqual([0, 5, 7, 12]); // Csus4
+    expect(chordToneOffsets(0, new Set([0, 2, 7]))).toEqual([0, 2, 7, 12]); // Csus2
+    // 9th / add9 chords keep their true 3rd instead of picking interval 2.
+    expect(chordToneOffsets(0, new Set([0, 2, 4, 7, 11]))).toEqual([0, 4, 7, 11]); // Cmaj9
+    expect(chordToneOffsets(0, new Set([0, 2, 3, 7, 10]))).toEqual([0, 3, 7, 10]); // Cm9
+    expect(chordToneOffsets(0, new Set([0, 2, 4, 7, 10]))).toEqual([0, 4, 7, 10]); // C9
+    expect(chordToneOffsets(0, new Set([0, 2, 4, 7]))).toEqual([0, 4, 7, 12]); // Cadd9
   });
 
   it('falls back to a scale-aware triad when the bar has no chord', () => {

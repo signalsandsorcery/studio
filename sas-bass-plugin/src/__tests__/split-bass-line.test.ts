@@ -222,3 +222,33 @@ describe('splitBassLine — determinism', () => {
     expect(SPLIT_MIN_CLASS_SHARE).toBeCloseTo(0.15);
   });
 });
+
+describe('splitBassLine — acid slides & compound meter (SAS-045)', () => {
+  it('does not register-split a line containing 303 slide notes', () => {
+    const notes: PluginMidiNote[] = [
+      { pitch: 26, startBeat: 0, durationBeats: 0.75, velocity: 100, slide: true },
+      { pitch: 38, startBeat: 0.5, durationBeats: 0.5, velocity: 100 },
+      { pitch: 26, startBeat: 1, durationBeats: 0.75, velocity: 100, slide: true },
+      { pitch: 38, startBeat: 1.5, durationBeats: 0.5, velocity: 100 },
+    ];
+    const buckets = splitBassLine(notes);
+    expect(buckets).toHaveLength(1);
+    expect(buckets[0].partition).toBe('single');
+    expect(buckets[0].notes).toHaveLength(4);
+  });
+
+  it('treats dotted-quarter pulses (0, 1.5, 3, 4.5) as downbeats in 6/8 and 12/8', () => {
+    const compoundDownbeats = [note(38, 0), note(38, 1.5), note(38, 3), note(38, 4.5)];
+    expect(splitBassLine(compoundDownbeats, '6/8').map((b) => b.partition)).toEqual(['single']);
+    expect(splitBassLine(compoundDownbeats, '12/8').map((b) => b.partition)).toEqual(['single']);
+
+    const mixed68 = [
+      note(38, 0), note(38, 1.5), note(38, 3), note(38, 4.5),
+      note(38, 0.5), note(38, 2.0), note(38, 3.5), note(38, 5.0),
+    ];
+    const buckets = splitBassLine(mixed68, '6/8');
+    expect(buckets.map((b) => b.partition)).toEqual(['downbeats', 'offbeats-8th']);
+    expect(buckets[0].notes.map((n) => n.startBeat)).toEqual([0, 1.5, 3, 4.5]);
+    expect(buckets[1].notes.map((n) => n.startBeat)).toEqual([0.5, 2.0, 3.5, 5.0]);
+  });
+});

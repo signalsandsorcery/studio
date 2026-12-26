@@ -114,6 +114,20 @@ describe('analyzeEnsemble + describeViolations — soft rules by style', () => {
     expect(analysis.pairs[0].crossings.length).toBeGreaterThan(0);
     expect(analysis.pairs[0].motion.contrary).toBe(1);
   });
+
+  it('catches outer-voice Soprano–Bass parallel fifths and octaves in 4-voice SATB (SAS-046)', () => {
+    // Soprano & Bass move G→A in parallel 5ths (G4/C3 → A4/D3); inner voices hold contrary/oblique.
+    const soprano = [note(67, 0), note(69, 2)];
+    const alto = [note(64, 0), note(64, 2)];
+    const tenor = [note(60, 0), note(57, 2)];
+    const bass = [note(48, 0), note(50, 2)];
+    const analysis = analyzeEnsemble([soprano, alto, tenor, bass]);
+    const outer = analysis.pairs.find(p => p.upperVoice === 0 && p.lowerVoice === 3);
+    expect(outer).toBeDefined();
+    expect(outer!.parallelPerfects).toEqual([{ atBeat: 2, intervalPc: 7 }]);
+    const violations = describeViolations(analysis, STYLE_RULES.counterpoint);
+    expect(violations.some(v => v.includes('Parallel fifths between voice 1 and voice 4'))).toBe(true);
+  });
 });
 
 describe('submit_ensemble schema + parsing', () => {

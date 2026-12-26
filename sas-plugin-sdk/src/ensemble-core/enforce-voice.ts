@@ -28,8 +28,10 @@ export interface EnsembleNote {
 }
 
 export interface EnforceVoiceOptions {
-  /** Clip length in bars (4/4 assumed, matching the platform grid). */
+  /** Clip length in bars. */
   bars: number;
+  /** Quarter notes per bar of the scene meter (default 4 for 4/4). */
+  quarterNotesPerBar?: number;
   /**
    * Chord-root pitch class (0-11) for a given bar, or null when unknown.
    * Required for `rootOnly` voices to mean anything; when absent, rootOnly
@@ -105,7 +107,13 @@ export function enforceVoice(
   opts: EnforceVoiceOptions
 ): EnforceVoiceResult {
   const repairs: string[] = [];
-  const clipEnd = opts.bars * BEATS_PER_BAR;
+  const beatsPerBar =
+    opts.quarterNotesPerBar !== undefined &&
+    Number.isFinite(opts.quarterNotesPerBar) &&
+    opts.quarterNotesPerBar > 0
+      ? opts.quarterNotesPerBar
+      : BEATS_PER_BAR;
+  const clipEnd = opts.bars * beatsPerBar;
 
   // 1. Clip bounds + duration floor (+ the style's stab-length ceiling).
   let notes: EnsembleNote[] = [];
@@ -138,7 +146,7 @@ export function enforceVoice(
   // 3. Root-only anchor voices: pin every note to the bar's chord root.
   if (spec.rootOnly && opts.chordRootPcAtBar) {
     notes = notes.map(n => {
-      const bar = Math.floor(n.startBeat / BEATS_PER_BAR);
+      const bar = Math.floor(n.startBeat / beatsPerBar);
       const rootPc = opts.chordRootPcAtBar!(bar);
       if (rootPc === null) return n;
       const pinned = nearestPitchWithPc(n.pitch, rootPc, spec.registerLow, spec.registerHigh);
@@ -154,7 +162,7 @@ export function enforceVoice(
     notes = notes.map(n => {
       const pc = ((n.pitch % 12) + 12) % 12;
       if (opts.scalePcs!.has(pc)) return n;
-      const bar = Math.floor(n.startBeat / BEATS_PER_BAR);
+      const bar = Math.floor(n.startBeat / beatsPerBar);
       const chordPcs = opts.chordPcsAtBar?.(bar);
       if (chordPcs?.has(pc)) return n; // chordal color survives the key filter
       const snapped = foldPitchToRegister(
@@ -189,7 +197,7 @@ export function enforceVoice(
   //    weak-beat) until each bar fits the spec's cap.
   const byBar = new Map<number, EnsembleNote[]>();
   for (const n of mono) {
-    const bar = Math.floor(n.startBeat / BEATS_PER_BAR);
+    const bar = Math.floor(n.startBeat / beatsPerBar);
     const bucket = byBar.get(bar) ?? [];
     bucket.push(n);
     byBar.set(bar, bucket);
@@ -198,7 +206,7 @@ export function enforceVoice(
   for (const [bar, bucket] of byBar) {
     if (bucket.length <= spec.maxNotesPerBar) continue;
     const strength = (n: EnsembleNote): number => {
-      const beatInBar = n.startBeat - bar * BEATS_PER_BAR;
+      const beatInBar = n.startBeat - bar * beatsPerBar;
       const onDownbeat = Math.abs(beatInBar % 1) < 1e-9 ? 1 : 0;
       return n.durationBeats * 4 + n.velocity / 127 + onDownbeat * 2;
     };

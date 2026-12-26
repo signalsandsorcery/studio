@@ -35,6 +35,7 @@
  */
 
 import type { PluginMidiNote } from '@signalsandsorcery/plugin-sdk';
+import { tryParseTimeSignature } from '@signalsandsorcery/plugin-sdk';
 
 export type BassPartition =
   | 'single'
@@ -69,12 +70,12 @@ export const REGISTER_OVER_METRIC = true;
 
 const FRAC_EPS = 1e-6;
 
-export function splitBassLine(notes: PluginMidiNote[]): BassVoiceBucket[] {
-  if (notes.length < SPLIT_MIN_NOTES) {
+export function splitBassLine(notes: PluginMidiNote[], timeSignature?: string): BassVoiceBucket[] {
+  if (notes.length < SPLIT_MIN_NOTES || notes.some((n) => n.slide === true)) {
     return [singleBucket(notes)];
   }
   const register = registerCandidate(notes);
-  const metric = metricCandidate(notes);
+  const metric = metricCandidate(notes, timeSignature);
   if (register && metric) return REGISTER_OVER_METRIC ? register : metric;
   if (register) return register;
   if (metric) return metric;
@@ -158,16 +159,31 @@ function registerCandidate(notes: PluginMidiNote[]): BassVoiceBucket[] | null {
 type MetricClass = 'down' | 'eighth' | 'sixteenth';
 const METRIC_ORDER: MetricClass[] = ['down', 'eighth', 'sixteenth'];
 
-function metricClassOf(startBeat: number): MetricClass {
-  const frac = startBeat - Math.floor(startBeat);
-  if (frac < FRAC_EPS || frac > 1 - FRAC_EPS) return 'down';
-  if (Math.abs(frac - 0.5) < FRAC_EPS) return 'eighth';
-  return 'sixteenth'; // .25 / .75 after the 1/16 quantize (plus any stragglers)
+function beatUnitForMeter(timeSignature?: string): number {
+  const parsed = timeSignature ? tryParseTimeSignature(timeSignature) : null;
+  if (parsed && parsed.den === 8 && parsed.num > 3 && parsed.num % 3 === 0) {
+    return 1.5; // compound /8 meters (6/8, 9/8, 12/8): dotted-quarter pulse
+  }
+  return 1;
 }
 
-function metricCandidate(notes: PluginMidiNote[]): BassVoiceBucket[] | null {
+function metricClassOf(startBeat: number, beatUnit = 1): MetricClass {
+  const pos = startBeat / beatUnit;
+  const frac = pos - Math.floor(pos);
+  if (frac < FRAC_EPS || frac > 1 - FRAC_EPS) return 'down';
+  if (beatUnit === 1) {
+    if (Math.abs(frac - 0.5) < FRAC_EPS) return 'eighth';
+    return 'sixteenth'; // .25 / .75 after the 1/16 quantize (plus any stragglers)
+  }
+  // Compound beat (1.5 qn): 8th subdivisions sit at 0.5 and 1.0 qn (1/3 and 2/3).
+  if (Math.abs(frac - 1 / 3) < FRAC_EPS || Math.abs(frac - 2 / 3) < FRAC_EPS) return 'eighth';
+  return 'sixteenth';
+}
+
+function metricCandidate(notes: PluginMidiNote[], timeSignature?: string): BassVoiceBucket[] | null {
+  const beatUnit = beatUnitForMeter(timeSignature);
   const byClass: Record<MetricClass, PluginMidiNote[]> = { down: [], eighth: [], sixteenth: [] };
-  for (const n of notes) byClass[metricClassOf(n.startBeat)].push(n);
+  for (const n of notes) byClass[metricClassOf(n.startBeat, beatUnit)].push(n);
 
   const voiced = METRIC_ORDER.filter(
     (c) => byClass[c].length / notes.length >= SPLIT_MIN_CLASS_SHARE,
