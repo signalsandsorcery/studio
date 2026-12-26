@@ -543,3 +543,12 @@ export {
   type IntensityBand,
   type IntensityBandName,
 } from './utils/intensity-band';
+
+// Non-rectangular clip boundary helpers (SAS-078). Since 3.25.0.
+export {
+  splitClipBoundaries,
+  clampNotesWithBoundary,
+  type ClipBoundaryRole,
+  type ClipBoundaryWindow,
+  type PartitionedClipNotes,
+} from './utils/clip-boundaries';

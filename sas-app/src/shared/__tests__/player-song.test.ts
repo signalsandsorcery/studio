@@ -188,6 +188,17 @@ describe('the song in the player', () => {
     const { assetId, assetSha256, label } = song.manifest.edits.artistStay;
     expect(assetSha256).toBe(song.manifest.assets[assetId].sha256);
     expect(label).toMatch(/^Stay on (Intro|Verse|Outro)$/);
+    expect(song.manifest.edits.artistStay.maxAdditionalPasses).toBe(1);
+  });
+
+  it('supports optional stayPasses while rejecting invalid values', async () => {
+    const pieces = inBars(['Intro', 'Verse', 'Outro']);
+    const channels = sound(pieces[pieces.length - 1].end, (i) => [Math.round(5000 * Math.sin(i / 20)), Math.round(5000 * Math.sin(i / 20))]);
+    const frames = channels[0].length;
+    const custom = await writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 4 });
+    expect(custom.scenes).toBe(3);
+    await expect(writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 0 })).rejects.toThrow('stayPasses must be a positive integer.');
+    await expect(writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 1.5 })).rejects.toThrow('stayPasses must be a positive integer.');
   });
 
   it('offers to stay on its first scene, though a later one has a quieter seam: a player reads up to there before it starts', async () => {

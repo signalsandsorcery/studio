@@ -58,6 +58,8 @@ export interface FinishedSong {
   bpm: number;
   /** A transition for each way that has one: it is heard wherever the first scene goes over into the second, in the song and when a listener jumps. */
   bridges?: SongBridges;
+  /** Optional positive integer for `edits.artistStay.maxAdditionalPasses` (defaults to 1). */
+  stayPasses?: number;
 }
 
 /** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
@@ -209,6 +211,10 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   // The player knows whole tempos only. It counts no bars with it, so a tempo between two is told as the nearest.
   const tempo = Math.max(1, Math.min(999, Math.round(song.bpm)));
   const { bridges = NO_BRIDGES } = song;
+  const stayPasses = song.stayPasses ?? 1;
+  if (!Number.isInteger(stayPasses) || stayPasses < 1) {
+    throw Error('stayPasses must be a positive integer.');
+  }
   const pieces = fitPieces(song.pieces, bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
 
@@ -297,7 +303,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
         };
       }),
       repeatRegions: [{ ...place, sceneId: scenes[stay.scene].id, preparedSeams: region }],
-      artistStay: { ...place, label: `Stay on ${scenes[stay.scene].name}`, maxAdditionalPasses: 1 },
+      artistStay: { ...place, label: `Stay on ${scenes[stay.scene].name}`, maxAdditionalPasses: stayPasses },
     },
   };
 
