@@ -1,5 +1,7 @@
 import React from 'react';
 
+import { isBrowserShimActive } from '../services/browserModeAuth';
+
 /**
  * The show / hide toggle of a workstation row (S-095, D-047): a chevron that
  * folds the row to its strip ("Hide composer") or reopens it ("Show arranger").
@@ -48,14 +50,17 @@ export function DeckCollapseToggle({ row, collapsed, onToggle }: DeckCollapseTog
 
 /** A folded row: its name and the show toggle (clicking the strip shows it too). */
 export function CollapsedRowStrip({ row, onShow }: { row: DeckRowName; onShow: () => void }): React.ReactElement {
+  const isBrowser = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
+  const rowLabel = row === 'composer' ? 'Composer' : isBrowser ? 'Transitions & Minstrel' : 'Arranger';
+  const showLabel = row === 'composer' ? 'composer' : isBrowser ? 'Transitions & Minstrel' : 'arranger';
   return (
     <div
       data-testid={`deck-collapsed-${row}`}
       className="flex items-center gap-2 h-full min-h-[40px] sm:min-h-0 px-3 bg-sas-panel border-y border-sas-border cursor-pointer select-none flex-shrink-0"
       onClick={onShow}
-      title={`Show ${row}`}
+      title={`Show ${showLabel}`}
     >
-      <span className="text-[11px] uppercase tracking-wider text-sas-muted">{row === 'composer' ? 'Composer' : 'Arranger'}</span>
+      <span className="text-[11px] uppercase tracking-wider text-sas-muted">{rowLabel}</span>
       <div className="ml-auto">
         <DeckCollapseToggle row={row} collapsed onToggle={onShow} />
       </div>

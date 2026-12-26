@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { changedWishes } from '../../../shared/sasplay/changed-transitions';
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
@@ -102,10 +103,13 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
   const wanted: TransitionWish[] = asking === 'changed' ? changed : missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] }));
   const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
   const { left } = list;
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-8 sm:pb-3" data-testid="transitions-tab">
       <p className="text-[11px] text-sas-muted mb-2" data-testid="transitions-cost">
-        A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.
+        {isBrowserMode
+          ? 'A transition is made from your music and connects two scenes in your Minstrel song (published or exported .sasplay). The end of one scene and the start of the next are sent to make it.'
+          : 'A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.'}
         {' '}Each one that is made uses up one of your account&apos;s transitions for the day, also when you do not take it{left === null ? '' : `: ${left} left today`}.
       </p>
       <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -128,7 +132,13 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
       </div>
       {!list.signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
       {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-red-300 mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
-      {!list.pairs.length && <p className="text-[11px] text-sas-muted" data-testid="transitions-none">A transition needs two scenes in the arrangement.</p>}
+      {!list.pairs.length && (
+        <p className="text-[11px] text-sas-muted" data-testid="transitions-none">
+          {isBrowserMode
+            ? 'Add at least two scenes in Compose to generate transitions.'
+            : 'A transition needs two scenes in the arrangement.'}
+        </p>
+      )}
       <ul>
         {list.pairs.map((pair) => {
           const [best] = pair.proposals;

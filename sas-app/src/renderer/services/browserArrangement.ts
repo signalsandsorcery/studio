@@ -1,6 +1,6 @@
 /** Web adapter for the local pane's arrangement IPC contract. */
 import {
-  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, orderedInstances, planGeometry, seedDoc, validateDoc,
+  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, planGeometry, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
 import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
@@ -160,11 +160,22 @@ class BrowserArrangement {
         return ok({ project: read.data, catalog: catalogOf(read.data), bpm: safeEngineBpm(read.data.bpm, engine.getState().bpm), name: host.songName() ?? 'Song' });
       },
     });
-    // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
+    // Notes or a sound changed in Compose: refresh auto-arrangement so Web/Mobile Transitions & Minstrel stay live.
     session.afterEdit = () => {
+      const projectId = this.activeProject();
+      const read = this.read(projectId);
       this.emit('arrangement:stems-status', {
-        projectId: this.activeProject(), layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
+        projectId, layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
       });
+      if (read.ok) {
+        const docId = read.data.arrangement?.id ?? `auto-${projectId}`;
+        this.emit('arrangement:playback-event', {
+          type: 'built',
+          projectId,
+          arrangementId: docId,
+          planId: docId,
+        });
+      }
       this.changed();
     };
     session.afterStep = () => this.setLevels();
@@ -219,29 +230,25 @@ class BrowserArrangement {
    */
   private ensureAutoArrangement(state: BrowserProjectState): BrowserProjectState {
     const catalog = catalogOf(state);
-    if (catalog.scenes.length === 0) return state;
     const autoId = `auto-${state.projectId}`;
     const existing = state.arrangement;
-    if (existing && existing.id !== autoId) return state;
-    if (existing && this.past.length > 0) return state;
-    const wantedScenes = catalog.scenes.map((s) => s.id);
-    if (existing) {
-      const currentScenes = orderedInstances(existing)
-        .map((inst) => existing.variants[inst.variantId]?.sceneId)
-        .filter((s): s is NonNullable<typeof s> => Boolean(s));
-      if (
-        currentScenes.length === wantedScenes.length &&
-        currentScenes.every((sceneId, i) => sceneId === wantedScenes[i])
-      ) {
-        return state;
-      }
+    if (existing && (existing.id !== autoId || this.past.length > 0)) return state;
+    if (catalog.scenes.length === 0) {
+      if (!existing) return state;
+      const next = { ...state, arrangement: undefined };
+      saveProjectState(next);
+      return next;
     }
     try {
-      const doc = seedDoc(catalog, null, {
+      const wanted = seedDoc(catalog, null, {
         projectId: state.projectId,
         arrangementId: asArrangementId(autoId),
+        name: this.host.songName() || 'Song',
       });
-      const next = { ...state, arrangement: doc };
+      if (existing && JSON.stringify(existing) === JSON.stringify(wanted)) {
+        return state;
+      }
+      const next = { ...state, arrangement: wanted };
       saveProjectState(next);
       return next;
     } catch {

@@ -65,6 +65,8 @@ export interface UseDeckRowResizeReturn {
   toggleCollapse: (rowId: DeckRowId) => void;
   /** Reopen a row when it is folded (the page's auto-open); a no-op otherwise. */
   openRow: (rowId: DeckRowId) => void;
+  /** Explicitly fold a row to its strip (reopening the other row when only one fits). */
+  collapseRow: (rowId: DeckRowId) => void;
   /** Size the open split for a mode (compose 80/20, arrange 40/60); a collapse stays. */
   setLayout: (layout: WorkstationLayout) => void;
   /**
@@ -169,6 +171,10 @@ export function useDeckColumnResize(opts: DeckRowResizeOptions = {}): UseDeckRow
     setCollapsed((prev: DeckRowId | null) => (prev === rowId ? foldedBeside(rowId) : prev));
   }, []);
 
+  const collapseRow = useCallback((rowId: DeckRowId): void => {
+    setCollapsed(rowId);
+  }, []);
+
   const setLayout = useCallback((layout: WorkstationLayout): void => {
     setSizes({ ...(layout === 'compose' ? COMPOSE_SIZES : ARRANGE_SIZES) });
   }, []);
@@ -194,5 +200,5 @@ export function useDeckColumnResize(opts: DeckRowResizeOptions = {}): UseDeckRow
     [collapsed, sizes]
   );
 
-  return { sizes, collapsed, isDragging, containerRef, startDrag, toggleCollapse, openRow, setLayout, applyMode, rowStyle, nudge };
+  return { sizes, collapsed, isDragging, containerRef, startDrag, toggleCollapse, openRow, collapseRow, setLayout, applyMode, rowStyle, nudge };
 }

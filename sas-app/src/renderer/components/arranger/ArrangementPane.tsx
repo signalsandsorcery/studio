@@ -286,6 +286,16 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0"
           data-testid="arrangement-header"
         >
+          {onShowComposer && (
+            <button
+              type="button"
+              data-testid="transitions-back-compose"
+              onClick={onShowComposer}
+              className="sm:hidden min-h-[36px] px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent whitespace-nowrap"
+            >
+              ← Compose
+            </button>
+          )}
           <span className="text-[11px] font-mono uppercase tracking-wider text-sas-accent px-1 whitespace-nowrap">
             Transitions &amp; Minstrel
           </span>

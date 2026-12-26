@@ -50,19 +50,19 @@ const WorkstationPage: React.FC = () => {
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
   const rows = useDeckColumnResize();
-  const { applyMode, openRow, toggleCollapse } = rows;
+  const { applyMode, openRow, collapseRow } = rows;
   const [arrangerTabRequest, setArrangerTabRequest] = useState<{ tab: 'arrangement' | 'transitions'; seq: number } | null>(null);
   const openMobileTransitions = useCallback((): void => {
+    const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
     if (rows.collapsed === 'top') {
-      openRow('top');
+      if (narrow) collapseRow('bottom');
+      else openRow('top');
       return;
     }
     setArrangerTabRequest((prev) => ({ tab: 'transitions', seq: (prev?.seq ?? 0) + 1 }));
-    openRow('bottom');
-    if (typeof window !== 'undefined' && window.innerWidth < 640) {
-      toggleCollapse('top');
-    }
-  }, [rows.collapsed, openRow, toggleCollapse]);
+    if (narrow) collapseRow('top');
+    else openRow('bottom');
+  }, [rows.collapsed, collapseRow, openRow]);
   // S-216 (D-091): an arranger track focus waits while Compose is folded away (never unfolding it)
   // and runs when it's shown again.
   const composeFolded = rows.collapsed === 'top';
@@ -77,7 +77,10 @@ const WorkstationPage: React.FC = () => {
   // compose ⇄ arrange (S-061): the rows follow the mode. Arrange reopens a
   // folded arranger (S-095); otherwise a fold survives mode switches.
   const onArrangeModeChange = useCallback((arrangeMode: boolean): void => applyMode(arrangeMode), [applyMode]);
-  const showComposer = useCallback((): void => openRow('top'), [openRow]);
+  const showComposer = useCallback((): void => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) collapseRow('bottom');
+    else openRow('top');
+  }, [collapseRow, openRow]);
   const showArranger = useCallback((): void => openRow('bottom'), [openRow]);
 
   // Auth state for unified login modal

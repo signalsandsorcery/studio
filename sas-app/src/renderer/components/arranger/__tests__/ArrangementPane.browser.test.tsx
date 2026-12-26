@@ -84,11 +84,13 @@ describe('ArrangementPane in Web/Mobile browser mode', () => {
         on: () => () => undefined,
       },
     };
-    render(<ArrangementPane boundProjectId="p1" />);
+    const onShowComposer = jest.fn();
+    render(<ArrangementPane boundProjectId="p1" onShowComposer={onShowComposer} />);
     expect(screen.queryByTestId('arrangement-tab-arrangement')).toBeNull();
     expect(screen.queryByTestId('arrangement-tab-cloud')).toBeNull();
     expect(screen.queryByTestId('arrangement-tab-lyrics')).toBeNull();
     expect(screen.getByTestId('transitions-tab')).toBeTruthy();
+    expect(screen.getByTestId('transitions-back-compose').textContent).toContain('Compose');
     expect(screen.getByTestId('arrangement-publish').textContent).toContain('Publish to Minstrel');
     expect(screen.getByTestId('arrangement-export').textContent).toContain('Export .sasplay');
   });

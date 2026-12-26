@@ -213,7 +213,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
         {phase.kind === 'done' && (
           <div data-testid="publish-done">
             <p className="text-xs text-sas-accent mb-2">{phase.again ? 'This song was published before. It keeps its link:' : 'Published. This is its link:'}</p>
-            <div className="flex gap-2 mb-2">
+            <div className="flex flex-wrap gap-2 mb-2">
               <input ref={linkField} className={`${INPUT} flex-1 min-w-0`} data-testid="publish-link" aria-label="Link to the song" readOnly value={phase.song.link} onFocus={(e): void => e.target.select()} />
               <button className={BUTTON} data-testid="publish-copy" onClick={(): void => void copy(phase.song.link)}>{copied ? 'Copied' : 'Copy'}</button>
               <a className={PRIMARY} data-testid="publish-open-minstrel" href={phase.song.link} target="_blank" rel="noopener noreferrer">Open in Minstrel ↗</a>
