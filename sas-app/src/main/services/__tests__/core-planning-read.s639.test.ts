@@ -165,7 +165,7 @@ it('core taxonomy refusals never log an intent despite legacy definition flags',
   await registry.execute('sas_create_plan', { role: 'nonsense' }); expect(begin).not.toHaveBeenCalled();
 });
 it('actual plugin caller retains policy and refuses a switch after registry return without reload', async () => {
-  const Base = class { pluginId = '@test/read'; } as unknown as new () => PluginHostImplCore;
+  const Base = class { pluginId = '@signalsandsorcery/chat-panel'; } as unknown as new () => PluginHostImplCore;
   const host = new (HostServiceMethods(Base))(); const broadcast = jest.fn(); setMutationBroadcaster(broadcast);
   const execute = registry.execute.bind(registry);
   jest.spyOn(registry, 'execute').mockImplementation(async (...args) => { const r = await execute(...args); setCurrentCoreProject(null); return r; });
@@ -173,7 +173,7 @@ it('actual plugin caller retains policy and refuses a switch after registry retu
   expect(result.success).toBe(false); expect(result.error).toBe('CORE_READ_CANCELLED'); expect(broadcast).not.toHaveBeenCalled(); _resetMutationBroadcasterForTests();
 });
 it('actual plugin pre-registry import cannot retarget a core read into legacy', async () => {
-  const Base = class { pluginId = '@test/read-entry'; } as unknown as new () => PluginHostImplCore;
+  const Base = class { pluginId = '@signalsandsorcery/chat-panel'; } as unknown as new () => PluginHostImplCore;
   const host = new (HostServiceMethods(Base))();
   const call = host.executeAppTool('summarize_project', {}); setCurrentCoreProject(null);
   expect((await call).error).toBe('CORE_READ_CANCELLED'); expect(begin).not.toHaveBeenCalled();

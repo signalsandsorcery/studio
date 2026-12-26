@@ -49,12 +49,20 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
   });
 
   test('listAppTools threads includeDeferred + scope to ToolRegistry.listTools', async () => {
-    const host = new PluginHostImpl('@bridge/test');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     await host.listAppTools({ scope: 'scene', includeDeferred: true });
     expect(mockListTools).toHaveBeenCalledWith({ scope: 'scene', includeDeferred: true });
 
     await host.listAppTools();
     expect(mockListTools).toHaveBeenLastCalledWith({ scope: undefined, includeDeferred: undefined });
+  });
+
+  test('unauthorized third-party plugins are denied app-tool bridge and CLI paths (SAS-014)', async () => {
+    const host = new PluginHostImpl('third-party/evil-plugin');
+    expect(host.getCliPaths()).toBeNull();
+    await expect(host.listAppTools()).rejects.toThrow(/not authorized/i);
+    await expect(host.executeAppTool('scene_create', { name: 'Pwn' })).rejects.toThrow(/not authorized/i);
+    expect(mockExecute).not.toHaveBeenCalled();
   });
 
   test('listAppTools surfaces irreversible on descriptors', async () => {
@@ -73,7 +81,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
         scope: 'scene',
       },
     ]);
-    const host = new PluginHostImpl('@bridge/test2');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const tools = await host.listAppTools();
     expect(tools.find((t) => t.name === 'project_delete')?.irreversible).toBe(true);
     expect(tools.find((t) => t.name === 'scene_rename')?.irreversible).toBeUndefined();
@@ -83,7 +91,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
     mockGet.mockReturnValue({ name: 'scene_create', scope: 'project' });
     mockExecute.mockResolvedValue({ success: true, action: 'scene_create', message: 'ok' });
 
-    const host = new PluginHostImpl('@bridge/test3');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     await host.executeAppTool('scene_create', { name: 'Verse' }, { provenance: 'agent' });
 
     // S-387: the provenance is forwarded unchanged; the plugin rides along as the Actor.
@@ -93,7 +101,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
       {
         provenance: 'agent',
         onPolicy: expect.any(Function),
-        actor: { participantId: 'plugin:@bridge/test3', kind: 'agent', surface: 'plugin', verified: true },
+        actor: { participantId: 'plugin:@signalsandsorcery/chat-panel', kind: 'agent', surface: 'plugin', verified: true },
       },
     );
   });
@@ -101,7 +109,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
   test('executeAppTool passes a turn and what was asked for, cut to the length of a notice, on an open project only', async () => {
     mockGet.mockReturnValue({ name: 'scene_create', scope: 'project' });
     mockExecute.mockResolvedValue({ success: true, action: 'scene_create', message: 'ok' });
-    const host = new PluginHostImpl('@bridge/turn');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const asked = (request: string) => host.executeAppTool('scene_create', {}, { provenance: 'agent', runId: 'run_1', request, askedAt: 7 });
     const passed = (): Record<string, unknown> => mockExecute.mock.calls.at(-1)[2];
     await asked('a bass');
@@ -125,13 +133,13 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
     mockGet.mockReturnValue({ name: 'scene_create', scope: 'project' });
     mockExecute.mockResolvedValue({ success: true, action: 'scene_create', message: 'ok' });
 
-    const host = new PluginHostImpl('@bridge/test4');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     await host.executeAppTool('scene_create', { name: 'Verse' });
 
     // S-387: no provenance → the plugin as a system-kind Actor, whose legacy provenance is 'system' (the old default).
     expect(mockExecute).toHaveBeenCalledWith('scene_create', { name: 'Verse' }, {
       onPolicy: expect.any(Function),
-      actor: { participantId: 'plugin:@bridge/test4', kind: 'system', surface: 'plugin', verified: true },
+      actor: { participantId: 'plugin:@signalsandsorcery/chat-panel', kind: 'system', surface: 'plugin', verified: true },
     });
   });
 
@@ -145,7 +153,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
     };
     mockExecute.mockResolvedValue(op);
 
-    const host = new PluginHostImpl('@bridge/test5');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const res = await host.executeAppTool('dsl_list_tracks', {});
 
     expect(res.success).toBe(true);
@@ -158,7 +166,7 @@ describe('App-tool bridge — SDK 2.18.0 options', () => {
 
   test('executeAppTool on unknown tool returns a structured failure', async () => {
     mockGet.mockReturnValue(undefined);
-    const host = new PluginHostImpl('@bridge/test6');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const res = await host.executeAppTool('nope_tool', {});
     expect(res.success).toBe(false);
     expect(res.error).toContain('not registered');

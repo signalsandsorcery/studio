@@ -4105,13 +4105,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           isLoading={isGeneratingContractForCurrentScene}
           backgroundStyle={getBackgroundStyle('chords')}
           subtitle={
-            !effectiveSceneId
-              ? 'select a scene first'
-              : !synthSceneContext?.hasContract
-                ? 'start here: describe your scene'
-                : synthSceneContext.key
-                  ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
-                  : undefined
+            !project
+              ? undefined
+              : !effectiveSceneId
+                ? 'select a scene first'
+                : !synthSceneContext?.hasContract
+                  ? 'start here: describe your scene'
+                  : synthSceneContext.key
+                    ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
+                    : undefined
           }
         >
           {!getActiveScene() ? (
