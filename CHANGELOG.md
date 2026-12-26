@@ -7,13 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/) (releases
 
 ## [Unreleased]
 
-> **Note:** The desktop app ships publicly via the GCS `downloads.json` manifest
-> (v3.19.0 as of 2026-07-31). This file has not tracked per-version notes; the
-> canonical per-release record is the app's `v*` git tags plus the live
-> `downloads.json`. Backfill granular sections here if that ever changes.
+> **Note:** Desktop Lab ships via `downloads.json` (currently `6.0.x`: macOS arm64 `6.0.1`, Linux `6.0.4`, Windows `6.0.5`), and Web Lab is live at `https://signalsandsorceryapi.com/lab/`.
+> Per-release notes live at [signalsandsorcery.com/release-notes/](https://signalsandsorcery.com/release-notes/) alongside the live [`downloads.json`](https://signalsandsorcery.com/downloads.json) manifest.
 
 ### Added
-- First public release prep: GPL-3.0 license, contributor docs, server setup walkthrough.
+- 6.0.x desktop and Web Lab alignment, audit remediation, and GPL-3.0/third-party licensing notices.
 
 <!--
 Each release section should look like:

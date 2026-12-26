@@ -33,6 +33,13 @@ Engine components retain the licence and notices in their respective source repo
 FFmpeg's corresponding source is the FFmpeg release named above (https://ffmpeg.org/download.html) plus each builder's
 public build scripts; the app runs the unmodified binary as a separate process.
 
+**GPL-3.0 §6 corresponding-source notice (macOS arm64 static build):**
+The macOS arm64 package bundles an unmodified static build of FFmpeg 9.1 compiled with `--enable-gpl --enable-version3`
+(release `1795207104_9.1` from https://ffmpeg.martin-riedl.de/, built via https://git.martin-riedl.de/ffmpeg/build-script).
+Complete corresponding source, configure flags, and builder scripts are available from those upstream archives and from
+the project maintainers on written request (per GPL-3.0 §6(b), valid for at least three years following distribution).
+Exact binary SHA-256 pins are recorded in [`sas-app/scripts/ffmpeg-pins.json`](sas-app/scripts/ffmpeg-pins.json).
+
 ## Models and data
 
 | Asset | Used by | License / status |
