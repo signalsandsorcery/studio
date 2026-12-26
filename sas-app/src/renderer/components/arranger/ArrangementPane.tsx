@@ -18,6 +18,7 @@ import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, type Op
 import { ArrangerTimeline, saveToLibraryOps, type ArrangerEditState, type ArrangerTheme, type ArrangerTimelineHandle } from '@signalsandsorcery/arranger-ui';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { useDeck } from '../../contexts/DeckContext';
 import { ArrangementExportDialog } from './ArrangementExportDialog';
 import { SongPublishDialog } from './SongPublishDialog';
@@ -107,6 +108,7 @@ function newId(): string {
 type Editing = { kind: 'library'; value: string; instanceId?: string } | null;
 
 export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton, tabRequest }) => {
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const editor = useArrangementEditor(boundProjectId);
   // S-255 (Steve, D-104): a freeze operation blocks Play from its first track to its last.
   const freezeOperation = useFreezeOperationState();
@@ -270,6 +272,107 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
 
   const btn = 'px-2 py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 disabled:hover:border-sas-border';
 
+  if (isBrowserMode) {
+    const canOut = Boolean(doc && total > 0);
+    return (
+      <div
+        className="flex flex-col h-full min-h-0 bg-sas-bg border-t border-sas-border outline-none"
+        data-testid="arrangement-pane"
+        data-own-shortcuts="arrangement"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div
+          className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0"
+          data-testid="arrangement-header"
+        >
+          <span className="text-[11px] font-mono uppercase tracking-wider text-sas-accent px-1 whitespace-nowrap">
+            Transitions &amp; Minstrel
+          </span>
+          <span className="hidden md:inline text-[11px] text-sas-muted truncate">
+            Scenes play in order · Full timeline Arranger in Desktop Lab
+          </span>
+          <div className="ml-auto flex items-center gap-1.5 flex-shrink-0">
+            {songPublishing && (
+              <button
+                type="button"
+                className="min-h-[36px] sm:min-h-0 px-2.5 py-1 sm:py-0.5 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 whitespace-nowrap"
+                data-testid="arrangement-publish"
+                disabled={!canOut}
+                title={
+                  !canOut
+                    ? 'Create scenes with tracks above first, then publish to Minstrel'
+                    : 'Publish interactive .sasplay song to Minstrel and get its share link'
+                }
+                onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+              >
+                Publish to Minstrel…
+              </button>
+            )}
+            <button
+              type="button"
+              className="min-h-[36px] sm:min-h-0 px-2 py-1 sm:py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap"
+              data-testid="arrangement-export"
+              disabled={!canOut}
+              title={
+                !canOut
+                  ? 'Create scenes with tracks above first, then export .sasplay for Minstrel'
+                  : 'Export a playable .sasplay song (or WAVs) for Minstrel'
+              }
+              onClick={(): void =>
+                setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+              }
+            >
+              Export .sasplay…
+            </button>
+            {expandButton}
+          </div>
+        </div>
+
+        {exporting && (
+          <ArrangementExportDialog
+            arrangementId={exporting.id}
+            arrangementName={exporting.name}
+            staleStems={0}
+            withSong={exporting.song}
+            projectClosed={exporting.projectId !== boundProjectId}
+            onClose={(): void => setExporting(null)}
+          />
+        )}
+        {publishingSong && songPublishing && (
+          <SongPublishDialog
+            publishing={songPublishing}
+            arrangementName={publishingSong.name}
+            projectClosed={publishingSong.projectId !== boundProjectId}
+            onClose={closePublishing}
+          />
+        )}
+
+        <div className="flex-1 min-h-0 flex flex-col">
+          {!boundProjectId ? (
+            <Empty text="Open a project to generate transitions and publish to Minstrel." />
+          ) : !view ? (
+            editor.unavailable ? (
+              <Empty text="Transitions are unavailable right now.">
+                <button className="px-3 py-1 rounded bg-sas-accent text-sas-bg text-[12px]" data-testid="arrangement-retry" onClick={(): void => editor.retry()}>
+                  Retry
+                </button>
+              </Empty>
+            ) : (
+              <Empty text="Loading…" />
+            )
+          ) : !doc || total === 0 ? (
+            <Empty text="Create scenes with tracks above, then generate transitions and publish to Minstrel." />
+          ) : sceneTransitions ? (
+            <TransitionsTab transitions={sceneTransitions} boundProjectId={boundProjectId} arrangement={doc} />
+          ) : (
+            <Empty text="Generate transitions in Web Lab, then publish or export .sasplay for Minstrel." />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const matchLevels = <KickLevelsControl disabled={!doc} onApplied={(): void => void editor.reload()} />;
   const songOut = (
     <>
@@ -284,12 +387,16 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           Export…
         </button>
       )}
-      {arrangeMode && songPublishing && (
+      {songPublishing && (
         <button
           className={btn}
           data-testid="arrangement-publish"
           disabled={!doc || total === 0}
-          title="Put the song on the music site and get its link"
+          title={
+            !doc || total === 0
+              ? 'Add scenes to the Arrangement timeline first, then publish to Minstrel'
+              : 'Publish interactive .sasplay song to Minstrel and get its share link'
+          }
           onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
         >
           Publish…
@@ -483,7 +590,12 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </div>
           </>
         )}
-        {tab !== 'arrangement' && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
+        {tab !== 'arrangement' && (
+          <div className="ml-auto flex items-center gap-1 flex-shrink-0">
+            {tab === 'transitions' && songOut}
+            {expandButton}
+          </div>
+        )}
       </div>
 
       {editor.saving && (
@@ -642,7 +754,13 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           {finger && <FingerTools edit={edit} run={(action): void => timeline.current?.run(action)} onAdd={(): void => setAdding(true)} />}
           </div>
         )}
-        {view && doc && total === 0 && <div className="px-3 py-1 text-[11px] text-sas-muted">{finger ? 'Press Add to put a scene on the timeline.' : 'Drag a scene from the palette onto the timeline.'}</div>}
+        {view && doc && total === 0 && (
+          <div className="px-3 py-1 text-[11px] text-sas-muted">
+            {finger
+              ? 'Press Add to add scenes to your arrangement, optionally generate Transitions, then Publish or Export for Minstrel.'
+              : 'Drag a scene from the palette onto the timeline, optionally generate Transitions, then Publish or Export for Minstrel.'}
+          </div>
+        )}
       </div>
     </div>
   );

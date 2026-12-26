@@ -52,12 +52,13 @@ describe('export form helpers', () => {
     });
   });
 
-  it('asks for the song for the player beside the others or alone, and never where the browser saves the files', () => {
+  it('asks for the song for the player beside the others or alone, and keeps song export enabled on browser download while clearing editableStems', () => {
     expect(formToParams({ ...DEFAULT_FORM, destination: '/x', song: true }, null)).toMatchObject({ outputs: ['mix', 'master', 'sasplay'] });
     const alone = { ...DEFAULT_FORM, destination: '/x', mix: false, master: false, song: true };
     expect(formProblem(alone)).toBeNull();
     expect(formToParams(alone, 'arr-1')).toEqual({ outputs: ['sasplay'], arrangementId: 'arr-1', path: '/x', renderStale: true });
-    expect(formProblem(forDownload(alone))).toMatch(/at least one/);
+    expect(forDownload({ ...alone, editableStems: true })).toMatchObject({ song: true, editableStems: false, destination: 'downloads' });
+    expect(formProblem(forDownload(alone))).toBeNull();
     expect(validFormFields({ song: true })).toEqual({ song: true });
     expect(validFormFields({ song: 'yes' })).toEqual({});
   });

@@ -196,3 +196,41 @@ it('a file of 16 or 24 bits holds nothing over full scale', () => {
   expect([...data]).toEqual([255, 255, 127, 0, 0, 0, 0, 0, 128, 0, 0, 192, 0, 0, 64, 255, 255, 127]);
   expect(() => wavParts([Float32Array.of(NaN), Float32Array.of(0)], 32, RATE)).toThrow('cannot be written');
 });
+
+describe('playable .sasplay export on Web', () => {
+  it('writes a standalone .sasplay archive with application/vnd.sasplay MIME type', async () => {
+    const fakeBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
+    const render = jest.fn<typeof import('../browserSongExport').renderSong>();
+    const give = jest.fn<(made: MadeExport) => void>();
+    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, frames: 96_000, transitions: 1 }));
+    const jobs = new BrowserSongExport(render, give, () => plan, makeSasplay);
+    const { success, changes } = jobs.begin(project, catalog as never, 120, { name: 'Mobile Jam', outputs: ['sasplay'] });
+    expect(success).toBe(true);
+    for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();
+    expect(render).not.toHaveBeenCalled();
+    expect(makeSasplay).toHaveBeenCalledTimes(1);
+    const [made] = give.mock.calls[0];
+    expect(made.name).toBe('Mobile Jam.sasplay');
+    expect(made.type).toBe('application/vnd.sasplay');
+    const done = await jobs.run('wait_for_job', { jobId: changes?.jobId });
+    expect(done.changes).toMatchObject({ status: 'completed', progress: 100 });
+    expect(readExportSummary(done.changes?.result)?.files).toEqual([
+      { kind: 'sasplay', label: 'Playable song', path: 'Mobile Jam.sasplay', bitDepth: 16, sampleRate: RATE, peakDbfs: null },
+    ]);
+  });
+
+  it('bundles .sasplay inside the zip when exported alongside mix WAV', async () => {
+    const fakeBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 9, 8, 7, 6]);
+    const render = async () => playedBy(plan);
+    const give = jest.fn<(made: MadeExport) => void>();
+    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, frames: FRAMES, transitions: 0 }));
+    const jobs = new BrowserSongExport(render, give, () => plan, makeSasplay);
+    const { changes } = jobs.begin(project, catalog as never, 120, { name: 'Bundle', outputs: ['mix', 'sasplay'] });
+    for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();
+    const [made] = give.mock.calls[0];
+    expect(made.name).toBe('Bundle.zip');
+    expect(made.type).toBe('application/zip');
+    const done = await jobs.run('wait_for_job', { jobId: changes?.jobId });
+    expect(readExportSummary(done.changes?.result)?.files.map((f) => f.kind)).toEqual(['mix', 'sasplay']);
+  });
+});

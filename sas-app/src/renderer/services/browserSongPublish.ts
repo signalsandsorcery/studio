@@ -144,11 +144,29 @@ export class BrowserSongPublish extends SongPublisher {
   }
 
   private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }> {
+    const made = await this.makeSongBytes(plan, catalog, progress, signal);
+    return { bytes: made.bytes, changed: made.changed, seconds: made.seconds };
+  }
+
+  /** Render the planned song and chosen transitions into a playable Minstrel `.sasplay` archive. */
+  async makeSongBytes(
+    plan: SongPlan,
+    catalog: SceneCatalog,
+    progress: (percent: number, message: string) => void,
+    signal: AbortSignal,
+  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; scenes: number; frames: number; transitions: number }> {
     const song = transitionSong(plan, catalog);
     const { bridges, inSong, changed } = await this.transitions.bridges(song);
     const channels = await this.sound(plan, songCuts(song.sections, inSong), progress, signal);
     const { bytes } = await writePlayerSong({ channels, pieces: songPieces(plan, channels[0].length), frames: plan.frames, bpm: plan.bpm, bridges }, this.pace(progress, signal, 75, 95, 'Writing the song'));
     signal.throwIfAborted();
-    return { bytes, changed, seconds: (plan.frames + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0)) / RATE };
+    return {
+      bytes,
+      changed,
+      scenes: song.sections.length,
+      frames: channels[0].length,
+      transitions: bridges.size,
+      seconds: (plan.frames + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0)) / RATE,
+    };
   }
 }

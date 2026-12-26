@@ -62,9 +62,9 @@ export const DEFAULT_FORM: ExportForm = {
   tailSeconds: 1,
 };
 
-/** The form where the browser chooses the place. Editable stems and the song for the player are not made there (Web). */
+/** The form where the browser chooses the place. Editable stems are Desktop-only; playable Minstrel .sasplay songs export on Web too. */
 export function forDownload(form: ExportForm): ExportForm {
-  return { ...form, editableStems: false, song: false, destination: 'downloads' };
+  return { ...form, editableStems: false, destination: 'downloads' };
 }
 
 /** Why the form can't be exported yet, or null. */

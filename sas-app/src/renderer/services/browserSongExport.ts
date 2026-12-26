@@ -52,7 +52,7 @@ interface Job {
 }
 
 type Files = ArrangementExportSummary['files'];
-type Kind = 'mix' | 'master' | 'stem';
+type Kind = 'mix' | 'master' | 'stem' | 'sasplay';
 type Bits = 16 | 24 | 32;
 
 /** What to make. */
@@ -61,8 +61,15 @@ interface Wanted {
   stems: boolean;
   stemBits: 24 | 32;
   master: (MasterSettings & { label: string; rate: number }) | null;
+  sasplay: boolean;
   tail: number | null;
 }
+
+export type MakeSasplay = (
+  plan: SongPlan,
+  signal: AbortSignal,
+  progress: (percent: number, message: string) => void,
+) => Promise<{ bytes: Uint8Array<ArrayBuffer>; scenes: number; frames: number; transitions: number }>;
 
 export interface SongSound {
   audio: AudioBuffer;
@@ -215,106 +222,145 @@ export interface MadeExport { name: string; parts: BlobPart[]; type: string; sum
 
 /** Make everything that was asked for. Any failure means that there is no file at all. */
 export async function makeExport(
-  name: string, plan: SongPlan, wanted: Wanted, signal: AbortSignal, progress: (percent: number, message: string) => void, render: typeof renderSong = renderSong,
+  name: string,
+  plan: SongPlan,
+  wanted: Wanted,
+  signal: AbortSignal,
+  progress: (percent: number, message: string) => void,
+  render: typeof renderSong = renderSong,
+  makeSasplay?: MakeSasplay,
 ): Promise<MadeExport> {
   const panels = wanted.stems ? heardPanels(plan) : [];
+  const needWav = wanted.mix || wanted.master !== null || panels.length > 0;
   /** Shares of the work: a stem takes about as long as its part of the mix. */
-  const whole = 1 + (panels.length ? 1 : 0) + (wanted.master ? 0.5 : 0);
+  const whole = (needWav ? 1 : 0) + (panels.length ? 1 : 0) + (wanted.master ? 0.5 : 0) + (wanted.sasplay ? 1 : 0);
   let done = 0;
   const follow = (share: number, what: string) => (part: number, message: string): void => progress(((done + share * part) / whole) * 99, message ? `${what}: ${message}` : what);
 
-  const mix = await render(plan, wanted.tail, signal, follow(1, 'Mixing the song'));
-  done += 1;
-  const { frames } = mix;
-  const size = frames * ((wanted.mix ? 8 : 0) + panels.length * (wanted.stemBits / 4) + (wanted.master ? (wanted.master.bitDepth / 4) * (wanted.master.rate / RATE) : 0));
-  if (size > MOST_BYTES) throw Error(`These files are ${(size / 1024 ** 3).toFixed(1)} GB together, and a browser can make 2 GB at once. Choose 24-bit stems, or export the stems and the rest one after the other.`);
-
-  const mixed = channelsOf(mix);
-  await breathe();
-  const { peakDbfs, mono } = measureSong(mix);
-  const fileOf = namer(name);
+  const alone = Number(wanted.mix) + Number(wanted.master !== null) + panels.length + Number(wanted.sasplay) === 1;
   const files: Files = [];
   const zip = new StoreZip(new Date());
-  const alone = Number(wanted.mix) + Number(wanted.master !== null) + panels.length === 1;
   const parts: BlobPart[] = [];
-  const add = async (kind: Kind, label: string, path: string, channels: readonly Float32Array[], bitDepth: Bits, sampleRate: number, peak: number | null): Promise<void> => {
+  const warnings: string[] = [];
+  let frames = plan.frames;
+  let mono = false;
+  let nullTest: ArrangementExportSummary['nullTest'] = null;
+  let master: ArrangementExportMaster | null = null;
+
+  if (needWav) {
+    const mix = await render(plan, wanted.tail, signal, follow(1, 'Mixing the song'));
+    done += 1;
+    frames = mix.frames;
+    const size = frames * ((wanted.mix ? 8 : 0) + panels.length * (wanted.stemBits / 4) + (wanted.master ? (wanted.master.bitDepth / 4) * (wanted.master.rate / RATE) : 0));
+    if (size > MOST_BYTES) throw Error(`These files are ${(size / 1024 ** 3).toFixed(1)} GB together, and a browser can make 2 GB at once. Choose 24-bit stems, or export the stems and the rest one after the other.`);
+
+    const mixed = channelsOf(mix);
     await breathe();
-    const [head, data] = wavParts(channels, bitDepth, sampleRate);
-    if (alone) parts.push(head, data);
-    else {
-      let sum = crc32(head);
-      for (let at = 0; at < data.length; at += PIECE_BYTES) {
+    const measured = measureSong(mix);
+    mono = measured.mono;
+    const { peakDbfs } = measured;
+    const fileOf = namer(name);
+    const add = async (kind: Kind, label: string, path: string, channels: readonly Float32Array[], bitDepth: Bits, sampleRate: number, peak: number | null): Promise<void> => {
+      await breathe();
+      const [head, data] = wavParts(channels, bitDepth, sampleRate);
+      if (alone) parts.push(head, data);
+      else {
+        let sum = crc32(head);
+        for (let at = 0; at < data.length; at += PIECE_BYTES) {
+          await breathe();
+          signal.throwIfAborted();
+          sum = crc32(data.subarray(at, at + PIECE_BYTES), sum);
+        }
+        // A blob, so that the browser may keep it outside the page's memory.
+        parts.push(zip.add(`${name}/${path}`, head.length + data.length, sum), new Blob([head, data]));
+      }
+      files.push({ kind, label: alone ? path : label, path, bitDepth, sampleRate, peakDbfs: peak });
+    };
+    if (mono) warnings.push('MONO_CONTENT: both sides are the same');
+    if (wanted.mix) await add('mix', 'Mix', alone ? `${name}.wav` : fileOf('Mix'), mixed, 32, RATE, peakDbfs);
+
+    if (panels.length) {
+      await breathe();
+      const rest = mixed.map((sound) => sound.slice());
+      for (const pluginId of panels) {
+        const label = panelLabel(pluginId);
+        const own = onlyPanel(plan, pluginId);
+        // Every stem is as long as the Mix and ends as it ends, so that they add up to it.
+        const { audio } = await render(own, wanted.tail ?? TAIL_SECONDS, signal, follow(1 / panels.length, `Stem ${label}`));
+        if (wanted.tail === null) fadeAtLimit(audio, 0, plan.frames, frames);
+        const channels = channelsOf({ audio, from: 0, frames });
+        await breathe();
+        rest.forEach((sound, c) => { for (let i = 0; i < frames; i += 1) sound[i] -= channels[c][i]; });
+        await breathe();
+        const peak = peakDb(channels);
+        if (wanted.stemBits === 24 && peak !== null && peak > 0) warnings.push(`STEM_CLIPPED: ${label} goes ${peak.toFixed(1)} dB over full scale, which a 24-bit file cannot hold. Choose 32-bit float stems.`);
+        await add('stem', label, fileOf(label), channels, wanted.stemBits, RATE, peak);
+        done += 1 / panels.length;
+      }
+      const residualPeakDbfs = peakDb(rest);
+      nullTest = {
+        pass: residualPeakDbfs === null || residualPeakDbfs <= NULL_TEST_DB, residualPeakDbfs, thresholdDb: NULL_TEST_DB,
+        residualRelativeDb: residualPeakDbfs === null || peakDbfs === null ? null : residualPeakDbfs - peakDbfs,
+      };
+      if (!nullTest.pass) warnings.push(`NULL_TEST_FAILED: together they differ from it by up to ${residualPeakDbfs?.toFixed(1)} dBFS`);
+    }
+
+    if (wanted.master) {
+      const { label, rate, ...settings } = wanted.master;
+      let rested = performance.now();
+      const pace = (tell: (part: number, message: string) => void) => async (part: number): Promise<void> => {
+        if (performance.now() - rested < STRETCH_MS) return;
+        tell(part, '');
         await breathe();
         signal.throwIfAborted();
-        sum = crc32(data.subarray(at, at + PIECE_BYTES), sum);
+        rested = performance.now();
+      };
+      let input: readonly Float32Array[] = mixed;
+      if (rate !== RATE) input = await resample(mixed, RATE, rate, pace(follow(0.25, `Making ${rate / 1000} kHz of it`)));
+      const made = await makeMaster(input, rate, settings, pace(follow(0.5, 'Mastering')));
+      const { targetLufs, ceilingDbtp, bitDepth } = settings;
+      master = {
+        preset: label, targetLufs, ceilingDbtp, input: made.input, output: { ...made.output, bitDepth, sampleRate: rate },
+        gainReduction: made.gainReduction, dither: made.dither, warnings: made.warnings,
+        resampled: rate === RATE ? null : { fromRate: RATE, toRate: rate, resampler: RESAMPLER },
+      };
+      warnings.push(...made.warnings.map(({ code, message }) => `${code}: ${message}`));
+      const bits = bitDepth === 32 ? '32f' : `${bitDepth}-bit`;
+      await add('master', 'Master', fileOf(`Master (${label} ${targetLufs} LUFS, ${bits}${rate === RATE ? '' : `, ${rate / 1000} kHz`})`), made.channels, bitDepth, rate, made.output.samplePeakDbfs);
+    }
+  }
+
+  let sasplayInfo: { path: string; bytes: number; scenes: number; frames: number; large: boolean; transitions: number } | undefined;
+  if (wanted.sasplay) {
+    if (!makeSasplay) throw Error('Playable .sasplay song export is not configured on this host.');
+    const song = await makeSasplay(plan, signal, (percent, message) => progress(((done + percent / 100) / whole) * 99, message || 'Building .sasplay song'));
+    done += 1;
+    const path = `${name}.sasplay`;
+    if (alone) parts.push(song.bytes);
+    else {
+      let sum = 0;
+      for (let at = 0; at < song.bytes.length; at += PIECE_BYTES) {
+        await breathe();
+        signal.throwIfAborted();
+        sum = crc32(song.bytes.subarray(at, at + PIECE_BYTES), sum);
       }
-      // A blob, so that the browser may keep it outside the page's memory.
-      parts.push(zip.add(`${name}/${path}`, head.length + data.length, sum), new Blob([head, data]));
+      parts.push(zip.add(`${name}/${path}`, song.bytes.length, sum), new Blob([song.bytes]));
     }
-    files.push({ kind, label: alone ? path : label, path, bitDepth, sampleRate, peakDbfs: peak });
-  };
-  const warnings: string[] = mono ? ['MONO_CONTENT: both sides are the same'] : [];
-  if (wanted.mix) await add('mix', 'Mix', alone ? `${name}.wav` : fileOf('Mix'), mixed, 32, RATE, peakDbfs);
-
-  let nullTest: ArrangementExportSummary['nullTest'] = null;
-  if (panels.length) {
-    await breathe();
-    const rest = mixed.map((sound) => sound.slice());
-    for (const pluginId of panels) {
-      const label = panelLabel(pluginId);
-      const own = onlyPanel(plan, pluginId);
-      // Every stem is as long as the Mix and ends as it ends, so that they add up to it.
-      const { audio } = await render(own, wanted.tail ?? TAIL_SECONDS, signal, follow(1 / panels.length, `Stem ${label}`));
-      if (wanted.tail === null) fadeAtLimit(audio, 0, plan.frames, frames);
-      const channels = channelsOf({ audio, from: 0, frames });
-      await breathe();
-      rest.forEach((sound, c) => { for (let i = 0; i < frames; i += 1) sound[i] -= channels[c][i]; });
-      await breathe();
-      const peak = peakDb(channels);
-      if (wanted.stemBits === 24 && peak !== null && peak > 0) warnings.push(`STEM_CLIPPED: ${label} goes ${peak.toFixed(1)} dB over full scale, which a 24-bit file cannot hold. Choose 32-bit float stems.`);
-      await add('stem', label, fileOf(label), channels, wanted.stemBits, RATE, peak);
-      done += 1 / panels.length;
-    }
-    const residualPeakDbfs = peakDb(rest);
-    nullTest = {
-      pass: residualPeakDbfs === null || residualPeakDbfs <= NULL_TEST_DB, residualPeakDbfs, thresholdDb: NULL_TEST_DB,
-      residualRelativeDb: residualPeakDbfs === null || peakDbfs === null ? null : residualPeakDbfs - peakDbfs,
-    };
-    if (!nullTest.pass) warnings.push(`NULL_TEST_FAILED: together they differ from it by up to ${residualPeakDbfs?.toFixed(1)} dBFS`);
+    files.push({ kind: 'sasplay', label: 'Playable song', path, bitDepth: 16, sampleRate: RATE, peakDbfs: null });
+    sasplayInfo = { path, bytes: song.bytes.byteLength, scenes: song.scenes, frames: song.frames, large: false, transitions: song.transitions };
+    if (!needWav) frames = song.frames;
   }
 
-  let master: ArrangementExportMaster | null = null;
-  if (wanted.master) {
-    const { label, rate, ...settings } = wanted.master;
-    let rested = performance.now();
-    const pace = (tell: (part: number, message: string) => void) => async (part: number): Promise<void> => {
-      if (performance.now() - rested < STRETCH_MS) return;
-      tell(part, '');
-      await breathe();
-      signal.throwIfAborted();
-      rested = performance.now();
-    };
-    let input: readonly Float32Array[] = mixed;
-    if (rate !== RATE) input = await resample(mixed, RATE, rate, pace(follow(0.25, `Making ${rate / 1000} kHz of it`)));
-    const made = await makeMaster(input, rate, settings, pace(follow(0.5, 'Mastering')));
-    const { targetLufs, ceilingDbtp, bitDepth } = settings;
-    master = {
-      preset: label, targetLufs, ceilingDbtp, input: made.input, output: { ...made.output, bitDepth, sampleRate: rate },
-      gainReduction: made.gainReduction, dither: made.dither, warnings: made.warnings,
-      resampled: rate === RATE ? null : { fromRate: RATE, toRate: rate, resampler: RESAMPLER },
-    };
-    warnings.push(...made.warnings.map(({ code, message }) => `${code}: ${message}`));
-    const bits = bitDepth === 32 ? '32f' : `${bitDepth}-bit`;
-    await add('master', 'Master', fileOf(`Master (${label} ${targetLufs} LUFS, ${bits}${rate === RATE ? '' : `, ${rate / 1000} kHz`})`), made.channels, bitDepth, rate, made.output.samplePeakDbfs);
-  }
   signal.throwIfAborted();
   if (!alone) parts.push(...zip.end());
+  const mime = alone ? (wanted.sasplay ? 'application/vnd.sasplay' : 'audio/wav') : 'application/zip';
   return {
-    name: alone ? files[0].path : `${name}.zip`, parts, type: alone ? 'audio/wav' : 'application/zip',
+    name: alone ? files[0].path : `${name}.zip`, parts, type: mime,
     summary: {
-      folder: '', files, lengthSeconds: frames / RATE, sampleRate: RATE, master, nullTest, monoContent: mono, abletonBundle: null,
+      folder: '', files, lengthSeconds: frames / RATE, sampleRate: RATE, master, nullTest, monoContent: needWav ? mono : null, abletonBundle: null,
       metadataPath: null, staleStemsRendered: 0, warnings,
-    },
+      ...(sasplayInfo ? { sasplay: sasplayInfo } : {}),
+    } as ArrangementExportSummary,
   };
 }
 
@@ -334,7 +380,7 @@ const refused = (action: string, error: string): SongExportAnswer => ({ success:
 function readWanted(params: Readonly<Record<string, unknown>>): Wanted | string {
   const outputs = params.outputs ?? ['mix', 'master'];
   if (!Array.isArray(outputs) || !outputs.length) return 'Choose at least one thing to export.';
-  if (outputs.some((one) => one !== 'mix' && one !== 'master' && one !== 'stems')) return 'On Web an export is the Mix, a master and the stems. Editable stems and the Ableton hand-off are in the desktop app.';
+  if (outputs.some((one) => one !== 'mix' && one !== 'master' && one !== 'stems' && one !== 'sasplay')) return 'On Web an export is the Mix, a master, the stems, and a playable .sasplay song. Editable stems and the Ableton hand-off are in the desktop app.';
   const { tail = 'auto', bitDepth = 24, stemBitDepth = 32, sampleRate = RATE } = params;
   if (tail !== 'auto' && !(typeof tail === 'number' && tail >= 0 && tail <= 30)) return 'A fixed tail must be between 0 and 30 seconds.';
   if (bitDepth !== 16 && bitDepth !== 24 && bitDepth !== 32) return 'bitDepth must be 16, 24 or 32 (float).';
@@ -351,6 +397,7 @@ function readWanted(params: Readonly<Record<string, unknown>>): Wanted | string 
   return {
     mix: outputs.includes('mix'), stems: outputs.includes('stems'), stemBits: stemBitDepth, tail: tail === 'auto' ? null : tail,
     master: outputs.includes('master') ? { label, rate: sampleRate, targetLufs, ceilingDbtp, bitDepth } : null,
+    sasplay: outputs.includes('sasplay'),
   };
 }
 
@@ -358,7 +405,12 @@ function readWanted(params: Readonly<Record<string, unknown>>): Wanted | string 
 export class BrowserSongExport {
   private job: Job | null = null;
 
-  constructor(private readonly render: typeof renderSong = renderSong, private readonly give: typeof download = download, private readonly plan: typeof planSong = planSong) {}
+  constructor(
+    private readonly render: typeof renderSong = renderSong,
+    private readonly give: typeof download = download,
+    private readonly plan: typeof planSong = planSong,
+    private readonly makeSasplay?: MakeSasplay,
+  ) {}
 
   runningId(): string | null {
     return this.job?.status === 'running' ? this.job.id : null;
@@ -372,17 +424,20 @@ export class BrowserSongExport {
     const job: Job = { id: crypto.randomUUID(), status: 'running', progress: 0, message: 'Making the layers', stop: new AbortController() };
     this.job = job;
     const name = sanitizeFileBaseName(typeof params.name === 'string' ? params.name : undefined, 'song', '_');
-    void this.make(job, name, wanted, () => this.plan(project, catalog, bpm, RATE));
+    void this.make(job, name, wanted, () => this.plan(project, catalog, bpm, RATE), (plan, signal, progress) => {
+      if (!this.makeSasplay) throw Error('Playable .sasplay song export is not configured on this host.');
+      return this.makeSasplay(plan, signal, progress);
+    });
     return answer(action, 'The export has started.', { jobId: job.id });
   }
 
-  private async make(job: Job, name: string, wanted: Wanted, planned: () => SongPlan): Promise<void> {
+  private async make(job: Job, name: string, wanted: Wanted, planned: () => SongPlan, makeSasplay?: MakeSasplay): Promise<void> {
     try {
       const plan = planned();
       const made = await makeExport(name, plan, wanted, job.stop.signal, (percent, message) => {
         job.progress = percent;
         job.message = message;
-      }, this.render);
+      }, this.render, makeSasplay);
       if (job.status !== 'running') return;
       this.give(made);
       job.summary = made.summary;

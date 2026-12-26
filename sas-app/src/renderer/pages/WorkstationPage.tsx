@@ -785,7 +785,7 @@ const WorkstationPage: React.FC = () => {
               onClick={openMobileTransitions}
               className="sm:hidden min-h-[36px] px-2 py-1 text-xs rounded border border-sas-border text-sas-text hover:border-sas-accent transition-colors whitespace-nowrap"
             >
-              {rows.collapsed === 'top' ? '← Compose' : 'Transitions'}
+              {rows.collapsed === 'top' ? '← Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
             </button>
           </div>
           <div className="flex items-center flex-shrink-0 ml-auto">

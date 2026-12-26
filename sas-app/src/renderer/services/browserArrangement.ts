@@ -1,6 +1,6 @@
 /** Web adapter for the local pane's arrangement IPC contract. */
 import {
-  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, planGeometry, seedDoc, validateDoc,
+  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, orderedInstances, planGeometry, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
 import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
@@ -209,7 +209,44 @@ class BrowserArrangement {
     if (state.arrangement && (state.arrangement.projectId !== id || validateDoc(state.arrangement).length)) {
       return fail('The saved arrangement is invalid for this project.', 'INVALID_ARRANGEMENT');
     }
-    return ok(state);
+    return ok(this.ensureAutoArrangement(state));
+  }
+
+  /**
+   * On Web/Mobile Lab the full timeline Arranger lives on Desktop, so projects without a custom saved arrangement
+   * automatically track their Compose scenes in order (`auto-<projectId>`). That lets users go straight from
+   * Scenes -> Transitions -> Publish / Export .sasplay for Minstrel without manually managing a timeline.
+   */
+  private ensureAutoArrangement(state: BrowserProjectState): BrowserProjectState {
+    const catalog = catalogOf(state);
+    if (catalog.scenes.length === 0) return state;
+    const autoId = `auto-${state.projectId}`;
+    const existing = state.arrangement;
+    if (existing && existing.id !== autoId) return state;
+    if (existing && this.past.length > 0) return state;
+    const wantedScenes = catalog.scenes.map((s) => s.id);
+    if (existing) {
+      const currentScenes = orderedInstances(existing)
+        .map((inst) => existing.variants[inst.variantId]?.sceneId)
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      if (
+        currentScenes.length === wantedScenes.length &&
+        currentScenes.every((sceneId, i) => sceneId === wantedScenes[i])
+      ) {
+        return state;
+      }
+    }
+    try {
+      const doc = seedDoc(catalog, null, {
+        projectId: state.projectId,
+        arrangementId: asArrangementId(autoId),
+      });
+      const next = { ...state, arrangement: doc };
+      saveProjectState(next);
+      return next;
+    } catch {
+      return state;
+    }
   }
 
   private history(): ArrangementUndoState {
@@ -672,7 +709,15 @@ class BrowserArrangement {
   }
 
   // The Mix as a file. The dialog asks how far it is through the two job tools, as on Desktop.
-  readonly songExport = new BrowserSongExport();
+  readonly songExport = new BrowserSongExport(
+    undefined,
+    undefined,
+    undefined,
+    async (plan, signal, progress) => {
+      const made = await this.publishing.makeSongBytes(plan, catalogOf(plan.project), progress, signal);
+      return { bytes: made.bytes, scenes: made.scenes, frames: made.frames, transitions: made.transitions };
+    },
+  );
 
   private bounceName(): string { return `${this.host.songName() ?? 'Song'} Bounce`; }
 

@@ -236,10 +236,10 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
               </label>}
-              {!download && <label className={check} title="One file with the whole song, its sections and its chosen transitions, as loud as a published song">
+              <label className={check} title="One file with the whole song, its sections and its chosen transitions, playable in Minstrel">
                 <input type="checkbox" data-testid="export-song" checked={form.song} onChange={(e): void => set('song', e.target.checked)} />
                 Song for the player (.sasplay)
-              </label>}
+              </label>
             </div>
 
             {form.master && (
