@@ -467,22 +467,48 @@ function createBrowserStore() {
   };
 }
 
+export interface BrowserSceneQueueState {
+  playing: boolean;
+  activeSceneId: string | null;
+  playingSceneId: string | null;
+  queuedSceneId: string | null;
+}
+
+interface BrowserSceneQueueController {
+  snapshot(): BrowserSceneQueueState;
+  getPlayingSceneId(): string | null;
+  getQueuedSceneId(): string | null;
+  effectiveSceneId(): string | null;
+  subscribe(cb: (state: BrowserSceneQueueState) => void): Unsub;
+  emit(): void;
+  onPlayStart(activeSceneId: string | null): void;
+  onQueue(playingId: string | null, targetId: string, state: ReturnType<typeof loadBrowserProjectState>): void;
+  cancelQueue(): void;
+  onBoundary(): void;
+  onStop(): void;
+  onSceneDeleted(deletedId: string, nextActiveId: string | null): void;
+  bindPhaseBars(fn: (bars: number) => void): void;
+}
+
 function createBrowserDeck(
   session: BrowserProjectSession,
   setTempo: (bpm: number, undoStep?: string) => Promise<{ success: boolean }>,
   beforePlay: () => void,
   setSceneLength: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>,
   projectOpened: () => Promise<void> | null,
+  sceneQueue: BrowserSceneQueueController,
 ) {
   const audio = getBrowserAudioEngine();
   /** The newest Play or Stop. A Play that waits for a project gives way to it. */
   let turn = 0;
   const read = () => loadBrowserProjectState(session.id());
   const phaseController = createBrowserDeckPhaseController(audio);
-  // The playhead loops over the project's active scene, whoever made it active (a click, an agent, an opened project).
+  sceneQueue.bindPhaseBars((bars) => phaseController.setLoopBars(bars));
+  // While playing, the playhead tracks the scene actually being heard (not a queued target).
   phaseController.readLoopBarsFrom(() => {
     const { activeSceneId, scenes } = read();
-    return activeSceneId ? scenes[activeSceneId]?.bars : null;
+    const sid = sceneQueue.effectiveSceneId() ?? activeSceneId;
+    return sid ? scenes[sid]?.bars : null;
   });
   return {
     addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
@@ -504,18 +530,17 @@ function createBrowserDeck(
     getPhase: async () => {
       const st = audio.getState();
       const { activeSceneId, scenes } = read();
-      const loopBars = (activeSceneId && scenes[activeSceneId]?.bars) || 4;
+      const sid = sceneQueue.effectiveSceneId() ?? activeSceneId;
+      const loopBars = (sid && scenes[sid]?.bars) || 4;
       const { phase, currentBar, currentBeat } = computeDeckPhaseSnapshot({ ...st, deckId: 'loop-a', loopBars });
       const loopCount = Math.floor(st.positionBeats / (loopBars * st.beatsPerBar));
       return { success: true, data: { phase, currentBar, currentBeat, loopCount }, playing: st.playing };
     },
-    getSceneQueue: async () => ({
-      playingSceneId: read().activeSceneId,
-      queuedSceneId: null,
-    }),
+    getSceneQueue: async () => sceneQueue.snapshot(),
     getState: async (deckId: string) => {
       const st = audio.getState();
       const { activeSceneId, scenes } = read();
+      const sid = sceneQueue.effectiveSceneId() ?? activeSceneId;
       return {
         success: true,
         deck: {
@@ -523,7 +548,7 @@ function createBrowserDeck(
           playing: st.playing,
           bpm: st.bpm,
           activeSceneId,
-          loopBars: (activeSceneId && scenes[activeSceneId]?.bars) || 4,
+          loopBars: (sid && scenes[sid]?.bars) || 4,
         },
       };
     },
@@ -533,7 +558,7 @@ function createBrowserDeck(
     onLoopBoundary: (cb: (data: { deckId: string; loopCount: number; boundaryTime: number }) => void): Unsub =>
       audio.onLoopWrapped(({ loop, at }) => cb({ deckId: 'loop-a', loopCount: loop, boundaryTime: at })),
     onPhaseUpdate: (cb: (p: unknown) => void): Unsub => phaseController.onPhaseUpdate(cb),
-    onSceneQueueChanged: () => noopUnsub,
+    onSceneQueueChanged: (cb: (state: BrowserSceneQueueState) => void): Unsub => sceneQueue.subscribe(cb),
     play: async (deckId?: string) => {
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
@@ -549,17 +574,34 @@ function createBrowserDeck(
       const refusal = freezePlayRefusal();
       if (refusal) return { success: false, error: refusal.message, code: refusal.code };
       beforePlay();
-      return audio.play();
+      sceneQueue.onPlayStart(read().activeSceneId);
+      const result = await audio.play();
+      if (result.success) sceneQueue.emit();
+      else sceneQueue.onStop();
+      return result;
     },
     stop: async (deckId?: string) => {
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
       turn++;
-      return audio.stop();
+      const res = audio.stop();
+      sceneQueue.onStop();
+      return res;
     },
-    stopAll: async () => { turn++; beforePlay(); return audio.stop(); },
-    pause: async () => { turn++; return audio.pause(); },
+    stopAll: async () => {
+      turn++;
+      beforePlay();
+      const res = audio.stop();
+      sceneQueue.onStop();
+      return res;
+    },
+    pause: async () => {
+      turn++;
+      const res = audio.pause();
+      sceneQueue.onStop();
+      return res;
+    },
     setActiveScene: async (deckIdOrSceneId: string, contentId?: string) => {
       // Canonical preload signature: setActiveScene(deckId, contentId, contentType?, trigger?)
       const hasDeckArg = typeof contentId === 'string' && contentId.length > 0;
@@ -574,7 +616,8 @@ function createBrowserDeck(
       if (next.activeSceneId !== sceneId) {
         return { success: false, error: 'Scene is no longer selected in the project' };
       }
-      phaseController.setLoopBars(next.scenes[sceneId].bars ?? 4);
+      const effectiveId = sceneQueue.effectiveSceneId() ?? sceneId;
+      phaseController.setLoopBars(next.scenes[effectiveId]?.bars ?? 4);
       return { success: true, sceneId };
     },
     setBPM: async (_deckId: string, bpm: number) => setTempo(bpm),
@@ -1283,8 +1326,119 @@ function createBrowserElectronAPI() {
   const allOpened = async (): Promise<void> => {
     while (openings.size) await Promise.allSettled(openings);
   };
+  let queuePlayingSceneId: string | null = null;
+  let queueQueuedSceneId: string | null = null;
+  let setPhaseLoopBars: (bars: number) => void = () => undefined;
+  const sceneQueueListeners = new Set<(state: BrowserSceneQueueState) => void>();
+  const sceneQueue: BrowserSceneQueueController = {
+    snapshot(): BrowserSceneQueueState {
+      const st = loadBrowserProjectState(currentId());
+      const playing = audioEngine.getState().playing;
+      const playingSceneId = playing
+        ? (queuePlayingSceneId && Object.hasOwn(st.scenes, queuePlayingSceneId) ? queuePlayingSceneId : st.activeSceneId)
+        : st.activeSceneId;
+      const queuedSceneId = playing && queueQueuedSceneId && Object.hasOwn(st.scenes, queueQueuedSceneId) && queueQueuedSceneId !== playingSceneId
+        ? queueQueuedSceneId
+        : null;
+      return {
+        playing,
+        activeSceneId: st.activeSceneId ?? null,
+        playingSceneId: playingSceneId ?? null,
+        queuedSceneId,
+      };
+    },
+    getPlayingSceneId: () => queuePlayingSceneId,
+    getQueuedSceneId: () => queueQueuedSceneId,
+    effectiveSceneId() {
+      if (audioEngine.getState().playing && queuePlayingSceneId) {
+        const st = loadBrowserProjectState(currentId());
+        if (Object.hasOwn(st.scenes, queuePlayingSceneId)) return queuePlayingSceneId;
+      }
+      return loadBrowserProjectState(currentId()).activeSceneId ?? null;
+    },
+    subscribe(cb: (state: BrowserSceneQueueState) => void): Unsub {
+      sceneQueueListeners.add(cb);
+      return () => { sceneQueueListeners.delete(cb); };
+    },
+    emit(): void {
+      const snap = sceneQueue.snapshot();
+      for (const cb of [...sceneQueueListeners]) {
+        try { cb(snap); } catch { /* ignore listener errors */ }
+      }
+    },
+    onPlayStart(activeSceneId: string | null): void {
+      queuePlayingSceneId = activeSceneId;
+      queueQueuedSceneId = null;
+      audioEngine.clearQueuedWarm();
+    },
+    onQueue(playingId: string | null, targetId: string, state: ReturnType<typeof loadBrowserProjectState>): void {
+      queuePlayingSceneId = playingId;
+      queueQueuedSceneId = targetId;
+      audioEngine.warmQueuedScene({ ...state, activeSceneId: targetId }, getBrowserPluginStateStore().listAllTracks());
+      sceneQueue.emit();
+    },
+    cancelQueue(): void {
+      queueQueuedSceneId = null;
+      audioEngine.clearQueuedWarm();
+      sceneQueue.emit();
+    },
+    onBoundary(): void {
+      if (!audioEngine.getState().playing || !queueQueuedSceneId) return;
+      const pid = currentId();
+      const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+      const st = loadBrowserProjectState(pid);
+      const nextSceneId = queueQueuedSceneId;
+      if (!Object.hasOwn(st.scenes, nextSceneId)) {
+        queueQueuedSceneId = null;
+        audioEngine.clearQueuedWarm();
+        sceneQueue.emit();
+        return;
+      }
+      queuePlayingSceneId = nextSceneId;
+      queueQueuedSceneId = null;
+      audioEngine.clearQueuedWarm();
+      audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+      syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: nextSceneId });
+      setPhaseLoopBars(st.scenes[nextSceneId]?.bars ?? 4);
+      sceneQueue.emit();
+    },
+    onStop(): void {
+      const st = loadBrowserProjectState(currentId());
+      const diverged = Boolean(queueQueuedSceneId || (queuePlayingSceneId && queuePlayingSceneId !== st.activeSceneId));
+      queuePlayingSceneId = null;
+      queueQueuedSceneId = null;
+      audioEngine.clearQueuedWarm();
+      if (diverged) {
+        const seeded = ensureDefaultBrowserScene(currentId(), audioEngine.getState().bpm);
+        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: st.activeSceneId });
+        if (st.activeSceneId && st.scenes[st.activeSceneId]) {
+          setPhaseLoopBars(st.scenes[st.activeSceneId].bars ?? 4);
+        }
+      }
+      sceneQueue.emit();
+    },
+    onSceneDeleted(deletedId: string, nextActiveId: string | null): void {
+      if (queueQueuedSceneId === deletedId) {
+        queueQueuedSceneId = null;
+        audioEngine.clearQueuedWarm();
+        sceneQueue.emit();
+        return;
+      }
+      if (queuePlayingSceneId === deletedId) {
+        queuePlayingSceneId = audioEngine.getState().playing ? nextActiveId : null;
+        queueQueuedSceneId = null;
+        audioEngine.clearQueuedWarm();
+        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+        sceneQueue.emit();
+      }
+    },
+    bindPhaseBars(fn: (bars: number) => void): void {
+      setPhaseLoopBars = fn;
+    },
+  };
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
-    (sceneId, bars) => setSceneLength(sceneId, bars), () => (openings.size ? allOpened() : null));
+    (sceneId, bars) => setSceneLength(sceneId, bars), () => (openings.size ? allOpened() : null), sceneQueue);
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
   void sweepAudio();
   const warnMusician = (title: string, message: string): void => {
@@ -1354,7 +1508,15 @@ function createBrowserElectronAPI() {
     if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
     return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
   };
-  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
+  audioEngine.bindSceneSnapshot(() => {
+    const st = loadBrowserProjectState(currentId());
+    if (audioEngine.getState().playing && queuePlayingSceneId && Object.hasOwn(st.scenes, queuePlayingSceneId)) {
+      return { ...st, activeSceneId: queuePlayingSceneId };
+    }
+    return st;
+  });
+  audioEngine.onLoopWrapped(() => sceneQueue.onBoundary());
+  audioEngine.onStoppedItself(() => sceneQueue.onStop());
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = currentId();
   const initialSeeded = ensureDefaultBrowserScene(initialPid, DEFAULT_ENGINE_BPM, true);
@@ -2230,11 +2392,28 @@ function createBrowserElectronAPI() {
         return false;
       }
       const switching = st.activeSceneId !== sceneId;
+      const previousSceneId = st.activeSceneId;
       st.activeSceneId = sceneId;
       if (!saveBrowserProjectState(st).success) return false;
       if (switching) void arrangement.stop(true);
+      if (audioEngine.getState().playing) {
+        // Electron parity: keep the playing scene running until its loop boundary and pre-warm the queued target.
+        const playingId = (queuePlayingSceneId && Object.hasOwn(st.scenes, queuePlayingSceneId))
+          ? queuePlayingSceneId
+          : previousSceneId;
+        if (sceneId === playingId) {
+          sceneQueue.cancelQueue();
+        } else if (switching) {
+          sceneQueue.onQueue(playingId, sceneId, st);
+        } else {
+          sceneQueue.emit();
+        }
+        return true;
+      }
       audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
       syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
+      setPhaseLoopBars(st.scenes[sceneId]?.bars ?? 4);
+      sceneQueue.emit();
       return true;
     }).then((switched) => {
       // Selecting the scene that is already active changes nothing and sends nothing.
@@ -2268,6 +2447,7 @@ function createBrowserElectronAPI() {
     olderDropped = false;
     arrangement.reset();
     audioEngine.stop();
+    sceneQueue.onStop();
     const seeded = ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
     audioEngine.setTempo(seeded.project.tempo);
     audioEngine.syncTracks(plugins.listAllTracks());
@@ -3289,7 +3469,12 @@ function createBrowserElectronAPI() {
         if (res.success) {
           recordScene('Delete scene', pid, sid, false, held, state.activeSceneId);
           void arrangement.stop(true);
-          audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+          if (audioEngine.getState().playing) {
+            sceneQueue.onSceneDeleted(sid, res.state?.activeSceneId ?? null);
+          } else {
+            audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+            sceneQueue.emit();
+          }
         }
         if (!res.success) return { ...res, newActiveSceneId: null };
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };

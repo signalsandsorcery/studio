@@ -963,6 +963,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   useEffect(() => {
     serviceRef.current?.setPlayingSceneId?.(queuePlayingSceneId);
   }, [queuePlayingSceneId]);
+  useEffect(() => {
+    if (sceneQueue && !sceneQueue.queuedSceneId) setPendingSceneId(null);
+  }, [sceneQueue?.playingSceneId, sceneQueue?.queuedSceneId]);
 
   // Get the selected scene name for the SceneTab display
   // Prefer displayName, fall back to position-based label (e.g. "Scene 1")
@@ -2683,11 +2686,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // DEFERRED LOADING: During active playback, track creation and plugin loading
         // overwhelms the engine's audio thread. Defer heavy loading until playback stops.
         // activateScene() (called by setActiveContent) handles instant mute/unmute switching.
-        if (isPlaying) {
+        if (isPlaying && !isBrowserShimActive(window.electronAPI)) {
           console.log('[LoopWorkstation] Deferring track loading during playback — will load when stopped:', sceneId);
           setPendingTrackLoadSceneId(sceneId);
           showToast({ type: 'info', title: 'Scene tracks will load when playback stops', duration: 3000 });
-        } else {
+        } else if (!isPlaying) {
           console.log('[LoopWorkstation] Loading scene tracks into the legacy engine:', sceneId);
 
           // Load synth tracks

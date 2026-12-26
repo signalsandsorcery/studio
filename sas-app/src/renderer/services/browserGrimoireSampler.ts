@@ -525,6 +525,36 @@ export class BrowserSamplers {
     return slot;
   }
 
+  /** Pre-load and connect voices for a queued scene silently so its loop boundary switch is instant. */
+  async warm(
+    ctx: AudioContext,
+    tracks: Map<string, TrackControlState>,
+    output: (id?: string) => AudioNode | null,
+    bpm: number,
+    scene?: SceneSnapshot,
+  ): Promise<void> {
+    const stems = await this.frozen.prepare(ctx, tracks, bpm, scene).catch(() => new Set<string>());
+    if (!usesGrimoire()) return;
+    const jobs: Promise<void>[] = [];
+    for (const [key, track] of tracks) {
+      if (stems.has(key) || !track.midiNotes?.length) continue;
+      jobs.push((async () => {
+        try {
+          const id = await findSound(track);
+          if (!id) return;
+          const slot = await this.connect(key, id, ctx, () => output(key));
+          if (slot?.voice && !slot.voice.mixed) {
+            setCoreFader(slot.ctx, slot.voice.fader, 0, track.pan, false, true);
+            slot.voice.mixed = true;
+          }
+        } catch {
+          // Best-effort warmup: errors are surfaced normally if/when the scene activates.
+        }
+      })());
+    }
+    await Promise.allSettled(jobs);
+  }
+
   // Prepare whole clips first. All voices then receive one common future audio
   // frame, so loading a sample or compiling a dense clip cannot delay its peers.
   async prepare(ctx: AudioContext, tracks: Map<string, TrackControlState>,

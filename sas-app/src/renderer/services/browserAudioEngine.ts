@@ -639,13 +639,49 @@ export class BrowserAudioEngine {
 
   private wrapListeners = new Set<(wrap: LoopWrap) => void>();
   private wrapsToldUntil = 0;
+  private wrapWakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private queuedRetainedTracks = new Map<string, TrackControlState>();
   /** The passes that began at the last wraps, each with the loop markers of that moment. */
   private begun: { at: number; from: number }[] = [];
 
   /** The loop began again, told soon after it did with the exact context time of the wrap. */
   public onLoopWrapped(cb: (wrap: LoopWrap) => void): () => void {
     this.wrapListeners.add(cb);
+    if (this.playing) this.scheduleNextWrapWake();
     return () => { this.wrapListeners.delete(cb); };
+  }
+
+  private clearWrapWake(): void {
+    if (this.wrapWakeTimer !== null) {
+      clearTimeout(this.wrapWakeTimer);
+      this.wrapWakeTimer = null;
+    }
+  }
+
+  private scheduleNextWrapWake(): void {
+    this.clearWrapWake();
+    if (!this.playing || this.scenePending || !this.ctx || this.wrapListeners.size === 0) return;
+    const lb = this.loopBeats();
+    if (!(lb > 0) || !Number.isFinite(lb)) return;
+    const pos = Math.max(0, this.position());
+    const nextBeat = (Math.floor(pos / lb) + 1) * lb;
+    const secLeft = ((nextBeat - pos) * 60) / safeEngineBpm(this.bpm);
+    const delayMs = Math.max(4, Math.min(60_000, Math.ceil(secLeft * 1000) + 1));
+    this.wrapWakeTimer = setTimeout(() => {
+      this.wrapWakeTimer = null;
+      if (this.playing) this.emitState();
+    }, delayMs);
+  }
+
+  private notifyWrapAt(wrap: LoopWrap): void {
+    this.begun = [...this.begun.slice(-7), { at: wrap.at, from: this.passFrom() }];
+    for (const cb of [...this.wrapListeners]) {
+      try {
+        cb(wrap);
+      } catch {
+        // ignore listener errors
+      }
+    }
   }
 
   private tellWraps(): void {
@@ -654,14 +690,8 @@ export class BrowserAudioEngine {
     this.wrapsToldUntil = now;
     if (!this.playing || this.scenePending || this.wrapListeners.size === 0) return;
     for (const wrap of wrapsBetween(this.stretches(), this.loopBeats(), since, now)) {
-      this.begun = [...this.begun.slice(-7), { at: wrap.at, from: this.passFrom() }];
-      for (const cb of [...this.wrapListeners]) {
-        try {
-          cb(wrap);
-        } catch {
-          // ignore listener errors
-        }
-      }
+      this.notifyWrapAt(wrap);
+      if (!this.playing || this.scenePending) break;
     }
   }
 
@@ -701,6 +731,7 @@ export class BrowserAudioEngine {
   private emitState(): void {
     this.planTurns();
     this.tellWraps();
+    this.scheduleNextWrapWake();
     const snap = { playing: this.playing, bpm: this.bpm, positionBeats: shownBeat(this.position(), this.loopWindow) };
     for (const cb of this.stateListeners) {
       try {
@@ -829,9 +860,70 @@ export class BrowserAudioEngine {
     }
     this.applyBuses();
     this.mixer.prune(this.tracks);
-    this.samplers.prune(this.ctx, this.tracks);
+    this.samplers.prune(
+      this.ctx,
+      this.queuedRetainedTracks.size > 0
+        ? new Map([...this.queuedRetainedTracks, ...this.tracks])
+        : this.tracks,
+    );
     this.syncRevision++;
     if (this.playing && this.ctx) this.refreshTransport();
+  }
+
+  /** Pre-buffer a queued scene's voices/samples without interrupting the currently playing scene. */
+  public warmQueuedScene(snapshot: SceneSnapshot, allTracks: PluginTrackSnapshot[]): void {
+    const sid = snapshot.activeSceneId;
+    if (!sid || !Object.hasOwn(snapshot.scenes, sid)) return;
+    let sceneTracks: PluginTrackSnapshot[];
+    try {
+      sceneTracks = usesGrimoire()
+        ? launchGrimoireScene(snapshot, allTracks)
+        : this.pluginStateStore?.listSceneTracks?.(sid) ?? allTracks.filter((t) => t.sceneId === sid);
+    } catch {
+      sceneTracks = [];
+    }
+    const map = new Map<string, TrackControlState>();
+    for (const t of sceneTracks) {
+      if (!t || typeof t.id !== 'string' || !t.id) continue;
+      let midiNotes: NormalizedMidiNote[] = [];
+      let loopBeats = 0;
+      if (Array.isArray(t.midiNotes)) {
+        midiNotes = normalizeMidiNotes(t.midiNotes);
+      } else if (this.pluginStateStore?.get && typeof t.pluginId === 'string' && t.pluginId) {
+        const saved = this.pluginStateStore.get(t.pluginId, `track:${t.id}:midi`, t.sceneId);
+        midiNotes = normalizeMidiNotes(saved);
+        loopBeats = clipLoopBeats(saved, midiNotes);
+      }
+      map.set(t.id, {
+        volume: 0,
+        pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
+        muted: true,
+        solo: false,
+        ownMuted: Boolean(t.muted),
+        ownSolo: Boolean(t.soloed ?? t.solo),
+        ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
+        ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
+        ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
+        ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
+        ...(t.contentType !== 'midi' && (t.meta?.sample || t.meta?.audio) ? { audio: trackAudioOf(t.meta) ?? null } : {}),
+      });
+    }
+    this.queuedRetainedTracks = map;
+    if (!this.ctx) return;
+    if (!usesGrimoire()) {
+      void loadOwnSounds(this.ctx, map).catch(() => undefined);
+    }
+    void this.samplers.warm(
+      this.ctx,
+      map,
+      (id) => this.trackOutput(id ?? '', this.voiceBus ?? this.masterGain),
+      this.bpm,
+      snapshot,
+    ).catch(() => undefined);
+  }
+
+  public clearQueuedWarm(): void {
+    this.queuedRetainedTracks.clear();
   }
 
   private applyBuses(): void {
@@ -1040,6 +1132,8 @@ export class BrowserAudioEngine {
 
   public pause(): { success: boolean } {
     const version = ++this.transportVersion;
+    this.clearWrapWake();
+    this.clearQueuedWarm();
     clearTimeout(this.restTimer);
     this.restTimer = setTimeout(() => {
       if (version !== this.transportVersion) return;
@@ -1358,6 +1452,12 @@ export class BrowserAudioEngine {
     let advanced = false;
     while (this.nextStepTime < now + lookaheadSec) {
       const when = Math.max(0, this.nextStepTime);
+      const lb = this.loopBeats();
+      if (this.wrapListeners.size > 0 && lb > 0 && this.positionBeats > 0 && Math.abs(this.positionBeats % lb) < 1e-6) {
+        this.wrapsToldUntil = Math.max(this.wrapsToldUntil, when + 1e-4);
+        this.notifyWrapAt({ loop: Math.round(this.positionBeats / lb), at: when });
+        if (!this.playing || this.scenePending) break;
+      }
       this.triggerStep(this.currentStep, when);
       this.nextStepTime = when + stepSec;
       this.currentStep = (this.currentStep + 1) % totalSteps;

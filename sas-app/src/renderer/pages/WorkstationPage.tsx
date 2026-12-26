@@ -33,6 +33,16 @@ import { isComposingKey } from '../services/edit-command-router';
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
+const MOBILE_VIEW_STORAGE_KEY = 'sas-mobile-lab-view';
+
+function readInitialMobileTransitions(isBrowserMode: boolean): boolean {
+  if (!isBrowserMode || typeof window === 'undefined' || window.innerWidth >= 640) return false;
+  try {
+    return window.localStorage.getItem(MOBILE_VIEW_STORAGE_KEY) === 'transitions';
+  } catch {
+    return false;
+  }
+}
 
 const WorkstationPage: React.FC = () => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -49,9 +59,12 @@ const WorkstationPage: React.FC = () => {
   const { getBackgroundStyle } = useArcaneBackgrounds();
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
-  const rows = useDeckColumnResize();
+  const [initialMobileTransitions] = useState(() => readInitialMobileTransitions(isBrowserMode));
+  const rows = useDeckColumnResize(initialMobileTransitions ? { initialCollapsed: 'top' } : {});
   const { applyMode, openRow, collapseRow } = rows;
-  const [arrangerTabRequest, setArrangerTabRequest] = useState<{ tab: 'arrangement' | 'transitions'; seq: number } | null>(null);
+  const [arrangerTabRequest, setArrangerTabRequest] = useState<{ tab: 'arrangement' | 'transitions'; seq: number } | null>(
+    () => (initialMobileTransitions ? { tab: 'transitions', seq: 1 } : null),
+  );
   const openMobileTransitions = useCallback((): void => {
     const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
     if (rows.collapsed === 'top') {
@@ -59,6 +72,7 @@ const WorkstationPage: React.FC = () => {
       else openRow('top');
       return;
     }
+    void window.electronAPI?.deck?.stopAll?.();
     setArrangerTabRequest((prev) => ({ tab: 'transitions', seq: (prev?.seq ?? 0) + 1 }));
     if (narrow) collapseRow('top');
     else openRow('bottom');
@@ -67,6 +81,22 @@ const WorkstationPage: React.FC = () => {
   // and runs when it's shown again.
   const composeFolded = rows.collapsed === 'top';
   useEffect(() => composeReveal().setVisible(!composeFolded), [composeFolded]);
+  // Stop Scene playback whenever the user enters Transitions view (compose folded on mobile).
+  useEffect(() => {
+    if (composeFolded) {
+      void window.electronAPI?.deck?.stopAll?.();
+    }
+  }, [composeFolded]);
+  // Persist mobile Lab view (Compose vs Transitions) across page refreshes.
+  useEffect(() => {
+    if (!isBrowserMode || typeof window === 'undefined' || window.innerWidth >= 640) return;
+    try {
+      if (rows.collapsed === 'top') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'transitions');
+      else if (rows.collapsed === 'bottom') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose');
+    } catch {
+      /* ignore storage refusal */
+    }
+  }, [isBrowserMode, rows.collapsed]);
   // S-236 (D-099): the track in focus in Compose stays marked — touching another Compose row moves the
   // mark there; another project starts with none.
   useEffect(() => trackFocus().attachInteraction(), []);
@@ -259,6 +289,10 @@ const WorkstationPage: React.FC = () => {
     const result = await window.electronAPI.binding.newProject();
     // S-483 (red team S9): a core project is created and opened in one step; there is nothing to bind.
     if (result.success && result.kind === 'core') {
+      if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
+        try { window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose'); } catch { /* ignore */ }
+        collapseRow('bottom');
+      }
       await refreshState();
       return;
     }

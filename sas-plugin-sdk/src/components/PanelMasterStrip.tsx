@@ -13,6 +13,7 @@
  */
 
 import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { usePhoneWidth } from '../hooks/usePhoneWidth';
 import type { PanelBusMeterHandle } from '../hooks/usePanelBus';
 import type {
   InstrumentDescriptor,
@@ -166,10 +167,12 @@ export interface PanelMasterStripProps {
   onMotionShapeChange?: (shape: PanelBusMotionState['shape']) => void;
   /** Optional (2.54.0 hosts): envelope target select (Filter | Gate). */
   onMotionTargetChange?: (target: PanelBusMotionState['target']) => void;
+  /** On phone width (< 640px), start expanded instead of collapsed to the VU meter strip. */
+  defaultMobileExpanded?: boolean;
 }
 
 /** As high as the strip is on a computer's screen with all its controls in one row: its place is kept for it. */
-const STRIP_MIN_HEIGHT = 'min-h-[53px]';
+const STRIP_MIN_HEIGHT = 'min-h-[34px] sm:min-h-[53px]';
 
 /**
  * The strip's place while the bus is being read. Without it the strip pushes the track rows down when it comes, away
@@ -208,7 +211,10 @@ export function PanelMasterStrip({
   onMotionRateChange,
   onMotionShapeChange,
   onMotionTargetChange,
+  defaultMobileExpanded = false,
 }: PanelMasterStripProps): React.ReactElement {
+  const isPhone = usePhoneWidth();
+  const [mobileExpanded, setMobileExpanded] = useState(defaultMobileExpanded);
   const [search, setSearch] = useState('');
   const showSidechain = sidechain != null && !!onSidechainAmountChange && !!onSidechainPresetChange;
   const showMotion =
@@ -240,6 +246,64 @@ export function PanelMasterStrip({
         (fx.name ?? '').toLowerCase().includes(q) || (fx.manufacturer ?? '').toLowerCase().includes(q)
     );
   }, [availableFx, search]);
+
+  const hasActiveProcessing =
+    bus.fx.some((fx) => fx.enabled)
+    || (showSidechain && sidechain.amount > 0)
+    || (showMotion && motion.amount > 0);
+
+  if (isPhone && !mobileExpanded) {
+    return (
+      <div
+        data-testid="panel-master-strip"
+        role="group"
+        aria-label="Panel mix bus"
+        className={`min-h-[34px] flex items-center gap-2 px-2 py-1 rounded-sm border border-sas-border border-l-2 border-l-sas-accent/50 bg-sas-accent/5 transition-opacity ${
+          soloedOut ? 'opacity-40' : ''
+        }`}
+      >
+        <span
+          className="text-[9px] font-bold tracking-widest text-sas-muted/70 select-none shrink-0"
+          title="Panel mix bus — tap expand for volume, mute/solo and FX controls"
+        >
+          BUS
+        </span>
+        {bus.muted && (
+          <span className="px-1 rounded text-[9px] font-bold bg-red-600 text-white shrink-0" data-testid="bus-collapsed-muted">
+            M
+          </span>
+        )}
+        {bus.soloed && (
+          <span className="px-1 rounded text-[9px] font-bold bg-amber-500 text-black shrink-0" data-testid="bus-collapsed-soloed">
+            S
+          </span>
+        )}
+        {hasActiveProcessing && (
+          <span
+            className="w-1.5 h-1.5 rounded-full bg-sas-accent shrink-0"
+            data-testid="bus-collapsed-fx-dot"
+            title="Bus processing active"
+          />
+        )}
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5" data-testid="bus-meter">
+          {meter ? <LiveBusMeter meter={meter} /> : <BusMeterBars levels={levels} />}
+        </div>
+        <button
+          type="button"
+          data-testid="bus-mobile-toggle"
+          aria-expanded={false}
+          aria-label="Expand panel bus controls"
+          title="Expand bus controls"
+          onClick={() => setMobileExpanded(true)}
+          className="min-w-[28px] min-h-[28px] px-1.5 flex items-center justify-center rounded text-sas-muted hover:text-sas-accent border border-transparent hover:border-sas-border shrink-0"
+        >
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -633,6 +697,22 @@ export function PanelMasterStrip({
         >
           {fxPickerOpen ? 'FX \u25B4' : 'FX +'}
         </button>
+
+        {isPhone && (
+          <button
+            type="button"
+            data-testid="bus-mobile-toggle"
+            aria-expanded={true}
+            aria-label="Collapse panel bus controls"
+            title="Collapse bus controls"
+            onClick={() => setMobileExpanded(false)}
+            className="ml-auto min-w-[28px] min-h-[28px] px-1.5 flex items-center justify-center rounded text-sas-muted hover:text-sas-accent border border-transparent hover:border-sas-border shrink-0"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* FX picker (TrackDrawer Synth-tab grid idiom, over FX descriptors) */}

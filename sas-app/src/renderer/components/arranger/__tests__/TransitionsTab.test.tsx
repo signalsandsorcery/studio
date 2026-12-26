@@ -157,6 +157,8 @@ describe('the Transitions tab', () => {
     const pauseSpy = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
       playingSet.delete(this);
     });
+    let fakeNow = 10_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
     try {
       await open();
       const [firstBtn, secondBtn] = within(row('B to A')).getAllByTestId('transition-listen');
@@ -166,6 +168,14 @@ describe('the Transitions tab', () => {
       expect(firstBtn.textContent).toContain('Stop');
       expect(playSpy).toHaveBeenCalledTimes(1);
 
+      // Immediate duplicate tap (Android Chrome ghost click) must NOT stop playback.
+      fakeNow += 50;
+      await click(firstBtn);
+      expect(pauseSpy).toHaveBeenCalledTimes(0);
+      expect(firstBtn.textContent).toContain('Stop');
+
+      // Intentional stop after the debounce window pauses cleanly.
+      fakeNow += 400;
       await click(firstBtn);
       expect(pauseSpy).toHaveBeenCalledTimes(1);
       expect(firstBtn.textContent).toContain('Preview');
@@ -183,6 +193,7 @@ describe('the Transitions tab', () => {
       expect(firstBtn.textContent).toContain('Preview');
       expect(secondBtn.textContent).toContain('Stop');
     } finally {
+      nowSpy.mockRestore();
       playSpy.mockRestore();
       pauseSpy.mockRestore();
       if (originalPaused) Object.defineProperty(HTMLMediaElement.prototype, 'paused', originalPaused);

@@ -134,6 +134,12 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useEffect(() => {
     if (tabRequest) setTab(tabRequest.tab);
   }, [tabRequest?.seq]);
+  // Stop Scene playback whenever switching to the Transitions view so previews & generation run cleanly.
+  useEffect(() => {
+    if (tab === 'transitions') {
+      void window.electronAPI?.deck?.stopAll?.();
+    }
+  }, [tab]);
   const [selection, setSelection] = useState<string[]>([]);
   // S-390: ui_view_state reads the arranger selection (presence) through the command layer.
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });

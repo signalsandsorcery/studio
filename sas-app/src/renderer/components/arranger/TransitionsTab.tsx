@@ -35,16 +35,29 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
   const mounted = useRef(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingPlayRef = useRef(false);
+  const startedAtRef = useRef(0);
+  const urlRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = undefined;
+      }
+    };
   }, []);
-  useEffect(() => (url ? (): void => URL.revokeObjectURL(url) : undefined), [url]);
+
+  const stopScenePlayback = useCallback((): void => {
+    void window.electronAPI?.deck?.stopAll?.();
+  }, []);
 
   const playAudio = useCallback((): void => {
     const audio = audioRef.current;
     if (!audio) return;
+    stopScenePlayback();
+    startedAtRef.current = Date.now();
     try {
       const result = audio.play?.();
       if (result && typeof result.then === 'function') {
@@ -68,7 +81,7 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
       setPlaying(false);
       setNeedsTap(true);
     }
-  }, []);
+  }, [stopScenePlayback]);
 
   useEffect(() => {
     if (!active) {
@@ -89,6 +102,8 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
 
   const toggle = async (): Promise<void> => {
     if (playing) {
+      // Ignore Android Chrome duplicate/ghost clicks immediately after playback starts.
+      if (Date.now() - startedAtRef.current < 350) return;
       const audio = audioRef.current;
       if (audio) {
         audio.pause?.();
@@ -99,6 +114,7 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
       onActiveChange(false);
       return;
     }
+    stopScenePlayback();
     if (url) {
       onActiveChange(true);
       const audio = audioRef.current;
@@ -116,7 +132,10 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
     if (!mounted.current) return;
     setLoading(false);
     if (reply.ok) {
-      setUrl(URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' })));
+      const nextUrl = URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' }));
+      if (urlRef.current && urlRef.current !== nextUrl) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = nextUrl;
+      setUrl(nextUrl);
     } else {
       pendingPlayRef.current = false;
       onActiveChange(false);
@@ -217,12 +236,15 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // Decouple list refreshes from preview resets: trailing arrangement doc updates must never stop an active preview.
   useEffect(() => {
     setProblem(null);
-    setActivePreviewId(null);
-    setFreshIds(new Set());
     void read();
   }, [read, boundProjectId, arrangement]);
+  useEffect(() => {
+    setActivePreviewId(null);
+    setFreshIds(new Set());
+  }, [boundProjectId]);
   useEffect(() => transitions.onChanged(() => void read()), [transitions, read]);
   useEffect(() => transitions.onProgress((now) => { if (mounted.current) setProgress(now); }), [transitions]);
 
@@ -231,6 +253,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     setAsking(null);
     setProgress(null);
     setActivePreviewId(null);
+    void window.electronAPI?.deck?.stopAll?.();
     setBusy(true);
     const reply = await transitions.make(all);
     if (!mounted.current) return;
