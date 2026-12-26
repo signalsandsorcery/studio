@@ -596,6 +596,10 @@ function createBrowserDeck(
       sceneQueue.onStop();
       return res;
     },
+    releaseAudioFocus: async () => {
+      audio.suspendIdle();
+      return { success: true };
+    },
     pause: async () => {
       turn++;
       const res = audio.pause();
@@ -1396,8 +1400,12 @@ function createBrowserElectronAPI() {
       }
       queuePlayingSceneId = nextSceneId;
       queueQueuedSceneId = null;
-      audioEngine.clearQueuedWarm();
-      audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+      const handedOver = typeof audioEngine.commitQueuedHandoverIfReady === 'function'
+        && audioEngine.commitQueuedHandoverIfReady(nextSceneId);
+      if (!handedOver) {
+        audioEngine.clearQueuedWarm();
+        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+      }
       syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: nextSceneId });
       setPhaseLoopBars(st.scenes[nextSceneId]?.bars ?? 4);
       sceneQueue.emit();

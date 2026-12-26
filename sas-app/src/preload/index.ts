@@ -3195,6 +3195,7 @@ export interface ElectronAPI {
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) => Promise<{ success: boolean; error?: string }>;
     stop: (deckId: string) => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
     stopAll: () => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
+    releaseAudioFocus?: () => Promise<{ success: boolean }>;
     setLoopBars: (deckId: string, bars: number) => Promise<{ success: boolean; error?: string }>;
     getPhase: (deckId: string) => Promise<{ success: boolean; data?: { phase: number; currentBar: number; currentBeat: number; loopCount: number }; error?: string }>;
     /** S-921 (D-726): loop-a's playing scene and its queued scene. */

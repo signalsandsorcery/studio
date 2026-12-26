@@ -822,7 +822,7 @@ export function VerticalSceneNavigator({
                 {isQueued && (
                   <span
                     data-testid={`${testIdPrefix}-queued-label`}
-                    className="ml-1 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide rounded-sm border border-dashed border-sas-accent text-sas-accent"
+                    className="ml-1 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide rounded-sm border border-dashed border-sas-accent text-sas-accent animate-pulse"
                   >
                     Queued
                   </span>

@@ -111,6 +111,25 @@ function stepTo(param: AudioParam, target: number, now: number): void {
   ramps.set(param, { from: target, to: target, begin: now, end: now, under: false });
 }
 
+/** Schedule a sample-accurate mute/unmute gate step at a future AudioContext time. */
+export function scheduleCoreFaderGateAt(fader: CoreFader, heard: boolean, whenSec: number): void {
+  stepTo(fader.gate.gain, heard ? 1 : 0, whenSec);
+}
+
+/** Set a fader's balance levels immediately while keeping its output gate closed until a scheduled launch. */
+export function setCoreFaderLevelsSilentGate(
+  ctx: BaseAudioContext, fader: CoreFader, volume: number, pan: number | undefined,
+): void {
+  const [l, r] = corePanGains(volume, corePanIntent(pan));
+  const now = ctx.currentTime;
+  stepTo(fader.left.gain, l, now);
+  stepTo(fader.right.gain, r, now);
+  stepTo(fader.gate.gain, 0, now);
+  fader.targetL = l;
+  fader.targetR = r;
+  fader.heard = false;
+}
+
 // `immediate` is for a fader that has just been created: it starts at its value, with no ramp from unity.
 export function setCoreFader(
   ctx: BaseAudioContext, fader: CoreFader, volume: number, pan: number | undefined, heard: boolean,

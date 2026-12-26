@@ -44,6 +44,8 @@ import { withSceneLevelBadges } from '../scene-level/scene-level-badges';
 
 export interface ArrangementPaneProps {
   boundProjectId: string | null;
+  /** True while BindingContext is still hydrating the initial project on reload. */
+  projectLoading?: boolean;
   /** The optional cloud arranger (S-065 replaces it); rendered under the Cloud tab. */
   cloudPanel?: React.ReactNode;
   /** Arrange mode on/off (the page sizes its rows from it). */
@@ -107,7 +109,7 @@ function newId(): string {
 
 type Editing = { kind: 'library'; value: string; instanceId?: string } | null;
 
-export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton, tabRequest }) => {
+export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, projectLoading = false, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton, tabRequest }) => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const editor = useArrangementEditor(boundProjectId);
   // S-255 (Steve, D-104): a freeze operation blocks Play from its first track to its last.
@@ -134,12 +136,15 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useEffect(() => {
     if (tabRequest) setTab(tabRequest.tab);
   }, [tabRequest?.seq]);
+  const stopScenePlayback = useCallback((): void => {
+    void Promise.resolve(deck.stopAllDecks?.())
+      .then(() => window.electronAPI?.deck?.stopAll?.())
+      .then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+  }, [deck]);
   // Stop Scene playback whenever switching to the Transitions view so previews & generation run cleanly.
   useEffect(() => {
-    if (tab === 'transitions') {
-      void window.electronAPI?.deck?.stopAll?.();
-    }
-  }, [tab]);
+    if (tab === 'transitions') stopScenePlayback();
+  }, [tab, stopScenePlayback]);
   const [selection, setSelection] = useState<string[]>([]);
   // S-390: ui_view_state reads the arranger selection (presence) through the command layer.
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });
@@ -374,7 +379,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
 
         <div className="flex-1 min-h-0 flex flex-col">
           {!boundProjectId ? (
-            <Empty text="Open a project to generate transitions and publish to Minstrel." />
+            projectLoading
+              ? <Empty text="Loading project…" />
+              : <Empty text="Open a project to generate transitions and publish to Minstrel." />
           ) : !view ? (
             editor.unavailable ? (
               <Empty text="Transitions are unavailable right now.">
@@ -393,6 +400,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               boundProjectId={boundProjectId}
               arrangement={doc}
               onSummaryChange={setTransitionsSummary}
+              onStopScenePlayback={stopScenePlayback}
               canExport={narrow ? canOut : undefined}
               onPublish={
                 narrow && songPublishing

@@ -992,7 +992,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const livePlaybackBarIndex = useDeckBarIndex({
     deckId: deckId ? uiDeckIdToEngineId(deckId) : 'loop-a',
     barCount: getActiveScene()?.bars ?? 4,
-    enabled: deckId === 'left' && isPlaying && isExpanded('chords'),
+    enabled: deckId === 'left' && isPlaying && isExpanded('chords') && (!queuePlayingSceneId || queuePlayingSceneId === effectiveSceneId),
   });
 
   // Helper: Get tracks for active scene (Migration 005)
@@ -4463,6 +4463,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
             : undefined}
           contractPrompt={synthSceneContext?.contractPrompt ?? undefined}
+          queuedBadgeText={
+            deckId === 'left' && isPlaying && queueOnThisDeck && sceneQueue?.queuedSceneId && sceneQueue.queuedSceneId === effectiveSceneId
+              ? (() => {
+                  const playingScene = project?.scenes?.find((s) => s.id === sceneQueue.playingSceneId);
+                  const playingName = playingScene ? (playingScene.displayName || `Scene ${playingScene.position + 1}`) : null;
+                  return playingName ? `Queued · Playing ${playingName}` : 'Queued next loop';
+                })()
+              : null
+          }
         />
       )}
 

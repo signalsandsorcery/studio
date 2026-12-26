@@ -11,9 +11,9 @@ import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionPr
 import { plainError } from '../../../shared/plain-error';
 
 const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
-const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap';
-const BUTTON_ACTIVE = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent text-sas-accent bg-sas-accent/10 hover:border-sas-accent disabled:opacity-40 whitespace-nowrap';
-const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text';
+const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
+const BUTTON_ACTIVE = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent text-sas-accent bg-sas-accent/10 hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
+const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text touch-manipulation';
 const bars = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
 const isMissing = ({ blocked, made }: TransitionPair): boolean => !blocked && made.length === 0;
 
@@ -21,13 +21,24 @@ interface ListenProps {
   transitions: SceneTransitions;
   option: string;
   label: string;
+  auditionSummary: string;
   active: boolean;
   onActiveChange(active: boolean): void;
+  onStopScenePlayback(): void;
   onProblem(error: string): void;
 }
 
 /** Previews the transition with 2 bars before and 2 bars after using a single active player. */
-const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onActiveChange, onProblem }) => {
+const Listen: React.FC<ListenProps> = ({
+  transitions,
+  option,
+  label,
+  auditionSummary,
+  active,
+  onActiveChange,
+  onStopScenePlayback,
+  onProblem,
+}) => {
   const [url, setUrl] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -50,8 +61,8 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
   }, []);
 
   const stopScenePlayback = useCallback((): void => {
-    void window.electronAPI?.deck?.stopAll?.();
-  }, []);
+    onStopScenePlayback();
+  }, [onStopScenePlayback]);
 
   const playAudio = useCallback((): void => {
     const audio = audioRef.current;
@@ -162,27 +173,37 @@ const Listen: React.FC<ListenProps> = ({ transitions, option, label, active, onA
         </span>
       )}
       {url && (
-        <audio
-          ref={audioRef}
-          controls
-          playsInline
-          src={url}
-          aria-label={label}
-          className="h-9 sm:h-8 w-full basis-full sm:basis-auto sm:flex-1 sm:min-w-[12rem] mt-1 sm:mt-0"
-          onPlay={(): void => {
-            setPlaying(true);
-            setNeedsTap(false);
-            if (!active) onActiveChange(true);
-          }}
-          onPause={(): void => {
-            setPlaying(false);
-            if (active) onActiveChange(false);
-          }}
-          onEnded={(): void => {
-            setPlaying(false);
-            onActiveChange(false);
-          }}
-        />
+        <div className="order-last basis-full w-full mt-1.5 pt-1.5 border-t border-sas-border/40" data-testid="transition-preview-player">
+          {(active || playing) && (
+            <p className="text-[10px] font-mono text-sas-accent/90 mb-1" data-testid="transition-audition-context">
+              {auditionSummary}
+            </p>
+          )}
+          <audio
+            ref={audioRef}
+            controls
+            playsInline
+            preload="auto"
+            src={url}
+            aria-label={label}
+            className="h-9 sm:h-8 w-full"
+            onPlay={(): void => {
+              setPlaying(true);
+              setNeedsTap(false);
+              if (!active) onActiveChange(true);
+            }}
+            onPause={(): void => {
+              // Scrubbing the native seek bar emits a transient pause event on Android Chrome.
+              if (audioRef.current?.seeking) return;
+              setPlaying(false);
+              if (active) onActiveChange(false);
+            }}
+            onEnded={(): void => {
+              setPlaying(false);
+              onActiveChange(false);
+            }}
+          />
+        </div>
       )}
     </>
   );
@@ -199,6 +220,8 @@ export interface TransitionsTabProps {
   onExport?: () => void;
   /** Reports transition readiness to the parent header (used on Desktop Web Lab). */
   onSummaryChange?: (summary: { pairs: number; chosen: number; busy: boolean }) => void;
+  /** Stops deck playback and releases AudioFocus before previewing/generating transitions. */
+  onStopScenePlayback?: () => void;
 }
 
 export const TransitionsTab: React.FC<TransitionsTabProps> = ({
@@ -209,7 +232,15 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   onPublish,
   onExport,
   onSummaryChange,
+  onStopScenePlayback,
 }) => {
+  const stopScenePlayback = useCallback((): void => {
+    if (onStopScenePlayback) {
+      onStopScenePlayback();
+      return;
+    }
+    void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+  }, [onStopScenePlayback]);
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
   const [busy, setBusy] = useState(false);
@@ -253,7 +284,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     setAsking(null);
     setProgress(null);
     setActivePreviewId(null);
-    void window.electronAPI?.deck?.stopAll?.();
+    stopScenePlayback();
     setBusy(true);
     const reply = await transitions.make(all);
     if (!mounted.current) return;
@@ -398,7 +429,9 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                           transitions={transitions}
                           option={made.id}
                           label={`Preview: ${name}, ${way}`}
+                          auditionSummary={`Auditioning: 2 bars of ${pair.from} → ${KINDS[made.type]} (${bars(made.bars)}) → 2 bars of ${pair.to}`}
                           active={activePreviewId === made.id}
+                          onStopScenePlayback={stopScenePlayback}
                           onActiveChange={(nextActive): void => {
                             if (nextActive) {
                               setActivePreviewId(made.id);

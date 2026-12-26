@@ -17,7 +17,10 @@ import {
 import { auditionSurgePreset, createSurgeVoice } from './browserSurgeSynth';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { PAGE_HOME } from './browserWorklets';
-import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import {
+  createCoreFader, disconnectCoreFader, scheduleCoreFaderGateAt, setCoreFader, setCoreFaderLevelsSilentGate,
+  type CoreFader,
+} from './browserCoreFader';
 import {
   buildMetronomeClickZones,
   METRONOME_BEAT_NOTE,
@@ -678,6 +681,204 @@ export class BrowserSamplers {
         slot.signature = signature;
         slot.voice?.node.port.postMessage({type:'launch', revision, frame, beat, tempoOnly});
       }
+    };
+  }
+
+  /**
+   * Pre-stage a queued scene's voices and frozen stems ahead of `boundaryFrame` without resetting
+   * the currently playing scene. Gates outgoing voices off and incoming voices on sample-accurately
+   * at `boundarySec`. Returns `null` if staging cannot complete before the boundary.
+   */
+  async stageHandover(
+    ctx: AudioContext,
+    currentTracks: Map<string, TrackControlState>,
+    nextTracks: Map<string, TrackControlState>,
+    output: (id?: string) => AudioNode | null,
+    bpm: number,
+    barBeats: number,
+    clickStep: number,
+    metronome: boolean,
+    boundaryFrame: number,
+    onError: () => void,
+    nextScene?: SceneSnapshot,
+  ): Promise<{ failed: FailedVoice[]; commit: () => void; cancel: () => void } | null> {
+    if (!usesGrimoire()) return null;
+    const revision = ++this.revision;
+    const nextStems = await this.frozen.prepare(ctx, nextTracks, bpm, nextScene);
+    if (revision !== this.revision) return null;
+
+    const ready: { slot: Slot; signature: string; trackKey: SlotKey }[] = [];
+    const stagePlan = async (key: SlotKey, id: string | undefined, plan: Plan): Promise<void> => {
+      if (!id) throw soundMissing();
+      const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
+      if (!slot?.voice || revision !== this.revision) return;
+      slot.cancel?.();
+      const signature = JSON.stringify(plan);
+      const node = slot.voice.node;
+      await new Promise<void>((resolve, reject) => {
+        const done = (error?: Error): void => {
+          clearTimeout(timeout);
+          slot.cancel = undefined;
+          if (error) reject(error);
+          else resolve();
+        };
+        const timeout = setTimeout(() => done(Error('The audio engine did not take the notes in time. Press Play again; if it keeps failing, reload the page.')), 5000);
+        slot.cancel = () => done();
+        node.onprocessorerror = () => {
+          if (this.slots.get(key) !== slot) return;
+          this.slots.delete(key);
+          if (slot.voice) close(slot.voice);
+          done(Error('The audio engine stopped. Reload the page, then press Play again.'));
+          onError();
+        };
+        node.port.onmessage = ({ data }) => {
+          if (data.type === 'prepared' && data.revision === revision) {
+            done(data.ok ? undefined : Error('The notes of this track could not be played. Undo the last change to them, then press Play again.'));
+          } else if (data.type === 'transport-error') {
+            onError();
+          } else if (data.type === 'late') {
+            console.warn('Grimoire received a late transport command', data.frames);
+          }
+        };
+        node.port.postMessage({ type: 'plan', revision, ...plan });
+      });
+      if (revision !== this.revision) return;
+      ready.push({ slot, signature, trackKey: key });
+    };
+
+    const jobs: Promise<void>[] = [];
+    const jobKeys: SlotKey[] = [];
+    for (const [key, track] of nextTracks) {
+      if (nextStems.has(key) || !track.midiNotes?.length) continue;
+      jobKeys.push(key);
+      const { window, midiNotes } = track;
+      jobs.push(stagePlan(key, voiceId(track), window
+        ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
+        : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
+    }
+
+    let clickChanged = false;
+    if (metronome) {
+      const notes = Array.from({ length: Math.round(barBeats / clickStep) }, (_, i) => ({
+        pitch: i === 0 ? METRONOME_DOWNBEAT_NOTE : METRONOME_BEAT_NOTE,
+        velocity: 1,
+        startBeat: i * clickStep,
+        durationBeats: METRONOME_CLICK_DURATION_SEC * bpm / 60,
+      }));
+      const clickPlan: Plan = { bpm, barBeats, loopBeats: barBeats, notes };
+      const existingClick = this.slots.get(clickId);
+      if (!existingClick || existingClick.signature !== JSON.stringify(clickPlan)) {
+        clickChanged = true;
+        jobKeys.push(clickId);
+        jobs.push(stagePlan(clickId, CLICK_VOICE_ID, clickPlan));
+      }
+    }
+
+    const settled = await Promise.allSettled(jobs);
+    if (revision !== this.revision) return null;
+
+    // Abort cleanly if async loading/planning ran past the upcoming boundary.
+    if (boundaryFrame <= Math.round(ctx.currentTime * ctx.sampleRate) + 64) {
+      for (const { slot } of ready) {
+        slot.cancel?.();
+        slot.voice?.node.port.postMessage({ type: 'reset' });
+      }
+      return null;
+    }
+
+    const outcome = settleVoices(jobKeys.map((key) => (key === clickId ? 'metronome' : key)), settled);
+    const failed = outcome.fatal ? [] : [...outcome.failed, ...this.frozen.missing];
+    if (outcome.fatal) return null;
+
+    const boundarySec = boundaryFrame / ctx.sampleRate;
+    const outgoingSlots: Array<{ key: SlotKey; slot: Slot }> = [];
+    for (const [key] of currentTracks) {
+      if (nextTracks.has(key)) continue;
+      const oldSlot = this.slots.get(key);
+      if (oldSlot?.voice) {
+        scheduleCoreFaderGateAt(oldSlot.voice.fader, false, boundarySec);
+        outgoingSlots.push({ key, slot: oldSlot });
+      }
+    }
+
+    const nextSolo = Array.from(nextTracks.values()).some((t) => t.solo);
+    const incomingEntries: Array<{ slot: Slot; signature: string; trackKey: SlotKey; heard: boolean }> = [];
+    for (const item of ready) {
+      const { slot, signature, trackKey } = item;
+      if (!slot.voice) continue;
+      if (trackKey === clickId) {
+        incomingEntries.push({ slot, signature, trackKey, heard: true });
+      } else {
+        const track = nextTracks.get(trackKey);
+        const heard = !!track && !track.muted && !(nextSolo && !track.solo);
+        setCoreFaderLevelsSilentGate(slot.ctx, slot.voice.fader, track?.volume ?? 0, track?.pan);
+        scheduleCoreFaderGateAt(slot.voice.fader, heard, boundarySec);
+        incomingEntries.push({ slot, signature, trackKey, heard });
+      }
+      slot.voice.node.port.postMessage({ type: 'launch', revision, frame: boundaryFrame, beat: 0, tempoOnly: false });
+    }
+
+    const frozenHandover = this.frozen.stageHandover(
+      ctx,
+      nextStems,
+      nextTracks,
+      (id) => output(id),
+      boundaryFrame,
+      bpm,
+    );
+
+    let done = false;
+    return {
+      failed,
+      cancel: (): void => {
+        if (done) return;
+        done = true;
+        const now = ctx.currentTime;
+        for (const { slot } of outgoingSlots) {
+          if (slot.voice) scheduleCoreFaderGateAt(slot.voice.fader, slot.voice.fader.heard, now);
+        }
+        for (const { slot } of incomingEntries) {
+          slot.cancel?.();
+          slot.signature = undefined;
+          slot.voice?.node.port.postMessage({ type: 'reset' });
+        }
+        frozenHandover.cancel();
+      },
+      commit: (): void => {
+        if (done) return;
+        done = true;
+        for (const { slot } of outgoingSlots) {
+          slot.cancel?.();
+          slot.signature = undefined;
+          slot.voice?.node.port.postMessage({ type: 'reset' });
+        }
+        if (!metronome) {
+          const click = this.slots.get(clickId);
+          if (click?.voice) {
+            click.cancel?.();
+            click.signature = undefined;
+            click.voice.node.port.postMessage({ type: 'reset' });
+          }
+        } else if (!clickChanged) {
+          // Existing metronome click already matches tempo/meter and stays running across the seam.
+        }
+        for (const { slot, signature, trackKey, heard } of incomingEntries) {
+          slot.signature = signature;
+          if (slot.voice && trackKey !== clickId) {
+            slot.voice.fader.heard = heard;
+            slot.voice.mixed = true;
+          }
+        }
+        for (const key of nextStems.keys()) {
+          const live = this.slots.get(key);
+          if (!live) continue;
+          this.slots.delete(key);
+          live.cancel?.();
+          if (live.voice) close(live.voice);
+        }
+        this.failed = failed;
+        frozenHandover.commit();
+      },
     };
   }
 

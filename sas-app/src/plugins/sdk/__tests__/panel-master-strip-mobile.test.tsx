@@ -41,16 +41,24 @@ afterEach(() => {
 });
 
 describe('PanelMasterStrip mobile collapse/expand', () => {
-  it('starts collapsed to VU meter and expand icon on phone width and expands/collapses on tap', () => {
+  it('starts collapsed to VU meter and expand icon on phone width and expands/collapses on bar or button tap', () => {
     mockPhoneWidth(true);
     render(
       <PanelMasterStrip
         bus={{
           ...baseBus,
+          volume: -4,
           muted: true,
           fx: [{ index: 0, pluginId: 'reverb', name: 'Reverb', enabled: true }],
         }}
         levels={{ leftDb: -6, rightDb: -9, clipped: false }}
+        sidechain={{ engaged: true, amount: 0.4, presetId: 'classic', source: 'kicks', length: 'preset', kickTrackCount: 1, kickOnsetCount: 4 }}
+        motion={{ engaged: true, amount: 0.25, rateQn: 0.5, shape: 'sine', target: 'filter', patternQn: [] }}
+        onSidechainAmountChange={jest.fn()}
+        onSidechainPresetChange={jest.fn()}
+        onMotionAmountChange={jest.fn()}
+        onMotionRateChange={jest.fn()}
+        onMotionShapeChange={jest.fn()}
         fxPickerOpen={false}
         onToggleFxPicker={jest.fn()}
         onVolumeChange={jest.fn()}
@@ -65,16 +73,19 @@ describe('PanelMasterStrip mobile collapse/expand', () => {
     expect(screen.getByTestId('bus-meter')).toBeTruthy();
     expect(screen.getByTestId('bus-collapsed-muted')).toBeTruthy();
     expect(screen.getByTestId('bus-collapsed-fx-dot')).toBeTruthy();
+    expect(screen.getByTestId('bus-collapsed-db').textContent).toBe('-4 dB');
     expect(screen.queryByTestId('bus-mute-button')).toBeNull();
     expect(screen.queryByTestId('bus-fx-add-button')).toBeNull();
 
-    const toggle = screen.getByTestId('bus-mobile-toggle');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-
-    fireEvent.click(toggle);
-    expect(screen.getByTestId('bus-mute-button')).toBeTruthy();
-    expect(screen.getByTestId('bus-solo-button')).toBeTruthy();
-    expect(screen.getByTestId('bus-fx-add-button')).toBeTruthy();
+    // Tapping anywhere on the collapsed header bar expands it.
+    fireEvent.click(screen.getByTestId('panel-master-strip'));
+    expect(screen.getByTestId('bus-meter')).toBeTruthy();
+    expect(screen.getByTestId('bus-volume-readout').textContent).toBe('-4 dB');
+    expect(screen.getByTestId('bus-mute-button').className).toContain('min-h-[36px]');
+    expect(screen.getByTestId('bus-solo-button').className).toContain('min-h-[36px]');
+    expect(screen.getByTestId('bus-fx-add-button').className).toContain('min-h-[36px]');
+    expect(screen.getByTestId('bus-sidechain').className).toContain('w-full');
+    expect(screen.getByTestId('bus-motion').className).toContain('w-full');
     expect(screen.getByTestId('bus-mobile-toggle').getAttribute('aria-expanded')).toBe('true');
 
     fireEvent.click(screen.getByTestId('bus-mobile-toggle'));

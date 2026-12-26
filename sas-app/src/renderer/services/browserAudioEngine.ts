@@ -640,7 +640,34 @@ export class BrowserAudioEngine {
   private wrapListeners = new Set<(wrap: LoopWrap) => void>();
   private wrapsToldUntil = 0;
   private wrapWakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private preWrapTimer: ReturnType<typeof setTimeout> | null = null;
   private queuedRetainedTracks = new Map<string, TrackControlState>();
+  private queuedHandoverSpec: {
+    targetSceneId: string;
+    snapshot: SceneSnapshot;
+    allTracks: PluginTrackSnapshot[];
+    tracks: Map<string, TrackControlState>;
+    beatsPerBar: number;
+    clickStep: number;
+    sceneBars: number;
+    animations: AnimationSpec[];
+    panelBuses: Record<string, unknown> | undefined;
+    levelDb: number | undefined;
+  } | null = null;
+  private stagedHandover: {
+    targetSceneId: string;
+    boundaryFrame: number;
+    nextTracks: Map<string, TrackControlState>;
+    snapshot: SceneSnapshot;
+    beatsPerBar: number;
+    clickStep: number;
+    sceneBars: number;
+    animations: AnimationSpec[];
+    panelBuses: Record<string, unknown> | undefined;
+    levelDb: number | undefined;
+    handle: { failed: FailedVoice[]; commit: () => void; cancel: () => void };
+  } | null = null;
+  private handoverGen = 0;
   /** The passes that began at the last wraps, each with the loop markers of that moment. */
   private begun: { at: number; from: number }[] = [];
 
@@ -658,6 +685,22 @@ export class BrowserAudioEngine {
     }
   }
 
+  private clearPreWrapTimer(): void {
+    if (this.preWrapTimer !== null) {
+      clearTimeout(this.preWrapTimer);
+      this.preWrapTimer = null;
+    }
+  }
+
+  private cancelStagedHandover(): void {
+    this.handoverGen++;
+    this.clearPreWrapTimer();
+    if (this.stagedHandover) {
+      this.stagedHandover.handle.cancel();
+      this.stagedHandover = null;
+    }
+  }
+
   private scheduleNextWrapWake(): void {
     this.clearWrapWake();
     if (!this.playing || this.scenePending || !this.ctx || this.wrapListeners.size === 0) return;
@@ -670,6 +713,62 @@ export class BrowserAudioEngine {
     this.wrapWakeTimer = setTimeout(() => {
       this.wrapWakeTimer = null;
       if (this.playing) this.emitState();
+    }, delayMs);
+    this.schedulePreWrapHandover(secLeft, nextBeat);
+  }
+
+  private schedulePreWrapHandover(secLeft: number, nextBeat: number): void {
+    this.clearPreWrapTimer();
+    if (!this.queuedHandoverSpec || !this.playing || !this.ctx || !usesGrimoire()) return;
+    if (this.stagedHandover?.targetSceneId === this.queuedHandoverSpec.targetSceneId) return;
+    const delayMs = Math.max(0, Math.min(60_000, Math.floor((secLeft - 0.16) * 1000)));
+    const gen = this.handoverGen;
+    const ctx = this.ctx;
+    const spec = this.queuedHandoverSpec;
+    const nowSec = ctx.currentTime;
+    const boundarySec = nowSec + secLeft;
+    // Align to 128-sample WebAudio render quantum so both hosts start cleanly on a block seam.
+    const boundaryFrame = Math.ceil((boundarySec * ctx.sampleRate) / 128) * 128;
+    void nextBeat;
+    this.preWrapTimer = setTimeout(() => {
+      this.preWrapTimer = null;
+      if (gen !== this.handoverGen || !this.playing || this.ctx !== ctx || !this.queuedHandoverSpec) return;
+      if (this.stagedHandover?.targetSceneId === spec.targetSceneId) return;
+      void this.samplers.stageHandover(
+        ctx,
+        this.tracks,
+        spec.tracks,
+        (id) => {
+          const bus = this.voiceBus ?? this.masterGain;
+          return id ? this.trackOutput(id, bus) : bus;
+        },
+        this.bpm,
+        spec.beatsPerBar,
+        spec.clickStep,
+        this.metronomeEnabled,
+        boundaryFrame,
+        () => this.stop(),
+        spec.snapshot,
+      ).then((handle) => {
+        if (!handle) return;
+        if (gen !== this.handoverGen || !this.playing || this.ctx !== ctx) {
+          handle.cancel();
+          return;
+        }
+        this.stagedHandover = {
+          targetSceneId: spec.targetSceneId,
+          boundaryFrame,
+          nextTracks: spec.tracks,
+          snapshot: spec.snapshot,
+          beatsPerBar: spec.beatsPerBar,
+          clickStep: spec.clickStep,
+          sceneBars: spec.sceneBars,
+          animations: spec.animations,
+          panelBuses: spec.panelBuses,
+          levelDb: spec.levelDb,
+          handle,
+        };
+      }).catch(() => undefined);
     }, delayMs);
   }
 
@@ -870,10 +969,18 @@ export class BrowserAudioEngine {
     if (this.playing && this.ctx) this.refreshTransport();
   }
 
-  /** Pre-buffer a queued scene's voices/samples without interrupting the currently playing scene. */
+  /** Pre-buffer a queued scene's voices/samples and pre-stage a sample-accurate loop-boundary handover. */
   public warmQueuedScene(snapshot: SceneSnapshot, allTracks: PluginTrackSnapshot[]): void {
     const sid = snapshot.activeSceneId;
     if (!sid || !Object.hasOwn(snapshot.scenes, sid)) return;
+    this.cancelStagedHandover();
+    const scene = snapshot.scenes[sid];
+    const meter = tryParseTimeSignature(scene?.timeSignature);
+    const beatsPerBar = meter?.quarterNotesPerBar ?? 4;
+    const clickStep = meter?.qnPerSlot ?? 1;
+    const sceneBars = clampSceneBars(scene?.bars);
+    const animations = toAnimations(scene?.animations);
+    const window = this.loopWindowOf(sid);
     let sceneTracks: PluginTrackSnapshot[];
     try {
       sceneTracks = usesGrimoire()
@@ -882,6 +989,11 @@ export class BrowserAudioEngine {
     } catch {
       sceneTracks = [];
     }
+    const faded = trackAnimations(animations, new Map(sceneTracks.map((t) => [t.id, {}])), {
+      barQn: beatsPerBar,
+      loopLengthQn: sceneBars * beatsPerBar,
+      bpm: this.bpm,
+    });
     const map = new Map<string, TrackControlState>();
     for (const t of sceneTracks) {
       if (!t || typeof t.id !== 'string' || !t.id) continue;
@@ -894,21 +1006,40 @@ export class BrowserAudioEngine {
         midiNotes = normalizeMidiNotes(saved);
         loopBeats = clipLoopBeats(saved, midiNotes);
       }
+      const drawn = lanePlaces(toVolumeLane(t.meta?.volumeLane));
+      const fade = drawn.length > 0 ? undefined : faded.get(t.id)?.lane;
+      const lane = fade ?? drawn;
       map.set(t.id, {
-        volume: 0,
+        ...(lane.length > 0 ? { lane } : {}),
+        ...(fade ? { fades: true as const } : {}),
+        volume: lane.length > 0 ? 1 : sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
-        muted: true,
+        muted: false,
         solo: false,
         ownMuted: Boolean(t.muted),
         ownSolo: Boolean(t.soloed ?? t.solo),
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
         ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
         ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
+        ...(t.altGroupId && typeof t.altGroupOrder === 'number' ? { altGroupId: t.altGroupId, altOrder: t.altGroupOrder } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
+        ...(window ? { window } : {}),
         ...(t.contentType !== 'midi' && (t.meta?.sample || t.meta?.audio) ? { audio: trackAudioOf(t.meta) ?? null } : {}),
       });
     }
     this.queuedRetainedTracks = map;
+    this.queuedHandoverSpec = {
+      targetSceneId: sid,
+      snapshot,
+      allTracks,
+      tracks: map,
+      beatsPerBar,
+      clickStep,
+      sceneBars,
+      animations,
+      panelBuses: scene?.panelBuses,
+      levelDb: scene?.levelDb,
+    };
     if (!this.ctx) return;
     if (!usesGrimoire()) {
       void loadOwnSounds(this.ctx, map).catch(() => undefined);
@@ -919,10 +1050,55 @@ export class BrowserAudioEngine {
       (id) => this.trackOutput(id ?? '', this.voiceBus ?? this.masterGain),
       this.bpm,
       snapshot,
-    ).catch(() => undefined);
+    ).then(() => {
+      if (!this.playing || !this.queuedHandoverSpec || this.queuedHandoverSpec.targetSceneId !== sid) return;
+      const lb = this.loopBeats();
+      if (!(lb > 0) || !Number.isFinite(lb)) return;
+      const pos = Math.max(0, this.position());
+      const nextBeat = (Math.floor(pos / lb) + 1) * lb;
+      const secLeft = ((nextBeat - pos) * 60) / safeEngineBpm(this.bpm);
+      this.schedulePreWrapHandover(secLeft, nextBeat);
+    }).catch(() => undefined);
+  }
+
+  /**
+   * Commit a pre-staged sample-accurate scene handover at the loop boundary.
+   * Returns `true` when the handover committed seamlessly (caller should skip `syncTracks`).
+   */
+  public commitQueuedHandoverIfReady(targetSceneId: string): boolean {
+    const staged = this.stagedHandover;
+    if (!staged || staged.targetSceneId !== targetSceneId) return false;
+    this.stagedHandover = null;
+    this.queuedHandoverSpec = null;
+    this.queuedRetainedTracks.clear();
+    this.clearPreWrapTimer();
+    staged.handle.commit();
+    this.sceneKey = JSON.stringify([staged.snapshot.projectId, targetSceneId]);
+    this.moveMarkers(this.loopWindowOf(targetSceneId));
+    this.beatsPerBar = staged.beatsPerBar;
+    this.clickStep = staged.clickStep;
+    this.sceneBars = staged.sceneBars;
+    this.animations = staged.animations;
+    this.mixer.setBuses(staged.panelBuses);
+    this.mixer.setSceneLevel(staged.levelDb);
+    this.tracks = staged.nextTracks;
+    this.previousAnchor = this.anchor;
+    this.anchor = { frame: staged.boundaryFrame, beat: 0, bpm: this.bpm };
+    this.currentStep = 0;
+    this.positionBeats = 0;
+    this.scenePending = false;
+    this.applyBuses();
+    this.mixer.prune(this.tracks);
+    this.samplers.prune(this.ctx, this.tracks);
+    this.reportFailedVoices(staged.handle.failed);
+    this.syncRevision++;
+    this.planTurns(true);
+    return true;
   }
 
   public clearQueuedWarm(): void {
+    this.cancelStagedHandover();
+    this.queuedHandoverSpec = null;
     this.queuedRetainedTracks.clear();
   }
 
@@ -1168,6 +1344,21 @@ export class BrowserAudioEngine {
     return { success: true };
   }
 
+  /**
+   * Release active worklet nodes and suspend the idle AudioContext so mobile browsers
+   * (especially Android Chrome) hand undisputed OS AudioFocus to HTML5 `<audio>` previews.
+   */
+  public suspendIdle(): void {
+    if (this.playing || this.playsOnTheWay > 0 || this.arranger?.plays() || this.arranger?.starts()) return;
+    clearTimeout(this.restTimer);
+    this.restTimer = undefined;
+    this.samplers.rest();
+    const ctx = this.ctx;
+    if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+      void ctx.suspend().catch(() => { /* ignore suspend failure */ });
+    }
+  }
+
   private stopActiveSources(): void {
     for (const [src, extras] of this.activeSources.entries()) {
       src.onended = null;
@@ -1199,6 +1390,7 @@ export class BrowserAudioEngine {
 
   public seek(beats: number): { success: boolean; positionBeats: number } {
     if (Number.isFinite(beats) && beats >= 0) {
+      this.cancelStagedHandover();
       this.previousAnchor = this.anchor = undefined;
       this.samplers.reset();
       this.syncRevision++;

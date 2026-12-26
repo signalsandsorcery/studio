@@ -5,7 +5,10 @@ import type { LoopWindow } from './browserLoopWindow';
 import type { SceneSnapshot } from './browserGrimoireControl';
 import { readTrackAudio } from './browserSamples';
 import type { TrackInsertOf } from './browserFxInsert';
-import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import {
+  createCoreFader, disconnectCoreFader, scheduleCoreFaderGateAt, setCoreFader, setCoreFaderLevelsSilentGate,
+  type CoreFader,
+} from './browserCoreFader';
 
 /** The part of a repeating stem between the loop markers. A stem shorter than the scene comes round again inside it. */
 export function windowBuffer(ctx: BaseAudioContext, stem: AudioBuffer, window: LoopWindow, bpm: number): AudioBuffer {
@@ -179,6 +182,94 @@ export class BrowserFreezePlayback {
       this.playing.set(id, { ...stem, source, rings, fader, ctx, loop });
     }
     this.mix(tracks);
+  }
+
+  /**
+   * Stage frozen/sample stems for a sample-accurate scene handover at `boundaryFrame` without interrupting
+   * currently playing stems until `boundarySec`.
+   */
+  stageHandover(
+    ctx: AudioContext,
+    nextStems: Map<string, PreparedStem>,
+    nextTracks: Tracks,
+    output: (id: string) => AudioNode | null,
+    boundaryFrame: number,
+    bpm: number,
+  ): { commit: () => void; cancel: () => void } {
+    const boundarySec = boundaryFrame / ctx.sampleRate;
+    const outgoing = Array.from(this.playing.entries());
+    const incoming = new Map<string, { stem: PlayingStem; heard: boolean }>();
+    const solo = Array.from(nextTracks.values()).some((t) => t.solo);
+    const cleanupIncoming = (stem: PlayingStem): void => {
+      for (const source of [stem.source, ...stem.rings]) {
+        try { source.stop(); } catch { /* ignore if not started */ }
+        try { source.disconnect(); } catch { /* ignore */ }
+      }
+      disconnectCoreFader(stem.fader);
+    };
+
+    for (const [, stem] of outgoing) {
+      scheduleCoreFaderGateAt(stem.fader, false, boundarySec);
+    }
+
+    for (const [id, stem] of nextStems) {
+      const track = nextTracks.get(id);
+      const bus = output(id);
+      if (!bus) continue;
+      const window = track?.window;
+      const loop = window ? `${window.startBeat}+${window.beats}@${bpm}` : '';
+      const source = ctx.createBufferSource();
+      const fader = createCoreFader(ctx);
+      const buffer = window ? windowBuffer(ctx, stem.buffer, window, bpm) : stem.buffer;
+      source.buffer = buffer;
+      source.loop = true;
+      const insert = this.insertOf(id, 'frozen');
+      const input = insert?.input ?? fader.input;
+      source.connect(input);
+      insert?.routeTo(fader.input);
+      fader.output.connect(bus);
+      const heard = !!track && !track.muted && !(solo && !track.solo);
+      setCoreFaderLevelsSilentGate(ctx, fader, track?.volume ?? 0, track?.pan);
+      scheduleCoreFaderGateAt(fader, heard, boundarySec);
+      source.start(boundarySec, 0);
+      const ends = !window || Math.abs(framesOf(window.startBeat + window.beats, bpm, ctx) - stem.buffer.length) <= NO_RING_FRAMES;
+      const rings = Array.from({ length: stem.ring && ends ? Math.ceil(stem.ring.length / buffer.length) : 0 }, (_, round) => {
+        const ring = ctx.createBufferSource();
+        ring.buffer = placed(ctx, stem.ring!, buffer.length, -round * buffer.length);
+        ring.loop = true;
+        ring.connect(input);
+        ring.start(boundarySec + (round + 1) * buffer.duration);
+        return ring;
+      });
+      incoming.set(id, { stem: { ...stem, source, rings, fader, ctx, loop }, heard });
+    }
+
+    let settled = false;
+    return {
+      cancel: (): void => {
+        if (settled) return;
+        settled = true;
+        const now = ctx.currentTime;
+        for (const [, stem] of outgoing) {
+          scheduleCoreFaderGateAt(stem.fader, stem.fader.heard, now);
+        }
+        for (const { stem } of incoming.values()) {
+          cleanupIncoming(stem);
+        }
+      },
+      commit: (): void => {
+        if (settled) return;
+        settled = true;
+        for (const [id, stem] of outgoing) {
+          if (this.playing.get(id) === stem) this.stop(id, stem);
+        }
+        for (const [id, { stem, heard }] of incoming) {
+          stem.fader.heard = heard;
+          stem.mixed = true;
+          this.playing.set(id, stem);
+        }
+      },
+    };
   }
 
   mix(tracks: Tracks): void {

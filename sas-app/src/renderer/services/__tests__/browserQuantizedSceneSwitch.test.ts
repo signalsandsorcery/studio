@@ -37,6 +37,7 @@ const mockAudio = {
   syncTracks: jest.fn(),
   warmQueuedScene: jest.fn(),
   clearQueuedWarm: jest.fn(),
+  commitQueuedHandoverIfReady: jest.fn(() => false),
   setPanelBuses: jest.fn(),
   setSceneLevel: jest.fn(),
   setMasterChords: jest.fn(),
@@ -193,5 +194,33 @@ describe('browser quantized scene switching', () => {
       queuedSceneId: null,
     });
     expect(mockAudio.clearQueuedWarm).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits a pre-staged sample-accurate handover at loop wrap without falling back to syncTracks', async () => {
+    const api = loadFreshShim();
+    const initial = await api.projectBinding.getCurrentProject();
+    const sceneA = initial.project.activeSceneId;
+    await api.scene.setBars(sceneA, 4);
+    const created = await api.projectBinding.createScene('BBB');
+    const sceneB = (created.sceneId ?? created.id)!;
+    await api.scene.setBars(sceneB, 8);
+    await api.projectBinding.switchActiveScene(sceneA);
+
+    await api.deck.play('loop-a');
+    await api.projectBinding.switchActiveScene(sceneB);
+    mockAudio.syncTracks.mockClear();
+    mockAudio.commitQueuedHandoverIfReady.mockReturnValueOnce(true);
+
+    for (const cb of [...wrapListeners]) cb({ loop: 1, at: 8 });
+
+    expect(mockAudio.commitQueuedHandoverIfReady).toHaveBeenCalledWith(sceneB);
+    expect(mockAudio.syncTracks).not.toHaveBeenCalled();
+    expect(await api.deck.getSceneQueue()).toEqual({
+      playing: true,
+      activeSceneId: sceneB,
+      playingSceneId: sceneB,
+      queuedSceneId: null,
+    });
+    expect((await api.deck.getState('loop-a')).deck.loopBars).toBe(8);
   });
 });

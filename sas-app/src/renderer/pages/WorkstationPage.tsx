@@ -35,8 +35,16 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
 const MOBILE_VIEW_STORAGE_KEY = 'sas-mobile-lab-view';
 
+function isMobileLabViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 639px)').matches;
+  }
+  return window.innerWidth < 640;
+}
+
 function readInitialMobileTransitions(isBrowserMode: boolean): boolean {
-  if (!isBrowserMode || typeof window === 'undefined' || window.innerWidth >= 640) return false;
+  if (!isBrowserMode || !isMobileLabViewport()) return false;
   try {
     return window.localStorage.getItem(MOBILE_VIEW_STORAGE_KEY) === 'transitions';
   } catch {
@@ -57,7 +65,7 @@ const WorkstationPage: React.FC = () => {
   // The nav buttons follow the history whichever door made the edit (#683 row 83).
   const { canUndo, canRedo, olderGone } = useUndoAvailability();
   const { getBackgroundStyle } = useArcaneBackgrounds();
-  const { canOperate, state, boundProject, refreshState } = useBinding();
+  const { canOperate, state, boundProject, refreshState, isLoading: bindingIsLoading } = useBinding();
   const isDocumentDirty = useDocumentDirty();
   const [initialMobileTransitions] = useState(() => readInitialMobileTransitions(isBrowserMode));
   const rows = useDeckColumnResize(initialMobileTransitions ? { initialCollapsed: 'top' } : {});
@@ -66,13 +74,13 @@ const WorkstationPage: React.FC = () => {
     () => (initialMobileTransitions ? { tab: 'transitions', seq: 1 } : null),
   );
   const openMobileTransitions = useCallback((): void => {
-    const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
+    const narrow = isMobileLabViewport();
     if (rows.collapsed === 'top') {
       if (narrow) collapseRow('bottom');
       else openRow('top');
       return;
     }
-    void window.electronAPI?.deck?.stopAll?.();
+    void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
     setArrangerTabRequest((prev) => ({ tab: 'transitions', seq: (prev?.seq ?? 0) + 1 }));
     if (narrow) collapseRow('top');
     else openRow('bottom');
@@ -84,12 +92,12 @@ const WorkstationPage: React.FC = () => {
   // Stop Scene playback whenever the user enters Transitions view (compose folded on mobile).
   useEffect(() => {
     if (composeFolded) {
-      void window.electronAPI?.deck?.stopAll?.();
+      void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
     }
   }, [composeFolded]);
   // Persist mobile Lab view (Compose vs Transitions) across page refreshes.
   useEffect(() => {
-    if (!isBrowserMode || typeof window === 'undefined' || window.innerWidth >= 640) return;
+    if (!isBrowserMode || !isMobileLabViewport()) return;
     try {
       if (rows.collapsed === 'top') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'transitions');
       else if (rows.collapsed === 'bottom') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose');
@@ -851,6 +859,7 @@ const WorkstationPage: React.FC = () => {
               /* The local arrangement editor; the cloud Arranger is its Cloud tab. */
               <ArrangementPane
                 boundProjectId={boundProject?.projectId ?? null}
+                projectLoading={bindingIsLoading}
                 onModeChange={onArrangeModeChange}
                 onShowComposer={showComposer}
                 onShowArranger={showArranger}

@@ -22,6 +22,8 @@ interface SceneTabProps {
   contractSummary?: string;
   /** Original generation prompt (e.g., "Funky Break Beats in Emin") shown under the scene name */
   contractPrompt?: string | null;
+  /** Shown while this scene is queued to switch in at the next loop boundary (e.g., "Queued · Playing Scene 1"). */
+  queuedBadgeText?: string | null;
 }
 
 /**
@@ -41,6 +43,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
   onGenerateContract,
   contractSummary,
   contractPrompt,
+  queuedBadgeText,
 }) => {
   // Source variant (left deck)
   if (variant === 'source') {
@@ -113,6 +116,14 @@ export const SceneTab: React.FC<SceneTabProps> = ({
             <span className="text-xs text-sas-text font-medium truncate">
               {sourceSceneName}
             </span>
+            {queuedBadgeText && (
+              <span
+                data-testid={`${testIdPrefix}-queued-pill`}
+                className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide border border-dashed border-sas-accent text-sas-accent bg-sas-accent/10 animate-pulse flex-shrink-0"
+              >
+                {queuedBadgeText}
+              </span>
+            )}
             {contractSummary && (
               <span data-testid={`${testIdPrefix}-contract-summary`} className="text-[10px] text-sas-muted/60 ml-2 flex-shrink-0">
                 {contractSummary}

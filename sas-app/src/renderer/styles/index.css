@@ -734,8 +734,11 @@ button:not(:disabled):active {
 /* S-921 (D-726): a queued scene (the deck switches to it at the end of the playing scene's loop):
    a dashed accent outline with a glow that breathes until the hand-over. The glow is a pseudo-element whose
    OPACITY animates (S-283: infinite animations stay compositor-only, never box-shadow). */
-.scene-picker-item.queued {
+.scene-picker-item.queued,
+.scene-picker-item.active.queued,
+.scene-picker-item.centered.active.queued {
   @apply border-dashed border-sas-accent;
+  box-shadow: none;
   position: relative;
 }
 
@@ -744,9 +747,9 @@ button:not(:disabled):active {
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  box-shadow: 0 0 14px rgba(106, 242, 197, 0.45);
+  box-shadow: 0 0 16px rgba(106, 242, 197, 0.65), inset 0 0 10px rgba(106, 242, 197, 0.16);
   pointer-events: none;
-  animation: scene-queued-pulse 1.2s ease-in-out infinite;
+  animation: scene-queued-pulse 0.85s ease-in-out infinite;
 }
 
 @keyframes scene-queued-pulse {
