@@ -41,9 +41,20 @@ export interface TransitionsTabProps {
   boundProjectId: string;
   /** Changes with the arrangement: the ways are read again. */
   arrangement: unknown;
+  /** Nested Minstrel publish & export actions for Web/Mobile Lab. */
+  canExport?: boolean;
+  onPublish?: () => void;
+  onExport?: () => void;
 }
 
-export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, boundProjectId, arrangement }) => {
+export const TransitionsTab: React.FC<TransitionsTabProps> = ({
+  transitions,
+  boundProjectId,
+  arrangement,
+  canExport = false,
+  onPublish,
+  onExport,
+}) => {
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
   const [busy, setBusy] = useState(false);
@@ -202,6 +213,50 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({ transitions, bou
         })}
       </ul>
       {list.notInSong.length > 0 && <p className="text-[11px] text-sas-muted mt-2" data-testid="transitions-not-in-song">Not in the arrangement, so not in the song file: {list.notInSong.join(', ')}.</p>}
+      {(onPublish || onExport) && (
+        <div className="mt-4 pt-3 border-t border-sas-border" data-testid="transitions-publish-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-[11px] font-mono uppercase tracking-wider text-sas-text">Publish to Minstrel</h3>
+              {onPublish && (list.pairs.length === 0 || chosen === 0) ? (
+                <p className="text-[11px] text-amber-300 mt-0.5" data-testid="publish-blocked-reason">
+                  {list.pairs.length === 0
+                    ? 'Add at least 2 scenes in Compose before generating transitions and publishing.'
+                    : 'Generate and select at least 1 transition above to enable publishing.'}
+                </p>
+              ) : (
+                <p className="text-[11px] text-sas-muted mt-0.5">
+                  {chosen} {chosen === 1 ? 'transition' : 'transitions'} selected for your interactive Minstrel song.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onExport && (
+                <button
+                  type="button"
+                  className={BUTTON}
+                  data-testid="arrangement-export"
+                  disabled={!canExport || busy}
+                  onClick={onExport}
+                >
+                  Export .sasplay…
+                </button>
+              )}
+              {onPublish && (
+                <button
+                  type="button"
+                  className="min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  data-testid="arrangement-publish"
+                  disabled={!canExport || busy || list.pairs.length === 0 || chosen === 0}
+                  onClick={onPublish}
+                >
+                  Publish to Minstrel…
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

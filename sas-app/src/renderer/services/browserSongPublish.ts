@@ -82,11 +82,13 @@ export class BrowserSongPublish extends SongPublisher {
   readonly transitions: TransitionBook;
 
   constructor(
-    host: PublishHost, private readonly render: typeof renderSong = renderSong, plan: typeof planSong = planSong,
+    private readonly hostRef: PublishHost,
+    private readonly render: typeof renderSong = renderSong,
+    private readonly planFn: typeof planSong = planSong,
     store: TransitionStore = browserTransitionStore(),
   ) {
     super({
-      ...host,
+      ...hostRef,
       online: () => navigator.onLine !== false,
       list: {
         read: async (projectId) => localStorage.getItem(storageKey(projectId)),
@@ -94,10 +96,10 @@ export class BrowserSongPublish extends SongPublisher {
         putAside: async (projectId) => localStorage.setItem(`${storageKey(projectId)}.damaged`, localStorage.getItem(storageKey(projectId)) ?? ''),
       },
       song: async () => {
-        const read = await host.read();
+        const read = await hostRef.read();
         if (!read.ok) return read;
         const { project, catalog, bpm, name } = read.data;
-        const planned = (): SongPlan => plan(project, catalog, bpm, RATE);
+        const planned = (): SongPlan => planFn(project, catalog, bpm, RATE);
         return { ok: true, data: {
           projectId: project.projectId, name,
           length: async () => {
@@ -110,16 +112,32 @@ export class BrowserSongPublish extends SongPublisher {
       },
     });
     this.transitions = new TransitionBook({
-      signedIn: () => host.signedIn(), store,
-      request: (path, init) => host.request(path, init),
+      signedIn: () => hostRef.signedIn(), store,
+      request: (path, init) => hostRef.request(path, init),
       song: async () => {
-        const read = await host.read();
+        const read = await hostRef.read();
         if (!read.ok) return read;
         const { project, catalog, bpm } = read.data;
-        const song = plan(project, catalog, bpm, RATE);
+        const song = planFn(project, catalog, bpm, RATE);
         return { ok: true, data: { ...transitionSong(song, catalog), sound: (cuts, progress, signal, unsung) => this.sound(unsung ? withoutSinging(song, unsung) : song, cuts, (_, message) => progress(message), signal) } };
       },
     });
+    const basePublish = this.publish;
+    this.publish = async (request, progress, signal) => {
+      if (!(await hostRef.signedIn())) return basePublish(request, progress, signal);
+      const read = await hostRef.read();
+      if (!read.ok) return read;
+      const song = planFn(read.data.project, read.data.catalog, read.data.bpm, RATE);
+      const { count } = await this.transitions.chosen(transitionSong(song, read.data.catalog));
+      if (song.lowered.markers.length < 2 || count < 1) {
+        return {
+          ok: false,
+          errorCode: 'TRANSITIONS_REQUIRED',
+          error: 'Generate and select at least one transition between two scenes before publishing to Minstrel.',
+        };
+      }
+      return basePublish(request, progress, signal);
+    };
   }
 
   /** The song mixed and as loud as other songs, as 16-bit sound. At each of the `cuts` it begins anew. */

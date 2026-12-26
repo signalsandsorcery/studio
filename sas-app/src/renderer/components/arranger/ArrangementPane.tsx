@@ -297,44 +297,12 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </button>
           )}
           <span className="text-[11px] font-mono uppercase tracking-wider text-sas-accent px-1 whitespace-nowrap">
-            Transitions &amp; Minstrel
+            Transitions
           </span>
           <span className="hidden md:inline text-[11px] text-sas-muted truncate">
             Scenes play in order · Full timeline Arranger in Desktop Lab
           </span>
           <div className="ml-auto flex items-center gap-1.5 flex-shrink-0">
-            {songPublishing && (
-              <button
-                type="button"
-                className="min-h-[36px] sm:min-h-0 px-2.5 py-1 sm:py-0.5 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 whitespace-nowrap"
-                data-testid="arrangement-publish"
-                disabled={!canOut}
-                title={
-                  !canOut
-                    ? 'Create scenes with tracks above first, then publish to Minstrel'
-                    : 'Publish interactive .sasplay song to Minstrel and get its share link'
-                }
-                onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
-              >
-                Publish to Minstrel…
-              </button>
-            )}
-            <button
-              type="button"
-              className="min-h-[36px] sm:min-h-0 px-2 py-1 sm:py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap"
-              data-testid="arrangement-export"
-              disabled={!canOut}
-              title={
-                !canOut
-                  ? 'Create scenes with tracks above first, then export .sasplay for Minstrel'
-                  : 'Export a playable .sasplay song (or WAVs) for Minstrel'
-              }
-              onClick={(): void =>
-                setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
-              }
-            >
-              Export .sasplay…
-            </button>
             {expandButton}
           </div>
         </div>
@@ -374,7 +342,20 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           ) : !doc || total === 0 ? (
             <Empty text="Create scenes with tracks above, then generate transitions and publish to Minstrel." />
           ) : sceneTransitions ? (
-            <TransitionsTab transitions={sceneTransitions} boundProjectId={boundProjectId} arrangement={doc} />
+            <TransitionsTab
+              transitions={sceneTransitions}
+              boundProjectId={boundProjectId}
+              arrangement={doc}
+              canExport={canOut}
+              onPublish={
+                songPublishing
+                  ? (): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })
+                  : undefined
+              }
+              onExport={(): void =>
+                setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+              }
+            />
           ) : (
             <Empty text="Generate transitions in Web Lab, then publish or export .sasplay for Minstrel." />
           )}

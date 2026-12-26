@@ -121,4 +121,25 @@ describe('the Transitions tab', () => {
     await open('other');
     expect(screen.queryByTestId('transition-pair')).toBeNull();
   });
+
+  it('blocks nested Publish to Minstrel until at least one transition is selected, while keeping Export enabled', async () => {
+    const onPublish = jest.fn();
+    const onExport = jest.fn();
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: null })] };
+    render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport onPublish={onPublish} onExport={onExport} />);
+    await act(async () => undefined);
+
+    expect(screen.getByTestId('publish-blocked-reason').textContent).toContain('select at least 1 transition');
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-export').disabled).toBe(false);
+    await click(screen.getByTestId('arrangement-export'));
+    expect(onExport).toHaveBeenCalledTimes(1);
+
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: 't1' })] };
+    await act(async () => changed());
+    expect(screen.queryByTestId('publish-blocked-reason')).toBeNull();
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(false);
+    await click(screen.getByTestId('arrangement-publish'));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+  });
 });

@@ -13,7 +13,14 @@ jest.mock('../../../contexts/DeckContext', () => ({
   useDeck: () => ({ deckId: 'left' }),
 }));
 jest.mock('../TransitionsTab', () => ({
-  TransitionsTab: () => <div data-testid="transitions-tab">Transitions Ready</div>,
+  TransitionsTab: (props: { canExport?: boolean; onPublish?: () => void; onExport?: () => void }) => (
+    <div data-testid="transitions-tab">
+      Transitions Ready
+      <span data-testid="nested-can-export">{String(Boolean(props.canExport))}</span>
+      {props.onPublish && <span data-testid="nested-publish">yes</span>}
+      {props.onExport && <span data-testid="nested-export">yes</span>}
+    </div>
+  ),
 }));
 jest.mock('../useArrangementEditor', () => ({
   useArrangementEditor: () => ({
@@ -91,7 +98,11 @@ describe('ArrangementPane in Web/Mobile browser mode', () => {
     expect(screen.queryByTestId('arrangement-tab-lyrics')).toBeNull();
     expect(screen.getByTestId('transitions-tab')).toBeTruthy();
     expect(screen.getByTestId('transitions-back-compose').textContent).toContain('Compose');
-    expect(screen.getByTestId('arrangement-publish').textContent).toContain('Publish to Minstrel');
-    expect(screen.getByTestId('arrangement-export').textContent).toContain('Export .sasplay');
+    // Publish & Export are nested inside TransitionsTab, not in the header bar.
+    expect(screen.getByTestId('arrangement-header').textContent).not.toContain('Publish to Minstrel');
+    expect(screen.getByTestId('arrangement-header').textContent).not.toContain('Export .sasplay');
+    expect(screen.getByTestId('nested-can-export').textContent).toBe('true');
+    expect(screen.getByTestId('nested-publish').textContent).toBe('yes');
+    expect(screen.getByTestId('nested-export').textContent).toBe('yes');
   });
 });

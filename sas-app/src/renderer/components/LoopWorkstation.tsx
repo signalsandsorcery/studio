@@ -130,6 +130,8 @@ interface LoopWorkstationProps {
   expandButton?: React.ReactNode;
   /** S-228: false while this row is collapsed (kept mounted, hidden): the master meter rests. Default true. */
   visible?: boolean;
+  /** Open the Transitions & Publish view (shown at bottom of Scenes when > 1 scene exists). */
+  onOpenTransitions?: () => void;
 }
 
 // Debug flags to control verbose logging
@@ -195,7 +197,7 @@ function getLoopService(): LoopProjectService {
   return loopService;
 }
 
-export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expandButton, visible = true }) => {
+export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expandButton, visible = true, onOpenTransitions }) => {
   DEBUG_LOOP_WORKSTATION_LIFECYCLE && console.log('[LoopWorkstation] Component mounting/rendering, deckId:', deckId);
   const {
     isAllSystemsConnected,
@@ -4051,6 +4053,24 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneMeters={sceneMeters}
               />
           )}
+          {onOpenTransitions && project.scenes && project.scenes.length > 1 && (
+            <div className={`${isBrowserShimActive(window.electronAPI) ? '' : 'sm:hidden '}px-2 pb-2 pt-1 border-t border-sas-border/60`}>
+              <button
+                type="button"
+                data-testid="scenes-open-transitions"
+                onClick={onOpenTransitions}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-sm border border-sas-accent/40 bg-sas-accent/10 hover:bg-sas-accent/20 hover:border-sas-accent text-sas-accent text-xs font-mono flex items-center justify-between transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                  </svg>
+                  <span>{isBrowserShimActive(window.electronAPI) ? 'Transitions & Publish' : 'Transitions'}</span>
+                </span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          )}
         </AccordionSection>
 
         {/* Create Transition modal (transition-as-scene, Migration 073) */}
@@ -4252,8 +4272,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                       );
                     })}
                   </div>
-                  {/* Create Transition — enabled with 2+ scenes (Migration 073), on a host that can make one */}
-                  {(() => {
+                  {/* Create Transition — Desktop only (Web/Mobile Lab uses audio-generated Transitions & Minstrel) */}
+                  {!isBrowserShimActive(window.electronAPI) && (() => {
                     const transitionButton = getTransitionButtonState({
                       sceneCount: project?.scenes?.length ?? 0,
                       hostSupports: hostSupportsTransitions(window.electronAPI),

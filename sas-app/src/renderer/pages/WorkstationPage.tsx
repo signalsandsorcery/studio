@@ -786,9 +786,18 @@ const WorkstationPage: React.FC = () => {
               type="button"
               data-testid="mobile-transitions-btn"
               onClick={openMobileTransitions}
-              className="sm:hidden min-h-[36px] px-2 py-1 text-xs rounded border border-sas-border text-sas-text hover:border-sas-accent transition-colors whitespace-nowrap"
+              aria-pressed={rows.collapsed === 'top'}
+              aria-label={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
+              title={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
+              className={`sm:hidden px-1.5 py-1 text-sm rounded transition-colors flex items-center justify-center ${
+                rows.collapsed === 'top'
+                  ? 'text-sas-accent bg-sas-panel-alt'
+                  : 'text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light'
+              }`}
             >
-              {rows.collapsed === 'top' ? '← Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
             </button>
           </div>
           <div className="flex items-center flex-shrink-0 ml-auto">
@@ -803,7 +812,7 @@ const WorkstationPage: React.FC = () => {
           <UIOrchestratorProvider>
           <DeckRows
             layout={rows}
-            top={(toggle) => <LoopWorkstation deckId="left" expandButton={toggle} visible={rows.collapsed !== 'top'} />}
+            top={(toggle) => <LoopWorkstation deckId="left" expandButton={toggle} visible={rows.collapsed !== 'top'} onOpenTransitions={openMobileTransitions} />}
             bottom={(toggle) => (
               /* The local arrangement editor; the cloud Arranger is its Cloud tab. */
               <ArrangementPane
