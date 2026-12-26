@@ -245,10 +245,13 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   }
   quietSeam(scenes[stay.scene], stay);
 
-  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
-  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
   const clip = (index: number): string => `clip-${scenes[index].id}`;
   const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ asset, sound }) => [asset, sound] as const)]);
+  // A plain (non-large) archive must contain all 15 audio members (16 ZIP members with manifest.json).
+  // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15 — mark those large.
+  const expectedPlainSounds = FEWEST_SCENES * (FEWEST_SCENES + 2);
+  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds;
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();

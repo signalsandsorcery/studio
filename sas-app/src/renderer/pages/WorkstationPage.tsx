@@ -91,18 +91,28 @@ const WorkstationPage: React.FC = () => {
   // NOT gate on 'unreachable' profile failures — an offline launch must not
   // lock a registered user out — and ignores the transient isLoading so
   // window-focus refetches don't unmount/remount the overlay.
-  const showSignupGate = shouldShowSignupGate(
+  const [signupGateDismissed, setSignupGateDismissed] = useState(false);
+  useEffect(() => {
+    if (clerkUser) setSignupGateDismissed(false);
+  }, [clerkUser]);
+  const rawShowSignupGate = shouldShowSignupGate(
     { clerkUser, isProfileChecked, profileCheckFailure, isAuthenticating, loginError },
     isE2ETestMode,
     isBrowserMode
   );
+  const showSignupGate = rawShowSignupGate && !(isBrowserMode && signupGateDismissed);
   // Re-auth: this person HAD a session (expired token / auth-expired event).
   // Show "sign back in" copy instead of "create your free account".
   const isReauth = profileCheckFailure === 'auth' || needsLoginAttention;
+  const dismissSignupGate = useCallback((): void => {
+    setSignupGateDismissed(true);
+    dispatch(cancelLogin());
+  }, [dispatch]);
   // Shared sign-in entry point. The arranger cover needs its own: when the
   // profile check failed as 'unreachable' the signup gate deliberately stays
   // down, so the cover's button is the only sign-in affordance on screen.
   const startClerkLogin = useCallback(async (): Promise<void> => {
+    setSignupGateDismissed(false);
     try {
       await dispatch(loginWithClerk()).unwrap();
     } catch (error) {
@@ -516,7 +526,16 @@ const WorkstationPage: React.FC = () => {
       <KeyboardShortcuts />
 
       {/* Main layout */}
-      <div className="flex flex-col h-full overflow-hidden">
+      <div
+        className="flex flex-col h-full overflow-hidden"
+        aria-hidden={showSignupGate || undefined}
+        // Prevent pointer/keyboard leaks into background workstation while modal is open (SAS-019).
+        ref={(el) => {
+          if (!el) return;
+          if (showSignupGate) el.setAttribute('inert', '');
+          else el.removeAttribute('inert');
+        }}
+      >
         {/* Shared Status bar */}
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 bg-dark-surface px-2 sm:px-4 py-1.5 sm:py-2 border-b border-gray-800 flex-shrink-0 min-w-0">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
@@ -823,8 +842,26 @@ const WorkstationPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label={isReauth ? 'Sign back in' : 'Create your free account'}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (isBrowserMode && e.key === 'Escape') {
+              e.preventDefault();
+              dismissSignupGate();
+            }
+          }}
         >
-          <div className="bg-sas-panel rounded-sm p-8 max-w-md w-full mx-4 text-center shadow-2xl border border-sas-border">
+          <div className="relative bg-sas-panel rounded-sm p-8 max-w-md w-full mx-4 text-center shadow-2xl border border-sas-border">
+            {isBrowserMode && (
+              <button
+                type="button"
+                onClick={dismissSignupGate}
+                aria-label="Close sign-in dialog"
+                data-testid="signup-gate-close"
+                className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center text-sas-muted hover:text-sas-text rounded-sm transition-colors"
+              >
+                ×
+              </button>
+            )}
             <h2 className="text-sas-text text-xl font-bold mb-2 uppercase tracking-wider">
               {isReauth ? 'Sign back in' : 'Create your free account'}
             </h2>
@@ -941,9 +978,14 @@ const WorkstationPage: React.FC = () => {
                     Already have an account? Sign in
                   </button>
                 )}
-                {isBrowserMode && !isReauth && (
-                  <button onClick={() => dispatch(cancelLogin())} className="sas-btn-secondary py-2 px-4 text-sm">
-                    Not now
+                {isBrowserMode && (
+                  <button
+                    type="button"
+                    onClick={dismissSignupGate}
+                    data-testid="signup-gate-continue-guest"
+                    className="sas-btn-secondary py-2 px-4 text-sm"
+                  >
+                    Continue without an account
                   </button>
                 )}
               </div>

@@ -132,7 +132,7 @@ describe('requireConsent', () => {
         defaultId: number;
       };
       expect(opts.type).toBe('question');
-      expect(opts.defaultId).toBe(1); // Allow
+      expect(opts.defaultId).toBe(0); // Cancel/Deny by default for all consent prompts (SAS-012)
     });
   });
 

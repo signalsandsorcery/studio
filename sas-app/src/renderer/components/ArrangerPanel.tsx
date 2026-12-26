@@ -728,6 +728,7 @@ export function ArrangerPanel({
           ref={iframeRef}
           src={embedUrl}
           title="S&S Arranger"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
           className="absolute inset-0 w-full h-full border-0"
           allow="autoplay; encrypted-media; clipboard-write"
         />

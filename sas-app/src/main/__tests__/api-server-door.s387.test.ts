@@ -102,6 +102,7 @@ describe('the S-387 door over HTTP', () => {
       const free = (probe.address() as AddressInfo).port;
       probe.close(() => {
         process.env.SAS_API_PORT = String(free);
+        process.env.SAS_API_AUTH = 'compat';
         server = new SASApiServer();
         server.start();
         setTimeout(() => { port = server.getPort(); done(); }, 200);
@@ -160,6 +161,9 @@ describe('the S-387 door over HTTP', () => {
     const cli = await request(port, 'POST', '/api/v1/execute', { action: 'door_touch' }, { Authorization: `Bearer ${token}`, 'X-Provenance': 'cli' });
     expect(JSON.parse(cli.body).data.events[0]).toMatchObject({ provenance: 'cli', actor: { participantId: 'local:cli-door', verified: true, surface: 'cli' } });
     expect(plain.headers['x-sas-auth-warning']).toBeUndefined();
+    // Unauthenticated callers cannot spoof X-Provenance (SAS-012)
+    const spoof = await request(port, 'POST', '/api/v1/execute', { action: 'door_touch' }, { 'X-Provenance': 'cli' });
+    expect(JSON.parse(spoof.body).data.events[0]).toMatchObject({ provenance: 'agent', actor: { verified: false } });
   });
 
   it('compat: an unknown token is served unverified with a warning header, never 401', async () => {

@@ -35,6 +35,9 @@ export function registerSetupSystemHandlers(): void {
       // For macOS System Preferences/Settings URLs, use the open command directly
       // as Electron's shell.openExternal may have issues with custom URL schemes
       if (url.startsWith('x-apple.systempreferences:')) {
+        if (!/^x-apple\.systempreferences:com\.apple\.[A-Za-z0-9._?-]+$/.test(url)) {
+          throw new Error('Only allowed System Settings panes can be opened.');
+        }
         await promisify(execFile)('/usr/bin/open', [url]);
       } else {
         if (!isWebAddress(url)) throw new Error('Only a web address can be opened.');

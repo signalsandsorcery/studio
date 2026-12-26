@@ -284,6 +284,27 @@ describe('the song in the player', () => {
       expect(chunks).toHaveLength(Math.ceil(frames / (128 * 4096)));
     }
   });
+
+  it('marks a 3-section repeated-scene (A -> B -> A) deduplicated song as large-archive-v1 (SAS-071)', async () => {
+    const pieces = scenes(['A', 'B', 'A'], 1);
+    const abBridge = {
+      channels: [new Float32Array(BAR).fill(0.2), new Float32Array(BAR).fill(-0.2)] as [Float32Array, Float32Array],
+      provenance: {
+        fromSceneId: 'A',
+        toSceneId: 'B',
+        approvedBridgeSha256: 'deadbeef',
+        sourceHash: 'src',
+        jobId: 'job',
+        model: 'test',
+        modelVersion: '1',
+        durationBars: 1,
+      },
+    };
+    const { manifest } = await written(pieces, 120, 5000, undefined, new Map([['A>B', abBridge as never]]));
+    // Repeated scene A deduplicates bridge A->B, producing 14 audio files (< 15) so large-archive-v1 must be set.
+    expect(Object.keys(manifest.assets).length).toBeLessThan(15);
+    expect(manifest.requiredFeatures).toContain('large-archive-v1');
+  });
 });
 
 describe('the pieces of a song', () => {

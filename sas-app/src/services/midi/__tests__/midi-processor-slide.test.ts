@@ -43,13 +43,13 @@ describe('MidiProcessor.removeOverlaps — slide exemption', () => {
     expect(out.notes[1].dur_qn).toBe(0.5);
   });
 
-  it('still trims un-flagged overlaps (historical behavior unchanged)', () => {
+  it('preserves different-pitch overlaps for polyphonic chords (SAS-041)', () => {
     const spec = specWith([
       { start_qn: 0, dur_qn: 1.25, pitch: 33, vel: 127, chan: 0 },
       { start_qn: 1, dur_qn: 0.5, pitch: 36, vel: 90, chan: 0 },
     ]);
     const out = MidiProcessor.removeOverlaps(spec);
-    expect(out.notes[0].dur_qn).toBe(1);
+    expect(out.notes[0].dur_qn).toBe(1.25);
   });
 
   it('trims a same-pitch slide (double-trigger, not a glide)', () => {

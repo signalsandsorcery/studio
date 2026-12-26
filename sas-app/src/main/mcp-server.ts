@@ -48,6 +48,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // importing from `'zod/v3'` keeps Zod schema types compatible with
 // `McpServer.registerTool` without bumping the project off v3.
 import { z } from 'zod/v3';
+import crypto from 'crypto';
+import { isLoopbackHost } from './services/api-door';
 import { onlyFromHere } from './local-hosts';
 import { getRuntimeDir } from '../shared/paths';
 import path from 'path';
@@ -71,6 +73,7 @@ interface DiscoveryFile {
   pid: number;
   server: 'native-mcp';
   serverVersion: string;
+  token: string;
 }
 
 /**
@@ -99,6 +102,7 @@ export class SasMcpServer {
   /** Active SSE sessions, keyed by session id. */
   private transports: Map<string, SSEServerTransport> = new Map();
   private readonly serverVersion: string;
+  private readonly authToken: string;
 
   private readonly smokeFatal?: (error: unknown) => void;
   constructor(options: { port?: number; serverVersion?: string; smokeFatal?: (error: unknown) => void } = {}) {
@@ -107,6 +111,7 @@ export class SasMcpServer {
     if (this.smokeFatal && (options.port !== 21870 || process.env.SAS_MCP_BIND_HOST !== undefined)) throw new Error('Smoke MCP requires exact loopback port');
     this.port = options.port ?? DEFAULT_PORT;
     this.serverVersion = options.serverVersion ?? '1.0.0';
+    this.authToken = crypto.randomBytes(32).toString('hex');
     this.mcp = new McpServer({
       name: 'signals-and-sorcery',
       version: this.serverVersion,
@@ -404,6 +409,26 @@ export class SasMcpServer {
       res.json({ status: 'ok', sessions: this.transports.size, server: 'native-mcp' });
     });
 
+    app.use((req: Request, res: Response, next) => {
+      const host = bindHost();
+      const compatAllowed = isLoopbackHost(host) && String(process.env.SAS_MCP_AUTH ?? '').toLowerCase() === 'compat';
+      if (compatAllowed) {
+        next();
+        return;
+      }
+      const header = req.header('Authorization') ?? '';
+      const match = /^\s*Bearer\s+(\S+)\s*$/i.exec(header);
+      const presented = match?.[1] ?? '';
+      const expectedBuf = Buffer.from(this.authToken, 'utf8');
+      const presentedBuf = Buffer.from(presented, 'utf8');
+      const ok = presentedBuf.length === expectedBuf.length && crypto.timingSafeEqual(presentedBuf, expectedBuf);
+      if (!ok) {
+        res.status(401).json({ error: `unauthorized: bearer token required (see ${SasMcpServer.getDiscoveryFilePath()})` });
+        return;
+      }
+      next();
+    });
+
     app.get('/sse', async (_req: Request, res: Response) => {
       const transport = new SSEServerTransport('/message', res);
       this.transports.set(transport.sessionId, transport);
@@ -559,10 +584,10 @@ export class SasMcpServer {
   private writeDiscoveryFile(): void {
     this.published = true;
     const dir = path.dirname(SasMcpServer.getDiscoveryFilePath());
-    // Linux: the runtime folder 0700 and the file 0600 (macOS and Windows keep their modes).
-    const linux = process.platform === 'linux';
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, ...(linux ? { mode: 0o700 } : {}) });
-    if (linux) fs.chmodSync(dir, 0o700);
+    // Restrict discovery dir/file permissions on all POSIX platforms (macOS + Linux).
+    const posix = process.platform !== 'win32';
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, ...(posix ? { mode: 0o700 } : {}) });
+    if (posix) fs.chmodSync(dir, 0o700);
     const data: DiscoveryFile = {
       mcpEndpoint: `http://localhost:${this.port}/sse`,
       messageEndpoint: `http://localhost:${this.port}/message`,
@@ -571,9 +596,10 @@ export class SasMcpServer {
       pid: process.pid,
       server: 'native-mcp',
       serverVersion: this.serverVersion,
+      token: this.authToken,
     };
-    fs.writeFileSync(SasMcpServer.getDiscoveryFilePath(), JSON.stringify(data, null, 2), linux ? { mode: 0o600 } : undefined);
-    if (linux) fs.chmodSync(SasMcpServer.getDiscoveryFilePath(), 0o600);
+    fs.writeFileSync(SasMcpServer.getDiscoveryFilePath(), JSON.stringify(data, null, 2), posix ? { mode: 0o600 } : undefined);
+    if (posix) fs.chmodSync(SasMcpServer.getDiscoveryFilePath(), 0o600);
   }
 
   private removeDiscoveryFile(): void {

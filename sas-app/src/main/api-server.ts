@@ -40,7 +40,7 @@ import { JobManager, type JobState, type JobStatus } from './services/job-manage
 import { DomainEventBus } from './services/domain-event-bus';
 import type { DomainEvent } from '../shared/types/domain-events';
 import { type Actor, actorForHttpRequest, legacyProvenance } from '../shared/types/actor';
-import { ApiDoor, apiAuthMode, defaultDiscoveryFilePath, type BearerResolution } from './services/api-door';
+import { ApiDoor, apiAuthMode, defaultDiscoveryFilePath, isLoopbackHost, type BearerResolution } from './services/api-door';
 import { EventStream } from './services/event-stream';
 import { UiEventBus, type UiEvent } from './services/ui-event-bus';
 import { IntentLog } from './services/intent-log';
@@ -234,7 +234,7 @@ export class SASApiServer {
     // Express calls this back for a failed listen too, with the error (the 'error' handler below tries the next port).
     this.server = this.app.listen(this.port, bindHost(), (failed?: Error) => {
       if (failed) return;
-      console.log(`[SASApiServer] Listening on ${bindHost()}:${this.port} (auth ${apiAuthMode()})`);
+      console.log(`[SASApiServer] Listening on ${bindHost()}:${this.port} (auth ${apiAuthMode(process.env, bindHost())})`);
       if (this.discoveryFileEnabled) {
         try {
           const written = ApiDoor.getInstance().writeDiscoveryFile({ host: bindHost(), port: this.port });
@@ -355,7 +355,12 @@ export class SASApiServer {
       const locals: DoorLocals = { bearer };
       res.locals.door = locals;
       if (bearer.status === 'unknown') res.setHeader('X-SAS-Auth-Warning', 'unknown-token');
-      if (apiAuthMode() === 'strict' && bearer.status !== 'valid' && req.path !== '/health') {
+      const effectiveAuth = apiAuthMode(process.env, bindHost());
+      if (!isLoopbackHost(bindHost()) && bearer.status !== 'valid' && req.path !== '/health') {
+        res.status(401).json(this.fail(`unauthorized: a bearer token is required on non-loopback binds (see ${defaultDiscoveryFilePath()})`));
+        return;
+      }
+      if (effectiveAuth === 'strict' && bearer.status !== 'valid' && req.path !== '/health') {
         res.status(401).json(this.fail(bearer.status === 'none' ? `unauthorized: a bearer token is required (see ${defaultDiscoveryFilePath()})` : 'unauthorized: unknown token'));
         return;
       }
@@ -520,7 +525,7 @@ export class SASApiServer {
         this.ok({
           actor,
           legacyProvenance: legacyProvenance(actor),
-          auth: apiAuthMode(),
+          auth: apiAuthMode(process.env, bindHost()),
           intentLogDurable: this.intentLogDurableNow(),
           streamId: EventStream.getInstance().streamId,
           ...(actor.runId ? { run: { id: actor.runId, open: RunRecorder.getInstance().isOpen(actor.runId) } } : {}),
@@ -768,7 +773,7 @@ export class SASApiServer {
     const locals = res.locals.door as DoorLocals | undefined;
     const bearer = locals?.bearer ?? ApiDoor.getInstance().resolveBearer(req.header('Authorization'));
     const actor = actorForHttpRequest({
-      provenanceHeader: req.header('X-Provenance') ?? undefined,
+      provenanceHeader: bearer.status === 'valid' ? (req.header('X-Provenance') ?? undefined) : undefined,
       userAgent: req.header('User-Agent') ?? undefined,
       tokenParticipantId: bearer.status === 'valid' ? bearer.record.participantId : undefined,
       runId: req.header('X-SAS-Run-Id') ?? undefined,

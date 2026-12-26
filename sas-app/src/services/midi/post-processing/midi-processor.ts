@@ -279,50 +279,55 @@ export class MidiProcessor {
   }
 
   /**
-   * Remove overlapping notes on the same channel.
+   * Remove overlapping notes of the same pitch on the same channel.
    *
-   * Exception: a note flagged `slide: true` deliberately rings into the next
-   * note (303 legato — mono/portamento synths glide between the pitches), so
-   * its overlap is preserved. Same-pitch "slides" are still trimmed: a
-   * repeated pitch can't glide, it just double-triggers.
+   * Grouping by `(channel, pitch)` preserves simultaneous polyphonic chords
+   * (different pitches on the same channel) while preventing stuck/overlapping
+   * re-triggers of the same note. Same-pitch overlaps are trimmed to end at the
+   * next note's onset (clamped to a minimum 1/64th duration).
+   *
+   * Different-pitch 303 `slide: true` notes are unaffected because they live in
+   * separate pitch groups; same-pitch slides still trim because a repeated
+   * pitch can't glide, it just double-triggers.
    */
   static removeOverlaps(spec: ClipSpec): ClipSpec {
-    // Group notes by channel
-    const channelNotes = new Map<number, Note[]>();
-    
+    // Group notes by (channel, pitch) so polyphonic chords are preserved.
+    const voiceNotes = new Map<string, Note[]>();
+
     for (const note of spec.notes) {
-      const channel = note.chan;
-      if (!channelNotes.has(channel)) {
-        channelNotes.set(channel, []);
+      const key = `${note.chan}:${note.pitch}`;
+      if (!voiceNotes.has(key)) {
+        voiceNotes.set(key, []);
       }
-      channelNotes.get(channel)!.push(note);
+      voiceNotes.get(key)!.push(note);
     }
 
     const processedNotes: Note[] = [];
 
-    // Process each channel separately
-    for (const notes of channelNotes.values()) {
+    // Process each (channel, pitch) group separately
+    for (const notes of voiceNotes.values()) {
       // Sort by start time
       const sorted = [...notes].sort((a, b) => a.start_qn - b.start_qn);
-      
+
       for (let i = 0; i < sorted.length; i++) {
         const current = sorted[i];
-        
-        // Check if next note overlaps
+
+        // Check if next same-pitch note overlaps
         if (i < sorted.length - 1) {
           const next = sorted[i + 1];
           const currentEnd = current.start_qn + current.dur_qn;
 
-          const isSlide = current.slide === true && current.pitch !== next.pitch;
-          if (currentEnd > next.start_qn && !isSlide) {
+          if (currentEnd > next.start_qn) {
             // Shorten current note to not overlap
             current.dur_qn = Math.max(0.0625, next.start_qn - current.start_qn);
           }
         }
-        
+
         processedNotes.push(current);
       }
     }
+
+    processedNotes.sort((a, b) => a.start_qn - b.start_qn || a.chan - b.chan || a.pitch - b.pitch);
 
     return {
       ...spec,

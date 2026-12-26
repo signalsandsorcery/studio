@@ -20,8 +20,12 @@ export interface FreezeAllButtonProps {
 }
 
 export function FreezeAllButton({ totals, freezingAll, busyElsewhere, onToggle }: FreezeAllButtonProps): React.ReactElement | null {
-  if (totals.freezable <= 0) return null;
-  const view = freezeToggleView(totals, ALL_SCENES, 'ALL scenes', { here: freezingAll, elsewhere: !freezingAll && busyElsewhere });
+  if (!totals || !Number.isFinite(totals.freezable) || totals.freezable <= 0) return null;
+  const safeTotals: FreezeCounts = {
+    frozen: Number.isFinite(totals.frozen) ? totals.frozen : 0,
+    freezable: totals.freezable,
+  };
+  const view = freezeToggleView(safeTotals, ALL_SCENES, 'ALL scenes', { here: freezingAll, elsewhere: !freezingAll && busyElsewhere });
   return (
     <button
       data-testid="freeze-all-btn"
@@ -36,7 +40,7 @@ export function FreezeAllButton({ totals, freezingAll, busyElsewhere, onToggle }
           ? 'text-sas-muted/40 cursor-wait animate-pulse'
           : view.intent === 'unfreeze'
             ? 'text-sas-accent hover:bg-sas-accent/10'
-            : totals.frozen > 0
+            : safeTotals.frozen > 0
               ? 'text-sas-accent/70 hover:text-sas-accent hover:bg-sas-accent/10'
               : 'text-sas-muted hover:text-sas-accent hover:bg-sas-accent/10'
       }`}
@@ -44,9 +48,9 @@ export function FreezeAllButton({ totals, freezingAll, busyElsewhere, onToggle }
     >
       <span>❄</span>
       {/* S-124: during a batch the count shows from 0/N, ticking per track. */}
-      {(totals.frozen > 0 || freezingAll || busyElsewhere) && (
+      {(safeTotals.frozen > 0 || freezingAll || busyElsewhere) && (
         <span className="text-[9px] leading-none" data-testid="freeze-all-count">
-          {totals.frozen}/{totals.freezable}
+          {safeTotals.frozen}/{safeTotals.freezable}
           {freezingAll ? '…' : ''}
         </span>
       )}

@@ -96,31 +96,47 @@ describe('MidiProcessor', () => {
   });
 
   describe('Overlap Removal', () => {
-    it('should shorten overlapping notes', () => {
+    it('should shorten overlapping notes of the same pitch on the same channel', () => {
       const spec = createTestSpec();
       spec.notes = [
-        { start_qn: 0, dur_qn: 1.5, pitch: 60, vel: 80, chan: 0 }, // Overlaps with next
-        { start_qn: 1, dur_qn: 1, pitch: 64, vel: 80, chan: 0 }
+        { start_qn: 0, dur_qn: 1.5, pitch: 60, vel: 80, chan: 0 }, // Overlaps with next same pitch
+        { start_qn: 1, dur_qn: 1, pitch: 60, vel: 80, chan: 0 }
       ];
-      
+
       const cleaned = MidiProcessor.removeOverlaps(spec);
-      
+
       expect(cleaned.notes[0].dur_qn).toBe(1); // Shortened to not overlap
       expect(cleaned.notes[1].dur_qn).toBe(1); // Unchanged
     });
 
-    it('should handle overlaps per channel', () => {
+    it('should preserve polyphonic chords on the same channel (SAS-041)', () => {
+      const spec = createTestSpec();
+      // Simultaneous Cmaj7 chord on channel 0
+      spec.notes = [
+        { start_qn: 0, dur_qn: 2, pitch: 60, vel: 80, chan: 0 },
+        { start_qn: 0, dur_qn: 2, pitch: 64, vel: 80, chan: 0 },
+        { start_qn: 0, dur_qn: 2, pitch: 67, vel: 80, chan: 0 },
+        { start_qn: 0, dur_qn: 2, pitch: 71, vel: 80, chan: 0 },
+      ];
+
+      const cleaned = MidiProcessor.removeOverlaps(spec);
+
+      expect(cleaned.notes.every((n) => n.dur_qn === 2)).toBe(true);
+    });
+
+    it('should handle overlaps independently per (channel, pitch)', () => {
       const spec = createTestSpec();
       spec.notes = [
         { start_qn: 0, dur_qn: 2, pitch: 60, vel: 80, chan: 0 },
-        { start_qn: 1, dur_qn: 1, pitch: 64, vel: 80, chan: 0 }, // Same channel - overlap
-        { start_qn: 0.5, dur_qn: 2, pitch: 67, vel: 80, chan: 1 } // Different channel - no problem
+        { start_qn: 1, dur_qn: 1, pitch: 64, vel: 80, chan: 0 }, // Different pitch - preserved
+        { start_qn: 0.5, dur_qn: 2, pitch: 60, vel: 80, chan: 1 } // Different channel - preserved
       ];
-      
+
       const cleaned = MidiProcessor.removeOverlaps(spec);
-      
-      expect(cleaned.notes.find(n => n.chan === 0 && n.pitch === 60)!.dur_qn).toBe(1); // Shortened
-      expect(cleaned.notes.find(n => n.chan === 1)!.dur_qn).toBe(2); // Unchanged
+
+      expect(cleaned.notes.find(n => n.chan === 0 && n.pitch === 60)!.dur_qn).toBe(2);
+      expect(cleaned.notes.find(n => n.chan === 0 && n.pitch === 64)!.dur_qn).toBe(1);
+      expect(cleaned.notes.find(n => n.chan === 1)!.dur_qn).toBe(2);
     });
   });
 
@@ -251,8 +267,8 @@ describe('MidiProcessor', () => {
       const spec = createTestSpec();
       spec.notes = [
         { start_qn: 0.13, dur_qn: 0.37, pitch: 61, vel: 80, chan: 0 }, // Off grid, not in scale
-        { start_qn: 0.87, dur_qn: 0.92, pitch: 48, vel: 80, chan: 0 }, // Overlaps with next
-        { start_qn: 1.63, dur_qn: 0.48, pitch: 72, vel: 80, chan: 0 } // Out of register
+        { start_qn: 0.87, dur_qn: 0.92, pitch: 60, vel: 80, chan: 0 }, // Overlaps with next same-pitch note (72 clamps to 60)
+        { start_qn: 1.63, dur_qn: 0.48, pitch: 72, vel: 80, chan: 0 } // Out of register (clamps to 60)
       ];
 
       const processed = MidiProcessor.processClipSpec(spec, {

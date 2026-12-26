@@ -5,6 +5,7 @@
 import * as http from 'http';
 import { app, BrowserWindow } from 'electron';
 import type { ConnectionManager } from './connection-manager';
+import { isLocalOrigin } from './local-hosts';
 
 interface SmokeCheckResult {
   status: 'pass' | 'fail' | 'skipped';
@@ -170,8 +171,18 @@ export class SimpleTestServer {
     }
 
     this.server = http.createServer((req, res) => {
-      // Set CORS headers
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      const origin = req.headers.origin;
+      const site = req.headers['sec-fetch-site'];
+      const foreign = origin !== undefined ? !isLocalOrigin(origin) : site === 'cross-site';
+      if (foreign) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Web pages from elsewhere may not ask this app.' }));
+        return;
+      }
+      if (origin && isLocalOrigin(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+      }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 

@@ -461,37 +461,40 @@ describe('Lifecycle — SSE + discovery file', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it('a page that points its own name at this computer is refused on every route; the names of this computer are served', async () => {
+  it('a page that points its own name at this computer is refused on every route; the names of this computer are served with a valid token (SAS-011)', async () => {
     await begin();
+    const { token } = JSON.parse(fs.readFileSync(SasMcpServer.getDiscoveryFilePath(), 'utf-8')) as { token: string };
+    const auth = { authorization: `Bearer ${token}` };
     for (const host of [`evil.example:${port}`, 'localhost.evil.example', '192.168.1.7']) {
-      expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'POST', '/message?sessionId=x'), await asked(host, 'GET', '/health')]).toEqual([host, 403, 403, 403]);
+      expect([host, await asked(host, 'GET', '/sse', auth), await asked(host, 'POST', '/message?sessionId=x', auth), await asked(host, 'GET', '/health')]).toEqual([host, 403, 403, 403]);
     }
     for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`, `host.docker.internal:${port}`]) {
-      expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'GET', '/health')]).toEqual([host, 200, 200]);
+      expect([host, await asked(host, 'GET', '/sse'), await asked(host, 'GET', '/sse', auth), await asked(host, 'GET', '/health')]).toEqual([host, 401, 200, 200]);
     }
   });
 
-  it('a page from elsewhere that asks 127.0.0.1 itself is refused on every route; a page of this computer and a program are served', async () => {
+  it('a page from elsewhere that asks 127.0.0.1 itself is refused on every route; a page of this computer and a program are served with a valid token', async () => {
     await begin();
+    const { token } = JSON.parse(fs.readFileSync(SasMcpServer.getDiscoveryFilePath(), 'utf-8')) as { token: string };
     const host = `127.0.0.1:${port}`;
     for (const page of FOREIGN_PAGES) {
-      expect([page, await asked(host, 'GET', '/sse', page), await asked(host, 'POST', '/message?sessionId=x', page), await asked(host, 'GET', '/health', page)]).toEqual([page, 403, 403, 403]);
+      expect([page, await asked(host, 'GET', '/sse', { ...page, authorization: `Bearer ${token}` }), await asked(host, 'POST', '/message?sessionId=x', { ...page, authorization: `Bearer ${token}` }), await asked(host, 'GET', '/health', page)]).toEqual([page, 403, 403, 403]);
     }
-    for (const page of FROM_HERE) expect([page, await asked(host, 'GET', '/sse', page), await asked(host, 'GET', '/health', page)]).toEqual([page, 200, 200]);
+    for (const page of FROM_HERE) expect([page, await asked(host, 'GET', '/sse', { ...page, authorization: `Bearer ${token}` }), await asked(host, 'GET', '/health', page)]).toEqual([page, 200, 200]);
   });
 
-  it('a client connects by the address in the discovery file, and its messages are taken', async () => {
+  it('a client connects by the address and bearer token in the discovery file, and its messages are taken', async () => {
     await begin();
-    const { mcpEndpoint } = JSON.parse(fs.readFileSync(SasMcpServer.getDiscoveryFilePath(), 'utf-8')) as { mcpEndpoint: string };
+    const { mcpEndpoint, token } = JSON.parse(fs.readFileSync(SasMcpServer.getDiscoveryFilePath(), 'utf-8')) as { mcpEndpoint: string; token: string };
     const { host, pathname } = new URL(mcpEndpoint);
     const stream = await new Promise<http.IncomingMessage>((resolve, reject) => {
-      http.get({ host: '127.0.0.1', port, path: pathname, headers: { host }, agent: false }, resolve).on('error', reject);
+      http.get({ host: '127.0.0.1', port, path: pathname, headers: { host, authorization: `Bearer ${token}` }, agent: false }, resolve).on('error', reject);
     });
     const next = (): Promise<string> => new Promise((resolve) => stream.once('data', (data: Buffer) => resolve(String(data))));
     const route = /data: (\S+)/.exec(await next())![1]!;
     const answer = next();
     const status = await new Promise<number>((resolve, reject) => {
-      const request = http.request({ host: '127.0.0.1', port, path: route, method: 'POST', headers: { host, 'content-type': 'application/json' }, agent: false }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+      const request = http.request({ host: '127.0.0.1', port, path: route, method: 'POST', headers: { host, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, agent: false }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
       request.on('error', reject);
       request.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }));
     });
