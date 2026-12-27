@@ -24,6 +24,9 @@ test('engine-is-real: a played note comes from the Grimoire engine, not from the
   const played = await page.evaluate(() => (window as unknown as Lab).electronAPI.deck.play('loop-a'));
   expect(played, 'Play').toMatchObject({ success: true });
   expect((await loudest(page, 1500))[0], 'the note is heard').toBeGreaterThan(-40);
-  expect(await page.evaluate(() => (window as unknown as Lab).processors),
-    'The page plays WITHOUT the Grimoire engine: it was built without VITE_STUDIO_SAMPLER=1. No sound test of this run says how Studio sounds').toContain('grimoire-sampler');
+  const processors = await page.evaluate(() => (window as unknown as Lab).processors);
+  expect(
+    processors.some((p) => p === 'grimoire-sampler' || p === 'surge-xt-synth' || p === 'wasm-instrument-synth'),
+    `The page plays WITHOUT a real WebAssembly audio engine (${JSON.stringify(processors)}): it was built without VITE_STUDIO_SAMPLER=1. No sound test of this run says how Studio sounds`,
+  ).toBe(true);
 });

@@ -522,7 +522,9 @@ export class BrowserSamplers {
     this.frozen.prune(ctx, tracks);
     for (const [key, slot] of this.slots) {
       const track = key === clickId ? undefined : tracks.get(key);
-      if (slot.ctx !== ctx || (key !== clickId && (!track || voiceId(track) !== slot.id))) {
+      const rawVoice = track ? voiceId(track) : undefined;
+      const desiredId = rawVoice ? (unwrapPlayablePresetId(rawVoice) ?? rawVoice) : undefined;
+      if (slot.ctx !== ctx || (key !== clickId && (!track || desiredId !== slot.id))) {
         this.slots.delete(key);
         slot.cancel?.();
         if (slot.voice) close(slot.voice);
@@ -533,6 +535,12 @@ export class BrowserSamplers {
   private async connect(key: SlotKey, rawId: string, ctx: AudioContext, bus: () => AudioNode | null) {
     const id = unwrapPlayablePresetId(rawId) ?? rawId;
     let slot = this.slots.get(key);
+    if (slot && (slot.id !== id || slot.ctx !== ctx)) {
+      this.slots.delete(key);
+      slot.cancel?.();
+      if (slot.voice) close(slot.voice);
+      slot = undefined;
+    }
     if (!slot) {
       const isClick = key === clickId;
       const wasmId = !isClick && isWasmInstrumentPresetId(id) ? id : null;

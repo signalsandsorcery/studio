@@ -2,7 +2,7 @@ import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { isSurgeAvailable, shuffleSurgePreset } from './browserSurgePresets';
 import { resolveTrackSynthInstrumentId } from './browserTrackSound';
-import { shufflePresetForInstrument } from './browserWasmInstruments';
+import { instrumentIdFromPresetId, shufflePresetForInstrument } from './browserWasmInstruments';
 import { browserStorageKey } from './browserClerkLoader';
 import { trackNameFor } from './browserTrackNames';
 import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
@@ -700,6 +700,15 @@ export class BrowserPluginStateStore {
     const cur = this.tracks[idx];
     const mutedVal = typeof patch.muted === 'boolean' ? patch.muted : typeof patch.mute === 'boolean' ? patch.mute : undefined;
     const soloedVal = typeof patch.soloed === 'boolean' ? patch.soloed : typeof patch.solo === 'boolean' ? patch.solo : undefined;
+    let mergedMeta: Record<string, unknown> | undefined;
+    if (patch.meta && typeof patch.meta === 'object') {
+      mergedMeta = { ...(cur.meta ?? {}), ...(patch.meta as Record<string, unknown>) };
+      const patchMeta = patch.meta as Record<string, unknown>;
+      if (typeof patchMeta.presetId === 'string' && typeof patchMeta.instrumentId !== 'string') {
+        const inferred = instrumentIdFromPresetId(patchMeta.presetId);
+        if (inferred) mergedMeta.instrumentId = inferred;
+      }
+    }
     const next: BrowserPluginTrack = {
       ...cur,
       ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
@@ -709,9 +718,7 @@ export class BrowserPluginStateStore {
       ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),
       ...(mutedVal !== undefined ? { muted: mutedVal } : {}),
       ...(soloedVal !== undefined ? { soloed: soloedVal } : {}),
-      ...(patch.meta && typeof patch.meta === 'object'
-        ? { meta: { ...(cur.meta ?? {}), ...(patch.meta as Record<string, unknown>) } }
-        : {}),
+      ...(mergedMeta ? { meta: mergedMeta } : {}),
       updatedAt: new Date().toISOString(),
     };
     this.tracks[idx] = next;
@@ -736,7 +743,13 @@ export class BrowserPluginStateStore {
   setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined, sample?: { path: string | undefined }): boolean {
     const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
     if (at === -1) return false;
-    const { presetId: _old, ...meta } = this.tracks[at].meta ?? {};
+    const { presetId: _old, instrumentId: oldInst, ...meta } = this.tracks[at].meta ?? {};
+    const inferredInst = presetId ? instrumentIdFromPresetId(presetId) : null;
+    if (inferredInst) {
+      meta.instrumentId = inferredInst;
+    } else if (presetId !== undefined && typeof oldInst === 'string') {
+      meta.instrumentId = oldInst;
+    }
     if (sample) {
       const { id, dbId, pluginId } = this.tracks[at];
       const key = this.kvKey(pluginId, sceneId, `track:${dbId ?? id}:samplePath`);

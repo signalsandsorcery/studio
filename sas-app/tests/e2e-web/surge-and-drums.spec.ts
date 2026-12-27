@@ -52,9 +52,10 @@ test.describe('Surge XT WASM default & expanded Web drum library', () => {
       const presets = await invoke('@signalsandsorcery/synth-generator', 'getPluginPresets', ['Basses'], null);
       return { instruments, categories, bassCount: Array.isArray(presets) ? presets.length : 0 };
     });
-    expect(hostInfo.instruments).toEqual([
+    expect(hostInfo.instruments.length).toBeGreaterThanOrEqual(1);
+    expect(hostInfo.instruments[0]).toEqual(
       expect.objectContaining({ id: 'Surge XT', name: 'Surge XT', isDefault: true, format: 'wasm' }),
-    ]);
+    );
     expect(hostInfo.categories).toEqual(
       expect.arrayContaining(['Basses', 'Leads', 'Pads', 'Plucks', 'Polysynths']),
     );

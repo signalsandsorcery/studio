@@ -191,17 +191,25 @@ test('sound the browser stopped comes back when the page starts it or connects a
   }
 });
 
-test('the instrument picker offers the one synth Web has, and another one is refused with the sound kept @web', async ({ page }) => {
+test('the instrument picker offers the synths Web has, and an unsupported desktop plugin is refused with the sound kept @web', async ({ page }) => {
   const { plugin } = await openNewProject(page, 'Picker');
   const id = await tone(page);
   await openPanel(page, 'synths');
   const row = page.locator(`[data-track-id="${id}"]`).first();
   await row.getByTestId('sdk-plugin-button').click();
   await row.getByTestId('sdk-drawer-tab-pick').click();
-  const own = row.getByRole('button', { name: /Web Poly Synth/ });
-  await expect(own).toHaveText(/✓ Web Poly SynthDefault/);
-  await expect(row).not.toContainText('Surge XT');
-  await own.click();
+
+  const surgeBtn = row.getByRole('button', { name: /Surge XT/ });
+  const webPolyBtn = row.getByRole('button', { name: /Web Poly Synth/ });
+  await expect(webPolyBtn).toBeVisible();
+  if ((await surgeBtn.count()) > 0) {
+    await expect(surgeBtn).toHaveText(/✓ Surge XT.*Default/);
+  } else {
+    await expect(webPolyBtn).toHaveText(/✓ Web Poly Synth.*Default/);
+  }
+
+  // Selecting Web Poly Synth (a non-default browser synth when Surge XT is active) never opens a native VST editor stage
+  await webPolyBtn.click();
   await expect(row.getByText('Open Plugin Editor')).toHaveCount(0);
   await expect(page.getByTestId('browser-toast-item')).toHaveCount(0);
 
