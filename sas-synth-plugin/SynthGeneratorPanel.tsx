@@ -142,11 +142,15 @@ async function generateSynthTrack(
     }
   }
 
-  // Apply a matching preset based on the role + MIDI notes. Without this, the
-  // track keeps the default init patch. Skip for custom instruments —
-  // the user chose their sound, don't overwrite it.
+  // Apply a matching preset on initial generation (when the track still has the
+  // default init patch) or when a prompt edit changed the track's musical role.
+  // When pressing Create again on a track that already has MIDI and the same
+  // role, preserve the track's existing sound so Create regenerates MIDI
+  // without clobbering the sound (use 🎲 Shuffle to change the sound).
+  const preserveExistingSound =
+    Boolean(track.hasMidi) && (!newRole || !track.role || newRole === track.role);
   let pickedPresetLabel: string | null = null;
-  if (!track.instrumentPluginId) {
+  if (!track.instrumentPluginId && !preserveExistingSound) {
     try {
       // Live prompt from panel state → semantic / S&S category+register retrieval.
       const shuffled = await host.shufflePreset(trackId, undefined, { description: track.prompt });
@@ -172,20 +176,22 @@ async function generateSynthTrack(
     editBeatsPerBar: panelQuarterNotesPerBar(musicalContext),
   }));
   services.markEditLoaded(trackId);
-  // Seed baseline sound history so the active preset & category badge displays immediately.
-  services.soundHistory.clear(trackId);
-  if (pickedPresetLabel && typeof host.getTrackSound === 'function') {
-    try {
-      const snap = await host.getTrackSound(genDbId);
-      if (snap && snap.kind === 'preset') {
-        services.soundHistory.record(
-          trackId,
-          { state: snap.state, stateType: snap.stateType, instrumentId: snap.instrumentId },
-          pickedPresetLabel,
-        );
+  if (!preserveExistingSound) {
+    // Seed baseline sound history so the active preset & category badge displays immediately.
+    services.soundHistory.clear(trackId);
+    if (pickedPresetLabel && typeof host.getTrackSound === 'function') {
+      try {
+        const snap = await host.getTrackSound(genDbId);
+        if (snap && snap.kind === 'preset') {
+          services.soundHistory.record(
+            trackId,
+            { state: snap.state, stateType: snap.stateType, instrumentId: snap.instrumentId },
+            pickedPresetLabel,
+          );
+        }
+      } catch {
+        // Non-fatal
       }
-    } catch {
-      // Non-fatal
     }
   }
   host.showToast('success', 'MIDI generated');

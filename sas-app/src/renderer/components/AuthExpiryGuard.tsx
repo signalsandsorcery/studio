@@ -54,11 +54,32 @@ export function AuthExpiryGuard(): null {
       });
     };
 
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        lastBlurAtRef.current = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        dispatch(fetchUserProfile()).catch(() => {
+          // Not signed in or transient error — silent.
+        });
+      }
+    };
+    const handleClerkSessionReady = (): void => {
+      dispatch(fetchUserProfile()).catch(() => {
+        // Silent retry on Clerk session hydration / network recovery.
+      });
+    };
+
     window.addEventListener('blur', handleBlur);
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleClerkSessionReady);
+    window.addEventListener('sas:clerk-session-ready', handleClerkSessionReady);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleClerkSessionReady);
+      window.removeEventListener('sas:clerk-session-ready', handleClerkSessionReady);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [canOperate, dispatch]);
 

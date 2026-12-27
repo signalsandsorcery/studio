@@ -950,10 +950,50 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   useEffect(() => {
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
     if (contractOpenedForProject.current === openedProjectId) return;
+    const isNarrowMobile =
+      typeof window !== 'undefined' &&
+      (typeof window.matchMedia === 'function'
+        ? window.matchMedia('(max-width: 639px)').matches
+        : window.innerWidth < 640);
+    if (isNarrowMobile && isBrowserMode && window.electronAPI?.projectBinding?.getTracks) {
+      let cancelled = false;
+      void window.electronAPI.projectBinding
+        .getTracks()
+        .then((res) => {
+          if (cancelled || contractOpenedForProject.current === openedProjectId) return;
+          contractOpenedForProject.current = openedProjectId;
+          const allTracks = (res?.tracks ?? []) as Array<{ sceneId?: string; pluginId?: string }>;
+          const sceneTracks = allTracks.filter((t) => t.sceneId === effectiveSceneId);
+          if (sceneTracks.length > 0) {
+            const preferredPanel =
+              (sceneTracks.some((t) => t.pluginId === '@signalsandsorcery/synth-generator')
+                ? '@signalsandsorcery/synth-generator'
+                : null) ??
+              (sceneTracks.some((t) => t.pluginId === '@signalsandsorcery/drum-generator')
+                ? '@signalsandsorcery/drum-generator'
+                : null);
+            if (preferredPanel) {
+              openSection(preferredPanel as AccordionSectionId);
+              return;
+            }
+          }
+          openSection('chords' as AccordionSectionId);
+          offerCursor(() => contractInputRef.current, 350);
+        })
+        .catch(() => {
+          if (cancelled || contractOpenedForProject.current === openedProjectId) return;
+          contractOpenedForProject.current = openedProjectId;
+          openSection('chords' as AccordionSectionId);
+          offerCursor(() => contractInputRef.current, 350);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     contractOpenedForProject.current = openedProjectId;
     openSection('chords' as AccordionSectionId);
     offerCursor(() => contractInputRef.current, 350);
-  }, [deckId, visible, openedProjectId, effectiveSceneId, openSection]);
+  }, [deckId, visible, openedProjectId, effectiveSceneId, openSection, isBrowserMode]);
 
   // S-921: the queue state is loop-a's (this workstation's deck when it is the composition deck).
   const queueOnThisDeck = !deckId || uiDeckIdToEngineId(deckId) === 'loop-a';

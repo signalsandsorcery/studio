@@ -48,7 +48,7 @@ import { auditionWasmInstrumentPreset } from './browserWasmSynth';
 import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
-import { browserStorageKey, initBrowserClerk, isVisitorPage, noteSignInAsked } from './browserClerkLoader';
+import { browserStorageKey, hasClerkAccount, initBrowserClerk, isVisitorPage, noteSignInAsked } from './browserClerkLoader';
 import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
@@ -2668,7 +2668,11 @@ function createBrowserElectronAPI() {
       getUser: async () => {
         const hdr = await getAuthHeader();
         if (!hdr.Authorization) {
-          return { success: false, error: 'unauthenticated', errorCategory: 'no_token' };
+          return {
+            success: false,
+            error: hasClerkAccount() ? 'session_refreshing' : 'unauthenticated',
+            errorCategory: hasClerkAccount() ? 'unreachable' : 'no_token',
+          };
         }
         try {
           const data = await studioFetch('/v1/me');

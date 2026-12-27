@@ -43,4 +43,16 @@ describe('browser generator contracts', () => {
     const result = browserToolPattern({tools}, scene);
     expect(result.candidates[0].content.parts[0].functionCall.name).toBe(name);
   });
+
+  it('regenerates distinct MIDI notes when pressing Create repeatedly with the same bass or synth prompt', () => {
+    for (const prompt of ['techno bass', 'acid 303 bass', 'dark techno lead', 'warm lush pad', 'plucky arp']) {
+      const takes = new Set<string>();
+      for (let i = 0; i < 4; i++) {
+        const res = browserPattern('synth-generator', `User request: "${prompt}"`, scene);
+        expect(res.notes.length).toBeGreaterThan(2);
+        takes.add(res.notes.map(n => `${n.pitch}@${n.startBeat}:${n.durationBeats}`).join(','));
+      }
+      expect(takes.size).toBe(4);
+    }
+  });
 });

@@ -251,3 +251,129 @@ test('new projects with random chord progressions generate distinct chords and d
   expect(midiSigs.size).toBe(3);
   expect(pageErrors).toEqual([]);
 });
+
+test('mobile 360x740: 8-bar contract keeps Synths reachable, pressing Create again regenerates MIDI without changing sound, and reloading reveals existing tracks @web @mobile', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 740 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  try {
+    await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => {
+      const txt = (document.body?.innerText || '').toUpperCase();
+      return txt.includes('SCENES') && txt.includes('CONTRACT');
+    });
+
+    const gateClose = page.getByTestId('signup-gate-close');
+    if (await gateClose.isVisible().catch(() => false)) {
+      await gateClose.click();
+    }
+
+    // 1. Set 8-bar Techno minor chords contract (exact mobile screenshot repro)
+    await openPanel(page, 'chords');
+    await page.getByTestId('scene-bars-option-8').click();
+    await page.getByTestId('contract-description-input').fill('Techno minor chords');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display')).toBeVisible();
+
+    // Verify Synths header remains visible on the 360x740 screen above the floating footer even with 8 bars open
+    const bounds = await page.evaluate(() => {
+      const synthsHdr = document.querySelector('[data-testid="accordion-section-synths"]')?.getBoundingClientRect();
+      const footer = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
+      return {
+        synthsTop: synthsHdr ? Math.round(synthsHdr.top) : -1,
+        synthsBottom: synthsHdr ? Math.round(synthsHdr.bottom) : -1,
+        footerTop: footer ? Math.round(footer.top) : 740,
+      };
+    });
+    console.log('[Mobile 8-bar Contract Bounds]', bounds);
+    expect(bounds.synthsTop).toBeGreaterThan(0);
+    expect(bounds.synthsBottom).toBeLessThanOrEqual(bounds.footerTop);
+
+    // 2. Open Synths and generate a techno bass track
+    await openPanel(page, 'synths');
+    const synthSection = page.getByTestId('synth-section');
+    if ((await synthSection.getByTestId('sdk-track-row-wrapper').count()) === 0) {
+      await page.getByTestId('add-synth-track-button').click();
+    }
+    const row = synthSection.getByTestId('sdk-track-row-wrapper').first();
+    await row.getByTestId('sdk-prompt-input').fill('techno bass');
+    await row.getByTestId('sdk-generate-button').click();
+
+    const badge = row.getByTestId('sdk-active-preset-badge');
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+    const badgeBefore = ((await badge.textContent()) ?? '').trim();
+
+    const readFirstTrackMidi = () =>
+      page.evaluate(async () => {
+        const api = (window as unknown as {
+          electronAPI: {
+            projectBinding: { getCurrentProject(): Promise<{ project: { activeSceneId: string } }> };
+            pluginHost: { invoke(p: string, m: string, a: unknown[], s?: string): Promise<unknown> };
+          };
+        }).electronAPI;
+        const { project } = await api.projectBinding.getCurrentProject();
+        const tracks = (await api.pluginHost.invoke(
+          '@signalsandsorcery/synth-generator',
+          'getPluginTracks',
+          [],
+          project.activeSceneId,
+        )) as Array<{ id: string }>;
+        const clip = (await api.pluginHost.invoke(
+          '@signalsandsorcery/synth-generator',
+          'getSceneData',
+          [project.activeSceneId, `track:${tracks[0].id}:midi`],
+          project.activeSceneId,
+        )) as { notes?: Array<{ pitch: number; startBeat: number; durationBeats: number }> };
+        const notes = Array.isArray(clip) ? clip : (clip?.notes ?? []);
+        return notes.map((n) => `${n.pitch}@${n.startBeat}:${n.durationBeats}`).join(',');
+      });
+
+    const midiTake1 = await readFirstTrackMidi();
+    expect(midiTake1.length).toBeGreaterThan(0);
+
+    // 3. Press Create AGAIN on the same track -> confirm Replace -> MUST regenerate MIDI and KEEP the same sound!
+    await row.getByTestId('sdk-generate-button').click();
+    const confirmReplace = page.getByTestId('track-regenerate-confirm-confirm');
+    await expect(confirmReplace).toBeVisible({ timeout: 5_000 });
+    await confirmReplace.click();
+
+    await expect.poll(readFirstTrackMidi, { timeout: 10_000 }).not.toBe(midiTake1);
+    const midiTake2 = await readFirstTrackMidi();
+    const badgeAfter = ((await badge.textContent()) ?? '').trim();
+    console.log(`[Mobile Re-Create] badgeBefore="${badgeBefore}" badgeAfter="${badgeAfter}" take1Len=${midiTake1.length} take2Len=${midiTake2.length}`);
+    expect(midiTake2).not.toBe(midiTake1);
+    expect(badgeAfter).toBe(badgeBefore);
+
+    // 4. Reload the mobile page -> Synths must open automatically so existing tracks are immediately visible on screen!
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(
+      page.getByTestId('accordion-section-synths').locator('[aria-expanded]').first(),
+    ).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 });
+
+    const reloadedRow = page.getByTestId('synth-section').getByTestId('sdk-track-row-wrapper').first();
+    await expect(reloadedRow).toBeVisible({ timeout: 10_000 });
+    const rowViewportPos = await page.evaluate(() => {
+      const r = document.querySelector('[data-testid="synth-section"] [data-testid="sdk-track-row-wrapper"]')?.getBoundingClientRect();
+      const f = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
+      return {
+        rowTop: r ? Math.round(r.top) : -1,
+        rowBottom: r ? Math.round(r.bottom) : -1,
+        footerTop: f ? Math.round(f.top) : 740,
+      };
+    });
+    console.log('[Mobile Reload Track Row Position]', rowViewportPos);
+    expect(rowViewportPos.rowTop).toBeGreaterThan(0);
+    expect(rowViewportPos.rowBottom).toBeLessThanOrEqual(rowViewportPos.footerTop);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
