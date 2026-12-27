@@ -30,13 +30,17 @@ import {
   deleteUserSynthPreset,
   getLoadedWasmInstrumentSpecs,
   getOrderedCategoriesForInstrument,
+  getAnySynthPresetById,
+  isSimulacrumAvailable,
   isWasmInstrumentPresetId,
   listBrowserSynthEngines,
   listPresetsForInstrument,
   normalizeInstrumentAlias,
   renameUserSynthPreset,
+  resolveDefaultBrowserSynthInstrumentId,
   resolveDefaultPresetForInstrument,
   saveUserSynthPreset,
+  SIMULACRUM_INSTRUMENT_ID,
   toggleFavoriteSynthPreset,
   unwrapPlayablePresetId,
 } from './browserWasmInstruments';
@@ -4198,9 +4202,13 @@ function createBrowserElectronAPI() {
           const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
           const sid = activeSceneId ?? existingTrack?.sceneId;
           if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
+          const existingPresetId = typeof existingTrack.meta?.presetId === 'string' ? existingTrack.meta.presetId : null;
+          const defaultInst = resolveDefaultBrowserSynthInstrumentId();
           const presetId = pluginId.includes('drum')
             ? 'web-drum-kit'
-            : (isSurgeAvailable() ? resolveDefaultSurgePreset(pluginId, existingTrack.role)?.id : null)
+            : (existingPresetId && getAnySynthPresetById(existingPresetId)?.id)
+              ?? resolveDefaultPresetForInstrument(defaultInst, pluginId, existingTrack.role)?.id
+              ?? (isSurgeAvailable() ? resolveDefaultSurgePreset(pluginId, existingTrack.role)?.id : null)
               ?? resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
           await session.write(() => {
             const beforeNotes = stateStore.captureTrack(pluginId, trackId, sid);
@@ -4231,11 +4239,16 @@ function createBrowserElectronAPI() {
           if (requestedInst) {
             return getOrderedCategoriesForInstrument(requestedInst, pluginId);
           }
+          if (isSimulacrumAvailable()) {
+            return getOrderedCategoriesForInstrument(SIMULACRUM_INSTRUMENT_ID, pluginId);
+          }
           return isSurgeAvailable() ? getSurgeCategories() : getWebSynthPresetCategories();
         }
         if (method === 'getPluginPresets') {
           const category = typeof args?.[0] === 'string' ? args[0] : typeof args?.[1] === 'string' ? args[1] : null;
-          const requestedInst = typeof args?.[2] === 'string' ? normalizeInstrumentAlias(args[2]) : null;
+          const requestedInst =
+            (typeof args?.[2] === 'string' ? normalizeInstrumentAlias(args[2]) : null)
+            ?? (isSimulacrumAvailable() ? SIMULACRUM_INSTRUMENT_ID : null);
           const saved = presets.list(String(pluginId), category ?? undefined);
           if (requestedInst && requestedInst !== SURGE_INSTRUMENT_ID && requestedInst !== 'web-synth') {
             return [
@@ -4273,7 +4286,22 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getAvailableInstruments') {
           const loadedWasm = getLoadedWasmInstrumentSpecs();
+          const simulacrumSpec = loadedWasm.find((s) => s.id === SIMULACRUM_INSTRUMENT_ID);
           const list = [];
+          if (simulacrumSpec) {
+            const def = resolveDefaultPresetForInstrument(simulacrumSpec.id, pluginId);
+            list.push({
+              id: simulacrumSpec.id,
+              pluginId: simulacrumSpec.id,
+              name: simulacrumSpec.name,
+              manufacturer: simulacrumSpec.manufacturer,
+              type: 'synth',
+              format: 'wasm',
+              isDefault: true,
+              defaultPresetId: def?.id ?? null,
+              presetCount: listPresetsForInstrument({ instrumentId: simulacrumSpec.id, pluginId }).filter((p) => !p.isUserPreset).length,
+            });
+          }
           if (isSurgeAvailable()) {
             const defaultSurge = resolveDefaultSurgePreset(pluginId);
             list.push({
@@ -4283,12 +4311,13 @@ function createBrowserElectronAPI() {
               manufacturer: 'Surge Synth Team',
               type: 'synth',
               format: 'wasm',
-              isDefault: true,
+              isDefault: list.length === 0,
               defaultPresetId: defaultSurge?.id ?? null,
               presetCount: getSurgePresets().length,
             });
           }
           for (const spec of loadedWasm) {
+            if (spec.id === SIMULACRUM_INSTRUMENT_ID) continue;
             const def = resolveDefaultPresetForInstrument(spec.id, pluginId);
             list.push({
               id: spec.id,
@@ -4324,7 +4353,7 @@ function createBrowserElectronAPI() {
         if (method === 'getSynthCategories') {
           const instId = typeof args?.[0] === 'string' && args[0]
             ? (normalizeInstrumentAlias(args[0]) ?? args[0])
-            : (isSurgeAvailable() ? SURGE_INSTRUMENT_ID : 'web-synth');
+            : resolveDefaultBrowserSynthInstrumentId();
           const role = typeof args?.[1] === 'string' ? args[1] : null;
           return getOrderedCategoriesForInstrument(instId, pluginId, role);
         }
@@ -4339,7 +4368,7 @@ function createBrowserElectronAPI() {
           };
           const instId = opts.instrumentId
             ? (normalizeInstrumentAlias(opts.instrumentId) ?? opts.instrumentId)
-            : (isSurgeAvailable() ? SURGE_INSTRUMENT_ID : 'web-synth');
+            : resolveDefaultBrowserSynthInstrumentId();
           return listPresetsForInstrument({
             instrumentId: instId,
             category: opts.category ?? null,

@@ -8,6 +8,10 @@ public/loop-web/*.wasm
 public/loop-web/loop_web.json
 public/fx-rack/*.wasm
 public/fx-rack/fx_rack.json
+public/sampler/
+public/simulacrum/
+public/surge/plugins/
+public/surge/patches/
 public/instruments/*/
 public/effects/*/
 dist/

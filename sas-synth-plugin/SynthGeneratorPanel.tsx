@@ -143,12 +143,14 @@ async function generateSynthTrack(
   }
 
   // Apply a matching preset based on the role + MIDI notes. Without this, the
-  // track keeps the default Surge XT init patch. Skip for custom instruments —
+  // track keeps the default init patch. Skip for custom instruments —
   // the user chose their sound, don't overwrite it.
+  let pickedPresetLabel: string | null = null;
   if (!track.instrumentPluginId) {
     try {
-      // Live prompt from panel state → semantic (vector-proximity) retrieval.
-      await host.shufflePreset(trackId, undefined, { description: track.prompt });
+      // Live prompt from panel state → semantic / S&S category+register retrieval.
+      const shuffled = await host.shufflePreset(trackId, undefined, { description: track.prompt });
+      pickedPresetLabel = shuffled?.presetName ?? null;
     } catch {
       // Non-fatal — track still has MIDI, just default preset
     }
@@ -170,8 +172,22 @@ async function generateSynthTrack(
     editBeatsPerBar: panelQuarterNotesPerBar(musicalContext),
   }));
   services.markEditLoaded(trackId);
-  // Fresh baseline — clear history; the next shuffle lazy-seeds this preset.
+  // Seed baseline sound history so the active preset & category badge displays immediately.
   services.soundHistory.clear(trackId);
+  if (pickedPresetLabel && typeof host.getTrackSound === 'function') {
+    try {
+      const snap = await host.getTrackSound(genDbId);
+      if (snap && snap.kind === 'preset') {
+        services.soundHistory.record(
+          trackId,
+          { state: snap.state, stateType: snap.stateType, instrumentId: snap.instrumentId },
+          pickedPresetLabel,
+        );
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
   host.showToast('success', 'MIDI generated');
 }
 

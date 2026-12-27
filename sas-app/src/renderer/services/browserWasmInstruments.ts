@@ -14,6 +14,7 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
+import { presetCategoryOf } from '../../shared/utils/preset-category';
 import {
   getSurgeCategories,
   getSurgePresetById,
@@ -27,6 +28,7 @@ import {
 } from './browserSurgePresets';
 import { PAGE_HOME } from './browserWorklets';
 
+export const SIMULACRUM_INSTRUMENT_ID = 'simulacrum-wasm';
 export const WEB_SYNTH_INSTRUMENT_ID = 'web-synth';
 export const WASM_INSTRUMENTS_READY_EVENT = 'sas:wasm-instruments-ready';
 export const SYNTH_PRESET_CRUD_EVENT = 'sas:synth-preset-crud-changed';
@@ -51,6 +53,17 @@ export interface WasmInstrumentSpec {
 }
 
 export const WASM_INSTRUMENT_SPECS: readonly WasmInstrumentSpec[] = [
+  {
+    id: SIMULACRUM_INSTRUMENT_ID,
+    name: 'Simulacrum',
+    shortLabel: 'Simulacrum',
+    manufacturer: 'Signals & Sorcery',
+    license: 'MIT',
+    sourceUrl: 'https://signalsandsorcery.com/open-source-notices/',
+    presetPrefix: 'simulacrum:',
+    folderName: 'simulacrum',
+    binaryBaseName: 'simulacrum_headless',
+  },
   {
     id: 'plaits-wasm',
     name: 'Plaits 16-Model Synth',
@@ -119,9 +132,12 @@ export interface WasmManifestEntry {
   category: string;
   folder?: string;
   role: string;
+  registers?: Array<'Low' | 'Hi'>;
+  desktopCategories?: string[];
   fxpPath?: string;
   sfzPath?: string;
   presetPath?: string;
+  patchPath?: string;
   sha256?: string;
   sizeBytes?: number;
   requiredAssets?: string[];
@@ -142,6 +158,7 @@ export interface UnifiedSynthPreset {
   name: string;
   category: string;
   role: string;
+  desktopCategories?: string[];
   description: string;
   shuffleEligible: boolean;
   isUserPreset: boolean;
@@ -214,6 +231,17 @@ export function isWasmInstrumentLoaded(instrumentId?: string | null): boolean {
   return loadedCatalogs.has(instrumentId);
 }
 
+export function isSimulacrumAvailable(): boolean {
+  return loadedCatalogs.has(SIMULACRUM_INSTRUMENT_ID);
+}
+
+/** Resolves the default browser synthesizer: Simulacrum when loaded, else Surge XT, else Web Poly Synth. */
+export function resolveDefaultBrowserSynthInstrumentId(): string {
+  if (isSimulacrumAvailable()) return SIMULACRUM_INSTRUMENT_ID;
+  if (isSurgeAvailable()) return SURGE_INSTRUMENT_ID;
+  return WEB_SYNTH_INSTRUMENT_ID;
+}
+
 export function getLoadedWasmInstrumentSpecs(): WasmInstrumentSpec[] {
   return WASM_INSTRUMENT_SPECS.filter((s) => loadedCatalogs.has(s.id));
 }
@@ -222,15 +250,18 @@ export function normalizeInstrumentAlias(rawId?: string | null): string | null {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim();
   if (!trimmed) return null;
-  if (trimmed === SURGE_INSTRUMENT_ID || trimmed.toLowerCase() === 'surge-xt' || trimmed.toLowerCase() === 'surge-xt-wasm') {
+  const lower = trimmed.toLowerCase();
+  if (lower === 'simulacrum' || lower === 'simulacrum-wasm' || lower === 'simulacrum synth') {
+    return SIMULACRUM_INSTRUMENT_ID;
+  }
+  if (trimmed === SURGE_INSTRUMENT_ID || lower === 'surge-xt' || lower === 'surge-xt-wasm') {
     return SURGE_INSTRUMENT_ID;
   }
-  if (trimmed === WEB_SYNTH_INSTRUMENT_ID || trimmed.toLowerCase() === 'web poly synth') {
+  if (trimmed === WEB_SYNTH_INSTRUMENT_ID || lower === 'web poly synth') {
     return WEB_SYNTH_INSTRUMENT_ID;
   }
   const direct = SPEC_BY_ID.get(trimmed);
   if (direct) return direct.id;
-  const lower = trimmed.toLowerCase();
   for (const spec of WASM_INSTRUMENT_SPECS) {
     if (spec.id.toLowerCase() === lower || spec.name.toLowerCase() === lower || spec.shortLabel.toLowerCase() === lower) {
       return spec.id;
@@ -249,8 +280,15 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
     const role = (entry.role || 'lead').trim().toLowerCase() || 'lead';
     const fullId = entry.id.startsWith(spec.presetPrefix) ? entry.id : `${spec.presetPrefix}${entry.id}`;
     const rawId = fullId.slice(spec.presetPrefix.length);
+    const desktopCategories = Array.isArray(entry.desktopCategories)
+      ? entry.desktopCategories.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : undefined;
     rawByManifestId.set(rawId, entry);
     categorySet.add(category);
+    const defaultDesc =
+      spec.id === SIMULACRUM_INSTRUMENT_ID
+        ? (desktopCategories?.length ? desktopCategories.join(', ') : category)
+        : `${spec.shortLabel} ${category} (${role})`;
     byFullId.set(fullId, {
       id: fullId,
       manifestId: rawId,
@@ -258,7 +296,8 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
       name: entry.name,
       category,
       role,
-      description: entry.description ?? `${spec.shortLabel} ${category} (${role})`,
+      desktopCategories,
+      description: entry.description ?? defaultDesc,
       shuffleEligible: entry.shuffleEligible !== false,
       isUserPreset: false,
       isFavorite: false,
@@ -641,9 +680,183 @@ export function resolveDefaultPresetForInstrument(
   return eligible[0] ?? all[0] ?? null;
 }
 
+const OFFICIAL_SANDS_CATEGORIES = [
+  '808s', 'Atmospheres', 'Basses', 'Bells', 'Brass', 'Drones',
+  'FX', 'Guitars', 'Hats', 'Keys', 'Kicks', 'Mallets',
+  'Organs', 'Pads', 'Percussion', 'Pianos', 'Plucks', 'Rhythms',
+  'Snares', 'Soundscapes', 'Strings', 'Synths', 'Vocals', 'Winds',
+] as const;
+
+const SANDS_CATEGORY_BY_LOWER = new Map<string, string>(
+  OFFICIAL_SANDS_CATEGORIES.map((c) => [c.toLowerCase(), c]),
+);
+
+const NON_SPLIT_SANDS_CATEGORIES = new Set<string>(['808s', 'Kicks', 'Snares', 'Hats']);
+
+const SANDS_REGISTER_CUTOFFS: Readonly<Record<string, number>> = {
+  Basses: 41,
+  Drones: 48,
+  Pads: 66,
+  Bells: 72,
+  Mallets: 72,
+};
+
+function classifySimulacrumBaseCategoryFromText(text: string): string | null {
+  const s = text.trim();
+  if (!s) return null;
+  if (/\b808s?\b/i.test(s)) return '808s';
+  if (/\b(marimba|vibraphone|vibes|xylophone|kalimba|balafon|mallet)s?\b/i.test(s)) return 'Mallets';
+  if (/\b(bell|chime|glock|glockenspiel|celesta|tubular|music\s*box)s?\b/i.test(s)) return 'Bells';
+  if (/\b(brass|horn|trumpet|trombone|tuba|flugel|fanfare)s?\b/i.test(s)) return 'Brass';
+  if (/\b(rhodes|wurlitzer|wurli|clav|clavinet|electric\s*piano|e\.?\s*piano)\b/i.test(s)) return 'Keys';
+  if (/\b(grand\s*piano|upright\s*piano|felt\s*piano|piano)\b/i.test(s)) return 'Pianos';
+  if (/\b(organ|hammond|b3|farfisa|pipe\s*organ)s?\b/i.test(s)) return 'Organs';
+  if (/\b(guitar|strat|telecaster|nylon|acoustic\s*gtr)s?\b/i.test(s)) return 'Guitars';
+  if (/\b(violin|viola|cello|contrabass|orchestral\s*string|strings)\b/i.test(s)) return 'Strings';
+  if (/\b(choir|vocal|voice|vox|chant|soprano|alto|tenor)s?\b/i.test(s)) return 'Vocals';
+  if (/\b(flute|clarinet|oboe|bassoon|sax|saxophone|wind|woodwind|ocarina|pan\s*flute)s?\b/i.test(s)) return 'Winds';
+  if (/\bdrones?\b/i.test(s)) return 'Drones';
+  if (/\bsoundscapes?\b/i.test(s)) return 'Soundscapes';
+  if (/\b(atmosphere|ambient|ethereal|airy)s?\b/i.test(s)) return 'Atmospheres';
+  if (/\b(sfx|riser|impact|sweep|whoosh|downlifter|fx)\b/i.test(s)) return 'FX';
+  if (/\b(303|acid|reese|sub\s*bass|synth\s*bass|bass|bassline)\b/i.test(s)) return 'Basses';
+  if (/\b(pad|lush|warm\s*chord)s?\b/i.test(s)) return 'Pads';
+  if (/\b(pluck|pizz|pizzicato|koto|harp|arp|arpeggio)s?\b/i.test(s)) return 'Plucks';
+  if (/\b(rhythmic|gated|pulse|sequence)s?\b/i.test(s)) return 'Rhythms';
+  if (/\bkeys?\b/i.test(s)) return 'Keys';
+  const official = presetCategoryOf(s);
+  return SANDS_CATEGORY_BY_LOWER.get(official.toLowerCase()) ?? null;
+}
+
+function classifySimulacrumBaseCategoryFromRole(pluginId?: string | null, role?: string | null): string {
+  const r = (role ?? '').trim().toLowerCase();
+  if (r === '808s') return '808s';
+  if (r === 'kicks') return 'Kicks';
+  if (r === 'snares') return 'Snares';
+  if (r === 'hats') return 'Hats';
+  if (r.includes('bass') || pluginId === '@signalsandsorcery/bass-generator') return 'Basses';
+  if (r.includes('brass')) return 'Brass';
+  if (r.includes('mallet')) return 'Mallets';
+  if (r.includes('bell')) return 'Bells';
+  if (r.includes('organ')) return 'Organs';
+  if (r.includes('piano')) return 'Pianos';
+  if (r.includes('key')) return 'Keys';
+  if (r.includes('guitar')) return 'Guitars';
+  if (r.includes('string')) return 'Strings';
+  if (r.includes('vocal') || r.includes('choir')) return 'Vocals';
+  if (r.includes('wind') || r.includes('flute')) return 'Winds';
+  if (r.includes('atmo')) return 'Atmospheres';
+  if (r.includes('drone')) return 'Drones';
+  if (r.includes('fx')) return 'FX';
+  if (r.includes('perc')) return 'Percussion';
+  if (r.includes('pad') || pluginId === '@signalsandsorcery/pad-generator') return 'Pads';
+  if (r.includes('pluck') || r.includes('arp') || pluginId === '@signalsandsorcery/arp-generator') return 'Plucks';
+  if (r.includes('chord') || r.includes('ensemble') || pluginId === '@signalsandsorcery/ensemble-generator') return 'Pads';
+  return 'Synths';
+}
+
+/** Resolves one of Signals & Sorcery's 44 `-Low`/`-Hi` Desktop register buckets (or 4 unsplit percussion buckets). */
+export function resolveSimulacrumTargetBucket(opts: {
+  pluginId?: string | null;
+  role?: string | null;
+  description?: string | null;
+  category?: string | null;
+  midiPitches?: readonly number[];
+  currentBucket?: string | null;
+}): string {
+  const rawCat = (opts.category ?? '').trim();
+  if (rawCat) {
+    const splitMatch = /^([A-Za-z0-9]+)-(Low|Hi)$/i.exec(rawCat);
+    if (splitMatch) {
+      const base = SANDS_CATEGORY_BY_LOWER.get(splitMatch[1].toLowerCase());
+      if (base) {
+        if (NON_SPLIT_SANDS_CATEGORIES.has(base)) return base;
+        const reg = splitMatch[2].toLowerCase() === 'low' ? 'Low' : 'Hi';
+        return `${base}-${reg}`;
+      }
+    }
+  }
+
+  // On manual Shuffle (no new prompt description or explicit category), preserve the track's active bucket!
+  if (!rawCat && !(opts.description ?? '').trim() && opts.currentBucket && opts.currentBucket.trim()) {
+    return opts.currentBucket.trim();
+  }
+
+  const baseCategory =
+    (rawCat ? (SANDS_CATEGORY_BY_LOWER.get(rawCat.toLowerCase()) ?? classifySimulacrumBaseCategoryFromText(rawCat)) : null)
+    ?? (opts.description ? classifySimulacrumBaseCategoryFromText(opts.description) : null)
+    ?? classifySimulacrumBaseCategoryFromRole(opts.pluginId, opts.role);
+
+  if (NON_SPLIT_SANDS_CATEGORIES.has(baseCategory)) {
+    return baseCategory;
+  }
+
+  const cutoff = SANDS_REGISTER_CUTOFFS[baseCategory] ?? 60;
+  const validPitches = (opts.midiPitches ?? [])
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 127)
+    .slice()
+    .sort((a, b) => a - b);
+
+  let reg: 'Low' | 'Hi';
+  if (validPitches.length > 0) {
+    const mid = Math.floor(validPitches.length / 2);
+    const median =
+      validPitches.length % 2 === 1
+        ? validPitches[mid]
+        : 0.5 * (validPitches[mid - 1] + validPitches[mid]);
+    reg = median < cutoff ? 'Low' : 'Hi';
+  } else {
+    const desc = (opts.description ?? '').toLowerCase();
+    if (/\b(sub|deep|low|bottom|dark|rumble)\b/.test(desc)) {
+      reg = 'Low';
+    } else if (/\b(high|bright|upper|screaming|sparkle|shimmer)\b/.test(desc)) {
+      reg = 'Hi';
+    } else {
+      reg = baseCategory === 'Basses' || baseCategory === 'Drones' || baseCategory === 'Pads' ? 'Low' : 'Hi';
+    }
+  }
+  return `${baseCategory}-${reg}`;
+}
+
+/**
+ * Formats a Simulacrum preset badge strictly as `"<Patch Name> (<Bucket>)"` (e.g. `"TUC Funk Buzzes (Basses-Hi)"`),
+ * NEVER exposing any source synthesizer name.
+ */
+export function formatSimulacrumPresetBadge(
+  patchName: string,
+  desktopBucket?: string | null,
+  fallbackCategory?: string | null,
+): string {
+  const bucket = (desktopBucket ?? '').trim() || (fallbackCategory ?? '').trim();
+  const clean = patchName.trim() || 'Preset';
+  if (!bucket) return clean;
+  const suffix = ` (${bucket})`;
+  if (clean.toLowerCase().endsWith(suffix.toLowerCase())) {
+    return clean;
+  }
+  return `${clean}${suffix}`;
+}
+
 export function listBrowserSynthEngines(pluginId?: string | null): BrowserSynthEngineDescriptor[] {
   const engines: BrowserSynthEngineDescriptor[] = [];
+  const simulacrumReady = isSimulacrumAvailable();
   const surgeReady = isSurgeAvailable();
+  const simulacrumSpec = SPEC_BY_ID.get(SIMULACRUM_INSTRUMENT_ID);
+  const simulacrumCat = loadedCatalogs.get(SIMULACRUM_INSTRUMENT_ID);
+  if (simulacrumReady && simulacrumSpec && simulacrumCat) {
+    engines.push({
+      id: simulacrumSpec.id,
+      pluginId: simulacrumSpec.id,
+      name: simulacrumSpec.name,
+      shortLabel: simulacrumSpec.shortLabel,
+      manufacturer: simulacrumSpec.manufacturer,
+      license: simulacrumSpec.license,
+      sourceUrl: simulacrumSpec.sourceUrl,
+      format: 'wasm',
+      isDefault: true,
+      presetCount: simulacrumCat.byFullId.size,
+    });
+  }
   if (surgeReady) {
     engines.push({
       id: SURGE_INSTRUMENT_ID,
@@ -655,11 +868,12 @@ export function listBrowserSynthEngines(pluginId?: string | null): BrowserSynthE
       sourceUrl: 'https://github.com/signalsandsorcery/surge-wasm-headless',
       nonAffiliationNotice: 'Not affiliated with or endorsed by the Surge Synth Team.',
       format: 'wasm',
-      isDefault: true,
+      isDefault: !simulacrumReady,
       presetCount: getSurgePresets().length,
     });
   }
   for (const spec of WASM_INSTRUMENT_SPECS) {
+    if (spec.id === SIMULACRUM_INSTRUMENT_ID) continue;
     const cat = loadedCatalogs.get(spec.id);
     if (!cat) continue;
     engines.push({
@@ -685,7 +899,7 @@ export function listBrowserSynthEngines(pluginId?: string | null): BrowserSynthE
     license: 'MIT',
     sourceUrl: 'https://github.com/signalsandsorcery/cantrips-audio-dsp',
     format: 'web-audio',
-    isDefault: !surgeReady && engines.length === 0,
+    isDefault: !simulacrumReady && !surgeReady && engines.length === 0,
     presetCount: getWebSynthPresets().length,
   });
   void pluginId;
@@ -847,8 +1061,11 @@ export function shufflePresetForInstrument(opts: {
   currentId?: string | null;
   excludeNames?: readonly string[];
   category?: string | null;
+  description?: string | null;
+  midiPitches?: readonly number[];
+  currentBucket?: string | null;
   random?: () => number;
-}): { id: string; name: string; category: string } {
+}): { id: string; name: string; category: string; desktopBucket?: string } {
   const norm = normalizeInstrumentAlias(opts.instrumentId) ?? opts.instrumentId;
   if (norm === SURGE_INSTRUMENT_ID && isSurgeAvailable()) {
     const next = shuffleSurgePreset({
@@ -882,6 +1099,56 @@ export function shufflePresetForInstrument(opts: {
     throw new Error(`No presets available: ${norm} catalog is not loaded.`);
   }
   const allEligible = [...catalog.byFullId.values()].filter((p) => p.shuffleEligible);
+  const unwrappedCurrent = unwrapPlayablePresetId(opts.currentId) ?? opts.currentId;
+  const excluded = new Set((opts.excludeNames ?? []).filter((n): n is string => typeof n === 'string'));
+
+  if (norm === SIMULACRUM_INSTRUMENT_ID) {
+    const currentPreset = unwrappedCurrent ? catalog.byFullId.get(unwrappedCurrent) : undefined;
+    const inferredCurrentBucket =
+      opts.currentBucket
+      ?? (currentPreset ? `${currentPreset.category}-Hi` : null);
+    const targetBucket = resolveSimulacrumTargetBucket({
+      pluginId: opts.pluginId,
+      role: opts.role,
+      description: opts.description,
+      category: opts.category,
+      midiPitches: opts.midiPitches,
+      currentBucket: inferredCurrentBucket,
+    });
+    const baseCat = targetBucket.replace(/-(Low|Hi)$/i, '');
+    let pool = allEligible.filter((p) => p.desktopCategories?.includes(targetBucket));
+    if (!pool.length) {
+      pool = allEligible.filter((p) => p.category.toLowerCase() === baseCat.toLowerCase());
+    }
+    if (!pool.length) {
+      const roles = new Set(preferredRolesForPanel(opts.pluginId, opts.role));
+      pool = allEligible.filter((p) => roles.has(p.role));
+    }
+    if (!pool.length) pool = allEligible;
+
+    const others = pool.filter((p) => p.id !== unwrappedCurrent);
+    if (!others.length) {
+      throw new Error('There is no other sound of this kind to change to.');
+    }
+    const choices = others.filter((p) => {
+      const badged = formatSimulacrumPresetBadge(p.name, targetBucket, p.category);
+      return !excluded.has(p.name) && !excluded.has(badged);
+    });
+    if (!choices.length) {
+      throw new Error('No presets available: every sound of this kind was tried.');
+    }
+    const pick = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
+    const displayBucket = pick.desktopCategories?.includes(targetBucket)
+      ? targetBucket
+      : (pick.desktopCategories?.[0] ?? pick.category);
+    return {
+      id: pick.id,
+      name: formatSimulacrumPresetBadge(pick.name, displayBucket, pick.category),
+      category: displayBucket,
+      desktopBucket: displayBucket,
+    };
+  }
+
   let pool: UnifiedSynthPreset[] = [];
   if (opts.category && opts.category.trim()) {
     const catLower = opts.category.trim().toLowerCase();
@@ -893,12 +1160,10 @@ export function shufflePresetForInstrument(opts: {
     pool = allEligible.filter((p) => roles.has(p.role));
   }
   if (!pool.length) pool = allEligible;
-  const unwrappedCurrent = unwrapPlayablePresetId(opts.currentId) ?? opts.currentId;
   const others = pool.filter((p) => p.id !== unwrappedCurrent);
   if (!others.length) {
     throw new Error('There is no other sound of this kind to change to.');
   }
-  const excluded = new Set((opts.excludeNames ?? []).filter((n): n is string => typeof n === 'string'));
   const choices = others.filter((p) => !excluded.has(p.name));
   if (!choices.length) {
     throw new Error('No presets available: every sound of this kind was tried.');
@@ -1047,7 +1312,7 @@ export async function fetchWasmInstrumentPresetData(
   if (!entry) {
     throw new Error(`Unknown ${spec.name} preset: ${presetId}`);
   }
-  const relPath = entry.fxpPath ?? entry.sfzPath ?? entry.presetPath;
+  const relPath = entry.fxpPath ?? entry.sfzPath ?? entry.presetPath ?? entry.patchPath;
   if (!relPath) {
     throw new Error(`Missing patch path for ${spec.name} preset: ${presetId}`);
   }

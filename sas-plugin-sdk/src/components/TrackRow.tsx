@@ -672,13 +672,30 @@ export function TrackRow({
               {prompt}
             </div>
           ) : null}
-          {/* Track name, volume slider, and pan slider in horizontal row */}
+          {/* Track name, active preset/category badge, volume slider, and pan slider in horizontal row */}
           <div data-testid="sdk-track-mix" className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
             {track.name && (
               <span className={`text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px] ${/^[a-z]+-\d{10,}/.test(track.name) ? 'hidden sm:inline' : ''}`} title={track.name}>
                 {track.name}
               </span>
             )}
+            {(() => {
+              const activeSound =
+                soundHistory && typeof soundHistoryCursor === 'number' && soundHistoryCursor >= 0
+                  ? soundHistory[soundHistoryCursor]?.label
+                  : soundHistory && soundHistory.length > 0
+                    ? soundHistory[soundHistory.length - 1]?.label
+                    : null;
+              return activeSound ? (
+                <span
+                  data-testid="sdk-active-preset-badge"
+                  title={activeSound}
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/30 text-purple-200 truncate max-w-[230px] flex-shrink-0"
+                >
+                  {activeSound}
+                </span>
+              ) : null;
+            })()}
             <span className="text-[9px] text-sas-muted/50 flex-shrink-0">vol:</span>
             <VolumeSlider
               label={`Volume of ${spokenName}`}

@@ -1080,7 +1080,18 @@ export class BrowserPluginStateStore {
         const track = this.getTrackInfo(pluginId, String(args[0]), activeSceneId);
         if (!track) throw new Error('This track is not in the scene any more.');
         const excluded = Array.isArray(args[1]) ? args[1].filter((n): n is string => typeof n === 'string') : [];
-        const opts = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { category?: unknown };
+        const opts = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as {
+          category?: unknown;
+          description?: unknown;
+        };
+        const savedMidi = this.get(pluginId, `track:${track.id}:midi`, activeSceneId) as {
+          notes?: Array<{ pitch?: unknown; midi?: unknown }>;
+        } | null;
+        const midiPitches = Array.isArray(savedMidi?.notes)
+          ? savedMidi.notes
+              .map((n) => (typeof n?.pitch === 'number' ? n.pitch : typeof n?.midi === 'number' ? n.midi : NaN))
+              .filter((p) => Number.isFinite(p))
+          : [];
         const activeInst = resolveTrackSynthInstrumentId(track);
         const next = shufflePresetForInstrument({
           instrumentId: activeInst,
@@ -1089,8 +1100,21 @@ export class BrowserPluginStateStore {
           currentId: typeof track.meta?.presetId === 'string' ? track.meta.presetId : null,
           excludeNames: excluded,
           category: typeof opts.category === 'string' ? opts.category : null,
+          description: typeof opts.description === 'string' ? opts.description : null,
+          midiPitches,
+          currentBucket: typeof track.meta?.desktopBucket === 'string' ? track.meta.desktopBucket : null,
         });
-        this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
+        this.updateTrack(
+          pluginId,
+          track.id,
+          {
+            meta: {
+              presetId: next.id,
+              ...(next.desktopBucket ? { desktopBucket: next.desktopBucket } : { desktopBucket: undefined }),
+            },
+          },
+          activeSceneId,
+        );
         return { handled: true, result: { presetName: next.name, presetCategory: next.category } };
       }
       case 'setTrackDrumKit': {

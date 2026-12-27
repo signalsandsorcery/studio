@@ -36,6 +36,7 @@ import {
   listPresetsForInstrument,
   normalizeInstrumentAlias,
   renameUserSynthPreset,
+  resolveDefaultBrowserSynthInstrumentId,
   resolveDefaultPresetForInstrument,
   saveUserSynthPreset,
   SYNTH_PRESET_CRUD_EVENT,
@@ -161,7 +162,7 @@ export function BrowserWebSynthPresetPicker({
       if (explicit === SURGE_INSTRUMENT_ID && isSurgeAvailable()) return SURGE_INSTRUMENT_ID;
       if (isWasmInstrumentLoaded(explicit)) return explicit;
     }
-    return isSurgeAvailable() ? SURGE_INSTRUMENT_ID : WEB_SYNTH_INSTRUMENT_ID;
+    return resolveDefaultBrowserSynthInstrumentId();
   }, [rawPresetId, activeTrack?.meta, catalogRevision]);
 
   const activeEngine = useMemo(

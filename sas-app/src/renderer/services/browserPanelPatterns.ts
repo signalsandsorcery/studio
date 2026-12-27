@@ -55,10 +55,12 @@ export function browserPattern(pluginId: string, prompt: string, scene?: Browser
     }
     return { role, notes };
   }
-  const bass = pluginId.includes('bass');
+  const userReq = prompt.match(/user request:\s*"([^"]*)"/i)?.[1] ?? prompt;
+  const bass = pluginId.includes('bass') || /\b(bass|303|acid|reese|sub)\b/i.test(userReq);
+  const highBellOrMallet = /\b(marimba|vibraphone|xylophone|kalimba|mallet|bell|chime|glock)\b/i.test(userReq);
   const flute = pluginId.includes('instrument') && /\bflute\b/i.test(prompt);
   for (const {symbol, startQn, endQn} of chords) {
-    const pitches = chordSymbolToMidi(symbol, bass ? 2 : 4);
+    const pitches = chordSymbolToMidi(symbol, bass ? 2 : highBellOrMallet ? 5 : 4);
     const contour = bass ? [0, 0, 2, 1] : flute ? [2, 1, 0, 1] : [0, 1, 2, 1];
     const step = meter.qnPerSlot * (bass || flute ? 1 : 0.5);
     for (let i = 0; startQn + i * step < endQn; i++) {

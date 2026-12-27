@@ -19,12 +19,15 @@ import {
   SURGE_INSTRUMENT_ID,
 } from './browserSurgePresets';
 import {
+  formatSimulacrumPresetBadge,
   getAnySynthPresetById,
   getWasmInstrumentSpec,
   instrumentIdFromPresetId,
   isWasmInstrumentLoaded,
   normalizeInstrumentAlias,
+  resolveDefaultBrowserSynthInstrumentId,
   resolveDefaultPresetForInstrument,
+  SIMULACRUM_INSTRUMENT_ID,
 } from './browserWasmInstruments';
 import { PluginError, type InstrumentZone, type PluginSynthInfo, type TrackSoundSnapshot } from '../../shared/types/plugin-sdk.types';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
@@ -53,7 +56,7 @@ function isInstrumentAvailableOnWeb(instrumentId: string): boolean {
   return isWasmInstrumentLoaded(instrumentId);
 }
 
-/** Resolves which synth engine a track currently plays; defaults to Surge XT when loaded. */
+/** Resolves which synth engine a track currently plays; defaults to Simulacrum when loaded (else Surge XT / Web Poly Synth). */
 export function resolveTrackSynthInstrumentId(track?: BrowserPluginTrack | null): string {
   const savedPresetId = typeof track?.meta?.presetId === 'string' ? track.meta.presetId : null;
   const fromPreset = instrumentIdFromPresetId(savedPresetId);
@@ -66,7 +69,7 @@ export function resolveTrackSynthInstrumentId(track?: BrowserPluginTrack | null)
   if (explicitInst && isInstrumentAvailableOnWeb(explicitInst)) {
     return explicitInst;
   }
-  return isSurgeAvailable() ? SURGE_INSTRUMENT_ID : WEB_SYNTH_ID;
+  return resolveDefaultBrowserSynthInstrumentId();
 }
 
 function presetOf(track: BrowserPluginTrack): { id: string; name: string } {
@@ -166,7 +169,7 @@ function resolveAllowedInstrumentId(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   const norm = normalizeInstrumentAlias(raw);
   if (!norm) return null;
-  if (norm === WEB_SYNTH_ID || norm === DEFAULT_INSTRUMENT_ID) return norm;
+  if (norm === WEB_SYNTH_ID || norm === DEFAULT_INSTRUMENT_ID || norm === SURGE_INSTRUMENT_ID) return norm;
   return isWasmInstrumentLoaded(norm) ? norm : null;
 }
 
@@ -344,7 +347,13 @@ export class BrowserTrackSound {
       if (soundFamily(track.pluginId) !== 'synth') return null;
       const preset = presetOf(track);
       const instrumentId = resolveTrackSynthInstrumentId(track);
-      return { kind: 'preset', state: encodePresetState(preset.id), label: preset.name, stateType: 'raw', instrumentId };
+      const hit = getAnySynthPresetById(preset.id);
+      const savedBucket = typeof track.meta?.desktopBucket === 'string' ? track.meta.desktopBucket : null;
+      const label =
+        instrumentId === SIMULACRUM_INSTRUMENT_ID
+          ? formatSimulacrumPresetBadge(preset.name, savedBucket ?? hit?.desktopCategories?.[0], hit?.category)
+          : preset.name;
+      return { kind: 'preset', state: encodePresetState(preset.id), label, stateType: 'raw', instrumentId };
     }
     const saved = (key: string): unknown => this.host.store.get(pluginId, `track:${String(dbId)}:${key}`, track.sceneId);
     if (family === 'drum') {

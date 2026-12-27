@@ -3,6 +3,8 @@ import { getBrowserPluginStateStore } from '../browserPluginState';
 import { SURGE_INSTRUMENT_ID, useSurgeManifestForTests } from '../browserSurgePresets';
 import {
   clearWasmInstrumentManifestsForTests,
+  formatSimulacrumPresetBadge,
+  SIMULACRUM_INSTRUMENT_ID,
   unwrapPlayablePresetId,
   useWasmInstrumentManifestForTests,
   type WasmPresetManifest,
@@ -160,5 +162,103 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
       userOnly: true,
     }])) as unknown[];
     expect(afterDelete).toHaveLength(0);
+  });
+
+  it('promotes Simulacrum as default over Surge XT and formats obfuscated badges without source synth names', async () => {
+    useSurgeManifestForTests(SURGE_MANIFEST);
+    useWasmInstrumentManifestForTests(SIMULACRUM_INSTRUMENT_ID, {
+      schemaVersion: 1,
+      presets: [
+        {
+          id: 'sim_1111222233334444',
+          name: 'TUC Funk Buzzes',
+          category: 'Basses',
+          role: 'bass',
+          registers: ['Hi'],
+          desktopCategories: ['Basses-Hi'],
+          patchPath: 'patches/sim_1111222233334444.json',
+          shuffleEligible: true,
+        },
+        {
+          id: 'sim_5555666677778888',
+          name: 'Slap Snapper',
+          category: 'Basses',
+          role: 'bass',
+          registers: ['Hi'],
+          desktopCategories: ['Basses-Hi'],
+          patchPath: 'patches/sim_5555666677778888.json',
+          shuffleEligible: true,
+        },
+        {
+          id: 'sim_9999aaaabbbbcccc',
+          name: 'Sub Cavern',
+          category: 'Basses',
+          role: 'bass',
+          registers: ['Low'],
+          desktopCategories: ['Basses-Low'],
+          patchPath: 'patches/sim_9999aaaabbbbcccc.json',
+          shuffleEligible: true,
+        },
+      ],
+    });
+
+    expect(formatSimulacrumPresetBadge('TUC Funk Buzzes', 'Basses-Hi')).toBe(
+      'TUC Funk Buzzes (Basses-Hi)',
+    );
+
+    const api = loadBrowserShim<ShimApi>(() => getBrowserPluginStateStore().clearTracksAndSceneData());
+    const invoke = (method: string, args: unknown[] = []) =>
+      api.pluginHost.invoke('@signalsandsorcery/synth-generator', method, args, 'scene-1');
+
+    const engines = (await invoke('getBrowserSynthEngines')) as Array<{
+      id: string;
+      name: string;
+      isDefault: boolean;
+    }>;
+    expect(engines[0]).toMatchObject({
+      id: SIMULACRUM_INSTRUMENT_ID,
+      name: 'Simulacrum',
+      isDefault: true,
+    });
+    const surgeEngine = engines.find((e) => e.id === SURGE_INSTRUMENT_ID);
+    expect(surgeEngine?.isDefault).toBe(false);
+
+    const created = (await invoke('addTrack', [{ name: 'Funk Bass', role: 'bass' }])) as {
+      id: string;
+      dbId?: string;
+    };
+    // Write upper-register bass MIDI notes (median >= 41 -> Basses-Hi)
+    await invoke('writeMidiClip', [
+      created.id,
+      {
+        startTime: 0,
+        endTime: 4,
+        tempo: 120,
+        notes: [
+          { pitch: 48, startBeat: 0, durationBeats: 0.5, velocity: 100 },
+          { pitch: 50, startBeat: 0.5, durationBeats: 0.5, velocity: 95 },
+          { pitch: 55, startBeat: 1.0, durationBeats: 0.5, velocity: 102 },
+        ],
+      },
+    ]);
+
+    const shuffled = (await invoke('shufflePreset', [
+      created.id,
+      [],
+      { description: 'funk slap bass' },
+    ])) as { presetName: string; presetCategory: string };
+
+    expect(shuffled.presetCategory).toBe('Basses-Hi');
+    expect(['TUC Funk Buzzes (Basses-Hi)', 'Slap Snapper (Basses-Hi)']).toContain(
+      shuffled.presetName,
+    );
+    expect(shuffled.presetName).not.toMatch(/diva|serum|surge|vital/i);
+
+    const sound = (await invoke('getTrackSound', [created.dbId ?? created.id])) as {
+      instrumentId: string;
+      label: string;
+    };
+    expect(sound.instrumentId).toBe(SIMULACRUM_INSTRUMENT_ID);
+    expect(sound.label).toBe(shuffled.presetName);
   });
 });
