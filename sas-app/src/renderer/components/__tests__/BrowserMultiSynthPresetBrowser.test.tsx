@@ -133,7 +133,7 @@ describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNot
     });
   });
 
-  it('renders interactive GPLv3 & permissive open-source synthesizer notices in Settings About', () => {
+  it('renders all 9 distinct GPLv3 & permissive open-source synthesizer/FX notices with pinned commit URLs in Settings About', () => {
     const openUrl = jest.fn();
     render(<OpenSourceNoticesSection onOpenUrl={openUrl} />);
 
@@ -144,6 +144,20 @@ describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNot
 
     expect(screen.getByTestId('oss-notice-plaits-wasm').textContent).toContain('MIT');
     expect(screen.getByTestId('oss-notice-msfa-dx7-wasm').textContent).toContain('Apache-2.0');
+    expect(screen.getByTestId('oss-notice-open303-wasm').textContent).toContain('MIT');
     expect(screen.getByTestId('oss-notice-sfizz-wasm').textContent).toContain('BSD-2-Clause');
+    expect(screen.getByTestId('oss-notice-obxf-wasm').textContent).toContain('GPL-3.0-or-later');
+    expect(screen.getByTestId('oss-notice-airwindows-wasm').textContent).toContain('MIT');
+    expect(screen.getByTestId('oss-notice-cloudseed-wasm').textContent).toContain('MIT');
+    expect(screen.getByTestId('oss-notice-signalsmith-stretch-wasm').textContent).toContain('MIT');
+
+    const sourceButtons = screen.getAllByText('Corresponding Source ↗');
+    expect(sourceButtons).toHaveLength(9);
+    for (const btn of sourceButtons) {
+      fireEvent.click(btn);
+    }
+    const openedUrls = openUrl.mock.calls.map((c) => String(c[0]));
+    expect(new Set(openedUrls).size).toBe(9);
+    expect(openedUrls.every((u) => u.includes('/tree/'))).toBe(true);
   });
 });

@@ -246,6 +246,26 @@ export function BrowserWebSynthPresetPicker({
   const userPresetsForEngine = allPresetsForActiveInstrument.filter((p) => p.isUserPreset);
   const favoritesCount = allPresetsForActiveInstrument.filter((p) => p.isFavorite).length;
 
+  const duplicatePresetNames = (() => {
+    const counts = new Map<string, number>();
+    for (const p of allPresetsForActiveInstrument) {
+      counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [name, count] of counts) {
+      if (count > 1) dups.add(name);
+    }
+    return dups;
+  })();
+
+  const formatPresetDisplayName = (presetId: string, name: string): string => {
+    if (!duplicatePresetNames.has(name)) return name;
+    const stripped = presetId
+      .replace(/^[a-z0-9_-]+:/i, '')
+      .replace(/^(factory|starter|third_party)\//i, '');
+    return stripped ? `${name} (${stripped})` : name;
+  };
+
   const handlePresetChange = async (nextPresetId: string): Promise<void> => {
     const invoke = window.electronAPI?.pluginHost?.invoke;
     if (typeof invoke !== 'function' || !activeTrack) return;
@@ -467,7 +487,7 @@ export function BrowserWebSynthPresetPicker({
             <optgroup label="MY PRESETS">
               {userPresetsForEngine.map((up) => (
                 <option key={up.id} value={up.id}>
-                  [User · {up.category}] {up.name}
+                  [User · {up.category}] {formatPresetDisplayName(up.id, up.name)}
                 </option>
               ))}
             </optgroup>
@@ -477,7 +497,7 @@ export function BrowserWebSynthPresetPicker({
                 <optgroup key={category} label={category.toUpperCase()}>
                   {getSurgePresets(category).map((preset) => (
                     <option key={preset.id} value={preset.id}>
-                      [{preset.displayCategory}] {preset.name}
+                      [{preset.displayCategory}] {formatPresetDisplayName(preset.id, preset.name)}
                     </option>
                   ))}
                 </optgroup>
@@ -487,7 +507,7 @@ export function BrowserWebSynthPresetPicker({
                   <optgroup key={category} label={category.toUpperCase()}>
                     {getWebSynthPresets(category).map((preset) => (
                       <option key={preset.id} value={preset.id}>
-                        [{preset.category}] {preset.name}
+                        [{preset.category}] {formatPresetDisplayName(preset.id, preset.name)}
                       </option>
                     ))}
                   </optgroup>
@@ -503,7 +523,7 @@ export function BrowserWebSynthPresetPicker({
                       .filter((p) => !p.isUserPreset)
                       .map((preset) => (
                         <option key={preset.id} value={preset.id}>
-                          [{preset.category}] {preset.name}
+                          [{preset.category}] {formatPresetDisplayName(preset.id, preset.name)}
                         </option>
                       ))}
                   </optgroup>
@@ -642,6 +662,7 @@ export function BrowserWebSynthPresetPicker({
               filteredBrowserPresets.slice(0, 200).map((preset) => {
                 const isCurrent = preset.id === resolvedId;
                 const isRenaming = renamingId === preset.id;
+                const displayName = formatPresetDisplayName(preset.id, preset.name);
                 return (
                   <div
                     key={preset.id}
@@ -652,7 +673,7 @@ export function BrowserWebSynthPresetPicker({
                   >
                     <button
                       type="button"
-                      aria-label={`Favorite ${preset.name}`}
+                      aria-label={`Favorite ${displayName}`}
                       data-testid={`web-synth-fav-${preset.id}`}
                       onClick={() => toggleFavoriteSynthPreset(preset.id)}
                       className={`text-xs shrink-0 ${preset.isFavorite ? 'text-amber-400' : 'text-sas-muted hover:text-sas-text'}`}
@@ -692,14 +713,14 @@ export function BrowserWebSynthPresetPicker({
                         className="flex-1 text-left truncate min-w-0"
                       >
                         <span className="text-[10px] text-sas-muted mr-1.5">[{preset.category}]</span>
-                        <span className={isCurrent ? 'font-medium' : ''}>{preset.name}</span>
+                        <span className={isCurrent ? 'font-medium' : ''}>{displayName}</span>
                       </button>
                     )}
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        aria-label={`Audition ${preset.name}`}
+                        aria-label={`Audition ${displayName}`}
                         onClick={() => {
                           void handlePreview(preset.id);
                         }}
