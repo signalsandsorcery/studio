@@ -4,6 +4,7 @@ import { clipLength } from './browserLoopWindow';
 import { clipLoopBeats, usesGrimoire } from './browserGrimoireControl';
 import { offlineVoice } from './browserGrimoireSampler';
 import { renderSurgeOffline } from './browserSurgeSynth';
+import { renderWasmInstrumentOffline } from './browserWasmSynth';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import { playWebSynthNote } from './browserPolySynth';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
@@ -89,10 +90,14 @@ export async function renderRinging(
   const rings = written !== null && written.length <= MOST_NOTES;
   const most = rings ? Math.round(ringSeconds * rate) : 0;
   const loopBeats = rings ? bar * Math.ceil((((frames + most) / rate + 1) * bpm) / 60 / bar) : input.loopBeats ?? 0;
-  if (voice.surgePresetId) {
-    const rendered = await renderSurgeOffline(voice.surgePresetId, {
-      rate, bpm, bar, frames, most, loopBeats, notes: rings ? written : notes,
-    });
+  if (voice.surgePresetId || voice.wasmPresetId) {
+    const rendered = voice.surgePresetId
+      ? await renderSurgeOffline(voice.surgePresetId, {
+          rate, bpm, bar, frames, most, loopBeats, notes: rings ? written : notes,
+        })
+      : await renderWasmInstrumentOffline(voice.wasmPresetId!, {
+          rate, bpm, bar, frames, most, loopBeats, notes: rings ? written : notes,
+        });
     const part = (from: number, to: number): AudioBuffer => {
       const buffer = new AudioBuffer({ numberOfChannels: 2, sampleRate: rate, length: to - from });
       buffer.copyToChannel(rendered.left.subarray(from, to), 0);

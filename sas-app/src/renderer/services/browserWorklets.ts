@@ -10,3 +10,4 @@ export const RECORDER_WORKLET = `${PAGE_HOME}recorder/worklet.js?v=c8b292ce`;
 export const SURGE_ENGINE_WORKLET = `${PAGE_HOME}surge/plugins/surge_headless.worklet.mjs`;
 export const SURGE_WORKLET = `${PAGE_HOME}surge/worklet.js?v=813cf233`;
 export const TRACK_RENDER = `${PAGE_HOME}track-render/render.js?v=4739d171`;
+export const WASM_INSTRUMENT_WORKLET = `${PAGE_HOME}instruments/worklet.js?v=de9b5d33`;

@@ -79,6 +79,7 @@ async function startBrowserStudio() {
     initGrimoire().catch(() => console.warn('Grimoire WASM unavailable:', grimoireLoadError())),
     initSamplerCatalog(),
     initSurgeCatalog().catch(() => false),
+    import('./services/browserWasmInstruments').then((m) => m.initWasmInstrumentCatalogs()).catch(() => []),
   ])]);
   try {
     await import('./main');
