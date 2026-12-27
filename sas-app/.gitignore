@@ -8,6 +8,8 @@ public/loop-web/*.wasm
 public/loop-web/loop_web.json
 public/fx-rack/*.wasm
 public/fx-rack/fx_rack.json
+public/instruments/*/
+public/effects/*/
 dist/
 dist-electron/
 release/

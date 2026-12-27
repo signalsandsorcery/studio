@@ -119,7 +119,9 @@ export interface WasmManifestEntry {
   category: string;
   folder?: string;
   role: string;
-  fxpPath: string;
+  fxpPath?: string;
+  sfzPath?: string;
+  presetPath?: string;
   sha256?: string;
   sizeBytes?: number;
   requiredAssets?: string[];
@@ -1045,10 +1047,14 @@ export async function fetchWasmInstrumentPresetData(
   if (!entry) {
     throw new Error(`Unknown ${spec.name} preset: ${presetId}`);
   }
+  const relPath = entry.fxpPath ?? entry.sfzPath ?? entry.presetPath;
+  if (!relPath) {
+    throw new Error(`Missing patch path for ${spec.name} preset: ${presetId}`);
+  }
   const assetMeta = cat.manifest.assets ?? {};
   const required = Array.isArray(entry.requiredAssets) ? entry.requiredAssets : [];
   const [presetBytes, ...assetBytes] = await Promise.all([
-    fetchVerifiedWasmInstrumentBlob(spec, entry.fxpPath, entry.sha256, opts),
+    fetchVerifiedWasmInstrumentBlob(spec, relPath, entry.sha256, opts),
     ...required.map((assetPath) =>
       fetchVerifiedWasmInstrumentBlob(spec, assetPath, assetMeta[assetPath]?.sha256, opts),
     ),
