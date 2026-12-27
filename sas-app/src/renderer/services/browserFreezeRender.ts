@@ -66,24 +66,6 @@ export async function renderRinging(
     throw Error('This scene is too long to freeze in the browser. Shorten it, then try again.');
   }
   const voice = await offlineVoice(input);
-  if (!usesGrimoire()) {
-    // The standalone development build only ships the Web Audio synth.
-    const { synth } = voice;
-    if (!synth || input.pluginId?.includes('drum')) throw Error('Sampler unavailable');
-    const ctx = new OfflineAudioContext(2, frames, rate);
-    const end = notes.reduce((value, note) => Math.max(value, note.startBeat + note.durationBeats), bar);
-    const loop = Math.ceil(end / bar) * bar;
-    for (let offset = 0; offset < (scene.bars ?? 4) * bar; offset += loop) {
-      for (const note of notes) {
-        playWebSynthNote({
-          ctx, out: ctx.destination, preset: synth, midiNote: note.pitch, velocity: note.velocity,
-          when: (offset + note.startBeat) * 60 / bpm, durationSec: Math.max(0.05, note.durationBeats * 60 / bpm),
-        });
-      }
-    }
-    return { loop: await renderOffline(ctx) };
-  }
-
   // Each round of the clip is written out, so that the scene can end while its last notes go on.
   const written = ringSeconds > 0 ? rounds(notes, clipLength(notes, input.loopBeats, bar), barsToQn(scene.bars ?? 4, scene.timeSignature)) : null;
   // More notes than the engine takes at once: the scene as before, without its ring.
@@ -105,6 +87,23 @@ export async function renderRinging(
       return buffer;
     };
     return { loop: part(0, frames), ...(rendered.heard > frames && most > 0 ? { ring: part(frames, rendered.heard) } : {}) };
+  }
+  if (!usesGrimoire()) {
+    // The standalone development build only ships the Web Audio synth.
+    const { synth } = voice;
+    if (!synth || input.pluginId?.includes('drum')) throw Error('Sampler unavailable');
+    const ctx = new OfflineAudioContext(2, frames, rate);
+    const end = notes.reduce((value, note) => Math.max(value, note.startBeat + note.durationBeats), bar);
+    const loop = Math.ceil(end / bar) * bar;
+    for (let offset = 0; offset < (scene.bars ?? 4) * bar; offset += loop) {
+      for (const note of notes) {
+        playWebSynthNote({
+          ctx, out: ctx.destination, preset: synth, midiNote: note.pitch, velocity: note.velocity,
+          when: (offset + note.startBeat) * 60 / bpm, durationSec: Math.max(0.05, note.durationBeats * 60 / bpm),
+        });
+      }
+    }
+    return { loop: await renderOffline(ctx) };
   }
   return makeTrack({ ...voice, rate, bpm, bar, frames, most, loopBeats, notes: rings ? written : notes }, (left, right, heard) => {
     const part = (from: number, to: number): AudioBuffer => {

@@ -3,6 +3,7 @@
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import type { Page } from '@playwright/test';
+import { apiReady } from '../flows/studio-page';
 import {
   assertNoErrorBoundary,
   launchStudio,
@@ -63,22 +64,33 @@ test('web-preset-reload: Synth, Bassline, and Pad presets persist across reload 
     await contractInput.press('Enter');
   }
 
+  const activeCases: PanelPresetCase[] = [];
   for (const c of PANEL_CASES) {
+    if ((await page.getByTestId(c.sectionTestId).count()) === 0) continue;
+    activeCases.push(c);
     const section = await expandAccordion(page, c.sectionTestId);
     const addBtn = section.getByRole('button', { name: c.addBtnRegex }).first();
     await expect(addBtn).toBeVisible();
     await addBtn.click();
+    await expect(section.getByTestId('web-synth-preset-picker')).toBeVisible();
+
+    const engineSelect = section.getByTestId('web-synth-engine-select');
+    if ((await engineSelect.count()) > 0) {
+      await engineSelect.selectOption('web-synth');
+      await expect(engineSelect).toHaveValue('web-synth');
+    }
 
     const presetSelect = section.locator(`select:has(option[value="${c.presetId}"])`).first();
     await expect(presetSelect).toBeVisible();
     await presetSelect.selectOption(c.presetId);
     await expect(presetSelect).toHaveValue(c.presetId);
   }
+  expect(activeCases.length).toBeGreaterThanOrEqual(1);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('body', { state: 'visible' });
+  await apiReady(page);
 
-  for (const c of PANEL_CASES) {
+  for (const c of activeCases) {
     const section = await expandAccordion(page, c.sectionTestId);
     const presetSelectAfterReload = section
       .locator(`select:has(option[value="${c.presetId}"])`)

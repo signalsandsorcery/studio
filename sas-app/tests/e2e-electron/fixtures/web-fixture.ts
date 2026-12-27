@@ -149,7 +149,7 @@ export const test = base.extend<WebFixtures, { policyLines: void }>({
     await page.waitForFunction(
       () => {
         const txt = (document.body?.innerText || '').toUpperCase();
-        return txt.includes('SCENES') && txt.includes('DRUMS') && txt.includes('LOOPS');
+        return txt.includes('SCENES') && txt.includes('DRUMS') && (txt.includes('SYNTHS') || txt.includes('LOOPS'));
       },
       { timeout: 30000 },
     );

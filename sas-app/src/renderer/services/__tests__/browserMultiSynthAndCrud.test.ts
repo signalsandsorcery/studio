@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { getBrowserPluginStateStore } from '../browserPluginState';
 import { SURGE_INSTRUMENT_ID, useSurgeManifestForTests } from '../browserSurgePresets';
@@ -160,5 +163,210 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
       userOnly: true,
     }])) as unknown[];
     expect(afterDelete).toHaveLength(0);
+  });
+
+  it('keeps instrumentId, presetId, and getTrackSound synchronized across preset picker updateTrack and Undo/Redo', async () => {
+    useSurgeManifestForTests(SURGE_MANIFEST);
+    useWasmInstrumentManifestForTests('open303-wasm', OPEN303_MANIFEST);
+    useWasmInstrumentManifestForTests('plaits-wasm', PLAITS_MANIFEST);
+    const api = loadBrowserShim<ShimApi>(() => getBrowserPluginStateStore().clearTracksAndSceneData());
+    const bassPlugin = '@signalsandsorcery/bass-generator';
+    const invoke = (method: string, args: unknown[] = []) => api.pluginHost.invoke(bassPlugin, method, args, 'scene-1');
+
+    const created = (await invoke('createTrack', [{ name: 'Acid Bass', role: 'bass' }])) as { id: string };
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: SURGE_INSTRUMENT_ID,
+      label: 'Attacky',
+    });
+
+    // 1. Switch engine from Surge XT -> Open303
+    await invoke('setTrackInstrument', [created.id, 'open303-wasm']);
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'open303-wasm',
+      label: 'Classic Squelch',
+    });
+
+    // 2. Select another Open303 preset via updateTrack (as BrowserWebSynthPresetPicker does)
+    await invoke('updateTrack', [created.id, { meta: { presetId: 'open303:acid/deep-sub-303' } }]);
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'open303-wasm',
+      label: 'Deep Sub 303',
+    });
+
+    // 3. Switch engine from Open303 -> Plaits via updateTrack presetId alone (verifies inferred instrumentId sync)
+    await invoke('updateTrack', [created.id, { meta: { presetId: 'plaits:fm/glass-lead' } }]);
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'plaits-wasm',
+      label: 'Glass Lead',
+    });
+    const trackNow = getBrowserPluginStateStore().getTrackInfo(bassPlugin, created.id, 'scene-1');
+    expect(trackNow?.meta?.instrumentId).toBe('plaits-wasm');
+
+    // 4. Undo steps cleanly restore Open303 ("Deep Sub 303") -> Open303 ("Classic Squelch") -> Surge XT ("Attacky")
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'open303-wasm',
+      label: 'Deep Sub 303',
+    });
+    expect(getBrowserPluginStateStore().getTrackInfo(bassPlugin, created.id, 'scene-1')?.meta?.instrumentId).toBe('open303-wasm');
+
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'open303-wasm',
+      label: 'Classic Squelch',
+    });
+
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: SURGE_INSTRUMENT_ID,
+      label: 'Attacky',
+    });
+    expect(getBrowserPluginStateStore().getTrackInfo(bassPlugin, created.id, 'scene-1')?.meta?.instrumentId).toBeUndefined();
+
+    // 5. Redo restores Open303 ("Classic Squelch")
+    expect(await api.undo.redo()).toMatchObject({ label: 'Change sound' });
+    expect(await invoke('getTrackSound', [created.id])).toMatchObject({
+      instrumentId: 'open303-wasm',
+      label: 'Classic Squelch',
+    });
+  });
+
+  it('delivers every downbeat note across 10 fractional-BPM loop wraps in public/instruments/worklet.js without drops', async () => {
+    const workletSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../../../public/instruments/worklet.js'),
+      'utf8',
+    );
+    const midiEvents: Array<{ frame: number; status: number; d1: number; d2: number }> = [];
+    let registeredClass: (new (opts: { processorOptions: Record<string, unknown> }) => {
+      port: { onmessage?: (e: { data: unknown }) => void; postMessage: (msg: unknown) => void };
+      process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+    }) | null = null;
+
+    let simCurrentFrame = 0;
+    const heapBuffer = new ArrayBuffer(65536);
+    const heapU8 = new Uint8Array(heapBuffer);
+    const heapF32 = new Float32Array(heapBuffer);
+    let nextAlloc = 256;
+
+    const sandbox: Record<string, unknown> = {
+      sampleRate: 48000,
+      get currentFrame() {
+        return simCurrentFrame;
+      },
+      Uint8Array,
+      Float32Array,
+      Int16Array,
+      Map,
+      Set,
+      Math,
+      Number,
+      Array,
+      Error,
+      WebAssembly: {
+        Instance: class {
+          exports = {};
+        },
+      },
+      AudioWorkletProcessor: class {
+        port = {
+          onmessage: undefined as ((e: { data: unknown }) => void) | undefined,
+          postMessage: (_msg: unknown) => undefined,
+        };
+      },
+      registerProcessor: (_name: string, cls: typeof registeredClass) => {
+        registeredClass = cls;
+      },
+      globalThis: {
+        webInstruments: {
+          'test-wasm': {
+            abi: 0x46574901,
+            create: async () => ({
+              HEAPU8: heapU8,
+              HEAPF32: heapF32,
+              _wasm_synth_get_block_size: () => 32,
+              _wasm_synth_create: () => 1,
+              _wasm_synth_destroy: () => undefined,
+              _wasm_synth_stage_asset: () => 1,
+              _wasm_synth_refresh_assets: () => undefined,
+              _wasm_synth_set_polyphony: () => undefined,
+              _wasm_synth_load_preset: () => 1,
+              _wasm_synth_midi_event: (_h: number, status: number, d1: number, d2: number) => {
+                midiEvents.push({ frame: simCurrentFrame, status, d1, d2 });
+              },
+              _wasm_synth_process_32: (_h: number, outL: number, outR: number) => {
+                for (let i = 0; i < 32; i++) {
+                  heapF32[(outL >> 2) + i] = 0.25;
+                  heapF32[(outR >> 2) + i] = 0.25;
+                }
+              },
+              _malloc: (n: number) => {
+                const ptr = nextAlloc;
+                nextAlloc += Math.ceil(n / 16) * 16;
+                return ptr;
+              },
+              _free: () => undefined,
+            }),
+          },
+        },
+      },
+    };
+
+    vm.runInNewContext(workletSrc, sandbox);
+    expect(registeredClass).not.toBeNull();
+
+    const messages: Array<Record<string, unknown>> = [];
+    const proc = new registeredClass!({
+      processorOptions: {
+        instrumentId: 'test-wasm',
+        module: {},
+        presetBytes: new Uint8Array([1, 2, 3, 4]),
+        assets: [],
+        polyphony: 8,
+      },
+    });
+    proc.port.postMessage = (msg: unknown) => {
+      messages.push(msg as Record<string, unknown>);
+    };
+
+    await new Promise((r) => setTimeout(r, 10));
+    expect(messages.some((m) => m.type === 'ready')).toBe(true);
+
+    // Fractional loopFrames = 97631.4 frames (tests exact boundary where (relEnd - 1) / loopFrames < 1 while relEnd / loopFrames >= 1)
+    const fractionalBpm = (48000 * 60 * 4) / 97631.4;
+    proc.port.onmessage!({
+      data: {
+        type: 'plan',
+        revision: 1,
+        bpm: fractionalBpm,
+        barBeats: 4,
+        loopBeats: 4,
+        notes: [{ pitch: 60, velocity: 0.9, startBeat: 0, durationBeats: 1 }],
+      },
+    });
+    expect(messages.some((m) => m.type === 'prepared' && m.revision === 1 && m.ok === true)).toBe(true);
+
+    proc.port.onmessage!({
+      data: {
+        type: 'launch',
+        revision: 1,
+        frame: 0,
+        beat: 0,
+        tempoOnly: false,
+      },
+    });
+
+    // Render 10 full 1-bar cycles (~976,314 frames) in 128-frame Web Audio quanta
+    const totalQuanta = Math.floor((97631.4 * 10) / 128);
+    const outL = new Float32Array(128);
+    const outR = new Float32Array(128);
+    for (let q = 0; q < totalQuanta; q++) {
+      simCurrentFrame = q * 128;
+      proc.process([], [[outL, outR]]);
+    }
+
+    const noteOns = midiEvents.filter((e) => e.status === 0x90 && e.d1 === 60);
+    const noteOffs = midiEvents.filter((e) => e.status === 0x80 && e.d1 === 60);
+    expect(noteOns).toHaveLength(10);
+    expect(noteOffs).toHaveLength(10);
   });
 });

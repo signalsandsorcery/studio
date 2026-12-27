@@ -40,8 +40,8 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
       presetCount?: number;
     }>;
 
-    const bassPreset = presets.find((p) => p.category === 'bass');
-    const keysPreset = presets.find((p) => p.category === 'keys');
+    const bassPreset = presets.find((p) => p.category.toLowerCase().startsWith('bass'));
+    const keysPreset = presets.find((p) => p.category.toLowerCase().startsWith('key'));
 
     const previewBass = bassPreset
       ? ((await api.pluginHost.invoke(synthPid, 'previewPreset', [bassPreset.id])) as { success?: boolean; presetId?: string | null })
@@ -109,14 +109,21 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
   });
 
   expect(result.supported).toBe(true);
-  expect(result.categories).toEqual(['bass', 'lead', 'pad', 'keys', 'arp', 'ensemble']);
-  expect(result.presetCount).toBe(18);
-  expect(result.distinctPresetIds).toBe(18);
-  expect(result.instruments?.[0]).toMatchObject({
+  const webPoly = result.instruments?.find((i) => i.pluginId === 'web-synth');
+  expect(webPoly).toMatchObject({
     pluginId: 'web-synth',
     name: 'Web Poly Synth',
     presetCount: 18,
   });
+  if (result.instruments?.[0]?.pluginId === 'Surge XT') {
+    expect(result.categories).toEqual(expect.arrayContaining(['Basses', 'Leads', 'Pads', 'Keys']));
+    expect(result.presetCount).toBeGreaterThanOrEqual(600);
+    expect(result.distinctPresetIds).toBe(result.presetCount);
+  } else {
+    expect(result.categories).toEqual(['bass', 'lead', 'pad', 'keys', 'arp', 'ensemble']);
+    expect(result.presetCount).toBe(18);
+    expect(result.distinctPresetIds).toBe(18);
+  }
   expect(result.previewBassOk).toBe(true);
   expect(result.auditionKeysOk).toBe(true);
   expect(result.zeroTrackMaxRms).toBe(0);

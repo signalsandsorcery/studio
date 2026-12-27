@@ -384,7 +384,7 @@ class WasmInstrumentSynthProcessor extends AudioWorkletProcessor {
     const relStart = Math.max(0, blockStart - this.anchorFrame);
     const relEnd = blockEnd - this.anchorFrame;
     const startCycle = Math.floor((this.anchorBeat * fpb + relStart) / loopFrames);
-    const endCycle = Math.floor((this.anchorBeat * fpb + relEnd - 1) / loopFrames);
+    const endCycle = Math.floor((this.anchorBeat * fpb + relEnd) / loopFrames);
     const events = plan.events;
     const room = this.room;
     const handle = this.handle;

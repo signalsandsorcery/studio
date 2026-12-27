@@ -9,7 +9,7 @@
  * and create/rename/delete saved user presets.
  * Strictly gated on browser audio engine presence so Electron UI is 100% untouched.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   WEB_SYNTH_CATEGORIES,
   getWebSynthPresetById,
@@ -76,6 +76,7 @@ export function BrowserWebSynthPresetPicker({
   const [previewing, setPreviewing] = useState(false);
   const [shuffling, setShuffling] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const pendingEngineSwitchRef = useRef<Promise<void> | null>(null);
 
   // Category & Preset CRUD Browser state
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -285,19 +286,29 @@ export function BrowserWebSynthPresetPicker({
           : t,
       ),
     );
-    try {
-      await invoke(pluginId, 'setTrackInstrument', [activeTrack.id, nextInstrumentId], activeSceneId);
-    } catch {
-      // Fallback for mocked test hosts that only implement updateTrack
+    const op = (async () => {
       try {
-        await invoke(
-          pluginId,
-          'updateTrack',
-          [activeTrack.id, { meta: { instrumentId: nextInstrumentId, presetId: nextPresetId } }],
-          activeSceneId,
-        );
+        await invoke(pluginId, 'setTrackInstrument', [activeTrack.id, nextInstrumentId], activeSceneId);
       } catch {
-        // Non-fatal
+        // Fallback for mocked test hosts that only implement updateTrack
+        try {
+          await invoke(
+            pluginId,
+            'updateTrack',
+            [activeTrack.id, { meta: { instrumentId: nextInstrumentId, presetId: nextPresetId } }],
+            activeSceneId,
+          );
+        } catch {
+          // Non-fatal
+        }
+      }
+    })();
+    pendingEngineSwitchRef.current = op;
+    try {
+      await op;
+    } finally {
+      if (pendingEngineSwitchRef.current === op) {
+        pendingEngineSwitchRef.current = null;
       }
     }
   };
@@ -307,6 +318,9 @@ export function BrowserWebSynthPresetPicker({
     if (typeof invoke !== 'function' || !activeTrack) return;
     setShuffling(true);
     try {
+      if (pendingEngineSwitchRef.current) {
+        await pendingEngineSwitchRef.current;
+      }
       const catArg =
         activeCategory !== 'ALL' && activeCategory !== 'Favorites' && activeCategory !== 'My Presets'
           ? { category: activeCategory }

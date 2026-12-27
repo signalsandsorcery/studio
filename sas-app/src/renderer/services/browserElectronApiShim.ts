@@ -4378,15 +4378,15 @@ function createBrowserElectronAPI() {
           const presetId = unwrapPlayablePresetId(rawPresetId) ?? rawPresetId;
           const ctx = audioEngine.ensureContext();
           const out = ctx?.destination ?? null;
+          if (ctx && presetId && isWasmInstrumentPresetId(presetId)) {
+            const resolvedId = await auditionWasmInstrumentPreset(ctx, presetId);
+            return { success: true, presetId: rawPresetId ?? resolvedId };
+          }
+          if (ctx && isSurgeAvailable() && (isSurgePresetId(presetId) || (!presetId && usesGrimoire()) || (usesGrimoire() && !getWebSynthPresetById(presetId)))) {
+            const resolvedId = await auditionSurgePreset(ctx, presetId);
+            return { success: true, presetId: rawPresetId ?? resolvedId };
+          }
           if (usesGrimoire() && ctx) {
-            if (presetId && isWasmInstrumentPresetId(presetId)) {
-              const resolvedId = await auditionWasmInstrumentPreset(ctx, presetId);
-              return { success: true, presetId: rawPresetId ?? resolvedId };
-            }
-            if (isSurgePresetId(presetId) || (isSurgeAvailable() && !getWebSynthPresetById(presetId))) {
-              const resolvedId = await auditionSurgePreset(ctx, presetId);
-              return { success: true, presetId: rawPresetId ?? resolvedId };
-            }
             await auditionGrimoire(ctx, presetId);
             return { success: true, presetId: rawPresetId ?? getWebSynthPresetById(presetId)?.id ?? null };
           }
