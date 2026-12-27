@@ -32,6 +32,7 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb'
 
 /** The instrument's id: the built-in Web Audio fallback synth. */
 export const WEB_SYNTH_ID = 'web-synth';
+export const OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT = 'sas:open-web-synth-preset-browser';
 const STATE_FORMAT = 'sas-web-synth';
 
 /** Which kind of sound a panel's tracks have, as on Desktop (main/tools/lib/track-sound-context.ts). */
@@ -141,6 +142,7 @@ interface TrackSoundHost {
 
 const METHODS = new Set([
   'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
+  'getTrackInstrument', 'showInstrumentEditor', 'hideInstrumentEditor',
   'loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'setTrackInstrument',
 ]);
 
@@ -179,6 +181,33 @@ export class BrowserTrackSound {
     switch (method) {
       case 'getTrackPlugins': return this.plugins(args[0]);
       case 'getTrackSound': return this.sound(pluginId, args[0]);
+      case 'getTrackInstrument': {
+        const track = this.track(args[0]);
+        if (!track || soundFamily(track.pluginId) !== 'synth') return null;
+        const instId = resolveTrackSynthInstrumentId(track);
+        const defaultInstId = isSurgeAvailable() ? SURGE_INSTRUMENT_ID : WEB_SYNTH_ID;
+        if (instId === defaultInstId) return null;
+        const wasmSpec = getWasmInstrumentSpec(instId);
+        return {
+          id: instId,
+          pluginId: instId,
+          name: instId === SURGE_INSTRUMENT_ID ? 'Surge XT' : wasmSpec ? wasmSpec.name : 'Web Poly Synth',
+          manufacturer: instId === SURGE_INSTRUMENT_ID ? 'Surge Synth Team' : wasmSpec ? wasmSpec.manufacturer : 'Signals & Sorcery',
+          type: 'synth',
+          category: 'Synth',
+          format: instId === WEB_SYNTH_ID ? 'web-audio' : 'wasm',
+          isDefault: false,
+          missing: false,
+        };
+      }
+      case 'showInstrumentEditor':
+      case 'hideInstrumentEditor': {
+        const track = this.ownedTrack(pluginId, args[0]);
+        if (soundFamily(track.pluginId) !== 'synth') return unavailable('Plug-in windows');
+        const open = method === 'showInstrumentEditor';
+        this.emitOpenPresetBrowser(pluginId, track.id, open, 'editor');
+        return undefined;
+      }
       case 'getPluginState':
       case 'getRawPluginState': return encodePresetState(presetOf(this.synthTrack(pluginId, args[0], args[1])).id);
       case 'setPluginState':
@@ -238,6 +267,22 @@ export class BrowserTrackSound {
       return made;
     });
     if (step) this.host.changed(method, step);
+    this.emitOpenPresetBrowser(pluginId, trackId, true, 'switch');
+  }
+
+  private emitOpenPresetBrowser(
+    pluginId: string,
+    trackId: string,
+    open: boolean,
+    source: 'editor' | 'switch',
+  ): void {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+          detail: { pluginId, trackId, open, source },
+        }),
+      );
+    }
   }
 
   /** The track as it is before a call that gives it a new sound, for `recordChange`. Not for a panel's replay. */

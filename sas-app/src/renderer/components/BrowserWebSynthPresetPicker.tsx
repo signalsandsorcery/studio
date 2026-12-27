@@ -17,6 +17,7 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { isBrowserAudioActive } from '../services/browserConnectionStatus';
+import { OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT } from '../services/browserTrackSound';
 import {
   getSurgeCategories,
   getSurgePresetById,
@@ -77,6 +78,7 @@ export function BrowserWebSynthPresetPicker({
   const [shuffling, setShuffling] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const pendingEngineSwitchRef = useRef<Promise<void> | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
 
   // Category & Preset CRUD Browser state
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -132,6 +134,39 @@ export function BrowserWebSynthPresetPicker({
       window.removeEventListener('sas:browser-plugin-tracks-changed', onTracksChanged);
     };
   }, [eligible, isExpanded, pluginId, refreshTracks]);
+
+  useEffect(() => {
+    if (!eligible) return;
+    const onOpenPresetBrowser = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          pluginId?: string;
+          trackId?: string;
+          open?: boolean;
+          source?: 'editor' | 'switch';
+        }>
+      ).detail;
+      if (detail?.pluginId && detail.pluginId !== pluginId) return;
+      if (detail?.source === 'switch' && pendingEngineSwitchRef.current !== null) return;
+      if (typeof detail?.trackId === 'string' && detail.trackId) {
+        setSelectedTrackId(detail.trackId);
+      }
+      const nextOpen = detail?.open !== false;
+      setBrowserOpen(nextOpen);
+      if (nextOpen) {
+        setActiveCategory('ALL');
+        setSearchQuery('');
+        void refreshTracks();
+        if (typeof pickerRef.current?.scrollIntoView === 'function') {
+          pickerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    };
+    window.addEventListener(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, onOpenPresetBrowser);
+    return () => {
+      window.removeEventListener(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, onOpenPresetBrowser);
+    };
+  }, [eligible, pluginId, refreshTracks]);
 
   const activeTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
   const rawPresetId =
@@ -421,6 +456,7 @@ export function BrowserWebSynthPresetPicker({
 
   return (
     <div
+      ref={pickerRef}
       data-testid="web-synth-preset-picker"
       className="mx-2 mb-2 px-2.5 py-2 rounded-sm border border-sas-border/60 bg-sas-surface/70 space-y-2 text-xs min-w-0"
     >

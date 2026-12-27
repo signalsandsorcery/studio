@@ -7,7 +7,16 @@ import { familyFromPluginId } from '../../../main/tools/lib/track-sound-context'
 import { getWebSynthPresets } from '../../../shared/audio/webSynthPresets';
 import type { PluginSynthInfo, TrackSoundSnapshot } from '../../../shared/types/plugin-sdk.types';
 import { getBrowserPluginStateStore } from '../browserPluginState';
-import { decodePresetState, encodePresetState, soundFamily } from '../browserTrackSound';
+import {
+  clearWasmInstrumentManifestsForTests,
+  useWasmInstrumentManifestForTests,
+} from '../browserWasmInstruments';
+import {
+  decodePresetState,
+  encodePresetState,
+  OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT,
+  soundFamily,
+} from '../browserTrackSound';
 import { loadBrowserShim } from './loadBrowserShim';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
@@ -205,6 +214,84 @@ describe('Web: a track names its instrument and its sound', () => {
     for (const panel of ['synth', 'bass', 'ensemble', 'arp', 'pad', 'drum', 'instrument', 'loops', 'stems', 'toString']) {
       const id = `@signalsandsorcery/${panel}-generator`;
       expect([id, soundFamily(id)]).toEqual([id, familyFromPluginId(id)]);
+    }
+  });
+
+  it('reports non-default Web Wasm synths via getTrackInstrument and opens the Web preset browser via showInstrumentEditor', async () => {
+    clearWasmInstrumentManifestsForTests();
+    useWasmInstrumentManifestForTests('plaits-wasm', {
+      schemaVersion: 1,
+      assets: {},
+      presets: [
+        {
+          id: 'lead/bright-va',
+          name: 'Bright VA',
+          category: 'Lead',
+          role: 'lead',
+          fxpPath: 'lead/bright-va.json',
+          shuffleEligible: true,
+        },
+      ],
+    });
+    try {
+      const { call, add } = open();
+      const id = await add();
+      expect(await call('getTrackInstrument', [id])).toBeNull();
+
+      const received: Array<{ pluginId?: string; trackId?: string; open?: boolean; source?: string }> = [];
+      const listener = (ev: Event) => {
+        received.push((ev as CustomEvent).detail);
+      };
+      window.addEventListener(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, listener);
+      try {
+        await call('setTrackInstrument', [id, 'plaits-wasm']);
+        expect(await call('getTrackInstrument', [id])).toMatchObject({
+          id: 'plaits-wasm',
+          pluginId: 'plaits-wasm',
+          name: 'Plaits 16-Model Synth',
+          type: 'synth',
+          category: 'Synth',
+          format: 'wasm',
+          isDefault: false,
+          missing: false,
+        });
+        expect(received.at(-1)).toEqual({
+          pluginId: SYNTH,
+          trackId: id,
+          open: true,
+          source: 'switch',
+        });
+
+        expect(await call('showInstrumentEditor', [id])).toBeUndefined();
+        expect(received.at(-1)).toEqual({
+          pluginId: SYNTH,
+          trackId: id,
+          open: true,
+          source: 'editor',
+        });
+
+        expect(await call('hideInstrumentEditor', [id])).toBeUndefined();
+        expect(received.at(-1)).toEqual({
+          pluginId: SYNTH,
+          trackId: id,
+          open: false,
+          source: 'editor',
+        });
+
+        await expect(call('showInstrumentEditor', [id], BASS)).rejects.toMatchObject({ code: 'NOT_OWNED' });
+        const drumId = await add(DRUMS);
+        await expect(call('showInstrumentEditor', [drumId], DRUMS)).rejects.toMatchObject({
+          code: 'NOT_IMPLEMENTED',
+          message: expect.stringContaining('Plug-in windows: not available in Web Studio'),
+        });
+
+        await call('setTrackInstrument', [id, 'web-synth']);
+        expect(await call('getTrackInstrument', [id])).toBeNull();
+      } finally {
+        window.removeEventListener(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, listener);
+      }
+    } finally {
+      clearWasmInstrumentManifestsForTests();
     }
   });
 });

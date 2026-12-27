@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserWebSynthPresetPicker } from '../BrowserWebSynthPresetPicker';
 import { OpenSourceNoticesSection } from '../Settings/OpenSourceNoticesSection';
 import { BrowserPluginStateStore } from '../../services/browserPluginState';
+import { OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT } from '../../services/browserTrackSound';
 import { SURGE_INSTRUMENT_ID, useSurgeManifestForTests } from '../../services/browserSurgePresets';
 import {
   clearWasmInstrumentManifestsForTests,
@@ -159,5 +160,58 @@ describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNot
     const openedUrls = openUrl.mock.calls.map((c) => String(c[0]));
     expect(new Set(openedUrls).size).toBe(9);
     expect(openedUrls.every((u) => u.includes('/tree/'))).toBe(true);
+  });
+
+  it('auto-opens the preset browser focused on the requested track when OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT fires', async () => {
+    useSurgeManifestForTests({
+      schemaVersion: 1,
+      assets: {},
+      presets: [
+        { id: 'factory/leads/alpha', name: 'Alpha Lead', folder: 'Leads', category: 'Lead', role: 'lead', fxpPath: 'patches_factory/Leads/Alpha.fxp', shuffleEligible: true },
+      ],
+    });
+    const synthPlugin = '@signalsandsorcery/synth-generator';
+    const store = new BrowserPluginStateStore();
+    const track1 = store.addTrack(synthPlugin, { name: 'Lead 1', role: 'lead' }, 'scene-1');
+    const track2 = store.addTrack(synthPlugin, { name: 'Lead 2', role: 'lead' }, 'scene-1');
+
+    const invokeMock = jest.fn(async (pid: string, method: string, args: unknown[] = [], sid?: string | null) =>
+      store.invoke(pid, method, args, sid).result,
+    );
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { pluginHost: { invoke: invokeMock } };
+
+    render(
+      <BrowserWebSynthPresetPicker
+        pluginId={synthPlugin}
+        activeSceneId="scene-1"
+        isExpanded={true}
+      />,
+    );
+
+    const trackSelect = (await screen.findByTestId('web-synth-track-select')) as HTMLSelectElement;
+    expect(trackSelect.value).toBe(track1.id);
+    expect(screen.queryByTestId('web-synth-category-browser')).toBeNull();
+
+    window.dispatchEvent(
+      new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+        detail: { pluginId: synthPlugin, trackId: track2.id, open: true, source: 'editor' },
+      }),
+    );
+
+    expect(await screen.findByTestId('web-synth-category-browser')).toBeDefined();
+    await waitFor(() => {
+      expect((screen.getByTestId('web-synth-track-select') as HTMLSelectElement).value).toBe(track2.id);
+    });
+
+    window.dispatchEvent(
+      new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+        detail: { pluginId: synthPlugin, trackId: track2.id, open: false, source: 'editor' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('web-synth-category-browser')).toBeNull();
+    });
   });
 });

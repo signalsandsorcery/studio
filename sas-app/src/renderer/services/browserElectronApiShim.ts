@@ -149,7 +149,7 @@ import { BrowserPanels } from './browserPanels';
 import { BrowserSongLyrics } from './browserSongLyrics';
 import { BrowserSongCalls, type ProjectDataStep, type SongCallsHost } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
-import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
+import { BrowserTrackSound, soundFamily, type SoundStep } from './browserTrackSound';
 import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
 import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
 import { sceneKicks } from './browserBusShape';
@@ -4272,6 +4272,9 @@ function createBrowserElectronAPI() {
           })), ...saved];
         }
         if (method === 'getAvailableInstruments') {
+          if (soundFamily(pluginId) !== 'synth') {
+            return [];
+          }
           const loadedWasm = getLoadedWasmInstrumentSpecs();
           const list = [];
           if (isSurgeAvailable()) {

@@ -25,6 +25,7 @@ const sent = ((): string[] => {
 /** Built calls that answer nothing here, because there is nothing to find. */
 const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getTrackInfo: 'The track does not exist.',
+  getTrackInstrument: 'The track does not exist, or uses the default instrument.',
   getSampleTrackInfo: 'The track does not exist.',
   getTrackSound: 'The track does not exist.',
   showOpenDialog: 'It waits until the user picks a file or closes the dialog.',
@@ -48,6 +49,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getProjectData: 'Nothing was saved under this key.',
   setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
   getSongLyrics: 'The song has no words yet.',
+  setSongDescription: 'It saves and promises no answer; browserSongLyrics.test.ts reads the value back.',
   refreshAnimations: 'What follows from the notes is worked out as the scene is loaded, so there is nothing to send again.',
   getCurrentInputDevice: 'No microphone is chosen.',
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
