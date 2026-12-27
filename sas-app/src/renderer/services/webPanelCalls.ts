@@ -19,12 +19,10 @@ const NOT_BUILT: Record<string, string> = {
   'Saved passwords':
     'credentialDeleteProfile credentialGetProfile credentialGetStatus credentialSetProfile storeSecret getSecret deleteSecret',
   'Surge XT': 'installSurgeXt getSurgeXtStatus applySurgeFxpPreset',
-  'Plug-in windows': 'showInstrumentEditor hideInstrumentEditor',
   'Files on this computer':
     'getBundledResourcePath openExternalPath writePluginFile listPluginFiles readTextFile downloadFile',
   'Requests to other sites': 'httpRequest fetchUrlText',
   'Singing voices': 'installVocalModel uninstallVocalModel renderVocalLine listVocalModels listSystemVoices',
-  'Audio textures': 'generateAudioTexture',
   'Stem splitting': 'splitStems isStemSplitterAvailable',
   'Audio processing': 'processAudio',
   'Signing in to other services': 'oauth2Authorize oauth2CompleteWithCode oauth2GetAccessToken oauth2Disconnect',
@@ -34,7 +32,6 @@ const NOT_BUILT: Record<string, string> = {
 
 /** Reads, and undoing calls, whose truthful answer on Web is "nothing". */
 export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () => unknown; because: string }>> = {
-  getTrackInstrument: { answer: () => null, because: 'Nothing means the built-in instrument, the only one on Web.' },
   refreshAnimations: { answer: () => undefined, because: 'The page works out what follows from the notes as it loads the scene.' },
   setProgress: { answer: () => undefined, because: 'No panel sends it, and Desktop shows it nowhere either.' },
   setStatusMessage: { answer: () => undefined, because: 'No panel sends it, and Desktop shows it nowhere either.' },
@@ -42,7 +39,6 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
 
 /** Refused without a message: the panel says so itself, or it asks on its own while doing something else. */
 const PANEL_SPEAKS = new Set([
-  'showInstrumentEditor',
   'prewarmPresetDescriptions',
   'readTextFile',
 ]);
