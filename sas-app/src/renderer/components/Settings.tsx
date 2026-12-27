@@ -11,6 +11,7 @@ import { CliIntegrationSection } from './Settings/CliIntegrationSection';
 import { TrackSyncPanel } from './Settings/TrackSyncPanel';
 import { SampleLibrarySection } from './Settings/SampleLibrarySection';
 import { DiagnosticsSection } from './Settings/DiagnosticsSection';
+import { OpenSourceNoticesSection } from './Settings/OpenSourceNoticesSection';
 import FileLocationsSection from './FileLocationsSection';
 import { PreviewLimitationsSection } from './PreviewLimitationsSection';
 import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
@@ -393,7 +394,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           </CollapsibleSection>
 
           {/* About Section */}
-          <CollapsibleSection title="About" defaultOpen={false}>
+          <CollapsibleSection title="About" defaultOpen={false} forceOpen={initialSection === 'About'}>
             <div className="space-y-3">
               <div>
                 <h3 className="text-sm font-semibold text-gray-100 mb-1">{APP_DISPLAY_NAME}</h3>
@@ -424,6 +425,12 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                   </button>
                 </div>
               </div>
+
+              <OpenSourceNoticesSection
+                onOpenUrl={(url) => {
+                  void window.electronAPI.shell.openExternal(url);
+                }}
+              />
             </div>
           </CollapsibleSection>
 

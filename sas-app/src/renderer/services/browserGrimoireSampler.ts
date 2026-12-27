@@ -15,6 +15,13 @@ import {
   resolveDefaultSurgePreset,
 } from './browserSurgePresets';
 import { auditionSurgePreset, createSurgeVoice } from './browserSurgeSynth';
+import {
+  getWasmPresetById,
+  isWasmInstrumentLoaded,
+  isWasmInstrumentPresetId,
+  unwrapPlayablePresetId,
+} from './browserWasmInstruments';
+import { auditionWasmInstrumentPreset, createWasmInstrumentVoice } from './browserWasmSynth';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { PAGE_HOME } from './browserWorklets';
 import {
@@ -156,7 +163,7 @@ const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading 
 /** The list of sounds never came, and this track needs it. */
 function lacksSound(track: TrackControlState): boolean {
   const id = voiceId(track);
-  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || isSurgePresetId(id) || parseOwnSound(id)));
+  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || isSurgePresetId(id) || isWasmInstrumentPresetId(id) || parseOwnSound(id)));
 }
 /** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
 async function findSound(track: TrackControlState): Promise<string | undefined> {
@@ -247,8 +254,9 @@ type Slot = {
 };
 
 function voiceId(t: TrackControlState) {
-  if (t.presetId?.startsWith(prefix) || parseOwnSound(t.presetId)) return t.presetId;
-  if (t.pluginId?.includes('drum') || t.presetId?.startsWith('web-drum-kit')) {
+  const rawPresetId = unwrapPlayablePresetId(t.presetId) ?? t.presetId;
+  if (rawPresetId?.startsWith(prefix) || parseOwnSound(rawPresetId)) return rawPresetId;
+  if (t.pluginId?.includes('drum') || rawPresetId?.startsWith('web-drum-kit')) {
     // Older single-hit projects store a kit name and a role instead of a pack ID.
     const role = (t.role ?? 'kick').toLowerCase();
     const folder = /snare|clap/.test(role) ? 'snare' : /hat|cymbal/.test(role) ? 'hat'
@@ -258,15 +266,24 @@ function voiceId(t: TrackControlState) {
     if (!matches.length && role !== folder) matches = byRole(folder);
     // Match the default kick used for unrecognised legacy single-hit roles.
     if (!matches.length) matches = byRole('kick');
-    const path = matches[t.presetId?.endsWith('-bright') ? 1 : 0] ?? matches[0];
+    const path = matches[rawPresetId?.endsWith('-bright') ? 1 : 0] ?? matches[0];
     return path ? presetForSample(path, 'drums') : undefined;
   }
+  if (rawPresetId && isWasmInstrumentPresetId(rawPresetId)) {
+    const wasmPreset = getWasmPresetById(rawPresetId);
+    if (wasmPreset && isWasmInstrumentLoaded(wasmPreset.instrumentId)) {
+      return wasmPreset.sourcePresetId;
+    }
+  }
+  if (rawPresetId && getWebSynthPresetById(rawPresetId)) {
+    return rawPresetId;
+  }
   if (isSurgeAvailable()) {
-    const surgePreset = (isSurgePresetId(t.presetId) ? getSurgePresetById(t.presetId) : null)
+    const surgePreset = (isSurgePresetId(rawPresetId) ? getSurgePresetById(rawPresetId) : null)
       ?? resolveDefaultSurgePreset(t.pluginId, t.role);
     if (surgePreset) return surgePreset.id;
   }
-  return (getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
+  return (getWebSynthPresetById(rawPresetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
 }
 
 const CLICK_VOICE_ID = 'transport-click';
@@ -281,7 +298,13 @@ function close(v: Voice) {
 async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id?: string) {
   if (sound?.own) {
     const bytes = await readTrackAudio({ sha256: sound.own, storage: 'opfs' });
-    return { synth, surgePresetId: undefined as string | undefined, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
+    return {
+      synth,
+      surgePresetId: undefined as string | undefined,
+      wasmPresetId: undefined as string | undefined,
+      drums: sound.root === null,
+      zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }],
+    };
   }
   let current = sound;
   let zoneBuffers: Uint8Array[] | undefined;
@@ -307,14 +330,23 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id
   const zones = current?.pack && zoneBuffers
     ? current.zones.map(({ low, high, root }, i) => ({ low, high, root, bytes: zoneBuffers![i].slice().buffer }))
     : [];
-  return { synth, surgePresetId: undefined as string | undefined, drums: current?.pack?.category === 'drums', zones };
+  return {
+    synth,
+    surgePresetId: undefined as string | undefined,
+    wasmPresetId: undefined as string | undefined,
+    drums: current?.pack?.category === 'drums',
+    zones,
+  };
 }
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
   const id = await findSound(track);
+  if (id && isWasmInstrumentPresetId(id)) {
+    return { synth: undefined, surgePresetId: undefined, wasmPresetId: id, drums: false, zones: [] };
+  }
   if (isSurgePresetId(id) && isSurgeAvailable()) {
-    return { synth: undefined, surgePresetId: id, drums: false, zones: [] };
+    return { synth: undefined, surgePresetId: id, wasmPresetId: undefined, drums: false, zones: [] };
   }
   const preset = getWebSynthPresetById(id);
   const sound = soundOf(id);
@@ -373,7 +405,12 @@ export async function trackVoiceId(track: TrackControlState): Promise<string> {
 }
 
 /** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
-export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+export async function openTrackVoice(ctx: AudioContext, rawId: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+  const id = unwrapPlayablePresetId(rawId) ?? rawId;
+  if (isWasmInstrumentPresetId(id)) {
+    const voice = await createWasmInstrumentVoice(ctx, id);
+    return { ...voice, close: () => close(voice) };
+  }
   if (isSurgePresetId(id) && isSurgeAvailable()) {
     const voice = await createSurgeVoice(ctx, id);
     return { ...voice, close: () => close(voice) };
@@ -385,7 +422,12 @@ export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ n
   return { ...voice, close: () => close(voice) };
 }
 
-export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
+export async function auditionGrimoire(ctx: AudioContext, rawPresetId?: string) {
+  const presetId = unwrapPlayablePresetId(rawPresetId) ?? rawPresetId;
+  if (presetId && isWasmInstrumentPresetId(presetId)) {
+    await auditionWasmInstrumentPreset(ctx, presetId);
+    return;
+  }
   if (isSurgePresetId(presetId) || (isSurgeAvailable() && !getWebSynthPresetById(presetId))) {
     await auditionSurgePreset(ctx, presetId);
     return;
@@ -488,19 +530,25 @@ export class BrowserSamplers {
     }
   }
 
-  private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
+  private async connect(key: SlotKey, rawId: string, ctx: AudioContext, bus: () => AudioNode | null) {
+    const id = unwrapPlayablePresetId(rawId) ?? rawId;
     let slot = this.slots.get(key);
     if (!slot) {
       const isClick = key === clickId;
-      const surgeId = !isClick && isSurgePresetId(id) && isSurgeAvailable() ? id : null;
-      const sound = isClick || surgeId ? undefined : soundOf(id);
-      const patch = isClick || surgeId ? null : getWebSynthPresetById(id);
-      if (!isClick && !surgeId && !sound && !patch) throw soundMissing();
+      const wasmId = !isClick && isWasmInstrumentPresetId(id) ? id : null;
+      const surgeId = !isClick && !wasmId && isSurgePresetId(id) && isSurgeAvailable() ? id : null;
+      const sound = isClick || wasmId || surgeId ? undefined : soundOf(id);
+      const patch = isClick || wasmId || surgeId ? null : getWebSynthPresetById(id);
+      if (!isClick && !wasmId && !surgeId && !sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
       this.slots.set(key, next);
       const making = isClick
         ? createClickVoice(ctx)
-        : surgeId ? createSurgeVoice(ctx, surgeId) : createVoice(ctx, sound, patch ?? undefined, id);
+        : wasmId
+          ? createWasmInstrumentVoice(ctx, wasmId)
+          : surgeId
+            ? createSurgeVoice(ctx, surgeId)
+            : createVoice(ctx, sound, patch ?? undefined, id);
       next.ready = making.then(voice => {
         if (this.slots.get(key) !== next) close(voice);
         else next.voice = voice;
