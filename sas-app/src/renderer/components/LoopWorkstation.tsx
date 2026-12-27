@@ -2041,8 +2041,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
 
     window.addEventListener('projectSwitched', handleProjectSwitched);
+    window.addEventListener('sas:project-switched', handleProjectSwitched);
     return () => {
       window.removeEventListener('projectSwitched', handleProjectSwitched);
+      window.removeEventListener('sas:project-switched', handleProjectSwitched);
     };
   }, []);
 
@@ -2367,6 +2369,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         bars,
         sceneId: contractSceneId,
         barsAuthority: 'caller',
+        shuffle: true,
+        rerollKey,
       });
 
       if ((!result.success && !result.usedDefaults) || !result.parameters || !result.chords) {

@@ -1103,6 +1103,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       barsAuthority?: 'prompt' | 'caller';
       meterAuthority?: 'prompt' | 'caller';
       timeSignature?: string;
+      shuffle?: boolean;
+      rerollKey?: boolean;
     }) =>
       ipcRenderer.invoke('contract-prompt:generate', params) as Promise<{
         success: boolean;
@@ -2734,6 +2736,8 @@ export interface ElectronAPI {
       barsAuthority?: 'prompt' | 'caller';
       meterAuthority?: 'prompt' | 'caller';
       timeSignature?: string;
+      shuffle?: boolean;
+      rerollKey?: boolean;
     }) => Promise<{
       success: boolean;
       error?: string;

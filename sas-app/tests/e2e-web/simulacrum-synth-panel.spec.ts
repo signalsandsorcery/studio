@@ -131,3 +131,123 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   await page.evaluate(() => (window as unknown as LabWindow).electronAPI.deck.stop('loop-a'));
   expect(pageErrors).toEqual([]);
 });
+
+test('new projects with random chord progressions generate distinct chords and distinct Bass MIDI @web', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => {
+    const txt = (document.body?.innerText || '').toUpperCase();
+    return txt.includes('SCENES') && txt.includes('DRUMS') && txt.includes('SYNTHS');
+  });
+
+  const projectSnapshots: Array<{
+    name: string;
+    keyText: string;
+    chordText: string;
+    storedChords: string[];
+    midiNotes: Array<{ pitch: number; startBeat: number; durationBeats: number; velocity: number }>;
+    badgeText: string;
+  }> = [];
+
+  for (const projectName of ['Random Bass Project A', 'Random Bass Project B', 'Random Bass Project C']) {
+    await openNewProject(page, projectName);
+
+    // Open Contract section and click 🎲 ("Generate new key and chords")
+    await openPanel(page, 'chords');
+    const keyShuffleBtn = page.getByTestId('key-shuffle-button').first();
+    await expect(keyShuffleBtn).toBeVisible();
+    await keyShuffleBtn.click();
+
+    // Wait for shuffle busy state to settle and read displayed chords & key
+    await expect(keyShuffleBtn).toBeEnabled({ timeout: 10_000 });
+    const chordDisplay = page.getByTestId('chord-display').first();
+    await expect(chordDisplay).toBeVisible();
+    const chordText = ((await chordDisplay.textContent()) ?? '').trim();
+
+    // Generate a Bass track in the Synths panel (enabled by default on Web Lab)
+    await openPanel(page, 'synths');
+    const synthSection = page.getByTestId('synth-section');
+    if ((await synthSection.getByTestId('sdk-track-row-wrapper').count()) === 0) {
+      await page.getByTestId('add-synth-track-button').click();
+    }
+    const row = synthSection.getByTestId('sdk-track-row-wrapper').first();
+    await expect(row).toBeVisible();
+    await row.getByTestId('sdk-prompt-input').fill('punchy bass');
+    await row.getByTestId('sdk-generate-button').click();
+
+    const badge = row.getByTestId('sdk-active-preset-badge');
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+    const badgeText = ((await badge.textContent()) ?? '').trim();
+    expect(badgeText).toMatch(/\(Basses-(Low|Hi)\)$/);
+    expect(badgeText).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
+
+    // Read actual persisted scene chords & written MIDI clip notes from browser API
+    const inspected = await page.evaluate(async () => {
+      const api = (window as unknown as {
+        electronAPI: {
+          projectBinding: {
+            getCurrentProject(): Promise<{
+              project: {
+                activeSceneId: string;
+                scenes: Array<{
+                  id: string;
+                  chordProgression: { key: { tonic: string; mode: string }; chords: string[] };
+                }>;
+              };
+            }>;
+          };
+          pluginHost: {
+            invoke(pluginId: string, method: string, args: unknown[], sceneId?: string): Promise<unknown>;
+          };
+        };
+      }).electronAPI;
+      const { project } = await api.projectBinding.getCurrentProject();
+      const scene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+      const tracks = (await api.pluginHost.invoke(
+        '@signalsandsorcery/synth-generator',
+        'getPluginTracks',
+        [],
+        scene.id,
+      )) as Array<{ id: string }>;
+      const rawClip = (await api.pluginHost.invoke(
+        '@signalsandsorcery/synth-generator',
+        'getSceneData',
+        [scene.id, `track:${tracks[0].id}:midi`],
+        scene.id,
+      )) as { notes?: Array<{ pitch: number; startBeat: number; durationBeats: number; velocity: number }> } | Array<{ pitch: number; startBeat: number; durationBeats: number; velocity: number }>;
+      const notes = Array.isArray(rawClip) ? rawClip : (rawClip?.notes ?? []);
+      return {
+        keyText: `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode}`,
+        storedChords: scene.chordProgression.chords,
+        midiNotes: notes,
+      };
+    });
+
+    console.log(
+      `[${projectName}] key=${inspected.keyText} chords=${[0, 4, 8, 12].map((i) => inspected.storedChords[i]).join(' - ')} notes=${inspected.midiNotes.length} firstPitches=${inspected.midiNotes.slice(0, 6).map((n) => n.pitch).join(',')}`,
+    );
+
+    expect(inspected.storedChords).toHaveLength(16);
+    expect(inspected.midiNotes.length).toBeGreaterThanOrEqual(8);
+    projectSnapshots.push({
+      name: projectName,
+      keyText: inspected.keyText,
+      chordText,
+      storedChords: inspected.storedChords,
+      midiNotes: inspected.midiNotes,
+      badgeText,
+    });
+  }
+
+  const chordSigs = new Set(projectSnapshots.map((s) => s.storedChords.join(',')));
+  const midiSigs = new Set(
+    projectSnapshots.map((s) => s.midiNotes.map((n) => `${n.pitch}@${n.startBeat}:${n.durationBeats}`).join(',')),
+  );
+  expect(chordSigs.size).toBeGreaterThanOrEqual(2);
+  expect(midiSigs.size).toBe(3);
+  expect(pageErrors).toEqual([]);
+});

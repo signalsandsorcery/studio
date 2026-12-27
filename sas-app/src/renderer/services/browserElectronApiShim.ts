@@ -797,10 +797,10 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = 
             ? {
                 genre: 'Electronic',
                 contractPrompt: 'Starter groove in C major',
-                key: { tonic: 'C', mode: 'major' },
-                chords: expandChordsToBeats(['C:maj', 'A:min', 'F:maj', 'G:maj'], 4, 4),
               }
             : {}),
+          key: { tonic: 'C', mode: 'major' },
+          chords: expandChordsToBeats(['C:maj', 'A:min', 'F:maj', 'G:maj'], 4, 4),
           bars: 4,
           timeSignature: '4/4',
           updatedAt: new Date().toISOString(),
@@ -910,10 +910,40 @@ function onBrowserProjectLoaded(cb?: (payload: unknown) => void): Unsub {
   return () => window.removeEventListener('newProjectSceneData', handler);
 }
 
-function emitNewProjectSceneData(projectId: string, scene: { id: string; name: string; position: number; color: string; bars: number }) {
+function emitNewProjectSceneData(
+  projectId: string,
+  scene: {
+    id: string;
+    name: string;
+    position: number;
+    color: string;
+    bars: number;
+    chordProgression?: {
+      key: { tonic: string; mode: string };
+      chords: string[];
+      barsPerChord?: number;
+      locked?: boolean;
+      seed?: number;
+    };
+  },
+) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
     return;
   }
+  const cp = scene.chordProgression;
+  const chord_progression =
+    cp && Array.isArray(cp.chords) && cp.chords.length > 0
+      ? {
+          key: { tonic: cp.key.tonic, mode: cp.key.mode },
+          chords: cp.chords.map((chord, position) => {
+            const [root, quality] = String(chord).split(':');
+            return { root: root || 'C', quality: quality ?? 'maj', position };
+          }),
+          barsPerChord: cp.barsPerChord ?? 1,
+          locked: Boolean(cp.locked),
+          seed: cp.seed ?? 12345,
+        }
+      : null;
   try {
     window.dispatchEvent(
       new CustomEvent('newProjectSceneData', {
@@ -925,7 +955,7 @@ function emitNewProjectSceneData(projectId: string, scene: { id: string; name: s
             name: scene.name,
             position: scene.position,
             color: scene.color,
-            chord_progression: null,
+            chord_progression,
             length_bars: scene.bars,
             start_bar: 1,
             engine_folder_id: null,
@@ -2536,7 +2566,11 @@ function createBrowserElectronAPI() {
   const sceneMusic = (activeSceneId?: string | null) => {
     const pid = currentId();
     const st = loadBrowserProjectState(pid);
-    const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+    const sid =
+      (activeSceneId && Object.hasOwn(st.scenes, activeSceneId) ? activeSceneId : null) ||
+      st.activeSceneId ||
+      Object.keys(st.scenes)[0] ||
+      'scene-1';
     const sc = st.scenes[sid];
     const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
     const parsedTs = tryParseTimeSignature(sc?.timeSignature);
@@ -4140,12 +4174,17 @@ function createBrowserElectronAPI() {
           const userText = typeof req.user === 'string' ? req.user.toLowerCase() : '';
           const pid = currentId();
           const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+          const sid =
+            (activeSceneId && Object.hasOwn(st.scenes, activeSceneId) ? activeSceneId : null) ||
+            st.activeSceneId ||
+            Object.keys(st.scenes)[0] ||
+            'scene-1';
           const sc = st.scenes[sid];
           if ((await getAuthHeader()).Authorization) {
             // Match Electron's host-services.generateWithLLM context and LLMService request.
             const { bars, meter, timing } = browserHarmony(sc);
             const prompt = typeof req.user === 'string' ? req.user : '';
+            const takeVariation = Math.floor(Math.random() * 900000) + 100000;
             const prefix = [
               'Musical Context:',
               `- Key: ${sc?.key?.tonic ?? 'C'} ${sc?.key?.mode ?? 'major'}`,
@@ -4156,6 +4195,7 @@ function createBrowserElectronAPI() {
               '- Chord Progression: ' + timing.map(c => `${c.symbol} (beat ${c.startQn}-${c.endQn})`).join(', '),
               `- Total clip length: ${bars * meter.quarterNotesPerBar} quarter-note beats (${bars} bars of ${formatMeter(meter)})`,
               ...(sc?.contractPrompt ? ['- Scene Contract: ' + sc.contractPrompt] : []),
+              `- Take Variation Seed: ${takeVariation}`,
             ];
             const model = resolveModelId();
             const result = await stoppable(args?.[1], (signal) => callGatewayJson('/v1/gemini/chat/completions', {
@@ -4164,6 +4204,7 @@ function createBrowserElectronAPI() {
                 { role: 'system', content: req.system },
                 { role: 'user', content: req.skipContextPrefix ? prompt : [...prefix, prompt].join('\n') },
               ],
+              ...(typeof req.temperature === 'number' ? { temperature: req.temperature } : {}),
               ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
               thinking_level: typeof req.thinkingLevel === 'string'
                 ? req.thinkingLevel.toLowerCase() : GEMINI_THINKING.GENERATION_DEFAULT,
@@ -4188,7 +4229,12 @@ function createBrowserElectronAPI() {
             return result.data;
           }
           const state = loadBrowserProjectState(currentId());
-          const scene = state.scenes[activeSceneId || state.activeSceneId || 'scene-1'];
+          const resolvedSceneId =
+            (activeSceneId && Object.hasOwn(state.scenes, activeSceneId) ? activeSceneId : null) ||
+            state.activeSceneId ||
+            Object.keys(state.scenes)[0] ||
+            'scene-1';
+          const scene = state.scenes[resolvedSceneId];
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
@@ -4478,8 +4524,20 @@ function createBrowserElectronAPI() {
     },
     contractPrompt: {
       generate: async (params: BrowserContractPromptParams) => {
+        const st = loadBrowserProjectState(currentId());
+        const targetSid =
+          (params.sceneId && Object.hasOwn(st.scenes, params.sceneId) ? params.sceneId : null) ||
+          st.activeSceneId ||
+          Object.keys(st.scenes)[0] ||
+          'scene-1';
+        const currentScene = st.scenes[targetSid];
         const result = await generateContractPromptViaGateway(
-          { ...params, allowOfflineFallback: true },
+          {
+            ...params,
+            allowOfflineFallback: true,
+            avoidKey: params.avoidKey ?? currentScene?.key ?? null,
+            avoidChords: params.avoidChords ?? currentScene?.chords ?? undefined,
+          },
           callGatewayJson,
         );
         syncGeneratedContractChords({ audioEngine, result });
