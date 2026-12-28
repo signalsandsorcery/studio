@@ -191,6 +191,7 @@ export interface GeneratorPanelCore {
   handlers: CoreTrackHandlers;
   handleGenerate(trackId: string): Promise<void>;
   handleShuffle(trackId: string): Promise<void>;
+  handleShuffleSimilar(trackId: string): Promise<void>;
   /**
    * History-tab restore + linked-group broadcast (@since SDK 2.48.0) — the
    * shell wires this as every row's onRestoreSound. Identical to
@@ -1586,10 +1587,14 @@ export function useGeneratorPanelCore({
   // --- Shuffle sound (keep MIDI, new sound) -------------------------------
   // Cycle pattern: exclude everything already tried; on exhaustion (adapter
   // classifies the error) wipe the deck and retry once with no exclusions.
-  const handleShuffle = useCallback(
-    async (trackId: string): Promise<void> => {
+  const runShuffleFlow = useCallback(
+    async (trackId: string, mode: 'random' | 'similar'): Promise<void> => {
       const track = tracks.find((t) => t.handle.id === trackId);
       if (!track) return;
+      const shuffleFn =
+        mode === 'similar' && adapter.shuffle.shuffleSimilar
+          ? adapter.shuffle.shuffleSimilar.bind(adapter.shuffle)
+          : adapter.shuffle.shuffle.bind(adapter.shuffle);
       // Lazy-seed: capture the pre-shuffle sound on the first shuffle so undo
       // can return to it.
       if (soundHistory.list(trackId).entries.length === 0) {
@@ -1604,14 +1609,12 @@ export function useGeneratorPanelCore({
         let result: { appliedName: string };
         let nextHistory: Set<string>;
         try {
-          result = await adapter.shuffle.shuffle(track, Array.from(track.shuffleHistory));
+          result = await shuffleFn(track, Array.from(track.shuffleHistory));
           nextHistory = new Set(track.shuffleHistory);
         } catch (firstErr: unknown) {
-          // Distinguish "exhausted" (expected, retry with fresh deck) from
-          // other failures (surface to user).
           if (adapter.shuffle.isExhaustedError(firstErr)) {
             nextHistory = new Set<string>();
-            result = await adapter.shuffle.shuffle(track, []);
+            result = await shuffleFn(track, []);
           } else {
             throw firstErr;
           }
@@ -1620,24 +1623,32 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === trackId ? { ...t, shuffleHistory: nextHistory } : t)),
         );
-        // Record the new sound so the History tab can return to it.
         try {
           const cap = await adapter.sound.captureSoundDescriptor(trackId);
           if (cap) {
             soundHistory.record(trackId, cap.descriptor, result.appliedName);
-            // Linked groups: land the exact same sound on every sibling.
             await broadcastSoundFromTrack(trackId, cap.descriptor, result.appliedName);
           }
         } catch {
           // Non-fatal.
         }
-        console.log(`[${logTag}] Sound shuffled: ${result.appliedName} (history ${nextHistory.size})`);
+        console.log(`[${logTag}] Sound shuffled (${mode}): ${result.appliedName} (history ${nextHistory.size})`);
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : 'Shuffle failed';
         host.showToast('error', 'Shuffle failed', msg);
       }
     },
     [host, adapter, tracks, soundHistory, logTag, broadcastSoundFromTrack],
+  );
+
+  const handleShuffle = useCallback(
+    async (trackId: string): Promise<void> => runShuffleFlow(trackId, 'random'),
+    [runShuffleFlow],
+  );
+
+  const handleShuffleSimilar = useCallback(
+    async (trackId: string): Promise<void> => runShuffleFlow(trackId, 'similar'),
+    [runShuffleFlow],
   );
 
   // --- Duplicate track (copy MIDI, new sound) -----------------------------
@@ -2046,6 +2057,13 @@ export function useGeneratorPanelCore({
       shuffle: (trackId: string) => {
         void handleShuffle(trackId);
       },
+      ...(adapter.shuffle.shuffleSimilar
+        ? {
+            shuffleSimilar: (trackId: string) => {
+              void handleShuffleSimilar(trackId);
+            },
+          }
+        : {}),
       syncSoundToGroup: (trackId: string) => {
         void handleSyncSoundToGroup(trackId);
       },
@@ -2067,9 +2085,11 @@ export function useGeneratorPanelCore({
       progressChange: handleProgressChange,
     }),
     [
+      adapter.shuffle.shuffleSimilar,
       handlePromptChange,
       handleGenerate,
       handleShuffle,
+      handleShuffleSimilar,
       handleSyncSoundToGroup,
       handleCopy,
       handleDeleteTrack,
@@ -2138,6 +2158,7 @@ export function useGeneratorPanelCore({
     handlers,
     handleGenerate,
     handleShuffle,
+    handleShuffleSimilar,
     handleRestoreSound,
     applySavedSound,
     handleSyncSoundToGroup,

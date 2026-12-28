@@ -142,6 +142,24 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   expect(afterShuffle).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
   expect(brassMidiAfterShuffle).toBe(brassMidiBeforeShuffle);
 
+  // 4b-similar. Desktop `[ Shuffle | ≈ ]` button walks acoustic cousins on Track 3 (Pad) while keeping MIDI unchanged!
+  const padRow = synthSection.getByTestId('sdk-track-row-wrapper').nth(2);
+  const padSimilarBtn = padRow.getByTestId('sdk-shuffle-similar-button');
+  await expect(padSimilarBtn).toBeVisible();
+  const padPresetAnchor = ((await padRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+  const padMidiBeforeSimilar = await readPluginTrackMidi('@signalsandsorcery/synth-generator', 2);
+  await padSimilarBtn.click();
+  await expect(padRow.getByTestId('sdk-active-preset-badge')).not.toHaveText(padPresetAnchor, { timeout: 5_000 });
+  const padCousin1 = ((await padRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+  await padSimilarBtn.click();
+  await expect(padRow.getByTestId('sdk-active-preset-badge')).not.toHaveText(padCousin1, { timeout: 5_000 });
+  const padCousin2 = ((await padRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+  console.log(`[Desktop Similar Walk] "${padPresetAnchor}" -> "${padCousin1}" -> "${padCousin2}"`);
+  expect(padCousin1).toMatch(/\(Pads-(Low|Hi)\)$/);
+  expect(padCousin2).toMatch(/\(Pads-(Low|Hi)\)$/);
+  expect(padCousin2).not.toBe(padPresetAnchor);
+  expect(await readPluginTrackMidi('@signalsandsorcery/synth-generator', 2)).toBe(padMidiBeforeSimilar);
+
   // 4b. Regenerate MIDI on Track 2 -> changes MIDI notes while keeping the shuffled preset unchanged!
   await brassRow.getByTestId('sdk-generate-button').click();
   await page.getByTestId('track-regenerate-confirm-confirm').click();
@@ -157,6 +175,7 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     await page.getByTestId('add-drum-track-button').click();
   }
   const hatRow = drumSection.getByTestId('sdk-track-row-wrapper').first();
+  await expect(hatRow.getByTestId('sdk-shuffle-similar-button')).toHaveCount(0);
   await hatRow.getByTestId('sdk-prompt-input').fill('high hats');
   await hatRow.getByTestId('sdk-generate-button').click();
   await expect(hatRow.getByTestId('sdk-active-preset-badge')).toBeVisible({ timeout: 10_000 });
@@ -529,19 +548,45 @@ test('mobile Android Chrome 360x740: single-operation stage tabs, hero focus car
     const bassPreset2 = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
     expect(await readTrackMidi('@signalsandsorcery/synth-generator', 0)).toBe(bassMidi1);
 
-    // Focus Bass -> open Presets & Edit drawer -> capture screenshot -> close drawer -> Regenerate MIDI!
+    // Focus Bass -> verify zero extra similar button on mobile Focused Edit Card -> open Presets drawer!
+    await expect(bassWrapper.getByTestId('sdk-shuffle-similar-button')).toHaveCount(0);
     await bassWrapper.getByTestId('sdk-mobile-expand-track').click();
     await expect(bassCard).toHaveAttribute('data-mobile-card', 'focused');
+    await expect(bassWrapper.getByTestId('sdk-shuffle-similar-button')).toHaveCount(0);
     if (screenshotDir) {
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${screenshotDir}/mobile-5-focus-edit-existing.png` });
     }
     await bassWrapper.getByTestId('sdk-plugin-button').click();
-    await expect(bassWrapper.getByTestId('sdk-track-drawer')).toBeVisible();
+    const bassDrawer = bassWrapper.getByTestId('sdk-track-drawer');
+    await expect(bassDrawer).toBeVisible();
+
+    // Inside Presets -> History: tap `≈ Try Similar`, star `★` into cross-project Favorites, and test `🚫` Hide + Reset!
+    const drawerSimilarBtn = bassDrawer.getByTestId('sdk-drawer-similar-button');
+    await expect(drawerSimilarBtn).toBeVisible();
+    await drawerSimilarBtn.click();
+    await expect(bassDrawer.getByTestId('sdk-history-entry')).toHaveCount(3, { timeout: 5_000 });
+    const bassPresetSimilar = ((await bassDrawer.getByTestId('sdk-history-entry').first().textContent()) ?? '')
+      .replace(/●\s*current.*$/i, '')
+      .trim();
+    expect(bassPresetSimilar).not.toBe(bassPreset2);
+    expect(await readTrackMidi('@signalsandsorcery/synth-generator', 0)).toBe(bassMidi1);
+
+    // Star current cousin -> appears in `★ Favorites (1)` cross-project section!
+    await bassDrawer.getByTestId('sdk-history-favorite').first().click();
+    await expect(bassDrawer.getByTestId('sdk-global-favorites-section')).toBeVisible();
+    await expect(bassDrawer.getByTestId('sdk-global-favorite-apply')).toHaveCount(1);
+
+    // Hide older entry from shuffle -> shows `1 preset hidden from shuffle` + Reset -> tap Reset!
+    await bassDrawer.getByTestId('sdk-history-hide-preset').last().click();
+    await expect(bassDrawer.getByTestId('sdk-hidden-presets-bar')).toContainText('1 preset hidden from shuffle');
     if (screenshotDir) {
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${screenshotDir}/mobile-6-presets-drawer.png` });
     }
+    await bassDrawer.getByTestId('sdk-reset-hidden-presets').click();
+    await expect(bassDrawer.getByTestId('sdk-hidden-presets-bar')).toHaveCount(0);
+
     await bassWrapper.getByTestId('sdk-plugin-button').click();
 
     await bassWrapper.getByTestId('sdk-generate-button').click();
@@ -550,7 +595,8 @@ test('mobile Android Chrome 360x740: single-operation stage tabs, hero focus car
       .poll(() => readTrackMidi('@signalsandsorcery/synth-generator', 0), { timeout: 10_000 })
       .not.toBe(bassMidi1);
     await expect(bassCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
-    expect(((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim()).toBe(bassPreset2);
+    const activeBassAfterRegen = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    expect(bassPresetSimilar).toContain(activeBassAfterRegen);
 
     // Check Scenes stage tab too!
     await page.getByTestId('mobile-stage-tab-scenes').click();

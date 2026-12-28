@@ -23,7 +23,7 @@
  * backwards compatibility.)
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote } from '../types/plugin-sdk.types';
 import { PianoRollEditor } from './PianoRollEditor';
 import { TrackExternalFxSection } from './TrackExternalFxSection';
@@ -128,6 +128,8 @@ export interface TrackDrawerProps {
   retryCurrentSound?: boolean;
   /** Toggle the favorite (⭐) flag on a history entry; omit to hide the star. */
   onToggleFavorite?: (index: number) => void;
+  /** Step through the closest acoustic cousins of the current/pinned sound (keeps MIDI). */
+  onShuffleSimilar?: () => void;
 
   // --- Import tab (enabled when onImportSound is provided) ---
   /** Open the sound-import picker; presence enables the Import tab. */
@@ -204,6 +206,7 @@ export function TrackDrawer({
   onRestoreSound,
   retryCurrentSound = false,
   onToggleFavorite,
+  onShuffleSimilar,
   onImportSound,
   onImportPick,
   mySounds,
@@ -220,7 +223,38 @@ export function TrackDrawer({
   // --- Hooks (MUST stay above every early return) ---
   const [search, setSearch] = useState('');
   const [soundSearch, setSoundSearch] = useState('');
+  const [, setPrefsVersion] = useState(0);
   const my = useMySounds(externalFxHost, mySounds, activeTab === 'import');
+
+  type PresetPrefsBridge = {
+    extractPresetId(descriptor: unknown): string | null;
+    isFavoriteDescriptor(descriptor: unknown): boolean;
+    toggleFavoriteDescriptor(descriptor: unknown): boolean | null;
+    setFavoriteDescriptor(descriptor: unknown, fav: boolean): void;
+    isHiddenDescriptor(descriptor: unknown): boolean;
+    toggleHiddenDescriptor(descriptor: unknown): boolean | null;
+    hiddenCount(): number;
+    resetHidden(): void;
+    listFavorites(): Array<{
+      presetId: string;
+      label: string;
+      category: string;
+      role: string;
+      descriptor: { state: string; stateType: 'raw' };
+    }>;
+    unfavoriteById(presetId: string): void;
+    subscribe(listener: () => void): () => void;
+  };
+
+  const presetPrefs =
+    typeof globalThis !== 'undefined'
+      ? ((globalThis as unknown as { __sasPresetPrefs?: PresetPrefsBridge }).__sasPresetPrefs ?? null)
+      : null;
+
+  useEffect(() => {
+    if (!presetPrefs) return;
+    return presetPrefs.subscribe(() => setPrefsVersion((v) => v + 1));
+  }, [presetPrefs]);
 
   const fxEnabled =
     typeof externalFxHost?.getTrackExternalFx === 'function' || !!altTracks;
@@ -355,8 +389,11 @@ export function TrackDrawer({
       <SaveSoundAs key={trackId} my={my} host={externalFxHost} currentName={currentSound} />
     ) : null;
 
+  const showDrawerSimilar =
+    Boolean(onShuffleSimilar) && effectiveTab === 'history' && history.length > 0 && !currentPluginId;
+
   const header =
-    strip || currentSound || linkedSoundHint || saveSoundAs ? (
+    strip || currentSound || linkedSoundHint || saveSoundAs || showDrawerSimilar ? (
       <div className="flex flex-col gap-1" data-testid="sdk-drawer-header">
         {strip}
         {currentSound && (
@@ -367,7 +404,23 @@ export function TrackDrawer({
             {currentSound}
           </span>
         )}
-        {saveSoundAs}
+        {(saveSoundAs || showDrawerSimilar) && (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            {saveSoundAs ? <div className="min-w-0 flex-1">{saveSoundAs}</div> : <span />}
+            {showDrawerSimilar && (
+              <button
+                type="button"
+                data-testid="sdk-drawer-similar-button"
+                disabled={fxDisabled}
+                onClick={onShuffleSimilar}
+                title="Audition the next closest acoustic cousin of your pinned sound (keeps MIDI)"
+                className="min-h-[32px] px-2.5 py-1 text-xs font-semibold rounded-md sm:rounded-sm border border-sas-accent/60 bg-sas-accent/15 text-sas-accent hover:bg-sas-accent/25 active:bg-sas-accent/30 transition-colors flex-shrink-0 disabled:opacity-40"
+              >
+                ≈ Try Similar
+              </button>
+            )}
+          </div>
+        )}
         {linkedSoundHint && (
           <span
             data-testid="sdk-drawer-linked-hint"
@@ -509,6 +562,13 @@ export function TrackDrawer({
   // ---- History tab ----
   if (effectiveTab === 'history') {
     const order = history.map((_, i) => i).reverse(); // newest first
+    const canManageGlobalPrefs = Boolean(presetPrefs && history.some((e) => presetPrefs.extractPresetId(e.descriptor)));
+    const hiddenCount = canManageGlobalPrefs && presetPrefs ? presetPrefs.hiddenCount() : 0;
+    const globalFavorites =
+      presetPrefs && mySounds && (canManageGlobalPrefs || pickEnabled)
+        ? presetPrefs.listFavorites()
+        : [];
+
     return (
       <div className="flex flex-col gap-2">
         {header}
@@ -527,6 +587,13 @@ export function TrackDrawer({
             {order.map((i) => {
               const entry = history[i];
               const isCurrent = i === soundHistoryCursor;
+              const entryPresetId = presetPrefs?.extractPresetId(entry.descriptor) ?? null;
+              const isFav = Boolean(
+                entry.favorite || (entryPresetId && presetPrefs?.isFavoriteDescriptor(entry.descriptor)),
+              );
+              const isHidden = Boolean(
+                entryPresetId && presetPrefs?.isHiddenDescriptor(entry.descriptor),
+              );
               return (
                 <li key={i} className="flex items-center gap-1">
                   <button
@@ -538,35 +605,136 @@ export function TrackDrawer({
                     className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-sm border text-left text-xs transition-colors ${
                       isCurrent
                         ? `border-sas-accent bg-sas-accent/20 text-sas-accent${retryCurrentSound ? '' : ' cursor-default'}`
-                        : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+                        : isHidden
+                          ? 'border-sas-border/50 bg-sas-panel text-sas-muted/45 line-through hover:border-sas-border'
+                          : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                     }`}
                     title={isCurrent && !retryCurrentSound ? 'Current sound' : `Restore: ${entry.label}`}
                   >
                     <span className="truncate">{entry.label}</span>
-                    <span className="text-[10px] text-sas-muted/60 flex-shrink-0 ml-2">
-                      {isCurrent ? (retryCurrentSound ? '● current · restore again' : '● current') : 'restore'}
+                    <span className="text-[10px] text-sas-muted/60 flex-shrink-0 ml-2 no-underline">
+                      {isCurrent ? (
+                        retryCurrentSound ? (
+                          <>
+                            <span className="sm:hidden">● current</span>
+                            <span className="hidden sm:inline">● current · restore again</span>
+                          </>
+                        ) : (
+                          '● current'
+                        )
+                      ) : (
+                        'restore'
+                      )}
                     </span>
                   </button>
                   {onToggleFavorite && (
                     <button
                       type="button"
                       data-testid="sdk-history-favorite"
-                      onClick={() => onToggleFavorite(i)}
+                      onClick={() => {
+                        const nextFav = !isFav;
+                        if (Boolean(entry.favorite) !== nextFav) {
+                          onToggleFavorite(i);
+                        }
+                        if (entryPresetId && presetPrefs) {
+                          presetPrefs.setFavoriteDescriptor(entry.descriptor, nextFav);
+                        }
+                      }}
                       className={`flex-shrink-0 px-1 py-0.5 text-sm leading-none transition-colors ${
-                        entry.favorite
+                        isFav
                           ? 'text-yellow-400'
                           : 'text-sas-muted/40 hover:text-yellow-400'
                       }`}
-                      aria-label={entry.favorite ? 'Unfavorite' : 'Favorite'}
-                      title={entry.favorite ? 'Unfavorite' : 'Favorite (keeps it from being evicted)'}
+                      aria-label={isFav ? 'Unfavorite' : 'Favorite'}
+                      title={
+                        isFav
+                          ? 'Remove from ★ Favorites'
+                          : 'Save to ★ Favorites (available across all projects)'
+                      }
                     >
-                      {entry.favorite ? '★' : '☆'}
+                      {isFav ? '★' : '☆'}
+                    </button>
+                  )}
+                  {entryPresetId && presetPrefs && (
+                    <button
+                      type="button"
+                      data-testid="sdk-history-hide-preset"
+                      aria-pressed={isHidden}
+                      aria-label={isHidden ? 'Unhide from shuffle' : 'Hide from shuffle'}
+                      title={
+                        isHidden
+                          ? 'Hidden from future shuffles — tap to unhide'
+                          : 'Hide this preset from future shuffles'
+                      }
+                      onClick={() => {
+                        presetPrefs.toggleHiddenDescriptor(entry.descriptor);
+                      }}
+                      className={`flex-shrink-0 px-1 py-0.5 text-xs leading-none rounded-sm transition-colors ${
+                        isHidden
+                          ? 'text-red-400 bg-red-500/15 border border-red-500/40'
+                          : 'text-sas-muted/35 hover:text-red-400'
+                      }`}
+                    >
+                      🚫
                     </button>
                   )}
                 </li>
               );
             })}
           </ul>
+        )}
+
+        {hiddenCount > 0 && presetPrefs && (
+          <div
+            className="flex items-center justify-between px-2 py-1 rounded-sm bg-sas-panel-alt/60 border border-sas-border/60 text-[11px] text-sas-muted"
+            data-testid="sdk-hidden-presets-bar"
+          >
+            <span>
+              {hiddenCount} preset{hiddenCount === 1 ? '' : 's'} hidden from shuffle
+            </span>
+            <button
+              type="button"
+              data-testid="sdk-reset-hidden-presets"
+              onClick={() => presetPrefs.resetHidden()}
+              className="text-sas-accent hover:underline font-medium"
+            >
+              Reset
+            </button>
+          </div>
+        )}
+
+        {globalFavorites.length > 0 && mySounds && presetPrefs && (
+          <div className="pt-1.5 border-t border-sas-border/60 flex flex-col gap-1" data-testid="sdk-global-favorites-section">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-yellow-400/90 px-0.5">
+              ★ Favorites ({globalFavorites.length})
+            </span>
+            <ul className="flex flex-col gap-1 max-h-[120px] overflow-y-auto" data-testid="sdk-global-favorites-list">
+              {globalFavorites.map((fav) => (
+                <li key={fav.presetId} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="sdk-global-favorite-apply"
+                    onClick={() => void mySounds.apply(fav.descriptor, fav.label)}
+                    className="flex-1 min-w-0 flex items-center justify-between px-2 py-1 rounded-sm border border-sas-border bg-sas-panel-alt text-left text-xs text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
+                    title={`Apply favorite: ${fav.label}`}
+                  >
+                    <span className="truncate">{fav.label}</span>
+                    <span className="text-[10px] text-sas-muted/70 flex-shrink-0 ml-2">apply</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sdk-global-favorite-remove"
+                    aria-label={`Remove ${fav.label} from favorites`}
+                    title="Remove from ★ Favorites"
+                    onClick={() => presetPrefs.unfavoriteById(fav.presetId)}
+                    className="flex-shrink-0 px-1 py-0.5 text-sm leading-none text-yellow-400 hover:text-sas-muted transition-colors"
+                  >
+                    ★
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
     );

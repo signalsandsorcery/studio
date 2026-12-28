@@ -736,7 +736,7 @@ export class BrowserPluginStateStore {
   setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined, sample?: { path: string | undefined }): boolean {
     const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
     if (at === -1) return false;
-    const { presetId: _old, ...meta } = this.tracks[at].meta ?? {};
+    const { presetId: _old, similarAnchorPresetId: _oldAnchor, ...meta } = this.tracks[at].meta ?? {};
     if (sample) {
       const { id, dbId, pluginId } = this.tracks[at];
       const key = this.kvKey(pluginId, sceneId, `track:${dbId ?? id}:samplePath`);
@@ -1083,7 +1083,9 @@ export class BrowserPluginStateStore {
         const opts = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as {
           category?: unknown;
           description?: unknown;
+          mode?: unknown;
         };
+        const shuffleMode: 'random' | 'similar' = opts.mode === 'similar' ? 'similar' : 'random';
         const savedMidi = this.get(pluginId, `track:${track.id}:midi`, activeSceneId) as {
           notes?: Array<{ pitch?: unknown; midi?: unknown }>;
         } | null;
@@ -1093,11 +1095,20 @@ export class BrowserPluginStateStore {
               .filter((p) => Number.isFinite(p))
           : [];
         const activeInst = resolveTrackSynthInstrumentId(track);
+        const currentPresetId = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
+        const pinnedAnchorId =
+          shuffleMode === 'similar'
+            ? (typeof track.meta?.similarAnchorPresetId === 'string' && track.meta.similarAnchorPresetId
+                ? track.meta.similarAnchorPresetId
+                : currentPresetId)
+            : null;
         const next = shufflePresetForInstrument({
           instrumentId: activeInst,
           pluginId,
           role: track.role,
-          currentId: typeof track.meta?.presetId === 'string' ? track.meta.presetId : null,
+          currentId: currentPresetId,
+          anchorId: pinnedAnchorId,
+          mode: shuffleMode,
           excludeNames: excluded,
           category: typeof opts.category === 'string' ? opts.category : null,
           description: typeof opts.description === 'string' ? opts.description : null,
@@ -1110,6 +1121,7 @@ export class BrowserPluginStateStore {
           {
             meta: {
               presetId: next.id,
+              similarAnchorPresetId: shuffleMode === 'similar' ? (pinnedAnchorId ?? next.id) : undefined,
               ...(next.desktopBucket ? { desktopBucket: next.desktopBucket } : { desktopBucket: undefined }),
             },
           },

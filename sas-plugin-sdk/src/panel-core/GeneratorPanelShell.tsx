@@ -367,6 +367,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         onGenerate: () => handlers.generate(id),
         onStopGenerating: () => handlers.stopGenerating(id),
         onShuffle: () => handlers.shuffle(id),
+        ...(handlers.shuffleSimilar ? { onShuffleSimilar: () => handlers.shuffleSimilar!(id) } : {}),
         onCopy: () => handlers.copy(id),
         onDelete: () => handlers.delete(id),
         onMuteToggle: () => handlers.muteToggle(id),

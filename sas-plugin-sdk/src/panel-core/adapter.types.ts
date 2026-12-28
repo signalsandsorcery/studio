@@ -223,6 +223,11 @@ export interface PanelShuffleAdapter {
    * track's history and retries once with an empty exclusion list.
    */
   shuffle(track: GeneratorTrackState, excludeNames: string[]): Promise<{ appliedName: string }>;
+  /**
+   * Pick + apply an acoustic cousin of the track's pinned anchor preset not in `excludeNames`.
+   * Presence lights up the desktop `[ Shuffle | ≈ ]` cap and the drawer's `≈ Try Similar` action.
+   */
+  shuffleSimilar?(track: GeneratorTrackState, excludeNames: string[]): Promise<{ appliedName: string }>;
   /** Distinguish "pool exhausted" (expected; cycle resets) from real failures. */
   isExhaustedError(err: unknown): boolean;
 }
@@ -299,6 +304,7 @@ export interface CoreTrackHandlers {
   /** @since SDK 3.25.0 */
   stopGenerating(trackId: string): void;
   shuffle(trackId: string): void;
+  shuffleSimilar?(trackId: string): void;
   /**
    * One-shot linked sync (@since SDK 2.48.0): broadcast the track's CURRENT
    * sound to its linked siblings — the affordance for patch changes made

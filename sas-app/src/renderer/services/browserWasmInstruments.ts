@@ -36,6 +36,8 @@ export const SYNTH_PRESET_CRUD_EVENT = 'sas:synth-preset-crud-changed';
 const USER_PRESET_PREFIX = 'user-preset:';
 const USER_PRESETS_STORAGE_KEY = 'sas-web-user-synth-presets-v1';
 const FAVORITE_PRESETS_STORAGE_KEY = 'sas-web-favorite-synth-presets-v1';
+const HIDDEN_PRESETS_STORAGE_KEY = 'sas-web-hidden-synth-presets-v1';
+const SYNTH_STATE_FORMAT = 'sas-web-synth';
 const IDB_NAME = 'sas-wasm-instrument-presets-v1';
 const IDB_STORE = 'blobs';
 
@@ -141,6 +143,8 @@ export interface WasmManifestEntry {
   sha256?: string;
   sizeBytes?: number;
   requiredAssets?: string[];
+  acousticFingerprint?: string;
+  styleVector?: string;
   shuffleEligible?: boolean;
   description?: string;
 }
@@ -199,11 +203,20 @@ export interface WasmPresetPayload {
   assets: Array<{ path: string; bytes: ArrayBuffer }>;
 }
 
+export interface ParsedSimilarityFeatures {
+  voiceModeBits: number;
+  erbDb: Float32Array;
+  envNorm: Float32Array;
+  styleNorm: Float32Array;
+  normalizedStem: string;
+}
+
 interface LoadedCatalog {
   spec: WasmInstrumentSpec;
   manifest: WasmPresetManifest;
   byFullId: Map<string, UnifiedSynthPreset>;
   rawByManifestId: Map<string, WasmManifestEntry>;
+  similarityByFullId: Map<string, ParsedSimilarityFeatures>;
   categories: string[];
 }
 
@@ -270,9 +283,112 @@ export function normalizeInstrumentAlias(rawId?: string | null): string | null {
   return null;
 }
 
+const ERB_BAND_WEIGHTS = [1.2, 1.3, 1.3, 1.2, 1.1, 1.1, 1.25, 1.3, 1.3, 1.25, 1.15, 1.0, 0.85, 0.75, 0.65, 0.55] as const;
+const ERB_WEIGHT_SUM = ERB_BAND_WEIGHTS.reduce((a, b) => a + b, 0);
+const STYLE_WEIGHTS = [2.2, 1.4, 1.2, 1.0, 1.3, 1.6, 1.6, 2.4, 0.9, 0.8, 1.3, 1.0] as const;
+const STYLE_WEIGHT_SUM = STYLE_WEIGHTS.reduce((a, b) => a + b, 0);
+
+export function normalizePresetStem(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\b(low|hi|high|ii|iii|2|3)\b/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+export function parseSimulacrumSimilarityFeatures(
+  name: string,
+  acousticFingerprint?: string,
+  styleVector?: string,
+): ParsedSimilarityFeatures | null {
+  if (typeof acousticFingerprint !== 'string' || !acousticFingerprint.startsWith('afp1:')) return null;
+  const parts = acousticFingerprint.split(':');
+  if (parts.length !== 4 || parts[2].length !== 32 || parts[3].length !== 8) return null;
+
+  const erbDb = new Float32Array(16);
+  for (let i = 0; i < 16; i++) {
+    const byte = Number.parseInt(parts[2].slice(i * 2, i * 2 + 2), 16);
+    if (!Number.isFinite(byte)) return null;
+    erbDb[i] = byte * 0.25;
+  }
+
+  const envBytes = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    const byte = Number.parseInt(parts[3].slice(i * 2, i * 2 + 2), 16);
+    if (!Number.isFinite(byte)) return null;
+    envBytes[i] = byte;
+  }
+  const voiceModeBits = envBytes[0] & 0xc0;
+  const envNorm = new Float32Array([
+    ((envBytes[0] & 0x3f) * 4.0) / 252.0,
+    envBytes[1] / 255.0,
+    envBytes[2] / 255.0,
+    envBytes[3] / 255.0,
+  ]);
+
+  const styleNorm = new Float32Array(12);
+  if (typeof styleVector === 'string' && styleVector.startsWith('s12:') && styleVector.length === 28) {
+    const hex = styleVector.slice(4);
+    for (let i = 0; i < 12; i++) {
+      const byte = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      styleNorm[i] = Number.isFinite(byte) ? byte / 255.0 : 0.5;
+    }
+  } else {
+    // Fallback spectral-tilt features derived directly from ERB bands if styleVector is absent
+    const lowE = (erbDb[0] + erbDb[1] + erbDb[2] + erbDb[3] + erbDb[4]) / 5.0;
+    const biteE = (erbDb[6] + erbDb[7] + erbDb[8] + erbDb[9] + erbDb[10] + erbDb[11]) / 6.0;
+    const airE = (erbDb[12] + erbDb[13] + erbDb[14] + erbDb[15]) / 4.0;
+    styleNorm[0] = Math.max(0, Math.min(1, (biteE - lowE + 32.0) / 64.0));
+    styleNorm[1] = Math.max(0, Math.min(1, (airE - lowE + 32.0) / 64.0));
+    for (let i = 2; i < 12; i++) styleNorm[i] = 0.35;
+  }
+
+  return {
+    voiceModeBits,
+    erbDb,
+    envNorm,
+    styleNorm,
+    normalizedStem: normalizePresetStem(name),
+  };
+}
+
+export function computeSimulacrumAcousticDistance(
+  a: ParsedSimilarityFeatures,
+  b: ParsedSimilarityFeatures,
+): { total: number; erbRmsd: number } {
+  const modePen = a.voiceModeBits === b.voiceModeBits ? 0.0 : 30.0;
+  let erbAcc = 0.0;
+  for (let i = 0; i < 16; i++) {
+    const d = a.erbDb[i] - b.erbDb[i];
+    erbAcc += ERB_BAND_WEIGHTS[i] * d * d;
+  }
+  const erbRmsd = Math.sqrt(erbAcc / ERB_WEIGHT_SUM);
+
+  let envAcc = 0.0;
+  for (let i = 0; i < 4; i++) {
+    const d = a.envNorm[i] - b.envNorm[i];
+    envAcc += d * d;
+  }
+  const envRmsd = Math.sqrt(envAcc / 4.0) * 6.5;
+
+  let stAcc = 0.0;
+  for (let i = 0; i < 12; i++) {
+    const d = a.styleNorm[i] - b.styleNorm[i];
+    stAcc += STYLE_WEIGHTS[i] * d * d;
+  }
+  const styleRmsd = Math.sqrt(stAcc / STYLE_WEIGHT_SUM) * 7.5;
+
+  return {
+    total: modePen + erbRmsd + envRmsd + styleRmsd,
+    erbRmsd,
+  };
+}
+
 function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): LoadedCatalog {
   const byFullId = new Map<string, UnifiedSynthPreset>();
   const rawByManifestId = new Map<string, WasmManifestEntry>();
+  const similarityByFullId = new Map<string, ParsedSimilarityFeatures>();
   const categorySet = new Set<string>();
   for (const entry of manifest.presets ?? []) {
     if (!entry || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
@@ -284,6 +400,10 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
       ? entry.desktopCategories.filter((x): x is string => typeof x === 'string' && x.length > 0)
       : undefined;
     rawByManifestId.set(rawId, entry);
+    const parsedSim = parseSimulacrumSimilarityFeatures(entry.name, entry.acousticFingerprint, entry.styleVector);
+    if (parsedSim) {
+      similarityByFullId.set(fullId, parsedSim);
+    }
     categorySet.add(category);
     const defaultDesc =
       spec.id === SIMULACRUM_INSTRUMENT_ID
@@ -309,6 +429,7 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
     manifest,
     byFullId,
     rawByManifestId,
+    similarityByFullId,
     categories: [...categorySet].sort((a, b) => a.localeCompare(b)),
   };
 }
@@ -409,6 +530,178 @@ export function toggleFavoriteSynthPreset(presetId: string): boolean {
 export function listFavoriteSynthPresetIds(): string[] {
   return [...readFavoriteSet()];
 }
+
+export function setFavoriteSynthPreset(presetId: string, favorite: boolean): boolean {
+  if (!presetId || typeof presetId !== 'string') {
+    throw new Error('presetId is required');
+  }
+  const favs = readFavoriteSet();
+  if (favorite) favs.add(presetId);
+  else favs.delete(presetId);
+  writeFavoriteSet(favs);
+  notifyCrudChange();
+  return favorite;
+}
+
+function readHiddenSet(): Set<string> {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(HIDDEN_PRESETS_STORAGE_KEY) : null;
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeHiddenSet(hidden: Set<string>): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(HIDDEN_PRESETS_STORAGE_KEY, JSON.stringify([...hidden]));
+    }
+  } catch {
+    // Ignore quota failures
+  }
+}
+
+export function isHiddenSynthPreset(presetId?: string | null): boolean {
+  if (!presetId) return false;
+  return readHiddenSet().has(presetId);
+}
+
+export function toggleHiddenSynthPreset(presetId: string): boolean {
+  if (!presetId || typeof presetId !== 'string') {
+    throw new Error('presetId is required');
+  }
+  const hidden = readHiddenSet();
+  let nextState: boolean;
+  if (hidden.has(presetId)) {
+    hidden.delete(presetId);
+    nextState = false;
+  } else {
+    hidden.add(presetId);
+    nextState = true;
+  }
+  writeHiddenSet(hidden);
+  notifyCrudChange();
+  return nextState;
+}
+
+export function listHiddenSynthPresetIds(): string[] {
+  return [...readHiddenSet()];
+}
+
+export function clearHiddenSynthPresets(): void {
+  writeHiddenSet(new Set());
+  notifyCrudChange();
+}
+
+export interface BrowserFavoritePresetSummary {
+  presetId: string;
+  label: string;
+  category: string;
+  role: string;
+  descriptor: { state: string; stateType: 'raw' };
+}
+
+function extractPresetIdFromSoundDescriptor(descriptor: unknown): string | null {
+  if (!descriptor || typeof descriptor !== 'object') return null;
+  const state = (descriptor as { state?: unknown }).state;
+  if (typeof state !== 'string' || !state) return null;
+  try {
+    const decodeBase64 =
+      typeof atob === 'function'
+        ? atob
+        : (s: string) => Buffer.from(s, 'base64').toString('utf8');
+    const parsed = JSON.parse(decodeBase64(state)) as {
+      format?: unknown;
+      version?: unknown;
+      presetId?: unknown;
+    } | null;
+    if (parsed?.format === SYNTH_STATE_FORMAT && parsed.version === 1 && typeof parsed.presetId === 'string') {
+      return unwrapPlayablePresetId(parsed.presetId) ?? parsed.presetId;
+    }
+  } catch {
+    // Not a web synth descriptor
+  }
+  return null;
+}
+
+function encodePresetIdToSoundDescriptor(presetId: string): { state: string; stateType: 'raw' } {
+  const payload = JSON.stringify({ format: SYNTH_STATE_FORMAT, version: 1, presetId });
+  const encodeBase64 =
+    typeof btoa === 'function'
+      ? btoa
+      : (s: string) => Buffer.from(s, 'utf8').toString('base64');
+  return { state: encodeBase64(payload), stateType: 'raw' };
+}
+
+export function listFavoriteSynthPresetSummaries(): BrowserFavoritePresetSummary[] {
+  const favIds = listFavoriteSynthPresetIds();
+  const out: BrowserFavoritePresetSummary[] = [];
+  for (const id of favIds) {
+    const hit = getAnySynthPresetById(id);
+    if (!hit) continue;
+    const label =
+      hit.instrumentId === SIMULACRUM_INSTRUMENT_ID
+        ? formatSimulacrumPresetBadge(hit.name, hit.category, hit.category)
+        : hit.name;
+    out.push({
+      presetId: hit.id,
+      label,
+      category: hit.category,
+      role: hit.role,
+      descriptor: encodePresetIdToSoundDescriptor(hit.id),
+    });
+  }
+  return out;
+}
+
+export function installBrowserPresetPrefsBridge(): void {
+  if (typeof globalThis === 'undefined') return;
+  (globalThis as unknown as { __sasPresetPrefs?: unknown }).__sasPresetPrefs = {
+    extractPresetId: extractPresetIdFromSoundDescriptor,
+    isFavoriteDescriptor: (descriptor: unknown): boolean => {
+      const id = extractPresetIdFromSoundDescriptor(descriptor);
+      return id ? isFavoriteSynthPreset(id) : false;
+    },
+    toggleFavoriteDescriptor: (descriptor: unknown): boolean | null => {
+      const id = extractPresetIdFromSoundDescriptor(descriptor);
+      return id ? toggleFavoriteSynthPreset(id) : null;
+    },
+    setFavoriteDescriptor: (descriptor: unknown, fav: boolean): void => {
+      const id = extractPresetIdFromSoundDescriptor(descriptor);
+      if (id) setFavoriteSynthPreset(id, fav);
+    },
+    isHiddenDescriptor: (descriptor: unknown): boolean => {
+      const id = extractPresetIdFromSoundDescriptor(descriptor);
+      return id ? isHiddenSynthPreset(id) : false;
+    },
+    toggleHiddenDescriptor: (descriptor: unknown): boolean | null => {
+      const id = extractPresetIdFromSoundDescriptor(descriptor);
+      return id ? toggleHiddenSynthPreset(id) : null;
+    },
+    hiddenCount: (): number => readHiddenSet().size,
+    resetHidden: (): void => clearHiddenSynthPresets(),
+    listFavorites: (): BrowserFavoritePresetSummary[] => listFavoriteSynthPresetSummaries(),
+    unfavoriteById: (presetId: string): void => {
+      if (presetId) setFavoriteSynthPreset(presetId, false);
+    },
+    subscribe: (listener: () => void): (() => void) => {
+      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+        return () => {};
+      }
+      window.addEventListener(SYNTH_PRESET_CRUD_EVENT, listener);
+      window.addEventListener(WASM_INSTRUMENTS_READY_EVENT, listener);
+      return () => {
+        window.removeEventListener(SYNTH_PRESET_CRUD_EVENT, listener);
+        window.removeEventListener(WASM_INSTRUMENTS_READY_EVENT, listener);
+      };
+    },
+  };
+}
+
+installBrowserPresetPrefsBridge();
 
 function readUserPresets(): UserSynthPresetRecord[] {
   try {
@@ -1066,6 +1359,8 @@ export function shufflePresetForInstrument(opts: {
   pluginId?: string | null;
   role?: string | null;
   currentId?: string | null;
+  anchorId?: string | null;
+  mode?: 'random' | 'similar';
   excludeNames?: readonly string[];
   category?: string | null;
   description?: string | null;
@@ -1074,6 +1369,8 @@ export function shufflePresetForInstrument(opts: {
   random?: () => number;
 }): { id: string; name: string; category: string; desktopBucket?: string } {
   const norm = normalizeInstrumentAlias(opts.instrumentId) ?? opts.instrumentId;
+  const shuffleMode = opts.mode === 'similar' ? 'similar' : 'random';
+  const hiddenSet = readHiddenSet();
   if (norm === SURGE_INSTRUMENT_ID && isSurgeAvailable()) {
     const next = shuffleSurgePreset({
       pluginId: opts.pluginId,
@@ -1092,12 +1389,16 @@ export function shufflePresetForInstrument(opts: {
     const currentId = unwrapPlayablePresetId(opts.currentId) ?? fallback.id;
     let pool = getWebSynthPresets(targetCat);
     if (!pool.length) pool = getWebSynthPresets(fallback.category);
+    const unhidden = pool.filter((p) => !hiddenSet.has(p.id));
+    if (unhidden.length > 0) pool = unhidden;
     const others = pool.filter((p) => p.id !== currentId);
     if (!others.length) throw new Error('There is no other sound of this kind to change to.');
     const excluded = new Set((opts.excludeNames ?? []).filter((n): n is string => typeof n === 'string'));
     const choices = others.filter((p) => !excluded.has(p.name));
     if (!choices.length) throw new Error('No presets available: every sound of this kind was tried.');
-    const pick = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
+    const pick = shuffleMode === 'similar'
+      ? choices[0]
+      : choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
     return { id: pick.id, name: pick.name, category: pick.category };
   }
 
@@ -1105,15 +1406,21 @@ export function shufflePresetForInstrument(opts: {
   if (!catalog) {
     throw new Error(`No presets available: ${norm} catalog is not loaded.`);
   }
-  const allEligible = [...catalog.byFullId.values()].filter((p) => p.shuffleEligible);
+  const allEligibleRaw = [...catalog.byFullId.values()].filter((p) => p.shuffleEligible);
+  const allUnhidden = allEligibleRaw.filter((p) => !hiddenSet.has(p.id));
+  const allEligible = allUnhidden.length > 0 ? allUnhidden : allEligibleRaw;
   const unwrappedCurrent = unwrapPlayablePresetId(opts.currentId) ?? opts.currentId;
+  const unwrappedAnchor =
+    unwrapPlayablePresetId(opts.anchorId) ?? opts.anchorId ?? unwrappedCurrent;
   const excluded = new Set((opts.excludeNames ?? []).filter((n): n is string => typeof n === 'string'));
 
   if (norm === SIMULACRUM_INSTRUMENT_ID) {
+    const anchorPreset = unwrappedAnchor ? catalog.byFullId.get(unwrappedAnchor) : undefined;
     const currentPreset = unwrappedCurrent ? catalog.byFullId.get(unwrappedCurrent) : undefined;
+    const referencePreset = shuffleMode === 'similar' ? (anchorPreset ?? currentPreset) : currentPreset;
     const inferredCurrentBucket =
       opts.currentBucket
-      ?? (currentPreset ? `${currentPreset.category}-Hi` : null);
+      ?? (referencePreset ? (referencePreset.desktopCategories?.[0] ?? `${referencePreset.category}-Hi`) : null);
     const targetBucket = resolveSimulacrumTargetBucket({
       pluginId: opts.pluginId,
       role: opts.role,
@@ -1133,7 +1440,9 @@ export function shufflePresetForInstrument(opts: {
     }
     if (!pool.length) pool = allEligible;
 
-    const others = pool.filter((p) => p.id !== unwrappedCurrent);
+    const others = pool.filter(
+      (p) => p.id !== unwrappedCurrent && (shuffleMode !== 'similar' || p.id !== unwrappedAnchor),
+    );
     if (!others.length) {
       throw new Error('There is no other sound of this kind to change to.');
     }
@@ -1144,7 +1453,36 @@ export function shufflePresetForInstrument(opts: {
     if (!choices.length) {
       throw new Error('No presets available: every sound of this kind was tried.');
     }
-    const pick = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
+
+    let pick: UnifiedSynthPreset;
+    if (shuffleMode === 'similar') {
+      const anchorFeat = unwrappedAnchor ? catalog.similarityByFullId.get(unwrappedAnchor) : undefined;
+      if (anchorFeat) {
+        const distinctCousins: Array<{ preset: UnifiedSynthPreset; dist: number }> = [];
+        const closeClonesOrUnindexed: Array<{ preset: UnifiedSynthPreset; dist: number }> = [];
+        for (const cand of choices) {
+          const candFeat = catalog.similarityByFullId.get(cand.id);
+          if (!candFeat) {
+            closeClonesOrUnindexed.push({ preset: cand, dist: 999 });
+            continue;
+          }
+          const { total, erbRmsd } = computeSimulacrumAcousticDistance(anchorFeat, candFeat);
+          if (candFeat.normalizedStem !== anchorFeat.normalizedStem && erbRmsd >= 0.45) {
+            distinctCousins.push({ preset: cand, dist: total });
+          } else {
+            closeClonesOrUnindexed.push({ preset: cand, dist: total + 50 });
+          }
+        }
+        distinctCousins.sort((a, b) => a.dist - b.dist);
+        closeClonesOrUnindexed.sort((a, b) => a.dist - b.dist);
+        pick = (distinctCousins[0] ?? closeClonesOrUnindexed[0]).preset;
+      } else {
+        pick = choices[0];
+      }
+    } else {
+      pick = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
+    }
+
     const displayBucket = pick.desktopCategories?.includes(targetBucket)
       ? targetBucket
       : (pick.desktopCategories?.[0] ?? pick.category);

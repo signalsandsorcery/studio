@@ -75,6 +75,8 @@ export interface SDKTrackRowProps {
   onStopGenerating?: () => void;
   /** Shuffle preset (optional — omit to hide Shuffle button) */
   onShuffle?: () => void;
+  /** Shuffle to the next closest acoustic cousin of the pinned anchor preset (optional). */
+  onShuffleSimilar?: () => void;
   /** Duplicate track (optional — omit to hide Copy button) */
   onCopy?: () => void;
   /** Delete track. Optional — omit to hide the delete button (e.g. a composite
@@ -223,6 +225,7 @@ export function TrackRow({
   onGenerate,
   onStopGenerating,
   onShuffle,
+  onShuffleSimilar,
   onCopy,
   onDelete,
   deleteConfirm,
@@ -524,13 +527,69 @@ export function TrackRow({
         x
       </button>
     );
+  const shuffleDisabled = !hasMidi || isGenerating || !!currentInstrumentPluginId;
   const shuffleButton = onShuffle && (
+    onShuffleSimilar ? (
+      <div className="inline-flex items-stretch" role="group" aria-label="Sound shuffle">
+        <button
+          data-testid="sdk-shuffle-button"
+          onClick={onShuffle}
+          disabled={shuffleDisabled}
+          className={`relative w-14 py-0.5 rounded-l-sm text-xs font-medium transition-colors border ${
+            shuffleDisabled
+              ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+              : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+          }`}
+          title={
+            currentInstrumentPluginId
+              ? 'Shuffle only works with default instrument'
+              : hasMidi
+                ? linkedSoundHint
+                  ? `Re-roll sound (keep MIDI) — ${linkedSoundHint}`
+                  : 'Re-roll sound (keep MIDI)'
+                : 'Generate MIDI first'
+          }
+        >
+          Shuffle
+          {linkedSoundHint && (
+            <span
+              aria-hidden
+              data-testid="sdk-shuffle-linked-marker"
+              className="absolute -top-1 -right-1 text-[8px] leading-none"
+            >
+              🔗
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          data-testid="sdk-shuffle-similar-button"
+          onClick={onShuffleSimilar}
+          disabled={shuffleDisabled}
+          aria-label={`Similar sound for ${spokenName}`}
+          title={
+            currentInstrumentPluginId
+              ? 'Similar shuffle only works with default instrument'
+              : hasMidi
+                ? 'Try a similar sound (keep MIDI, walk acoustic neighbors of current patch)'
+                : 'Generate MIDI first'
+          }
+          className={`px-1.5 py-0.5 rounded-r-sm text-xs font-semibold transition-colors border border-l-0 ${
+            shuffleDisabled
+              ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+              : 'bg-sas-panel-alt border-sas-border text-sas-accent/85 hover:border-sas-accent hover:bg-sas-accent/15 hover:text-sas-accent'
+          }`}
+        >
+          ≈
+        </button>
+      </div>
+    ) : (
       <button
         data-testid="sdk-shuffle-button"
         onClick={onShuffle}
-        disabled={!hasMidi || isGenerating || !!currentInstrumentPluginId}
+        disabled={shuffleDisabled}
         className={`relative w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-          !hasMidi || isGenerating || !!currentInstrumentPluginId
+          shuffleDisabled
             ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
             : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
@@ -555,7 +614,8 @@ export function TrackRow({
           </span>
         )}
       </button>
-    );
+    )
+  );
   const syncButton = onSyncSoundToGroup && (
       <button
         data-testid="sdk-sync-sound-button"
@@ -1336,6 +1396,7 @@ export function TrackRow({
             onRestoreSound={onRestoreSound}
             retryCurrentSound={retryCurrentSound}
             onToggleFavorite={onToggleFavorite}
+            onShuffleSimilar={onShuffleSimilar}
             onImportSound={onImportSound}
             importSoundLabel={importSoundLabel}
             onImportPick={onImportPick}

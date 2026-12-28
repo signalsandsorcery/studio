@@ -4206,6 +4206,12 @@ export interface ShufflePresetOptions {
    * patch index; hosts without one ignore it and pick random-within-category.
    */
   description?: string;
+  /**
+   * Shuffle strategy:
+   * - `'random'` (default): pure uniform random across eligible presets in the category.
+   * - `'similar'`: step through the closest acoustic cousins of the track's pinned anchor preset.
+   */
+  mode?: 'random' | 'similar';
 }
 
 /** Result of shufflePreset() — the new preset that was applied */

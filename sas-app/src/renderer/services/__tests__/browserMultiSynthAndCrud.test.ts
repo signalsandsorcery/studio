@@ -2,9 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { getBrowserPluginStateStore } from '../browserPluginState';
 import { SURGE_INSTRUMENT_ID, useSurgeManifestForTests } from '../browserSurgePresets';
 import {
+  clearHiddenSynthPresets,
   clearWasmInstrumentManifestsForTests,
   formatSimulacrumPresetBadge,
+  isHiddenSynthPreset,
+  listFavoriteSynthPresetSummaries,
   SIMULACRUM_INSTRUMENT_ID,
+  toggleFavoriteSynthPreset,
+  toggleHiddenSynthPreset,
   unwrapPlayablePresetId,
   useWasmInstrumentManifestForTests,
   type WasmPresetManifest,
@@ -260,5 +265,127 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
     };
     expect(sound.instrumentId).toBe(SIMULACRUM_INSTRUMENT_ID);
     expect(sound.label).toBe(shuffled.presetName);
+  });
+
+  it('walks ranked acoustic cousins around a pinned anchor on mode="similar", skips stem twins and hidden presets, and unifies favorites', async () => {
+    clearHiddenSynthPresets();
+    useWasmInstrumentManifestForTests(SIMULACRUM_INSTRUMENT_ID, {
+      schemaVersion: 1,
+      assets: {},
+      presets: [
+        {
+          id: 'sim_anchor_flux',
+          name: 'Flux Capacitor',
+          category: 'Pads',
+          role: 'pads',
+          desktopCategories: ['Pads-Hi'],
+          patchPath: 'patches/sim_anchor_flux.json',
+          acousticFingerprint: 'afp1:0000000000000000:a0989088807870686058504840383028:00c040f0',
+          styleVector: 's12:302030305010008040500060',
+          shuffleEligible: true,
+        },
+        {
+          // Near-identical stem twin ("Flux Capacitor (Low)") — should be skipped in favor of true cousins!
+          id: 'sim_twin_flux_low',
+          name: 'Flux Capacitor (Low)',
+          category: 'Pads',
+          role: 'pads',
+          desktopCategories: ['Pads-Hi'],
+          patchPath: 'patches/sim_twin_flux_low.json',
+          acousticFingerprint: 'afp1:0000000000000000:a1989088807870686058504840383028:00c040f0',
+          styleVector: 's12:302030305010008040500060',
+          shuffleEligible: true,
+        },
+        {
+          // Closest distinct acoustic cousin (#1)
+          id: 'sim_cousin_brinicles',
+          name: 'Brinicles',
+          category: 'Pads',
+          role: 'pads',
+          desktopCategories: ['Pads-Hi'],
+          patchPath: 'patches/sim_cousin_brinicles.json',
+          acousticFingerprint: 'afp1:0000000000000001:a49c948c847c746c645c544c443c342c:00b844e8',
+          styleVector: 's12:322234325210007c42520062',
+          shuffleEligible: true,
+        },
+        {
+          // Second closest distinct acoustic cousin (#2)
+          id: 'sim_cousin_warmth',
+          name: 'Warmth',
+          category: 'Pads',
+          role: 'pads',
+          desktopCategories: ['Pads-Hi'],
+          patchPath: 'patches/sim_cousin_warmth.json',
+          acousticFingerprint: 'afp1:0000000000000003:a8a09890888078706860585048403830:00b048e0',
+          styleVector: 's12:352538355512007545550065',
+          shuffleEligible: true,
+        },
+        {
+          // Far harsh atonal outlier
+          id: 'sim_far_outlier',
+          name: 'Harsh Metallic Scream',
+          category: 'Pads',
+          role: 'pads',
+          desktopCategories: ['Pads-Hi'],
+          patchPath: 'patches/sim_far_outlier.json',
+          acousticFingerprint: 'afp1:ffffffffffffffff:202830384050607090a0b0c0d0e0f0ff:8010f010',
+          styleVector: 's12:f0f0f0f0f0f0f0f0f0f000',
+          shuffleEligible: true,
+        },
+      ],
+    });
+
+    const api = loadBrowserShim() as unknown as ShimApi;
+    const invoke = (method: string, args: unknown[]) =>
+      api.pluginHost.invoke('@signalsandsorcery/synth-generator', method, args);
+
+    const created = (await invoke('createTrack', [{ name: 'Pad 1' }])) as { id: string; dbId?: string };
+    await invoke('setTrackRole', [created.id, 'pads']);
+    const store = getBrowserPluginStateStore();
+    store.setTrackPreset(created.id, 'scene-1', 'simulacrum:sim_anchor_flux');
+
+    // Click 1 of Similar: pins Flux Capacitor and deals Cousin #1 (Brinicles), skipping twin & far outlier!
+    const sim1 = (await invoke('shufflePreset', [
+      created.id,
+      ['Flux Capacitor (Pads-Hi)'],
+      { description: 'warm pad', mode: 'similar' },
+    ])) as { presetName: string };
+    expect(sim1.presetName).toBe('Brinicles (Pads-Hi)');
+
+    // Click 2 of Similar: keeps Flux Capacitor pinned as anchor and steps to Cousin #2 (Warmth)!
+    const sim2 = (await invoke('shufflePreset', [
+      created.id,
+      ['Flux Capacitor (Pads-Hi)', 'Brinicles (Pads-Hi)'],
+      { description: 'warm pad', mode: 'similar' },
+    ])) as { presetName: string };
+    expect(sim2.presetName).toBe('Warmth (Pads-Hi)');
+
+    // Hide Brinicles from future shuffles -> reset deck -> Similar skips hidden Brinicles and deals Warmth directly!
+    store.setTrackPreset(created.id, 'scene-1', 'simulacrum:sim_anchor_flux');
+    expect(toggleHiddenSynthPreset('simulacrum:sim_cousin_brinicles')).toBe(true);
+    expect(isHiddenSynthPreset('simulacrum:sim_cousin_brinicles')).toBe(true);
+
+    const simSkippingHidden = (await invoke('shufflePreset', [
+      created.id,
+      ['Flux Capacitor (Pads-Hi)'],
+      { description: 'warm pad', mode: 'similar' },
+    ])) as { presetName: string };
+    expect(simSkippingHidden.presetName).toBe('Warmth (Pads-Hi)');
+
+    // Reset hidden presets -> Brinicles returns to rotation!
+    clearHiddenSynthPresets();
+    expect(isHiddenSynthPreset('simulacrum:sim_cousin_brinicles')).toBe(false);
+    store.setTrackPreset(created.id, 'scene-1', 'simulacrum:sim_anchor_flux');
+    const simAfterReset = (await invoke('shufflePreset', [
+      created.id,
+      ['Flux Capacitor (Pads-Hi)'],
+      { description: 'warm pad', mode: 'similar' },
+    ])) as { presetName: string };
+    expect(simAfterReset.presetName).toBe('Brinicles (Pads-Hi)');
+
+    // Cross-project favorites summary resolves badged label + playable descriptor
+    toggleFavoriteSynthPreset('simulacrum:sim_anchor_flux');
+    const favs = listFavoriteSynthPresetSummaries();
+    expect(favs.some((f) => f.label === 'Flux Capacitor (Pads)')).toBe(true);
   });
 });
