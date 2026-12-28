@@ -6,6 +6,7 @@ import KeyboardShortcuts from '../components/KeyboardShortcuts';
 import Settings from '../components/Settings';
 import { ProjectBindingModal } from '../components/ProjectBindingModal';
 import { ProjectSelector } from '../components/ProjectSelector';
+import { ProjectNameModal } from '../components/ProjectNameModal';
 import { AbletonExportProgressBanner } from '../components/AbletonExportProgressBanner';
 import { ProjectSaveProgressModal } from '../components/ProjectSaveProgressModal';
 import { UserSampleImportWizard } from '../components/UserSampleImportWizard';
@@ -59,6 +60,9 @@ const WorkstationPage: React.FC = () => {
   const [showProjectMenu, setShowProjectMenu] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
   const [projectSelectorMode, setProjectSelectorMode] = useState<'switch' | 'bind'>('switch');
+  const [projectNameModalMode, setProjectNameModalMode] = useState<'create' | 'rename' | null>(null);
+  const [projectNameSubmitting, setProjectNameSubmitting] = useState(false);
+  const [projectNameError, setProjectNameError] = useState<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
   // reflect availability here and re-query whenever it changes.
@@ -204,6 +208,8 @@ const WorkstationPage: React.FC = () => {
       setSettingsInitialSection(undefined);
       setShowProjectMenu(false);
       setShowProjectSelector(false);
+      setProjectNameModalMode(null);
+      setProjectNameError(null);
     };
     const handleEscapeKey = (event: KeyboardEvent): void => {
       if (isComposingKey(event)) return;
@@ -290,29 +296,45 @@ const WorkstationPage: React.FC = () => {
     setShowProjectSelector(true);
   };
 
-  // Handler for creating new project - bind to the new project
-  const handleNewProject = async (): Promise<void> => {
+  // Handler for creating new project — prompt for a project name first instead of creating "Untitled"
+  const handleNewProject = (): void => {
     setShowProjectMenu(false);
-    // S-880 P10b: every New is a core package (binding:newProject takes no engine argument).
-    const result = await window.electronAPI.binding.newProject();
-    // S-483 (red team S9): a core project is created and opened in one step; there is nothing to bind.
-    if (result.success && result.kind === 'core') {
-      if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
-        try { window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose'); } catch { /* ignore */ }
-        collapseRow('bottom');
+    setProjectNameError(null);
+    setProjectNameModalMode('create');
+  };
+
+  const handleCreateProjectWithName = async (projectName: string): Promise<void> => {
+    setProjectNameSubmitting(true);
+    setProjectNameError(null);
+    try {
+      // S-880 P10b: every New is a core package (binding:newProject accepts { name }).
+      const result = await window.electronAPI.binding.newProject({ name: projectName });
+      // S-483 (red team S9): a core project is created and opened in one step; there is nothing to bind.
+      if (result.success && result.kind === 'core') {
+        setProjectNameModalMode(null);
+        if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
+          try { window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose'); } catch { /* ignore */ }
+          collapseRow('bottom');
+        }
+        await refreshState();
+        (window as ToastApi).toast?.success('Project Created', result.projectName || projectName);
+        return;
       }
-      await refreshState();
-      return;
-    }
-    if (result.success) {
-      // Show ProjectSelector in bind mode - user will save & bind the new project
-      setProjectSelectorMode('bind');
-      setShowProjectSelector(true);
-      return;
-    }
-    // S-880 P10b LOW-3: a failed New says so (a cancelled save prompt is the user's own choice: no toast).
-    if (!result.cancelled) {
-      (window as ToastApi).toast?.error('New Project Failed', result.error || 'The project could not be created.');
+      if (result.success) {
+        setProjectNameModalMode(null);
+        setProjectSelectorMode('bind');
+        setShowProjectSelector(true);
+        return;
+      }
+      if (result.cancelled) {
+        setProjectNameModalMode(null);
+        return;
+      }
+      const message = result.error || 'The project could not be created.';
+      setProjectNameError(message);
+      (window as ToastApi).toast?.error('New Project Failed', message);
+    } finally {
+      setProjectNameSubmitting(false);
     }
   };
 
@@ -366,19 +388,36 @@ const WorkstationPage: React.FC = () => {
 
   // Handler for Save As… — choose a new .sasproj location and bind the project
   // to it (so subsequent Save needs no dialog).
-  const handleRenameProject = async (): Promise<void> => {
+  const handleRenameProject = (): void => {
     setShowProjectMenu(false);
     if (!boundProject?.projectId || !window.electronAPI.binding.renameProject) return;
-    const entered = window.prompt('Rename project:', boundProject.projectName);
-    if (entered === null) return;
-    const nextName = entered.trim();
-    if (!nextName || nextName === boundProject.projectName) return;
-    const result = await window.electronAPI.binding.renameProject(boundProject.projectId, nextName);
-    if (result.success) {
-      await refreshState();
-      (window as ToastApi).toast?.success('Project Renamed', nextName);
-    } else if (result.error) {
-      (window as ToastApi).toast?.error('Rename Failed', result.error);
+    setProjectNameError(null);
+    setProjectNameModalMode('rename');
+  };
+
+  const handleRenameProjectWithName = async (nextName: string): Promise<void> => {
+    if (!boundProject?.projectId || !window.electronAPI.binding.renameProject) {
+      setProjectNameModalMode(null);
+      return;
+    }
+    if (!nextName || nextName === boundProject.projectName) {
+      setProjectNameModalMode(null);
+      return;
+    }
+    setProjectNameSubmitting(true);
+    setProjectNameError(null);
+    try {
+      const result = await window.electronAPI.binding.renameProject(boundProject.projectId, nextName);
+      if (result.success) {
+        setProjectNameModalMode(null);
+        await refreshState();
+        (window as ToastApi).toast?.success('Project Renamed', nextName);
+      } else if (result.error) {
+        setProjectNameError(result.error);
+        (window as ToastApi).toast?.error('Rename Failed', result.error);
+      }
+    } finally {
+      setProjectNameSubmitting(false);
     }
   };
 
@@ -568,6 +607,24 @@ const WorkstationPage: React.FC = () => {
           </div>
         </div>
       )}
+      <ProjectNameModal
+        isOpen={projectNameModalMode !== null}
+        mode={projectNameModalMode ?? 'create'}
+        initialName={projectNameModalMode === 'rename' ? (boundProject?.projectName ?? '') : ''}
+        isSubmitting={projectNameSubmitting}
+        error={projectNameError}
+        onCancel={() => {
+          if (!projectNameSubmitting) {
+            setProjectNameModalMode(null);
+            setProjectNameError(null);
+          }
+        }}
+        onSubmit={(enteredName) =>
+          projectNameModalMode === 'rename'
+            ? handleRenameProjectWithName(enteredName)
+            : handleCreateProjectWithName(enteredName)
+        }
+      />
       <KeyboardShortcuts />
 
       {/* Main layout */}
@@ -783,7 +840,8 @@ const WorkstationPage: React.FC = () => {
                     </button>
                   )}
                   <button
-                    onClick={(): void => void handleNewProject()}
+                    onClick={(): void => handleNewProject()}
+                    data-testid="project-menu-new"
                     className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
                   >
                     New Project...

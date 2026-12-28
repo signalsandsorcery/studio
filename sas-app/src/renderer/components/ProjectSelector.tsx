@@ -124,6 +124,10 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [isOpeningFromDisk, setIsOpeningFromDisk] = useState(false);
+  const [isPromptingNewName, setIsPromptingNewName] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   // ONE project transition at a time. While an open (row click / from disk) or
   // a create is in flight, EVERY row, the remove buttons, both action buttons
@@ -264,19 +268,31 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
     }
   };
 
-  const handleRenameProject = async (project: SavedProject, event: React.MouseEvent): Promise<void> => {
+  const beginRenameProject = (project: SavedProject, event: React.MouseEvent): void => {
     event.stopPropagation();
+    if (!window.electronAPI.binding.renameProject) return;
+    setRenamingProjectId(project.id);
+    setRenameDraft(getDisplayName(project.name, project.boundProjectPath));
+  };
+
+  const submitRenameProject = async (project: SavedProject, event?: React.FormEvent): Promise<void> => {
+    event?.preventDefault();
     const renameFn = window.electronAPI.binding.renameProject;
-    if (!renameFn) return;
+    if (!renameFn) {
+      setRenamingProjectId(null);
+      return;
+    }
     const displayName = getDisplayName(project.name, project.boundProjectPath);
-    const entered = window.prompt('Rename project:', displayName);
-    if (entered === null) return;
-    const nextName = entered.trim();
-    if (!nextName || nextName === displayName) return;
+    const nextName = renameDraft.trim();
+    if (!nextName || nextName === displayName) {
+      setRenamingProjectId(null);
+      return;
+    }
     try {
       setError(null);
       const result = await renameFn(project.id, nextName);
       if (result.success) {
+        setRenamingProjectId(null);
         loadProjects();
         void refreshState({ quiet: true });
       } else {
@@ -325,7 +341,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
    * Handle creating a new project
    * Creates and opens a new-engine project (the core makes its package)
    */
-  const handleNewProject = async (options?: { firstVisit: true }): Promise<void> => {
+  const handleNewProject = async (options?: { name?: string; firstVisit?: true }): Promise<void> => {
     try {
       setIsCreatingNew(true);
       setOpenError(null);
@@ -338,6 +354,9 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         if (!result.cancelled) await reportOpenFailure(result.error || 'The project was not made. Try again.');
         return;
       }
+
+      setIsPromptingNewName(false);
+      setNewProjectName('');
 
       // S-483 (doc 12 §2.2 New): a core project is created and opened by the engine core, in its own package
       // folder. There is no internal engine file to bind and no Save As to prompt.
@@ -421,6 +440,45 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                 key={project.id}
                 className={`project-selector-row ${isDisabled && !isOpening ? 'disabled' : ''}`}
               >
+                {renamingProjectId === project.id ? (
+                  <form
+                    onSubmit={(e) => void submitRenameProject(project, e)}
+                    className="flex items-center gap-1.5 w-full px-2 py-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="text"
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      autoFocus
+                      maxLength={120}
+                      data-testid={`project-selector-rename-input-${project.id}`}
+                      className="sas-input flex-1 min-w-0 px-2.5 py-1 text-base sm:text-xs font-mono"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setRenamingProjectId(null);
+                        }
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!renameDraft.trim()}
+                      className="sas-btn-primary px-2.5 py-1 text-xs font-mono"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenamingProjectId(null)}
+                      className="sas-btn-secondary px-2 py-1 text-xs font-mono"
+                    >
+                      Back
+                    </button>
+                  </form>
+                ) : (
+                  <>
                 <button
                   className="project-selector-row-btn"
                   onClick={() => handleOpenProject(project.id)}
@@ -474,7 +532,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                 {isBrowserShimActive(window.electronAPI) && typeof window.electronAPI.binding.renameProject === 'function' && (
                   <button
                     className="project-selector-remove-btn"
-                    onClick={(e) => void handleRenameProject(project, e)}
+                    onClick={(e) => beginRenameProject(project, e)}
                     disabled={isRemoving || isTransitioning}
                     title="Rename project"
                     aria-label={`Rename ${displayName}`}
@@ -491,6 +549,8 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                 >
                   {isRemoving ? '...' : '×'}
                 </button>
+                  </>
+                )}
               </div>
             );
           })}
@@ -524,13 +584,83 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         </button>
 
         {!isSwitchMode && (
-          <button
-            className="sas-btn-secondary project-selector-action-btn"
-            onClick={() => handleNewProject()}
-            disabled={isTransitioning}
-          >
-            {isCreatingNew ? 'Creating...' : '+ New Project'}
-          </button>
+          isPromptingNewName ? (
+            <form
+              data-testid="project-selector-new-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newProjectName.trim();
+                if (!trimmed || isTransitioning) return;
+                void handleNewProject({ name: trimmed });
+              }}
+              className="flex flex-col gap-2 p-2.5 rounded-xl sm:rounded-sm border border-sas-accent/50 bg-sas-panel-alt"
+            >
+              <label
+                htmlFor="project-selector-new-name-input"
+                className="text-[11px] font-mono uppercase tracking-wider text-sas-muted"
+              >
+                Project Name
+              </label>
+              <input
+                id="project-selector-new-name-input"
+                type="text"
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                disabled={isTransitioning}
+                autoFocus
+                maxLength={120}
+                autoComplete="off"
+                placeholder="e.g. Midnight Acid, Velvet Chords…"
+                data-testid="project-selector-new-name-input"
+                className="sas-input w-full px-3 py-2 text-base sm:text-xs font-mono rounded-lg sm:rounded-sm"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && !isTransitioning) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsPromptingNewName(false);
+                    setNewProjectName('');
+                  }
+                }}
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  data-testid="project-selector-new-back"
+                  disabled={isTransitioning}
+                  onClick={() => {
+                    setIsPromptingNewName(false);
+                    setNewProjectName('');
+                  }}
+                  className="sas-btn-secondary px-3 py-1.5 text-xs font-mono"
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  data-testid="project-selector-create-confirm"
+                  disabled={isTransitioning || newProjectName.trim().length === 0}
+                  className="sas-btn-primary px-4 py-1.5 text-xs font-mono font-semibold"
+                >
+                  {isCreatingNew ? 'Creating...' : 'Create New Project'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button
+              type="button"
+              data-testid="project-selector-new-btn"
+              className="sas-btn-secondary project-selector-action-btn"
+              onClick={() => {
+                setOpenError(null);
+                setError(null);
+                setNewProjectName('');
+                setIsPromptingNewName(true);
+              }}
+              disabled={isTransitioning}
+            >
+              {isCreatingNew ? 'Creating...' : '+ New Project'}
+            </button>
+          )
         )}
         {!isBrowserShimActive(window.electronAPI) && <SamplePacksDialog disabled={isTransitioning} />}
         {isBrowserShimActive(window.electronAPI) && <OpensWhat />}

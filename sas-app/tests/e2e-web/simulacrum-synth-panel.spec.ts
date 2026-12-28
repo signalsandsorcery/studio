@@ -216,10 +216,37 @@ test('new projects with random chord progressions generate distinct chords and d
   }> = [];
 
   for (const projectName of ['Random Bass Project A', 'Random Bass Project B', 'Random Bass Project C']) {
-    await openNewProject(page, projectName);
+    // Create the new project through the actual UI Project -> New Project... name prompt modal!
+    const signupGate = page.getByTestId('signup-gate-continue-guest');
+    if (await signupGate.isVisible().catch(() => false)) {
+      await signupGate.click();
+    }
+    await page.getByTitle('Project options').click();
+    await page.getByTestId('project-menu-new').click();
+    const nameModal = page.getByTestId('new-project-modal');
+    await expect(nameModal).toBeVisible();
+    const nameInput = nameModal.getByTestId('new-project-name-input');
+    await expect(nameInput).toHaveValue('');
+    await expect(nameModal.getByTestId('new-project-submit-button')).toBeDisabled();
+    await nameInput.fill(projectName);
+    await expect(nameModal.getByTestId('new-project-submit-button')).toBeEnabled();
+    await nameModal.getByTestId('new-project-submit-button').click();
+    await expect(nameModal).toBeHidden();
 
-    // Open Contract section and click 🎲 ("Generate new key and chords")
+    // Verify bound project name immediately matches the user-entered name (never "Untitled")
+    const activeBoundName = await page.evaluate(async () => {
+      const st = await (window as unknown as {
+        electronAPI: { binding: { getState(): Promise<{ boundProject?: { projectName?: string } }> } };
+      }).electronAPI.binding.getState();
+      return st.boundProject?.projectName ?? '';
+    });
+    expect(activeBoundName).toBe(projectName);
+
+    // Open Contract section, describe the scene, and click 🎲 ("Generate new key and chords")
     await openPanel(page, 'chords');
+    await page.getByTestId('contract-description-input').fill('punchy groove');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display').first()).toBeVisible({ timeout: 15_000 });
     const keyShuffleBtn = page.getByTestId('key-shuffle-button').first();
     await expect(keyShuffleBtn).toBeVisible();
     await keyShuffleBtn.click();
@@ -363,6 +390,18 @@ test('mobile Android Chrome 360x740: single-operation stage tabs, hero focus car
     if (await gateClose.isVisible().catch(() => false)) {
       await gateClose.click();
     }
+
+    // 0. Create a named project on mobile via Project -> New Project... modal (never "Untitled")
+    await page.getByTitle('Project options').click();
+    await page.getByTestId('project-menu-new').click();
+    const mobileNewModal = page.getByTestId('new-project-modal');
+    await expect(mobileNewModal).toBeVisible();
+    await mobileNewModal.getByTestId('new-project-name-input').fill('Midnight Techno');
+    await mobileNewModal.getByTestId('new-project-submit-button').click();
+    await expect(mobileNewModal).toBeHidden();
+    await page.getByTitle('Project options').click();
+    await expect(page.locator('body')).toContainText('Midnight Techno');
+    await page.getByTitle('Project options').click();
 
     // 1. Verify single-operation mobile stage switcher is pinned cleanly at the top with zero horizontal overflow
     const stageBounds = await page.evaluate(() => {
