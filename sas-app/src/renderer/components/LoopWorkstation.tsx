@@ -946,10 +946,103 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     reload: async () => { await getLoopService()?.reloadTracks({ withChords: true }); },
   });
   const contractOpenedForProject = useRef<string | undefined>(undefined);
+  const userSelectedMobileStageForProject = useRef<string | undefined>(undefined);
+  const liveHasContractRef = useRef<boolean>(false);
+  const accordionActionsRef = useRef({ openSection, setExpanded });
+  accordionActionsRef.current = { openSection, setExpanded };
   const openedProjectId = project?.id;
+  const [mobileScenesFocused, setMobileScenesFocused] = useState(false);
+  const [mobilePanelCounts, setMobilePanelCounts] = useState<{ drums: number; synths: number }>({
+    drums: 0,
+    synths: 0,
+  });
+
+  // Live per-panel track counts for the mobile single-operation stage pills
+  useEffect(() => {
+    if (!isBrowserMode || deckId !== 'left' || !effectiveSceneId || !window.electronAPI?.projectBinding?.getTracks) {
+      setMobilePanelCounts({ drums: 0, synths: 0 });
+      return undefined;
+    }
+    let cancelled = false;
+    const refreshCounts = (): void => {
+      void window.electronAPI.projectBinding
+        .getTracks()
+        .then((res) => {
+          if (cancelled) return;
+          const allTracks = (res?.tracks ?? []) as Array<{ sceneId?: string; pluginId?: string; name?: string }>;
+          const sceneTracks = allTracks.filter(
+            (t) => t.sceneId === effectiveSceneId && !(t.name ?? '').startsWith('Fill '),
+          );
+          setMobilePanelCounts({
+            drums: sceneTracks.filter((t) => t.pluginId === '@signalsandsorcery/drum-generator').length,
+            synths: sceneTracks.filter((t) => t.pluginId === '@signalsandsorcery/synth-generator').length,
+          });
+        })
+        .catch(() => {});
+    };
+    refreshCounts();
+    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => refreshCounts());
+    return () => {
+      cancelled = true;
+      offDoc();
+    };
+  }, [isBrowserMode, deckId, effectiveSceneId, openedProjectId]);
+
+  const selectMobileStage = useCallback(
+    (stage: 'scenes' | 'chords' | 'drums' | 'synths'): void => {
+      if (openedProjectId) {
+        userSelectedMobileStageForProject.current = openedProjectId;
+        contractOpenedForProject.current = openedProjectId;
+      }
+      if (stage === 'scenes') {
+        setMobileScenesFocused(true);
+        accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, true);
+        return;
+      }
+      setMobileScenesFocused(false);
+      accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
+      const sectionId =
+        stage === 'drums'
+          ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
+          : stage === 'synths'
+            ? ('@signalsandsorcery/synth-generator' as AccordionSectionId)
+            : ('chords' as AccordionSectionId);
+      accordionActionsRef.current.openSection(sectionId);
+    },
+    [openedProjectId],
+  );
+
+  const activeMobileStage: 'scenes' | 'chords' | 'drums' | 'synths' =
+    mobileScenesFocused && isExpanded('scenes')
+      ? 'scenes'
+      : isExpanded('@signalsandsorcery/drum-generator')
+        ? 'drums'
+        : isExpanded('@signalsandsorcery/synth-generator')
+          ? 'synths'
+          : 'chords';
+
+  // Ensure the active non-scenes mobile stage stays expanded so single-stage mode is never blank
+  useEffect(() => {
+    if (!isBrowserMode || deckId !== 'left' || activeMobileStage === 'scenes') return;
+    const expectedSection =
+      activeMobileStage === 'drums'
+        ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
+        : activeMobileStage === 'synths'
+          ? ('@signalsandsorcery/synth-generator' as AccordionSectionId)
+          : ('chords' as AccordionSectionId);
+    if (!isExpanded(expectedSection)) {
+      accordionActionsRef.current.openSection(expectedSection);
+    }
+  }, [isBrowserMode, deckId, activeMobileStage, isExpanded]);
+
   useEffect(() => {
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
-    if (contractOpenedForProject.current === openedProjectId) return;
+    if (
+      contractOpenedForProject.current === openedProjectId ||
+      userSelectedMobileStageForProject.current === openedProjectId
+    ) {
+      return;
+    }
     const isNarrowMobile =
       typeof window !== 'undefined' &&
       (typeof window.matchMedia === 'function'
@@ -960,10 +1053,18 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       void window.electronAPI.projectBinding
         .getTracks()
         .then((res) => {
-          if (cancelled || contractOpenedForProject.current === openedProjectId) return;
+          if (
+            cancelled ||
+            contractOpenedForProject.current === openedProjectId ||
+            userSelectedMobileStageForProject.current === openedProjectId
+          ) {
+            return;
+          }
           contractOpenedForProject.current = openedProjectId;
           const allTracks = (res?.tracks ?? []) as Array<{ sceneId?: string; pluginId?: string }>;
           const sceneTracks = allTracks.filter((t) => t.sceneId === effectiveSceneId);
+          setMobileScenesFocused(false);
+          accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
           if (sceneTracks.length > 0) {
             const preferredPanel =
               (sceneTracks.some((t) => t.pluginId === '@signalsandsorcery/synth-generator')
@@ -973,27 +1074,33 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 ? '@signalsandsorcery/drum-generator'
                 : null);
             if (preferredPanel) {
-              openSection(preferredPanel as AccordionSectionId);
+              accordionActionsRef.current.openSection(preferredPanel as AccordionSectionId);
               return;
             }
           }
-          openSection('chords' as AccordionSectionId);
-          offerCursor(() => contractInputRef.current, 350);
+          accordionActionsRef.current.openSection('chords' as AccordionSectionId);
         })
         .catch(() => {
-          if (cancelled || contractOpenedForProject.current === openedProjectId) return;
+          if (
+            cancelled ||
+            contractOpenedForProject.current === openedProjectId ||
+            userSelectedMobileStageForProject.current === openedProjectId
+          ) {
+            return;
+          }
           contractOpenedForProject.current = openedProjectId;
-          openSection('chords' as AccordionSectionId);
-          offerCursor(() => contractInputRef.current, 350);
+          setMobileScenesFocused(false);
+          accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
+          accordionActionsRef.current.openSection('chords' as AccordionSectionId);
         });
       return () => {
         cancelled = true;
       };
     }
     contractOpenedForProject.current = openedProjectId;
-    openSection('chords' as AccordionSectionId);
+    accordionActionsRef.current.openSection('chords' as AccordionSectionId);
     offerCursor(() => contractInputRef.current, 350);
-  }, [deckId, visible, openedProjectId, effectiveSceneId, openSection, isBrowserMode]);
+  }, [deckId, visible, openedProjectId, effectiveSceneId, isBrowserMode]);
 
   // S-921: the queue state is loop-a's (this workstation's deck when it is the composition deck).
   const queueOnThisDeck = !deckId || uiDeckIdToEngineId(deckId) === 'loop-a';
@@ -1194,6 +1301,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSceneId, project?.tempo, isBulkGeneratingForCurrentScene, project?.scenes, project?.currentLoop?.tracks, bulkAddTracksByScene]);
+  liveHasContractRef.current = Boolean(synthSceneContext?.hasContract);
 
   // ============================================
   // Sample Track Handlers
@@ -2210,9 +2318,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const cp = scene.chord_progression;
         const sceneHasContract = !!(scene.genre || scene.contract_prompt) && !!(cp?.chords?.length);
         if (!sceneHasContract) {
-          // Extra delay for new-project event — state needs to settle before accordion renders
+          const targetPid = projectId || serviceRef.current?.currentProject?.id;
+          // Extra delay for new-project event — re-check when timer fires so we never yank the user
+          // out of Drums/Synths after they already generated chords or manually chose a stage tab.
           setTimeout(() => {
-            openSection('chords' as AccordionSectionId);
+            if (liveHasContractRef.current) return;
+            if (targetPid && userSelectedMobileStageForProject.current === targetPid) return;
+            accordionActionsRef.current.openSection('chords' as AccordionSectionId);
             offerCursor(() => contractInputRef.current, 400);
           }, 500);
         }
@@ -3998,7 +4110,76 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   };
 
   return (
-    <div data-testid="loop-workstation" className="bg-sas-panel border-t border-sas-border p-3 flex flex-col h-full overflow-hidden relative font-mono">
+    <div
+      data-testid="loop-workstation"
+      data-mobile-stage={isBrowserMode && deckId === 'left' ? activeMobileStage : undefined}
+      className="bg-sas-panel border-t border-sas-border p-3 flex flex-col h-full overflow-hidden relative font-mono"
+    >
+      {/* Mobile Single-Operation Stage Switcher (<640px Web Lab): replaces the desktop accordion pile */}
+      {isBrowserMode && deckId === 'left' && (
+        <div
+          data-testid="mobile-stage-tabs"
+          role="tablist"
+          aria-label="Mobile studio workspace"
+          className="sm:hidden grid grid-cols-4 gap-1 p-1 mb-2 rounded-xl bg-sas-bg border border-sas-border flex-shrink-0"
+        >
+          {(
+            [
+              {
+                id: 'scenes',
+                label: 'Scenes',
+                count: (project?.scenes?.length ?? 0) > 1 ? project!.scenes!.length : 0,
+              },
+              {
+                id: 'chords',
+                label: 'Chords',
+                count: 0,
+              },
+              {
+                id: 'drums',
+                label: 'Drums',
+                count: mobilePanelCounts.drums,
+              },
+              {
+                id: 'synths',
+                label: 'Synths',
+                count: mobilePanelCounts.synths,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = activeMobileStage === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`mobile-stage-tab-${tab.id}`}
+                onClick={() => selectMobileStage(tab.id)}
+                className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                  active
+                    ? 'bg-sas-accent text-sas-bg shadow-sm'
+                    : 'text-sas-muted hover:text-sas-text'
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                {tab.count > 0 && (
+                  <span
+                    data-testid={`mobile-stage-count-${tab.id}`}
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold ${
+                      active
+                        ? 'bg-sas-bg/25 text-sas-bg'
+                        : 'bg-sas-accent/20 text-sas-accent'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {/* Missing-plugin banner — shown when this project references plugins
           that aren't installed on this machine. Baked content keeps playing;
           runtime-required tracks are auto-muted. */}
@@ -4380,6 +4561,26 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               livePlaybackBarIndex={livePlaybackBarIndex}
             />
             )}
+            {isBrowserMode && synthSceneContext?.hasContract && (
+              <div className="sm:hidden grid grid-cols-2 gap-2 pt-2">
+                <button
+                  type="button"
+                  data-testid="mobile-chords-goto-drums"
+                  onClick={() => selectMobileStage('drums')}
+                  className="h-11 rounded-xl border border-amber-400/40 bg-amber-500/10 text-amber-300 text-xs font-semibold active:bg-amber-500/20 transition-colors"
+                >
+                  Drums {mobilePanelCounts.drums > 0 ? `(${mobilePanelCounts.drums})` : '→'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mobile-chords-goto-synths"
+                  onClick={() => selectMobileStage('synths')}
+                  className="h-11 rounded-xl border border-purple-400/40 bg-purple-500/10 text-purple-200 text-xs font-semibold active:bg-purple-500/20 transition-colors"
+                >
+                  Synths {mobilePanelCounts.synths > 0 ? `(${mobilePanelCounts.synths})` : '→'}
+                </button>
+              </div>
+            )}
           </div>
           )}
         </AccordionSection>
@@ -4500,7 +4701,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           variant={deckId === 'left' ? 'source' : 'target'}
           sourceSceneName={deckId === 'left' ? selectedSceneName : undefined}
           testIdPrefix={`${deckId}-deck-scene-tab`}
-          onSelectScene={deckId === 'left' ? (): void => openSection('scenes') : undefined}
+          onSelectScene={deckId === 'left' ? (): void => {
+            if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
+              selectMobileStage('scenes');
+            } else {
+              openSection('scenes');
+            }
+          } : undefined}
           hasContract={synthSceneContext?.hasContract ?? false}
           onGenerateContract={deckId === 'left' ? openContractWithFocus : undefined}
           contractSummary={synthSceneContext?.hasContract && synthSceneContext.key

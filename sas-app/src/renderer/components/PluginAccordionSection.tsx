@@ -350,11 +350,13 @@ export function PluginAccordionSection({
           })()
         )}
       </PluginErrorBoundary>
-      <BrowserWebSynthPresetPicker
-        pluginId={plugin.id}
-        activeSceneId={activeSceneId}
-        isExpanded={isExpanded}
-      />
+      <div className="hidden sm:contents">
+        <BrowserWebSynthPresetPicker
+          pluginId={plugin.id}
+          activeSceneId={activeSceneId}
+          isExpanded={isExpanded}
+        />
+      </div>
       {isExpanded &&
         (plugin.id === '@signalsandsorcery/drum-generator' ||
           plugin.id === '@signalsandsorcery/instrument-generator') && (

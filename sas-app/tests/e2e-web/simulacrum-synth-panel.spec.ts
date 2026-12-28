@@ -101,18 +101,80 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     expect(ariaPressed).not.toBe('true');
   }
 
-  // 4. Shuffle Track 2 -> stays in Brass bucket, changes preset, still has zero synth name
+  // 4. Shuffle Track 2 -> stays in Brass bucket, changes preset, keeps 100% of MIDI notes identical!
+  const readPluginTrackMidi = (pluginId: string, trackIndex: number) =>
+    page.evaluate(
+      async ({ pid, idx }) => {
+        const api = (window as unknown as {
+          electronAPI: {
+            projectBinding: { getCurrentProject(): Promise<{ project: { activeSceneId: string } }> };
+            pluginHost: { invoke(p: string, m: string, a: unknown[], s?: string): Promise<unknown> };
+          };
+        }).electronAPI;
+        const { project } = await api.projectBinding.getCurrentProject();
+        const tracks = (await api.pluginHost.invoke(pid, 'getPluginTracks', [], project.activeSceneId)) as Array<{
+          id: string;
+        }>;
+        const clip = (await api.pluginHost.invoke(
+          pid,
+          'getSceneData',
+          [project.activeSceneId, `track:${tracks[idx].id}:midi`],
+          project.activeSceneId,
+        )) as { notes?: Array<{ pitch: number; startBeat: number; durationBeats: number }> };
+        const notes = Array.isArray(clip) ? clip : (clip?.notes ?? []);
+        return notes.map((n) => `${n.pitch}@${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+      },
+      { pid: pluginId, idx: trackIndex },
+    );
+
   const brassRow = synthSection.getByTestId('sdk-track-row-wrapper').nth(1);
+  const brassMidiBeforeShuffle = await readPluginTrackMidi('@signalsandsorcery/synth-generator', 1);
   const beforeShuffle = ((await brassRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
   await brassRow.getByTestId('sdk-shuffle-button').click();
   await expect(brassRow.getByTestId('sdk-active-preset-badge')).not.toHaveText(beforeShuffle, {
     timeout: 5_000,
   });
   const afterShuffle = ((await brassRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
-  console.log(`[Shuffle Track 2] "${beforeShuffle}" -> "${afterShuffle}"`);
+  const brassMidiAfterShuffle = await readPluginTrackMidi('@signalsandsorcery/synth-generator', 1);
+  console.log(`[Shuffle Track 2] "${beforeShuffle}" -> "${afterShuffle}" (MIDI unchanged=${brassMidiBeforeShuffle === brassMidiAfterShuffle})`);
   expect(afterShuffle).toMatch(/\(Brass-(Low|Hi)\)$/);
   expect(afterShuffle).not.toContain('·');
   expect(afterShuffle).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
+  expect(brassMidiAfterShuffle).toBe(brassMidiBeforeShuffle);
+
+  // 4b. Regenerate MIDI on Track 2 -> changes MIDI notes while keeping the shuffled preset unchanged!
+  await brassRow.getByTestId('sdk-generate-button').click();
+  await page.getByTestId('track-regenerate-confirm-confirm').click();
+  await expect
+    .poll(() => readPluginTrackMidi('@signalsandsorcery/synth-generator', 1), { timeout: 10_000 })
+    .not.toBe(brassMidiAfterShuffle);
+  expect(((await brassRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim()).toBe(afterShuffle);
+
+  // 4c. Desktop Drum High-Hats: Create -> Shuffle swaps sample & keeps MIDI -> Regenerate swaps MIDI & keeps sample!
+  await openPanel(page, 'drums');
+  const drumSection = page.getByTestId('drum-section');
+  if ((await drumSection.getByTestId('sdk-track-row-wrapper').count()) === 0) {
+    await page.getByTestId('add-drum-track-button').click();
+  }
+  const hatRow = drumSection.getByTestId('sdk-track-row-wrapper').first();
+  await hatRow.getByTestId('sdk-prompt-input').fill('high hats');
+  await hatRow.getByTestId('sdk-generate-button').click();
+  await expect(hatRow.getByTestId('sdk-active-preset-badge')).toBeVisible({ timeout: 10_000 });
+  const hatSample1 = ((await hatRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+  const hatMidi1 = await readPluginTrackMidi('@signalsandsorcery/drum-generator', 0);
+  expect(hatMidi1.length).toBeGreaterThan(0);
+
+  await hatRow.getByTestId('sdk-shuffle-button').click();
+  await expect(hatRow.getByTestId('sdk-active-preset-badge')).not.toHaveText(hatSample1, { timeout: 5_000 });
+  const hatSample2 = ((await hatRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+  expect(await readPluginTrackMidi('@signalsandsorcery/drum-generator', 0)).toBe(hatMidi1);
+
+  await hatRow.getByTestId('sdk-generate-button').click();
+  await page.getByTestId('track-regenerate-confirm-confirm').click();
+  await expect
+    .poll(() => readPluginTrackMidi('@signalsandsorcery/drum-generator', 0), { timeout: 10_000 })
+    .not.toBe(hatMidi1);
+  expect(((await hatRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim()).toBe(hatSample2);
 
   // 5. Press Play WITHOUT touching any mute button -> verify immediate audible stereo Wasm audio!
   const played = await page.evaluate(() =>
@@ -252,67 +314,24 @@ test('new projects with random chord progressions generate distinct chords and d
   expect(pageErrors).toEqual([]);
 });
 
-test('mobile 360x740: 8-bar contract keeps Synths reachable, pressing Create again regenerates MIDI without changing sound, and reloading reveals existing tracks @web @mobile', async ({
+test('mobile Android Chrome 360x740: single-operation stage tabs, hero focus card auto-reverts to compact strip, drum high-hat & synth MIDI regenerate vs sound shuffle, and reload persistence @web @mobile', async ({
   browser,
 }) => {
+  const screenshotDir = process.env.MOBILE_SCREENSHOT_DIR || '';
   const context = await browser.newContext({
     viewport: { width: 360, height: 740 },
     isMobile: true,
     hasTouch: true,
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   });
   const page = await context.newPage();
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
-  try {
-    await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => {
-      const txt = (document.body?.innerText || '').toUpperCase();
-      return txt.includes('SCENES') && txt.includes('CONTRACT');
-    });
-
-    const gateClose = page.getByTestId('signup-gate-close');
-    if (await gateClose.isVisible().catch(() => false)) {
-      await gateClose.click();
-    }
-
-    // 1. Set 8-bar Techno minor chords contract (exact mobile screenshot repro)
-    await openPanel(page, 'chords');
-    await page.getByTestId('scene-bars-option-8').click();
-    await page.getByTestId('contract-description-input').fill('Techno minor chords');
-    await page.getByTestId('contract-description-submit').click();
-    await expect(page.getByTestId('chord-display')).toBeVisible();
-
-    // Verify Synths header remains visible on the 360x740 screen above the floating footer even with 8 bars open
-    const bounds = await page.evaluate(() => {
-      const synthsHdr = document.querySelector('[data-testid="accordion-section-synths"]')?.getBoundingClientRect();
-      const footer = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
-      return {
-        synthsTop: synthsHdr ? Math.round(synthsHdr.top) : -1,
-        synthsBottom: synthsHdr ? Math.round(synthsHdr.bottom) : -1,
-        footerTop: footer ? Math.round(footer.top) : 740,
-      };
-    });
-    console.log('[Mobile 8-bar Contract Bounds]', bounds);
-    expect(bounds.synthsTop).toBeGreaterThan(0);
-    expect(bounds.synthsBottom).toBeLessThanOrEqual(bounds.footerTop);
-
-    // 2. Open Synths and generate a techno bass track
-    await openPanel(page, 'synths');
-    const synthSection = page.getByTestId('synth-section');
-    if ((await synthSection.getByTestId('sdk-track-row-wrapper').count()) === 0) {
-      await page.getByTestId('add-synth-track-button').click();
-    }
-    const row = synthSection.getByTestId('sdk-track-row-wrapper').first();
-    await row.getByTestId('sdk-prompt-input').fill('techno bass');
-    await row.getByTestId('sdk-generate-button').click();
-
-    const badge = row.getByTestId('sdk-active-preset-badge');
-    await expect(badge).toBeVisible({ timeout: 10_000 });
-    const badgeBefore = ((await badge.textContent()) ?? '').trim();
-
-    const readFirstTrackMidi = () =>
-      page.evaluate(async () => {
+  const readTrackMidi = (pluginId: string, idx: number) =>
+    page.evaluate(
+      async ({ pid, i }) => {
         const api = (window as unknown as {
           electronAPI: {
             projectBinding: { getCurrentProject(): Promise<{ project: { activeSceneId: string } }> };
@@ -320,58 +339,218 @@ test('mobile 360x740: 8-bar contract keeps Synths reachable, pressing Create aga
           };
         }).electronAPI;
         const { project } = await api.projectBinding.getCurrentProject();
-        const tracks = (await api.pluginHost.invoke(
-          '@signalsandsorcery/synth-generator',
-          'getPluginTracks',
-          [],
-          project.activeSceneId,
-        )) as Array<{ id: string }>;
+        const tracks = (await api.pluginHost.invoke(pid, 'getPluginTracks', [], project.activeSceneId)) as Array<{
+          id: string;
+        }>;
         const clip = (await api.pluginHost.invoke(
-          '@signalsandsorcery/synth-generator',
+          pid,
           'getSceneData',
-          [project.activeSceneId, `track:${tracks[0].id}:midi`],
+          [project.activeSceneId, `track:${tracks[i].id}:midi`],
           project.activeSceneId,
         )) as { notes?: Array<{ pitch: number; startBeat: number; durationBeats: number }> };
         const notes = Array.isArray(clip) ? clip : (clip?.notes ?? []);
-        return notes.map((n) => `${n.pitch}@${n.startBeat}:${n.durationBeats}`).join(',');
-      });
+        return notes.map((n) => `${n.pitch}@${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+      },
+      { pid: pluginId, i: idx },
+    );
 
-    const midiTake1 = await readFirstTrackMidi();
-    expect(midiTake1.length).toBeGreaterThan(0);
+  try {
+    await listenAtSpeakers(page);
+    await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('mobile-stage-tabs')).toBeVisible({ timeout: 15_000 });
 
-    // 3. Press Create AGAIN on the same track -> confirm Replace -> MUST regenerate MIDI and KEEP the same sound!
-    await row.getByTestId('sdk-generate-button').click();
-    const confirmReplace = page.getByTestId('track-regenerate-confirm-confirm');
-    await expect(confirmReplace).toBeVisible({ timeout: 5_000 });
-    await confirmReplace.click();
+    const gateClose = page.getByTestId('signup-gate-close');
+    if (await gateClose.isVisible().catch(() => false)) {
+      await gateClose.click();
+    }
 
-    await expect.poll(readFirstTrackMidi, { timeout: 10_000 }).not.toBe(midiTake1);
-    const midiTake2 = await readFirstTrackMidi();
-    const badgeAfter = ((await badge.textContent()) ?? '').trim();
-    console.log(`[Mobile Re-Create] badgeBefore="${badgeBefore}" badgeAfter="${badgeAfter}" take1Len=${midiTake1.length} take2Len=${midiTake2.length}`);
-    expect(midiTake2).not.toBe(midiTake1);
-    expect(badgeAfter).toBe(badgeBefore);
-
-    // 4. Reload the mobile page -> Synths must open automatically so existing tracks are immediately visible on screen!
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(
-      page.getByTestId('accordion-section-synths').locator('[aria-expanded]').first(),
-    ).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 });
-
-    const reloadedRow = page.getByTestId('synth-section').getByTestId('sdk-track-row-wrapper').first();
-    await expect(reloadedRow).toBeVisible({ timeout: 10_000 });
-    const rowViewportPos = await page.evaluate(() => {
-      const r = document.querySelector('[data-testid="synth-section"] [data-testid="sdk-track-row-wrapper"]')?.getBoundingClientRect();
-      const f = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
+    // 1. Verify single-operation mobile stage switcher is pinned cleanly at the top with zero horizontal overflow
+    const stageBounds = await page.evaluate(() => {
+      const tabs = document.querySelector('[data-testid="mobile-stage-tabs"]')?.getBoundingClientRect();
+      const footer = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
       return {
-        rowTop: r ? Math.round(r.top) : -1,
-        rowBottom: r ? Math.round(r.bottom) : -1,
-        footerTop: f ? Math.round(f.top) : 740,
+        tabsTop: tabs ? Math.round(tabs.top) : -1,
+        tabsBottom: tabs ? Math.round(tabs.bottom) : -1,
+        footerTop: footer ? Math.round(footer.top) : 740,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
-    console.log('[Mobile Reload Track Row Position]', rowViewportPos);
-    expect(rowViewportPos.rowTop).toBeGreaterThan(0);
-    expect(rowViewportPos.rowBottom).toBeLessThanOrEqual(rowViewportPos.footerTop);
+    expect(stageBounds.tabsTop).toBeGreaterThan(0);
+    expect(stageBounds.tabsBottom).toBeLessThan(165);
+    expect(stageBounds.overflowX).toBe(0);
+
+    // 2. Configure 8-bar Techno minor chords on Chords stage -> verify Drums & Synths tabs remain pinned at top!
+    await page.getByTestId('mobile-stage-tab-chords').click();
+    await page.getByTestId('scene-bars-option-8').click();
+    await page.getByTestId('contract-description-input').fill('Techno minor chords');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display')).toBeVisible();
+    if (screenshotDir) {
+      await page.screenshot({ path: `${screenshotDir}/mobile-1-chords.png` });
+    }
+
+    // 3. Jump to Drums stage via mobile quick-jump -> empty state card -> Add Drum Layer -> HERO FOCUS CARD!
+    await page.getByTestId('mobile-chords-goto-drums').click();
+    await expect(page.getByTestId('mobile-empty-drums-card')).toBeVisible();
+    if (screenshotDir) {
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${screenshotDir}/mobile-2-empty-drums.png` });
+    }
+    await page.getByTestId('mobile-empty-add-drum-button').click();
+
+    const drumSection = page.getByTestId('drum-section');
+    const hatWrapper = drumSection.getByTestId('sdk-track-row-wrapper').first();
+    const hatCard = hatWrapper.getByTestId('sdk-track-row');
+    await expect(hatCard).toHaveAttribute('data-mobile-card', 'focused');
+    await hatWrapper.getByTestId('sdk-prompt-input').fill('high hats');
+    await expect(hatWrapper.getByTestId('sdk-generate-button')).toBeEnabled();
+    if (screenshotDir) {
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${screenshotDir}/mobile-3-focus-composing.png` });
+    }
+
+    // Press Create Track -> conjures -> MUST AUTOMATICALLY REVERT OUT OF FOCUS into a compact strip!
+    await hatWrapper.getByTestId('sdk-generate-button').click();
+    await expect(hatCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
+    await expect(page.getByTestId('mobile-stage-count-drums')).toHaveText('1');
+
+    const compactHatHeight = await hatCard.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    console.log(`[Mobile Compact Hat Strip Height] ${compactHatHeight}px`);
+    expect(compactHatHeight).toBeLessThanOrEqual(72);
+
+    const hatSample1 = ((await hatWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    const hatMidi1 = await readTrackMidi('@signalsandsorcery/drum-generator', 0);
+    expect(hatSample1.length).toBeGreaterThan(0);
+    expect(hatMidi1.length).toBeGreaterThan(0);
+
+    // 4. Tap 🎲 Shuffle directly on the Compact Hi-Hat Strip -> sample changes, MIDI notes stay 100% IDENTICAL!
+    await hatWrapper.getByTestId('sdk-shuffle-button').click();
+    await expect(hatWrapper.getByTestId('sdk-active-preset-badge')).not.toHaveText(hatSample1, { timeout: 5_000 });
+    const hatSample2 = ((await hatWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    const hatMidiAfterShuffle = await readTrackMidi('@signalsandsorcery/drum-generator', 0);
+    expect(hatMidiAfterShuffle).toBe(hatMidi1);
+
+    // 5. Tap the Compact Hi-Hat Strip to enter Focus Mode -> tap "↻ Regenerate MIDI" -> confirm ->
+    //    hi-hat MIDI rhythm MUST CHANGE, hat sample MUST STAY PRESERVED, and card MUST AUTO-REVERT to compact!
+    await hatWrapper.getByTestId('sdk-mobile-expand-track').click();
+    await expect(hatCard).toHaveAttribute('data-mobile-card', 'focused');
+    await expect(hatWrapper.getByTestId('sdk-generate-button')).toContainText('Regenerate MIDI');
+    await hatWrapper.getByTestId('sdk-generate-button').click();
+    await page.getByTestId('track-regenerate-confirm-confirm').click();
+
+    await expect
+      .poll(() => readTrackMidi('@signalsandsorcery/drum-generator', 0), { timeout: 10_000 })
+      .not.toBe(hatMidi1);
+    await expect(hatCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
+    const hatMidi2 = await readTrackMidi('@signalsandsorcery/drum-generator', 0);
+    const hatSampleAfterRegen = ((await hatWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    console.log(`[Mobile Drums Regen] sampleBefore="${hatSample2}" sampleAfter="${hatSampleAfterRegen}" midiChanged=${hatMidi2 !== hatMidi1}`);
+    expect(hatMidi2).not.toBe(hatMidi1);
+    expect(hatSampleAfterRegen).toBe(hatSample2);
+
+    // 6. Switch to Synths stage -> create Bass + Pad tracks -> verify single-operation focus & auto-revert!
+    await page.getByTestId('mobile-stage-tab-synths').click();
+    await expect(page.getByTestId('mobile-empty-synth-card')).toBeVisible();
+    await page.getByTestId('mobile-empty-add-synth-button').click();
+
+    const synthSection = page.getByTestId('synth-section');
+    const bassWrapper = synthSection.getByTestId('sdk-track-row-wrapper').nth(0);
+    const bassCard = bassWrapper.getByTestId('sdk-track-row');
+    await expect(bassCard).toHaveAttribute('data-mobile-card', 'focused');
+    await bassWrapper.getByTestId('sdk-prompt-input').fill('driving techno bass');
+    await bassWrapper.getByTestId('sdk-generate-button').click();
+    await expect(bassCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
+    await expect(page.getByTestId('mobile-stage-count-synths')).toHaveText('1');
+
+    // Add 2nd Synth track via inline thumb button -> Track 2 focuses while Track 1 stays compact!
+    await page.getByTestId('mobile-inline-add-synth-button').click();
+    const padWrapper = synthSection.getByTestId('sdk-track-row-wrapper').nth(1);
+    const padCard = padWrapper.getByTestId('sdk-track-row');
+    await expect(padCard).toHaveAttribute('data-mobile-card', 'focused');
+    await expect(bassCard).toHaveAttribute('data-mobile-card', 'compact');
+    await padWrapper.getByTestId('sdk-prompt-input').fill('dark lush pad');
+    await padWrapper.getByTestId('sdk-generate-button').click();
+    await expect(padCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
+    await expect(page.getByTestId('mobile-stage-count-synths')).toHaveText('2');
+
+    if (screenshotDir) {
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${screenshotDir}/mobile-4-compact-mix.png` });
+    }
+
+    // 7. Synth Shuffle vs Synth MIDI Regenerate on Mobile:
+    const bassPreset1 = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    const bassMidi1 = await readTrackMidi('@signalsandsorcery/synth-generator', 0);
+    expect(bassPreset1).toMatch(/\(Basses-(Low|Hi)\)$/);
+    expect(bassPreset1).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
+
+    // Shuffle preset on compact strip -> preset changes, MIDI unchanged
+    await bassWrapper.getByTestId('sdk-shuffle-button').click();
+    await expect(bassWrapper.getByTestId('sdk-active-preset-badge')).not.toHaveText(bassPreset1, { timeout: 5_000 });
+    const bassPreset2 = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    expect(await readTrackMidi('@signalsandsorcery/synth-generator', 0)).toBe(bassMidi1);
+
+    // Focus Bass -> open Presets & Edit drawer -> capture screenshot -> close drawer -> Regenerate MIDI!
+    await bassWrapper.getByTestId('sdk-mobile-expand-track').click();
+    await expect(bassCard).toHaveAttribute('data-mobile-card', 'focused');
+    if (screenshotDir) {
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${screenshotDir}/mobile-5-focus-edit-existing.png` });
+    }
+    await bassWrapper.getByTestId('sdk-plugin-button').click();
+    await expect(bassWrapper.getByTestId('sdk-track-drawer')).toBeVisible();
+    if (screenshotDir) {
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${screenshotDir}/mobile-6-presets-drawer.png` });
+    }
+    await bassWrapper.getByTestId('sdk-plugin-button').click();
+
+    await bassWrapper.getByTestId('sdk-generate-button').click();
+    await page.getByTestId('track-regenerate-confirm-confirm').click();
+    await expect
+      .poll(() => readTrackMidi('@signalsandsorcery/synth-generator', 0), { timeout: 10_000 })
+      .not.toBe(bassMidi1);
+    await expect(bassCard).toHaveAttribute('data-mobile-card', 'compact', { timeout: 10_000 });
+    expect(((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim()).toBe(bassPreset2);
+
+    // Check Scenes stage tab too!
+    await page.getByTestId('mobile-stage-tab-scenes').click();
+    await expect(page.getByTestId('accordion-section-scenes')).toBeVisible();
+    if (screenshotDir) {
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${screenshotDir}/mobile-7-scenes-stage.png` });
+    }
+    await page.getByTestId('mobile-stage-tab-synths').click();
+
+    // 8. Cold Mobile Reload -> opens Synths stage automatically with compact strips visible above mini-player & plays real audio!
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('mobile-stage-tab-synths')).toHaveAttribute('aria-selected', 'true', {
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId('mobile-stage-count-drums')).toHaveText('1');
+    await expect(page.getByTestId('mobile-stage-count-synths')).toHaveText('2');
+
+    const reloadedStrips = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-testid="synth-section"] [data-testid="sdk-track-row"]')];
+      const footer = document.querySelector('[data-testid="workstation-floating-footer"]')?.getBoundingClientRect();
+      return {
+        modes: rows.map((r) => r.getAttribute('data-mobile-card')),
+        bottoms: rows.map((r) => Math.round(r.getBoundingClientRect().bottom)),
+        footerTop: footer ? Math.round(footer.top) : 740,
+      };
+    });
+    console.log('[Mobile Reload Compact Strips]', reloadedStrips);
+    expect(reloadedStrips.modes).toEqual(['compact', 'compact']);
+    expect(reloadedStrips.bottoms.every((b) => b <= reloadedStrips.footerTop)).toBe(true);
+
+    // Press Play on the mobile transport bar -> verify real stereo audio output from Drums + Simulacrum Synths!
+    await page.getByTestId('deck-play-button').click();
+    const [leftDb, rightDb] = await loudest(page, 1800);
+    console.log(`[Mobile Live Mix Audio] Left=${leftDb.toFixed(1)} dB, Right=${rightDb.toFixed(1)} dB`);
+    expect(leftDb).toBeGreaterThan(-40);
+    expect(rightDb).toBeGreaterThan(-40);
+    await page.getByTestId('deck-play-button').click();
+
     expect(pageErrors).toEqual([]);
   } finally {
     await context.close();

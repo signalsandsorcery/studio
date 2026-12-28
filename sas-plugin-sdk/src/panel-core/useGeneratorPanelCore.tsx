@@ -901,6 +901,15 @@ export function useGeneratorPanelCore({
 
     onHeaderContent(
       <div className="flex gap-1 items-center">
+        {tracks.length > 0 && (
+          <span
+            data-testid={`${identity.familyKey}-track-count-badge`}
+            title={`${tracks.length} ${identity.familyLabel.toLowerCase()} ${tracks.length === 1 ? 'track' : 'tracks'}`}
+            className="px-1.5 py-0.5 text-[10px] font-semibold leading-none rounded-full bg-sas-accent/20 text-sas-accent border border-sas-accent/40"
+          >
+            {tracks.length}
+          </span>
+        )}
         {features.importTracks && (!canCrossfade || !designerView) && host.listImportableTracks && (
           <button
             data-testid={`import-from-scene-${identity.familyKey}-button`}

@@ -86,10 +86,17 @@ test.describe('Web Lab mobile viewport @mobile', () => {
     await page.getByTestId('contract-description-submit').click();
     await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
 
+    await page.getByTestId('mobile-stage-tab-drums').click();
     const drumsSection = page.getByTestId('accordion-section-drums');
-    await drumsSection.getByTestId('add-drum-track-button').first().click();
+    await drumsSection.getByTestId('mobile-empty-add-drum-button').click();
+    await drumsSection.getByTestId('sdk-prompt-input').first().fill('punchy kick');
+    await drumsSection.getByTestId('sdk-generate-button').first().click();
     const strip = drumsSection.getByTestId('panel-master-strip').first();
-    await expect(strip).toBeVisible();
+    await expect(strip).toBeVisible({ timeout: 20000 });
+    const busToggle = strip.getByTestId('bus-mobile-toggle');
+    if ((await busToggle.count()) > 0 && (await busToggle.getAttribute('aria-expanded')) === 'false') {
+      await busToggle.click();
+    }
     await expect(strip.getByTestId('bus-volume-readout')).toHaveText('0 dB');
     const slider = strip.getByRole('slider', { name: 'Panel volume' });
     await expect(slider).toHaveValue('0.75');

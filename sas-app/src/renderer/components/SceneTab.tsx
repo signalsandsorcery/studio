@@ -96,7 +96,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
 
     return (
       <div
-        className={`flex items-center min-h-[2rem] py-1 px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0${onSelectScene ? ' cursor-pointer group hover:bg-sas-panel' : ''}`}
+        className={`flex items-center min-h-[1.75rem] sm:min-h-[2rem] py-0.5 sm:py-1 px-3 sm:px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0${onSelectScene ? ' cursor-pointer group hover:bg-sas-panel' : ''}`}
         data-testid={`${testIdPrefix}-source`}
         onClick={onSelectScene}
         role={onSelectScene ? 'button' : undefined}
@@ -108,12 +108,12 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           }
         } : undefined}
       >
-        <span className="text-[10px] text-sas-muted uppercase tracking-wider mr-2 flex-shrink-0">
+        <span className="hidden sm:inline text-[10px] text-sas-muted uppercase tracking-wider mr-2 flex-shrink-0">
           SELECTED SCENE:
         </span>
         <div className="flex flex-col min-w-0">
           <div className="flex items-center min-w-0">
-            <span className="text-xs text-sas-text font-medium truncate">
+            <span className="text-[11px] sm:text-xs text-sas-text font-medium truncate">
               {sourceSceneName}
             </span>
             {queuedBadgeText && (
@@ -125,7 +125,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
               </span>
             )}
             {contractSummary && (
-              <span data-testid={`${testIdPrefix}-contract-summary`} className="text-[10px] text-sas-muted/60 ml-2 flex-shrink-0">
+              <span data-testid={`${testIdPrefix}-contract-summary`} className="text-[10px] text-sas-muted/70 ml-2 flex-shrink-0">
                 {contractSummary}
               </span>
             )}
@@ -133,7 +133,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           {contractPrompt?.trim() && (
             <span
               data-testid={`${testIdPrefix}-contract-prompt`}
-              className="text-[10px] text-sas-muted/60 italic truncate"
+              className="hidden sm:inline text-[10px] text-sas-muted/60 italic truncate"
               title={contractPrompt ?? undefined}
             >
               “{contractPrompt}”

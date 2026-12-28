@@ -847,39 +847,40 @@ button:not(:disabled):active {
   }
 
   /*
-   * A track on a phone (TrackRow, so every panel has it): four columns of one width. The description with Create at its
-   * end, then name, volume and pan, then the other buttons, all of one height and wide enough for a finger.
+   * Legacy fallback track grid on a phone (only for rows without the dedicated mobile focus/compact card).
    */
-  [data-testid="sdk-track-row"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     gap: 6px;
   }
 
-  [data-testid="sdk-track-row"][data-grip] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card])[data-grip] {
     padding-left: 24px;
   }
 
-  [data-testid="sdk-drag-handle"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-drag-handle"] {
     position: absolute;
     inset: 0 auto 0 2px;
     width: 20px;
     justify-content: center;
   }
 
-  [data-testid="sdk-track-content"],
-  [data-testid="sdk-track-buttons"],
-  [data-testid="sdk-track-buttons"] > div {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) :is(
+    [data-testid="sdk-track-content"],
+    [data-testid="sdk-track-buttons"],
+    [data-testid="sdk-track-buttons"] > div
+  ) {
     display: contents;
   }
 
   /* Without a box of its own, the content passes on that another track's solo silences it */
-  [data-testid="sdk-track-content"].opacity-40 > * {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-content"].opacity-40 > * {
     opacity: 0.4;
   }
 
-  [data-testid="sdk-track-content"] > * {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-content"] > * {
     grid-column: 1 / -1;
     grid-row: 1;
     min-width: 0;
@@ -887,43 +888,43 @@ button:not(:disabled):active {
   }
 
   /* Name, volume and pan; while notes are made the bar lies over exactly this line */
-  [data-testid="sdk-track-content"] > * + *,
-  [data-testid="sdk-generating-overlay"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-content"] > * + *,
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-generating-overlay"] {
     grid-column: 1 / -1;
     grid-row: 2;
   }
 
-  [data-testid="sdk-track-row"]:has(> [data-testid="sdk-track-content"] > :only-child) > [data-testid="sdk-generating-overlay"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]):has(> [data-testid="sdk-track-content"] > :only-child) > [data-testid="sdk-generating-overlay"] {
     grid-row: 1;
   }
 
-  [data-testid="sdk-generating-overlay"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-generating-overlay"] {
     position: relative;
     height: 28px;
     white-space: nowrap;
   }
 
-  [data-testid="sdk-track-mix"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-mix"] {
     flex-wrap: nowrap;
     min-height: 28px;
   }
 
-  [data-testid="sdk-track-mix"] > :first-child {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-mix"] > :first-child {
     padding-left: 0;
   }
 
-  [data-testid="sdk-track-content"][data-create] > [data-testid="sdk-prompt-input"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-content"][data-create] > [data-testid="sdk-prompt-input"] {
     grid-column: 1 / span 3;
     height: 40px;
   }
 
-  [data-testid="sdk-track-content"][data-create] ~ [data-testid="sdk-track-buttons"] :is([data-testid="sdk-generate-button"], [data-testid="sdk-stop-generating"]) {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-content"][data-create] ~ [data-testid="sdk-track-buttons"] :is([data-testid="sdk-generate-button"], [data-testid="sdk-stop-generating"]) {
     grid-column: 4;
     grid-row: 1;
   }
 
   /* A finger has no tooltip: the reason why Create is grey stands below it */
-  [data-testid="sdk-track-row"]:has(> [data-create] > [data-testid="sdk-prompt-input"]:placeholder-shown)::after {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]):has(> [data-create] > [data-testid="sdk-prompt-input"]:placeholder-shown)::after {
     content: "First write what you want to hear.";
     position: static;
     background: none;
@@ -933,7 +934,7 @@ button:not(:disabled):active {
     color: #AAB8C7;
   }
 
-  [data-testid="sdk-track-buttons"] button {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-buttons"] button {
     width: 100%;
     height: 40px;
     padding: 0;
@@ -945,11 +946,11 @@ button:not(:disabled):active {
     border-radius: 2px;
   }
 
-  [data-testid="sdk-track-buttons"] [data-testid="sdk-delete-button"] {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-buttons"] [data-testid="sdk-delete-button"] {
     grid-column: 4;
   }
 
-  [data-testid="sdk-track-buttons"] button:not([class*="border-"]) {
+  [data-testid="sdk-track-row"]:not([data-mobile-card]) [data-testid="sdk-track-buttons"] button:not([class*="border-"]) {
     border-color: #1F2A3A;
   }
 
@@ -1023,11 +1024,80 @@ button:not(:disabled):active {
     overflow: visible;
   }
 
-  /* Cap an open Contract panel on phones so Drums & Synths headers stay visible on screen above the floating footer. */
-  [data-testid="accordion-panel-rail"] [data-testid="accordion-content-chords"]:not(.invisible) > div {
+  /* Cap an open Contract panel on phones only when not using the dedicated single-stage tab switcher. */
+  [data-testid="loop-workstation"]:not([data-mobile-stage]) [data-testid="accordion-panel-rail"] [data-testid="accordion-content-chords"]:not(.invisible) > div {
     max-height: max(180px, calc(100dvh - 425px));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /* Single-operation mobile stage mode: show ONLY the active stage tab, removing the desktop accordion pile. */
+  [data-testid="loop-workstation"][data-mobile-stage] {
+    padding: 8px;
+  }
+
+  [data-testid="loop-workstation"][data-mobile-stage]:not([data-mobile-stage="scenes"])
+    > [data-testid="accordion-container"]
+    > [data-testid="accordion-section-scenes"] {
+    display: none;
+  }
+
+  [data-testid="loop-workstation"][data-mobile-stage="scenes"] [data-testid="accordion-panel-rail"] {
+    display: none;
+  }
+
+  [data-testid="loop-workstation"][data-mobile-stage="chords"]
+    [data-testid="accordion-panel-rail"]
+    > :not([data-testid="accordion-section-chords"]),
+  [data-testid="loop-workstation"][data-mobile-stage="drums"]
+    [data-testid="accordion-panel-rail"]
+    > :not([data-testid="accordion-section-drums"]),
+  [data-testid="loop-workstation"][data-mobile-stage="synths"]
+    [data-testid="accordion-panel-rail"]
+    > :not([data-testid="accordion-section-synths"]) {
+    display: none;
+  }
+
+  /* Hide redundant outer accordion headers on mobile stage mode — the top segmented pill bar already names the stage. */
+  [data-testid="loop-workstation"][data-mobile-stage]
+    :is(
+      [data-testid="accordion-section-chords"],
+      [data-testid="accordion-section-drums"],
+      [data-testid="accordion-section-synths"],
+      [data-testid="accordion-section-scenes"]
+    )
+    > div:first-child {
+    display: none;
+  }
+
+  /* Keep Drums & Synths stage uncluttered on mobile by hiding desktop import/export/debug chrome. */
+  [data-testid="loop-workstation"][data-mobile-stage]
+    :is(
+      [data-testid="import-own-samples-drums-button"],
+      [data-testid^="import-from-scene-"],
+      [data-testid="export-midi-tracks-button"],
+      [data-testid="web-sample-pack-status-badge"],
+      [data-testid="sample-pack-status-badge"]
+    ) {
+    display: none;
+  }
+
+  /* While a track is in Hero Focus Mode or Empty State on mobile, tuck away bus/fills/pack background chrome. */
+  [data-testid="loop-workstation"][data-mobile-stage]
+    [data-testid^="accordion-section-"]:has(:is([data-mobile-card="focused"], [data-testid^="mobile-empty-"]))
+    :is([data-testid="panel-master-strip"], [data-testid="drum-fills-zone"], .mx-2.mb-2) {
+    display: none;
+  }
+
+  /* Remove desktop square track-focus ::before/::after pseudo-bars from rounded mobile cards. */
+  [data-testid="sdk-track-row"][data-mobile-card]::before,
+  [data-testid="sdk-track-row"][data-mobile-card="focused"]::after {
+    display: none !important;
+  }
+
+  [data-testid="sdk-track-row-wrapper"]:has(> [data-mobile-card="focused"]) {
+    box-shadow: none !important;
+    outline: none !important;
   }
 
   /* PanelMasterStrip: wrap bus controls cleanly on <sm so 'FX +' never clips past 390px */

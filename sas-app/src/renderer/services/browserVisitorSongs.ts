@@ -18,6 +18,9 @@ const REVISION = 'sas-browser-writer-revision';
 const TRACKS = 'sas-web-plugin-state-v1';
 const SAMPLES = 'sas-samples-v1';
 const OWN_SAMPLES = 'sas-own-samples-v1';
+const STARTER_ID = 'browser-default';
+const PROJECT_STATE_PREFIX = 'sas_browser_project_state::';
+const STEM_PREFIX = 'sas-stem-v1:';
 /** Not a song's: who was signed in, and how often a page started. */
 const LEFT_BEHIND = new Set(['sas-auth_token', 'sas-browser-late-write:starts']);
 
@@ -51,6 +54,76 @@ function closed(text: string | null, active: string | null): [string, string] | 
   return projectId ? [`${TRACKS}::${projectId}`, JSON.stringify({ tracks, kv })] : null;
 }
 
+function hasVisitorStarterWork(visitor: Map<string, string>): boolean {
+  const active = visitor.get(ACTIVE) ?? STARTER_ID;
+  for (const raw of [
+    active === STARTER_ID ? visitor.get(TRACKS) : undefined,
+    visitor.get(`${TRACKS}::${STARTER_ID}`),
+  ]) {
+    if (!raw) continue;
+    const parsed = JSON.parse(raw) as { tracks?: unknown; kv?: unknown; projectId?: string | null };
+    if ((parsed.projectId ?? STARTER_ID) !== STARTER_ID && raw === visitor.get(TRACKS)) continue;
+    if (Array.isArray(parsed.tracks) && parsed.tracks.length > 0) return true;
+    if (isPlainObject(parsed.kv) && Object.keys(parsed.kv).length > 0) return true;
+  }
+  const rawState = visitor.get(`${PROJECT_STATE_PREFIX}${STARTER_ID}`);
+  if (!rawState) return false;
+  const state = JSON.parse(rawState) as {
+    bpm?: unknown;
+    scenes?: Record<string, Record<string, unknown>>;
+  };
+  if (typeof state.bpm === 'number' && state.bpm !== 120) return true;
+  const scenes = isPlainObject(state.scenes) ? Object.values(state.scenes) : [];
+  if (scenes.length > 1) return true;
+  const first = scenes[0];
+  if (!isPlainObject(first)) return false;
+  if (typeof first.bars === 'number' && first.bars !== 4) return true;
+  if (typeof first.timeSignature === 'string' && first.timeSignature !== '4/4') return true;
+  if (typeof first.genre === 'string' && first.genre !== 'Electronic') return true;
+  if (typeof first.contractPrompt === 'string' && first.contractPrompt !== 'Starter groove in C major') return true;
+  if (isPlainObject(first.key) && (first.key.tonic !== 'C' || first.key.mode !== 'major')) return true;
+  return false;
+}
+
+function rekeyVisitorStarter(visitor: Map<string, string>, songs: Row[], newId: string): Row[] {
+  const updatedSongs = songs.map((row) => (row.id === STARTER_ID ? { ...row, id: newId } : row));
+  visitor.set(PROJECTS, JSON.stringify(updatedSongs));
+  if ((visitor.get(ACTIVE) ?? STARTER_ID) === STARTER_ID) {
+    visitor.set(ACTIVE, newId);
+  }
+  const openTracks = visitor.get(TRACKS);
+  if (openTracks !== undefined) {
+    const parsed = JSON.parse(openTracks) as { tracks: unknown; kv: unknown; projectId?: string | null; settings?: unknown };
+    if (!Array.isArray(parsed.tracks) || !isPlainObject(parsed.kv)) throw Error('not a song');
+    if ((parsed.projectId ?? STARTER_ID) === STARTER_ID) {
+      visitor.set(TRACKS, JSON.stringify({ ...parsed, projectId: newId }));
+    }
+  }
+  for (const [key, text] of [...visitor.entries()]) {
+    if (key.endsWith(`::${STARTER_ID}`)) {
+      const prefix = key.slice(0, -(STARTER_ID.length + 2));
+      visitor.delete(key);
+      if (key.startsWith(PROJECT_STATE_PREFIX)) {
+        const parsedState = JSON.parse(text) as Row;
+        visitor.set(`${prefix}::${newId}`, JSON.stringify({ ...parsedState, projectId: newId }));
+      } else {
+        visitor.set(`${prefix}::${newId}`, text);
+      }
+    } else if (key.startsWith(STEM_PREFIX)) {
+      try {
+        const tuple = JSON.parse(key.slice(STEM_PREFIX.length)) as unknown;
+        if (Array.isArray(tuple) && tuple[0] === STARTER_ID) {
+          visitor.delete(key);
+          visitor.set(`${STEM_PREFIX}${JSON.stringify([newId, ...tuple.slice(1)])}`, text);
+        }
+      } catch {
+        // leave unparseable stem key untouched
+      }
+    }
+  }
+  return updatedSongs;
+}
+
 /**
  * Moves the visitor's songs when this sign-in came from their page. `from` and `to` are the beginnings of the visitor's
  * and the account's keys. 'kept': they could not be moved and are still the visitor's.
@@ -62,10 +135,38 @@ export function bringVisitorSongs(from: string, to: string, storage: Storage = l
   try {
     const visitor = new Map(Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '')
       .filter((key) => key.startsWith(from)).map((key) => [key.slice(from.length), storage.getItem(key) ?? '']));
+    const originalVisitorKeys = [...visitor.keys()];
     const own = (key: string): string | null => storage.getItem(to + key);
-    const songs = rows(visitor.get(PROJECTS) ?? null);
+    let songs = rows(visitor.get(PROJECTS) ?? null);
     if (songs.length === 0) { storage.removeItem(MARK); return 'none'; }
     const ownSongs = rows(own(PROJECTS));
+
+    // Every visitor and returning account starts with 'browser-default'. When both have it,
+    // either re-key a modified visitor 'browser-default' to a fresh ID or drop an untouched stub.
+    if (
+      songs.some(({ id }) => id === STARTER_ID) &&
+      ownSongs.some(({ id }) => id === STARTER_ID)
+    ) {
+      if (hasVisitorStarterWork(visitor)) {
+        songs = rekeyVisitorStarter(visitor, songs, `browser-${crypto.randomUUID()}`);
+      } else {
+        songs = songs.filter(({ id }) => id !== STARTER_ID);
+        visitor.set(PROJECTS, JSON.stringify(songs));
+        visitor.delete(`${PROJECT_STATE_PREFIX}${STARTER_ID}`);
+        visitor.delete(`${TRACKS}::${STARTER_ID}`);
+        if (visitor.get(ACTIVE) === STARTER_ID) {
+          const nextActive = typeof songs[0]?.id === 'string' ? songs[0].id : null;
+          if (nextActive) visitor.set(ACTIVE, nextActive);
+          else visitor.delete(ACTIVE);
+        }
+        if (songs.length === 0) {
+          for (const key of [PROJECTS, ...originalVisitorKeys]) storage.removeItem(from + key);
+          storage.removeItem(MARK);
+          return 'none';
+        }
+      }
+    }
+
     if (songs.some(({ id }) => ownSongs.some((song) => song.id === id))) throw Error('two songs with one id');
 
     const writes = new Map<string, string>();
@@ -95,7 +196,7 @@ export function bringVisitorSongs(from: string, to: string, storage: Storage = l
       if (own(key) !== text) throw Error('not stored');
     }
     // The list goes first: a page that dies here has moved the songs, and does not move them twice.
-    for (const key of [PROJECTS, ...visitor.keys()]) storage.removeItem(from + key);
+    for (const key of [PROJECTS, ...originalVisitorKeys]) storage.removeItem(from + key);
     storage.removeItem(MARK);
     return 'brought';
   } catch (error) {

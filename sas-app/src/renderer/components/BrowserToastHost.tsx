@@ -69,7 +69,9 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             timers.delete(dup.id);
           }
         }
-        const evicted = withoutDup.slice(0, Math.max(0, withoutDup.length - 3));
+        const isPhone = typeof window !== 'undefined' && window.innerWidth < 640;
+        const maxKeep = isPhone ? 0 : 3;
+        const evicted = withoutDup.slice(0, Math.max(0, withoutDup.length - maxKeep));
         for (const item of evicted) {
           const oldTimer = timers.get(item.id);
           if (oldTimer !== undefined) {
@@ -77,12 +79,14 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             timers.delete(item.id);
           }
         }
-        return [...withoutDup.slice(-3), { ...payload, id }];
+        return [...(maxKeep > 0 ? withoutDup.slice(-maxKeep) : []), { ...payload, id }];
       });
+      const isPhoneNow = typeof window !== 'undefined' && window.innerWidth < 640;
+      const baseDuration = isPhoneNow ? Math.min(autoDismissMs, 1700) : autoDismissMs;
       const timer = setTimeout(() => {
         timers.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, payload.type === 'error' || payload.type === 'warning' ? autoDismissMs * FAILURE_STAYS : autoDismissMs);
+      }, payload.type === 'error' || payload.type === 'warning' ? baseDuration * FAILURE_STAYS : baseDuration);
       timers.set(id, timer);
     });
 
@@ -100,7 +104,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
   return (
     <div
       data-testid="browser-toast-host"
-      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col gap-2 pointer-events-none"
+      className="fixed bottom-20 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col items-center sm:items-stretch gap-1.5 sm:gap-2 pointer-events-none"
     >
       {toasts.map((toast) => (
         <div
@@ -109,21 +113,21 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
           aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           data-testid="browser-toast-item"
           data-toast-type={toast.type}
-          className={`pointer-events-auto w-full max-w-full min-w-0 overflow-hidden rounded border px-3 py-2 shadow-lg flex items-start gap-2 ${TYPE_STYLES[toast.type]}`}
+          className={`pointer-events-auto w-auto sm:w-full max-w-[332px] sm:max-w-full min-w-0 overflow-hidden rounded-full sm:rounded border px-3.5 sm:px-3 py-1 sm:py-2 shadow-xl flex items-center sm:items-start gap-2 ${TYPE_STYLES[toast.type]}`}
         >
           <div className="flex-1 min-w-0">
             {toast.title && (
-              <div className="text-xs font-semibold truncate">{toast.title}</div>
+              <div className="text-[11px] sm:text-xs font-semibold truncate">{toast.title}</div>
             )}
             {toast.message && toast.message !== toast.title && (
-              <div className="text-xs text-sas-muted break-words">{toast.message}</div>
+              <div className="text-[11px] sm:text-xs text-sas-muted truncate sm:whitespace-normal sm:break-words max-w-[240px] sm:max-w-none">{toast.message}</div>
             )}
           </div>
           <button
             type="button"
             aria-label="Dismiss notification"
             onClick={() => dismiss(toast.id)}
-            className="shrink-0 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs text-sas-muted hover:text-sas-text rounded"
+            className="shrink-0 min-h-[28px] min-w-[28px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs text-sas-muted hover:text-sas-text rounded-full sm:rounded"
           >
             ×
           </button>

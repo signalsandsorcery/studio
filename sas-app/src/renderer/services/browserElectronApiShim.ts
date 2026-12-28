@@ -3700,7 +3700,9 @@ function createBrowserElectronAPI() {
       onStatusUpdate: (cb?: (status: unknown) => void) =>
         subscribeBrowserSurgeStatus(cb as ((status: unknown) => void) | undefined, noopUnsub),
     },
-    pluginHost: {
+    pluginHost: (() => {
+      const lastContextTrackByPlugin = new Map<string, string>();
+      return {
       stopGeneration: async (_pluginId: string, generationId: string) => {
         const request = asking.get(generationId);
         request?.abort();
@@ -4155,6 +4157,9 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
+          if (pluginId && typeof args?.[0] === 'string') {
+            lastContextTrackByPlugin.set(pluginId, args[0]);
+          }
           // The scene's other parts, chosen and cut into chords as on Desktop. Another panel's prompt is that panel's own.
           const { sceneId, key, mode, genre, chordProgression } = sceneMusic(activeSceneId);
           const parts = plugins.listSceneTracks(sceneId).flatMap((track) => {
@@ -4175,6 +4180,7 @@ function createBrowserElectronAPI() {
         }
         if (method === 'generateWithLLM') {
           const req = (args?.[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
+          const systemText = typeof req.system === 'string' ? req.system : '';
           const userText = typeof req.user === 'string' ? req.user.toLowerCase() : '';
           const pid = currentId();
           const st = loadBrowserProjectState(pid);
@@ -4184,11 +4190,35 @@ function createBrowserElectronAPI() {
             Object.keys(st.scenes)[0] ||
             'scene-1';
           const sc = st.scenes[sid];
+          const ctxTrackId = pluginId ? lastContextTrackByPlugin.get(pluginId) : undefined;
+          const existingTrackNotes =
+            pluginId && ctxTrackId
+              ? normalizeMidiNotes(plugins.get(pluginId, `track:${ctxTrackId}:midi`, sid))
+              : [];
+          const systemRoles =
+            systemText
+              .match(/role:\s*MUST be one of:\s*([^.\n]+)\./i)?.[1]
+              ?.split(',')
+              .map((r) => r.trim())
+              .filter((r) => r.length > 0 && !r.startsWith('(')) ?? undefined;
           if ((await getAuthHeader()).Authorization) {
             // Match Electron's host-services.generateWithLLM context and LLMService request.
             const { bars, meter, timing } = browserHarmony(sc);
             const prompt = typeof req.user === 'string' ? req.user : '';
             const takeVariation = Math.floor(Math.random() * 900000) + 100000;
+            const prevSummary =
+              existingTrackNotes.length > 0
+                ? (() => {
+                    const sampleOnsets = existingTrackNotes
+                      .slice(0, 16)
+                      .map((n) => `${Number(n.startBeat.toFixed(2))}b`)
+                      .join(', ');
+                    const distinctPitches = Array.from(new Set(existingTrackNotes.map((n) => n.pitch))).slice(0, 8);
+                    const pitchHint =
+                      distinctPitches.length > 1 ? `, pitches [${distinctPitches.join(', ')}]` : '';
+                    return `- Regeneration Anti-Repeat Requirement: This track ALREADY had ${existingTrackNotes.length} notes starting at [${sampleOnsets}]${pitchHint}. You MUST compose a noticeably DIFFERENT rhythmic groove/melodic phrasing — do NOT repeat the same note onset grid.`;
+                  })()
+                : null;
             const prefix = [
               'Musical Context:',
               `- Key: ${sc?.key?.tonic ?? 'C'} ${sc?.key?.mode ?? 'major'}`,
@@ -4200,7 +4230,14 @@ function createBrowserElectronAPI() {
               `- Total clip length: ${bars * meter.quarterNotesPerBar} quarter-note beats (${bars} bars of ${formatMeter(meter)})`,
               ...(sc?.contractPrompt ? ['- Scene Contract: ' + sc.contractPrompt] : []),
               `- Take Variation Seed: ${takeVariation}`,
+              ...(prevSummary ? [prevSummary] : []),
             ];
+            const effectiveTemp =
+              typeof req.temperature === 'number'
+                ? req.temperature
+                : existingTrackNotes.length > 0
+                  ? 0.95
+                  : 0.85;
             const model = resolveModelId();
             const result = await stoppable(args?.[1], (signal) => callGatewayJson('/v1/gemini/chat/completions', {
               model,
@@ -4208,7 +4245,7 @@ function createBrowserElectronAPI() {
                 { role: 'system', content: req.system },
                 { role: 'user', content: req.skipContextPrefix ? prompt : [...prefix, prompt].join('\n') },
               ],
-              ...(typeof req.temperature === 'number' ? { temperature: req.temperature } : {}),
+              temperature: effectiveTemp,
               ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
               thinking_level: typeof req.thinkingLevel === 'string'
                 ? req.thinkingLevel.toLowerCase() : GEMINI_THINKING.GENERATION_DEFAULT,
@@ -4219,7 +4256,13 @@ function createBrowserElectronAPI() {
           }
           tellPreview();
           return {
-            content: JSON.stringify(browserFill(String(req.system ?? ''), String(req.user ?? ''), sc) ?? browserPattern(pluginId ?? '', userText, sc)),
+            content: JSON.stringify(
+              browserFill(systemText, String(req.user ?? ''), sc) ??
+                browserPattern(pluginId ?? '', typeof req.user === 'string' ? req.user : userText, sc, {
+                  availableRoles: systemRoles,
+                  previousNotes: existingTrackNotes,
+                }),
+            ),
             model: 'browser-offline-pattern',
             usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
           };
@@ -4479,7 +4522,8 @@ function createBrowserElectronAPI() {
         return answerUnbuiltPanelCall(String(method));
       },
       subscribe: changes.subscribeHost,
-    },
+      };
+    })(),
     pluginManager: {
       list: panels.list,
       reorder: panels.reorder,

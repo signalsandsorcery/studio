@@ -1412,6 +1412,15 @@ export function DrumGeneratorPanel({
 
     onHeaderContent(
       <div className="flex gap-1 items-center">
+        {tracks.length > 0 && (
+          <span
+            data-testid="drums-track-count-badge"
+            title={`${tracks.length} drum ${tracks.length === 1 ? 'track' : 'tracks'}`}
+            className="px-1.5 py-0.5 text-[10px] font-semibold leading-none rounded-full bg-sas-accent/20 text-sas-accent border border-sas-accent/40"
+          >
+            {tracks.length}
+          </span>
+        )}
         {(!canCrossfade || !designerView) && host.openSampleImportWizard && (
           <button
             data-testid="import-own-samples-drums-button"
@@ -1907,18 +1916,22 @@ export function DrumGeneratorPanel({
         }
       }
 
-      // Pick a sample and load the drum sampler. Don't overwrite an explicit
-      // user-chosen instrument (e.g. user picked a custom sampler manually).
-      // Phase 0.8: kitResolver.pick takes (role, excludePaths) where role IS
-      // the folder. Excluding the current samplePath gives an actual swap
-      // on regenerate; not strictly required since the random pick has a
-      // 1/N chance of being the same anyway, but cleaner.
+      // Pick a sample and load the drum sampler on initial generation (when the
+      // track has no MIDI or no sample yet) or when a prompt edit changed the
+      // track's drum role. When pressing Create -> Regenerate on a track that
+      // already has MIDI, a loaded sample, and the same role, preserve the
+      // existing drum sample so Create regenerates MIDI without swapping the
+      // user's chosen sound (use Shuffle to change the sample while keeping MIDI).
+      const preserveExistingSound =
+        Boolean(track.hasMidi) &&
+        Boolean(track.samplePath) &&
+        (!newRole || !track.role || newRole === track.role);
       let newSamplePath = track.samplePath;
       let soundProblem: string | null = null;
       const currentExclude: ReadonlySet<string> = track.samplePath
         ? new Set<string>([track.samplePath])
         : new Set<string>();
-      if (!track.instrumentPluginId && newRole) {
+      if (!track.instrumentPluginId && newRole && !preserveExistingSound) {
         const picked = await kitResolver.pick(newRole, currentExclude);
         if (picked) {
           try {
@@ -1978,9 +1991,11 @@ export function DrumGeneratorPanel({
         if (mineTom) displayNotes = mineTom.notes;
       }
 
-      // Generate begins a fresh shuffle cycle — seed the history with the
-      // sample we just picked so the next shuffle won't return the same one.
-      const freshHistory = newSamplePath ? new Set<string>([newSamplePath]) : new Set<string>();
+      // Fresh generation or role change begins a fresh shuffle cycle; same-role
+      // MIDI regeneration preserves the existing sample and shuffle history.
+      const freshHistory = preserveExistingSound
+        ? track.shuffleHistory
+        : (newSamplePath ? new Set<string>([newSamplePath]) : new Set<string>());
 
       setTracks(prev => prev.map(t =>
         t.handle.id === trackId
@@ -1997,10 +2012,12 @@ export function DrumGeneratorPanel({
           : t
       ));
       editLoadStartedRef.current.add(trackId);
-      // Generation is a fresh baseline — start sound-history over at this sample.
-      soundHistory.clear(trackId);
-      if (newSamplePath) {
-        soundHistory.record(trackId, newSamplePath, sampleNameForDisplay(newSamplePath));
+      if (!preserveExistingSound) {
+        // Initial generation or role change sets a fresh sound-history baseline.
+        soundHistory.clear(trackId);
+        if (newSamplePath) {
+          soundHistory.record(trackId, newSamplePath, sampleNameForDisplay(newSamplePath));
+        }
       }
       if (soundProblem) host.showToast('warning', 'The pattern has no new sound', soundProblem);
       else host.showToast('success', 'Drum pattern generated');
@@ -2676,15 +2693,62 @@ export function DrumGeneratorPanel({
               onDelete={() => handleFadeDelete(fade)}
             />
           ))}
+          {tracks.length === 0 && resolvedCrossfadePairs.length === 0 && resolvedFades.length === 0 ? (
+            <div
+              data-testid="mobile-empty-drums-card"
+              className="sm:hidden rounded-xl border border-dashed border-sas-border bg-sas-panel-alt/60 p-5 text-center space-y-3"
+            >
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-sas-text">No drum layers yet</div>
+                <div className="text-xs text-sas-muted">
+                  Add kicks, hi-hats, snares, or percussion one layer at a time.
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="mobile-empty-add-drum-button"
+                disabled={isAddingTrack}
+                onClick={() => {
+                  if (needsContract) {
+                    onOpenContract?.();
+                    return;
+                  }
+                  handleAddTrack();
+                }}
+                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-sm active:scale-[0.99] transition-transform disabled:opacity-50"
+              >
+                + Add Drum Layer
+              </button>
+            </div>
+          ) : null}
           {tracks.map((track: DrumTrackState, index: number) =>
             crossfadeMemberDbIds.has(track.handle.dbId) || fadeMemberDbIds.has(track.handle.dbId)
               ? null
               : renderTrackRow(track, reorder.dragPropsFor(index)))}
+          {tracks.length > 0 && tracks.length + fillMemberCountRef.current < MAX_TRACKS && !tracks.some(t => !t.hasMidi || t.isGenerating) && (
+            <div className="sm:hidden pt-1">
+              <button
+                type="button"
+                data-testid="mobile-inline-add-drum-button"
+                disabled={isAddingTrack}
+                onClick={() => {
+                  if (needsContract) {
+                    onOpenContract?.();
+                    return;
+                  }
+                  handleAddTrack();
+                }}
+                className="w-full h-11 rounded-lg border border-dashed border-sas-accent/40 bg-sas-accent/5 text-sas-accent text-xs font-semibold tracking-wide active:bg-sas-accent/15 transition-colors disabled:opacity-40"
+              >
+                + Add Another Drum Layer
+              </button>
+            </div>
+          )}
         </>
       ))}
 
       {/* ── FILLS — below all drum tracks, behind a visual divider ── */}
-      {!designerView && !isLoadingTracks && !isTransitionScene && fillsSupported && tracks.length > 0 && (
+      {!designerView && !isLoadingTracks && !isTransitionScene && fillsSupported && (tracks.some(t => t.hasMidi) || fills.length > 0) && (
         <div className="mt-3 pt-2 border-t border-sas-border/70" data-testid="drum-fills-zone">
           <div className="flex items-center justify-between mb-1.5">
             <span

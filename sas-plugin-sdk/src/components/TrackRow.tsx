@@ -306,6 +306,88 @@ export function TrackRow({
   // Inert on hosts without the freeze surface.
   const phone = usePhoneWidth();
   const freeze = useTrackFreeze(externalFxHost, track.id);
+  const promptInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  // Mobile single-operation focus state (<640px):
+  // - New/empty tracks (!hasMidi) or actively generating tracks take center stage as a Hero Focus Card.
+  // - The moment generation completes (isGenerating: true -> false with hasMidi && !error), the card
+  //   automatically blurs the mobile keyboard and reverts out of focus into a compact playing strip.
+  // - Tapping any compact strip focuses THAT single track and folds all sibling tracks.
+  const MOBILE_FOCUS_EVENT = 'sas:mobile-track-focus';
+  const [mobileFocused, setMobileFocused] = React.useState<boolean>(() => !hasMidi || isGenerating);
+  const [anotherTrackFocused, setAnotherTrackFocused] = React.useState<boolean>(false);
+  const prevGeneratingRef = React.useRef<boolean>(isGenerating);
+  const autoFocusedNewRef = React.useRef<boolean>(false);
+
+  const broadcastMobileFocus = React.useCallback(
+    (focusedId: string | null): void => {
+      if (typeof window === 'undefined') return;
+      window.dispatchEvent(new CustomEvent(MOBILE_FOCUS_EVENT, { detail: { trackId: focusedId } }));
+    },
+    [],
+  );
+
+  const claimMobileFocus = React.useCallback((): void => {
+    setMobileFocused(true);
+    setAnotherTrackFocused(false);
+    broadcastMobileFocus(track.id);
+  }, [broadcastMobileFocus, track.id]);
+
+  const releaseMobileFocus = React.useCallback((): void => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setMobileFocused(false);
+    broadcastMobileFocus(null);
+  }, [broadcastMobileFocus]);
+
+  React.useEffect(() => {
+    if (!phone || typeof window === 'undefined') return undefined;
+    const onFocusChanged = (event: Event): void => {
+      const focusedId = (event as CustomEvent<{ trackId: string | null }>).detail?.trackId ?? null;
+      if (focusedId === null) {
+        setAnotherTrackFocused(false);
+      } else if (focusedId === track.id) {
+        setMobileFocused(true);
+        setAnotherTrackFocused(false);
+      } else {
+        setMobileFocused(false);
+        setAnotherTrackFocused(true);
+      }
+    };
+    window.addEventListener(MOBILE_FOCUS_EVENT, onFocusChanged);
+    return () => window.removeEventListener(MOBILE_FOCUS_EVENT, onFocusChanged);
+  }, [phone, track.id]);
+
+  // Auto-focus newly added empty track on mobile and claim single-operation stage
+  React.useEffect(() => {
+    if (!phone) return;
+    if (!hasMidi || isGenerating || drawerOpen) {
+      setMobileFocused(true);
+      broadcastMobileFocus(track.id);
+    }
+    if (!hasMidi && !isGenerating && !autoFocusedNewRef.current) {
+      autoFocusedNewRef.current = true;
+      window.requestAnimationFrame(() => {
+        rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        promptInputRef.current?.focus();
+      });
+    }
+  }, [phone, hasMidi, isGenerating, drawerOpen, broadcastMobileFocus, track.id]);
+
+  // Auto-revert out of focus as soon as MIDI generation succeeds!
+  React.useEffect(() => {
+    const wasGenerating = prevGeneratingRef.current;
+    prevGeneratingRef.current = isGenerating;
+    if (!phone) return;
+    if (wasGenerating && !isGenerating && hasMidi && !error) {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      setMobileFocused(false);
+      broadcastMobileFocus(null);
+    }
+  }, [phone, isGenerating, hasMidi, error, broadcastMobileFocus]);
 
   // ❄ is a TOGGLE, not an ornament (@since 3.3.0). It renders on every
   // freezable track — live ones included, dimmed — so freezing is one click
@@ -589,6 +671,19 @@ export function TrackRow({
       </button>
     );
 
+  const activeSoundLabel =
+    soundHistory && typeof soundHistoryCursor === 'number' && soundHistoryCursor >= 0
+      ? soundHistory[soundHistoryCursor]?.label ?? null
+      : soundHistory && soundHistory.length > 0
+        ? soundHistory[soundHistory.length - 1]?.label ?? null
+        : instrumentName ?? null;
+
+  const isDrumFamily = importSoundLabel === 'Import Sample' || accentColor === '#F59E0B' || accentColor === '#FB923C';
+  const starterIdeas = isDrumFamily
+    ? ['Punchy techno kick', 'Crispy 16th high hats', 'Tight backbeat clap', 'Syncopated perc']
+    : ['Driving techno bass', 'Dark lush pad', 'Hypnotic acid lead', 'Plucky chord arp'];
+  const effectiveMobileFocused = mobileFocused || !hasMidi || isGenerating || Boolean(drawerOpen) || Boolean(error);
+
   return (
     <div
       data-testid="sdk-track-row-wrapper"
@@ -598,6 +693,432 @@ export function TrackRow({
       className="w-full"
       {...(drag?.rowProps ?? {})}
     >
+      {phone && !contentSlot && onGenerate && onPromptChange ? (
+        effectiveMobileFocused ? (
+          <div
+            data-testid="sdk-track-row"
+            data-mobile-card="focused"
+            ref={rowRef}
+            className={`relative ${drawerOpen ? 'rounded-t-xl border-b-0' : 'rounded-xl'} border-2 p-3.5 w-full bg-sas-panel shadow-[0_10px_28px_rgba(0,0,0,0.55)] space-y-3 transition-colors duration-150 ${
+              needsGeneration ? 'border-amber-400/90' : 'border-sas-accent/60'
+            }`}
+            style={
+              !needsGeneration && borderColorStyle
+                ? { borderColor: borderColorStyle }
+                : undefined
+            }
+          >
+            {/* Header: focused operation label + active sound pill + Back / Done / Cancel */}
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 bg-sas-accent/15 text-sas-accent border border-sas-accent/30"
+                  style={
+                    borderColorStyle && !isGenerating
+                      ? { color: borderColorStyle, borderColor: `${borderColorStyle}55`, backgroundColor: `${borderColorStyle}1A` }
+                      : undefined
+                  }
+                >
+                  {isGenerating
+                    ? 'Conjuring'
+                    : drawerOpen
+                      ? drawerTab === 'fx'
+                        ? 'Track FX'
+                        : 'Sound & MIDI'
+                      : !hasMidi
+                        ? isDrumFamily
+                          ? 'New Drum'
+                          : 'New Synth'
+                        : track.role || (isDrumFamily ? 'Drum Layer' : 'Synth Layer')}
+                </span>
+                {activeSoundLabel && (
+                  <span
+                    data-testid="sdk-active-preset-badge"
+                    title={activeSoundLabel}
+                    className="text-[11px] px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-400/30 text-purple-200 truncate"
+                  >
+                    {activeSoundLabel}
+                  </span>
+                )}
+              </div>
+              {drawerOpen ? (
+                <button
+                  type="button"
+                  data-testid={drawerTab === 'fx' ? 'sdk-fx-button' : 'sdk-plugin-button'}
+                  onClick={() => closeDrawer?.()}
+                  aria-expanded={true}
+                  className="min-h-[36px] px-3.5 rounded-full bg-sas-accent text-sas-bg text-xs font-semibold active:scale-95 transition-transform shrink-0"
+                >
+                  ← Back
+                </button>
+              ) : hasMidi && !isGenerating ? (
+                <button
+                  type="button"
+                  data-testid="sdk-mobile-done-button"
+                  onClick={() => releaseMobileFocus()}
+                  className="min-h-[36px] px-3.5 rounded-full bg-sas-panel-alt border border-sas-border text-xs font-semibold text-sas-accent active:scale-95 transition-transform shrink-0"
+                >
+                  Done
+                </button>
+              ) : !hasMidi && !isGenerating && onDelete ? (
+                <button
+                  type="button"
+                  data-testid="sdk-delete-button"
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label={`Delete ${spokenName}`}
+                  className="min-h-[36px] min-w-[36px] px-2.5 rounded-full bg-sas-panel-alt border border-sas-border text-xs text-sas-muted hover:text-sas-danger shrink-0"
+                >
+                  Cancel
+                </button>
+              ) : null}
+            </div>
+
+            {/* Error banner when generation failed */}
+            {error && (
+              <div
+                data-testid="sdk-error-indicator"
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-2 text-xs text-red-200"
+              >
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" strokeWidth={2.5} />
+                <span className="break-words">{error}</span>
+              </div>
+            )}
+
+            {/* Focused Single-Operation Body: folded away when TrackDrawer (Presets / Piano Roll / FX) owns the stage! */}
+            {!drawerOpen && (
+              <>
+            {isGenerating ? (
+              <div className="space-y-2.5 py-1">
+                {prompt?.trim() && (
+                  <div className="text-xs text-sas-muted truncate px-0.5">
+                    “{prompt.trim()}”
+                  </div>
+                )}
+                <div data-testid="sdk-generating-overlay" className="w-full h-11 rounded-lg overflow-hidden">
+                  <SorceryProgressBar
+                    isLoading={true}
+                    statusText={stepStatusText(generationStep) ?? 'CONJURING MIDI...'}
+                    minProgress={generationStep?.percentFloor}
+                    heightClass="h-full"
+                    initialProgress={generationProgress}
+                    onProgressChange={onProgressChange}
+                    estimatedDurationMs={estimatedGenerationMs}
+                  />
+                </div>
+                {onStopGenerating && (
+                  <StopGeneratingButton
+                    onStop={onStopGenerating}
+                    className="w-full h-11 text-xs font-semibold rounded-lg"
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <input
+                    ref={promptInputRef}
+                    type="text"
+                    data-testid="sdk-prompt-input"
+                    value={prompt ?? ''}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => onPromptChange(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={isDrumFamily ? 'e.g. crispy 16th high hats...' : 'e.g. driving techno bassline...'}
+                    enterKeyHint="go"
+                    aria-label={`Describe ${spokenName}`}
+                    className="sas-input w-full h-12 pl-3.5 pr-10 text-base rounded-lg bg-sas-bg border border-sas-border focus:border-sas-accent"
+                  />
+                  {prompt && prompt.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="sdk-mobile-clear-prompt"
+                      aria-label="Clear prompt"
+                      onClick={() => {
+                        onPromptChange('');
+                        promptInputRef.current?.focus();
+                      }}
+                      className="absolute right-1.5 top-1.5 w-9 h-9 rounded-md flex items-center justify-center text-sas-muted hover:text-sas-text"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                {!hasMidi && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
+                    {starterIdeas.map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        onClick={() => onPromptChange(idea)}
+                        className="min-h-[36px] px-2.5 py-1 rounded-full bg-sas-panel-alt border border-sas-border text-[11px] text-sas-muted hover:text-sas-accent hover:border-sas-accent/50 whitespace-nowrap shrink-0"
+                      >
+                        {idea}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="sdk-generate-button"
+                  onClick={regenerate.request}
+                  disabled={!isAuthenticated || !prompt?.trim()}
+                  className={`w-full h-12 rounded-xl text-sm font-semibold transition-all border shadow-sm ${
+                    !isAuthenticated || !prompt?.trim()
+                      ? 'bg-sas-panel-alt border-sas-border text-sas-muted/50 cursor-not-allowed'
+                      : !hasMidi
+                        ? 'bg-sas-accent border-sas-accent text-sas-bg active:scale-[0.99]'
+                        : 'bg-sas-accent/15 border-sas-accent text-sas-accent active:bg-sas-accent/25'
+                  }`}
+                  title={
+                    !isAuthenticated
+                      ? 'Please log in'
+                      : hasMidi
+                        ? 'Regenerate MIDI — writes a new MIDI pattern and keeps your current sound'
+                        : 'Generate MIDI'
+                  }
+                >
+                  {hasMidi ? '↻ Regenerate MIDI' : '✨ Create Track'}
+                </button>
+                {hasMidi && (
+                  <div className="text-[11px] text-sas-muted/75 text-center -mt-1">
+                    Writes a fresh MIDI pattern · keeps your current sound
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Sound & Mix Controls (shown only when track already has MIDI and is not conjuring) */}
+            {hasMidi && !isGenerating && (
+              <div className="pt-2 border-t border-sas-border/70 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  {onShuffle && (
+                    <button
+                      type="button"
+                      data-testid="sdk-shuffle-button"
+                      onClick={onShuffle}
+                      disabled={!!currentInstrumentPluginId}
+                      className={`relative h-11 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+                        currentInstrumentPluginId
+                          ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+                          : 'bg-sas-panel-alt border-sas-border text-sas-text active:border-sas-accent active:text-sas-accent'
+                      }`}
+                    >
+                      <span>🎲 New Sound</span>
+                      {linkedSoundHint && (
+                        <span aria-hidden data-testid="sdk-shuffle-linked-marker" className="text-[10px]">
+                          🔗
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  {onToggleDrawer && (
+                    <button
+                      type="button"
+                      data-testid="sdk-plugin-button"
+                      onClick={onToggleDrawer}
+                      aria-expanded={soundTabOpen}
+                      className={`h-11 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+                        soundTabOpen
+                          ? 'bg-sas-accent border-sas-accent text-sas-bg'
+                          : 'bg-sas-panel-alt border-sas-border text-sas-text active:border-sas-accent'
+                      }`}
+                    >
+                      🎛 Presets
+                    </button>
+                  )}
+                </div>
+
+                {/* Volume + Mute + Solo */}
+                <div data-testid="sdk-track-mix" className="flex items-center gap-2 bg-sas-panel-alt/70 rounded-lg px-2.5 py-1.5 border border-sas-border/60">
+                  <span className="text-[11px] text-sas-muted shrink-0">Vol</span>
+                  <VolumeSlider
+                    label={`Volume of ${spokenName}`}
+                    value={currentVolume}
+                    onChange={onVolumeChange}
+                    disabled={isGenerating}
+                    className="flex-1 min-w-[60px]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="sdk-mute-button"
+                    onClick={onMuteToggle}
+                    aria-label={`Mute ${spokenName}`}
+                    aria-pressed={isMuted}
+                    className={`w-10 h-10 rounded-md text-xs font-bold border transition-colors ${
+                      isMuted
+                        ? 'bg-red-600 border-red-500 text-white'
+                        : 'bg-sas-panel border-sas-border text-sas-muted'
+                    }`}
+                  >
+                    M
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sdk-solo-button"
+                    onClick={onSoloToggle}
+                    aria-label={`Solo ${spokenName}`}
+                    aria-pressed={isSoloed}
+                    className={`w-10 h-10 rounded-md text-xs font-bold border transition-colors ${
+                      isSoloed
+                        ? 'bg-yellow-500 border-yellow-400 text-black'
+                        : 'bg-sas-panel border-sas-border text-sas-muted'
+                    }`}
+                  >
+                    S
+                  </button>
+                </div>
+
+                {/* Secondary actions: FX, Copy, Sync, Freeze, Delete */}
+                <div className="flex items-center gap-2">
+                  {onToggleFxDrawer && (
+                    <button
+                      type="button"
+                      data-testid="sdk-fx-button"
+                      onClick={onToggleFxDrawer}
+                      aria-expanded={fxTabOpen}
+                      className={`flex-1 h-10 rounded-lg text-xs font-medium border transition-colors ${
+                        fxTabOpen
+                          ? 'bg-sas-accent border-sas-accent text-sas-bg'
+                          : 'bg-sas-panel-alt border-sas-border text-sas-muted'
+                      }`}
+                    >
+                      FX
+                    </button>
+                  )}
+                  {onCopy && (
+                    <button
+                      type="button"
+                      data-testid="sdk-copy-button"
+                      onClick={onCopy}
+                      className="flex-1 h-10 rounded-lg text-xs font-medium border bg-sas-panel-alt border-sas-border text-sas-muted"
+                    >
+                      Copy
+                    </button>
+                  )}
+                  {onSyncSoundToGroup && (
+                    <button
+                      type="button"
+                      data-testid="sdk-sync-sound-button"
+                      onClick={onSyncSoundToGroup}
+                      className="flex-1 h-10 rounded-lg text-xs font-medium border bg-sas-panel-alt border-sas-border text-sas-muted"
+                    >
+                      → All
+                    </button>
+                  )}
+                  {showFreeze && freezeBadge && (
+                    <button
+                      type="button"
+                      data-testid="sdk-track-freeze-badge"
+                      aria-label={freezeLabel}
+                      disabled={freezeBusy || freezeBlocked}
+                      onClick={() => {
+                        void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
+                      }}
+                      className="flex-1 h-10 rounded-lg text-xs font-medium border bg-sas-panel-alt border-sas-border text-sas-muted disabled:opacity-40"
+                    >
+                      {freezeBadge === 'frozen' ? 'Frozen' : 'Freeze'}
+                    </button>
+                  )}
+                  {onDelete && (
+                    <button
+                      type="button"
+                      data-testid="sdk-delete-button"
+                      onClick={() => setConfirmDelete(true)}
+                      aria-label={`Delete ${spokenName}`}
+                      className="h-10 px-3.5 rounded-lg text-xs font-medium border border-red-500/30 bg-red-950/20 text-red-400"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+              </>
+            )}
+          </div>
+        ) : (
+          /* Compact Playing Strip: sleek 1-row card once generated, 1-tap Shuffle / M / S, tap text to focus! */
+          <div
+            data-testid="sdk-track-row"
+            data-mobile-card="compact"
+            ref={rowRef}
+            className={`relative flex items-center gap-2 px-2.5 py-2 ${levels ? 'rounded-t-lg' : 'rounded-lg'} border border-sas-border bg-sas-panel-alt/95 w-full transition-opacity duration-200 ${
+              anotherTrackFocused ? 'opacity-55' : soloedOut ? 'opacity-45' : ''
+            }`}
+            style={{
+              borderLeftColor: borderColorStyle ?? '#6AF2C5',
+              borderLeftWidth: '3px',
+            }}
+          >
+            <button
+              type="button"
+              data-testid="sdk-mobile-expand-track"
+              onClick={claimMobileFocus}
+              className="flex-1 min-w-0 min-h-[42px] flex flex-col justify-center text-left pr-1"
+            >
+              <span className="text-[13px] font-semibold text-sas-text truncate w-full">
+                {prompt?.trim() || track.name || 'Track'}
+              </span>
+              <span
+                data-testid={activeSoundLabel ? 'sdk-active-preset-badge' : undefined}
+                className="text-[11px] text-purple-300/90 truncate w-full mt-0.5"
+              >
+                {activeSoundLabel || (track.role ? `${track.role} · tap to edit` : 'Tap to edit MIDI or sound')}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onShuffle && (
+                <button
+                  type="button"
+                  data-testid="sdk-shuffle-button"
+                  onClick={onShuffle}
+                  disabled={!!currentInstrumentPluginId}
+                  title="New sound (keep MIDI)"
+                  aria-label={`New sound for ${spokenName}`}
+                  className={`w-10 h-10 rounded-lg border text-sm flex items-center justify-center transition-colors ${
+                    currentInstrumentPluginId
+                      ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
+                      : 'bg-sas-panel border-sas-border text-sas-text active:border-sas-accent active:bg-sas-accent/15'
+                  }`}
+                >
+                  🎲
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="sdk-mute-button"
+                onClick={onMuteToggle}
+                aria-label={`Mute ${spokenName}`}
+                aria-pressed={isMuted}
+                className={`w-10 h-10 rounded-lg text-xs font-bold border transition-colors ${
+                  isMuted
+                    ? 'bg-red-600 border-red-500 text-white'
+                    : 'bg-sas-panel border-sas-border text-sas-muted'
+                }`}
+              >
+                M
+              </button>
+              <button
+                type="button"
+                data-testid="sdk-solo-button"
+                onClick={onSoloToggle}
+                aria-label={`Solo ${spokenName}`}
+                aria-pressed={isSoloed}
+                className={`w-10 h-10 rounded-lg text-xs font-bold border transition-colors ${
+                  isSoloed
+                    ? 'bg-yellow-500 border-yellow-400 text-black'
+                    : 'bg-sas-panel border-sas-border text-sas-muted'
+                }`}
+              >
+                S
+              </button>
+            </div>
+          </div>
+        )
+      ) : (
       <div
         data-testid="sdk-track-row"
         data-grip={drag ? '' : undefined}
@@ -751,6 +1272,7 @@ export function TrackRow({
           )}
         </div>
       </div>
+      )}
 
       {soundNotice && (
         <div
@@ -782,7 +1304,14 @@ export function TrackRow({
               closeDrawer();
             }
           }}
-          className="border border-t-0 border-sas-border bg-sas-bg rounded-b-sm px-3 py-2 max-h-[260px] overflow-y-auto"
+          className={`border border-t-0 ${
+            phone ? 'border-2 border-sas-accent/60 rounded-b-xl bg-sas-panel max-h-[calc(100dvh-250px)]' : 'border-sas-border bg-sas-bg rounded-b-sm max-h-[260px]'
+          } px-3 py-2 overflow-y-auto`}
+          style={
+            phone && borderColorStyle
+              ? { borderColor: borderColorStyle }
+              : undefined
+          }
         >
           <TrackDrawer
             activeTab={drawerTab}

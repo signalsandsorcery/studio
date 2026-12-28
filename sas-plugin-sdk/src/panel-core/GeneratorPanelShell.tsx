@@ -239,6 +239,9 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
     availableInstruments,
     instrumentsLoading,
     handlers,
+    isAddingTrack,
+    needsContract,
+    handleAddTrack,
     isExportingMidi,
     handleExportMidi,
     handleInstrumentSelect,
@@ -854,6 +857,40 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                 renderRow={(track) => <TrackRow {...buildRowProps(track)} />}
               />
             ))}
+            {tracks.length === 0 &&
+            resolvedCrossfadePairs.length === 0 &&
+            resolvedSingleFades.length === 0 &&
+            resolvedGroupFades.length === 0 &&
+            resolvedAltGroups.length === 0 ? (
+              <div
+                data-testid={`mobile-empty-${identity.familyKey}-card`}
+                className="sm:hidden rounded-xl border border-dashed border-sas-border bg-sas-panel-alt/60 p-5 text-center space-y-3"
+              >
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-sas-text">
+                    No {identity.familyLabel.toLowerCase()} layers yet
+                  </div>
+                  <div className="text-xs text-sas-muted">
+                    Add basslines, pads, leads, or arps — one focused layer at a time.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`mobile-empty-add-${identity.familyKey}-button`}
+                  disabled={isAddingTrack}
+                  onClick={() => {
+                    if (needsContract) {
+                      onOpenContract?.();
+                      return;
+                    }
+                    handleAddTrack();
+                  }}
+                  className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-sm active:scale-[0.99] transition-transform disabled:opacity-50"
+                >
+                  + Add {identity.familyLabel.replace(/s$/, '')} Layer
+                </button>
+              </div>
+            ) : null}
             {tracks.map((track: GeneratorTrackState, index: number) => {
               if (
                 crossfadeMemberDbIds.has(track.handle.dbId) ||
@@ -865,6 +902,27 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
               }
               return <TrackRow key={track.handle.id} {...buildRowProps(track, reorder.dragPropsFor(index))} />;
             })}
+            {tracks.length > 0 &&
+              tracks.length < identity.maxTracks &&
+              !tracks.some((t) => !t.hasMidi || t.isGenerating) && (
+                <div className="sm:hidden pt-1">
+                  <button
+                    type="button"
+                    data-testid={`mobile-inline-add-${identity.familyKey}-button`}
+                    disabled={isAddingTrack}
+                    onClick={() => {
+                      if (needsContract) {
+                        onOpenContract?.();
+                        return;
+                      }
+                      handleAddTrack();
+                    }}
+                    className="w-full h-11 rounded-lg border border-dashed border-sas-accent/40 bg-sas-accent/5 text-sas-accent text-xs font-semibold tracking-wide active:bg-sas-accent/15 transition-colors disabled:opacity-40"
+                  >
+                    + Add Another {identity.familyLabel.replace(/s$/, '')} Layer
+                  </button>
+                </div>
+              )}
             {slots?.afterRows}
           </>
         ))}

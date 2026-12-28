@@ -55,4 +55,47 @@ describe('browser generator contracts', () => {
       expect(takes.size).toBe(4);
     }
   });
+
+  it('regenerates genuinely distinct MIDI rhythms for high hats, snares, and kicks on repeated Create presses', () => {
+    const fourFourScene = {
+      id: 'scene-1',
+      updatedAt: 'fixture',
+      bars: 4,
+      timeSignature: '4/4',
+      chords: ['C:min', 'Ab:maj', 'F:min', 'G:min'],
+    };
+    const webRoles = ['808', 'clap', 'cymbal-crash', 'cymbal-ride', 'foley-perc', 'hat', 'hat-open', 'kick', 'shaker', 'snare', 'snare-rim', 'tom-hi', 'tom-low', 'tom-mid'];
+
+    for (const [prompt, expectedRole] of [
+      ['high hats', 'hat'],
+      ['crispy hi-hat groove', 'hat'],
+      ['hihat 16ths', 'hat'],
+      ['open hats', 'hat-open'],
+      ['punchy snare', 'snare'],
+      ['tight clap', 'clap'],
+      ['techno kick', 'kick'],
+      ['booming 808', '808'],
+    ] as const) {
+      const onsetTakes = new Set<string>();
+      let prevNotes: Array<{ pitch: number; startBeat: number; durationBeats: number }> = [];
+      for (let i = 0; i < 5; i++) {
+        const res = browserPattern(
+          'drum-generator',
+          `User request: "${prompt}"\n\nYou are generating the "${expectedRole}" layer of this kit.`,
+          fourFourScene,
+          { availableRoles: webRoles, previousNotes: prevNotes },
+        );
+        expect(res.role).toBe(expectedRole);
+        expect(res.notes.length).toBeGreaterThan(0);
+        const onsetSig = res.notes.map((n) => `${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+        if (prevNotes.length > 0) {
+          const prevSig = prevNotes.map((n) => `${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+          expect(onsetSig).not.toBe(prevSig);
+        }
+        onsetTakes.add(onsetSig);
+        prevNotes = res.notes;
+      }
+      expect(onsetTakes.size).toBe(5);
+    }
+  });
 });

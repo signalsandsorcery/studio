@@ -301,10 +301,13 @@ export function TrackDrawer({
   const strip =
     enabledTabs.length > 1 || onClose ? (
       <div
-        className="sticky top-0 z-10 bg-sas-bg -mx-3 px-3 -mt-2 pt-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-sas-border pb-1.5"
+        className="sticky top-0 z-10 bg-sas-bg -mx-3 px-3 py-1.5 flex items-center justify-between gap-1.5 border-b border-sas-border"
         data-testid={enabledTabs.length > 1 ? 'sdk-drawer-tabs' : 'sdk-drawer-bar'}
       >
-        <div className="flex flex-wrap items-center gap-1 min-w-0">
+        <div
+          className="flex items-center gap-1 min-w-0 overflow-x-auto flex-nowrap"
+          style={{ scrollbarWidth: 'none' }}
+        >
           {enabledTabs.length > 1 ? (
             enabledTabs.map((tab: DrawerTab) => (
               <button
@@ -313,7 +316,7 @@ export function TrackDrawer({
                 data-testid={`sdk-drawer-tab-${tab}`}
                 onClick={() => onTabChange?.(tab)}
                 aria-pressed={effectiveTab === tab}
-                className={tabClass(effectiveTab === tab)}
+                className={`${tabClass(effectiveTab === tab)} flex-shrink-0 whitespace-nowrap`}
               >
                 {tab === 'history' && history.length > 0
                   ? `History (${history.length})`
@@ -333,7 +336,7 @@ export function TrackDrawer({
             onClick={onClose}
             aria-label="Close track drawer"
             title="Close"
-            className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent flex items-center justify-center flex-shrink-0 ml-auto"
+            className="min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent flex items-center justify-center flex-shrink-0"
           >
             ✕
           </button>

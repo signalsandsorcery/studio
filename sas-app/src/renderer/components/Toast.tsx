@@ -93,28 +93,43 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
     }, 300);
   };
 
+  const hasActions = Boolean(toast.action || toast.secondaryAction);
+  const compactMobilePill = !hasActions && toast.type !== 'error';
+
   return (
     <div
       className={`
-        ${colors.bg} ${colors.border} border rounded-sm shadow-2xl
-        p-2 mb-1 sm:p-4 sm:mb-3 min-w-0 sm:min-w-[320px] max-w-md backdrop-blur-sm
+        ${colors.bg} ${colors.border} border shadow-2xl
+        ${compactMobilePill
+          ? 'rounded-full sm:rounded-sm px-3.5 py-1.5 sm:p-4 mb-1 sm:mb-3 max-w-[94vw] sm:max-w-md'
+          : 'rounded-xl sm:rounded-sm p-2.5 sm:p-4 mb-1 sm:mb-3 max-w-[94vw] sm:max-w-md'}
+        min-w-0 sm:min-w-[320px] backdrop-blur-md
         transform transition-all duration-300 ease-out font-mono
         ${isExiting ? 'translate-x-full opacity-0' : 'translate-x-0 opacity-100'}
       `}
     >
-      <div className="flex items-start gap-3">
+      <div className={`flex ${compactMobilePill ? 'items-center sm:items-start gap-2 sm:gap-3' : 'items-start gap-2.5 sm:gap-3'}`}>
         {/* Terminal-style icon */}
-        <div className={`${colors.icon} text-sm font-bold flex-shrink-0 font-mono`}>
+        <div className={`${colors.icon} text-xs sm:text-sm font-bold flex-shrink-0 font-mono`}>
           {TOAST_ICONS[toast.type]}
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0" role={toast.type === 'error' ? 'alert' : 'status'}>
-          <h4 className="text-sas-text font-semibold text-xs sm:mb-1 uppercase tracking-wider">
+        <div
+          className={`flex-1 min-w-0 ${compactMobilePill ? 'max-sm:flex max-sm:items-center max-sm:gap-2' : ''}`}
+          role={toast.type === 'error' ? 'alert' : 'status'}
+        >
+          <h4 className="text-sas-text font-semibold text-[11px] sm:text-xs sm:mb-1 uppercase tracking-wider flex-shrink-0">
             {toast.title}
           </h4>
           {toast.message && (
-            <p className="text-sas-muted text-xs leading-relaxed whitespace-pre-wrap">
+            <p
+              className={`text-sas-muted text-[11px] sm:text-xs leading-relaxed ${
+                compactMobilePill
+                  ? 'max-sm:truncate max-sm:max-w-[165px] sm:whitespace-pre-wrap'
+                  : 'whitespace-pre-wrap'
+              }`}
+            >
               {toast.message}
             </p>
           )}
@@ -148,7 +163,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
           className="pointer-events-auto flex-shrink-0 text-sas-muted hover:text-sas-text transition-colors"
         >
           <svg
-            className="w-4 h-4"
+            className="w-3.5 h-3.5 sm:w-4 sm:h-4"
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -163,7 +178,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
 
       {/* Progress bar */}
       {toast.duration !== undefined && toast.duration > 0 && (
-        <div className="mt-1 sm:mt-3 h-0.5 bg-sas-border rounded-full overflow-hidden">
+        <div className={`${compactMobilePill ? 'hidden sm:block' : 'mt-1.5'} sm:mt-3 h-0.5 bg-sas-border rounded-full overflow-hidden`}>
           <div
             className={`h-full ${colors.accent} transition-all duration-100 ease-linear`}
             style={{ width: `${progress}%` }}

@@ -105,4 +105,80 @@ describe('all or nothing', () => {
     noteVisitorSignsIn();
     unmoved();
   });
+
+  it('re-keys a visitor browser-default song with tracks when the account already has browser-default', () => {
+    put(GUEST, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Mobile Sketch' }],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': {
+        projectId: 'browser-default',
+        bpm: 130,
+        activeSceneId: 'scene-1',
+        scenes: { 'scene-1': { id: 'scene-1', name: 'Scene 1', bars: 8, genre: 'techno', contractPrompt: 'Techno minor chords' } },
+      },
+      [TRACKS]: { tracks: [{ id: 'hat-1', role: 'hat' }], kv: { 'track:hat-1:prompt': 'high hats' }, settings: {}, projectId: 'browser-default' },
+    });
+    put(ANNA, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Starter Project' }],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': { projectId: 'browser-default', bpm: 120, scenes: { 'scene-1': { id: 'scene-1' } } },
+      [TRACKS]: { tracks: [], kv: {}, settings: { theme: 'dark' }, projectId: 'browser-default' },
+    });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('brought');
+
+    const annaProjects = read('sas-browser-projects') as Array<{ id: string; name: string }>;
+    expect(annaProjects).toHaveLength(2);
+    expect(annaProjects[0].id).toBe('browser-default');
+    const importedId = annaProjects[1].id;
+    expect(importedId).toMatch(/^browser-[0-9a-f-]{36}$/);
+    expect(annaProjects[1].name).toBe('Mobile Sketch');
+    expect(localStorage.getItem(`${ANNA}sas-browser-active-project`)).toBe(importedId);
+    expect(read(TRACKS)).toEqual({
+      tracks: [{ id: 'hat-1', role: 'hat' }],
+      kv: { 'track:hat-1:prompt': 'high hats' },
+      settings: { theme: 'dark' },
+      projectId: importedId,
+    });
+    expect(read(`sas_browser_project_state::${importedId}`)).toMatchObject({
+      projectId: importedId,
+      bpm: 130,
+    });
+    expect(Object.keys(localStorage).filter((key) => key.startsWith(GUEST))).toEqual([]);
+  });
+
+  it('drops an untouched visitor browser-default stub cleanly when signing into an existing account', () => {
+    put(GUEST, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Starter Project' }],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': {
+        projectId: 'browser-default',
+        bpm: 120,
+        beatsPerBar: 4,
+        activeSceneId: 'scene-1',
+        scenes: {
+          'scene-1': {
+            id: 'scene-1',
+            name: 'Scene 1',
+            genre: 'Electronic',
+            contractPrompt: 'Starter groove in C major',
+            key: { tonic: 'C', mode: 'major' },
+            bars: 4,
+            timeSignature: '4/4',
+          },
+        },
+      },
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+    });
+    put(ANNA, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }],
+      'sas-browser-active-project': 'browser-default',
+      [TRACKS]: { tracks: [{ id: 'her-synth' }], kv: {}, settings: {}, projectId: 'browser-default' },
+    });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('none');
+    expect(read('sas-browser-projects')).toEqual([{ id: 'browser-default', name: 'Hers' }]);
+    expect(read(TRACKS)).toEqual({ tracks: [{ id: 'her-synth' }], kv: {}, settings: {}, projectId: 'browser-default' });
+    expect(Object.keys(localStorage).filter((key) => key.startsWith(GUEST))).toEqual([]);
+  });
 });

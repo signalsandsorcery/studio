@@ -828,8 +828,15 @@ export function formatSimulacrumPresetBadge(
   fallbackCategory?: string | null,
 ): string {
   const bucket = (desktopBucket ?? '').trim() || (fallbackCategory ?? '').trim();
-  const clean = patchName.trim() || 'Preset';
+  let clean = patchName.trim() || 'Preset';
   if (!bucket) return clean;
+  const baseCat = bucket.replace(/-(Low|Hi)$/i, '');
+  if (baseCat) {
+    const baseSuffix = ` (${baseCat})`;
+    if (clean.toLowerCase().endsWith(baseSuffix.toLowerCase())) {
+      clean = clean.slice(0, clean.length - baseSuffix.length).trim();
+    }
+  }
   const suffix = ` (${bucket})`;
   if (clean.toLowerCase().endsWith(suffix.toLowerCase())) {
     return clean;

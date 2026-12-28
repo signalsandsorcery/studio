@@ -387,20 +387,22 @@ function composeBrowserBassNotes(
   chords: ReadonlyArray<{ symbol: string; startQn: number; endQn: number }>,
   meter: ParsedTimeSignature,
   userReq: string,
+  previousSig?: string,
 ): NoteEvent[] {
   const matched = BASS_ARCHETYPES.filter((a) => a.match?.test(userReq));
   const candidates = matched.length > 0 ? matched : BASS_ARCHETYPES;
 
   let chosen: NoteEvent[] = [];
   let chosenArchetypeId = candidates[0].id;
+  const baseSeed = ++patternTakeCounter;
 
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const takeSeed = ++patternTakeCounter;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const stepSeed = baseSeed + attempt;
     const freshPool = candidates.filter((a) => a.id !== lastBassArchetypeId);
     const pool = freshPool.length > 0 ? freshPool : candidates;
-    const archetype = pool[(takeSeed + attempt) % pool.length];
-    const mutationVariant = (takeSeed + Math.floor(Math.random() * 6)) % 6;
-    const approachVariant = takeSeed + attempt;
+    const archetype = pool[stepSeed % pool.length];
+    const mutationVariant = (stepSeed + Math.floor(attempt / pool.length)) % 6;
+    const approachVariant = stepSeed;
     const candidateNotes = buildSingleBassCandidate(
       chords,
       meter,
@@ -409,12 +411,17 @@ function composeBrowserBassNotes(
       approachVariant,
     );
     const sig = midiSignatureOf(candidateNotes);
-    chosen = candidateNotes;
-    chosenArchetypeId = archetype.id;
-    if (candidateNotes.length > 0 && !recentMidiSignatures.includes(sig)) {
-      recordMidiSignature(sig);
-      lastBassArchetypeId = chosenArchetypeId;
-      return chosen;
+    if (candidateNotes.length > 0 && sig !== previousSig) {
+      chosen = candidateNotes;
+      chosenArchetypeId = archetype.id;
+      if (!recentMidiSignatures.includes(sig)) {
+        recordMidiSignature(sig);
+        lastBassArchetypeId = chosenArchetypeId;
+        return chosen;
+      }
+    } else if (chosen.length === 0) {
+      chosen = candidateNotes;
+      chosenArchetypeId = archetype.id;
     }
   }
 
@@ -668,6 +675,7 @@ function composeBrowserSynthNotes(
   meter: ParsedTimeSignature,
   userReq: string,
   highBellOrMallet: boolean,
+  previousSig?: string,
 ): { role: string; notes: NoteEvent[] } {
   const { role, idiom } = detectSynthRoleAndIdiom(userReq);
   const baseOctave = highBellOrMallet ? 5 : 4;
@@ -675,51 +683,456 @@ function composeBrowserSynthNotes(
     idiom === 'lead' ? ['lead', 'pluck', 'arp', 'techno_riff'] : [idiom];
 
   let chosen: NoteEvent[] = [];
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const takeSeed = ++patternTakeCounter;
-    const candidateIdiom = idiomPool[(takeSeed + attempt) % idiomPool.length];
-    const variant = (takeSeed + attempt) % 6;
+  const baseSeed = ++patternTakeCounter;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const candidateIdiom = idiomPool[(baseSeed + attempt) % idiomPool.length];
+    const variant = (baseSeed + Math.floor(attempt / idiomPool.length)) % 6;
     const candidate = buildSynthIdiomCandidate(chords, meter, candidateIdiom, baseOctave, variant);
     const sig = midiSignatureOf(candidate);
-    chosen = candidate;
-    if (candidate.length > 0 && !recentMidiSignatures.includes(sig)) {
-      recordMidiSignature(sig);
-      return { role, notes: chosen };
+    if (candidate.length > 0 && sig !== previousSig) {
+      chosen = candidate;
+      if (!recentMidiSignatures.includes(sig)) {
+        recordMidiSignature(sig);
+        return { role, notes: chosen };
+      }
+    } else if (chosen.length === 0) {
+      chosen = candidate;
     }
   }
   recordMidiSignature(midiSignatureOf(chosen));
   return { role, notes: chosen };
 }
 
-export function browserPattern(pluginId: string, prompt: string, scene?: BrowserSceneRecord) {
+type DrumGrooveFamily = 'hat_closed' | 'hat_open' | 'snare' | 'kick' | 'tom_perc' | 'fx_hit';
+
+function drumRhythmSignatureOf(
+  notes: ReadonlyArray<{ startBeat: number; durationBeats: number }>,
+): string {
+  return notes.map((n) => `drum@${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+}
+
+function classifyBrowserDrumRequest(
+  request: string,
+  targetRole: string | null,
+  availableRoles?: readonly string[],
+): { role: string; family: DrumGrooveFamily } {
+  const hasAvail = Array.isArray(availableRoles) && availableRoles.length > 0;
+  const pickAvail = (candidates: readonly string[], fallback: string): string => {
+    if (!hasAvail) return fallback;
+    for (const c of candidates) {
+      if (availableRoles!.includes(c)) return c;
+    }
+    return availableRoles![0] ?? fallback;
+  };
+
+  let explicitCandidates: readonly string[] | null = null;
+  let explicitFallback = 'kick';
+  let explicitFamily: DrumGrooveFamily = 'kick';
+
+  if (/\b(?:open[\s-]*hats?|oh)\b/i.test(request)) {
+    explicitCandidates = ['hat-open', 'hat', 'hat-closed'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_open';
+  } else if (/\b(?:hi[\s-]*hats?|high[\s-]*hats?|closed[\s-]*hats?|hats?|hh)\b/i.test(request)) {
+    explicitCandidates = ['hat', 'hat-closed', 'hat-open'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_closed';
+  } else if (/\b(?:shakers?|maracas?)\b/i.test(request)) {
+    explicitCandidates = ['shaker', 'hat', 'hat-closed'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_closed';
+  } else if (/\b(?:tambou?rines?)\b/i.test(request)) {
+    explicitCandidates = ['tamborine', 'tambourine', 'shaker', 'hat'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_closed';
+  } else if (/\b(?:rides?)\b/i.test(request)) {
+    explicitCandidates = ['cymbal-ride', 'hat-open', 'hat'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_open';
+  } else if (/\b(?:crash(?:es)?)\b/i.test(request)) {
+    explicitCandidates = ['cymbal-crash', 'cymbal-splash', 'hat-open', 'hat'];
+    explicitFallback = 'hat';
+    explicitFamily = 'fx_hit';
+  } else if (/\b(?:splash(?:es)?|cymbals?)\b/i.test(request)) {
+    explicitCandidates = ['cymbal-splash', 'cymbal-crash', 'cymbal-ride', 'hat'];
+    explicitFallback = 'hat';
+    explicitFamily = 'hat_open';
+  } else if (/\b(?:claps?|snaps?)\b/i.test(request)) {
+    explicitCandidates = ['clap', 'snare', 'snare-standard'];
+    explicitFallback = 'snare';
+    explicitFamily = 'snare';
+  } else if (/\b(?:rims?|rimshots?|sidesticks?)\b/i.test(request)) {
+    explicitCandidates = ['snare-rim', 'snare', 'snare-standard'];
+    explicitFallback = 'snare';
+    explicitFamily = 'snare';
+  } else if (/\b(?:snares?)\b/i.test(request)) {
+    explicitCandidates = ['snare', 'snare-standard', 'clap'];
+    explicitFallback = 'snare';
+    explicitFamily = 'snare';
+  } else if (/\b(?:808s?)\b/i.test(request)) {
+    explicitCandidates = ['808', 'kick'];
+    explicitFallback = 'kick';
+    explicitFamily = 'kick';
+  } else if (/\b(?:hi(?:gh)?[\s-]*toms?)\b/i.test(request)) {
+    explicitCandidates = ['tom-hi', 'tom', 'tom-mid'];
+    explicitFallback = 'tom';
+    explicitFamily = 'tom_perc';
+  } else if (/\b(?:low[\s-]*toms?|floor[\s-]*toms?)\b/i.test(request)) {
+    explicitCandidates = ['tom-low', 'tom', 'tom-mid'];
+    explicitFallback = 'tom';
+    explicitFamily = 'tom_perc';
+  } else if (/\b(?:toms?)\b/i.test(request)) {
+    explicitCandidates = ['tom-mid', 'tom', 'tom-low', 'tom-hi'];
+    explicitFallback = 'tom';
+    explicitFamily = 'tom_perc';
+  } else if (/\b(?:perc(?:ussion)?|foley|congas?|bongos?|woodblocks?|cowbells?)\b/i.test(request)) {
+    explicitCandidates = ['foley-perc', 'hit', 'tom-mid', 'tom'];
+    explicitFallback = 'tom';
+    explicitFamily = 'tom_perc';
+  } else if (/\b(?:risers?|uplifters?)\b/i.test(request)) {
+    explicitCandidates = ['riser', 'sweep', 'cymbal-crash'];
+    explicitFallback = 'hat';
+    explicitFamily = 'fx_hit';
+  } else if (/\b(?:downlifters?|impacts?|sub[\s-]*drops?|sweeps?|textures?)\b/i.test(request)) {
+    explicitCandidates = ['impact', 'sub-drop', 'downlifter', 'sweep', 'texture'];
+    explicitFallback = 'kick';
+    explicitFamily = 'fx_hit';
+  } else if (/\b(?:zaps?|lasers?|hits?)\b/i.test(request)) {
+    explicitCandidates = ['hit', 'zap', 'foley-perc'];
+    explicitFallback = 'snare';
+    explicitFamily = 'tom_perc';
+  } else if (/\b(?:kicks?|bd|bass[\s-]*drums?)\b/i.test(request)) {
+    explicitCandidates = ['kick', '808'];
+    explicitFallback = 'kick';
+    explicitFamily = 'kick';
+  }
+
+  const familyForRole = (r: string): DrumGrooveFamily => {
+    if (/hat-open|ride|splash/i.test(r)) return 'hat_open';
+    if (/hat|shaker|tamb/i.test(r)) return 'hat_closed';
+    if (/snare|clap|rim/i.test(r)) return 'snare';
+    if (/tom|perc|hit|zap/i.test(r)) return 'tom_perc';
+    if (/crash|riser|downlifter|impact|drop|sweep|texture/i.test(r)) return 'fx_hit';
+    return 'kick';
+  };
+
+  if (explicitCandidates) {
+    const resolved = pickAvail(explicitCandidates, explicitFallback);
+    if (targetRole && explicitCandidates.includes(targetRole) && (!hasAvail || availableRoles!.includes(targetRole))) {
+      return { role: targetRole, family: familyForRole(targetRole) };
+    }
+    return { role: resolved, family: explicitFamily };
+  }
+
+  if (targetRole && (!hasAvail || availableRoles!.includes(targetRole))) {
+    return { role: targetRole, family: familyForRole(targetRole) };
+  }
+
+  const defaultKick = pickAvail(['kick', '808'], 'kick');
+  return { role: defaultKick, family: 'kick' };
+}
+
+function buildDrumCandidate(
+  family: DrumGrooveFamily,
+  bars: number,
+  meter: ParsedTimeSignature,
+  variant: number,
+): NoteEvent[] {
+  const barQn = meter.quarterNotesPerBar;
+  const scale = barQn / 4;
+  const notes: NoteEvent[] = [];
+  const pitch = 60;
+  const v = ((variant % 8) + 8) % 8;
+
+  const pushBarHits = (
+    bar: number,
+    hits: ReadonlyArray<{ at4: number; dur: number; vel: number }>,
+  ): void => {
+    const barStart = bar * barQn;
+    const barEnd = barStart + barQn;
+    for (const h of hits) {
+      const start = Math.round((barStart + h.at4 * scale) * 1000) / 1000;
+      if (start >= barEnd - 1e-4) continue;
+      const dur = Math.min(h.dur, Math.max(0.08, barEnd - start));
+      notes.push(note(pitch, start, dur, Math.max(25, Math.min(126, h.vel))));
+    }
+  };
+
+  if (family === 'hat_closed') {
+    for (let bar = 0; bar < bars; bar++) {
+      const isTurn = bar === bars - 1 || bar % 2 === 1;
+      if (v === 0) {
+        // Straight 8th notes with downbeat/offbeat dynamic groove
+        const eighthCount = Math.max(2, Math.round(barQn * 2));
+        const step = barQn / eighthCount;
+        for (let i = 0; i < eighthCount; i++) {
+          notes.push(note(pitch, bar * barQn + i * step, Math.min(0.2, step * 0.5), i % 2 === 0 ? 74 : 96));
+        }
+      } else if (v === 1) {
+        // Driving 16th-note techno chug with 4-step accent wave
+        const sixteenthCount = Math.max(4, Math.round(barQn * 4));
+        const step = barQn / sixteenthCount;
+        const vels = [92, 56, 108, 62];
+        for (let i = 0; i < sixteenthCount; i++) {
+          notes.push(note(pitch, bar * barQn + i * step, Math.min(0.15, step * 0.6), vels[i % 4]));
+        }
+      } else if (v === 2) {
+        // Classic house offbeat hats + turnaround 16th pickup
+        const base = [
+          { at4: 0.5, dur: 0.22, vel: 106 },
+          { at4: 1.5, dur: 0.22, vel: 104 },
+          { at4: 2.5, dur: 0.22, vel: 108 },
+          { at4: 3.5, dur: 0.22, vel: 105 },
+          ...(isTurn ? [{ at4: 3.75, dur: 0.14, vel: 78 }] : [{ at4: 1.75, dur: 0.14, vel: 68 }]),
+        ];
+        pushBarHits(bar, base);
+      } else if (v === 3) {
+        // Syncopated broken-beat / UK garage hi-hat pocket
+        pushBarHits(bar, [
+          { at4: 0, dur: 0.18, vel: 86 },
+          { at4: 0.5, dur: 0.2, vel: 104 },
+          { at4: 0.75, dur: 0.14, vel: 68 },
+          { at4: 1.5, dur: 0.22, vel: 102 },
+          { at4: 2.25, dur: 0.16, vel: 76 },
+          { at4: 2.5, dur: 0.2, vel: 106 },
+          { at4: 3.25, dur: 0.15, vel: 74 },
+          { at4: 3.5, dur: 0.2, vel: 100 },
+          ...(isTurn ? [{ at4: 3.75, dur: 0.14, vel: 84 }] : []),
+        ]);
+      } else if (v === 4) {
+        // Trap / electro hats with triplet/32nd ratchet roll at bar end
+        pushBarHits(bar, [
+          { at4: 0, dur: 0.18, vel: 96 },
+          { at4: 0.5, dur: 0.18, vel: 82 },
+          { at4: 1, dur: 0.18, vel: 94 },
+          { at4: 1.5, dur: 0.12, vel: 76 },
+          { at4: 1.625, dur: 0.1, vel: 84 },
+          { at4: 1.75, dur: 0.1, vel: 92 },
+          { at4: 2, dur: 0.18, vel: 98 },
+          { at4: 2.5, dur: 0.18, vel: 84 },
+          { at4: 3, dur: 0.18, vel: 94 },
+          { at4: 3.5, dur: 0.1, vel: 74 },
+          { at4: 3.667, dur: 0.1, vel: 88 },
+          { at4: 3.833, dur: 0.1, vel: 104 },
+        ]);
+      } else if (v === 5) {
+        // Galloping 16th-16th-8th driving rave pattern
+        pushBarHits(bar, [
+          { at4: 0, dur: 0.14, vel: 90 },
+          { at4: 0.25, dur: 0.14, vel: 66 },
+          { at4: 0.5, dur: 0.22, vel: 108 },
+          { at4: 1, dur: 0.14, vel: 88 },
+          { at4: 1.25, dur: 0.14, vel: 64 },
+          { at4: 1.5, dur: 0.22, vel: 106 },
+          { at4: 2, dur: 0.14, vel: 92 },
+          { at4: 2.25, dur: 0.14, vel: 68 },
+          { at4: 2.5, dur: 0.22, vel: 110 },
+          { at4: 3, dur: 0.14, vel: 88 },
+          { at4: 3.5, dur: 0.22, vel: 106 },
+          ...(isTurn ? [{ at4: 3.75, dur: 0.14, vel: 84 }] : []),
+        ]);
+      } else if (v === 6) {
+        // Minimal dotted-8th + offbeat techno polymetric groove
+        pushBarHits(bar, [
+          { at4: 0.5, dur: 0.2, vel: 102 },
+          { at4: 1.25, dur: 0.18, vel: 88 },
+          { at4: 2, dur: 0.18, vel: 84 },
+          { at4: 2.5, dur: 0.22, vel: 108 },
+          { at4: 3.25, dur: 0.18, vel: 90 },
+          { at4: 3.75, dur: 0.15, vel: 82 },
+        ]);
+      } else {
+        // Swung 16th shuffle groove (micro-timing push on odd 16ths)
+        const swing = 0.045;
+        pushBarHits(bar, [
+          { at4: 0, dur: 0.16, vel: 94 },
+          { at4: 0.25 + swing, dur: 0.12, vel: 58 },
+          { at4: 0.5, dur: 0.18, vel: 104 },
+          { at4: 1, dur: 0.16, vel: 88 },
+          { at4: 1.5, dur: 0.18, vel: 106 },
+          { at4: 1.75 + swing, dur: 0.12, vel: 64 },
+          { at4: 2, dur: 0.16, vel: 94 },
+          { at4: 2.25 + swing, dur: 0.12, vel: 60 },
+          { at4: 2.5, dur: 0.18, vel: 108 },
+          { at4: 3.5, dur: 0.18, vel: 104 },
+          { at4: 3.75 + swing, dur: 0.12, vel: 72 },
+        ]);
+      }
+    }
+    return notes;
+  }
+
+  if (family === 'hat_open') {
+    const patterns: ReadonlyArray<ReadonlyArray<{ at4: number; dur: number; vel: number }>> = [
+      [{ at4: 0.5, dur: 0.4, vel: 104 }, { at4: 1.5, dur: 0.4, vel: 100 }, { at4: 2.5, dur: 0.4, vel: 106 }, { at4: 3.5, dur: 0.4, vel: 102 }],
+      [{ at4: 0.5, dur: 0.45, vel: 106 }, { at4: 2.5, dur: 0.45, vel: 108 }],
+      [{ at4: 1.5, dur: 0.45, vel: 104 }, { at4: 3.5, dur: 0.45, vel: 108 }, { at4: 3.75, dur: 0.2, vel: 84 }],
+      [{ at4: 0, dur: 0.35, vel: 98 }, { at4: 0.75, dur: 0.35, vel: 90 }, { at4: 1.5, dur: 0.4, vel: 104 }, { at4: 2.5, dur: 0.4, vel: 102 }, { at4: 3.25, dur: 0.35, vel: 92 }],
+      [{ at4: 0, dur: 0.3, vel: 94 }, { at4: 1, dur: 0.3, vel: 88 }, { at4: 1.5, dur: 0.25, vel: 102 }, { at4: 2, dur: 0.3, vel: 96 }, { at4: 3, dur: 0.3, vel: 90 }, { at4: 3.5, dur: 0.25, vel: 104 }],
+      [{ at4: 0.75, dur: 0.35, vel: 98 }, { at4: 2.5, dur: 0.45, vel: 108 }, { at4: 3.5, dur: 0.35, vel: 96 }],
+      [{ at4: 0.5, dur: 0.35, vel: 102 }, { at4: 1.75, dur: 0.35, vel: 92 }, { at4: 2.5, dur: 0.35, vel: 106 }, { at4: 3.75, dur: 0.22, vel: 88 }],
+      [{ at4: 1.5, dur: 0.5, vel: 108 }, { at4: 2.75, dur: 0.35, vel: 94 }, { at4: 3.5, dur: 0.4, vel: 102 }],
+    ];
+    for (let bar = 0; bar < bars; bar++) {
+      pushBarHits(bar, patterns[v % patterns.length]);
+    }
+    return notes;
+  }
+
+  if (family === 'snare') {
+    const patterns: ReadonlyArray<ReadonlyArray<{ at4: number; dur: number; vel: number }>> = [
+      [{ at4: 1, dur: 0.25, vel: 112 }, { at4: 3, dur: 0.25, vel: 114 }],
+      [{ at4: 1, dur: 0.25, vel: 112 }, { at4: 1.75, dur: 0.15, vel: 58 }, { at4: 2.25, dur: 0.15, vel: 54 }, { at4: 3, dur: 0.25, vel: 116 }, { at4: 3.75, dur: 0.15, vel: 68 }],
+      [{ at4: 2, dur: 0.3, vel: 118 }],
+      [{ at4: 1, dur: 0.25, vel: 110 }, { at4: 2.5, dur: 0.22, vel: 98 }, { at4: 3.25, dur: 0.2, vel: 88 }],
+      [{ at4: 0.75, dur: 0.2, vel: 96 }, { at4: 1.5, dur: 0.22, vel: 104 }, { at4: 2.75, dur: 0.2, vel: 98 }, { at4: 3.5, dur: 0.22, vel: 106 }],
+      [{ at4: 1, dur: 0.25, vel: 112 }, { at4: 2.75, dur: 0.18, vel: 76 }, { at4: 3, dur: 0.25, vel: 114 }, { at4: 3.5, dur: 0.18, vel: 86 }],
+      [{ at4: 1.5, dur: 0.25, vel: 108 }, { at4: 3, dur: 0.25, vel: 114 }],
+      [{ at4: 1, dur: 0.25, vel: 112 }, { at4: 2.25, dur: 0.15, vel: 62 }, { at4: 3, dur: 0.25, vel: 115 }, { at4: 3.5, dur: 0.15, vel: 82 }, { at4: 3.75, dur: 0.15, vel: 96 }],
+    ];
+    for (let bar = 0; bar < bars; bar++) {
+      pushBarHits(bar, patterns[v % patterns.length]);
+    }
+    return notes;
+  }
+
+  if (family === 'tom_perc') {
+    const patterns: ReadonlyArray<ReadonlyArray<{ at4: number; dur: number; vel: number }>> = [
+      [{ at4: 0.75, dur: 0.22, vel: 94 }, { at4: 2.25, dur: 0.22, vel: 88 }, { at4: 3.5, dur: 0.25, vel: 104 }],
+      [{ at4: 0.5, dur: 0.2, vel: 86 }, { at4: 1.25, dur: 0.2, vel: 96 }, { at4: 2.75, dur: 0.2, vel: 92 }, { at4: 3.25, dur: 0.2, vel: 100 }, { at4: 3.75, dur: 0.2, vel: 108 }],
+      [{ at4: 1.75, dur: 0.22, vel: 90 }, { at4: 3, dur: 0.22, vel: 96 }, { at4: 3.5, dur: 0.2, vel: 104 }, { at4: 3.75, dur: 0.2, vel: 112 }],
+      [{ at4: 0, dur: 0.2, vel: 92 }, { at4: 0.75, dur: 0.2, vel: 84 }, { at4: 1.5, dur: 0.2, vel: 98 }, { at4: 2.5, dur: 0.2, vel: 88 }, { at4: 3.25, dur: 0.2, vel: 102 }],
+      [{ at4: 2.5, dur: 0.25, vel: 94 }, { at4: 3.25, dur: 0.22, vel: 102 }, { at4: 3.75, dur: 0.22, vel: 110 }],
+      [{ at4: 0.25, dur: 0.18, vel: 80 }, { at4: 1.5, dur: 0.22, vel: 96 }, { at4: 2.25, dur: 0.18, vel: 84 }, { at4: 3.5, dur: 0.25, vel: 106 }],
+      [{ at4: 1.25, dur: 0.22, vel: 92 }, { at4: 2.75, dur: 0.22, vel: 98 }, { at4: 3.5, dur: 0.22, vel: 108 }],
+      [{ at4: 0.75, dur: 0.2, vel: 88 }, { at4: 1.75, dur: 0.2, vel: 92 }, { at4: 3, dur: 0.2, vel: 96 }, { at4: 3.5, dur: 0.2, vel: 104 }],
+    ];
+    for (let bar = 0; bar < bars; bar++) {
+      pushBarHits(bar, patterns[v % patterns.length]);
+    }
+    return notes;
+  }
+
+  if (family === 'fx_hit') {
+    for (let bar = 0; bar < bars; bar++) {
+      if (v % 4 === 0 && bar === 0) pushBarHits(bar, [{ at4: 0, dur: 1, vel: 112 }]);
+      else if (v % 4 === 1 && bar % 2 === 0) pushBarHits(bar, [{ at4: 0, dur: 0.75, vel: 108 }]);
+      else if (v % 4 === 2 && bar === bars - 1) pushBarHits(bar, [{ at4: 2, dur: 1.5, vel: 110 }]);
+      else if (v % 4 === 3 && (bar === 0 || bar === bars - 1)) pushBarHits(bar, [{ at4: bar === 0 ? 0 : 3, dur: 0.75, vel: 106 }]);
+    }
+    if (notes.length === 0) pushBarHits(0, [{ at4: 0, dur: 1, vel: 110 }]);
+    return notes;
+  }
+
+  // Kick / 808 patterns
+  const kickPatterns: ReadonlyArray<ReadonlyArray<{ at4: number; dur: number; vel: number }>> = [
+    [{ at4: 0, dur: 0.25, vel: 116 }, { at4: 1, dur: 0.25, vel: 112 }, { at4: 2, dur: 0.25, vel: 114 }, { at4: 3, dur: 0.25, vel: 112 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 1, dur: 0.25, vel: 112 }, { at4: 2, dur: 0.25, vel: 114 }, { at4: 3, dur: 0.25, vel: 112 }, { at4: 3.75, dur: 0.2, vel: 92 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 0.75, dur: 0.2, vel: 94 }, { at4: 2, dur: 0.25, vel: 114 }, { at4: 2.5, dur: 0.22, vel: 102 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 1.5, dur: 0.22, vel: 104 }, { at4: 2.5, dur: 0.25, vel: 110 }, { at4: 3.5, dur: 0.2, vel: 96 }],
+    [{ at4: 0, dur: 0.3, vel: 120 }, { at4: 1.75, dur: 0.22, vel: 98 }, { at4: 2.5, dur: 0.28, vel: 112 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 1, dur: 0.25, vel: 112 }, { at4: 1.75, dur: 0.18, vel: 86 }, { at4: 2, dur: 0.25, vel: 115 }, { at4: 3, dur: 0.25, vel: 112 }, { at4: 3.5, dur: 0.2, vel: 94 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 1.25, dur: 0.22, vel: 100 }, { at4: 2.5, dur: 0.25, vel: 112 }, { at4: 3.25, dur: 0.2, vel: 94 }],
+    [{ at4: 0, dur: 0.25, vel: 118 }, { at4: 0.5, dur: 0.2, vel: 92 }, { at4: 2, dur: 0.25, vel: 114 }, { at4: 2.75, dur: 0.22, vel: 100 }, { at4: 3.5, dur: 0.2, vel: 96 }],
+  ];
+  for (let bar = 0; bar < bars; bar++) {
+    const base = kickPatterns[v % kickPatterns.length];
+    // On variant 1, keep the 16th rumble pickup on turnaround bars so multi-bar phrases breathe
+    const filtered = v === 1 && bars > 1 && bar % 2 === 0 ? base.slice(0, 4) : base;
+    pushBarHits(bar, filtered);
+  }
+  return notes;
+}
+
+function applyDrumTurnaroundSpice(
+  baseNotes: readonly NoteEvent[],
+  bars: number,
+  meter: ParsedTimeSignature,
+  spiceIndex: number,
+): NoteEvent[] {
+  if (spiceIndex <= 0 || baseNotes.length === 0) return [...baseNotes];
+  const barQn = meter.quarterNotesPerBar;
+  const scale = barQn / 4;
+  const lastBarStart = (bars - 1) * barQn;
+  const clipEnd = bars * barQn;
+  const spiceSlots = [3.75, 3.625, 3.25, 2.75, 1.75, 3.875];
+  const at4 = spiceSlots[spiceIndex % spiceSlots.length];
+  const spiceBeat = Math.round((lastBarStart + at4 * scale) * 1000) / 1000;
+  if (spiceBeat >= clipEnd - 0.08) return [...baseNotes];
+  const out = [...baseNotes];
+  const existingIdx = out.findIndex((n) => Math.abs(n.startBeat - spiceBeat) < 0.03);
+  if (existingIdx >= 0 && out.length > 2) {
+    out.splice(existingIdx, 1);
+  } else {
+    out.push(note(60, spiceBeat, Math.min(0.14, clipEnd - spiceBeat), 92));
+    out.sort((a, b) => a.startBeat - b.startBeat);
+  }
+  return out;
+}
+
+function composeBrowserDrumPattern(
+  prompt: string,
+  bars: number,
+  meter: ParsedTimeSignature,
+  options?: BrowserPatternOptions,
+): { role: string; notes: NoteEvent[] } {
+  const request = prompt.match(/user request:\s*"([^"]*)"/i)?.[1] ?? prompt;
+  const targetRole = prompt.match(/generating the "([^"]+)" layer/i)?.[1] ?? null;
+  const { role, family } = classifyBrowserDrumRequest(request, targetRole, options?.availableRoles);
+  const prevDrumSig =
+    options?.previousNotes && options.previousNotes.length > 0
+      ? drumRhythmSignatureOf(options.previousNotes)
+      : undefined;
+
+  let chosen: NoteEvent[] = [];
+  const baseSeed = ++patternTakeCounter;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const variant = (baseSeed + attempt) % 8;
+    const spice = Math.floor(attempt / 8);
+    const rawCandidate = buildDrumCandidate(family, bars, meter, variant);
+    const candidate = applyDrumTurnaroundSpice(rawCandidate, bars, meter, spice > 0 ? baseSeed + spice : 0);
+    const sig = drumRhythmSignatureOf(candidate);
+    if (candidate.length > 0 && sig !== prevDrumSig) {
+      chosen = candidate;
+      if (!recentMidiSignatures.includes(sig)) {
+        recordMidiSignature(sig);
+        return { role, notes: chosen };
+      }
+    } else if (chosen.length === 0) {
+      chosen = candidate;
+    }
+  }
+  recordMidiSignature(drumRhythmSignatureOf(chosen));
+  return { role, notes: chosen };
+}
+
+export interface BrowserPatternOptions {
+  availableRoles?: readonly string[];
+  previousNotes?: ReadonlyArray<{ pitch: number; startBeat: number; durationBeats: number }>;
+}
+
+export function browserPattern(
+  pluginId: string,
+  prompt: string,
+  scene?: BrowserSceneRecord,
+  options?: BrowserPatternOptions,
+) {
   const { chords, bars, meter } = browserHarmony(scene);
   const notes: NoteEvent[] = [];
   if (pluginId.includes('drum')) {
-    const request = prompt.match(/user request:\s*"([^"]*)"/i)?.[1] ?? prompt;
-    const role = /\b(snare|clap)\b/i.test(request) ? 'snare'
-      : /\b(hats?|cymbals?)\b/i.test(request) ? 'hat' : 'kick';
-    const pitch = { kick: 36, snare: 38, hat: 42 }[role];
-    const drumVariant = (++patternTakeCounter) % 3;
-    for (let bar = 0; bar < bars; bar++) {
-      for (let i = 0; i < meter.slotsPerBar * 2; i++) {
-        if (role === 'kick') {
-          const onGrid = i % 4 === 0 || (drumVariant === 1 && bar % 2 === 1 && i === meter.slotsPerBar * 2 - 2) || (drumVariant === 2 && i === 3);
-          if (!onGrid) continue;
-        }
-        if (role === 'snare' && i % 4 !== (meter.slotsPerBar > 1 ? 2 : 0)) continue;
-        notes.push(note(pitch, bar * meter.quarterNotesPerBar + i * meter.qnPerSlot / 2,
-          meter.qnPerSlot / 4, role === 'hat' ? (i % 2 ? 62 : 82) : 106));
-      }
-    }
-    return { role, notes };
+    return composeBrowserDrumPattern(prompt, bars, meter, options);
   }
+  const prevMelodicSig =
+    options?.previousNotes && options.previousNotes.length > 0
+      ? midiSignatureOf(options.previousNotes.map((n) => note(n.pitch, n.startBeat, n.durationBeats, 90)))
+      : undefined;
   const userReq = prompt.match(/user request:\s*"([^"]*)"/i)?.[1] ?? prompt;
   const bass = pluginId.includes('bass') || /\b(bass|bassline|303|acid|reese|sub|808|moog)\b/i.test(userReq);
   if (bass) {
     return {
       role: 'bass',
       category: 'keys',
-      notes: composeBrowserBassNotes(chords, meter, userReq),
+      notes: composeBrowserBassNotes(chords, meter, userReq, prevMelodicSig),
     };
   }
   const highBellOrMallet = /\b(marimba|vibraphone|xylophone|kalimba|mallet|bell|chime|glock)\b/i.test(userReq);
@@ -738,7 +1151,7 @@ export function browserPattern(pluginId: string, prompt: string, scene?: Browser
     return { role: 'lead', category: 'flute', notes };
   }
 
-  const composed = composeBrowserSynthNotes(chords, meter, userReq, highBellOrMallet);
+  const composed = composeBrowserSynthNotes(chords, meter, userReq, highBellOrMallet, prevMelodicSig);
   return { role: composed.role, category: 'keys', notes: composed.notes };
 }
 
