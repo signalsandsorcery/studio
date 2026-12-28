@@ -374,7 +374,7 @@ export class TransitionBook implements SceneTransitions {
       return fail(transitionRefusal(response.ok ? 502 : response.status, answer), response.status === 429 ? 'DAILY_LIMIT' : undefined);
     }
     this.left = leftToday(answer) ?? this.left;
-    const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date());
+    const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date(), type);
     const notes = [
       ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
       ...(quiet ? ['Much quieter than its scenes.'] : []),

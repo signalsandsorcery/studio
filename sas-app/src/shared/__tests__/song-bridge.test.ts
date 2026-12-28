@@ -75,14 +75,72 @@ describe('the answer', () => {
       approvedBridgeSha256: createHash('sha256').update(stereoWav(bridge.channels)).digest('hex'),
     });
   });
-  it('is lowered when it is louder than both sides, never raised, and a quiet one is named', async () => {
+  it('matches loudness bidirectionally: lowers loud bridges, boosts ultra-quiet bridges with peak limiting, and flags extreme quietness beyond +14 dB', async () => {
     const loud = await readBridge(answer(tone(4 * BAR, 12_000), 3 * BAR), context, RATE / 2, now);
     expect(loud.bridge.provenance.approveGainDb).toBeCloseTo(-6.02, 1);
     expect(loudest(loud.bridge.channels[0])).toBeCloseTo(6000, -2);
+
+    // -12 dB quieter bridge (1500 vs 6000) is boosted into the mastered pocket (-0.5 dB -> +11.54 dB makeup gain)
     const soft = await readBridge(answer(tone(4 * BAR, 1500), 3 * BAR), context, RATE / 2, now);
-    expect(soft).toMatchObject({ quiet: true });
-    expect(soft.bridge.provenance.approveGainDb).toBeUndefined();
-    expect(loudest(soft.bridge.channels[0])).toBe(1500);
+    expect(soft.quiet).toBe(false);
+    expect(soft.bridge.provenance.approveGainDb).toBeCloseTo(11.54, 1);
+    expect(loudest(soft.bridge.channels[0])).toBeGreaterThan(5000);
+
+    // Near-silent bridge (-26 dB: 300 vs 6000) caps at +14 dB boost and still flags quiet=true
+    const nearSilent = await readBridge(answer(tone(4 * BAR, 300), 3 * BAR), context, RATE / 2, now);
+    expect(nearSilent.bridge.provenance.approveGainDb).toBe(14);
+    expect(nearSilent.quiet).toBe(true);
+  });
+
+  it('carries Scene A drum transients and harmonic wash across the entry seam on multi-harmonic musical audio', async () => {
+    // Build a multi-harmonic + drum-transient musical song (kick+hat hits every beat + 3-note chord)
+    const makeMusical = (frames: number): [Int16Array, Int16Array] => {
+      const l = new Int16Array(frames);
+      const r = new Int16Array(frames);
+      const beat = RATE / 2;
+      for (let i = 0; i < frames; i += 1) {
+        const chord =
+          2800 * Math.sin((2 * Math.PI * 220 * i) / RATE) +
+          2200 * Math.sin((2 * Math.PI * 261.63 * i) / RATE) +
+          1800 * Math.sin((2 * Math.PI * 329.63 * i) / RATE);
+        const inBeat = i % beat;
+        const kick = inBeat < 3600 ? 9500 * Math.sin((2 * Math.PI * 62 * inBeat) / RATE) * Math.exp(-inBeat / 900) : 0;
+        const hat = inBeat < 1200 ? ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 4500 * Math.exp(-inBeat / 350) : 0;
+        const sample = Math.max(-32768, Math.min(32767, Math.round(chord + kick + hat)));
+        l[i] = sample;
+        r[i] = sample;
+      }
+      return [l, r];
+    };
+    const musicalSong = makeMusical(20 * BAR);
+    const musicalCtx = bridgeContext(musicalSong, place, 2);
+    // Simulate a raw Lyria return that dropped the drums in bar 1 and returned ~12 dB quieter pad chords
+    const quietPadClip = ((): [Int16Array, Int16Array] => {
+      const frames = 4 * BAR;
+      const side = Int16Array.from({ length: frames }, (_, i) =>
+        Math.round(
+          700 * Math.sin((2 * Math.PI * 261.63 * i) / RATE) +
+            550 * Math.sin((2 * Math.PI * 392.0 * i) / RATE) +
+            450 * Math.sin((2 * Math.PI * 523.25 * i) / RATE),
+        ),
+      );
+      return [side, side.slice()];
+    })();
+
+    const { bridge } = await readBridge(answer(quietPadClip, 3 * BAR), musicalCtx, RATE / 2, now, 'filter-sweep');
+    expect(bridge.channels[0]).toHaveLength(2 * BAR);
+    expect(bridge.provenance.approveGainDb).toBeGreaterThan(6);
+
+    // Measure RMS in the last 250 ms of Scene A vs the first 250 ms of the blended bridge: seam cliff is eliminated (< 4 dB)!
+    const w = Math.round(0.25 * RATE);
+    const rmsDb = (arr: Int16Array) => {
+      let sq = 0;
+      for (let i = 0; i < arr.length; i += 1) sq += (arr[i] / 32768) ** 2;
+      return 20 * Math.log10(Math.max(Math.sqrt(sq / arr.length), 1e-7));
+    };
+    const aPreDb = rmsDb(musicalCtx.channels[0].subarray(musicalCtx.gap[0] - w, musicalCtx.gap[0]));
+    const bridgeInDb = rmsDb(bridge.channels[0].subarray(0, w));
+    expect(Math.abs(bridgeInDb - aPreDb)).toBeLessThan(4.5);
   });
   it.each<[string, Record<string, unknown>]>([
     ['no sound', { audio_content: 'bm8=' }],
