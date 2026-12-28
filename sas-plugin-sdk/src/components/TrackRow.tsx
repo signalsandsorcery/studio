@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { AlertCircle, ChevronDown, GripVertical } from 'lucide-react';
+import { AlertCircle, ChevronDown, Dices, GripVertical, X } from 'lucide-react';
 import { TrackDrawer, type DrawerTab, type TrackDrawerProps } from './TrackDrawer';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StopGeneratingButton } from './StopGeneratingButton';
@@ -452,22 +452,27 @@ export function TrackRow({
     ? 'border-amber-400 animate-notice'
     : 'border-sas-border';
 
+  // Shared 24px (h-6) desktop cell geometry so every button across Row 1 & Row 2 snaps to an exact hardware grid.
+  const CELL_BASE =
+    'h-6 rounded-sm text-[11px] leading-none font-medium inline-flex items-center justify-center transition-colors border select-none';
+
   // The buttons, named: a phone has them in another order than a wide window.
   const createButton = onGenerate && isGenerating && onStopGenerating ? (
-      <StopGeneratingButton onStop={onStopGenerating} className="w-14 py-0.5 text-xs" />
+      <StopGeneratingButton onStop={onStopGenerating} className="w-full h-6 text-[11px] leading-none inline-flex items-center justify-center" />
     ) : onGenerate && (
       <button
+        type="button"
         data-testid="sdk-generate-button"
         onClick={regenerate.request}
         disabled={!isAuthenticated || isGenerating || !prompt?.trim()}
-        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
-          !isAuthenticated || isGenerating
-            ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+        className={`w-full ${CELL_BASE} ${
+          !isAuthenticated || isGenerating || !prompt?.trim()
+            ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : needsGeneration
-              ? 'bg-amber-500/30 border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-sas-bg animate-notice'
-              : prompt?.trim()
-                ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
-                : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+              ? 'bg-amber-500/25 border-amber-500 text-amber-300 hover:bg-amber-500 hover:text-sas-bg animate-notice font-semibold'
+              : hasMidi
+                ? 'bg-sas-panel border-sas-accent/55 text-sas-accent hover:bg-sas-accent hover:border-sas-accent hover:text-sas-bg'
+                : 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg font-semibold'
         }`}
         title={
           !isAuthenticated
@@ -475,22 +480,23 @@ export function TrackRow({
             : isGenerating
               ? 'Generating...'
               : hasMidi
-                ? 'Regenerate MIDI — replaces the current pattern'
+                ? 'Regenerate MIDI — replaces the current pattern (keeps sound)'
                 : 'Generate MIDI'
         }
       >
-        Create
+        {hasMidi ? 'Re-gen' : 'Create'}
       </button>
     );
   const copyButton = onCopy && (
       <button
+        type="button"
         data-testid="sdk-copy-button"
         onClick={onCopy}
         disabled={!hasMidi || isGenerating}
-        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+        className={`w-full ${CELL_BASE} ${
           !hasMidi || isGenerating
-            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/35 cursor-not-allowed'
+            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title={hasMidi ? 'Duplicate track with different preset' : 'Generate MIDI first'}
       >
@@ -502,12 +508,13 @@ export function TrackRow({
   // track while the new MIDI conjures. Solo + the rest stay disabled.
   const muteButton = (
       <button
+        type="button"
         data-testid="sdk-mute-button"
         onClick={onMuteToggle}
-        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+        className={`w-7 ${CELL_BASE} font-bold ${
           isMuted
-            ? 'bg-red-600 text-white'
-            : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+            ? 'bg-red-600 border-red-500 text-white'
+            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-red-400/70 hover:text-sas-text'
         }`}
         title={isMuted ? 'Unmute track' : 'Mute track'}
         aria-label={`Mute ${spokenName}`}
@@ -518,39 +525,42 @@ export function TrackRow({
   );
   const deleteButton = onDelete && (
       <button
+        type="button"
         data-testid="sdk-delete-button"
         onClick={() => setConfirmDelete(true)}
-        className="text-sas-danger/70 hover:text-sas-danger px-1 py-0.5 transition-colors text-sm"
+        className={`w-7 ${CELL_BASE} bg-sas-panel border-sas-border text-sas-muted/70 hover:border-red-500/70 hover:bg-red-500/15 hover:text-red-400`}
         title="Delete track"
         aria-label={`Delete ${spokenName}`}
       >
-        x
+        <X className="w-3.5 h-3.5" strokeWidth={2.25} />
       </button>
     );
   const shuffleDisabled = !hasMidi || isGenerating || !!currentInstrumentPluginId;
   const shuffleButton = onShuffle && (
     onShuffleSimilar ? (
-      <div className="inline-flex items-stretch" role="group" aria-label="Sound shuffle">
+      <div className="grid grid-cols-2 gap-1 w-full h-6" role="group" aria-label="Sound shuffle">
         <button
+          type="button"
           data-testid="sdk-shuffle-button"
           onClick={onShuffle}
           disabled={shuffleDisabled}
-          className={`relative w-14 py-0.5 rounded-l-sm text-xs font-medium transition-colors border ${
+          aria-label={`Shuffle sound for ${spokenName}`}
+          className={`relative w-full ${CELL_BASE} ${
             shuffleDisabled
-              ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-              : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+              ? 'bg-sas-panel border-sas-border text-sas-muted/35 cursor-not-allowed'
+              : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
           }`}
           title={
             currentInstrumentPluginId
               ? 'Shuffle only works with default instrument'
               : hasMidi
                 ? linkedSoundHint
-                  ? `Re-roll sound (keep MIDI) — ${linkedSoundHint}`
-                  : 'Re-roll sound (keep MIDI)'
+                  ? `Random sound (keep MIDI) — ${linkedSoundHint}`
+                  : 'Random sound (keep MIDI)'
                 : 'Generate MIDI first'
           }
         >
-          Shuffle
+          <Dices className="w-3.5 h-3.5" strokeWidth={2} />
           {linkedSoundHint && (
             <span
               aria-hidden
@@ -571,13 +581,13 @@ export function TrackRow({
             currentInstrumentPluginId
               ? 'Similar shuffle only works with default instrument'
               : hasMidi
-                ? 'Try a similar sound (keep MIDI, walk acoustic neighbors of current patch)'
+                ? 'Try a similar sound — walk acoustic neighbors of current patch (keep MIDI)'
                 : 'Generate MIDI first'
           }
-          className={`px-1.5 py-0.5 rounded-r-sm text-xs font-semibold transition-colors border border-l-0 ${
+          className={`w-full ${CELL_BASE} text-xs font-bold ${
             shuffleDisabled
-              ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-              : 'bg-sas-panel-alt border-sas-border text-sas-accent/85 hover:border-sas-accent hover:bg-sas-accent/15 hover:text-sas-accent'
+              ? 'bg-sas-panel border-sas-border text-sas-muted/35 cursor-not-allowed'
+              : 'bg-sas-panel border-sas-border text-sas-accent/90 hover:border-sas-accent hover:bg-sas-accent/15 hover:text-sas-accent'
           }`}
         >
           ≈
@@ -585,25 +595,27 @@ export function TrackRow({
       </div>
     ) : (
       <button
+        type="button"
         data-testid="sdk-shuffle-button"
         onClick={onShuffle}
         disabled={shuffleDisabled}
-        className={`relative w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+        aria-label={`Shuffle sound for ${spokenName}`}
+        className={`relative w-full ${CELL_BASE} ${
           shuffleDisabled
-            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/35 cursor-not-allowed'
+            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title={
           currentInstrumentPluginId
-            ? 'Shuffle only works with default Surge XT'
+            ? 'Shuffle only works with default instrument'
             : hasMidi
               ? linkedSoundHint
-                ? `Re-roll sound (keep MIDI) — ${linkedSoundHint}`
-                : 'Re-roll sound (keep MIDI)'
+                ? `Random sound (keep MIDI) — ${linkedSoundHint}`
+                : 'Random sound (keep MIDI)'
               : 'Generate MIDI first'
         }
       >
-        Shuffle
+        <Dices className="w-3.5 h-3.5" strokeWidth={2} />
         {linkedSoundHint && (
           <span
             aria-hidden
@@ -618,13 +630,14 @@ export function TrackRow({
   );
   const syncButton = onSyncSoundToGroup && (
       <button
+        type="button"
         data-testid="sdk-sync-sound-button"
         onClick={onSyncSoundToGroup}
         disabled={isGenerating}
-        className={`px-1.5 py-0.5 rounded-sm text-xs font-medium transition-colors border whitespace-nowrap ${
+        className={`px-2 ${CELL_BASE} whitespace-nowrap ${
           isGenerating
-            ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-            : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/35 cursor-not-allowed'
+            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title="Apply THIS part's current sound to all linked parts — use after picking a patch inside the plugin's own editor"
       >
@@ -633,24 +646,25 @@ export function TrackRow({
     );
   const freezeButton = showFreeze && freezeBadge && (
       <button
+        type="button"
         data-testid="sdk-track-freeze-badge"
         aria-label={freezeLabel}
         disabled={freezeBusy || freezeBlocked || isGenerating}
         onClick={() => {
           void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
         }}
-        className={`px-1 py-0.5 text-xs leading-none rounded-sm self-center transition-colors ${
+        className={`w-full ${CELL_BASE} bg-sas-panel border-sas-border ${
           freezeBusy
             ? 'text-sas-muted/40 cursor-wait animate-pulse'
             : freeze.error
-              ? 'text-red-400'
+              ? 'text-red-400 border-red-500/50'
               : freezeBadge === 'frozen'
-                ? 'text-sas-accent hover:bg-sas-accent/10'
+                ? 'text-sas-accent border-sas-accent/60 bg-sas-accent/10 hover:bg-sas-accent/20'
                 : freezeBadge === 'live'
-                  ? 'text-sas-muted/50 hover:text-sas-accent hover:bg-sas-accent/10'
+                  ? 'text-sas-muted/50 hover:text-sas-accent hover:border-sas-accent'
                   : freezeBlocked
                     ? 'text-amber-400 cursor-not-allowed'
-                    : 'text-amber-400 hover:bg-amber-400/10'
+                    : 'text-amber-400 border-amber-500/50 hover:bg-amber-400/10'
         }`}
         title={
           freezeBusy
@@ -673,15 +687,16 @@ export function TrackRow({
     );
   const fxButton = onToggleFxDrawer && (
       <button
+        type="button"
         data-testid="sdk-fx-button"
         onClick={onToggleFxDrawer}
         disabled={isGenerating}
-        className={`w-14 py-0.5 rounded-sm text-xs font-medium transition-colors border ${
+        className={`w-full ${CELL_BASE} ${
           isGenerating
-            ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : fxTabOpen
-              ? 'bg-sas-accent border-sas-accent text-sas-bg'
-              : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
+              ? 'bg-sas-accent border-sas-accent text-sas-bg font-semibold'
+              : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title={fxTabOpen ? 'Hide FX controls' : 'Show FX controls'}
         aria-label={`FX of ${spokenName}`}
@@ -692,15 +707,16 @@ export function TrackRow({
     );
   const soloButton = (
       <button
+        type="button"
         data-testid="sdk-solo-button"
         onClick={onSoloToggle}
         disabled={isGenerating}
-        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+        className={`w-7 ${CELL_BASE} font-bold ${
           isGenerating
-            ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : isSoloed
-              ? 'bg-yellow-500 text-black'
-              : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+              ? 'bg-yellow-500 border-yellow-400 text-black'
+              : 'bg-sas-panel border-sas-border text-sas-muted hover:border-yellow-400/70 hover:text-sas-text'
         }`}
         title={isSoloed ? 'Unsolo track' : 'Solo track'}
         aria-label={`Solo ${spokenName}`}
@@ -711,23 +727,24 @@ export function TrackRow({
   );
   const soundButton = onToggleDrawer && (
       <button
+        type="button"
         data-testid="sdk-plugin-button"
         onClick={onToggleDrawer}
         disabled={isGenerating}
-        className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
+        className={`w-7 ${CELL_BASE} ${
           isGenerating
-            ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
+            ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : soundTabOpen
               ? 'bg-sas-accent border-sas-accent text-sas-bg'
               : instrumentMissing
-                ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/40'
-                : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 hover:bg-amber-500/40'
+                : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
         aria-label={`Sound of ${spokenName}${instrumentMissing ? ' (instrument missing)' : ''}`}
         aria-expanded={soundTabOpen}
       >
-        {phone ? 'Sound' : <ChevronDown className="w-3 h-3" strokeWidth={2.5} />}
+        {phone ? 'Sound' : <ChevronDown className="w-3.5 h-3.5" strokeWidth={2.5} />}
       </button>
     );
 
@@ -1183,7 +1200,7 @@ export function TrackRow({
         data-testid="sdk-track-row"
         data-grip={drag ? '' : undefined}
         ref={rowRef}
-        className={`relative flex flex-wrap sm:flex-nowrap items-stretch gap-1 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
+        className={`relative flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
         style={{
           borderLeftColor: needsGeneration ? '#f59e0b' : borderColorStyle,
           borderLeftWidth: '3px',
@@ -1246,15 +1263,15 @@ export function TrackRow({
               enterKeyHint="go"
               aria-label={`Describe ${spokenName}`}
               disabled={isGenerating}
-              className="sas-input w-full px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+              className="sas-input w-full h-6 px-2 text-xs leading-none disabled:opacity-50 disabled:cursor-not-allowed"
             />
           ) : prompt ? (
-            <div className="px-2 py-0.5 text-xs text-sas-text truncate" data-testid="sdk-part-label" title={prompt}>
+            <div className="h-6 flex items-center px-2 text-xs text-sas-text truncate" data-testid="sdk-part-label" title={prompt}>
               {prompt}
             </div>
           ) : null}
           {/* Track name, active preset/category badge, volume slider, and pan slider in horizontal row */}
-          <div data-testid="sdk-track-mix" className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
+          <div data-testid="sdk-track-mix" className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1 min-h-[24px]">
             {track.name && (
               <span className={`text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px] ${/^[a-z]+-\d{10,}/.test(track.name) ? 'hidden sm:inline' : ''}`} title={track.name}>
                 {track.name}
@@ -1316,19 +1333,66 @@ export function TrackRow({
           </div>
         )}
 
-        {/* Right: Button grid (2 rows) - z-30 to stay above generating overlay */}
-        <div ref={controlsRef} data-testid="sdk-track-buttons" className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
+        {/* Right: Locked Hardware Button Grid - z-30 to stay above generating overlay */}
+        <div ref={controlsRef} data-testid="sdk-track-buttons" className="flex flex-col gap-1 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
           {phone ? (
             <>
               <div>{createButton}{muteButton}{soloButton}{fxButton}{shuffleButton}</div>
               {/* Delete stands last and at the edge, away from what one taps while playing */}
               <div>{copyButton}{syncButton}{freezeButton}{soundButton}{deleteButton}</div>
             </>
+          ) : !createButton && !shuffleButton && !copyButton && !soundButton ? (
+            /* Single-row compact audio/loop strip (FX · Freeze · M · S · Delete) */
+            <div className="flex items-center gap-1">
+              {fxButton && <div className="w-11">{fxButton}</div>}
+              {freezeButton && <div className="w-7">{freezeButton}</div>}
+              {muteButton}
+              {soloButton}
+              {deleteButton}
+            </div>
           ) : (
-            <>
-              <div className="flex gap-1 items-center">{createButton}{copyButton}{muteButton}{deleteButton}</div>
-              <div className="flex gap-1 items-center">{shuffleButton}{syncButton}{freezeButton}{fxButton}{soloButton}{soundButton}</div>
-            </>
+            /* Locked 2-Row Hardware Matrix (28px x 24px unit module, 4px gap):
+               Col 1 (60px): [ Create / Re-gen ] over [ 🎲 (28) | ≈ (28) ] (or full [ 🎲 ] on Drums)
+               Col 2 (opt):  [ → All ] when desktop linked-sync is active
+               Col 3 (60px): [ Copy ] over [ FX (28) | ❄ (28) ] (or full [ FX ])
+               Col 4 (28px): [ M ] over [ S ]
+               Col 5 (28px): [ × ] over [ ▾ ] */
+            <div className="flex items-center gap-1">
+              {(createButton || shuffleButton) && (
+                <div className="flex flex-col gap-1 w-[60px]">
+                  {createButton ?? <span className="h-6" aria-hidden />}
+                  {shuffleButton ?? <span className="h-6" aria-hidden />}
+                </div>
+              )}
+              {syncButton && (
+                <div className="flex flex-col gap-1 items-stretch justify-center">
+                  {syncButton}
+                </div>
+              )}
+              {(copyButton || fxButton || freezeButton) && (
+                <div className="flex flex-col gap-1 w-[60px]">
+                  {copyButton ?? <span className="h-6" aria-hidden />}
+                  {fxButton && freezeButton ? (
+                    <div className="grid grid-cols-2 gap-1 w-full h-6">
+                      {fxButton}
+                      {freezeButton}
+                    </div>
+                  ) : (
+                    fxButton ?? freezeButton ?? <span className="h-6" aria-hidden />
+                  )}
+                </div>
+              )}
+              <div className="flex flex-col gap-1 w-7">
+                {muteButton}
+                {soloButton}
+              </div>
+              {(deleteButton || soundButton) && (
+                <div className="flex flex-col gap-1 w-7">
+                  {deleteButton ?? <span className="h-6" aria-hidden />}
+                  {soundButton ?? <span className="h-6" aria-hidden />}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

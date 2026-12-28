@@ -77,6 +77,8 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     { prompt: 'wooden marimba melody', expectedBucketRe: /\(Mallets-(Low|Hi)\)$/ },
   ];
 
+  const screenshotDir = process.env.MOBILE_SCREENSHOT_DIR || '';
+
   for (let i = 0; i < testCases.length; i++) {
     const rowsBefore = await synthSection.getByTestId('sdk-track-row-wrapper').count();
     if (rowsBefore <= i) {
@@ -84,11 +86,18 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     }
     const row = synthSection.getByTestId('sdk-track-row-wrapper').nth(i);
     await expect(row).toBeVisible();
+    // Before first generation, primary MIDI button says "Create"
+    await expect(row.getByTestId('sdk-generate-button')).toHaveText('Create');
     await row.getByTestId('sdk-prompt-input').fill(testCases[i].prompt);
+    if (i === 0 && screenshotDir) {
+      await synthSection.screenshot({ path: `${screenshotDir}/desktop-0-synth-row-create.png` });
+    }
     await row.getByTestId('sdk-generate-button').click();
 
     const badge = row.getByTestId('sdk-active-preset-badge');
     await expect(badge).toBeVisible({ timeout: 10_000 });
+    // After MIDI generation, primary MIDI button switches to "Re-gen"
+    await expect(row.getByTestId('sdk-generate-button')).toHaveText('Re-gen');
     const badgeText = ((await badge.textContent()) ?? '').trim();
     console.log(`[Track ${i + 1}] "${testCases[i].prompt}" -> "${badgeText}"`);
     expect(badgeText).toMatch(testCases[i].expectedBucketRe);
@@ -99,6 +108,64 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     const muteBtn = row.getByTestId('sdk-mute-button');
     const ariaPressed = await muteBtn.getAttribute('aria-pressed');
     expect(ariaPressed).not.toBe('true');
+  }
+
+  // Verify strict 2-row hardware button grid alignment on desktop Synth rows (no overlapping borders, exact column edges)
+  const firstSynthRow = synthSection.getByTestId('sdk-track-row-wrapper').first();
+  const gridRects = await firstSynthRow.evaluate((wrapper) => {
+    const box = (tid: string) => {
+      const r = wrapper.querySelector(`[data-testid="${tid}"]`)?.getBoundingClientRect();
+      return r
+        ? {
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            top: Math.round(r.top),
+            height: Math.round(r.height),
+          }
+        : null;
+    };
+    return {
+      prompt: box('sdk-prompt-input'),
+      gen: box('sdk-generate-button'),
+      dice: box('sdk-shuffle-button'),
+      sim: box('sdk-shuffle-similar-button'),
+      copy: box('sdk-copy-button'),
+      fx: box('sdk-fx-button'),
+      freeze: box('sdk-track-freeze-badge'),
+      mute: box('sdk-mute-button'),
+      solo: box('sdk-solo-button'),
+      del: box('sdk-delete-button'),
+      sound: box('sdk-plugin-button'),
+    };
+  });
+  expect(gridRects.gen).not.toBeNull();
+  expect(gridRects.dice).not.toBeNull();
+  expect(gridRects.sim).not.toBeNull();
+  // [🎲] and [≈] sit side-by-side with a clean 4px gutter (zero border overlap!) and match [Re-gen]'s outer left & right edges!
+  expect(Math.abs(gridRects.gen!.left - gridRects.dice!.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gridRects.gen!.right - gridRects.sim!.right)).toBeLessThanOrEqual(1);
+  expect(gridRects.sim!.left - gridRects.dice!.right).toBeGreaterThanOrEqual(3);
+  // Copy spans cleanly over [FX | ❄] (or FX alone when freeze is absent); M aligns over S; Delete aligns over Sound chevron!
+  expect(Math.abs(gridRects.copy!.left - gridRects.fx!.left)).toBeLessThanOrEqual(1);
+  const col2RightBottom = gridRects.freeze ? gridRects.freeze.right : gridRects.fx!.right;
+  expect(Math.abs(gridRects.copy!.right - col2RightBottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gridRects.mute!.left - gridRects.solo!.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gridRects.mute!.right - gridRects.solo!.right)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gridRects.del!.left - gridRects.sound!.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(gridRects.del!.right - gridRects.sound!.right)).toBeLessThanOrEqual(1);
+  // Every cell in Row 1 shares identical top & height; every cell in Row 2 (including ❄) shares identical top & height!
+  for (const r1 of [gridRects.gen!, gridRects.copy!, gridRects.mute!, gridRects.del!]) {
+    expect(Math.abs(r1.top - gridRects.gen!.top)).toBeLessThanOrEqual(1);
+    expect(r1.height).toBe(24);
+  }
+  const row2Cells = [gridRects.dice!, gridRects.sim!, gridRects.fx!, gridRects.solo!, gridRects.sound!];
+  if (gridRects.freeze) row2Cells.push(gridRects.freeze);
+  for (const r2 of row2Cells) {
+    expect(Math.abs(r2.top - gridRects.dice!.top)).toBeLessThanOrEqual(1);
+    expect(r2.height).toBe(24);
+  }
+  if (screenshotDir) {
+    await synthSection.screenshot({ path: `${screenshotDir}/desktop-1-synth-rows-grid.png` });
   }
 
   // 4. Shuffle Track 2 -> stays in Brass bucket, changes preset, keeps 100% of MIDI notes identical!
@@ -177,8 +244,13 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   const hatRow = drumSection.getByTestId('sdk-track-row-wrapper').first();
   await expect(hatRow.getByTestId('sdk-shuffle-similar-button')).toHaveCount(0);
   await hatRow.getByTestId('sdk-prompt-input').fill('high hats');
+  await expect(hatRow.getByTestId('sdk-generate-button')).toHaveText('Create');
   await hatRow.getByTestId('sdk-generate-button').click();
   await expect(hatRow.getByTestId('sdk-active-preset-badge')).toBeVisible({ timeout: 10_000 });
+  await expect(hatRow.getByTestId('sdk-generate-button')).toHaveText('Re-gen');
+  if (screenshotDir) {
+    await drumSection.screenshot({ path: `${screenshotDir}/desktop-2-drum-row-grid.png` });
+  }
   const hatSample1 = ((await hatRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
   const hatMidi1 = await readPluginTrackMidi('@signalsandsorcery/drum-generator', 0);
   expect(hatMidi1.length).toBeGreaterThan(0);
