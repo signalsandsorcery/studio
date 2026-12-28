@@ -110,6 +110,9 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     expect(ariaPressed).not.toBe('true');
   }
 
+  // Legacy transitional bottom web-synth-preset-picker bar must NEVER be rendered
+  await expect(synthSection.getByTestId('web-synth-preset-picker')).toHaveCount(0);
+
   // Verify strict 2-row hardware button grid alignment on desktop Synth rows (no overlapping borders, exact column edges)
   const firstSynthRow = synthSection.getByTestId('sdk-track-row-wrapper').first();
   const gridRects = await firstSynthRow.evaluate((wrapper) => {

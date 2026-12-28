@@ -11,7 +11,6 @@
 import React, { Component, useState, useEffect, useCallback, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { AccordionSection } from './AccordionSection';
 import { recordingOffSubtitle, RecordingPreviewNotice } from './RecordingPreviewNotice';
-import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
 import type {
   GeneratorPlugin,
@@ -350,13 +349,6 @@ export function PluginAccordionSection({
           })()
         )}
       </PluginErrorBoundary>
-      <div className="hidden sm:contents">
-        <BrowserWebSynthPresetPicker
-          pluginId={plugin.id}
-          activeSceneId={activeSceneId}
-          isExpanded={isExpanded}
-        />
-      </div>
       {isExpanded &&
         (plugin.id === '@signalsandsorcery/drum-generator' ||
           plugin.id === '@signalsandsorcery/instrument-generator') && (
