@@ -197,7 +197,7 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   // The Drums panel plays one sample per track, at its own pitch on this key.
   if (owned.owner === DRUM_PANEL && place.track.chain[0]?.type === 'sampler') finalSpec.notes = finalSpec.notes.map((n) => ({ ...n, pitch: 60 }));
   if (params.skipPresetSelection !== true && !ownSound) {
-    const category = buildPresetCategory(await selectPresetCategoryWithLLM(description, role), finalSpec.notes.map((n) => n.pitch));
+    const category = buildPresetCategory(await selectPresetCategoryWithLLM(description, role));
     check();
     const selected = await enginePresetService.getRandomPreset(category);
     check();
@@ -302,7 +302,7 @@ const fillImpl: Handler = async (params) => {
     const built = buildFillMidi({ family: decision.family, params: { ...decision.params, timeSignature: `${scene.meter.num}/${scene.meter.den}` } });
     if (built.notes.length === 0) return noNotes(action, FILL_EMPTY, FILL_AGAIN);
     const role = decision.targetRoleFamily;
-    const category = buildPresetCategory(role, built.notes.map((n) => n.pitch));
+    const category = buildPresetCategory(role);
     const preset = await enginePresetService.getRandomPreset(category);
     check();
     if (!preset) return unsupported(action, `No drum preset available for a ${role} fill`, 'No drum presets installed', 'Verify the Surge XT preset library is staged under resources/.');

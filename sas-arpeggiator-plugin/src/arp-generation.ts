@@ -81,7 +81,7 @@ export const ARP_TEMPERATURE = 0.9;
  */
 export const ARP_THINKING_LEVEL = 'LOW' as const;
 
-/** Every arp voice carries the canonical 'arp' role (→ synths-hi/low presets). */
+/** Every arp voice carries the canonical 'arp' role (→ Synths / Plucks presets). */
 export const ARP_TRACK_ROLE = 'arp';
 
 /**

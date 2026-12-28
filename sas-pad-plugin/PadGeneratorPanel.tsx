@@ -7,9 +7,9 @@
  * rhythmic pattern, voicing (full / partial), and rests — persisted in
  * scene-data under the anchor (`track:<anchorDbId>:padConfig`).
  *
- * Per-patch sound choice stays mechanical: each patch's 'pads' role + its
- * actual register drive shufflePreset's category pick (Pads-Hi / Pads-Low /
- * Drones), exactly like every other generator.
+ * Per-patch sound choice stays mechanical: each patch's 'pads' role drives
+ * shufflePreset's category pick (Pads / Drones), exactly like every other
+ * generator.
  */
 
 import React, { useMemo, useState } from 'react';

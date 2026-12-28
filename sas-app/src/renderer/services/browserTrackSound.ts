@@ -348,10 +348,15 @@ export class BrowserTrackSound {
       const preset = presetOf(track);
       const instrumentId = resolveTrackSynthInstrumentId(track);
       const hit = getAnySynthPresetById(preset.id);
-      const savedBucket = typeof track.meta?.desktopBucket === 'string' ? track.meta.desktopBucket : null;
+      const savedCategory =
+        typeof track.meta?.presetCategory === 'string'
+          ? track.meta.presetCategory
+          : typeof track.meta?.desktopBucket === 'string'
+            ? track.meta.desktopBucket
+            : null;
       const label =
         instrumentId === SIMULACRUM_INSTRUMENT_ID
-          ? formatSimulacrumPresetBadge(preset.name, savedBucket ?? hit?.desktopCategories?.[0], hit?.category)
+          ? formatSimulacrumPresetBadge(preset.name, savedCategory ?? hit?.category, hit?.category)
           : preset.name;
       return { kind: 'preset', state: encodePresetState(preset.id), label, stateType: 'raw', instrumentId };
     }

@@ -65,16 +65,18 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
     return res.text();
   });
   expect(manifestText).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
+  expect(manifestText).not.toContain('desktopBuckets');
+  expect(manifestText).not.toContain('desktopCategories');
 
-  // 3. Generate 4 distinct Synth Panel tracks -> verify obfuscated `<Name> (<Bucket>)` badge & UNMUTED by default!
+  // 3. Generate 4 distinct Synth Panel tracks -> verify obfuscated `<Name> (<Category>)` badge (no -Hi/-Low) & UNMUTED by default!
   await openPanel(page, 'synths');
   const synthSection = page.getByTestId('synth-section');
 
   const testCases = [
-    { prompt: 'deep 303 acid bass', expectedBucketRe: /\(Basses-(Low|Hi)\)$/ },
-    { prompt: 'vintage jupiter synth brass', expectedBucketRe: /\(Brass-(Low|Hi)\)$/ },
-    { prompt: 'warm lush analog pad', expectedBucketRe: /\(Pads-(Low|Hi)\)$/ },
-    { prompt: 'wooden marimba melody', expectedBucketRe: /\(Mallets-(Low|Hi)\)$/ },
+    { prompt: 'deep 303 acid bass', expectedBucketRe: /\(Basses\)$/ },
+    { prompt: 'vintage jupiter synth brass', expectedBucketRe: /\(Brass\)$/ },
+    { prompt: 'warm lush analog pad', expectedBucketRe: /\(Pads\)$/ },
+    { prompt: 'wooden marimba melody', expectedBucketRe: /\(Mallets\)$/ },
   ];
 
   const screenshotDir = process.env.MOBILE_SCREENSHOT_DIR || '';
@@ -207,7 +209,8 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   const afterShuffle = ((await brassRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
   const brassMidiAfterShuffle = await readPluginTrackMidi('@signalsandsorcery/synth-generator', 1);
   console.log(`[Shuffle Track 2] "${beforeShuffle}" -> "${afterShuffle}" (MIDI unchanged=${brassMidiBeforeShuffle === brassMidiAfterShuffle})`);
-  expect(afterShuffle).toMatch(/\(Brass-(Low|Hi)\)$/);
+  expect(afterShuffle).toMatch(/\(Brass\)$/);
+  expect(afterShuffle).not.toMatch(/-(Hi|Low)\)/i);
   expect(afterShuffle).not.toContain('·');
   expect(afterShuffle).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
   expect(brassMidiAfterShuffle).toBe(brassMidiBeforeShuffle);
@@ -225,8 +228,10 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   await expect(padRow.getByTestId('sdk-active-preset-badge')).not.toHaveText(padCousin1, { timeout: 5_000 });
   const padCousin2 = ((await padRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
   console.log(`[Desktop Similar Walk] "${padPresetAnchor}" -> "${padCousin1}" -> "${padCousin2}"`);
-  expect(padCousin1).toMatch(/\(Pads-(Low|Hi)\)$/);
-  expect(padCousin2).toMatch(/\(Pads-(Low|Hi)\)$/);
+  expect(padCousin1).toMatch(/\(Pads\)$/);
+  expect(padCousin2).toMatch(/\(Pads\)$/);
+  expect(padCousin1).not.toMatch(/-(Hi|Low)\)/i);
+  expect(padCousin2).not.toMatch(/-(Hi|Low)\)/i);
   expect(padCousin2).not.toBe(padPresetAnchor);
   expect(await readPluginTrackMidi('@signalsandsorcery/synth-generator', 2)).toBe(padMidiBeforeSimilar);
 
@@ -365,7 +370,8 @@ test('new projects with random chord progressions generate distinct chords and d
     const badge = row.getByTestId('sdk-active-preset-badge');
     await expect(badge).toBeVisible({ timeout: 10_000 });
     const badgeText = ((await badge.textContent()) ?? '').trim();
-    expect(badgeText).toMatch(/\(Basses-(Low|Hi)\)$/);
+    expect(badgeText).toMatch(/\(Basses\)$/);
+    expect(badgeText).not.toMatch(/-(Hi|Low)\)/i);
     expect(badgeText).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
 
     // Read actual persisted scene chords & written MIDI clip notes from browser API
@@ -614,13 +620,16 @@ test('mobile Android Chrome 360x740: single-operation stage tabs, hero focus car
     // 7. Synth Shuffle vs Synth MIDI Regenerate on Mobile:
     const bassPreset1 = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
     const bassMidi1 = await readTrackMidi('@signalsandsorcery/synth-generator', 0);
-    expect(bassPreset1).toMatch(/\(Basses-(Low|Hi)\)$/);
+    expect(bassPreset1).toMatch(/\(Basses\)$/);
+    expect(bassPreset1).not.toMatch(/-(Hi|Low)\)/i);
     expect(bassPreset1).not.toMatch(FORBIDDEN_SYNTH_BRANDS_RE);
 
     // Shuffle preset on compact strip -> preset changes, MIDI unchanged
     await bassWrapper.getByTestId('sdk-shuffle-button').click();
     await expect(bassWrapper.getByTestId('sdk-active-preset-badge')).not.toHaveText(bassPreset1, { timeout: 5_000 });
     const bassPreset2 = ((await bassWrapper.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim();
+    expect(bassPreset2).toMatch(/\(Basses\)$/);
+    expect(bassPreset2).not.toMatch(/-(Hi|Low)\)/i);
     expect(await readTrackMidi('@signalsandsorcery/synth-generator', 0)).toBe(bassMidi1);
 
     // Focus Bass -> verify zero extra similar button on mobile Focused Edit Card -> open Presets drawer!

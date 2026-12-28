@@ -1736,7 +1736,7 @@ const shufflePreset: CoreHostingHandler = async (call, args) => {
     const storedPrompt = live ? null : await getPanelData(call, sceneScope, `track:${track.id}:prompt`);
     const prompt = live || (typeof storedPrompt === 'string' ? storedPrompt.trim() : '');
     const { buildPresetCategory } = await import('../../music-engine/services/note-range-analyzer');
-    const category = buildPresetCategory(role || 'synth', pitches);
+    const category = buildPresetCategory(role || 'synth');
     const storedPreset = await getPanelData(call, sceneScope, `track:${track.id}:presetName`);
 
     let now = trackNow(track.id);

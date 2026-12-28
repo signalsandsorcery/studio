@@ -134,8 +134,6 @@ export interface WasmManifestEntry {
   category: string;
   folder?: string;
   role: string;
-  registers?: Array<'Low' | 'Hi'>;
-  desktopCategories?: string[];
   fxpPath?: string;
   sfzPath?: string;
   presetPath?: string;
@@ -162,7 +160,6 @@ export interface UnifiedSynthPreset {
   name: string;
   category: string;
   role: string;
-  desktopCategories?: string[];
   description: string;
   shuffleEligible: boolean;
   isUserPreset: boolean;
@@ -396,9 +393,6 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
     const role = (entry.role || 'lead').trim().toLowerCase() || 'lead';
     const fullId = entry.id.startsWith(spec.presetPrefix) ? entry.id : `${spec.presetPrefix}${entry.id}`;
     const rawId = fullId.slice(spec.presetPrefix.length);
-    const desktopCategories = Array.isArray(entry.desktopCategories)
-      ? entry.desktopCategories.filter((x): x is string => typeof x === 'string' && x.length > 0)
-      : undefined;
     rawByManifestId.set(rawId, entry);
     const parsedSim = parseSimulacrumSimilarityFeatures(entry.name, entry.acousticFingerprint, entry.styleVector);
     if (parsedSim) {
@@ -407,7 +401,7 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
     categorySet.add(category);
     const defaultDesc =
       spec.id === SIMULACRUM_INSTRUMENT_ID
-        ? (desktopCategories?.length ? desktopCategories.join(', ') : category)
+        ? category
         : `${spec.shortLabel} ${category} (${role})`;
     byFullId.set(fullId, {
       id: fullId,
@@ -416,7 +410,6 @@ function buildCatalog(spec: WasmInstrumentSpec, manifest: WasmPresetManifest): L
       name: entry.name,
       category,
       role,
-      desktopCategories,
       description: entry.description ?? defaultDesc,
       shuffleEligible: entry.shuffleEligible !== false,
       isUserPreset: false,
@@ -984,15 +977,10 @@ const SANDS_CATEGORY_BY_LOWER = new Map<string, string>(
   OFFICIAL_SANDS_CATEGORIES.map((c) => [c.toLowerCase(), c]),
 );
 
-const NON_SPLIT_SANDS_CATEGORIES = new Set<string>(['808s', 'Kicks', 'Snares', 'Hats']);
-
-const SANDS_REGISTER_CUTOFFS: Readonly<Record<string, number>> = {
-  Basses: 41,
-  Drones: 48,
-  Pads: 66,
-  Bells: 72,
-  Mallets: 72,
-};
+/** Strips any legacy `-Hi` / `-Low` register suffix from a saved or caller-provided category name. */
+export function stripLegacyRegisterSuffix(value?: string | null): string {
+  return (value ?? '').trim().replace(/-(Low|Hi)$/i, '');
+}
 
 function classifySimulacrumBaseCategoryFromText(text: string): string | null {
   const s = text.trim();
@@ -1048,93 +1036,53 @@ function classifySimulacrumBaseCategoryFromRole(pluginId?: string | null, role?:
   return 'Synths';
 }
 
-/** Resolves one of Signals & Sorcery's 44 `-Low`/`-Hi` Desktop register buckets (or 4 unsplit percussion buckets). */
-export function resolveSimulacrumTargetBucket(opts: {
+/** Resolves one of Signals & Sorcery's 24 unified preset categories (`OFFICIAL_PRESET_CATEGORIES`). */
+export function resolveSimulacrumTargetCategory(opts: {
   pluginId?: string | null;
   role?: string | null;
   description?: string | null;
   category?: string | null;
-  midiPitches?: readonly number[];
-  currentBucket?: string | null;
+  currentCategory?: string | null;
 }): string {
-  const rawCat = (opts.category ?? '').trim();
+  const rawCat = stripLegacyRegisterSuffix(opts.category);
   if (rawCat) {
-    const splitMatch = /^([A-Za-z0-9]+)-(Low|Hi)$/i.exec(rawCat);
-    if (splitMatch) {
-      const base = SANDS_CATEGORY_BY_LOWER.get(splitMatch[1].toLowerCase());
-      if (base) {
-        if (NON_SPLIT_SANDS_CATEGORIES.has(base)) return base;
-        const reg = splitMatch[2].toLowerCase() === 'low' ? 'Low' : 'Hi';
-        return `${base}-${reg}`;
-      }
-    }
+    const exact = SANDS_CATEGORY_BY_LOWER.get(rawCat.toLowerCase());
+    if (exact) return exact;
+    const fromText = classifySimulacrumBaseCategoryFromText(rawCat);
+    if (fromText) return fromText;
   }
 
-  // On manual Shuffle (no new prompt description or explicit category), preserve the track's active bucket!
-  if (!rawCat && !(opts.description ?? '').trim() && opts.currentBucket && opts.currentBucket.trim()) {
-    return opts.currentBucket.trim();
+  // On manual Shuffle (no new prompt description or explicit category), preserve the track's active category!
+  const activeCat = stripLegacyRegisterSuffix(opts.currentCategory);
+  if (!rawCat && !(opts.description ?? '').trim() && activeCat) {
+    return SANDS_CATEGORY_BY_LOWER.get(activeCat.toLowerCase()) ?? activeCat;
   }
 
-  const baseCategory =
-    (rawCat ? (SANDS_CATEGORY_BY_LOWER.get(rawCat.toLowerCase()) ?? classifySimulacrumBaseCategoryFromText(rawCat)) : null)
-    ?? (opts.description ? classifySimulacrumBaseCategoryFromText(opts.description) : null)
-    ?? classifySimulacrumBaseCategoryFromRole(opts.pluginId, opts.role);
-
-  if (NON_SPLIT_SANDS_CATEGORIES.has(baseCategory)) {
-    return baseCategory;
-  }
-
-  const cutoff = SANDS_REGISTER_CUTOFFS[baseCategory] ?? 60;
-  const validPitches = (opts.midiPitches ?? [])
-    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 127)
-    .slice()
-    .sort((a, b) => a - b);
-
-  let reg: 'Low' | 'Hi';
-  if (validPitches.length > 0) {
-    const mid = Math.floor(validPitches.length / 2);
-    const median =
-      validPitches.length % 2 === 1
-        ? validPitches[mid]
-        : 0.5 * (validPitches[mid - 1] + validPitches[mid]);
-    reg = median < cutoff ? 'Low' : 'Hi';
-  } else {
-    const desc = (opts.description ?? '').toLowerCase();
-    if (/\b(sub|deep|low|bottom|dark|rumble)\b/.test(desc)) {
-      reg = 'Low';
-    } else if (/\b(high|bright|upper|screaming|sparkle|shimmer)\b/.test(desc)) {
-      reg = 'Hi';
-    } else {
-      reg = baseCategory === 'Basses' || baseCategory === 'Drones' || baseCategory === 'Pads' ? 'Low' : 'Hi';
-    }
-  }
-  return `${baseCategory}-${reg}`;
+  return (
+    (opts.description ? classifySimulacrumBaseCategoryFromText(opts.description) : null)
+    ?? classifySimulacrumBaseCategoryFromRole(opts.pluginId, opts.role)
+  );
 }
 
+/** Backwards-compatible alias for `resolveSimulacrumTargetCategory` (returns the unified unsplit category). */
+export const resolveSimulacrumTargetBucket = resolveSimulacrumTargetCategory;
+
 /**
- * Formats a Simulacrum preset badge strictly as `"<Patch Name> (<Bucket>)"` (e.g. `"TUC Funk Buzzes (Basses-Hi)"`),
- * NEVER exposing any source synthesizer name.
+ * Formats a Simulacrum preset badge strictly as `"<Patch Name> (<Category>)"` (e.g. `"TUC Funk Buzzes (Basses)"`),
+ * NEVER exposing any source synthesizer name or legacy `-Hi`/`-Low` suffix.
  */
 export function formatSimulacrumPresetBadge(
   patchName: string,
-  desktopBucket?: string | null,
+  category?: string | null,
   fallbackCategory?: string | null,
 ): string {
-  const bucket = (desktopBucket ?? '').trim() || (fallbackCategory ?? '').trim();
+  const cat = stripLegacyRegisterSuffix(category) || stripLegacyRegisterSuffix(fallbackCategory);
   let clean = patchName.trim() || 'Preset';
-  if (!bucket) return clean;
-  const baseCat = bucket.replace(/-(Low|Hi)$/i, '');
-  if (baseCat) {
-    const baseSuffix = ` (${baseCat})`;
-    if (clean.toLowerCase().endsWith(baseSuffix.toLowerCase())) {
-      clean = clean.slice(0, clean.length - baseSuffix.length).trim();
-    }
-  }
-  const suffix = ` (${bucket})`;
-  if (clean.toLowerCase().endsWith(suffix.toLowerCase())) {
-    return clean;
-  }
-  return `${clean}${suffix}`;
+  if (!cat) return clean;
+  // Strip any trailing ` (<Category>)` or legacy ` (<Category>-Hi/Low)` already attached to patchName
+  const escapedCat = cat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  clean = clean.replace(new RegExp(`\\s*\\(${escapedCat}(?:-(?:Low|Hi))?\\)$`, 'i'), '').trim() || 'Preset';
+  return `${clean} (${cat})`;
 }
 
 export function listBrowserSynthEngines(pluginId?: string | null): BrowserSynthEngineDescriptor[] {
@@ -1364,10 +1312,9 @@ export function shufflePresetForInstrument(opts: {
   excludeNames?: readonly string[];
   category?: string | null;
   description?: string | null;
-  midiPitches?: readonly number[];
-  currentBucket?: string | null;
+  currentCategory?: string | null;
   random?: () => number;
-}): { id: string; name: string; category: string; desktopBucket?: string } {
+}): { id: string; name: string; category: string } {
   const norm = normalizeInstrumentAlias(opts.instrumentId) ?? opts.instrumentId;
   const shuffleMode = opts.mode === 'similar' ? 'similar' : 'random';
   const hiddenSet = readHiddenSet();
@@ -1418,22 +1365,16 @@ export function shufflePresetForInstrument(opts: {
     const anchorPreset = unwrappedAnchor ? catalog.byFullId.get(unwrappedAnchor) : undefined;
     const currentPreset = unwrappedCurrent ? catalog.byFullId.get(unwrappedCurrent) : undefined;
     const referencePreset = shuffleMode === 'similar' ? (anchorPreset ?? currentPreset) : currentPreset;
-    const inferredCurrentBucket =
-      opts.currentBucket
-      ?? (referencePreset ? (referencePreset.desktopCategories?.[0] ?? `${referencePreset.category}-Hi`) : null);
-    const targetBucket = resolveSimulacrumTargetBucket({
+    const inferredCurrentCategory =
+      stripLegacyRegisterSuffix(opts.currentCategory) || referencePreset?.category || null;
+    const targetCategory = resolveSimulacrumTargetCategory({
       pluginId: opts.pluginId,
       role: opts.role,
       description: opts.description,
       category: opts.category,
-      midiPitches: opts.midiPitches,
-      currentBucket: inferredCurrentBucket,
+      currentCategory: inferredCurrentCategory,
     });
-    const baseCat = targetBucket.replace(/-(Low|Hi)$/i, '');
-    let pool = allEligible.filter((p) => p.desktopCategories?.includes(targetBucket));
-    if (!pool.length) {
-      pool = allEligible.filter((p) => p.category.toLowerCase() === baseCat.toLowerCase());
-    }
+    let pool = allEligible.filter((p) => p.category.toLowerCase() === targetCategory.toLowerCase());
     if (!pool.length) {
       const roles = new Set(preferredRolesForPanel(opts.pluginId, opts.role));
       pool = allEligible.filter((p) => roles.has(p.role));
@@ -1446,9 +1387,12 @@ export function shufflePresetForInstrument(opts: {
     if (!others.length) {
       throw new Error('There is no other sound of this kind to change to.');
     }
+    const excludedStripped = new Set(
+      [...excluded].map((n) => n.replace(/-(?:Low|Hi)\)$/i, ')')),
+    );
     const choices = others.filter((p) => {
-      const badged = formatSimulacrumPresetBadge(p.name, targetBucket, p.category);
-      return !excluded.has(p.name) && !excluded.has(badged);
+      const badged = formatSimulacrumPresetBadge(p.name, targetCategory, p.category);
+      return !excludedStripped.has(p.name) && !excludedStripped.has(badged);
     });
     if (!choices.length) {
       throw new Error('No presets available: every sound of this kind was tried.');
@@ -1483,14 +1427,12 @@ export function shufflePresetForInstrument(opts: {
       pick = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(rng() * choices.length)))];
     }
 
-    const displayBucket = pick.desktopCategories?.includes(targetBucket)
-      ? targetBucket
-      : (pick.desktopCategories?.[0] ?? pick.category);
+    const displayCategory =
+      pick.category.toLowerCase() === targetCategory.toLowerCase() ? targetCategory : pick.category;
     return {
       id: pick.id,
-      name: formatSimulacrumPresetBadge(pick.name, displayBucket, pick.category),
-      category: displayBucket,
-      desktopBucket: displayBucket,
+      name: formatSimulacrumPresetBadge(pick.name, displayCategory, pick.category),
+      category: displayCategory,
     };
   }
 

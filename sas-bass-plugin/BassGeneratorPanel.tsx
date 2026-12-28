@@ -326,9 +326,9 @@ function createBassGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<Bas
     parseNotesResponse: parseLLMNoteResponse,
     sound: surgeSound,
     shuffle: {
-      // Same mechanical path as synth: role 'bass' + the clip's REAL pitch
-      // range drive the Basses-hi/low category host-side. The live prompt
-      // upgrades the pick to semantic retrieval when the patch index is there.
+      // Same mechanical path as synth: role 'bass' drives the unified Basses
+      // preset category host-side. The live prompt upgrades the pick to
+      // semantic retrieval when the patch index is there.
       shuffle: async (track: GeneratorTrackState, excludeNames: string[]) => {
         const result = await host.shufflePreset(track.handle.id, excludeNames, {
           description: track.prompt,

@@ -179,8 +179,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'TUC Funk Buzzes',
           category: 'Basses',
           role: 'bass',
-          registers: ['Hi'],
-          desktopCategories: ['Basses-Hi'],
           patchPath: 'patches/sim_1111222233334444.json',
           shuffleEligible: true,
         },
@@ -189,8 +187,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Slap Snapper',
           category: 'Basses',
           role: 'bass',
-          registers: ['Hi'],
-          desktopCategories: ['Basses-Hi'],
           patchPath: 'patches/sim_5555666677778888.json',
           shuffleEligible: true,
         },
@@ -199,16 +195,18 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Sub Cavern',
           category: 'Basses',
           role: 'bass',
-          registers: ['Low'],
-          desktopCategories: ['Basses-Low'],
           patchPath: 'patches/sim_9999aaaabbbbcccc.json',
           shuffleEligible: true,
         },
       ],
     });
 
+    expect(formatSimulacrumPresetBadge('TUC Funk Buzzes', 'Basses')).toBe(
+      'TUC Funk Buzzes (Basses)',
+    );
+    // Legacy -Hi / -Low suffixes are automatically stripped to the clean unified category
     expect(formatSimulacrumPresetBadge('TUC Funk Buzzes', 'Basses-Hi')).toBe(
-      'TUC Funk Buzzes (Basses-Hi)',
+      'TUC Funk Buzzes (Basses)',
     );
 
     const api = loadBrowserShim<ShimApi>(() => getBrowserPluginStateStore().clearTracksAndSceneData());
@@ -253,10 +251,13 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
       { description: 'funk slap bass' },
     ])) as { presetName: string; presetCategory: string };
 
-    expect(shuffled.presetCategory).toBe('Basses-Hi');
-    expect(['TUC Funk Buzzes (Basses-Hi)', 'Slap Snapper (Basses-Hi)']).toContain(
-      shuffled.presetName,
-    );
+    expect(shuffled.presetCategory).toBe('Basses');
+    expect([
+      'TUC Funk Buzzes (Basses)',
+      'Slap Snapper (Basses)',
+      'Sub Cavern (Basses)',
+    ]).toContain(shuffled.presetName);
+    expect(shuffled.presetName).not.toMatch(/-(Hi|Low)\)/i);
     expect(shuffled.presetName).not.toMatch(/diva|serum|surge|vital/i);
 
     const sound = (await invoke('getTrackSound', [created.dbId ?? created.id])) as {
@@ -278,7 +279,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Flux Capacitor',
           category: 'Pads',
           role: 'pads',
-          desktopCategories: ['Pads-Hi'],
           patchPath: 'patches/sim_anchor_flux.json',
           acousticFingerprint: 'afp1:0000000000000000:a0989088807870686058504840383028:00c040f0',
           styleVector: 's12:302030305010008040500060',
@@ -290,7 +290,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Flux Capacitor (Low)',
           category: 'Pads',
           role: 'pads',
-          desktopCategories: ['Pads-Hi'],
           patchPath: 'patches/sim_twin_flux_low.json',
           acousticFingerprint: 'afp1:0000000000000000:a1989088807870686058504840383028:00c040f0',
           styleVector: 's12:302030305010008040500060',
@@ -302,7 +301,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Brinicles',
           category: 'Pads',
           role: 'pads',
-          desktopCategories: ['Pads-Hi'],
           patchPath: 'patches/sim_cousin_brinicles.json',
           acousticFingerprint: 'afp1:0000000000000001:a49c948c847c746c645c544c443c342c:00b844e8',
           styleVector: 's12:322234325210007c42520062',
@@ -314,7 +312,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Warmth',
           category: 'Pads',
           role: 'pads',
-          desktopCategories: ['Pads-Hi'],
           patchPath: 'patches/sim_cousin_warmth.json',
           acousticFingerprint: 'afp1:0000000000000003:a8a09890888078706860585048403830:00b048e0',
           styleVector: 's12:352538355512007545550065',
@@ -326,7 +323,6 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
           name: 'Harsh Metallic Scream',
           category: 'Pads',
           role: 'pads',
-          desktopCategories: ['Pads-Hi'],
           patchPath: 'patches/sim_far_outlier.json',
           acousticFingerprint: 'afp1:ffffffffffffffff:202830384050607090a0b0c0d0e0f0ff:8010f010',
           styleVector: 's12:f0f0f0f0f0f0f0f0f0f000',
@@ -347,18 +343,18 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
     // Click 1 of Similar: pins Flux Capacitor and deals Cousin #1 (Brinicles), skipping twin & far outlier!
     const sim1 = (await invoke('shufflePreset', [
       created.id,
-      ['Flux Capacitor (Pads-Hi)'],
+      ['Flux Capacitor (Pads)'],
       { description: 'warm pad', mode: 'similar' },
     ])) as { presetName: string };
-    expect(sim1.presetName).toBe('Brinicles (Pads-Hi)');
+    expect(sim1.presetName).toBe('Brinicles (Pads)');
 
     // Click 2 of Similar: keeps Flux Capacitor pinned as anchor and steps to Cousin #2 (Warmth)!
     const sim2 = (await invoke('shufflePreset', [
       created.id,
-      ['Flux Capacitor (Pads-Hi)', 'Brinicles (Pads-Hi)'],
+      ['Flux Capacitor (Pads)', 'Brinicles (Pads)'],
       { description: 'warm pad', mode: 'similar' },
     ])) as { presetName: string };
-    expect(sim2.presetName).toBe('Warmth (Pads-Hi)');
+    expect(sim2.presetName).toBe('Warmth (Pads)');
 
     // Hide Brinicles from future shuffles -> reset deck -> Similar skips hidden Brinicles and deals Warmth directly!
     store.setTrackPreset(created.id, 'scene-1', 'simulacrum:sim_anchor_flux');
@@ -367,10 +363,10 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
 
     const simSkippingHidden = (await invoke('shufflePreset', [
       created.id,
-      ['Flux Capacitor (Pads-Hi)'],
+      ['Flux Capacitor (Pads)'],
       { description: 'warm pad', mode: 'similar' },
     ])) as { presetName: string };
-    expect(simSkippingHidden.presetName).toBe('Warmth (Pads-Hi)');
+    expect(simSkippingHidden.presetName).toBe('Warmth (Pads)');
 
     // Reset hidden presets -> Brinicles returns to rotation!
     clearHiddenSynthPresets();
@@ -378,10 +374,10 @@ describe('Multi-synth Wasm switching, active-synth shuffle, and headless preset 
     store.setTrackPreset(created.id, 'scene-1', 'simulacrum:sim_anchor_flux');
     const simAfterReset = (await invoke('shufflePreset', [
       created.id,
-      ['Flux Capacitor (Pads-Hi)'],
+      ['Flux Capacitor (Pads)'],
       { description: 'warm pad', mode: 'similar' },
     ])) as { presetName: string };
-    expect(simAfterReset.presetName).toBe('Brinicles (Pads-Hi)');
+    expect(simAfterReset.presetName).toBe('Brinicles (Pads)');
 
     // Cross-project favorites summary resolves badged label + playable descriptor
     toggleFavoriteSynthPreset('simulacrum:sim_anchor_flux');

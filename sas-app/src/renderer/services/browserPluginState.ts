@@ -1086,14 +1086,6 @@ export class BrowserPluginStateStore {
           mode?: unknown;
         };
         const shuffleMode: 'random' | 'similar' = opts.mode === 'similar' ? 'similar' : 'random';
-        const savedMidi = this.get(pluginId, `track:${track.id}:midi`, activeSceneId) as {
-          notes?: Array<{ pitch?: unknown; midi?: unknown }>;
-        } | null;
-        const midiPitches = Array.isArray(savedMidi?.notes)
-          ? savedMidi.notes
-              .map((n) => (typeof n?.pitch === 'number' ? n.pitch : typeof n?.midi === 'number' ? n.midi : NaN))
-              .filter((p) => Number.isFinite(p))
-          : [];
         const activeInst = resolveTrackSynthInstrumentId(track);
         const currentPresetId = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
         const pinnedAnchorId =
@@ -1102,6 +1094,12 @@ export class BrowserPluginStateStore {
                 ? track.meta.similarAnchorPresetId
                 : currentPresetId)
             : null;
+        const savedCategory =
+          typeof track.meta?.presetCategory === 'string'
+            ? track.meta.presetCategory
+            : typeof track.meta?.desktopBucket === 'string'
+              ? track.meta.desktopBucket
+              : null;
         const next = shufflePresetForInstrument({
           instrumentId: activeInst,
           pluginId,
@@ -1112,8 +1110,7 @@ export class BrowserPluginStateStore {
           excludeNames: excluded,
           category: typeof opts.category === 'string' ? opts.category : null,
           description: typeof opts.description === 'string' ? opts.description : null,
-          midiPitches,
-          currentBucket: typeof track.meta?.desktopBucket === 'string' ? track.meta.desktopBucket : null,
+          currentCategory: savedCategory,
         });
         this.updateTrack(
           pluginId,
@@ -1122,7 +1119,8 @@ export class BrowserPluginStateStore {
             meta: {
               presetId: next.id,
               similarAnchorPresetId: shuffleMode === 'similar' ? (pinnedAnchorId ?? next.id) : undefined,
-              ...(next.desktopBucket ? { desktopBucket: next.desktopBucket } : { desktopBucket: undefined }),
+              presetCategory: next.category,
+              desktopBucket: undefined,
             },
           },
           activeSceneId,

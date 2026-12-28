@@ -1295,10 +1295,8 @@ export class PluginHostImplCore {
       }
     }
 
-    // 3. Determine preset category from role + pitches
-    // Always use buildPresetCategory to get a range-suffixed category (e.g., 'synths-low')
-    // since bare category names like 'Synths' have no matching preset file.
-    const category = buildPresetCategory(role || 'synth', pitches);
+    // 3. Determine unified preset category from role
+    const category = buildPresetCategory(role || 'synth');
 
     // 4. Read current preset name to exclude it from shuffle
     let currentPresetName: string | undefined;
@@ -1597,17 +1595,8 @@ export class PluginHostImplCore {
         console.warn(`[PluginHost:${this.pluginId}] Failed to copy instrument state for duplicate (non-fatal):`, err);
       }
     } else {
-      // Default Surge XT — shuffle a preset
-      const pitches: number[] = [];
-      if (midiResult.ok && midiResult.data?.clips) {
-        for (const clip of midiResult.data.clips) {
-          for (const note of clip.notes) {
-            pitches.push(note.pitch);
-          }
-        }
-      }
-
-      const category = role ? buildPresetCategory(role, pitches) : 'Synths';
+      // Default Surge XT — shuffle a preset from the unified role category
+      const category = role ? buildPresetCategory(role) : 'Synths';
       const presetService = new EnginePresetService();
       const preset = await presetService.getRandomPreset(category);
 
