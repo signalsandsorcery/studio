@@ -66,9 +66,17 @@ test('web-metronome: off by default, switched by the page API and by the button,
 
   await expect(page.getByTestId('web-metronome-toggle')).toHaveCount(0);
   await expect(page.getByTestId('desktop-metronome-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('recorder-click-toggle')).toHaveCount(0);
   await showRecorderPanel(page);
 
   await exerciseMetronome(page, host(page));
+
+  // Re-enable click, then disable Recorder: click must silence so it cannot be stranded without UI.
+  await host(page).toggle().click();
+  await expect.poll(() => host(page).enabled(), 'click turned back on before disabling Recorder').toBe(true);
+  await page.evaluate((id) => (window as unknown as Required<Web>).electronAPI.pluginManager!.setEnabled(id, false), RECORDER);
+  await expect(page.getByTestId('recorder-click-toggle')).toHaveCount(0);
+  await expect.poll(() => host(page).enabled(), 'disabling Recorder silences the metronome').toBe(false);
 
   // The flow ends at the small size: no button of the page is cut off there.
   await assertMobileBounds(page, { maxWidth: 390 });

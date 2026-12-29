@@ -385,6 +385,15 @@ export * from './ensemble-core';
 export { useSceneState } from './hooks/useSceneState';
 export { useAnySolo } from './hooks/useAnySolo';
 export {
+  useMetronome,
+  METRONOME_UNSUPPORTED_REASON,
+  normalizeMetronomeState,
+  createMetronomeController,
+  type MetronomeSnapshot,
+  type MetronomeController,
+  type UseMetronomeResult,
+} from './hooks/useMetronome';
+export {
   useSoundHistory,
   type UseSoundHistoryResult,
   type UseSoundHistoryOptions,

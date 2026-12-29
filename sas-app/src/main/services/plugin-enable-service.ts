@@ -24,6 +24,18 @@ export async function applyPluginEnabled(pluginId: string, enabled: boolean): Pr
   const reg = registry.get(pluginId);
   if (reg) setPersistedEnabled(pluginId, enabled);
 
+  if (!enabled && pluginId === '@signalsandsorcery/recorder') {
+    try {
+      const { METRONOME_SETTING_KEY, setMetronome } = await import('./metronome');
+      const { DomainEventBus } = await import('./domain-event-bus');
+      const { makeDomainEvent } = await import('../../shared/types/domain-events');
+      await setMetronome(false);
+      DomainEventBus.getInstance().emit(makeDomainEvent('settings:changed', { key: METRONOME_SETTING_KEY }));
+    } catch {
+      // Engine offline or does not support metronome — disabling the panel plugin still succeeds.
+    }
+  }
+
   if (enabled && reg && reg.status === 'pending') {
     const host = new PluginHostImpl(pluginId, {
       // Meter gate (SDK 2.50.0): undeclared = 4/4-only.

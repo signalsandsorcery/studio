@@ -20,7 +20,7 @@ import type {
   RecordingChunkFinalizedEvent,
   PluginTrackHandle,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, useMetronome } from '@signalsandsorcery/plugin-sdk';
 import { useRecorder } from './useRecorder';
 import { computeTakeOffsets, loopLengthEngineSamples } from './takePlacement';
 import { holdTakes, onTakesHeld, takeWaiting, type RecordingPlace } from './waitingTakes';
@@ -99,65 +99,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const [platformInput, setPlatformInput] = useState<AudioInputDevice | null>(null);
   const [takes, setTakes] = useState<Take[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const hasMetronomeSdk = typeof host.getMetronome === 'function' && typeof host.setMetronome === 'function';
-  const [metronome, setMetronome] = useState<{ enabled: boolean; supported: boolean; note: string | null }>(() => ({
-    enabled: false,
-    supported: false,
-    note: hasMetronomeSdk ? 'Reading the metronome…' : null,
-  }));
-  const [metronomeBusy, setMetronomeBusy] = useState(false);
-
-  useEffect(() => {
-    if (!hasMetronomeSdk) return undefined;
-    let cancelled = false;
-    const read = async (): Promise<void> => {
-      if (typeof host.getMetronome !== 'function') return;
-      try {
-        const state = await host.getMetronome();
-        if (!cancelled) {
-          setMetronome({
-            enabled: state.supported && state.enabled,
-            supported: state.supported,
-            note: state.supported ? null : (state.reason ?? 'This audio engine has no metronome.'),
-          });
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          setMetronome({
-            enabled: false,
-            supported: false,
-            note: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-    };
-    void read();
-    const unsub = host.onMetronomeChange?.(() => { if (!cancelled) void read(); });
-    return () => {
-      cancelled = true;
-      unsub?.();
-    };
-  }, [hasMetronomeSdk, host]);
-
-  const handleToggleClick = useCallback(async (): Promise<void> => {
-    if (typeof host.setMetronome !== 'function' || metronomeBusy || !metronome.supported) return;
-    setMetronomeBusy(true);
-    try {
-      const next = await host.setMetronome(!metronome.enabled);
-      setMetronome({
-        enabled: next.supported && next.enabled,
-        supported: next.supported,
-        note: next.supported ? null : (next.reason ?? 'This audio engine has no metronome.'),
-      });
-    } catch (err: unknown) {
-      setMetronome((prev) => ({
-        ...prev,
-        note: err instanceof Error ? err.message : String(err),
-      }));
-    } finally {
-      setMetronomeBusy(false);
-    }
-  }, [host, metronome.enabled, metronome.supported, metronomeBusy]);
+  const metronome = useMetronome(host);
   /** Where Record was pressed. */
   const recorded = useRef<RecordingPlace | null>(null);
   /** False once the panel is closed: a recording that ends then has no list to go to. */
@@ -883,7 +825,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0 ml-auto">
-          {hasMetronomeSdk && (
+          {metronome.available && (
             <button
               type="button"
               data-testid="recorder-click-toggle"
@@ -891,8 +833,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
               aria-label="Enable Click"
               aria-pressed={metronome.enabled}
               aria-disabled={!metronome.supported}
-              disabled={!metronome.supported || metronomeBusy}
-              onClick={() => { void handleToggleClick(); }}
+              disabled={!metronome.supported || metronome.busy}
+              onClick={() => { void metronome.toggle(); }}
               title={metronome.note ?? (metronome.enabled ? 'Click track on' : 'Click track off')}
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
                 metronome.enabled
