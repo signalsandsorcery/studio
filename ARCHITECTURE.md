@@ -96,9 +96,17 @@ Never rebuild or restage the engine while an engine is running. The [source buil
 | app invariants: DB scoping, identity, resolver, decks, plugins, packaging | [app guide](sas-app/CLAUDE.md) and retained skills `engine-bridge`, `plugin-authoring`, `deck-playback` and `transitions` |
 | engine client, transport and feature detection | [engine-bridge skill](.claude/skills/engine-bridge/SKILL.md) and [app engine client](sas-app/src/audio-engine/) |
 | arrangement contract, brain, embeds, export contract | skill `arranger`; `sas-arranger/packages/contract/export/SPEC.md`; public mirror `shiehn/sas-arrangement-export-contract` |
-| gateway routes and inference | [gateway source](sas-gateway/) |
+| gateway routes, readiness and inference | [gateway source](sas-gateway/) (`/health` liveness vs `/health/ready` readiness) |
 | source build and native resource checks | [source build and packaging boundaries](README.md#compile-from-source) |
 | downstream contract review | [app contribution guide](sas-app/CONTRIBUTING.md) |
+
+## Cloud gateway health, readiness and live probing
+
+`sas-gateway` splits internal proxy machine liveness from end-to-end service readiness:
+
+- **Liveness (`GET /health`, `/api/v1/status`)**: fast, database-free process check used by Fly Proxy routing so a transient database blip does not blackhole static web surfaces (`/` and `/lab/`).
+- **Readiness (`GET /health/ready`)**: timeout-bounded end-to-end check verifying PostgreSQL connectivity, PostgreSQL writable transaction state (`SHOW transaction_read_only == off`, catching volume read-only tripwires), and expected bundled web entrypoints; returns `503` without exposing DSNs or stack traces when degraded.
+- **External live probes**: multi-region HTTPS uptime checks poll `/health/ready`, `/`, and `/lab/` on a 5-minute cadence within the Cloud Monitoring free tier, firing outage notifications only after a sustained 10-minute multi-region quorum failure so rolling deployments and brief regional transients never trigger false alarms.
 
 ## Two request lifecycles
 
