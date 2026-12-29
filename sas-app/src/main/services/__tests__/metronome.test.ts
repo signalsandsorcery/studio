@@ -184,3 +184,49 @@ describe('the metronome tools', () => {
     for (const tool of metronomeTools) expect(classifyToolForCore(tool.name)).toEqual({ core: 'native', route: 'as-is', why: 'engine-session' });
   });
 });
+
+describe('the PluginHost metronome handlers on core projects', () => {
+  it('reads, switches, emits settings:changed, and maps refusals to PluginError codes', async () => {
+    const { CORE_DECK_HOST_HANDLERS } = await import('../core-deck-host');
+    const coreState = await import('../core-project-state');
+    const { DomainEventBus } = await import('../domain-event-bus');
+
+    const spy = jest.spyOn(coreState, 'getCurrentCoreProject').mockReturnValue({
+      id: 'core:test',
+      path: '/tmp/test.sasproj',
+      mode: 'package',
+      readOnly: false,
+      openedAt: 1,
+      openEpoch: 1,
+    } as never);
+
+    const emitted: Array<{ type: string; payload: unknown }> = [];
+    const off = DomainEventBus.getInstance().subscribe('settings:changed', (e) => {
+      emitted.push({ type: e.type, payload: e.payload });
+    });
+
+    try {
+      const call = { pluginId: '@signalsandsorcery/recorder', projectRef: 'core:test', activeSceneId: 's1' };
+      expect(await CORE_DECK_HOST_HANDLERS.getMetronome(call, [])).toEqual({ enabled: false, supported: true });
+      expect(await CORE_DECK_HOST_HANDLERS.setMetronome(call, [true])).toEqual({ enabled: true, supported: true });
+      expect(emitted).toEqual([{ type: 'settings:changed', payload: { key: METRONOME_SETTING_KEY } }]);
+
+      await expect(CORE_DECK_HOST_HANDLERS.setMetronome(call, ['on'])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+      engine.mode = 'no-click';
+      expect(await CORE_DECK_HOST_HANDLERS.getMetronome(call, [])).toEqual({
+        enabled: false,
+        supported: false,
+        reason: METRONOME_UNSUPPORTED,
+      });
+      await expect(CORE_DECK_HOST_HANDLERS.setMetronome(call, [true])).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+
+      await expect(
+        CORE_DECK_HOST_HANDLERS.getMetronome({ ...call, projectRef: 'core:other' }, []),
+      ).rejects.toMatchObject({ code: 'NO_PROJECT' });
+    } finally {
+      off();
+      spy.mockRestore();
+    }
+  });
+});

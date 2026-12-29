@@ -162,6 +162,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['without-play', 'words, a note, levels, mute and tempo changed by hand are saved', [
     'pluginHost:setPanelBusMotion',
   ]],
+  ['metronome', 'off by default, switched by the tools and by the button, kept across a reload', [
+    'pluginHost:setMetronome',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */

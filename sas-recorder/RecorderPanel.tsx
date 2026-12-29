@@ -99,6 +99,65 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const [platformInput, setPlatformInput] = useState<AudioInputDevice | null>(null);
   const [takes, setTakes] = useState<Take[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const hasMetronomeSdk = typeof host.getMetronome === 'function' && typeof host.setMetronome === 'function';
+  const [metronome, setMetronome] = useState<{ enabled: boolean; supported: boolean; note: string | null }>(() => ({
+    enabled: false,
+    supported: false,
+    note: hasMetronomeSdk ? 'Reading the metronome…' : null,
+  }));
+  const [metronomeBusy, setMetronomeBusy] = useState(false);
+
+  useEffect(() => {
+    if (!hasMetronomeSdk) return undefined;
+    let cancelled = false;
+    const read = async (): Promise<void> => {
+      if (typeof host.getMetronome !== 'function') return;
+      try {
+        const state = await host.getMetronome();
+        if (!cancelled) {
+          setMetronome({
+            enabled: state.supported && state.enabled,
+            supported: state.supported,
+            note: state.supported ? null : (state.reason ?? 'This audio engine has no metronome.'),
+          });
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setMetronome({
+            enabled: false,
+            supported: false,
+            note: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    };
+    void read();
+    const unsub = host.onMetronomeChange?.(() => { if (!cancelled) void read(); });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [hasMetronomeSdk, host]);
+
+  const handleToggleClick = useCallback(async (): Promise<void> => {
+    if (typeof host.setMetronome !== 'function' || metronomeBusy || !metronome.supported) return;
+    setMetronomeBusy(true);
+    try {
+      const next = await host.setMetronome(!metronome.enabled);
+      setMetronome({
+        enabled: next.supported && next.enabled,
+        supported: next.supported,
+        note: next.supported ? null : (next.reason ?? 'This audio engine has no metronome.'),
+      });
+    } catch (err: unknown) {
+      setMetronome((prev) => ({
+        ...prev,
+        note: err instanceof Error ? err.message : String(err),
+      }));
+    } finally {
+      setMetronomeBusy(false);
+    }
+  }, [host, metronome.enabled, metronome.supported, metronomeBusy]);
   /** Where Record was pressed. */
   const recorded = useRef<RecordingPlace | null>(null);
   /** False once the panel is closed: a recording that ends then has no list to go to. */
@@ -797,16 +856,16 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
   return (
     <div className="flex flex-col gap-2 p-3" data-testid="recorder-panel">
-      {/* Status + Record/Stop */}
-      <div className="flex items-center justify-between">
-        <div className="text-xs text-sas-muted" data-testid="recorder-status">
+      {/* Status + Enable Click + Record/Stop */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs text-sas-muted min-w-0" data-testid="recorder-status">
           {blockedReason ? (
             blockedByAudioRouting ? (
               <button
                 type="button"
                 data-testid="recorder-open-audio-settings"
                 onClick={openAudioRoutingSettings}
-                className="text-sas-accent underline hover:text-sas-accent/80 cursor-pointer"
+                className="text-sas-accent underline hover:text-sas-accent/80 cursor-pointer text-left"
               >
                 {blockedReason} — Open Audio Settings
               </button>
@@ -823,24 +882,49 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             'Ready to record'
           )}
         </div>
-        {canRecord && (
-          <button
-            data-testid="recorder-record-button"
-            onClick={handleRecordClick}
-            className="px-2 py-0.5 text-xs font-semibold rounded border bg-red-600/20 border-red-600 text-red-400 hover:bg-red-600 hover:text-white"
-          >
-            ● Record
-          </button>
-        )}
-        {isRecording && (
-          <button
-            data-testid="recorder-stop-button"
-            onClick={handleStopClick}
-            className="px-2 py-0.5 text-xs font-semibold rounded border bg-sas-panel border-sas-border text-sas-muted hover:bg-sas-border"
-          >
-            ■ Stop
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+          {hasMetronomeSdk && (
+            <button
+              type="button"
+              data-testid="recorder-click-toggle"
+              data-supported={metronome.supported ? 'true' : 'false'}
+              aria-label="Enable Click"
+              aria-pressed={metronome.enabled}
+              aria-disabled={!metronome.supported}
+              disabled={!metronome.supported || metronomeBusy}
+              onClick={() => { void handleToggleClick(); }}
+              title={metronome.note ?? (metronome.enabled ? 'Click track on' : 'Click track off')}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded border transition-colors whitespace-nowrap ${
+                metronome.enabled
+                  ? 'border-sas-accent bg-sas-accent/20 text-sas-accent'
+                  : 'border-sas-border bg-sas-panel text-sas-muted hover:text-sas-text hover:bg-sas-border/40'
+              } ${metronome.supported ? '' : 'opacity-50 cursor-not-allowed'}`.trim()}
+            >
+              <span aria-hidden="true" className="text-[10px] leading-none">
+                {metronome.enabled ? '●' : '○'}
+              </span>
+              <span>Enable Click</span>
+            </button>
+          )}
+          {canRecord && (
+            <button
+              data-testid="recorder-record-button"
+              onClick={handleRecordClick}
+              className="px-2 py-0.5 text-xs font-semibold rounded border bg-red-600/20 border-red-600 text-red-400 hover:bg-red-600 hover:text-white"
+            >
+              ● Record
+            </button>
+          )}
+          {isRecording && (
+            <button
+              data-testid="recorder-stop-button"
+              onClick={handleStopClick}
+              className="px-2 py-0.5 text-xs font-semibold rounded border bg-sas-panel border-sas-border text-sas-muted hover:bg-sas-border"
+            >
+              ■ Stop
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Platform input device readout (read-only — configured in Audio Routing) */}

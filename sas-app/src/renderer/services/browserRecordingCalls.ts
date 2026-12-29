@@ -1,7 +1,12 @@
 /** The recording calls of a panel and of the page's input settings, answered by the browser's recorder in Desktop's shapes. */
-import type { RecordingTargetInfo } from '../../shared/types/plugin-sdk.types';
+import type { PluginMetronomeState, RecordingTargetInfo } from '../../shared/types/plugin-sdk.types';
 import type { BrowserRecorder } from './browserRecorder';
 import { unsupportedOnWeb } from './unsupportedOnWeb';
+
+export interface BrowserMetronomePort {
+  isEnabled(): boolean;
+  setEnabled(enabled: boolean): boolean;
+}
 
 export interface RecordingScene {
   sceneId: string | null;
@@ -14,6 +19,7 @@ export interface RecordingScene {
 const METHODS = new Set([
   'getAudioInputDevices', 'getCurrentInputDevice', 'getRecordingTargetInfo', 'prepareTrackRecording', 'startTrackRecording', 'markRecordingChunkBoundary',
   'stopTrackRecording', 'getRecordingInputLevel', 'clearRecordingInputClipIndicator', 'getRecordingLatencyOffsetSamples',
+  'getMetronome', 'setMetronome',
 ]);
 
 const failed = (error: unknown): { success: false; error: string } =>
@@ -28,7 +34,11 @@ const done = async (run: () => unknown): Promise<{ success: boolean; error?: str
 };
 
 export class BrowserRecordingCalls {
-  constructor(private readonly recorder: BrowserRecorder, private readonly scene: () => RecordingScene) {}
+  constructor(
+    private readonly recorder: BrowserRecorder,
+    private readonly scene: () => RecordingScene,
+    private readonly metronome?: BrowserMetronomePort,
+  ) {}
 
   handles(method: string): boolean { return METHODS.has(method); }
 
@@ -44,8 +54,21 @@ export class BrowserRecordingCalls {
       case 'stopTrackRecording': return recorder.stop();
       case 'getRecordingInputLevel': return recorder.level();
       case 'clearRecordingInputClipIndicator': return recorder.clearClip();
+      case 'getMetronome': return this.readMetronome();
+      case 'setMetronome': return this.writeMetronome(args[0]);
       default: return recorder.latencySamples();
     }
+  }
+
+  private readMetronome(): PluginMetronomeState {
+    if (!this.metronome) return { enabled: false, supported: false, reason: 'This audio engine has no metronome.' };
+    return { enabled: this.metronome.isEnabled(), supported: true };
+  }
+
+  private writeMetronome(enabled: unknown): PluginMetronomeState {
+    if (typeof enabled !== 'boolean') throw new Error('enabled must be true or false.');
+    if (!this.metronome) throw new Error('This audio engine has no metronome.');
+    return { enabled: this.metronome.setEnabled(enabled), supported: true };
   }
 
   private target(): RecordingTargetInfo {

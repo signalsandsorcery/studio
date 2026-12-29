@@ -87,6 +87,9 @@ export const CORE_ROUTED_HOST_METHODS: readonly string[] = [
   'getCurrentInputDevice',
   'getRecordingLatencyOffsetSamples',
   'getRecordingTargetInfo',
+  // Engine metronome / click-track read & switch (machine preference, no project truth).
+  'getMetronome',
+  'setMetronome',
 
   // project / scene reads (the S3 store)
   'getProjectId',
@@ -365,6 +368,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
       'onEngineReady',
       'onSongLyricsChanged',
       'onInputDeviceChange',
+      'onMetronomeChange',
       'onPanelBusLevels',
       'onRecordingChunkFinalized',
       'onRecordingEnded',

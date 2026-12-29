@@ -8,7 +8,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 | Area | Electron Desktop | Web Studio (Browser) |
 |---|---|---|
-| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth, browser metronome (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`), & browser Master FX chain |
+| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth, browser metronome (`browserMetronome.ts`, toggled via `"Enable Click"` in `RecorderPanel`), & browser Master FX chain |
 | **Audio Engine & Devices** | Native Rust audio engine + OS hardware audio device selection / multi-channel routing | Browser Web Audio API (`AudioContext`) with default stereo output |
 | **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache + BYOS `Load Sample` / `Clear` (15 MiB cap). A Desktop project can use plug-ins installed on that computer, so it can't be opened in Studio Web, not even in part. Planned split: `Save As` → server-side project clone (pending approval); `Export / Download .sasplay` → local ZIP download |
 | **Song export** | Mix, master, stems, editable stems, stem package and Ableton hand-off, into a folder | Mix, master and stems through the browser's downloads: one WAV, or a ZIP. The master is made by the same steps as the desktop audio tool's (`src/shared/audio/master.ts`); only the random numbers of the dither differ. Songs up to 20 minutes, files up to 2 GB together |
@@ -22,7 +22,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 ## Sound & Asset Parity Gap
 
-- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, opt-in metronome click (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`, default off with `localStorage` persistence), browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), `opfs://browser-packs` sample caching, and BYOS local sample `Load Sample` / `Clear` (`loadLocalSampleIntoEngine()` / `removeLocalSampleFromEngine()`). No stored MIDI clip = silence (no phantom drum groove or chord pad).
+- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, opt-in metronome click (`browserMetronome.ts` + `RecorderPanel` `"Enable Click"` via Plugin SDK, default off with `localStorage` persistence), browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), `opfs://browser-packs` sample caching, and BYOS local sample `Load Sample` / `Clear` (`loadLocalSampleIntoEngine()` / `removeLocalSampleFromEngine()`). No stored MIDI clip = silence (no phantom drum groove or chord pad).
 - **Gap vs. Electron Desktop:** Web Studio does not include the desktop sampled drum/instrument sample libraries or native Surge XT `.fxp` preset patches.
 - **Optional roadmap:** Compact compressed `small` web sample packs (Opus/OGG/QOA, ~1–5 MB per kit) distributed from the existing Google Cloud Storage bucket (`PACK_BASE_URL = https://storage.googleapis.com/docs-assets`, `PackVariantName = 'small'`, indexed via `fetchWebSamplePackIndex()`) and cached once in OPFS (`opfs://browser-packs`) via `fetchAndCacheSamplePack()`, plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
 
@@ -80,7 +80,7 @@ Every shared UI and music-workflow behavior:
 - `web-preset-reload.spec.ts` — Synth (`lead-bright-square`), Bass (`bass-sub-sine`), and Pad (`pad-shimmer-air`) preset persistence across reload
 - `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
 - `web-sample-pack-badge.spec.ts` — Drums/Instruments `BrowserSamplePackStatusBadge`, BYOS `Load Sample` button, `Clear` hidden when uncached, unclipped at `1440×900` and `390×844`
-- `web-metronome.spec.ts` — Web-only transport `BrowserMetronomeToggle` (`aria-pressed`, `localStorage` persistence, hidden on Electron, responsive at `1440×900` and `390×844`)
+- `web-metronome.spec.ts` — Recorder panel `"Enable Click"` toggle (`recorder-click-toggle`, `aria-pressed`, `localStorage` persistence, responsive at `1440×900` and `390×844`)
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
 ## Seven-panel playback regression

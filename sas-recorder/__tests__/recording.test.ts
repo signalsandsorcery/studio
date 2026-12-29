@@ -20,6 +20,7 @@ class RecordingStudio extends GeneratorStudio {
   offsets: Record<string, number> = {};
   files: Record<string, string> = {};
   clipped = false;
+  metronome: { enabled: boolean; supported: boolean; reason?: string } = { enabled: false, supported: true };
   /** The engine has the input open, and how often its level was asked for. */
   inputOpen = true;
   levelAsked = 0;
@@ -53,6 +54,14 @@ class RecordingStudio extends GeneratorStudio {
       getRecordingLatencyOffsetSamples: async () => 480,
       getRecordingInputLevel: async () => { this.levelAsked++; return { active: this.inputOpen, peakDb: -12, clipped: this.clipped }; },
       clearRecordingInputClipIndicator: async () => { this.clipped = false; },
+      getMetronome: async () => ({ ...this.metronome }),
+      setMetronome: async (enabled: boolean) => {
+        if (!this.metronome.supported) throw new Error(this.metronome.reason ?? 'This audio engine has no metronome.');
+        this.metronome = { ...this.metronome, enabled };
+        this.tell('metronome', {});
+        return { ...this.metronome };
+      },
+      onMetronomeChange: on('metronome'),
       setTrackMute: async (id: string, muted: boolean) => { track(id).muted = muted; this.state(id); },
       setTrackSolo: async (id: string, solo: boolean) => { track(id).solo = solo; this.state(id); },
       writeAudioClip: async (id: string, file: string) => { this.files[id] = file; track(id).notes = [{ pitch: 60, startBeat: 0, durationBeats: 1 }]; },
@@ -516,5 +525,40 @@ describe('Record on a host that can open the input first', () => {
     await studio.close();
     await open();
     expect([did, studio.playing]).toEqual([['input', 'given back'], false]);
+  });
+});
+
+describe('Enable Click inside the Recorder panel', () => {
+  it('starts off, toggles the host metronome on and off, and follows external metronome changes', async () => {
+    const click = (): HTMLButtonElement => studio.at('recorder-click-toggle') as HTMLButtonElement;
+    expect(click().textContent).toContain('Enable Click');
+    expect([click().getAttribute('aria-pressed'), click().getAttribute('data-supported'), click().disabled]).toEqual(['false', 'true', false]);
+
+    await studio.press(click());
+    await studio.settle();
+    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([true, 'true']);
+
+    await studio.press(click());
+    await studio.settle();
+    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([false, 'false']);
+
+    studio.metronome = { enabled: true, supported: true };
+    studio.tell('metronome', {});
+    await studio.settle();
+    expect(click().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('is disabled and explains why when the audio engine has no metronome', async () => {
+    await studio.close();
+    studio.metronome = {
+      enabled: false,
+      supported: false,
+      reason: 'This version of the audio engine has no metronome yet.',
+    };
+    await studio.open(Panel);
+    await studio.settle();
+    const click = studio.at('recorder-click-toggle') as HTMLButtonElement;
+    expect([click.disabled, click.getAttribute('aria-pressed'), click.getAttribute('data-supported')]).toEqual([true, 'false', 'false']);
+    expect(click.title).toContain('no metronome');
   });
 });

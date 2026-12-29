@@ -27,8 +27,6 @@ import { AnchorMixModal } from './AnchorMixModal';
 import type { AnchorMixPlan, AnchorMixSceneTrack } from '../../shared/types/anchor-mix.types';
 import { AccordionSection } from './AccordionSection';
 import { MasterStrip } from './MasterStrip';
-import { BrowserMetronomeToggle } from './BrowserMetronomeToggle';
-import { DesktopMetronomeToggle } from './DesktopMetronomeToggle';
 import { MasterFxDrawer } from './MasterFxDrawer';
 import { useMasterMonitor } from '../hooks/useMasterMonitor';
 import { useConnection } from '../contexts/ConnectionContext';
@@ -989,7 +987,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   }, [isBrowserMode, deckId, effectiveSceneId, openedProjectId]);
 
   const selectMobileStage = useCallback(
-    (stage: 'scenes' | 'chords' | 'drums' | 'synths'): void => {
+    (stage: 'scenes' | 'chords' | 'drums' | 'synths' | 'recorder' | 'animate'): void => {
       if (openedProjectId) {
         userSelectedMobileStageForProject.current = openedProjectId;
         contractOpenedForProject.current = openedProjectId;
@@ -1006,34 +1004,40 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
           : stage === 'synths'
             ? ('@signalsandsorcery/synth-generator' as AccordionSectionId)
-            : ('chords' as AccordionSectionId);
+            : stage === 'recorder'
+              ? ('@signalsandsorcery/recorder' as AccordionSectionId)
+              : stage === 'animate'
+                ? ('@signalsandsorcery/animate' as AccordionSectionId)
+                : ('chords' as AccordionSectionId);
       accordionActionsRef.current.openSection(sectionId);
     },
     [openedProjectId],
   );
 
-  const activeMobileStage: 'scenes' | 'chords' | 'drums' | 'synths' =
+  const activeMobileStage: 'scenes' | 'chords' | 'drums' | 'synths' | 'recorder' | 'animate' =
     mobileScenesFocused && isExpanded('scenes')
       ? 'scenes'
-      : isExpanded('@signalsandsorcery/drum-generator')
-        ? 'drums'
-        : isExpanded('@signalsandsorcery/synth-generator')
-          ? 'synths'
-          : 'chords';
+      : builtinEnabled['@signalsandsorcery/recorder'] && isExpanded('@signalsandsorcery/recorder')
+        ? 'recorder'
+        : builtinEnabled['@signalsandsorcery/animate'] && isExpanded('@signalsandsorcery/animate')
+          ? 'animate'
+          : isExpanded('@signalsandsorcery/drum-generator')
+            ? 'drums'
+            : isExpanded('@signalsandsorcery/synth-generator')
+              ? 'synths'
+              : 'chords';
 
-  // Ensure the active non-scenes mobile stage stays expanded so single-stage mode is never blank
+  // Ensure single-stage mobile mode is never left blank when every visible section is collapsed
   useEffect(() => {
     if (!isBrowserMode || deckId !== 'left' || activeMobileStage === 'scenes') return;
-    const expectedSection =
-      activeMobileStage === 'drums'
-        ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
-        : activeMobileStage === 'synths'
-          ? ('@signalsandsorcery/synth-generator' as AccordionSectionId)
-          : ('chords' as AccordionSectionId);
-    if (!isExpanded(expectedSection)) {
-      accordionActionsRef.current.openSection(expectedSection);
+    const visibleIds = visibleSectionIdsRef.current;
+    const hasAnyVisibleExpanded = visibleIds
+      ? [...visibleIds].some((id) => isExpanded(id))
+      : Object.values(expandedSections).some(Boolean);
+    if (!hasAnyVisibleExpanded) {
+      accordionActionsRef.current.openSection('chords' as AccordionSectionId);
     }
-  }, [isBrowserMode, deckId, activeMobileStage, isExpanded]);
+  }, [isBrowserMode, deckId, activeMobileStage, isExpanded, expandedSections]);
 
   useEffect(() => {
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
@@ -4153,31 +4157,37 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           data-testid="mobile-stage-tabs"
           role="tablist"
           aria-label="Mobile studio workspace"
-          className="sm:hidden grid grid-cols-4 gap-1 p-1 mb-2 rounded-xl bg-sas-bg border border-sas-border flex-shrink-0"
+          className="sm:hidden grid grid-flow-col auto-cols-fr gap-1 p-1 mb-2 rounded-xl bg-sas-bg border border-sas-border flex-shrink-0"
         >
           {(
             [
               {
-                id: 'scenes',
+                id: 'scenes' as const,
                 label: 'Scenes',
                 count: (project?.scenes?.length ?? 0) > 1 ? project!.scenes!.length : 0,
               },
               {
-                id: 'chords',
+                id: 'chords' as const,
                 label: 'Chords',
                 count: 0,
               },
               {
-                id: 'drums',
+                id: 'drums' as const,
                 label: 'Drums',
                 count: mobilePanelCounts.drums,
               },
               {
-                id: 'synths',
+                id: 'synths' as const,
                 label: 'Synths',
                 count: mobilePanelCounts.synths,
               },
-            ] as const
+              ...(builtinEnabled['@signalsandsorcery/recorder']
+                ? [{ id: 'recorder' as const, label: 'Record', count: 0 }]
+                : []),
+              ...(builtinEnabled['@signalsandsorcery/animate']
+                ? [{ id: 'animate' as const, label: 'Animate', count: 0 }]
+                : []),
+            ]
           ).map((tab) => {
             const active = activeMobileStage === tab.id;
             return (
@@ -4783,9 +4793,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       {/* Transport Bar - Play/Stop at bottom */}
       <div className="relative flex items-center h-12 px-4 border-t border-sas-border flex-shrink-0">
-        {/* The metronome button: Web's own (null on Electron), and Desktop's through the tools (null on Web) */}
-        <BrowserMetronomeToggle />
-        <DesktopMetronomeToggle />
         {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
             editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
         {/* Center: Play button (absolutely positioned for true centering; on a phone between its neighbours, which leave no room for that) */}

@@ -61,8 +61,9 @@ for (const width of [320, 360, 412]) {
   test(`every panel can be used with a finger at ${width} px @web @mobile`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = await open(page, width);
-    const [play, meter, click] = await Promise.all(['deck-play-button', 'master-meter', 'web-metronome-toggle'].map(id => page.getByTestId(id).boundingBox()));
-    expect(play && meter && click && click.x + click.width <= play.x && play.x + play.width <= meter.x, 'Play stands free').toBe(true);
+    await expect(page.getByTestId('web-metronome-toggle')).toHaveCount(0);
+    const [play, meter] = await Promise.all(['deck-play-button', 'master-meter'].map(id => page.getByTestId(id).boundingBox()));
+    expect(play && meter && play.x >= 0 && play.x + play.width <= meter.x, 'Play stands free').toBe(true);
     for (const id of PANELS) {
       const { panel, title, words, make } = await withTrack(page, id);
 

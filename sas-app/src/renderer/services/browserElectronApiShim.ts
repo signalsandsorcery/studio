@@ -2276,7 +2276,10 @@ function createBrowserElectronAPI() {
       sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
     };
   };
-  const recording = new BrowserRecordingCalls(recorder, recordedScene);
+  const recording = new BrowserRecordingCalls(recorder, recordedScene, {
+    isEnabled: () => audioEngine.isMetronomeEnabled(),
+    setEnabled: (on) => audioEngine.setMetronomeEnabled(on).enabled,
+  });
   const onStalled = (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
     audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason }));
   /** Desktop's deck event, for the one deck Web has. */

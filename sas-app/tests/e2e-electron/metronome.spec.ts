@@ -1,15 +1,19 @@
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import type { Page } from '@playwright/test';
 import { exerciseMetronome, type MetronomeHost } from '../flows/metronome';
+import { openPanel } from '../flows/studio-page';
 
 /*
- * The metronome's switch on Desktop. The steps and assertions are the shared flow
- * (tests/flows/metronome.ts); this file is Desktop's adapter: the door is the agent tools `metronome_get` and
- * `metronome_set` through the renderer's real IPC, the same tools the button calls.
+ * The metronome's switch on Desktop, inside the Recorder panel ("Enable Click"). The steps and assertions are the
+ * shared flow (tests/flows/metronome.ts); this file is Desktop's adapter: the door is the agent tools `metronome_get`
+ * and `metronome_set` through the renderer's real IPC, while the panel uses the SDK (`host.getMetronome` /
+ * `host.setMetronome` / `host.onMetronomeChange`).
  *
  * On an engine that has no click yet the flow takes its other branch: the button is shown disabled and says why, a
  * switch is refused, nothing is faked. With an engine that clicks it runs the whole flow.
  */
+
+const RECORDER = '@signalsandsorcery/recorder';
 
 type Result = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
 /** `tools:execute` wraps the tool's own answer in `result`; a call that threw has none. */
@@ -19,6 +23,7 @@ type Studio = { electronAPI: {
     newProject(): Promise<{ success: boolean; projectId?: string }>;
     getState(): Promise<{ boundProject?: { projectId: string; kind: string } }>;
   };
+  pluginManager: { setEnabled(id: string, enabled: boolean): Promise<{ success: boolean }> };
   tools: { execute(method: string, params?: Record<string, unknown>): Promise<Reply> };
 } };
 
@@ -31,8 +36,13 @@ async function tool(page: Page, method: string, params: Record<string, unknown> 
 
 const apiReady = (page: Page) => page.waitForFunction(() => !!(window as unknown as Partial<Studio>).electronAPI?.tools);
 
+async function showRecorderPanel(page: Page): Promise<void> {
+  expect((await page.evaluate((id) => (window as unknown as Studio).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
+  await openPanel(page, 'recorder');
+}
+
 const host = (page: Page): MetronomeHost => ({
-  toggle: () => page.getByTestId('desktop-metronome-toggle'),
+  toggle: () => page.getByTestId('recorder-click-toggle'),
   supported: async () => (await tool(page, 'metronome_get')).changes?.supported === true,
   enabled: async () => (await tool(page, 'metronome_get')).changes?.enabled === true,
   set: async enabled => {
@@ -42,9 +52,10 @@ const host = (page: Page): MetronomeHost => ({
   reload: async () => {
     await page.reload();
     await apiReady(page);
-    await expect(page.getByTestId('desktop-metronome-toggle')).toBeVisible();
+    await openPanel(page, 'recorder');
+    await expect(page.getByTestId('recorder-click-toggle')).toBeVisible();
   },
-  // An agent's switch reaches the button by the setting's event.
+  // An agent's switch reaches the button by the setting's event (`host.onMetronomeChange`).
   buttonFollowsDoor: true,
   // The test window keeps its size.
   sizes: [],
@@ -58,6 +69,10 @@ test.describe('the metronome on Desktop', () => {
       (await (window as unknown as Studio).electronAPI.binding.getState()).boundProject,
     )).toMatchObject({ kind: 'core', projectId: created.projectId });
 
+    await expect(page.getByTestId('desktop-metronome-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('web-metronome-toggle')).toHaveCount(0);
+    await showRecorderPanel(page);
+
     await exerciseMetronome(page, host(page));
   });
 
@@ -65,6 +80,7 @@ test.describe('the metronome on Desktop', () => {
     // Two restarts of the whole app, each with its own engine.
     const created = await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject());
     expect(created.success).toBe(true);
+    await showRecorderPanel(page);
     test.skip(!(await host(page).supported()), 'this engine has no click to keep');
     expect(await host(page).set(true), 'switched on').toMatchObject({ ok: true });
 
@@ -74,6 +90,7 @@ test.describe('the metronome on Desktop', () => {
       app = next.newApp;
       try {
         await apiReady(next.newPage);
+        await openPanel(next.newPage, 'recorder');
         const again = host(next.newPage);
         await expect.poll(() => again.supported(), 'the new engine is up').toBe(true);
         // `metronome_get` answers with the engine's own state, and the engine is a new process: off unless it was told.

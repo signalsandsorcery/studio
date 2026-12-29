@@ -1,12 +1,16 @@
 import {
   PluginError,
   type AudioInputDevice,
+  type PluginMetronomeState,
   type RecordingInputReady,
   type RecordingTargetInfo,
   type RecordingChunkFinalizedEvent,
   type RecordingEndedEvent,
   type UnsubscribeFn,
 } from '../../../shared/types/plugin-sdk.types';
+import { makeDomainEvent } from '../../../shared/types/domain-events';
+import { DomainEventBus } from '../domain-event-bus';
+import { METRONOME_SETTING_KEY, MetronomeError, getMetronome as readEngineMetronome, setMetronome as writeEngineMetronome } from '../metronome';
 import { onSharedEngineEvent } from '../../../audio-engine/engine-client';
 import type { EngineEvent } from '../../../audio-engine/engine-client';
 import type { PluginHostImplCore } from '../plugin-host-impl';
@@ -325,6 +329,36 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
   async clearRecordingInputClipIndicator(): Promise<void> {
     const engine = await this.getEngine();
     await engine.clearRecordingInputClipIndicator();
+  }
+
+  async getMetronome(): Promise<PluginMetronomeState> {
+    try {
+      return await readEngineMetronome();
+    } catch (err) {
+      throw new PluginError('ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async setMetronome(enabled: boolean): Promise<PluginMetronomeState> {
+    try {
+      const state = await writeEngineMetronome(enabled);
+      DomainEventBus.getInstance().emit(makeDomainEvent('settings:changed', { key: METRONOME_SETTING_KEY }));
+      return state;
+    } catch (err) {
+      if (err instanceof MetronomeError) {
+        const code = err.code === 'INVALID_PARAMS'
+          ? 'VALIDATION_ERROR'
+          : err.code === 'METRONOME_UNAVAILABLE'
+            ? 'NOT_IMPLEMENTED'
+            : 'ENGINE_ERROR';
+        throw new PluginError(code, err.message);
+      }
+      throw new PluginError('ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  onMetronomeChange(_listener: () => void): UnsubscribeFn {
+    return (): void => { /* no-op — main-side has no UI subscribers */ };
   }
   };
 }

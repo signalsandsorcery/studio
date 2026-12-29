@@ -1250,7 +1250,13 @@ button:not(:disabled):active {
     > :not([data-testid="accordion-section-drums"]),
   [data-testid="loop-workstation"][data-mobile-stage="synths"]
     [data-testid="accordion-panel-rail"]
-    > :not([data-testid="accordion-section-synths"]) {
+    > :not([data-testid="accordion-section-synths"]),
+  [data-testid="loop-workstation"][data-mobile-stage="recorder"]
+    [data-testid="accordion-panel-rail"]
+    > :not([data-testid="accordion-section-recorder"]),
+  [data-testid="loop-workstation"][data-mobile-stage="animate"]
+    [data-testid="accordion-panel-rail"]
+    > :not([data-testid="accordion-section-animate"]) {
     display: none;
   }
 
@@ -1260,6 +1266,8 @@ button:not(:disabled):active {
       [data-testid="accordion-section-chords"],
       [data-testid="accordion-section-drums"],
       [data-testid="accordion-section-synths"],
+      [data-testid="accordion-section-recorder"],
+      [data-testid="accordion-section-animate"],
       [data-testid="accordion-section-scenes"]
     )
     > div:first-child {
