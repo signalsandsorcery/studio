@@ -4,6 +4,7 @@ import { loginWithClerk, logoutFromClerk } from '../store/slices/authSlice';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { BrowserDiagnosticsToggle } from './BrowserDiagnosticsToggle';
+import { ArcaneCrest } from './ArcaneSpinner';
 
 const TitleBar: React.FC = () => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -60,13 +61,14 @@ const TitleBar: React.FC = () => {
   };
 
   return (
-    <div className="relative z-40 h-9 w-full max-w-full bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
-      {/* Wordmark - left side */}
+    <div className="relative z-40 h-10 w-full max-w-full bg-gradient-to-b from-[#111822] to-sas-panel border-b border-sas-border/90 text-sas-text flex items-center drag-region shadow-[inset_0_-1px_0_rgba(224,169,88,0.08)]">
+      {/* Crest + Rye Wordmark - left side */}
       <div
-        className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink"
+        className="flex items-center gap-2 px-2.5 sm:px-4 min-w-0 flex-shrink"
         style={{ paddingLeft: isMac && !isBrowserMode ? '80px' : undefined }}
       >
-        <span className="text-sas-text font-mono text-[11px] sm:text-xs font-semibold tracking-[0.08em] sm:tracking-[0.2em] uppercase title-glow truncate">
+        <ArcaneCrest size={18} />
+        <span className="text-sas-text font-display text-[13px] sm:text-[15px] tracking-wide truncate drop-shadow-[0_0_10px_rgba(224,169,88,0.22)]">
           {APP_DISPLAY_NAME}
         </span>
       </div>
@@ -75,18 +77,18 @@ const TitleBar: React.FC = () => {
       <div className="flex-1 min-w-2"></div>
 
       {/* Auth Section - compact indicator */}
-      <div className="flex items-center no-drag relative flex-shrink-0">
+      <div className={`flex items-center no-drag relative flex-shrink-0 ${isBrowserMode ? 'pr-2 sm:pr-3' : 'pr-1'}`}>
         {clerkUser ? (
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
               aria-label="Account menu"
               aria-expanded={showUserMenu}
-              className="flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 rounded-sm hover:bg-sas-panel-alt border border-transparent hover:border-sas-border transition-all"
+              className="flex items-center gap-1.5 min-h-[32px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded hover:bg-sas-panel-alt border border-sas-border/60 hover:border-sas-accent/50 transition-all"
               title={clerkUser.email || undefined}
             >
-              {/* Green dot indicator */}
-              <div className="w-2 h-2 rounded-full bg-sas-accent"></div>
+              {/* Glowing status pip */}
+              <div className="w-2 h-2 rounded-full bg-sas-accent shadow-glow-soft"></div>
               <svg className="w-3 h-3 text-sas-muted" fill="currentColor" viewBox="0 0 20 20">
                 <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
               </svg>
@@ -94,13 +96,13 @@ const TitleBar: React.FC = () => {
 
             {/* User Menu Dropdown */}
             {(showUserMenu || diagnosticsAllowed) && (
-              <div hidden={!showUserMenu} className="absolute right-0 top-full mt-1 w-48 bg-sas-panel border border-sas-border rounded-sm shadow-lg z-50">
-                <div className="p-2 border-b border-sas-border">
+              <div hidden={!showUserMenu} className="absolute right-0 top-full mt-1.5 w-52 sas-modal-frame rounded-md z-50 overflow-hidden">
+                <div className="p-3 border-b border-sas-border/80">
                   <div className="text-[10px] text-sas-muted uppercase tracking-wider">Account</div>
-                  <div className="text-xs text-sas-text font-mono truncate" title={clerkUser.email || undefined}>
+                  <div className="text-xs text-sas-text font-mono truncate mt-0.5" title={clerkUser.email || undefined}>
                     {clerkUser.email}
                   </div>
-                  <div className="text-[10px] text-sas-accent font-mono mt-1">
+                  <div className="inline-block text-[10px] text-sas-brass bg-sas-brass/10 border border-sas-brass/30 px-1.5 py-0.5 rounded font-mono mt-1.5">
                     {clerkUser.plan.toUpperCase()}
                   </div>
                 </div>
@@ -109,13 +111,13 @@ const TitleBar: React.FC = () => {
                     window.electronAPI.shell.openExternal('https://accounts.signalsandsorceryapi.com/user');
                     setShowUserMenu(false);
                   }}
-                  className={`w-full text-left px-3 py-2 text-xs transition-colors font-mono border-b border-sas-border ${
+                  className={`w-full text-left px-3 py-2 text-xs transition-colors font-mono border-b border-sas-border/80 ${
                     clerkUser.plan === 'free'
                       ? 'text-sas-accent hover:text-sas-text hover:bg-sas-panel-alt'
                       : 'text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt'
                   }`}
                 >
-                  {clerkUser.plan === 'free' ? 'Upgrade to Paid' : 'Manage Billing'}
+                  {clerkUser.plan === 'free' ? '✦ Upgrade to Paid' : 'Manage Billing'}
                 </button>
                 {diagnosticsAllowed && (
                   <BrowserDiagnosticsToggle key={clerkUser.id} account={clerkUser.id} visible={showUserMenu} />
@@ -133,7 +135,7 @@ const TitleBar: React.FC = () => {
           <button
             onClick={handleLogin}
             disabled={isAuthenticating}
-            className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-xs font-mono font-semibold uppercase tracking-wider text-sas-accent hover:text-sas-bg border border-sas-accent hover:bg-sas-accent rounded-sm transition-all disabled:opacity-50${
+            className={`h-7 px-2.5 sm:px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-sas-accent hover:text-sas-bg bg-sas-accent/10 hover:bg-sas-accent border border-sas-accent/75 hover:border-sas-accent rounded transition-all disabled:opacity-50 flex items-center justify-center${
               needsLoginAttention ? ' animate-auth-attention' : ''
             }`}
           >

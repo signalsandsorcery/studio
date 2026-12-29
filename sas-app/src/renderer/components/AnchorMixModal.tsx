@@ -15,6 +15,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import {
   ANCHOR_MIX_TARGET_MAX_DB,
   ANCHOR_MIX_TARGET_MIN_DB,
@@ -24,6 +25,8 @@ import {
 } from '../../shared/types/anchor-mix.types';
 import { formatDb, recomputePlanForTarget } from '../../shared/utils/anchor-mix-math';
 import { plainError } from '../../shared/plain-error';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { ArcaneSpinner } from './ArcaneSpinner';
 
 export interface AnchorMixModalProps {
   open: boolean;
@@ -111,11 +114,13 @@ export function AnchorMixModal({
     void measure('', target);
   }, [open, measure]);
 
+  const busy = isMeasuring || isApplying;
+  useModalEscape(open, onClose, busy);
+
   if (!open) return null;
 
   // The live preview: the measured plan re-solved for the current target.
   const plan = basePlan ? recomputePlanForTarget(basePlan, targetPeakDb) : null;
-  const busy = isMeasuring || isApplying;
   const canApply = !busy && !!plan && plan.tracks.length > 0;
 
   const handleAnchorChange = (trackId: string): void => {
@@ -138,12 +143,12 @@ export function AnchorMixModal({
   };
 
   const selectClass =
-    'w-full mb-3 px-2 py-1 text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
-  const labelClass = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
+    'w-full mb-3 px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
+  const labelClass = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4"
+      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={busy ? undefined : onClose}
       role="dialog"
@@ -151,12 +156,26 @@ export function AnchorMixModal({
       aria-label="Anchor mix"
     >
       <div
-        className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-md p-4"
+        className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-5"
         onClick={(e) => e.stopPropagation()}
         data-testid={testIdPrefix}
       >
-        <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Anchor Mix</h2>
-        <p className="text-[11px] text-sas-muted mb-3">
+        <div className="flex items-start justify-between gap-3 mb-1.5">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Headroom &amp; Balance</p>
+            <h2 className="font-display text-base text-sas-text tracking-wide">Anchor Mix</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Dismiss anchor mix"
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-[11px] text-sas-muted mb-3.5 pb-3 border-b border-sas-border/70">
           Every track moves by the same amount, so the balance you have stays exactly as it is.
         </p>
 
@@ -183,7 +202,7 @@ export function AnchorMixModal({
 
         {/* TARGET PEAK */}
         <label className={labelClass}>Target peak</label>
-        <div className="flex gap-1 mb-2" data-testid={`${testIdPrefix}-targets`}>
+        <div className="flex flex-wrap gap-1.5 mb-2.5" data-testid={`${testIdPrefix}-targets`}>
           {ANCHOR_MIX_TARGET_PRESETS.map((db) => (
             <button
               key={db}
@@ -192,7 +211,7 @@ export function AnchorMixModal({
               onClick={() => setTargetPeakDb(db)}
               aria-pressed={targetPeakDb === db}
               data-testid={`${testIdPrefix}-target-option-${Math.abs(db)}`}
-              className={`px-2 py-1 text-xs font-medium rounded-sm border transition-colors disabled:opacity-50 ${
+              className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 text-xs font-medium rounded border transition-colors disabled:opacity-50 ${
                 targetPeakDb === db
                   ? 'bg-sas-accent border-sas-accent text-sas-bg'
                   : 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'
@@ -217,15 +236,18 @@ export function AnchorMixModal({
                 Math.max(ANCHOR_MIX_TARGET_MIN_DB, Math.min(ANCHOR_MIX_TARGET_MAX_DB, next))
               );
             }}
-            className="w-16 px-2 py-1 text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50"
+            className="w-20 min-h-[36px] sm:min-h-0 px-2 py-1 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50"
           />
         </div>
 
         {/* MEASUREMENT + DELTA */}
         {isMeasuring && (
-          <p className="text-[11px] text-sas-muted mb-3" data-testid={`${testIdPrefix}-measuring`}>
-            Measuring… (this bounces one track, so playback stops for a moment)
-          </p>
+          <div className="flex items-center gap-2 mb-3">
+            <ArcaneSpinner size="xs" />
+            <p className="text-[11px] text-sas-muted" data-testid={`${testIdPrefix}-measuring`}>
+              Measuring… (this bounces one track, so playback stops for a moment)
+            </p>
+          </div>
         )}
 
         {plan && !isMeasuring && (
@@ -302,13 +324,13 @@ export function AnchorMixModal({
         )}
 
         {/* ACTIONS */}
-        <div className="flex justify-end gap-2 mt-1">
+        <div className="flex justify-end gap-2 mt-2 pt-3 border-t border-sas-border/70">
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
             data-testid={`${testIdPrefix}-cancel-btn`}
-            className="px-3 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-50"
+            className="min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -317,12 +339,13 @@ export function AnchorMixModal({
             onClick={() => void handleApply()}
             disabled={!canApply}
             data-testid={`${testIdPrefix}-apply-btn`}
-            className={`px-3 py-1 text-xs rounded-sm border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded border transition-colors ${
               canApply
-                ? 'bg-sas-accent border-sas-accent text-sas-bg hover:opacity-90'
-                : 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
+                ? 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent-hover'
+                : 'bg-sas-panel-alt border-sas-border text-sas-muted cursor-not-allowed'
             }`}
           >
+            {isApplying && <ArcaneSpinner size="xs" />}
             {isApplying ? 'Anchoring…' : 'Anchor'}
           </button>
         </div>

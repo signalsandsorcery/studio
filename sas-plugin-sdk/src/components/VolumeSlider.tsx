@@ -105,6 +105,8 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
     onChange(localValue);
   }, [localValue, onChange]);
 
+  const pct = Math.round(Math.max(0, Math.min(1, localValue)) * 100);
+
   return (
     <div
       // h-3 must match the thumb size below: the 12px thumb overhangs the 6px
@@ -127,6 +129,9 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
         onTouchStart={handleMouseDown}
         onTouchEnd={handleMouseUp}
         disabled={disabled}
+        style={{
+          background: `linear-gradient(to right, var(--sas-accent, #E0A958) 0%, var(--sas-accent, #E0A958) ${pct}%, #374151 ${pct}%, #374151 100%)`,
+        }}
         className={`
           w-full h-1.5 rounded-full appearance-none cursor-pointer
           bg-gray-700

@@ -188,7 +188,7 @@ export const CliIntegrationSection: React.FC = () => {
 
   if (!IS_MAC && !IS_WINDOWS) {
     return (
-      <div className="text-xs text-gray-400">
+      <div className="text-xs text-sas-muted leading-relaxed">
         On Linux the <code>sas</code> command comes with the .deb package. You can also drive{' '}
         {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
         or MCP (<code>localhost:19100/sse</code>).
@@ -200,7 +200,7 @@ export const CliIntegrationSection: React.FC = () => {
   const state = status?.state;
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-sas-muted leading-relaxed">
         The <code>sas</code> command lets you drive {APP_DISPLAY_NAME} from any
         terminal. {IS_WINDOWS ? 'Installing puts it on your own PATH; it runs' : 'Installing adds a small wrapper that runs the CLI'} through
         this app — <span className="italic">no Node.js required</span>.
@@ -214,7 +214,7 @@ export const CliIntegrationSection: React.FC = () => {
             type="button"
             disabled={busy}
             onClick={() => runSystemInstall('Install')}
-            className="px-3 py-1.5 text-xs font-medium bg-primary hover:bg-primary-dark text-white rounded disabled:opacity-50"
+            className="px-3 py-1.5 text-xs font-mono font-semibold bg-sas-accent hover:bg-sas-accent-hover text-sas-bg rounded disabled:opacity-50 transition-colors"
           >
             {busy ? 'Installing…' : IS_WINDOWS ? 'Install CLI' : 'Install CLI (admin required)'}
           </button>
@@ -225,7 +225,7 @@ export const CliIntegrationSection: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={runUserLocalInstall}
-              className="px-3 py-1.5 text-xs font-medium bg-primary hover:bg-primary-dark text-white rounded disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-mono font-semibold bg-sas-accent hover:bg-sas-accent-hover text-sas-bg rounded disabled:opacity-50 transition-colors"
             >
               {busy ? 'Installing…' : 'Install for just my account (no admin)'}
             </button>
@@ -233,7 +233,7 @@ export const CliIntegrationSection: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={() => runSystemInstall('Install')}
-              className="px-3 py-1.5 text-xs font-medium bg-gray-700 hover:bg-gray-600 text-white rounded disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-mono bg-sas-panel-alt border border-sas-border hover:border-sas-accent text-sas-text rounded disabled:opacity-50 transition-colors"
             >
               Retry with admin
             </button>
@@ -245,7 +245,7 @@ export const CliIntegrationSection: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={() => runSystemInstall('Reinstall')}
-              className="px-3 py-1.5 text-xs font-medium bg-gray-700 hover:bg-gray-600 text-white rounded disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-mono bg-sas-panel-alt border border-sas-border hover:border-sas-accent text-sas-text rounded disabled:opacity-50 transition-colors"
             >
               {busy ? 'Working…' : 'Reinstall'}
             </button>
@@ -253,7 +253,7 @@ export const CliIntegrationSection: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={runUninstall}
-              className="px-3 py-1.5 text-xs font-medium bg-red-700 hover:bg-red-600 text-white rounded disabled:opacity-50"
+              className="px-3 py-1.5 text-xs font-mono bg-sas-danger/15 border border-sas-danger/50 hover:bg-sas-danger hover:text-sas-bg text-sas-danger rounded disabled:opacity-50 transition-colors"
             >
               {busy ? 'Working…' : 'Uninstall'}
             </button>
@@ -264,13 +264,13 @@ export const CliIntegrationSection: React.FC = () => {
             type="button"
             disabled={busy}
             onClick={() => runSystemInstall('Reinstall')}
-            className="px-3 py-1.5 text-xs font-medium bg-yellow-600 hover:bg-yellow-500 text-white rounded disabled:opacity-50"
+            className="px-3 py-1.5 text-xs font-mono font-semibold bg-sas-brass hover:bg-sas-brass-soft text-sas-bg rounded disabled:opacity-50 transition-colors"
           >
             {busy ? 'Working…' : 'Reinstall'}
           </button>
         )}
         {state === 'foreign' && (
-          <span className="text-xs text-gray-400 italic">
+          <span className="text-xs text-sas-muted italic">
             Nothing to do here — remove the other <code>sas</code> first.
           </span>
         )}
@@ -280,10 +280,10 @@ export const CliIntegrationSection: React.FC = () => {
         <div
           className={`text-xs px-3 py-2 rounded border whitespace-pre-line ${
             message.tone === 'ok'
-              ? 'border-green-600/40 bg-green-900/20 text-green-200'
+              ? 'border-sas-accent/40 bg-sas-accent/10 text-sas-accent'
               : message.tone === 'error'
-                ? 'border-red-600/40 bg-red-900/20 text-red-200'
-                : 'border-blue-600/40 bg-blue-900/20 text-blue-200'
+                ? 'border-sas-danger/40 bg-sas-danger/10 text-red-200'
+                : 'border-sas-brass/40 bg-sas-brass/10 text-amber-200'
           }`}
         >
           {message.text}
@@ -295,31 +295,31 @@ export const CliIntegrationSection: React.FC = () => {
 
 const StatusLine: React.FC<{ status: CliStatus | null }> = ({ status }) => {
   if (!status) {
-    return <p className="text-xs text-gray-500 italic">Checking…</p>;
+    return <p className="text-xs text-sas-muted italic">Checking…</p>;
   }
   switch (status.state) {
     case 'not-installed':
       return (
-        <p className="text-xs text-gray-400">
-          Status: <span className="text-gray-200">not installed</span>
+        <p className="text-xs text-sas-muted">
+          Status: <span className="text-sas-text">not installed</span>
         </p>
       );
     case 'installed':
       return (
-        <div className="text-xs text-gray-400">
+        <div className="text-xs text-sas-muted">
           <p>
-            Status: <span className="text-green-400">installed</span>
-            {status.version ? <span className="ml-1 text-gray-500">({status.version})</span> : null}
-            <span className="ml-1 text-gray-500">· {status.location === 'system' ? 'system-wide' : 'user-local'}</span>
+            Status: <span className="text-sas-accent font-medium">installed</span>
+            {status.version ? <span className="ml-1 text-sas-muted">({status.version})</span> : null}
+            <span className="ml-1 text-sas-muted">· {status.location === 'system' ? 'system-wide' : 'user-local'}</span>
           </p>
           {status.hiddenBy && (
-            <p className="mt-1 text-yellow-300">
+            <p className="mt-1 text-sas-brass">
               Another program has a command of this name, and it runs first: <code>{status.hiddenBy}</code>. The full path of
               this one is <code>{status.installedAt}</code>.
             </p>
           )}
           {status.requiresPathManualAdd && (
-            <p className="mt-1 text-yellow-300">
+            <p className="mt-1 text-sas-brass">
               Note: <code>~/.local/bin</code> isn&apos;t on PATH by default. Invoke by full
               path, or add <code>export PATH=&quot;$HOME/.local/bin:$PATH&quot;</code> to your shell profile.
             </p>
@@ -328,7 +328,7 @@ const StatusLine: React.FC<{ status: CliStatus | null }> = ({ status }) => {
       );
     case 'stale':
       return (
-        <p className="text-xs text-yellow-400">
+        <p className="text-xs text-sas-brass">
           Status: stale — {reasonLabel(status.reason)}.{' '}
           {status.reason === 'cli-entry-unavailable'
             ? `Update or reinstall ${APP_DISPLAY_NAME}, then reinstall the CLI.`
@@ -337,7 +337,7 @@ const StatusLine: React.FC<{ status: CliStatus | null }> = ({ status }) => {
       );
     case 'foreign':
       return (
-        <p className="text-xs text-red-400">
+        <p className="text-xs text-sas-danger">
           Status: <code>/usr/local/bin/sas</code> is managed by {status.owner}. Remove it first.
         </p>
       );

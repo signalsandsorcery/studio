@@ -2463,7 +2463,10 @@ export function DrumGeneratorPanel({
     // the always-clickable "Import" header button stays reachable in the
     // no-contract state (the common "import a drum into a brand-new scene" case).
     return (
-      <div data-testid="no-contract-placeholder-drum" className="flex items-center justify-center py-8">
+      <div
+        data-testid="no-contract-placeholder-drum"
+        className="mx-1 my-2 py-7 px-4 rounded-lg border border-dashed border-sas-border/80 bg-sas-panel-alt/40 flex flex-col items-center justify-center gap-2.5"
+      >
         {host.listImportableTracks && (
           <ImportTrackModal
             host={host}
@@ -2474,9 +2477,13 @@ export function DrumGeneratorPanel({
             testIdPrefix="drums-import"
           />
         )}
+        <svg className="w-6 h-6 text-sas-brass/75" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2.5" />
+          <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+        </svg>
         <button
           onClick={() => onOpenContract?.()}
-          className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
+          className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
           Generate a Contract
         </button>
@@ -2672,6 +2679,38 @@ export function DrumGeneratorPanel({
               onDelete={() => handleFadeDelete(fade)}
             />
           ))}
+          {tracks.length === 0 && resolvedCrossfadePairs.length === 0 && resolvedFades.length === 0 ? (
+            <div
+              data-testid="mobile-empty-drums-card"
+              className="sm:hidden sas-modal-frame rounded-xl border border-sas-border bg-sas-panel-alt/80 p-5 text-center space-y-3.5 shadow-lg"
+            >
+              <div className="space-y-1.5 flex flex-col items-center">
+                <svg className="w-6 h-6 text-sas-brass/80 mb-0.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2.5" />
+                  <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.16" />
+                </svg>
+                <div className="font-display tracking-wide text-base text-sas-text">No drum layers yet</div>
+                <div className="text-xs text-sas-muted leading-relaxed max-w-xs">
+                  Add kicks, hi-hats, snares, or percussion — one focused layer at a time.
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="mobile-empty-add-drum-button"
+                disabled={isAddingTrack}
+                onClick={() => {
+                  if (needsContract) {
+                    onOpenContract?.();
+                    return;
+                  }
+                  void handleAddTrack();
+                }}
+                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(224,169,88,0.18)] active:scale-[0.99] transition-all disabled:opacity-50"
+              >
+                + Add Drum Layer
+              </button>
+            </div>
+          ) : null}
           {tracks.map((track: DrumTrackState, index: number) =>
             crossfadeMemberDbIds.has(track.handle.dbId) || fadeMemberDbIds.has(track.handle.dbId)
               ? null

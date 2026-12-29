@@ -28,18 +28,18 @@ export const UnreadableProjectNotice: React.FC = () => {
   };
   return (
     <div role="alert" data-testid="unreadable-project"
-      className="fixed top-14 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] rounded border border-red-500/70 bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
-      <div className="font-semibold">{found.left ? 'Some of this project could not be read' : "This project can't be read"}</div>
-      <p className="mt-1 text-sas-muted">
+      className="fixed top-14 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] sas-modal-frame rounded-md border border-sas-danger/70 bg-sas-panel text-sas-text px-3.5 py-2.5 shadow-2xl text-xs">
+      <div className="font-display tracking-wide text-sm text-sas-text">{found.left ? 'Some of this project could not be read' : "This project can't be read"}</div>
+      <p className="mt-1 text-sas-muted leading-relaxed">
         {found.left
           ? 'You see it as it was at its last save. The newer data was kept.'
           : 'Nothing was saved over it. Download its data, then open another project or start a new one.'}
       </p>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2.5 flex gap-2">
         {found.text && (
-          <button type="button" onClick={download} className="min-h-[36px] sm:min-h-0 px-2 py-1 rounded border border-sas-border">Download its data</button>
+          <button type="button" onClick={download} className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded border border-sas-border hover:border-sas-accent transition-colors">Download its data</button>
         )}
-        <button type="button" onClick={() => setFound(null)} className="min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-sas-muted">Hide</button>
+        <button type="button" onClick={() => setFound(null)} className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded text-sas-muted hover:text-sas-text transition-colors">Hide</button>
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import { getStemModelSetup, StemModelStep } from '../components/SetupWizard/Stem
 import { CompleteStep } from '../components/SetupWizard/CompleteStep';
 import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { ArcaneCrest, ArcaneSpinner } from '../components/ArcaneSpinner';
 
 function surgeRequirementMet(status: { installed: boolean; pluginsDisabled?: boolean; loadable?: boolean; error?: string }, linux: boolean): boolean {
   return status.pluginsDisabled === true ||
@@ -241,9 +242,9 @@ const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ onComplete }) => {
   if (isLoading) {
     return (
       <div className="min-h-full bg-sas-bg flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-sas-accent border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-sas-muted">Loading setup wizard...</p>
+        <div className="text-center flex flex-col items-center">
+          <ArcaneSpinner size="lg" className="mb-4" />
+          <p className="text-sm text-sas-muted tracking-wide">Loading setup wizard...</p>
         </div>
       </div>
     );
@@ -292,48 +293,57 @@ const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ onComplete }) => {
       style={wizardBgStyle}
     >
       {/* Progress bar */}
-      <div className="h-1 bg-sas-panel-alt">
+      <div className="h-1 bg-sas-panel-alt overflow-hidden">
         <div
-          className="h-full bg-sas-accent transition-all duration-500 ease-out"
-          style={{ width: `${progress}%` }}
+          className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-500 ease-out"
+          style={{ transform: `scaleX(${Math.max(0, Math.min(100, progress)) / 100})` }}
         />
       </div>
 
-      {/* Step indicator */}
+      {/* Step constellation indicator */}
       <div className="flex justify-center pt-6 pb-2">
-        <div className="flex items-center gap-2">
-          {steps.slice(1, -1).map((step, index) => (
-            <React.Fragment key={step}>
-              {index > 0 && (
-                <div className={`w-8 h-0.5 ${
-                  currentIndex > index + 1 ? 'bg-sas-accent' : 'bg-sas-border'
-                }`} />
-              )}
-              <div
-                className={`w-2.5 h-2.5 rounded-full transition-colors ${
-                  currentIndex > index + 1
-                    ? 'bg-sas-accent'
-                    : currentIndex === index + 1
-                    ? 'bg-sas-accent ring-2 ring-sas-accent/30'
-                    : 'bg-sas-border'
-                }`}
-              />
-            </React.Fragment>
-          ))}
+        <div className="flex items-center gap-2.5">
+          {steps.slice(1, -1).map((step, index) => {
+            const isPast = currentIndex > index + 1;
+            const isCurrent = currentIndex === index + 1;
+            return (
+              <React.Fragment key={step}>
+                {index > 0 && (
+                  <div
+                    className={`w-10 h-px transition-colors duration-300 ${
+                      isPast
+                        ? 'bg-gradient-to-r from-sas-brass/70 to-sas-accent'
+                        : 'bg-sas-border'
+                    }`}
+                  />
+                )}
+                <div
+                  className={`w-2.5 h-2.5 rotate-45 border transition-all duration-300 ${
+                    isPast
+                      ? 'bg-sas-accent border-sas-accent shadow-[0_0_8px_rgba(125,227,180,0.45)]'
+                      : isCurrent
+                      ? 'bg-sas-brass border-sas-brass ring-4 ring-sas-brass/20 shadow-[0_0_10px_rgba(224,169,88,0.45)]'
+                      : 'bg-sas-panel-alt border-sas-border'
+                  }`}
+                />
+              </React.Fragment>
+            );
+          })}
         </div>
       </div>
 
       {/* Main content */}
       <div className="flex-1 flex items-center justify-center p-4">
-        <div className="w-full max-w-2xl bg-sas-panel border border-sas-border rounded-lg shadow-xl">
+        <div className="sas-modal-frame w-full max-w-2xl bg-sas-panel border border-sas-border rounded-lg shadow-2xl">
           {renderStep()}
         </div>
       </div>
 
       {/* Footer */}
-      <div className="text-center pb-4">
-        <p className="text-xs text-sas-muted">
-          {APP_DISPLAY_NAME} • Generative Audio Workstation
+      <div className="text-center pb-5">
+        <p className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.16em] text-sas-muted/80">
+          <ArcaneCrest size={13} />
+          <span>{APP_DISPLAY_NAME} • Generative Audio Workstation</span>
         </p>
       </div>
     </div>

@@ -26,6 +26,7 @@ import { AuthExpiryGuard } from './components/AuthExpiryGuard';
 import { AudioRoutingProvider } from './contexts/AudioRoutingContext';
 import { EngineProvider, useEngine } from './contexts/EngineContext';
 import { ProjectLoadingOverlay } from './components/ProjectLoadingOverlay';
+import { ArcaneSpinner } from './components/ArcaneSpinner';
 // Initialize test query handler for HTTP endpoint testing
 import { CommandLayer } from './commands/AgentCursorOverlay';
 
@@ -184,9 +185,9 @@ function App() {
   if (setupComplete === null) {
     return (
       <div className="h-screen h-[100dvh] w-full max-w-full overflow-x-hidden flex items-center justify-center bg-sas-bg">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-sas-accent border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-sas-muted">Loading...</p>
+        <div className="text-center px-6 py-5">
+          <ArcaneSpinner size="lg" className="mx-auto mb-4" />
+          <p className="text-xs font-mono uppercase tracking-[0.2em] text-sas-muted">Loading...</p>
         </div>
       </div>
     );

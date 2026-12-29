@@ -36,6 +36,8 @@ export interface UseAccordionStateReturn {
   toggleSection: (sectionId: AccordionSectionId) => void;
   /** Open a section and close the others in its group. A section that is already open stays open. */
   openSection: (sectionId: AccordionSectionId) => void;
+  /** Expand a set of sections simultaneously (e.g. Contract + Drums + Synths after contract generation), closing unrelated sections in their group. */
+  expandSectionsTogether: (sectionIds: AccordionSectionId[]) => void;
   /** Expand all sections */
   expandAll: () => void;
   /** Collapse all sections */
@@ -201,6 +203,25 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
     });
   }, [mutuallyExclusiveGroups]);
 
+  const expandSectionsTogether = useCallback((sectionIds: AccordionSectionId[]): void => {
+    if (sectionIds.length === 0) return;
+    setExpandedSections((prev) => {
+      const keep = new Set(sectionIds);
+      const next = { ...prev };
+      for (const group of mutuallyExclusiveGroups ?? []) {
+        if (group.some((id) => keep.has(id))) {
+          for (const id of group) {
+            next[id] = keep.has(id);
+          }
+        }
+      }
+      for (const id of sectionIds) {
+        next[id] = true;
+      }
+      return next;
+    });
+  }, [mutuallyExclusiveGroups]);
+
   /**
    * Set expanded state for a specific section
    */
@@ -262,6 +283,7 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
     expandedSections,
     toggleSection,
     openSection,
+    expandSectionsTogether,
     expandAll,
     collapseAll,
     isExpanded,

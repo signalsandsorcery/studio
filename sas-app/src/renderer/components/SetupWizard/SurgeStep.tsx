@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { CheckCircle, Download, Loader2, Music, AlertCircle } from 'lucide-react';
+import { CheckCircle, Download, AlertCircle } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneSpinner } from '../ArcaneSpinner';
+import { ArcaneSynthIcon } from '../ArcaneIcons';
 
 interface InstallProgressData {
   message: string;
@@ -151,17 +153,17 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
   if (ready && !surge.checking && !surge.installing) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/35 rounded-full">
           <CheckCircle className="w-12 h-12 text-sas-accent" />
         </div>
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Your sound engine is ready!
         </h2>
         <p className="text-sas-muted mb-4">
           Surge XT is installed and ready to create amazing sounds.
         </p>
-        <div className="flex items-center gap-2 text-sas-accent">
-          <Loader2 className="w-4 h-4 animate-spin" />
+        <div className="flex items-center gap-2.5 text-sas-accent">
+          <ArcaneSpinner size="xs" />
           <span className="text-sm">Moving to next step...</span>
         </div>
       </div>
@@ -172,7 +174,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
     const needsVerification = checkProblem || surge.installed;
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8 py-8">
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           {needsVerification ? 'Verify Surge XT' : 'Install Surge XT'}
         </h2>
         {checkProblem ? (
@@ -183,13 +185,13 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
           <>
             <ol className="list-decimal list-inside text-left space-y-3 mb-4 max-w-lg text-sas-muted">
               <li>
-                <button className="text-sas-accent underline" onClick={() => void openLinuxDownload()}>
+                <button className="text-sas-accent underline hover:text-sas-accent-hover" onClick={() => void openLinuxDownload()}>
                   Download Surge XT 1.3.4 for Ubuntu (x86-64)
                 </button>
                 <p>Choose the Linux .deb, including when Studio runs as an AppImage.</p>
               </li>
               <li>
-                <button className="text-sas-accent underline" disabled={surge.installing || checkingAgain} onClick={handleInstall}>
+                <button className="text-sas-accent underline hover:text-sas-accent-hover" disabled={surge.installing || checkingAgain} onClick={handleInstall}>
                   Open Package Installer
                 </button>
                 <p>Select the downloaded .deb and finish installing it. If you cancel or the installer does not open, try again or open the .deb in Ubuntu’s package manager.</p>
@@ -203,7 +205,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
         )}
         {installError ? <p role="alert" className="text-sas-danger mb-4">{installError}</p> :
           installProgress && <p role="status" className="text-sas-muted mb-4">{installProgress}</p>}
-        <button className="px-6 py-3 bg-sas-accent text-sas-bg rounded-lg" disabled={surge.installing || checkingAgain} onClick={() => void checkLinuxAgain()}>
+        <button className="px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover transition-colors disabled:opacity-50" disabled={surge.installing || checkingAgain} onClick={() => void checkLinuxAgain()}>
           {checkingAgain ? 'Checking…' : 'Check Again'}
         </button>
       </div>
@@ -214,12 +216,12 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
   if (surge.installing) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8 py-8">
-        {/* Icon */}
-        <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
-          <Music className="w-12 h-12 text-sas-accent" />
+        {/* Bespoke Synth Oscillator Medallion */}
+        <div className="mb-6 p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(125,227,180,0.14)]">
+          <ArcaneSynthIcon size={52} />
         </div>
 
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Installing your sound engine...
         </h2>
 
@@ -228,10 +230,10 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
         </p>
 
         {/* Progress indicator */}
-        <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full">
+        <div className="bg-sas-panel-alt border border-sas-border rounded-md p-4 max-w-md w-full">
           <div className="flex items-center gap-3">
-            <Loader2 className="w-5 h-5 text-sas-accent animate-spin flex-shrink-0" />
-            <p className="text-sm text-sas-text">{installProgress || 'Preparing download...'}</p>
+            <ArcaneSpinner size="sm" />
+            <p className="text-sm text-sas-text text-left">{installProgress || 'Preparing download...'}</p>
           </div>
         </div>
 
@@ -240,8 +242,8 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
         </p>
 
         {/* Password note */}
-        <div className="mt-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 max-w-md">
-          <p className="text-sm text-yellow-500">
+        <div className="mt-4 bg-sas-brass/10 border border-sas-brass/35 rounded-md p-3 max-w-md">
+          <p className="text-sm text-sas-brass">
             <span className="font-semibold">Note:</span> Your Mac may ask for your password to complete the installation.
           </p>
         </div>
@@ -253,11 +255,11 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
   if (installError) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-danger/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-danger/15 border border-sas-danger/35 rounded-full">
           <AlertCircle className="w-12 h-12 text-sas-danger" />
         </div>
 
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Hmm, something went wrong
         </h2>
 
@@ -265,13 +267,13 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
           Don&apos;t worry - this happens sometimes. Let&apos;s try again!
         </p>
 
-        <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-lg p-4 max-w-md mb-6">
+        <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-md p-4 max-w-md mb-6">
           <p className="text-sm text-sas-danger">{installError}</p>
         </div>
 
         <button
           onClick={handleRetry}
-          className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors mb-4"
+          className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover transition-colors mb-4"
         >
           Try Again
         </button>
@@ -280,7 +282,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
           href="https://surge-synthesizer.github.io/"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-sm text-sas-accent hover:text-sas-accent-soft"
+          className="text-sm text-sas-accent hover:text-sas-accent-hover underline underline-offset-2"
         >
           Or download manually from surge-synthesizer.github.io
         </a>
@@ -291,13 +293,13 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
   // Not installed state - show install button
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-      {/* Icon */}
-      <div className="mb-6 p-4 bg-sas-panel-alt border border-sas-border rounded-full">
-        <Music className="w-12 h-12 text-sas-accent" />
+      {/* Bespoke Synth Oscillator Medallion */}
+      <div className="mb-6 p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(224,169,88,0.12)]">
+        <ArcaneSynthIcon size={52} />
       </div>
 
       {/* Headline */}
-      <h2 className="text-2xl font-bold text-sas-text mb-3">
+      <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
         Now let&apos;s add your sound engine
       </h2>
 
@@ -309,7 +311,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
       {/* Install button */}
       <button
         onClick={handleInstall}
-        className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors mb-4"
+        className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(125,227,180,0.16)] transition-all mb-4"
       >
         <Download className="w-5 h-5" />
         Install Sound Engine

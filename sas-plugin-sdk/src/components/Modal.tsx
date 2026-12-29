@@ -69,15 +69,25 @@ export function Modal({
     };
   }, [open, initialFocusRef]);
 
-  // Escape closes; Tab goes round inside.
+  // Escape closes; Tab goes round inside. Also honor the app's global `closeModals`
+  // custom event dispatched when global keyboard shortcuts intercept Escape.
   useEffect(() => {
     if (!open) return undefined;
+    let closedThisTurn = false;
+    const closeOnce = (): void => {
+      if (closedThisTurn) return;
+      closedThisTurn = true;
+      onClose();
+      queueMicrotask(() => {
+        closedThisTurn = false;
+      });
+    };
     const onKey = (e: KeyboardEvent): void => {
       // An input method's own Escape drops a word. Safari says so by the key code alone.
       if (e.isComposing || e.keyCode === 229) return;
       if (closeOnEscape && e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        closeOnce();
       }
       const overlay = overlayRef.current;
       if (e.key !== 'Tab' || !overlay) return;
@@ -89,8 +99,15 @@ export function Modal({
       e.preventDefault();
       (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onCloseModals = (): void => {
+      if (closeOnEscape) closeOnce();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('closeModals', onCloseModals);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('closeModals', onCloseModals);
+    };
   }, [open, onClose, closeOnEscape]);
 
   if (!open) return null;
@@ -98,7 +115,7 @@ export function Modal({
   return createPortal(
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/60"
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 sas-modal-backdrop p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={closeOnBackdrop ? onClose : undefined}
     >

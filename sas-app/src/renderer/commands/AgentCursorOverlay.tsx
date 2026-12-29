@@ -23,9 +23,9 @@ export const AgentCursorOverlay: React.FC<{ store?: CursorStore }> = ({ store = 
             top: state.highlight.y - 3,
             width: state.highlight.width + 6,
             height: state.highlight.height + 6,
-            border: '2px solid #6AF2C5',
+            border: '2px solid #E0A958',
             borderRadius: 4,
-            boxShadow: '0 0 12px rgba(106, 242, 197, 0.45)',
+            boxShadow: '0 0 12px rgba(224, 169, 88, 0.45)',
             transition: `all ${glide} ease-out`,
           }}
         />
@@ -36,7 +36,7 @@ export const AgentCursorOverlay: React.FC<{ store?: CursorStore }> = ({ store = 
         style={{ position: 'fixed', left: state.x, top: state.y, transition: `left ${glide} ease-out, top ${glide} ease-out` }}
       >
         <svg width="18" height="22" viewBox="0 0 18 22" style={{ display: 'block' }}>
-          <path d="M1 1 L1 18 L6 13.5 L9.5 21 L12.5 19.6 L9 12.5 L16 12.5 Z" fill="#6AF2C5" stroke="#0b0f14" strokeWidth="1.2" />
+          <path d="M1 1 L1 18 L6 13.5 L9.5 21 L12.5 19.6 L9 12.5 L16 12.5 Z" fill="#E0A958" stroke="#0b0f14" strokeWidth="1.2" />
         </svg>
         {(state.label || state.actor) && (
           <div
@@ -48,8 +48,8 @@ export const AgentCursorOverlay: React.FC<{ store?: CursorStore }> = ({ store = 
               fontSize: 11,
               whiteSpace: 'nowrap',
               background: 'rgba(11, 15, 20, 0.9)',
-              color: '#6AF2C5',
-              border: '1px solid rgba(106, 242, 197, 0.5)',
+              color: '#E0A958',
+              border: '1px solid rgba(224, 169, 88, 0.5)',
               borderRadius: 3,
             }}
           >

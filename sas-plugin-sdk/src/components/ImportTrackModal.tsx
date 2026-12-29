@@ -66,7 +66,7 @@ export function ImportTrackModal({
   return (
     <Modal open={open} onClose={onClose} testIdPrefix={testIdPrefix}>
       <div
-        className="w-[420px] max-h-[70vh] overflow-hidden flex flex-col rounded-md border border-sas-border bg-sas-panel shadow-xl"
+        className="w-[440px] max-w-[92vw] max-h-[75vh] sas-modal-frame overflow-hidden flex flex-col rounded-lg border border-sas-border bg-sas-panel shadow-2xl"
         onClick={(e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation()}
         data-testid={`${testIdPrefix}-modal`}
       >
@@ -82,7 +82,7 @@ export function ImportTrackModal({
           testIdPrefix={testIdPrefix}
           headerRight={
             <button
-              className="text-sas-muted hover:text-sas-accent text-sm"
+              className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 ml-2 flex-shrink-0 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors text-sm leading-none"
               onClick={onClose}
               data-testid={`${testIdPrefix}-close`}
               aria-label="Close"

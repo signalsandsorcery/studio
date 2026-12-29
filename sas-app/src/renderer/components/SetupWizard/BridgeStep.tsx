@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, Loader2, Zap, AlertCircle } from 'lucide-react';
+import { CheckCircle, AlertCircle } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneSpinner } from '../ArcaneSpinner';
+import { ArcanePresetsIcon } from '../ArcaneIcons';
 
 type InstallPhase = 'idle' | 'installing' | 'complete' | 'error';
 
@@ -82,8 +84,8 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
   if (stillChecking) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <Loader2 className="w-12 h-12 text-sas-accent animate-spin mb-6" />
-        <h2 className="text-xl font-bold text-sas-text">
+        <ArcaneSpinner size="lg" className="mb-6" />
+        <h2 className="font-display text-xl text-sas-text tracking-wide">
           Checking installation status...
         </h2>
       </div>
@@ -94,17 +96,17 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
   if (presetsInstalled) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/35 rounded-full">
           <CheckCircle className="w-12 h-12 text-sas-accent" />
         </div>
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Sound presets are ready!
         </h2>
         <p className="text-sas-muted mb-4">
           All components are installed and configured.
         </p>
-        <div className="flex items-center gap-2 text-sas-accent">
-          <Loader2 className="w-4 h-4 animate-spin" />
+        <div className="flex items-center gap-2.5 text-sas-accent">
+          <ArcaneSpinner size="xs" />
           <span className="text-sm">Moving to next step...</span>
         </div>
       </div>
@@ -115,11 +117,11 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
   if (installPhase === 'error') {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-danger/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-danger/15 border border-sas-danger/35 rounded-full">
           <AlertCircle className="w-12 h-12 text-sas-danger" />
         </div>
 
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Something went wrong
         </h2>
 
@@ -128,14 +130,14 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
         </p>
 
         {installError && (
-          <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-lg p-4 max-w-md mb-6 text-left">
+          <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-md p-4 max-w-md mb-6 text-left">
             <pre className="text-sm text-sas-danger whitespace-pre-wrap">{installError}</pre>
           </div>
         )}
 
         <button
           onClick={handleRetry}
-          className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors"
+          className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover transition-colors"
         >
           Try Again
         </button>
@@ -146,14 +148,14 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
   // Installing state
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-      {/* Animated icon */}
+      {/* Bespoke Grimoire Presets Medallion */}
       <div className="mb-6 relative">
-        <div className="p-4 bg-sas-accent/20 rounded-full animate-pulse">
-          <Zap className="w-12 h-12 text-sas-accent" />
+        <div className="p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(125,227,180,0.14)]">
+          <ArcanePresetsIcon size={52} />
         </div>
       </div>
 
-      <h2 className="text-2xl font-bold text-sas-text mb-3">
+      <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
         Installing sound presets...
       </h2>
 
@@ -162,9 +164,9 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
       </p>
 
       {/* Progress indicator */}
-      <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full">
+      <div className="bg-sas-panel-alt border border-sas-border rounded-md p-4 max-w-md w-full">
         <div className="flex items-center gap-3">
-          <Loader2 className="w-5 h-5 text-sas-accent animate-spin flex-shrink-0" />
+          <ArcaneSpinner size="sm" />
           <span className="text-sm text-sas-text">
             Installing Surge XT presets...
           </span>

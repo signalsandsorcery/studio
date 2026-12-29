@@ -79,7 +79,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'connected': return 'bg-sas-accent';
+      case 'connected': return 'bg-sas-jade';
       case 'connecting': return 'bg-yellow-500 animate-notice';
       case 'error': return 'bg-sas-danger';
       default: return 'bg-sas-muted';
@@ -124,7 +124,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
         data-testid="connection-status-pill"
         className={`flex items-center space-x-1.5 sm:space-x-2 px-2 sm:px-3 py-1 rounded-sm text-xs font-mono whitespace-nowrap ${
           isFlashing ? 'bg-sas-danger text-sas-bg animate-pulse' :
-          allConnected ? 'bg-sas-panel-alt border border-sas-accent/50 text-sas-accent' :
+          allConnected ? 'bg-sas-panel-alt border border-sas-jade/40 text-sas-jade' :
           hasError ? 'bg-sas-panel-alt border border-sas-danger/50 text-sas-danger' :
           'bg-sas-panel-alt border border-yellow-500/50 text-yellow-500'
         } hover:opacity-80 transition-all duration-200`}
@@ -151,9 +151,9 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
 
       {/* Detailed status panel */}
       {showDetails && (
-        <div className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-1rem)] bg-sas-panel rounded-sm shadow-lg border border-sas-border z-50 font-mono">
+        <div className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-1rem)] sas-modal-frame rounded-md z-50 font-mono">
           <div className="p-4">
-            <h3 className="font-semibold text-sas-text text-xs uppercase tracking-wider mb-3">Connection Status</h3>
+            <h3 className="font-display text-sas-text text-sm tracking-wide mb-3 pb-2 border-b border-sas-border/80">Connection Status</h3>
             
             {/* Gateway Authentication Status */}
             <div className="mb-3 pb-3 border-b border-sas-border">

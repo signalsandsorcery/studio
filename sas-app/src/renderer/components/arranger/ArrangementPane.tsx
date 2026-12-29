@@ -40,6 +40,7 @@ import { isComposingKey, isTextField } from '../../services/edit-command-router'
 import { useCommandTarget } from '../../commands/registry';
 import { useSceneLevels } from '../scene-level/useSceneLevels';
 import { withSceneLevelBadges } from '../scene-level/scene-level-badges';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 
 export interface ArrangementPaneProps {
   boundProjectId: string | null;
@@ -85,8 +86,8 @@ const THEME: Partial<ArrangerTheme> = {
   text: '#AAB8C7',
   textMuted: '#6B7A8C',
   textStrong: '#F7FFFB',
-  accent: '#6AF2C5',
-  playhead: '#6AF2C5',
+  accent: '#E0A958',
+  playhead: '#E0A958',
 };
 /** Rows a finger can hit, and a narrower column of names. */
 const FINGER_THEME: Partial<ArrangerTheme> = { ...THEME, rowHeight: 40, groupHeight: 30, rulerHeight: 28, stripHeight: 40, gutterWidth: 112 };
@@ -628,12 +629,26 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   );
 };
 
-const Empty: React.FC<{ text: string; children?: React.ReactNode }> = ({ text, children }) => (
-  <div className="flex-1 flex flex-col items-center justify-center gap-2 text-[12px] text-sas-muted" data-testid="arrangement-empty">
-    <span>{text}</span>
-    {children}
-  </div>
-);
+const Empty: React.FC<{ text: string; children?: React.ReactNode }> = ({ text, children }) => {
+  const isLoading = /^loading\b/i.test(text);
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center p-4 text-[12px] text-sas-muted" data-testid="arrangement-empty">
+      <div className="sas-modal-frame rounded-lg px-6 py-5 max-w-md w-full text-center flex flex-col items-center gap-2.5">
+        {isLoading ? (
+          <ArcaneSpinner size="sm" />
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-sas-bg/85 border border-sas-border flex items-center justify-center text-sas-accent">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+            </svg>
+          </div>
+        )}
+        <span className="leading-relaxed text-sas-muted">{text}</span>
+        {children}
+      </div>
+    </div>
+  );
+};
 
 /**
  * S-216: the track a region selection focuses in Compose — the lane touched last (a Cmd-click adds

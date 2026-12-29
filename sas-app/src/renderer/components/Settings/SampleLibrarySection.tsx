@@ -144,46 +144,46 @@ export const SampleLibrarySection: React.FC = () => {
       {/* What's installed of the shipped libraries (+ compact→complete upgrade) */}
       {!isWeb && <StockLibrariesSection />}
 
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-sas-muted leading-relaxed">
         Import your own sample packs into the drum and instrument plugins. Imported samples are kept
         completely separate from the packs we ship{isWeb ? '.' : ' and are safe to back up.'}
       </p>
 
       {/* Import buttons */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           onClick={() => openWizard('drums')}
-          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
+          className="px-3 py-1.5 text-xs font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
         >
           Import Drums…
         </button>
         <button
           onClick={() => openWizard('instruments')}
-          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
+          className="px-3 py-1.5 text-xs font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
         >
           Import Instruments…
         </button>
       </div>
 
       {/* Manage Imported Packs */}
-      <div className="p-3 bg-dark-bg border border-gray-700 rounded">
-        <p className="text-xs font-medium text-gray-300 mb-2">Imported Packs</p>
+      <div className="p-3 bg-sas-panel border border-sas-border/90 rounded-md">
+        <p className="text-xs font-semibold uppercase tracking-wider text-sas-text mb-2">Imported Packs</p>
         {loading ? (
-          <p className="text-xs text-gray-500">Loading…</p>
+          <p className="text-xs text-sas-muted">Loading…</p>
         ) : packs.length === 0 ? (
-          <p className="text-xs text-gray-500">No imported packs yet.</p>
+          <p className="text-xs text-sas-muted">No imported packs yet.</p>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {packs.map((pack) => (
               <div key={pack.packId}>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <span className="text-gray-200">{pack.displayName}</span>
-                    <span className="text-gray-500">
+                    <span className="text-sas-text font-medium">{pack.displayName}</span>
+                    <span className="text-sas-muted">
                       {' '}· {pack.kind} · {pack.fileCount} files · {formatBytes(pack.totalBytes)}
                     </span>
                     {pack.sourcePath && (
-                      <p className="text-[11px] text-gray-500 truncate" title={pack.sourcePath}>
+                      <p className="text-[11px] text-sas-muted truncate" title={pack.sourcePath}>
                         Imported from {pack.sourcePath}
                       </p>
                     )}
@@ -191,7 +191,7 @@ export const SampleLibrarySection: React.FC = () => {
                   <button
                     onClick={() => void startRemove(pack)}
                     disabled={busy}
-                    className="px-2 py-0.5 rounded border border-gray-700 text-gray-400 hover:border-red-500 hover:text-red-400 transition-colors disabled:opacity-50"
+                    className="px-2 py-0.5 rounded border border-sas-border text-sas-muted hover:border-sas-danger hover:text-sas-danger transition-colors disabled:opacity-50"
                   >
                     Remove
                   </button>
@@ -199,8 +199,8 @@ export const SampleLibrarySection: React.FC = () => {
 
                 {/* Inline usage-confirm */}
                 {confirm?.pack.packId === pack.packId && (
-                  <div className="mt-1.5 p-2 bg-red-500/10 border border-red-500/40 rounded">
-                    <p className="text-xs text-gray-200">
+                  <div className="mt-1.5 p-2.5 bg-sas-danger/10 border border-sas-danger/40 rounded">
+                    <p className="text-xs text-sas-text">
                       {confirm.usage.referencingTrackCount > 0 ? (
                         <>
                           <strong>{confirm.usage.referencingTrackCount}</strong> track
@@ -219,14 +219,14 @@ export const SampleLibrarySection: React.FC = () => {
                       <button
                         onClick={() => void confirmRemove()}
                         disabled={busy}
-                        className="px-2 py-0.5 text-xs rounded bg-red-500/80 text-white hover:bg-red-500 disabled:opacity-50"
+                        className="px-2.5 py-1 text-xs rounded bg-sas-danger text-sas-bg font-medium hover:opacity-90 disabled:opacity-50"
                       >
                         Remove anyway
                       </button>
                       <button
                         onClick={() => setConfirm(null)}
                         disabled={busy}
-                        className="px-2 py-0.5 text-xs rounded border border-gray-600 text-gray-300 hover:text-white"
+                        className="px-2.5 py-1 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text"
                       >
                         Cancel
                       </button>
@@ -244,26 +244,26 @@ export const SampleLibrarySection: React.FC = () => {
         <button
           onClick={() => void backup()}
           disabled={busy}
-          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 text-xs font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors disabled:opacity-50"
         >
           Back Up My Samples…
         </button>
         <button
           onClick={() => void restore()}
           disabled={busy}
-          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 text-xs font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors disabled:opacity-50"
         >
           Restore…
         </button>
       </div>}
 
-      <p className="text-[11px] text-gray-500">
+      <p className="text-[11px] text-sas-muted leading-relaxed">
         {isWeb
           ? 'Your samples are kept in this browser on this computer. Keep the original folders: on another computer, or after clearing this site\'s data, import them again.'
           : 'Your imported samples are copied into one folder under the app\'s data directory — the original folders you imported from are no longer needed. Use Back Up My Samples… to save a portable zip you can restore on any machine.'}
       </p>
 
-      {status && <p className="text-xs text-teal-300">{status}</p>}
+      {status && <p className="text-xs font-mono text-sas-accent">{status}</p>}
     </div>
   );
 };

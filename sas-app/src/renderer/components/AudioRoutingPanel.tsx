@@ -427,7 +427,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .follow-default-checkbox {
           margin: 2px 0 0;
-          accent-color: var(--accent-color, #6AF2C5);
+          accent-color: var(--accent-color, #E0A958);
           cursor: pointer;
         }
 
@@ -450,7 +450,7 @@ export function AudioRoutingPanel(): JSX.Element {
           padding: 0;
           background: none;
           border: none;
-          color: var(--accent-color, #6AF2C5);
+          color: var(--accent-color, #E0A958);
           font-size: 12px;
           text-align: left;
           cursor: pointer;
@@ -537,8 +537,8 @@ export function AudioRoutingPanel(): JSX.Element {
         }
 
         .calibrate-button:hover:not(:disabled) {
-          border-color: var(--accent-color, #6af2c5);
-          color: var(--accent-color, #6af2c5);
+          border-color: var(--accent-color, #e0a958);
+          color: var(--accent-color, #e0a958);
         }
 
         .calibrate-button:disabled {
@@ -576,7 +576,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .gain-slider {
           flex: 1;
-          accent-color: var(--accent-color, #6af2c5);
+          accent-color: var(--accent-color, #e0a958);
         }
 
         .level-meter-row {

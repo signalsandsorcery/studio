@@ -107,17 +107,17 @@ export function TrackSyncPanel(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-sas-muted leading-relaxed">
         Finds tracks that are playing in the audio engine but missing from the UI — a sound you can hear
         but can&apos;t see, mute, or delete. Auto-recovery brings them back into their scene
         automatically; you can also scan and recover on demand.
       </p>
 
       {/* Auto-recover toggle */}
-      <label className="flex items-center justify-between">
+      <label className="flex items-center justify-between gap-3 cursor-pointer">
         <div>
-          <span className="text-sm font-medium text-gray-100">Auto-recover out-of-sync tracks</span>
-          <p className="text-xs text-gray-400 mt-1">
+          <span className="text-sm font-medium text-sas-text">Auto-recover out-of-sync tracks</span>
+          <p className="text-xs text-sas-muted mt-1">
             Periodically surface tracks that have been playing-but-hidden for a while. Recommended.
           </p>
         </div>
@@ -125,42 +125,41 @@ export function TrackSyncPanel(): JSX.Element {
           type="checkbox"
           checked={autoHeal}
           onChange={(e) => handleToggle(e.target.checked)}
-          className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
         />
       </label>
 
       {/* Manual scan */}
-      <div className="border-t border-gray-700 pt-4">
+      <div className="border-t border-sas-border/70 pt-4">
         <button
           type="button"
           onClick={runScan}
           disabled={scanning}
-          className="px-3 py-2 text-sm font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark disabled:opacity-50"
+          className="px-3.5 py-1.5 text-xs font-mono font-semibold text-sas-bg bg-sas-accent rounded hover:bg-sas-accent-hover disabled:opacity-50 transition-colors"
         >
           {scanning ? 'Scanning…' : 'Scan now'}
         </button>
 
-        {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
+        {error && <p className="text-xs text-sas-danger mt-2">{error}</p>}
 
         {report && (
           <div className="mt-3 space-y-3">
             {ghosts.length === 0 ? (
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-sas-muted">
                 No out-of-sync tracks found. {report.healthyCount} healthy track(s) in sync.
               </p>
             ) : (
               <div className="space-y-2">
-                <p className="text-xs font-medium text-gray-300">
+                <p className="text-xs font-medium text-sas-text">
                   {ghosts.length} track(s) playing but not shown in the UI:
                 </p>
                 {ghosts.map((g) => (
                   <div
                     key={g.engineId}
-                    className="flex items-center justify-between p-2 bg-dark-bg border border-gray-700 rounded"
+                    className="flex items-center justify-between p-2.5 bg-sas-panel border border-sas-border rounded"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm text-gray-100 truncate">{g.name || '(unnamed)'}</p>
-                      <p className="text-xs text-gray-400">
+                      <p className="text-sm text-sas-text truncate">{g.name || '(unnamed)'}</p>
+                      <p className="text-xs text-sas-muted">
                         {g.sceneName ? `Scene: ${g.sceneName}` : 'Not in a scene'}
                         {g.muted ? ' · muted' : ''}
                       </p>
@@ -174,7 +173,7 @@ export function TrackSyncPanel(): JSX.Element {
                           ? 'Add this track to the UI so you can mute or delete it'
                           : 'Cannot surface — this track is not in a scene'
                       }
-                      className="ml-3 px-2 py-1 text-xs font-medium text-white bg-primary rounded hover:bg-primary-dark disabled:opacity-50 whitespace-nowrap"
+                      className="ml-3 px-2.5 py-1 text-xs font-mono font-semibold text-sas-bg bg-sas-accent rounded hover:bg-sas-accent-hover disabled:opacity-50 whitespace-nowrap"
                     >
                       {surfacingId === g.engineId ? 'Surfacing…' : 'Surface into UI'}
                     </button>
@@ -184,8 +183,8 @@ export function TrackSyncPanel(): JSX.Element {
             )}
 
             {staleClones > 0 && (
-              <div className="p-2 bg-dark-bg border border-yellow-600/50 rounded">
-                <p className="text-xs text-yellow-400">
+              <div className="p-2.5 bg-sas-panel border border-sas-brass/50 rounded">
+                <p className="text-xs text-sas-brass">
                   A performance deck appears to be looping a stale render ({staleClones} leftover
                   clone{staleClones === 1 ? '' : 's'}). This isn&apos;t a track and can&apos;t be
                   surfaced — press Stop on the deck to clear it.
@@ -193,7 +192,7 @@ export function TrackSyncPanel(): JSX.Element {
               </div>
             )}
 
-            <p className="text-[11px] text-gray-500">
+            <p className="text-[11px] font-mono text-sas-muted">
               {report.healthyCount} healthy · {ghosts.length} ghost · {report.dbOrphans.length}{' '}
               missing-from-engine
             </p>

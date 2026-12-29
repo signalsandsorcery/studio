@@ -103,10 +103,10 @@ export const StockLibrariesSection: React.FC = () => {
   if (!apiAvailable) return null;
 
   return (
-    <div className="p-3 bg-dark-bg border border-gray-700 rounded" data-testid="stock-libraries-section">
-      <p className="text-xs font-medium text-gray-300 mb-2">Shipped Libraries</p>
+    <div className="p-3 bg-sas-panel border border-sas-border/90 rounded-md" data-testid="stock-libraries-section">
+      <p className="text-xs font-semibold uppercase tracking-wider text-sas-text mb-2">Shipped Libraries</p>
       {loading ? (
-        <p className="text-xs text-gray-500">Loading…</p>
+        <p className="text-xs text-sas-muted">Loading…</p>
       ) : (
         <div className="space-y-1.5">
           {rows.map((row) => {
@@ -124,8 +124,8 @@ export const StockLibrariesSection: React.FC = () => {
                 data-testid={`stock-pack-${config.packId}`}
               >
                 <div className="min-w-0">
-                  <span className="text-gray-200">{config.displayName}</span>
-                  <span className="text-gray-500"> · {describeInstall(row)}</span>
+                  <span className="text-sas-text font-medium">{config.displayName}</span>
+                  <span className="text-sas-muted"> · {describeInstall(row)}</span>
                 </div>
                 {canUpgrade && (
                   <button
@@ -137,7 +137,7 @@ export const StockLibrariesSection: React.FC = () => {
                       `~${formatBytes(large?.installedSizeBytes ?? config.installedSizeBytes)} on disk). ` +
                       `Nothing is duplicated — the install swaps the whole library in place.`
                     }
-                    className="shrink-0 px-2 py-0.5 rounded border border-gray-700 text-gray-300 hover:border-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50"
+                    className="shrink-0 px-2.5 py-1 rounded border border-sas-accent/60 bg-sas-accent/10 text-sas-accent hover:bg-sas-accent hover:text-sas-bg transition-colors disabled:opacity-50"
                     data-testid={`upgrade-pack-${config.packId}`}
                   >
                     {isUpgrading
@@ -148,7 +148,7 @@ export const StockLibrariesSection: React.FC = () => {
               </div>
             );
           })}
-          {error && <p className="text-[11px] text-red-400">{error}</p>}
+          {error && <p className="text-[11px] text-sas-danger">{error}</p>}
         </div>
       )}
     </div>

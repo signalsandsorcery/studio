@@ -20,6 +20,7 @@ import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
+import { ArcaneMonogram } from './ArcaneIcons';
 
 interface SettingsProps {
   isOpen: boolean;
@@ -140,7 +141,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 outline-none"
+      className="fixed inset-0 sas-modal-backdrop flex items-center justify-center z-50 p-3 sm:p-4 outline-none"
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
@@ -160,65 +161,72 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="bg-dark-surface rounded-lg shadow-xl max-w-md w-full mx-4 border border-gray-800 max-h-[90vh] flex flex-col">
-        <div className="p-6 border-b border-gray-800 flex-shrink-0">
+      <div className="sas-modal-frame rounded-2xl sm:rounded-lg max-w-lg w-full mx-1 sm:mx-4 max-h-[88dvh] flex flex-col overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-sas-border/80 flex-shrink-0">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-gray-100 font-display">Settings</h2>
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
+                ✦ Studio Configuration
+              </div>
+              <h2 className="text-xl font-display tracking-wide text-sas-text">Settings</h2>
+            </div>
             <button
               onClick={handleClose}
-              className="text-gray-400 hover:text-gray-200 transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors"
               aria-label="Close"
             >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
           </div>
         </div>
 
-        <div className="p-6 space-y-6 overflow-y-auto flex-1">
+        <div className="px-5 sm:px-6 py-4 space-y-3 overflow-y-auto flex-1">
           {/* Account Section */}
           {clerkUser && (
             <CollapsibleSection title="Account" defaultOpen={false}>
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">Email</label>
-                  <div className="px-3 py-2 bg-dark-bg border border-gray-700 rounded text-sm text-gray-100">
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-sas-muted mb-1">Email</label>
+                  <div className="px-3 py-2 bg-sas-panel border border-sas-border rounded text-xs sm:text-sm text-sas-text font-mono truncate">
                     {clerkUser.email || 'No email'}
                   </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">Plan</label>
-                  <div className="px-3 py-2 bg-dark-bg border border-gray-700 rounded text-sm">
-                    <span className={`font-medium ${clerkUser.plan === 'paid' ? 'text-primary' : 'text-gray-400'}`}>
-                      {clerkUser.plan.toUpperCase()}
-                    </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-sas-muted mb-1">Plan</label>
+                    <div className="px-3 py-2 bg-sas-panel border border-sas-border rounded text-xs sm:text-sm">
+                      <span className={`font-mono font-semibold ${clerkUser.plan === 'paid' ? 'text-sas-accent' : 'text-sas-brass'}`}>
+                        {clerkUser.plan.toUpperCase()}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">Status</label>
-                  <div className="px-3 py-2 bg-dark-bg border border-gray-700 rounded text-sm text-gray-100">
-                    {clerkUser.status}
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-sas-muted mb-1">Status</label>
+                    <div className="px-3 py-2 bg-sas-panel border border-sas-border rounded text-xs sm:text-sm text-sas-text font-mono">
+                      {clerkUser.status}
+                    </div>
                   </div>
                 </div>
                 {clerkUser.plan === 'free' ? (
                   <button
                     onClick={() => window.electronAPI.shell.openExternal('https://accounts.signalsandsorceryapi.com/user')}
-                    className="w-full mt-4 px-4 py-2 bg-gradient-to-r from-purple-500 to-pink-500 hover:opacity-90 text-white rounded transition-colors text-sm font-medium"
+                    className="w-full mt-2 px-4 py-2.5 bg-sas-accent hover:bg-sas-accent-hover text-sas-bg rounded font-mono font-semibold uppercase tracking-wider transition-colors text-xs"
                   >
-                    Upgrade to Paid
+                    ✦ Upgrade to Paid
                   </button>
                 ) : (
                   <button
                     onClick={() => window.electronAPI.shell.openExternal('https://accounts.signalsandsorceryapi.com/user')}
-                    className="w-full mt-4 px-4 py-2 bg-dark-bg border border-gray-700 hover:bg-gray-800 text-gray-100 rounded transition-colors text-sm font-medium"
+                    className="w-full mt-2 px-4 py-2 bg-sas-panel border border-sas-border hover:border-sas-accent text-sas-text rounded transition-colors text-xs font-mono"
                   >
                     Manage Billing
                   </button>
                 )}
                 <button
                   onClick={handleLogout}
-                  className="w-full mt-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded transition-colors text-sm font-medium"
+                  className="w-full px-4 py-2 bg-sas-danger/15 border border-sas-danger/50 hover:bg-sas-danger hover:text-sas-bg text-sas-danger rounded transition-colors text-xs font-mono"
                 >
                   Logout
                 </button>
@@ -274,12 +282,12 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           {!isBrowserMode && (
             <CollapsibleSection title="General Settings" defaultOpen={false}>
               <div>
-                <label className="flex items-center justify-between">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <div>
-                    <span className="text-sm font-medium text-gray-100">
+                    <span className="text-sm font-medium text-sas-text">
                       Enable Application Logs
                     </span>
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="text-xs text-sas-muted mt-1">
                       Save detailed logs to file for troubleshooting
                     </p>
                   </div>
@@ -287,28 +295,27 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                     type="checkbox"
                     checked={loggingEnabled}
                     onChange={(e) => void switchLogging(e.target.checked)}
-                    className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
                   />
                 </label>
 
                 {loggingEnabled && logPath && (
-                  <div className="mt-3 p-3 bg-dark-bg border border-gray-700 rounded">
-                    <div className="flex items-start justify-between">
+                  <div className="mt-3 p-3 bg-sas-panel border border-sas-border rounded">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-gray-300 mb-1">Log File Location:</p>
-                        <p className="text-xs text-gray-400 font-mono break-all">{logPath}</p>
+                        <p className="text-xs font-medium text-sas-text mb-1">Log File Location:</p>
+                        <p className="text-xs text-sas-muted font-mono break-all">{logPath}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => window.electronAPI.logging.openFolder()}
-                        className="ml-3 px-2 py-1 text-xs font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark whitespace-nowrap"
+                        className="ml-2 px-2.5 py-1 text-xs font-medium text-sas-bg bg-sas-accent rounded hover:bg-sas-accent-hover whitespace-nowrap transition-colors"
                       >
                         Open Folder
                       </button>
                       <button
                         type="button"
                         onClick={() => setAskingToClear(true)}
-                        className="ml-2 px-2 py-1 text-xs font-medium text-gray-300 bg-dark-surface border border-gray-700 rounded hover:bg-dark-surface-light whitespace-nowrap"
+                        className="px-2.5 py-1 text-xs font-medium text-sas-muted hover:text-sas-text bg-sas-panel-alt border border-sas-border rounded whitespace-nowrap transition-colors"
                         data-testid="settings-clear-log"
                       >
                         Clear
@@ -338,34 +345,34 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           {!isBrowserMode && (
             <CollapsibleSection title="AI Agent Workflows" defaultOpen={false} forceOpen={initialSection === 'AI Agent Workflows'}>
               <div className="space-y-3">
-                <p className="text-xs text-gray-400">
-                  {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-gray-300">Claude Code</strong>, <strong className="text-gray-300">Cursor</strong>, or any MCP-compatible tool.
+                <p className="text-xs text-sas-muted">
+                  {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-sas-text">Claude Code</strong>, <strong className="text-sas-text">Cursor</strong>, or any MCP-compatible tool.
                 </p>
                 <ToolPortNotice notice={toolPortTaken} />
-                <div className="p-3 bg-dark-bg border border-gray-700 rounded">
-                  <p className="text-xs font-medium text-gray-300 mb-2">How it works:</p>
-                  <ol className="text-xs text-gray-400 space-y-1.5 list-decimal list-inside">
-                    <li>The app automatically starts a native MCP server on <span className="font-mono text-gray-300">port 19100</span></li>
-                    <li>A discovery file is written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
+                <div className="p-3 bg-sas-panel border border-sas-border rounded">
+                  <p className="text-xs font-medium text-sas-text mb-2">How it works:</p>
+                  <ol className="text-xs text-sas-muted space-y-1.5 list-decimal list-inside">
+                    <li>The app automatically starts a native MCP server on <span className="font-mono text-sas-accent">port 19100</span></li>
+                    <li>A discovery file is written to <span className="font-mono text-sas-text">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
                     <li>Your AI agent connects to the SSE endpoint and can execute music production workflows</li>
                   </ol>
                 </div>
-                <div className="p-3 bg-dark-bg border border-gray-700 rounded">
-                  <p className="text-xs font-medium text-gray-300 mb-2">Claude Code</p>
-                  <p className="text-xs text-gray-400 mb-1">Run this in your terminal (not inside Claude Code):</p>
-                  <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
+                <div className="p-3 bg-sas-panel border border-sas-border rounded">
+                  <p className="text-xs font-medium text-sas-text mb-2">Claude Code</p>
+                  <p className="text-xs text-sas-muted mb-1">Run this in your terminal (not inside Claude Code):</p>
+                  <p className="text-xs font-mono text-sas-accent bg-sas-bg border border-sas-border/80 p-2 rounded mb-1 break-all">
                     claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
                   </p>
-                  <p className="text-xs text-gray-400 mb-3">Then start a new Claude Code session.</p>
-                  <p className="text-xs font-medium text-gray-300 mb-2">Other MCP-compatible agents</p>
-                  <p className="text-xs text-gray-400 mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
-                  <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
+                  <p className="text-xs text-sas-muted mb-3">Then start a new Claude Code session.</p>
+                  <p className="text-xs font-medium text-sas-text mb-2">Other MCP-compatible agents</p>
+                  <p className="text-xs text-sas-muted mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
+                  <p className="text-xs font-mono text-sas-accent bg-sas-bg border border-sas-border/80 p-2 rounded mb-1 break-all">
                     http://localhost:19100/sse
                   </p>
-                  <p className="text-xs text-gray-400">A discovery file is also written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
+                  <p className="text-xs text-sas-muted">A discovery file is also written to <span className="font-mono text-sas-text">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
                 </div>
-                <p className="text-xs text-gray-400">
-                  Check the <strong className="text-gray-300">AI Agent Bridge</strong> status in the connection panel to see if an agent is connected.
+                <p className="text-xs text-sas-muted">
+                  Check the <strong className="text-sas-text">AI Agent Bridge</strong> status in the connection panel to see if an agent is connected.
                 </p>
               </div>
             </CollapsibleSection>
@@ -395,30 +402,33 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           {/* About Section */}
           <CollapsibleSection title="About" defaultOpen={false}>
             <div className="space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-100 mb-1">{APP_DISPLAY_NAME}</h3>
-                <p className="text-xs text-gray-400">AI-powered Generative Music Assistant</p>
+              <div className="flex items-center gap-3">
+                <ArcaneMonogram size={40} />
+                <div>
+                  <h3 className="text-sm font-display tracking-wide text-sas-text mb-0.5">{APP_DISPLAY_NAME}</h3>
+                  <p className="text-xs text-sas-muted">Interactive &amp; Generative Music Workstation</p>
+                </div>
               </div>
 
-              <div className="flex items-center justify-between py-2 border-t border-gray-700">
-                <span className="text-xs text-gray-400">Version</span>
-                <span className="text-xs font-mono text-gray-300">v{packageJson.version}</span>
+              <div className="flex items-center justify-between py-2 border-t border-sas-border/70">
+                <span className="text-xs text-sas-muted">Version</span>
+                <span className="text-xs font-mono text-sas-brass">v{packageJson.version}</span>
               </div>
 
-              <div className="pt-2 border-t border-gray-700 space-y-2">
-                <p className="text-xs text-gray-400 mb-1">Legal</p>
+              <div className="pt-2 border-t border-sas-border/70 space-y-2">
+                <p className="text-xs text-sas-muted mb-1">Legal</p>
                 <div className="flex flex-col space-y-1.5">
                   <button
                     type="button"
                     onClick={() => window.electronAPI.shell.openExternal('https://signalsandsorcery.com/privacy-policy/')}
-                    className="text-xs text-left text-primary hover:text-primary-dark hover:underline transition-colors"
+                    className="text-xs text-left text-sas-accent hover:text-sas-accent-hover hover:underline transition-colors"
                   >
                     Privacy Policy
                   </button>
                   <button
                     type="button"
                     onClick={() => window.electronAPI.shell.openExternal('https://signalsandsorcery.com/terms-of-service/')}
-                    className="text-xs text-left text-primary hover:text-primary-dark hover:underline transition-colors"
+                    className="text-xs text-left text-sas-accent hover:text-sas-accent-hover hover:underline transition-colors"
                   >
                     Terms of Service
                   </button>
@@ -429,10 +439,10 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
 
         </div>
 
-        <div className="p-6 border-t border-gray-800 bg-dark-surface-light flex items-center justify-between space-x-3 flex-shrink-0">
+        <div className="px-5 sm:px-6 py-3.5 border-t border-sas-border/80 bg-sas-bg/50 flex items-center justify-between space-x-3 flex-shrink-0">
           {/* S-560: settings save as they change; this cue is the only sign of it (no Save button). */}
           <span
-            className={`text-xs ${saveCue?.kind === 'error' ? 'text-red-400' : 'text-gray-400'}`}
+            className={`text-xs font-mono ${saveCue?.kind === 'error' ? 'text-sas-danger' : 'text-sas-accent'}`}
             role="status"
             aria-live="polite"
             data-testid="settings-save-cue"
@@ -441,7 +451,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           </span>
           <button
             onClick={handleClose}
-            className="px-4 py-2 text-sm font-medium text-gray-300 bg-dark-surface border border-gray-700 rounded-md hover:bg-dark-surface-light"
+            className="px-4 py-1.5 text-xs font-mono font-medium uppercase tracking-wider text-sas-text bg-sas-panel-alt border border-sas-border hover:border-sas-accent hover:text-sas-accent rounded transition-colors"
             data-testid="settings-done"
           >
             Done

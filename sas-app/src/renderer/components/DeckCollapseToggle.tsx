@@ -51,7 +51,7 @@ export function CollapsedRowStrip({ row, onShow }: { row: DeckRowName; onShow: (
   return (
     <div
       data-testid={`deck-collapsed-${row}`}
-      className="flex items-center gap-2 h-full px-3 bg-sas-panel border-y border-sas-border cursor-pointer select-none flex-shrink-0"
+      className={`${row === 'composer' ? 'hidden sm:flex' : 'flex'} items-center gap-2 h-full min-h-[40px] sm:min-h-0 px-3 bg-sas-panel border-y border-sas-border cursor-pointer select-none flex-shrink-0`}
       onClick={onShow}
       title={`Show ${row}`}
     >

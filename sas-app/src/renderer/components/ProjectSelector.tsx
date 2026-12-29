@@ -12,6 +12,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useBinding } from '../contexts/BindingContext';
 import { SamplePacksDialog } from './SamplePacksDialog';
+import { ArcaneSpinner } from './ArcaneSpinner';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { OpensWhat } from './OpensWhat';
 import { plainError } from '../../shared/plain-error';
@@ -329,9 +330,23 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const hasProjects = filteredProjects.length > 0;
 
   return (
-    <div className="project-selector" aria-busy={isTransitioning}>
+    <div className="project-selector relative" aria-busy={isTransitioning}>
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={isTransitioning}
+          aria-label="Close"
+          className="absolute top-3.5 right-3.5 w-8 h-8 flex items-center justify-center rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+        >
+          ✕
+        </button>
+      )}
       <div className="project-selector-header">
-        <h2>{isSwitchMode ? 'Switch Project' : 'Select a Project'}</h2>
+        <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-sas-brass mb-1">
+          ✦ Studio Archive
+        </div>
+        <h2 className="font-display tracking-wide">{isSwitchMode ? 'Switch Project' : 'Select a Project'}</h2>
         <p className="project-selector-message">
           {isSwitchMode
             ? 'Select a different project to open.'
@@ -359,8 +374,9 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
 
       {/* Project List */}
       {isLoading ? (
-        <div className="project-selector-loading">
-          Loading projects...
+        <div className="project-selector-loading flex flex-col items-center justify-center gap-2">
+          <ArcaneSpinner size="md" />
+          <span className="text-xs font-mono">Loading projects...</span>
         </div>
       ) : hasProjects ? (
         <div className="project-selector-list">

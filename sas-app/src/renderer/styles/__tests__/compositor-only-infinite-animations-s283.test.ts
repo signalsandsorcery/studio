@@ -152,7 +152,7 @@ describe('S-283: infinite animations are compositor-only', () => {
   it('the S-283 changes: the CTA pulses 3× then rests at the accent; auth attention is opacity-only and finite; the stripes slide by transform', () => {
     const css = stripComments(fs.readFileSync(path.join(APP_ROOT, 'src/renderer/styles/index.css'), 'utf8'));
     const frames = keyframeProps(css);
-    expect(css).toMatch(/\.animate-cta-pulse\s*\{\s*color:\s*#6AF2C5;\s*animation:\s*cta-pulse 2\.5s ease-in-out 3;\s*\}/);
+    expect(css).toMatch(/\.animate-cta-pulse\s*\{\s*color:\s*#E0A958;\s*animation:\s*cta-pulse 2\.5s ease-in-out 3;\s*\}/);
     expect([...(frames.get('auth-attention-pulse') ?? [])]).toEqual(['opacity']);
     expect(css).toMatch(/\.animate-auth-attention\s*\{\s*animation:\s*auth-attention-pulse 2\.5s ease-in-out 3;\s*\}/);
     expect([...(frames.get('progress-stripe-shift') ?? [])]).toEqual(['transform']);

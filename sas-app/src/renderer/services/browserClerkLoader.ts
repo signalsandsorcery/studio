@@ -167,7 +167,7 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
             colorInputText: '#F7FFFB',
             colorText: '#F7FFFB',
             colorTextSecondary: '#AAB8C7',
-            colorPrimary: '#6AF2C5',
+            colorPrimary: '#E0A958',
             colorTextOnPrimaryBackground: '#050608',
             colorDanger: '#FF5C7A',
             colorNeutral: '#F7FFFB',

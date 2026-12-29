@@ -295,11 +295,22 @@ export function FadeModal({
   return (
     <Modal open={open} onClose={handleClose} testIdPrefix={testIdPrefix} initialFocusRef={cancelRef}>
       <div
-        className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-[420px] max-w-[92vw] p-4 space-y-3"
+        className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-[430px] max-w-[92vw] p-5 space-y-3"
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
         data-testid={`${testIdPrefix}-box`}
       >
-        <h3 className="text-sm font-bold text-sas-text">Add fade</h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="font-display tracking-wide text-base text-sas-text">Add fade</h3>
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={isCreating}
+            aria-label="Dismiss fade dialog"
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40 text-xs"
+          >
+            ✕
+          </button>
+        </div>
         <p className="text-[11px] text-sas-muted leading-relaxed">
           Tracks with no counterpart between{' '}
           <span className="text-sas-text">{fromLabel ?? 'the origin scene'}</span> and{' '}
@@ -332,13 +343,13 @@ export function FadeModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex justify-end gap-2 pt-2 border-t border-sas-border/70">
           <button
             ref={cancelRef}
             data-testid={`${testIdPrefix}-cancel`}
             onClick={onClose}
             disabled={isCreating}
-            className="px-3 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-50"
+            className="min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -346,10 +357,10 @@ export function FadeModal({
             data-testid={`${testIdPrefix}-confirm`}
             onClick={handleCreate}
             disabled={!canCreate}
-            className={`px-3 py-1 text-xs rounded-sm border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold rounded border transition-colors ${
               canCreate
-                ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
-                : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+                ? 'bg-sas-accent border-sas-accent text-sas-bg hover:opacity-95'
+                : 'bg-sas-panel-alt border-sas-border text-sas-muted/50 cursor-not-allowed'
             }`}
           >
             {isCreating ? 'Generating fade…' : 'Create fade'}

@@ -27,9 +27,9 @@ export const TRACK_ROW_SELECTOR = '[data-testid="sdk-track-row"]';
 /** The SDK TrackRow's wrapper attribute (the track's DB id). */
 export const TRACK_DB_ID_ATTR = 'data-track-db-id';
 
-const ACCENT = '#6AF2C5'; // sas-accent — the arranger theme's accent too
-const TINT = 'rgba(106, 242, 197, 0.10)';
-const TINT_PULSE = 'rgba(106, 242, 197, 0.32)';
+const ACCENT = '#E0A958'; // sas-accent — the arranger theme's accent too (Alchemical Brass)
+const TINT = 'rgba(224, 169, 88, 0.11)';
+const TINT_PULSE = 'rgba(224, 169, 88, 0.34)';
 
 /** CSS.escape, or (where it is missing, e.g. jsdom) a hex escape of every non-identifier character. */
 export function escapeCssValue(value: string): string {

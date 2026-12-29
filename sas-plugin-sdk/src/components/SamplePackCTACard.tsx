@@ -73,13 +73,13 @@ export const SamplePackCTACard: React.FC<SamplePackCTACardProps> = ({
   return (
     <div
       data-testid={`sample-pack-cta-${pack.packId}`}
-      className="flex flex-col items-center justify-center py-12 px-6 text-center"
+      className="sas-modal-frame my-4 mx-auto max-w-md rounded-lg border border-sas-border bg-sas-panel-alt/85 py-8 px-6 text-center shadow-lg flex flex-col items-center justify-center"
     >
-      <div className="text-sm uppercase tracking-wide text-sas-muted mb-2">
+      <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-1.5">
         {status === 'stale' ? 'Update available' : 'Sample library not installed'}
       </div>
-      <div className="text-base text-sas-text mb-1">{headline}</div>
-      <div className="text-xs text-sas-muted mb-6 max-w-md">{sublabel}</div>
+      <div className="font-display tracking-wide text-base text-sas-text mb-1.5">{headline}</div>
+      <div className="text-xs text-sas-muted leading-relaxed mb-6 max-w-sm">{sublabel}</div>
       {small ? (
         // Two published sizes: lead with Compact, offer Complete beneath.
         // Both buttons share the pack's progress stream, so starting either

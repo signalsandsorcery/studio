@@ -239,39 +239,55 @@ export function SorceryProgressBar({
 
   return (
     <div
-      className={`relative w-full ${heightClass} bg-sas-panel-alt border border-sas-border rounded-sm overflow-hidden shadow-inner`}
+      className={`relative w-full ${heightClass} bg-sas-bg/95 border border-sas-border rounded-sm overflow-hidden shadow-inner`}
     >
-      {/* Progress fill with stripes and glow */}
+      {/* Progress fill — GPU-composited scaleX transform (zero layout recalculation) */}
       <div
         className={`
-          h-full
-          bg-gradient-to-r from-sas-accent/70 to-sas-accent
+          h-full w-full origin-left will-change-transform
+          bg-gradient-to-r from-sas-accent-soft/80 via-sas-accent/85 to-sas-accent
           shadow-glow-soft
           sorcery-progress-fill
           animate-progress-stripes
           ${progress > 70 ? 'animate-progress-pulse' : ''}
-          transition-all ease-out
+          transition-transform ease-out
         `}
         style={{
-          width: `${progress}%`,
+          transform: `scaleX(${Math.max(0, Math.min(100, progress)) / 100})`,
           transitionDuration,
         }}
       />
 
-      {/* Text overlay */}
-      <div className="absolute inset-0 flex items-center justify-center">
+      {/* Leading alchemical spark edge */}
+      {isLoading && progress > 1 && progress < 100 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-full origin-left will-change-transform transition-transform ease-out"
+          style={{
+            transform: `translateX(${Math.max(0, Math.min(99.5, progress))}%)`,
+            transitionDuration,
+          }}
+        >
+          <div className="h-full w-[2px] -ml-[1px] bg-white/90 shadow-[0_0_8px_#F2C074,0_0_3px_#E0A958]" />
+        </div>
+      )}
+
+      {/* High-contrast obsidian pill overlay — readable at 0%, 50%, and 100% */}
+      <div className="absolute inset-0 flex items-center justify-center px-2 pointer-events-none">
         {isLoading && progress < 100 ? (
-          <span className="font-mono text-xs text-sas-accent font-bold drop-shadow-md tracking-wider">
-            {statusText} {displayProgress}%
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sas-bg/85 border border-sas-accent/40 font-mono text-[11px] sm:text-xs text-sas-text font-bold tracking-wider shadow-md">
+            <span aria-hidden="true" className="text-sas-brass sas-spin-cw inline-block leading-none">✦</span>
+            <span>{statusText} {displayProgress}%</span>
           </span>
         ) : isComplete ? (
-          <span className="font-mono text-xs text-sas-text font-bold drop-shadow-md tracking-wider">
-            {completeText}
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sas-bg/85 border border-sas-accent/60 font-mono text-[11px] sm:text-xs text-sas-accent font-bold tracking-wider shadow-md">
+            <span aria-hidden="true" className="text-sas-brass leading-none">✦</span>
+            <span>{completeText}</span>
           </span>
         ) : null}
       </div>
 
-      {/* Scanline overlay for retro CRT effect */}
+      {/* Subtle etched scanline texture */}
       <div
         className="absolute inset-0 pointer-events-none opacity-10"
         style={{
@@ -279,8 +295,8 @@ export function SorceryProgressBar({
             to bottom,
             transparent,
             transparent 2px,
-            rgba(0, 0, 0, 0.3) 2px,
-            rgba(0, 0, 0, 0.3) 4px
+            rgba(0, 0, 0, 0.35) 2px,
+            rgba(0, 0, 0, 0.35) 4px
           )`,
         }}
       />

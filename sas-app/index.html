@@ -3,10 +3,63 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Signals &amp; Sorcery Studio</title>
+    <meta name="theme-color" content="#050608" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="S&amp;S Lab" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=3" />
+    <link rel="alternate icon" href="./favicon.ico?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=3" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <title>Signals &amp; Sorcery Lab</title>
+    <style>
+      html, body { margin: 0; padding: 0; background-color: #050608; color: #F7FFFB; height: 100%; }
+      .sas-boot {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(ellipse 80% 50% at 50% 35%, #101923 0%, #050608 70%);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      .sas-boot-ring { animation: sasBootCw 7s linear infinite; transform-origin: 32px 32px; }
+      .sas-boot-core { animation: sasBootCcw 4.5s linear infinite; transform-origin: 32px 32px; }
+      .sas-boot-label {
+        font-size: 11px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: #AAB8C7;
+      }
+      @keyframes sasBootCw { to { transform: rotate(360deg); } }
+      @keyframes sasBootCcw { to { transform: rotate(-360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .sas-boot-ring, .sas-boot-core { animation: none; }
+      }
+    </style>
   </head>
-  <body style="background-color: #333; color: white;">
-    <div id="root">Loading Signals &amp; Sorcery Studio...</div>
+  <body>
+    <div id="root">
+      <div class="sas-boot" role="status" aria-label="Loading Signals &amp; Sorcery Lab">
+        <svg width="52" height="52" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <g class="sas-boot-ring">
+            <circle cx="32" cy="32" r="26" stroke="#243545" stroke-width="1.2" />
+            <circle cx="32" cy="32" r="26" stroke="#E0A958" stroke-width="1.6" stroke-dasharray="28 54" stroke-linecap="round" />
+            <circle cx="32" cy="6" r="2" fill="#E0A958" />
+            <circle cx="58" cy="32" r="1.6" fill="#AAB8C7" />
+            <circle cx="32" cy="58" r="2" fill="#E0A958" />
+            <circle cx="6" cy="32" r="1.6" fill="#AAB8C7" />
+          </g>
+          <g class="sas-boot-core">
+            <polygon points="32,15 47,32 32,49 17,32" stroke="#E0A958" stroke-opacity="0.8" stroke-width="1.3" fill="none" />
+            <circle cx="32" cy="32" r="9" stroke="#B5DFDE" stroke-opacity="0.45" stroke-width="1.1" />
+          </g>
+          <path d="M32 23 C32.7 29.8 34.2 31.3 41 32 C34.2 32.7 32.7 34.2 32 41 C31.3 34.2 29.8 32.7 23 32 C29.8 31.3 31.3 29.8 32 23 Z" fill="#F7FFFB" />
+        </svg>
+        <div class="sas-boot-label">Signals &amp; Sorcery Lab</div>
+      </div>
+    </div>
     <script type="module" src="/src/renderer/main.tsx"></script>
   </body>
 </html>

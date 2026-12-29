@@ -22,16 +22,19 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   }, [forceOpen]);
 
   return (
-    <div className="border border-gray-700 rounded-lg overflow-hidden">
+    <div className={`border rounded-md overflow-hidden transition-colors ${isOpen ? 'border-sas-accent/35 bg-sas-bg/65' : 'border-sas-border/90 bg-sas-panel-alt/55'}`}>
       <button
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="w-full px-4 py-3 bg-dark-surface-light hover:bg-dark-surface flex items-center justify-between transition-colors"
+        className="w-full px-4 py-3 bg-sas-panel-alt/80 hover:bg-sas-panel-alt flex items-center justify-between gap-2 transition-colors text-left"
       >
-        <span className="text-sm font-medium text-gray-100">{title}</span>
+        <span className="text-xs sm:text-sm font-medium text-sas-text tracking-wide flex items-center gap-2">
+          <span aria-hidden="true" className={`text-[10px] transition-colors ${isOpen ? 'text-sas-brass' : 'text-sas-muted/60'}`}>✦</span>
+          <span>{title}</span>
+        </span>
         <svg
-          className={`w-5 h-5 text-gray-400 transform transition-transform ${
-            isOpen ? 'rotate-180' : ''
+          className={`w-4 h-4 text-sas-muted shrink-0 transform transition-transform duration-200 ${
+            isOpen ? 'rotate-180 text-sas-accent' : ''
           }`}
           fill="none"
           stroke="currentColor"
@@ -46,7 +49,7 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
         </svg>
       </button>
       {isOpen && (
-        <div className="p-4 space-y-4 bg-dark-bg">
+        <div className="p-4 space-y-3.5 bg-sas-bg/55 border-t border-sas-border/70">
           {children}
         </div>
       )}

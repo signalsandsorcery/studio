@@ -17,15 +17,21 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // New Retro-Futuristic "Magic Terminal" palette
+        // Retro-Futuristic "Magic Terminal" + Alchemical Brass Lab palette
         'sas-bg': '#050608',           // Deepest background
         'sas-panel': '#0C1016',        // Panel surfaces
         'sas-panel-alt': '#121822',    // Alternate panel surfaces
         'sas-border': '#1F2A3A',       // Borders
         'sas-text': '#F7FFFB',         // Primary text
         'sas-muted': '#AAB8C7',        // Muted/secondary text
-        'sas-accent': '#6AF2C5',       // Accent/highlight (teal glow)
-        'sas-accent-soft': '#3BAE8E',  // Soft accent
+        'sas-accent': '#E0A958',       // Lab Primary Accent: Alchemical Brass
+        'sas-accent-hover': '#F2C074', // Bright Alchemical Brass hover
+        'sas-accent-soft': '#C58B38',  // Deep Burnished Brass
+        'sas-brass': '#E0A958',        // Alchemical Brass alias
+        'sas-brass-soft': '#C58B38',   // Deep Alchemical Brass
+        'sas-jade': '#6AF2C5',         // Arcane Jade (semantic connected status & Minstrel references)
+        'sas-jade-soft': '#3BAE8E',    // Deep Arcane Jade
+        'sas-mist': '#B5DFDE',         // Celestial Mist
         'sas-danger': '#FF5C7A',       // Danger/delete actions
 
         // Legacy colors (kept for backward compatibility during migration)
@@ -50,8 +56,8 @@ module.exports = {
         'dark': '#1a1a1a',
       },
       boxShadow: {
-        'glow': '0 0 0 1px #6AF2C5, 0 0 12px rgba(106, 242, 197, 0.4)',
-        'glow-soft': '0 0 8px rgba(106, 242, 197, 0.3)',
+        'glow': '0 0 0 1px #E0A958, 0 0 12px rgba(224, 169, 88, 0.4)',
+        'glow-soft': '0 0 8px rgba(224, 169, 88, 0.3)',
       },
       animation: {
         'pulse-glow': 'pulse-glow 2s ease-in-out infinite',

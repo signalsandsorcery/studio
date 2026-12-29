@@ -54,7 +54,7 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onCancel} testIdPrefix={testIdPrefix} initialFocusRef={cancelRef}>
       <div
-        className="w-[360px] max-w-[90vw] flex flex-col rounded-md border border-sas-border bg-sas-panel shadow-xl"
+        className="w-[380px] max-w-[90vw] sas-modal-frame flex flex-col rounded-lg border border-sas-border bg-sas-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -62,15 +62,15 @@ export function ConfirmDialog({
         data-testid={`${testIdPrefix}-modal`}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-sas-border">
-          <span className="text-sm font-medium text-sas-text" data-testid={`${testIdPrefix}-title`}>
+        <div className="px-4 py-3.5 border-b border-sas-border">
+          <span className="font-display tracking-wide text-base text-sas-text" data-testid={`${testIdPrefix}-title`}>
             {title}
           </span>
         </div>
 
         {/* Body */}
         <div
-          className="px-4 py-3 text-xs text-sas-muted leading-relaxed break-words"
+          className="px-4 py-3.5 text-xs text-sas-muted leading-relaxed break-words"
           data-testid={`${testIdPrefix}-message`}
         >
           {message}
@@ -81,7 +81,7 @@ export function ConfirmDialog({
           <button
             ref={cancelRef}
             type="button"
-            className="px-3 py-1 rounded-sm text-xs font-medium border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
+            className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded text-xs font-medium border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
             onClick={onCancel}
             data-testid={`${testIdPrefix}-cancel`}
           >
@@ -89,10 +89,10 @@ export function ConfirmDialog({
           </button>
           <button
             type="button"
-            className={`px-3 py-1 rounded-sm text-xs font-medium border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 px-3.5 py-1.5 rounded text-xs font-semibold border transition-colors ${
               destructive
                 ? 'border-sas-danger bg-sas-danger/20 text-sas-danger hover:bg-sas-danger hover:text-sas-bg'
-                : 'border-sas-accent bg-sas-accent/20 text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
+                : 'border-sas-accent bg-sas-accent text-sas-bg hover:opacity-95'
             }`}
             onClick={onConfirm}
             data-testid={`${testIdPrefix}-confirm`}

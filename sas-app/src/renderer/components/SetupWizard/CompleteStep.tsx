@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { CheckCircle, PartyPopper, ChevronRight, Music2, Music, Zap, Terminal } from 'lucide-react';
+import { CheckCircle, ChevronRight, Music2, Music, Zap, Terminal } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneCrest, ArcaneSpinner } from '../ArcaneSpinner';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
 const IS_WINDOWS = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().startsWith('WIN');
@@ -73,28 +74,28 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8 py-10">
-      {/* Celebration icon */}
-      <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
-        <PartyPopper className="w-12 h-12 text-sas-accent" />
+    <div className="flex flex-col items-center justify-center min-h-[420px] text-center px-8 py-10">
+      {/* Celebration medallion */}
+      <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/40 rounded-full shadow-[0_0_28px_rgba(125,227,180,0.18)]">
+        <ArcaneCrest size={48} />
       </div>
 
       {/* Headline */}
-      <h2 className="text-3xl font-bold text-sas-text mb-3">
+      <h2 className="font-display text-2xl sm:text-3xl text-sas-text tracking-wide mb-3">
         Setup complete!
       </h2>
 
-      <p className="text-sas-muted max-w-md mb-8">
+      <p className="text-sas-muted max-w-md mb-7 leading-relaxed">
         One more step — sign in or create a free account to unlock AI composition.
         Takes 30 seconds, no credit card.
       </p>
 
       {/* Success checklist */}
-      <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full mb-8">
+      <div className="bg-sas-panel-alt/90 border border-sas-border rounded-md p-4 max-w-md w-full mb-6">
         <div className="space-y-3">
           {/* Audio Engine */}
           <div className="flex items-center gap-3">
-            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+            <div className="p-1.5 bg-sas-accent/15 border border-sas-accent/25 rounded-full">
               <Music2 className="w-4 h-4 text-sas-accent" />
             </div>
             <div className="flex items-center gap-2 flex-1">
@@ -105,7 +106,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
 
           {/* Surge XT */}
           <div className="flex items-center gap-3">
-            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+            <div className="p-1.5 bg-sas-accent/15 border border-sas-accent/25 rounded-full">
               <Music className="w-4 h-4 text-sas-accent" />
             </div>
             <div className="flex items-center gap-2 flex-1">
@@ -118,7 +119,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
 
           {/* Ready */}
           <div className="flex items-center gap-3">
-            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+            <div className="p-1.5 bg-sas-accent/15 border border-sas-accent/25 rounded-full">
               <Zap className="w-4 h-4 text-sas-accent" />
             </div>
             <div className="flex items-center gap-2 flex-1">
@@ -131,20 +132,20 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
 
       {/* Optional: install the `sas` CLI on PATH */}
       {(IS_MAC || IS_WINDOWS) && (
-        <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full mb-6 text-left">
+        <div className="bg-sas-panel-alt/90 border border-sas-border rounded-md p-4 max-w-md w-full mb-6 text-left">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
               checked={installCli}
               onChange={(e) => setInstallCli(e.target.checked)}
               disabled={busy}
-              className="mt-1 h-4 w-4 accent-sas-accent"
+              className="mt-1"
             />
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-1">
-                <Terminal className="w-4 h-4 text-sas-accent" />
+                <Terminal className="w-4 h-4 text-sas-brass" />
                 <span className="text-sm font-medium text-sas-text">
-                  Add <code>sas</code> command to your terminal (recommended)
+                  Add <code className="font-mono text-sas-accent">sas</code> command to your terminal (recommended)
                 </span>
               </div>
               <p className="text-xs text-sas-muted">
@@ -165,8 +166,9 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
       <button
         onClick={handleFinish}
         disabled={busy}
-        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors disabled:opacity-60"
+        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(125,227,180,0.18)] transition-all disabled:opacity-60"
       >
+        {busy && <ArcaneSpinner size="xs" />}
         {busy ? 'Installing CLI…' : 'Continue to sign in'}
         <ChevronRight className="w-5 h-5" />
       </button>

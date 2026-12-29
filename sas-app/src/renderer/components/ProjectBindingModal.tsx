@@ -166,7 +166,7 @@ export function ProjectBindingModal({
           opacity: 0.12,
         }}
       />
-      <div className="binding-modal">
+      <div className="binding-modal sas-modal-frame">
         {content}
       </div>
     </div>

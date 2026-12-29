@@ -35,7 +35,7 @@ function pageNotice(testId: string, role: 'status' | 'alert', text: string): HTM
   words.textContent = text;
   const reload = document.createElement('button');
   reload.textContent = 'Reload';
-  reload.style.cssText = 'padding:8px 20px;border-radius:6px;border:1px solid #6af2c5;background:transparent;color:#6af2c5;font:inherit;cursor:pointer';
+  reload.style.cssText = 'padding:8px 20px;border-radius:6px;border:1px solid #e0a958;background:transparent;color:#e0a958;font:inherit;cursor:pointer';
   reload.addEventListener('click', () => window.location.reload());
   notice.append(words, reload);
   return notice;

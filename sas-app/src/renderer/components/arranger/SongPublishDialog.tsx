@@ -3,9 +3,12 @@
  * were published from this project, and Take down.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 import { MOST_SONG_BYTES, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
 import { plainError } from '../../../shared/plain-error';
+import { useModalEscape } from '../../hooks/useModalEscape';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 
 type Phase =
   | { kind: 'form' }
@@ -19,10 +22,10 @@ const STATE_WORDS: Record<PublishedSongState, string> = {
   refused: 'The music site found a fault in the song and does not play it. Publish it again.',
   gone: 'It is not on the music site any more.',
 };
-const LABEL = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
-const BUTTON = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
-const PRIMARY = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover disabled:opacity-40';
-const INPUT = 'w-full px-2 py-1 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none';
+const LABEL = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
+const BUTTON = 'min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent transition-colors disabled:opacity-40';
+const PRIMARY = 'min-h-[36px] sm:min-h-0 px-3.5 py-1.5 rounded text-xs font-semibold bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors disabled:opacity-40';
+const INPUT = 'w-full px-2.5 py-1.5 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none';
 
 const minutes = (seconds: number): string => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
 
@@ -153,11 +156,26 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
 
   const size = seconds === null ? null : sizeWords(seconds);
   const running = phase.kind === 'running';
+  useModalEscape(true, onClose, running);
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
-      <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-4" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
-        <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Publish “{arrangementName}”</h2>
-        <p className="text-[11px] text-sas-muted mb-3">The arrangement goes to the Signals &amp; Sorcery music site as it sounds here, as loud as other songs. Listeners can jump between its scenes. Your project itself is not sent.</p>
+    <div className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
+      <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Minstrel Publishing</p>
+            <h2 className="font-display text-base text-sas-text tracking-wide truncate">Publish “{arrangementName}”</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={running}
+            aria-label="Dismiss publish dialog"
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-[11px] text-sas-muted leading-relaxed mb-3.5 pb-3 border-b border-sas-border/70">The arrangement goes to the Signals &amp; Sorcery music site as it sounds here, as loud as other songs. Listeners can jump between its scenes. Your project itself is not sent.</p>
 
         {phase.kind === 'form' && (
           <form onSubmit={(e): void => { e.preventDefault(); void publish(); }}>
@@ -188,10 +206,16 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
 
         {phase.kind === 'running' && (
           <div data-testid="publish-running">
-            <div className="h-2 bg-sas-panel-alt rounded mb-2 overflow-hidden">
-              <div className="h-full bg-sas-accent transition-all" style={{ width: `${Math.max(2, Math.min(100, phase.percent))}%` }} />
+            <div className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
+              <div
+                className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-300 ease-out"
+                style={{ transform: `scaleX(${Math.max(2, Math.min(100, phase.percent)) / 100})` }}
+              />
             </div>
-            <p className="text-xs text-sas-text mb-3" data-testid="publish-progress">{Math.round(phase.percent)}% — {phase.message}</p>
+            <div className="flex items-center gap-2 mb-3">
+              <ArcaneSpinner size="xs" />
+              <p className="text-xs text-sas-text" data-testid="publish-progress">{Math.round(phase.percent)}% — {phase.message}</p>
+            </div>
             <div className="flex justify-end">
               <button className={BUTTON} data-testid="publish-cancel" disabled={phase.cancelling} onClick={cancel}>{phase.cancelling ? 'Cancelling…' : 'Cancel'}</button>
             </div>

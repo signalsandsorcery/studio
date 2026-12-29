@@ -46,31 +46,31 @@ export function PreviewLimitationsSection(): React.ReactElement {
   const removed = items.filter((item) => item.kind === (onWeb ? 'not-planned' : 'removed'));
   return (
     <div className="space-y-3" data-testid="preview-limitations">
-      <p className="text-xs text-gray-400">
-        Version <span data-testid="preview-version">{packageJson.version}</span> is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
+      <p className="text-xs text-sas-muted leading-relaxed">
+        Version <span data-testid="preview-version" className="text-sas-brass font-mono">{packageJson.version}</span> is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
       </p>
       <ul className="space-y-2">
         {notYet.map((item) => (
-          <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
-            <span className="font-semibold text-gray-100">{previewLimitationWords(item).title}.</span> {previewLimitationWords(item).text}
+          <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-sas-muted leading-relaxed">
+            <span className="font-semibold text-sas-text">{previewLimitationWords(item).title}.</span> {previewLimitationWords(item).text}
           </li>
         ))}
       </ul>
       {removed.length > 0 && (
-        <div className="pt-2 border-t border-gray-700 space-y-1">
-          <p className="text-xs text-gray-400">{onWeb ? 'Not planned' : 'Removed'}</p>
+        <div className="pt-2 border-t border-sas-border/70 space-y-1">
+          <p className="text-xs font-mono uppercase tracking-wider text-sas-brass">{onWeb ? 'Not planned' : 'Removed'}</p>
           {removed.map((item) => (
-            <p key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
+            <p key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-sas-muted leading-relaxed">
               {previewLimitationWords(item).text}
             </p>
           ))}
         </div>
       )}
-      <div className="pt-2 border-t border-gray-700 space-y-1">
+      <div className="pt-2 border-t border-sas-border/70 space-y-1">
         {platform !== undefined && (
-          <p className="text-xs text-gray-400" data-testid="preview-requirement">Requires {previewRequirement(platform)}.</p>
+          <p className="text-xs text-sas-muted" data-testid="preview-requirement">Requires {previewRequirement(platform)}.</p>
         )}
-        <p className="text-xs text-gray-400" data-testid="preview-provenance">{PROVENANCE_DISCLOSURE}</p>
+        <p className="text-xs text-sas-muted" data-testid="preview-provenance">{PROVENANCE_DISCLOSURE}</p>
       </div>
     </div>
   );

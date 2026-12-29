@@ -58,10 +58,10 @@ export function ProjectSaveProgressModal(): React.ReactElement | null {
       role="alertdialog"
       aria-modal="true"
       aria-label="Saving project"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-center justify-center sas-modal-backdrop p-4"
     >
-      <div className="w-[min(26rem,90vw)] rounded-lg border border-sas-border bg-sas-panel p-5 shadow-xl">
-        <div className="mb-1 font-mono text-sm text-sas-text">
+      <div className="w-[min(27rem,92vw)] rounded-xl sm:rounded-lg sas-modal-frame p-6">
+        <div className="mb-1.5 font-display text-base tracking-wide text-sas-text">
           {saving ? 'Saving Project…' : 'Project Saved'}
         </div>
         {filePath && (
@@ -73,7 +73,7 @@ export function ProjectSaveProgressModal(): React.ReactElement | null {
           isLoading={saving}
           statusText="WRITING PROJECT FILE…"
           completeText="SAVED"
-          heightClass="h-6"
+          heightClass="h-7"
           estimatedDurationMs={8000}
         />
         <div className="mt-3 font-mono text-[11px] text-sas-muted">

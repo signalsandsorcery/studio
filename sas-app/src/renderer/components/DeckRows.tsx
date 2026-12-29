@@ -48,7 +48,7 @@ export function DeckRows({ layout, top, bottom }: DeckRowsProps): React.ReactEle
   // row carries a faint accent line on its left edge.
   const activeTransport = useTransportContext();
   const rowClass = `flex flex-col overflow-hidden min-h-0 ${!isDragging ? 'transition-[height] duration-300' : ''}`;
-  const activeMark = 'shadow-[inset_2px_0_0_0_rgba(106,242,197,0.35)]';
+  const activeMark = 'shadow-[inset_2px_0_0_0_rgba(224,169,88,0.42)]';
   const transportProps = (context: 'scene' | 'arrangement'): Record<string, string> => ({
     [TRANSPORT_CONTEXT_ATTR]: context,
     'data-transport-active': activeTransport === context ? 'true' : 'false',
@@ -61,7 +61,7 @@ export function DeckRows({ layout, top, bottom }: DeckRowsProps): React.ReactEle
       data-testid="workstation-rows"
     >
       <div
-        className={`${rowClass} ${activeTransport === 'scene' ? activeMark : ''}`}
+        className={`${rowClass} max-sm:data-[collapsed=true]:!h-0 ${activeTransport === 'scene' ? activeMark : ''}`}
         style={rowStyle('top')}
         data-testid="workstation-row-composition"
         data-collapsed={collapsed === 'top' ? 'true' : 'false'}
