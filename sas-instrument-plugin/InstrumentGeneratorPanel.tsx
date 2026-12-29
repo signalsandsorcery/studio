@@ -1736,10 +1736,17 @@ export function InstrumentGeneratorPanel({
   const noContract = !sceneContext?.hasContract;
   if (noContract && tracks.length === 0) {
     return (
-      <div data-testid="no-contract-placeholder-instrument" className="flex items-center justify-center py-8">
+      <div
+        data-testid="no-contract-placeholder-instrument"
+        className="mx-1 my-2 py-7 px-4 rounded-lg border border-dashed border-sas-border/80 bg-sas-panel-alt/40 flex flex-col items-center justify-center gap-2.5"
+      >
+        <svg className="w-6 h-6 text-sas-brass/75" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2.5" />
+          <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+        </svg>
         <button
           onClick={() => onOpenContract?.()}
-          className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
+          className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
           Generate a Contract
         </button>

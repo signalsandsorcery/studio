@@ -16,10 +16,17 @@ interface ActiveToast extends BrowserToastPayload {
 }
 
 const TYPE_STYLES: Record<BrowserToastPayload['type'], string> = {
-  info: 'border-sas-border bg-sas-panel text-sas-text',
-  success: 'border-emerald-500/60 bg-sas-panel text-sas-text',
-  warning: 'border-amber-500/60 bg-sas-panel text-sas-text',
-  error: 'border-red-500/70 bg-sas-panel text-red-200',
+  info: 'border-sas-border bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
+  success: 'border-sas-accent/65 bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65),0_0_16px_rgba(224,169,88,0.14)]',
+  warning: 'border-sas-brass/70 bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
+  error: 'border-sas-danger/75 bg-sas-panel/95 text-red-200 shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
+};
+
+const TYPE_GLYPH: Record<BrowserToastPayload['type'], { symbol: string; color: string }> = {
+  info: { symbol: '✦', color: 'text-sas-mist' },
+  success: { symbol: '✦', color: 'text-sas-accent' },
+  warning: { symbol: '◆', color: 'text-sas-brass' },
+  error: { symbol: '!', color: 'text-sas-danger font-bold' },
 };
 
 /** A failure takes longer to read than "Saved". */
@@ -104,7 +111,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
   return (
     <div
       data-testid="browser-toast-host"
-      className="fixed bottom-20 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col items-center sm:items-stretch gap-1.5 sm:gap-2 pointer-events-none"
+      className="fixed bottom-20 sm:bottom-20 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] flex flex-col items-center sm:items-stretch gap-1.5 sm:gap-2 pointer-events-none"
     >
       {toasts.map((toast) => (
         <div
@@ -113,8 +120,11 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
           aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           data-testid="browser-toast-item"
           data-toast-type={toast.type}
-          className={`pointer-events-auto w-auto sm:w-full max-w-[332px] sm:max-w-full min-w-0 overflow-hidden rounded-full sm:rounded border px-3.5 sm:px-3 py-1 sm:py-2 shadow-xl flex items-center sm:items-start gap-2 ${TYPE_STYLES[toast.type]}`}
+          className={`pointer-events-auto w-auto sm:w-full max-w-[332px] sm:max-w-full min-w-0 overflow-hidden rounded-full sm:rounded-md border backdrop-blur-md px-3.5 sm:px-3.5 py-1.5 sm:py-2.5 flex items-center sm:items-start gap-2.5 ${TYPE_STYLES[toast.type]}`}
         >
+          <span aria-hidden="true" className={`shrink-0 text-xs sm:mt-0.5 leading-none ${TYPE_GLYPH[toast.type].color}`}>
+            {TYPE_GLYPH[toast.type].symbol}
+          </span>
           <div className="flex-1 min-w-0">
             {toast.title && (
               <div className="text-[11px] sm:text-xs font-semibold truncate">{toast.title}</div>

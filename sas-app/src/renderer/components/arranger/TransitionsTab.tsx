@@ -9,6 +9,7 @@ import { isBrowserShimActive } from '../../services/browserModeAuth';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 
 const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
 const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
@@ -222,6 +223,8 @@ export interface TransitionsTabProps {
   onSummaryChange?: (summary: { pairs: number; chosen: number; busy: boolean }) => void;
   /** Stops deck playback and releases AudioFocus before previewing/generating transitions. */
   onStopScenePlayback?: () => void;
+  /** Return to the Composer view (shown on mobile empty states). */
+  onShowComposer?: () => void;
 }
 
 export const TransitionsTab: React.FC<TransitionsTabProps> = ({
@@ -233,6 +236,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   onExport,
   onSummaryChange,
   onStopScenePlayback,
+  onShowComposer,
 }) => {
   const stopScenePlayback = useCallback((): void => {
     if (onStopScenePlayback) {
@@ -316,8 +320,67 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     onSummaryChange?.({ pairs: pairsCount, chosen: chosenCount, busy });
   }, [onSummaryChange, pairsCount, chosenCount, busy]);
 
-  if (!validList) {
-    return <p className="p-3 text-[11px] text-sas-muted" role={problem ? 'alert' : 'status'} data-testid="transitions-empty">{problem?.error ?? 'Reading the scenes…'}</p>;
+  if (!validList || !list) {
+    const errText = problem?.error ?? 'Reading the scenes…';
+    const needsNotes = Boolean(problem?.error && /add notes|arranged layer/i.test(problem.error));
+    return (
+      <div
+        className="flex-1 min-h-0 flex items-center justify-center p-4"
+        role={problem ? 'alert' : 'status'}
+        data-testid="transitions-empty"
+      >
+        <div className="sas-modal-frame rounded-xl p-6 max-w-md w-full text-center flex flex-col items-center">
+          {!problem ? (
+            <>
+              <ArcaneSpinner size="md" className="mb-3" />
+              <p className="text-xs font-mono uppercase tracking-[0.18em] text-sas-muted">{errText}</p>
+            </>
+          ) : (
+            <>
+              <div className="w-11 h-11 rounded-full bg-sas-bg/85 border border-sas-accent/35 flex items-center justify-center text-sas-accent mb-3 shadow-glow-soft">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+              </div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-sas-accent mb-1">
+                ✦ Scene Transitions
+              </div>
+              <h3 className="font-display text-base text-sas-text tracking-wide mb-2">
+                {needsNotes ? 'Compose Your First Layer' : 'Transitions Unavailable'}
+              </h3>
+              <p className="text-xs text-sas-muted leading-relaxed mb-3">
+                {errText}
+              </p>
+              {needsNotes && (
+                <div className="w-full text-left text-[11px] text-sas-muted/90 bg-sas-bg/60 border border-sas-border/80 rounded-md px-3.5 py-2.5 space-y-1.5 mb-4">
+                  <div className="flex items-start gap-2">
+                    <span className="text-sas-accent font-bold">1.</span>
+                    <span>Set a scene contract in <strong className="text-sas-text font-normal">Chords</strong></span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="text-sas-accent font-bold">2.</span>
+                    <span>Create at least one <strong className="text-sas-text font-normal">Drums</strong> or <strong className="text-sas-text font-normal">Synths</strong> layer with notes</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className="text-sas-accent font-bold">3.</span>
+                    <span>Add a second scene in <strong className="text-sas-text font-normal">Scenes</strong> to bridge them</span>
+                  </div>
+                </div>
+              )}
+              {onShowComposer && (
+                <button
+                  type="button"
+                  onClick={onShowComposer}
+                  className="sm:hidden min-h-[38px] px-4 py-2 rounded bg-sas-accent text-sas-bg text-xs font-semibold hover:bg-sas-accent-hover transition-colors"
+                >
+                  ← Back to Compose
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
   const missing = list.pairs.filter(isMissing);
   const changed = changedWishes(list.pairs);
@@ -354,11 +417,28 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       {!list.signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
       {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-red-300 mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
       {!list.pairs.length && (
-        <p className="text-[11px] text-sas-muted" data-testid="transitions-none">
-          {isBrowserMode
-            ? 'Add at least two scenes in Compose to generate transitions.'
-            : 'A transition needs two scenes in the arrangement.'}
-        </p>
+        <div
+          className="my-3 sas-modal-frame rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+          data-testid="transitions-none"
+        >
+          <div className="flex items-start gap-2.5">
+            <span aria-hidden="true" className="text-sas-accent mt-0.5 leading-none">✦</span>
+            <p className="text-xs text-sas-muted leading-relaxed">
+              {isBrowserMode
+                ? 'Add at least two scenes in Compose to generate transitions.'
+                : 'A transition needs two scenes in the arrangement.'}
+            </p>
+          </div>
+          {onShowComposer && (
+            <button
+              type="button"
+              onClick={onShowComposer}
+              className="sm:hidden min-h-[36px] px-3 py-1.5 rounded border border-sas-accent/50 bg-sas-accent/10 text-sas-accent text-xs font-medium hover:bg-sas-accent/20 whitespace-nowrap"
+            >
+              ← Back to Compose
+            </button>
+          )}
+        </div>
       )}
       <ul>
         {list.pairs.map((pair) => {

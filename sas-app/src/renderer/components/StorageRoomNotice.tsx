@@ -18,14 +18,14 @@ export const StorageRoomNotice: React.FC = () => {
   if (used < sayFrom) return null;
   return (
     <div role="status" data-testid="storage-room-notice"
-      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-accent bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
-      <div className="font-semibold">Your browser is running out of room for songs</div>
-      <p className="mt-1 text-sas-muted">
+      className="fixed bottom-24 sm:bottom-14 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] sas-modal-frame rounded-md border border-sas-brass/60 bg-sas-panel text-sas-text px-3.5 py-2.5 shadow-2xl text-xs">
+      <div className="font-display tracking-wide text-sm text-sas-text">Your browser is running out of room for songs</div>
+      <p className="mt-1 text-sas-muted leading-relaxed">
         About {Math.round(used * 100)}% is used. When it is full, changes can no longer be saved. Save a copy of your songs
         as files with Save As, then delete the ones you do not need here.
       </p>
       <button type="button" onClick={() => setSayFrom(used + SAY_AGAIN_AFTER)}
-        className="mt-2 min-h-[36px] sm:min-h-0 px-2 py-1 rounded border border-sas-border">Close</button>
+        className="mt-2.5 min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded border border-sas-border hover:border-sas-accent transition-colors">Close</button>
     </div>
   );
 };

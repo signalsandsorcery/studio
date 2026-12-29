@@ -44,7 +44,7 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
   if (!signedIn) {
     return (
       <div className={className}>
-        <p className="text-sm text-gray-400">Sign in to see how many tokens you have used.</p>
+        <p className="text-xs text-sas-muted">Sign in to see how many tokens you have used.</p>
       </div>
     );
   }
@@ -52,7 +52,7 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
   if (loading) {
     return (
       <div className={className}>
-        <p className="text-sm text-gray-400">Loading usage information...</p>
+        <p className="text-xs text-sas-muted">Loading usage information...</p>
       </div>
     );
   }
@@ -60,10 +60,10 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
   if (error) {
     return (
       <div className={className}>
-        <p className="text-sm text-red-400">{error}</p>
+        <p className="text-xs text-sas-danger">{error}</p>
         <button
           onClick={fetchUsage}
-          className="mt-2 px-3 py-1 bg-blue-500 text-white text-sm rounded hover:bg-blue-600"
+          className="mt-2 sas-btn-secondary"
         >
           Retry
         </button>
@@ -83,15 +83,15 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
       <div className="space-y-4">
         {/* Subscription Tier */}
         <div>
-          <h3 className="text-sm font-semibold text-gray-200 mb-2">Subscription Plan</h3>
-          <div className="flex items-center justify-between">
-            <span className="text-lg font-bold text-white">{usage.tier_display_name} Plan</span>
+          <h3 className="text-xs font-mono uppercase tracking-wider text-sas-muted mb-1.5">Subscription Plan</h3>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-base font-display tracking-wide text-sas-text">{usage.tier_display_name} Plan</span>
             {usage.tier === 'free' && (
               <button
                 onClick={() => window.electronAPI.shell.openExternal('https://accounts.signalsandsorceryapi.com/user')}
-                className="px-3 py-1 bg-gradient-to-r from-purple-500 to-pink-500 text-white text-sm rounded hover:opacity-90"
+                className="px-3 py-1 bg-sas-accent hover:bg-sas-accent-hover text-sas-bg text-xs font-mono font-semibold uppercase tracking-wider rounded transition-colors"
               >
-                Upgrade to Paid
+                ✦ Upgrade to Paid
               </button>
             )}
           </div>
@@ -100,20 +100,20 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
         {/* Daily Usage */}
         <div>
           <div className="flex justify-between items-center mb-1">
-            <h4 className="text-sm font-medium text-gray-300">Daily Usage</h4>
-            <span className="text-sm text-gray-400">
+            <h4 className="text-xs font-medium text-sas-text">Daily Usage</h4>
+            <span className="text-xs font-mono text-sas-muted tabular-nums">
               {(usage.daily_used ?? 0).toLocaleString()} / {(usage.daily_limit ?? 0).toLocaleString()} tokens
             </span>
           </div>
-          <div className="w-full bg-gray-700 rounded-full h-2.5">
+          <div className="w-full bg-sas-panel border border-sas-border rounded-full h-2.5 overflow-hidden">
             <div
-              className={`h-2.5 rounded-full ${
-                dailyPercent >= 90 ? 'bg-red-500' : dailyPercent >= 70 ? 'bg-yellow-500' : 'bg-green-500'
+              className={`h-full rounded-full ${
+                dailyPercent >= 90 ? 'bg-sas-danger' : dailyPercent >= 70 ? 'bg-sas-brass' : 'bg-sas-accent'
               }`}
               style={{ width: `${dailyPercent}%` }}
             ></div>
           </div>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-[11px] text-sas-muted mt-1">
             {(usage.daily_remaining ?? 0).toLocaleString()} tokens remaining today • Resets at midnight UTC
           </p>
         </div>
@@ -121,35 +121,35 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
         {/* Monthly Usage */}
         <div>
           <div className="flex justify-between items-center mb-1">
-            <h4 className="text-sm font-medium text-gray-300">Monthly Usage</h4>
-            <span className="text-sm text-gray-400">
+            <h4 className="text-xs font-medium text-sas-text">Monthly Usage</h4>
+            <span className="text-xs font-mono text-sas-muted tabular-nums">
               {(usage.monthly_used ?? 0).toLocaleString()} / {(usage.monthly_limit ?? 0).toLocaleString()} tokens
             </span>
           </div>
-          <div className="w-full bg-gray-700 rounded-full h-2.5">
+          <div className="w-full bg-sas-panel border border-sas-border rounded-full h-2.5 overflow-hidden">
             <div
-              className={`h-2.5 rounded-full ${
-                monthlyPercent >= 90 ? 'bg-red-500' : monthlyPercent >= 70 ? 'bg-yellow-500' : 'bg-green-500'
+              className={`h-full rounded-full ${
+                monthlyPercent >= 90 ? 'bg-sas-danger' : monthlyPercent >= 70 ? 'bg-sas-brass' : 'bg-sas-accent'
               }`}
               style={{ width: `${monthlyPercent}%` }}
             ></div>
           </div>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-[11px] text-sas-muted mt-1">
             {(usage.monthly_remaining ?? 0).toLocaleString()} tokens remaining this month
           </p>
         </div>
 
         {/* Request Stats */}
-        <div className="pt-3 border-t border-gray-700">
-          <h4 className="text-xs font-medium text-gray-400 mb-2">Request Statistics</h4>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-gray-400">Today:</p>
-              <p className="text-white font-semibold">{usage.daily_requests ?? 0} requests</p>
+        <div className="pt-3 border-t border-sas-border/70">
+          <h4 className="text-[11px] font-mono uppercase tracking-wider text-sas-muted mb-2">Request Statistics</h4>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="p-2 bg-sas-panel border border-sas-border/70 rounded">
+              <p className="text-sas-muted">Today</p>
+              <p className="text-sas-text font-mono font-semibold mt-0.5">{usage.daily_requests ?? 0} requests</p>
             </div>
-            <div>
-              <p className="text-gray-400">This Month:</p>
-              <p className="text-white font-semibold">{usage.monthly_requests ?? 0} requests</p>
+            <div className="p-2 bg-sas-panel border border-sas-border/70 rounded">
+              <p className="text-sas-muted">This Month</p>
+              <p className="text-sas-text font-mono font-semibold mt-0.5">{usage.monthly_requests ?? 0} requests</p>
             </div>
           </div>
         </div>
@@ -157,7 +157,7 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className,
         {/* Refresh Button */}
         <button
           onClick={fetchUsage}
-          className="w-full px-3 py-2 bg-gray-700 text-gray-200 text-sm rounded hover:bg-gray-600"
+          className="w-full sas-btn-secondary py-2"
         >
           Refresh Usage
         </button>

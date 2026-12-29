@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, Loader2, Volume2, AlertCircle, RefreshCw } from 'lucide-react';
+import { CheckCircle, Volume2, AlertCircle, RefreshCw } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneSpinner } from '../ArcaneSpinner';
+import { ArcaneEngineIcon } from '../ArcaneIcons';
 
 export const AudioEngineStep: React.FC<WizardStepProps> = ({
   onNext,
@@ -73,17 +75,17 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
   if (status === 'running') {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/35 rounded-full">
           <CheckCircle className="w-12 h-12 text-sas-accent" />
         </div>
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Audio Engine is ready!
         </h2>
         <p className="text-sas-muted mb-4">
           The audio engine is running and ready for music production.
         </p>
-        <div className="flex items-center gap-2 text-sas-accent">
-          <Loader2 className="w-4 h-4 animate-spin" />
+        <div className="flex items-center gap-2.5 text-sas-accent">
+          <ArcaneSpinner size="xs" />
           <span className="text-sm">Moving to next step...</span>
         </div>
       </div>
@@ -94,8 +96,8 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
   if (status === 'checking') {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <Loader2 className="w-12 h-12 text-sas-accent animate-spin mb-6" />
-        <h2 className="text-xl font-bold text-sas-text">
+        <ArcaneSpinner size="lg" className="mb-6" />
+        <h2 className="font-display text-xl text-sas-text tracking-wide">
           Checking Audio Engine...
         </h2>
       </div>
@@ -106,18 +108,18 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
   if (status === 'starting') {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
-          <Volume2 className="w-12 h-12 text-sas-accent" />
+        <div className="mb-6 p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(125,227,180,0.14)]">
+          <ArcaneEngineIcon size={52} />
         </div>
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Starting Audio Engine...
         </h2>
         <p className="text-sas-muted mb-4 max-w-md">
           Please wait while the audio engine initializes.
         </p>
-        <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full">
+        <div className="bg-sas-panel-alt border border-sas-border rounded-md p-4 max-w-md w-full">
           <div className="flex items-center gap-3">
-            <Loader2 className="w-5 h-5 text-sas-accent animate-spin flex-shrink-0" />
+            <ArcaneSpinner size="sm" />
             <p className="text-sm text-sas-text">Initializing audio system...</p>
           </div>
         </div>
@@ -129,24 +131,24 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
   if (status === 'error') {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-        <div className="mb-6 p-4 bg-sas-danger/20 rounded-full">
+        <div className="mb-6 p-4 bg-sas-danger/15 border border-sas-danger/35 rounded-full">
           <AlertCircle className="w-12 h-12 text-sas-danger" />
         </div>
-        <h2 className="text-2xl font-bold text-sas-text mb-3">
+        <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Audio Engine Issue
         </h2>
         <p className="text-sas-muted mb-4 max-w-md">
           There was a problem with the audio engine. Let&apos;s try to fix it.
         </p>
         {error && (
-          <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-lg p-4 max-w-md mb-6">
+          <div className="bg-sas-danger/10 border border-sas-danger/30 rounded-md p-4 max-w-md mb-6">
             <p className="text-sm text-sas-danger">{error}</p>
           </div>
         )}
         <div className="flex gap-3">
           <button
             onClick={startEngine}
-            className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors"
+            className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover transition-colors"
           >
             <RefreshCw className="w-5 h-5" />
             Start Audio Engine
@@ -159,10 +161,10 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
   // Stopped state - show start button
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
-      <div className="mb-6 p-4 bg-sas-panel-alt border border-sas-border rounded-full">
-        <Volume2 className="w-12 h-12 text-sas-accent" />
+      <div className="mb-6 p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(224,169,88,0.12)]">
+        <ArcaneEngineIcon size={52} />
       </div>
-      <h2 className="text-2xl font-bold text-sas-text mb-3">
+      <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
         Let&apos;s start the Audio Engine
       </h2>
       <p className="text-sas-muted max-w-md mb-6">
@@ -170,7 +172,7 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
       </p>
       <button
         onClick={startEngine}
-        className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors mb-4"
+        className="flex items-center gap-2 px-6 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover transition-colors mb-4"
       >
         <Volume2 className="w-5 h-5" />
         Start Audio Engine

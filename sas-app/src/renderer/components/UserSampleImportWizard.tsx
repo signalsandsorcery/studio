@@ -14,9 +14,12 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Check, X, AlertTriangle, FolderOpen } from 'lucide-react';
+import { Check, X, AlertTriangle } from 'lucide-react';
 import { CustomSelect } from './CustomSelect';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { ArcaneSpinner } from './ArcaneSpinner';
+import { ArcaneVaultIcon } from './ArcaneIcons';
 import {
   OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
   UNMAPPED_ROLE,
@@ -221,20 +224,35 @@ export const UserSampleImportWizard: React.FC = () => {
     }
   }, []);
 
+  useModalEscape(open, close, step === 'committing');
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4" role="dialog" aria-modal="true" aria-label={`Import your own ${kind}`}>
-      <div className="bg-sas-panel border border-sas-border rounded-lg shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col">
+    <div
+      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Import your own ${kind}`}
+      onClick={step === 'committing' ? undefined : close}
+    >
+      <div
+        className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-sas-border">
-          <h2 className="text-sm font-semibold text-sas-text flex items-center gap-2">
-            <FolderOpen className="w-4 h-4 text-sas-accent" />
-            Import your own {kind}
-          </h2>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-sas-border">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Local Sample Vault</p>
+            <h2 className="font-display text-base text-sas-text tracking-wide flex items-center gap-2">
+              <ArcaneVaultIcon size={20} />
+              Import your own {kind}
+            </h2>
+          </div>
           <button
             onClick={close}
-            className="text-sas-muted hover:text-sas-text transition-colors"
+            disabled={step === 'committing'}
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -244,9 +262,9 @@ export const UserSampleImportWizard: React.FC = () => {
         {/* Body */}
         <div className="px-5 py-4 overflow-y-auto flex-1">
           {step === 'scanning' && (
-            <div className="flex flex-col items-center justify-center py-12 text-sas-muted gap-3">
-              <Loader2 className="w-6 h-6 animate-spin text-sas-accent" />
-              <span className="text-xs">{isWeb ? 'Reading your samples…' : 'Scanning folder…'}</span>
+            <div className="flex flex-col items-center justify-center py-12 text-sas-muted gap-3.5">
+              <ArcaneSpinner size="md" />
+              <span className="text-xs tracking-wide">{isWeb ? 'Reading your samples…' : 'Scanning folder…'}</span>
             </div>
           )}
 
@@ -362,13 +380,13 @@ export const UserSampleImportWizard: React.FC = () => {
           )}
 
           {step === 'committing' && (
-            <div className="flex flex-col items-center justify-center py-12 gap-3">
-              <Loader2 className="w-6 h-6 animate-spin text-sas-accent" />
+            <div className="flex flex-col items-center justify-center py-12 gap-4">
+              <ArcaneSpinner size="md" />
               <div className="w-full max-w-sm">
-                <div className="h-1.5 bg-sas-bg rounded overflow-hidden">
+                <div className="h-2 bg-sas-bg border border-sas-border rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-sas-accent transition-all"
-                    style={{ width: `${Math.max(4, progress)}%` }}
+                    className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-300 ease-out"
+                    style={{ transform: `scaleX(${Math.max(4, Math.min(100, progress)) / 100})` }}
                   />
                 </div>
                 <div className="text-[11px] text-sas-muted text-center mt-2">{progressMsg}</div>
@@ -511,17 +529,17 @@ export const UserSampleImportWizard: React.FC = () => {
               <>
                 <button
                   onClick={close}
-                  className="px-3 py-1 text-xs text-sas-muted hover:text-sas-text transition-colors"
+                  className="min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={() => void commit()}
                   disabled={plannedFiles === 0}
-                  className={`px-3 py-1 text-xs rounded transition-colors ${
+                  className={`min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold rounded transition-colors ${
                     plannedFiles === 0
                       ? 'bg-sas-border/40 text-sas-muted/50 cursor-not-allowed'
-                      : 'bg-sas-accent text-sas-bg hover:opacity-90'
+                      : 'bg-sas-accent text-sas-bg hover:bg-sas-accent-hover'
                   }`}
                 >
                   Import {plannedFiles > 0 ? plannedFiles : ''}
@@ -531,7 +549,7 @@ export const UserSampleImportWizard: React.FC = () => {
             {(step === 'done' || step === 'error') && (
               <button
                 onClick={close}
-                className="px-3 py-1 text-xs rounded bg-sas-accent text-sas-bg hover:opacity-90 transition-colors"
+                className="min-h-[36px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold rounded bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors"
               >
                 Done
               </button>

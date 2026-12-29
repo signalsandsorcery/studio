@@ -86,65 +86,81 @@ const KeyboardShortcuts: React.FC = () => {
         event.stopPropagation();
         setIsOpen(false);
       }}
-      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 outline-none" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" data-testid="keyboard-shortcuts">
-      <div className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto">
-        <div className="p-6 border-b">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-gray-900">Keyboard Shortcuts</h2>
-            <button
-              onClick={() => setIsOpen(false)}
-              aria-label="Close"
-              className="text-gray-400 hover:text-gray-600"
-            >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+      onClick={(event) => {
+        if (event.target === event.currentTarget) setIsOpen(false);
+      }}
+      className="fixed inset-0 sas-modal-backdrop flex items-center justify-center z-50 p-4 outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Keyboard Shortcuts"
+      data-testid="keyboard-shortcuts"
+    >
+      <div className="sas-modal-frame rounded-xl sm:rounded-lg max-w-lg w-full mx-2 max-h-[88dvh] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-sas-border/80 flex items-center justify-between flex-shrink-0">
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
+              ✦ Studio Controls
+            </div>
+            <h2 className="text-lg sm:text-xl font-display tracking-wide text-sas-text">Keyboard Shortcuts</h2>
           </div>
+          <button
+            onClick={() => setIsOpen(false)}
+            aria-label="Close"
+            className="w-8 h-8 flex items-center justify-center rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
-        
-        <div className="p-6">
-          <div className="space-y-3">
+
+        <div className="px-6 py-4 overflow-y-auto flex-1">
+          <div className="divide-y divide-sas-border/50">
             {shortcuts.map((shortcut, index) => (
-              <div key={index} className="flex items-center justify-between py-2">
-                <span className="text-sm text-gray-700">{shortcut.description}</span>
-                <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">
+              <div key={index} className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-xs sm:text-sm text-sas-text">{shortcut.description}</span>
+                <kbd className="sas-keycap shrink-0">
                   {formatShortcut(shortcut)}
                 </kbd>
               </div>
             ))}
-            <div className="flex items-center justify-between py-2">
-              <span className="text-sm text-gray-700">Make the Arranger larger or smaller</span>
-              <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">
+            <div className="flex items-center justify-between gap-4 py-2.5">
+              <span className="text-xs sm:text-sm text-sas-text">Make the Arranger larger or smaller</span>
+              <kbd className="sas-keycap shrink-0">
                 {isMac ? '⌘⌥↑ ⌘⌥↓' : 'Ctrl+Alt+↑ Ctrl+Alt+↓'}
               </kbd>
             </div>
             {TRANSPORT_KEY_ROWS.map((row) => (
-              <div key={row.keys} className="flex items-center justify-between py-2" data-testid="shortcut-transport-row">
-                <span className="text-sm text-gray-700">{row.description}</span>
-                <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">
+              <div key={row.keys} className="flex items-center justify-between gap-4 py-2.5" data-testid="shortcut-transport-row">
+                <span className="text-xs sm:text-sm text-sas-text">{row.description}</span>
+                <kbd className="sas-keycap shrink-0">
                   {row.keys}
                 </kbd>
               </div>
             ))}
-            {editorKeys(isMac ? '⌥' : 'Alt').map(({ title, rows }) => (
-              <section key={title} aria-label={title}>
-                <h3 className="pt-3 text-sm font-semibold text-gray-900">{title}</h3>
+          </div>
+
+          {editorKeys(isMac ? '⌥' : 'Alt').map(({ title, rows }) => (
+            <section key={title} aria-label={title} className="mt-5">
+              <h3 className="text-[11px] font-mono uppercase tracking-[0.16em] text-sas-brass pb-2 border-b border-sas-border/70">
+                {title}
+              </h3>
+              <div className="divide-y divide-sas-border/50">
                 {rows.map(([keys, description]) => (
-                  <div key={keys} className="flex items-center justify-between py-2">
-                    <span className="text-sm text-gray-700">{description}</span>
-                    <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">{keys}</kbd>
+                  <div key={keys} className="flex items-center justify-between gap-4 py-2.5">
+                    <span className="text-xs sm:text-sm text-sas-muted">{description}</span>
+                    <kbd className="sas-keycap shrink-0">{keys}</kbd>
                   </div>
                 ))}
-              </section>
-            ))}
-          </div>
-          
-          <div className="mt-6 pt-6 border-t text-center">
-            <p className="text-sm text-gray-500">
-              Press <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded">Esc</kbd> to close
-            </p>
-          </div>
+              </div>
+            </section>
+          ))}
+        </div>
+
+        <div className="px-6 py-3 border-t border-sas-border/80 bg-sas-bg/50 text-center flex-shrink-0">
+          <p className="text-xs text-sas-muted">
+            Press <kbd className="sas-keycap mx-1">Esc</kbd> to close
+          </p>
         </div>
       </div>
     </div>

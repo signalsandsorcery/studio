@@ -3,6 +3,7 @@ import { formatSamplePackSize } from '../../services/browserSamplePackCache';
 import type { WebStarterPackSummary } from '../../services/browserStarterPacks';
 import type { SamplePackCategory } from '../../../shared/audio/webSamplePackManifest';
 import { plainError } from '../../../shared/plain-error';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 
 const CATEGORY_LABELS: Readonly<Record<SamplePackCategory, string>> = {
   drums: 'Drums',
@@ -97,32 +98,53 @@ export const WebStarterPacksSection: React.FC = () => {
   );
 
   return (
-    <div className="p-3 bg-dark-bg border border-gray-700 rounded" data-testid="web-starter-packs-section">
-      <p className="text-xs font-medium text-gray-300 mb-1">Starter Packs</p>
-      <p className="text-[11px] text-gray-500 mb-2">
+    <div className="p-3.5 bg-sas-panel border border-sas-border/90 rounded-md" data-testid="web-starter-packs-section">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <p className="text-xs font-semibold text-sas-text uppercase tracking-wider">Starter Packs</p>
+        {packs.length > 0 && (
+          <span className="text-[10px] font-mono text-sas-brass">
+            {packs.filter((p) => p.installed).length}/{packs.length} cached
+          </span>
+        )}
+      </div>
+      <p className="text-[11px] text-sas-muted mb-3 leading-relaxed">
         Drums, instruments and loops from the sounds we ship. Nothing downloads until you press Download.
       </p>
       {loading ? (
-        <p className="text-xs text-gray-500">Loading…</p>
+        <div className="py-3 flex items-center gap-2 text-xs text-sas-muted">
+          <ArcaneSpinner size="xs" />
+          <span>Loading…</span>
+        </div>
       ) : packs.length === 0 ? (
-        <p className="text-xs text-gray-500" data-testid="web-starter-packs-empty">
+        <p className="text-xs text-sas-muted" data-testid="web-starter-packs-empty">
           No starter packs are offered by this server yet. You can import your own samples below.
         </p>
       ) : (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {packs.map((pack) => {
             const busy = busyId === pack.packId;
             return (
               <div
                 key={pack.packId}
-                className="flex items-center justify-between gap-2 text-xs"
+                className={`flex items-center justify-between gap-3 p-2.5 rounded border text-xs transition-colors ${
+                  pack.installed
+                    ? 'bg-sas-accent/5 border-sas-accent/35'
+                    : 'bg-sas-bg/65 border-sas-border/80 hover:border-sas-border'
+                }`}
                 data-testid={`web-starter-pack-${pack.packId}`}
               >
-                <div className="min-w-0">
-                  <span className="text-gray-200">{pack.displayName}</span>
-                  <span className="text-gray-500"> · {describePack(pack)}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-medium text-sas-text">{pack.displayName}</span>
+                    {pack.installed && (
+                      <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-sas-accent/15 border border-sas-accent/40 text-sas-accent">
+                        Installed
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono text-sas-brass/90 mt-0.5">{describePack(pack)}</div>
                   {pack.description && (
-                    <p className="text-[11px] text-gray-500 truncate">{pack.description}</p>
+                    <p className="text-[11px] text-sas-muted mt-0.5 leading-snug">{pack.description}</p>
                   )}
                 </div>
                 {pack.installed ? (
@@ -131,9 +153,10 @@ export const WebStarterPacksSection: React.FC = () => {
                     disabled={busyId !== null}
                     onClick={() => void handleRemove(pack)}
                     data-testid={`web-starter-pack-remove-${pack.packId}`}
-                    className="shrink-0 px-2 py-1 text-[11px] rounded border border-gray-600 text-gray-300 hover:border-red-400 hover:text-red-300 disabled:opacity-50 transition-colors"
+                    className="shrink-0 px-2.5 py-1 text-[11px] font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-danger hover:text-sas-danger disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
                   >
-                    {busy ? 'Removing…' : 'Remove'}
+                    {busy && <ArcaneSpinner size="xs" />}
+                    <span>{busy ? 'Removing…' : 'Remove'}</span>
                   </button>
                 ) : (
                   <button
@@ -141,9 +164,10 @@ export const WebStarterPacksSection: React.FC = () => {
                     disabled={busyId !== null}
                     onClick={() => void handleDownload(pack)}
                     data-testid={`web-starter-pack-download-${pack.packId}`}
-                    className="shrink-0 px-2 py-1 text-[11px] rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 disabled:opacity-50 transition-colors"
+                    className="shrink-0 px-2.5 py-1 text-[11px] font-mono font-medium rounded border border-sas-accent/70 bg-sas-accent/10 text-sas-accent hover:bg-sas-accent hover:text-sas-bg disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
                   >
-                    {busy ? 'Downloading…' : 'Download'}
+                    {busy && <ArcaneSpinner size="xs" />}
+                    <span>{busy ? 'Downloading…' : 'Download'}</span>
                   </button>
                 )}
               </div>
@@ -152,12 +176,12 @@ export const WebStarterPacksSection: React.FC = () => {
         </div>
       )}
       {status && (
-        <p className="text-[11px] text-teal-300 mt-1.5" data-testid="web-starter-packs-status">
-          {status}
+        <p className="text-[11px] font-mono text-sas-accent mt-2" data-testid="web-starter-packs-status">
+          ✦ {status}
         </p>
       )}
       {error && (
-        <p className="text-[11px] text-red-400 mt-1.5" data-testid="web-starter-packs-error">
+        <p className="text-[11px] text-sas-danger mt-2" data-testid="web-starter-packs-error">
           {error}
         </p>
       )}

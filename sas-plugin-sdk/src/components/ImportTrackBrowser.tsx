@@ -196,13 +196,13 @@ export function ImportTrackBrowser({
           className={
             inline
               ? 'flex items-center justify-between pb-1 border-b border-sas-border'
-              : 'flex items-center justify-between px-3 py-2 border-b border-sas-border'
+              : 'flex items-center justify-between gap-2 px-4 py-3 border-b border-sas-border'
           }
         >
           <div className="flex items-center gap-2 min-w-0">
             {selectedScene && (
               <button
-                className="text-sas-muted hover:text-sas-accent text-xs"
+                className="text-sas-muted hover:text-sas-accent text-xs px-1 py-0.5 rounded hover:bg-sas-panel-alt transition-colors"
                 onClick={() => setSelectedSceneId(null)}
                 data-testid={`${testIdPrefix}-back`}
                 aria-label="Back to the scenes"
@@ -211,7 +211,7 @@ export function ImportTrackBrowser({
               </button>
             )}
             <span
-              className={`font-medium text-sas-text truncate ${inline ? 'text-xs' : 'text-sm'}`}
+              className={`text-sas-text truncate ${inline ? 'font-medium text-xs' : 'font-display tracking-wide text-sm'}`}
             >
               {selectedScene ? selectedScene.sceneName : title}
             </span>
@@ -220,7 +220,7 @@ export function ImportTrackBrowser({
         </div>
       )}
 
-      <div className={inline ? 'pt-1' : 'overflow-y-auto p-2 flex-1'}>
+      <div className={inline ? 'pt-1' : 'overflow-y-auto p-3.5 flex-1'}>
         {load.status === 'loading' && (
           <div
             className={`text-center text-xs text-sas-muted ${inline ? 'py-4' : 'py-8'}`}

@@ -66,15 +66,15 @@ export const DiagnosticsSection: React.FC = () => {
     }
   }, [api, includeNames]);
 
-  if (!state) return <p className="text-xs text-gray-400" data-testid="settings-diagnostics-loading">Loading…</p>;
+  if (!state) return <p className="text-xs text-sas-muted" data-testid="settings-diagnostics-loading">Loading…</p>;
   return (
     <div className="space-y-3" data-testid="settings-diagnostics">
-      <p className="text-xs text-gray-400">
-        Logs for the engine core, kept on {SYSTEM_WORDS.thisComputer} in <span className="font-mono text-gray-300">{state.folder}</span>. Nothing is sent anywhere.
+      <p className="text-xs text-sas-muted leading-relaxed">
+        Logs for the engine core, kept on {SYSTEM_WORDS.thisComputer} in <span className="font-mono text-sas-text">{state.folder}</span>. Nothing is sent anywhere.
       </p>
-      <div className="flex gap-4" role="radiogroup" aria-label="Diagnostics">
+      <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Diagnostics">
         {MODES.map((m) => (
-          <label key={m.mode} className="flex items-center gap-2 text-sm text-gray-100" title={m.help}>
+          <label key={m.mode} className="flex items-center gap-2 text-xs sm:text-sm text-sas-text cursor-pointer" title={m.help}>
             <input
               type="radio"
               name="diagnostics-mode"
@@ -86,23 +86,23 @@ export const DiagnosticsSection: React.FC = () => {
           </label>
         ))}
       </div>
-      <p className="text-xs text-gray-400" data-testid="settings-diagnostics-help">
+      <p className="text-xs text-sas-muted" data-testid="settings-diagnostics-help">
         {MODES.find((m) => m.mode === state.mode)?.help}
         {state.mode === 'verbose' && state.verboseUntil ? ` Until ${new Date(state.verboseUntil).toLocaleTimeString()}.` : ''}
         {state.coreRunning ? '' : ' Applies when the engine core runs.'}
       </p>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           type="button"
           data-testid="settings-diagnostics-save"
           disabled={busy || !state.hasLogs}
           title={state.hasLogs ? undefined : `No engine core logs on ${SYSTEM_WORDS.thisComputer} yet`}
           onClick={(): void => void save()}
-          className="px-3 py-1 text-xs font-medium text-white bg-primary rounded hover:bg-primary-dark disabled:opacity-50"
+          className="px-3 py-1.5 text-xs font-mono font-semibold text-sas-bg bg-sas-accent rounded hover:bg-sas-accent-hover disabled:opacity-50 transition-colors"
         >
           Save diagnostics bundle…
         </button>
-        <label className="flex items-center gap-2 text-xs text-gray-300">
+        <label className="flex items-center gap-2 text-xs text-sas-text cursor-pointer">
           <input
             type="checkbox"
             data-testid="settings-diagnostics-include-names"
@@ -113,12 +113,12 @@ export const DiagnosticsSection: React.FC = () => {
         </label>
       </div>
       {!state.hasLogs && (
-        <p className="text-xs text-gray-400" data-testid="settings-diagnostics-nologs">
+        <p className="text-xs text-sas-muted" data-testid="settings-diagnostics-nologs">
           No engine core logs on {SYSTEM_WORDS.thisComputer} yet.
         </p>
       )}
       {note && (
-        <p className="text-xs text-gray-400" data-testid="settings-diagnostics-note">
+        <p className="text-xs text-sas-accent font-mono" data-testid="settings-diagnostics-note">
           {note}
         </p>
       )}

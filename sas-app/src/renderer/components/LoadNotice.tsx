@@ -12,7 +12,8 @@ export const LoadNotice: React.FC = () => {
   if (!behind) return null;
   return (
     <div role="status" data-testid="load-notice"
-      className="fixed bottom-24 sm:bottom-4 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] rounded border border-sas-border bg-sas-panel text-sas-text px-3 py-2 shadow-lg text-xs">
+      className="fixed bottom-24 sm:bottom-14 left-3 right-3 sm:right-auto sm:left-4 sm:max-w-sm z-[9998] sas-modal-frame rounded-md border border-sas-brass/50 bg-sas-panel text-sas-text px-3.5 py-2.5 shadow-2xl text-xs">
+      <span className="text-sas-brass mr-1.5" aria-hidden="true">◆</span>
       This computer cannot play all of this at once. Freeze some tracks to make room.
     </div>
   );

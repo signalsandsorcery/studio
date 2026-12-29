@@ -16,8 +16,8 @@ export function DeckResizeHandle({
     <div
       data-testid={`deck-resize-handle-${handleId}`}
       className={`
-        h-[6px] w-full flex-shrink-0 cursor-row-resize
-        flex items-center justify-center
+        hidden sm:flex h-[6px] w-full flex-shrink-0 cursor-row-resize
+        items-center justify-center
         ${isDragging ? 'bg-sas-accent/10' : 'hover:bg-sas-accent/10'}
       `}
       onMouseDown={(e: React.MouseEvent) => onMouseDown(handleId, e)}

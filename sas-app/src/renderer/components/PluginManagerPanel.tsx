@@ -241,7 +241,7 @@ export function PluginManagerPanel(): React.ReactElement {
       {/* Pending-restart banner — persists until restart */}
       {pendingRestart && (
         <div
-          className="p-3 rounded bg-sas-accent/10 border border-sas-accent/40 space-y-2"
+          className="p-3 rounded-md bg-sas-accent/10 border border-sas-accent/40 space-y-2"
           data-testid="plugin-restart-banner"
         >
           <div className="flex items-center justify-between gap-3">
@@ -250,7 +250,7 @@ export function PluginManagerPanel(): React.ReactElement {
             </div>
             <button
               onClick={handleRestartNow}
-              className="text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors"
+              className="text-[11px] font-mono font-semibold px-3 py-1 rounded bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors"
               data-testid="plugin-restart-banner-button"
             >
               Restart Now
@@ -258,7 +258,7 @@ export function PluginManagerPanel(): React.ReactElement {
           </div>
           {restartError && (
             <div
-              className="text-[10px] text-red-400 leading-relaxed"
+              className="text-[10px] text-sas-danger leading-relaxed"
               data-testid="plugin-restart-banner-error"
             >
               {restartError}
@@ -267,43 +267,44 @@ export function PluginManagerPanel(): React.ReactElement {
         </div>
       )}
 
-      {/* Restart modal — shows once on the first toggle of the session.
-          Inner card uses bg-sas-panel (opaque, from the theme palette);
-          `sas-surface` is NOT a real color token in tailwind.config.js,
-          using it renders a transparent card over the dim backdrop and
-          the text becomes unreadable. */}
+      {/* Restart modal — shows once on the first toggle of the session. */}
       {showRestartModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center sas-modal-backdrop p-3 overflow-y-auto"
           data-testid="plugin-restart-modal"
           role="dialog"
           aria-modal="true"
           aria-label="Restart required"
         >
-          <div className="max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto mx-4 p-4 rounded bg-sas-panel border border-sas-border shadow-xl space-y-3">
-            <div className="text-sm font-medium text-sas-text">Restart Required</div>
+          <div className="max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto mx-4 p-5 rounded-xl sm:rounded-lg sas-modal-frame space-y-3">
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
+                ✦ Studio Notice
+              </div>
+              <div className="text-base font-display tracking-wide text-sas-text">Restart Required</div>
+            </div>
             <div className="text-xs text-sas-muted leading-relaxed">
               Plugin settings changed (enabled state or panel order). Restart the app for the change to fully take effect in the editor.
             </div>
             {restartError && (
               <div
-                className="text-[11px] text-red-400 leading-relaxed p-2 rounded bg-red-400/10 border border-red-400/30"
+                className="text-[11px] text-sas-danger leading-relaxed p-2 rounded bg-sas-danger/10 border border-sas-danger/30"
                 data-testid="plugin-restart-modal-error"
               >
                 {restartError}
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-sas-border/70">
               <button
                 onClick={handleDismissRestartModal}
-                className="min-h-[36px] sm:min-h-0 text-[10px] px-3 py-1 rounded border border-sas-border text-sas-muted hover:text-sas-text transition-colors"
+                className="min-h-[36px] sm:min-h-0 text-xs font-mono px-3 py-1 rounded border border-sas-border bg-sas-panel-alt text-sas-muted hover:text-sas-text transition-colors"
                 data-testid="plugin-restart-modal-later-button"
               >
                 Later
               </button>
               <button
                 onClick={handleRestartNow}
-                className="min-h-[36px] sm:min-h-0 text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors"
+                className="min-h-[36px] sm:min-h-0 text-xs font-mono font-semibold px-3.5 py-1 rounded bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors"
                 data-testid="plugin-restart-modal-restart-button"
               >
                 Restart Now

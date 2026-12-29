@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 
 type Ready = { state: 'ready'; source: 'installed' | 'bundled' };
 type ModelStatus = Ready | { state: 'missing'; installable: boolean } | { state: 'unsupported' };
@@ -105,13 +106,16 @@ export function StemModelStep({ setup, onNext }: { setup: StemModelSetup; onNext
     onNext?.(!ready);
   };
 
-  const primary = 'rounded-lg bg-sas-accent px-6 py-3 font-semibold text-sas-bg hover:bg-sas-accent-soft';
+  const primary = 'rounded-md bg-sas-accent px-6 py-3 font-semibold text-sas-bg hover:bg-sas-accent-hover transition-colors';
+  const isBusy = status.state === 'checking' || status.state === 'installing';
 
   return (
     <div className={onNext ? 'flex min-h-[400px] flex-col items-center justify-center gap-4 px-8 text-center' : 'flex flex-col gap-3'}>
-      {onNext && <h2 className="text-2xl font-bold text-sas-text">Stem separation</h2>}
-      <p className="max-w-md text-sas-muted" role={checkFailed || installFailed ? 'alert' : 'status'}>
-        {statusMessage(status)}
+      {onNext && isBusy && <ArcaneSpinner size="md" />}
+      {onNext && <h2 className="font-display text-2xl text-sas-text tracking-wide">Stem separation</h2>}
+      <p className="max-w-md text-sas-muted flex items-center gap-2" role={checkFailed || installFailed ? 'alert' : 'status'}>
+        {!onNext && isBusy && <ArcaneSpinner size="xs" />}
+        <span>{statusMessage(status)}</span>
       </p>
       <div className="flex flex-wrap justify-center gap-3">
         {canInstall && (
@@ -127,7 +131,7 @@ export function StemModelStep({ setup, onNext }: { setup: StemModelSetup; onNext
         {onNext && (
           <button
             type="button"
-            className={ready ? primary : 'rounded-lg border border-sas-border px-6 py-3 text-sas-text'}
+            className={ready ? primary : 'rounded-md border border-sas-border px-6 py-3 text-sas-text hover:border-sas-accent transition-colors'}
             onClick={advance}
           >
             {ready ? 'Continue' : 'Skip for now'}

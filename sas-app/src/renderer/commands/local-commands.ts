@@ -69,7 +69,7 @@ export function pulseElement(el: HTMLElement, doc: Document = document): void {
   if (!doc.getElementById(PULSE_STYLE_ID)) {
     const style = doc.createElement('style');
     style.id = PULSE_STYLE_ID;
-    style.textContent = `[${PULSE_ATTR}] { outline: 2px solid #6AF2C5; outline-offset: 2px; transition: outline-color ${PULSE_MS}ms ease-out; }`;
+    style.textContent = `[${PULSE_ATTR}] { outline: 2px solid #E0A958; outline-offset: 2px; transition: outline-color ${PULSE_MS}ms ease-out; }`;
     doc.head.appendChild(style);
   }
   el.setAttribute(PULSE_ATTR, '');

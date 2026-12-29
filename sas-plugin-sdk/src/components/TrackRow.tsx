@@ -812,7 +812,7 @@ export function TrackRow({
                   <span
                     data-testid="sdk-active-preset-badge"
                     title={activeSoundLabel}
-                    className="text-[11px] px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-400/30 text-purple-200 truncate"
+                    className="text-[11px] px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/35 text-amber-200 truncate"
                   >
                     {activeSoundLabel}
                   </span>
@@ -1125,7 +1125,7 @@ export function TrackRow({
               anotherTrackFocused ? 'opacity-55' : soloedOut ? 'opacity-45' : ''
             }`}
             style={{
-              borderLeftColor: borderColorStyle ?? '#6AF2C5',
+              borderLeftColor: borderColorStyle ?? '#E0A958',
               borderLeftWidth: '3px',
             }}
           >
@@ -1140,7 +1140,7 @@ export function TrackRow({
               </span>
               <span
                 data-testid={activeSoundLabel ? 'sdk-active-preset-badge' : undefined}
-                className="text-[11px] text-purple-300/90 truncate w-full mt-0.5"
+                className="text-[11px] text-amber-200/90 truncate w-full mt-0.5"
               >
                 {activeSoundLabel || (track.role ? `${track.role} · tap to edit` : 'Tap to edit MIDI or sound')}
               </span>
@@ -1288,7 +1288,7 @@ export function TrackRow({
                 <span
                   data-testid="sdk-active-preset-badge"
                   title={activeSound}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/30 text-purple-200 truncate max-w-[230px] flex-shrink-0"
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/10 border border-amber-400/35 text-amber-200 truncate max-w-[230px] flex-shrink-0"
                 >
                   {activeSound}
                 </span>

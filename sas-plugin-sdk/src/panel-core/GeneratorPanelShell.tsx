@@ -462,11 +462,15 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
     return (
       <div
         data-testid={`no-contract-placeholder-${identity.familyKey}`}
-        className="flex items-center justify-center py-8"
+        className="mx-1 my-2 py-7 px-4 rounded-lg border border-dashed border-sas-border/80 bg-sas-panel-alt/40 flex flex-col items-center justify-center gap-2.5"
       >
+        <svg className="w-6 h-6 text-sas-brass/75" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2.5" />
+          <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.14" />
+        </svg>
         <button
           onClick={() => onOpenContract?.()}
-          className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
+          className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
           Generate a Contract
         </button>
@@ -559,9 +563,9 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           data-testid={`${identity.familyKey}-group-broadcast-overlay`}
           role="alert"
           aria-busy="true"
-          className="absolute inset-0 z-30 flex items-center justify-center rounded-sm bg-black/60 backdrop-blur-[1px]"
+          className="absolute inset-0 z-30 flex items-center justify-center rounded-sm bg-black/65 sas-modal-backdrop"
         >
-          <div className="w-[min(20rem,90%)] rounded-sm border border-sas-border bg-sas-panel p-3 shadow-xl">
+          <div className="sas-modal-frame w-[min(20rem,90%)] rounded-md border border-sas-border bg-sas-panel p-3.5 shadow-2xl">
             <div className="mb-1 font-mono text-xs text-sas-text">
               {groupBroadcast.phase === 'verifying'
                 ? 'Checking every part loaded it…'
@@ -573,13 +577,13 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
             >
               {groupBroadcast.label}
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-sas-panel-alt">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sas-panel-alt border border-sas-border/70">
               {/* Same sas-accent gradient as SorceryProgressBar — progress is
                   always the project green, not the panel family's accent. */}
               <div
-                className="h-full bg-gradient-to-r from-sas-accent/70 to-sas-accent transition-all duration-300"
+                className="h-full w-full origin-left bg-gradient-to-r from-sas-accent/70 to-sas-accent transition-transform duration-300"
                 style={{
-                  width: `${Math.round((groupBroadcast.done / Math.max(1, groupBroadcast.total)) * 100)}%`,
+                  transform: `scaleX(${Math.max(0, Math.min(1, groupBroadcast.done / Math.max(1, groupBroadcast.total)))})`,
                 }}
               />
             </div>
@@ -863,34 +867,69 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
             resolvedSingleFades.length === 0 &&
             resolvedGroupFades.length === 0 &&
             resolvedAltGroups.length === 0 ? (
-              <div
-                data-testid={`mobile-empty-${identity.familyKey}-card`}
-                className="sm:hidden rounded-xl border border-dashed border-sas-border bg-sas-panel-alt/60 p-5 text-center space-y-3"
-              >
-                <div className="space-y-1">
-                  <div className="text-sm font-semibold text-sas-text">
-                    No {identity.familyLabel.toLowerCase()} layers yet
-                  </div>
-                  <div className="text-xs text-sas-muted">
-                    Add basslines, pads, leads, or arps — one focused layer at a time.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  data-testid={`mobile-empty-add-${identity.familyKey}-button`}
-                  disabled={isAddingTrack}
-                  onClick={() => {
-                    if (needsContract) {
-                      onOpenContract?.();
-                      return;
-                    }
-                    handleAddTrack();
-                  }}
-                  className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-sm active:scale-[0.99] transition-transform disabled:opacity-50"
+              <>
+                <div
+                  data-testid={`desktop-empty-${identity.familyKey}-bar`}
+                  className="hidden sm:flex items-center justify-between gap-3 mx-1 my-1.5 px-3.5 py-2.5 rounded-md border border-sas-border/80 bg-sas-bg/60"
                 >
-                  + Add {identity.familyLabel.replace(/s$/, '')} Layer
-                </button>
-              </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span aria-hidden="true" className="text-sas-accent text-xs leading-none">✦</span>
+                    <span className="text-xs text-sas-muted truncate">
+                      {identity.familyKey === 'drums'
+                        ? 'No drum layers yet — add kicks, snares, hats, or percussion.'
+                        : `No ${identity.familyLabel.toLowerCase().replace(/s$/, '')} layers yet — add a layer to compose over your scene chords.`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isAddingTrack}
+                    onClick={() => {
+                      if (needsContract) {
+                        onOpenContract?.();
+                        return;
+                      }
+                      handleAddTrack();
+                    }}
+                    className="shrink-0 px-3 py-1 rounded-sm bg-sas-accent/15 border border-sas-accent/60 text-sas-accent hover:bg-sas-accent hover:text-sas-bg text-xs font-medium transition-colors disabled:opacity-50"
+                  >
+                    + New {identity.familyLabel.replace(/s$/, '')} Layer
+                  </button>
+                </div>
+                <div
+                  data-testid={`mobile-empty-${identity.familyKey}-card`}
+                  className="sm:hidden sas-modal-frame rounded-xl border border-sas-border bg-sas-panel-alt/80 p-5 text-center space-y-3.5 shadow-lg"
+                >
+                  <div className="space-y-1.5 flex flex-col items-center">
+                    <svg className="w-6 h-6 text-sas-brass/80 mb-0.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2.5" />
+                      <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.16" />
+                    </svg>
+                    <div className="font-display tracking-wide text-base text-sas-text">
+                      No {identity.familyLabel.toLowerCase().replace(/s$/, '')} layers yet
+                    </div>
+                    <div className="text-xs text-sas-muted leading-relaxed max-w-xs">
+                      {identity.familyKey === 'drums'
+                        ? 'Add kicks, snares, hats, or percussion — one focused layer at a time.'
+                        : 'Add basslines, pads, leads, or arps — one focused layer at a time.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`mobile-empty-add-${identity.familyKey}-button`}
+                    disabled={isAddingTrack}
+                    onClick={() => {
+                      if (needsContract) {
+                        onOpenContract?.();
+                        return;
+                      }
+                      handleAddTrack();
+                    }}
+                    className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(224,169,88,0.18)] active:scale-[0.99] transition-all disabled:opacity-50"
+                  >
+                    + Add {identity.familyLabel.replace(/s$/, '')} Layer
+                  </button>
+                </div>
+              </>
             ) : null}
             {tracks.map((track: GeneratorTrackState, index: number) => {
               if (
@@ -937,7 +976,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           const hasAnyMidi = tracks.some((t) => t.hasMidi);
           const exportDisabled = isExportingMidi || !hasAnyMidi;
           return (
-            <div className="pt-2">
+            <div className="pt-2 flex sm:justify-end">
               <button
                 data-testid="export-midi-tracks-button"
                 onClick={handleExportMidi}
@@ -949,10 +988,10 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                       ? 'Generate MIDI on at least one track first'
                       : 'Export all tracks as a ZIP of .mid files'
                 }
-                className={`w-full px-2 py-1.5 text-[10px] uppercase tracking-wide rounded-sm border transition-colors ${
+                className={`w-full sm:w-auto px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded border transition-colors ${
                   exportDisabled
-                    ? 'text-sas-muted/40 border-transparent hover:border-sas-accent cursor-not-allowed'
-                    : 'text-sas-muted hover:text-sas-accent border-sas-border hover:border-sas-accent'
+                    ? 'text-sas-muted/40 border-sas-border/40 cursor-not-allowed'
+                    : 'text-sas-muted hover:text-sas-accent border-sas-border hover:border-sas-accent bg-sas-panel-alt/40'
                 }`}
               >
                 {isExportingMidi ? 'Exporting...' : 'Export Tracks'}

@@ -94,7 +94,7 @@ export const ScrollingWaveform: React.FC<ScrollingWaveformProps> = ({
           if (ctx) {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, cssW, cssH);
-            ctx.fillStyle = fillStyle ?? '#6af2c5';
+            ctx.fillStyle = fillStyle ?? '#e0a958';
             const mid = cssH / 2;
             const cols = ring.length;
             const colW = cssW / cols;

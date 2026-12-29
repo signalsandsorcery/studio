@@ -14,6 +14,7 @@
  */
 
 import React from 'react';
+import { ArcaneSpinner } from './ArcaneSpinner';
 
 interface ProjectLoadingOverlayProps {
   visible: boolean;
@@ -28,12 +29,14 @@ export function ProjectLoadingOverlay({ visible, saving = false }: ProjectLoadin
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-sas-bg/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[60] sas-modal-backdrop flex flex-col items-center justify-center p-4 overflow-y-auto"
       data-testid="project-loading-overlay"
     >
-      <div className="text-center">
-        <div className="w-12 h-12 border-4 border-sas-accent border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-        <p className="text-sas-muted text-sm">{saving ? 'Saving the project in its new place. With many sounds or a slow drive this can take some minutes.' : 'Loading project...'}</p>
+      <div className="sas-modal-frame rounded-xl sm:rounded-lg px-8 py-6 max-w-md text-center">
+        <ArcaneSpinner size="lg" className="mx-auto mb-4" />
+        <p className="text-sas-text font-mono text-xs sm:text-sm leading-relaxed">
+          {saving ? 'Saving the project in its new place. With many sounds or a slow drive this can take some minutes.' : 'Loading project...'}
+        </p>
       </div>
     </div>
   );

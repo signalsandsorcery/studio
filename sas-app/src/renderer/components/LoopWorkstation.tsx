@@ -456,7 +456,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const visible = visibleSectionIdsRef.current;
     return !visible || visible.has(id);
   }, []);
-  const { expandedSections, toggleSection, openSection, isExpanded, setExpanded } = useAccordionState({
+  const { expandedSections, toggleSection, openSection, expandSectionsTogether, isExpanded, setExpanded } = useAccordionState({
     mutuallyExclusiveGroups,
     isSectionVisible,
   });
@@ -4092,6 +4092,38 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           ...(effectiveMeter !== sceneMeter ? { meter: effectiveMeter } : {}),
         }));
       }
+
+      // Desktop UX flow: once a scene contract is generated, immediately reveal Drums & Synths
+      // alongside Contract so track creation is front-and-center instead of collapsed at the bottom.
+      const isMobileViewport =
+        isFingerPage() ||
+        (typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(max-width: 639px)').matches);
+      if (!isMobileViewport && deckId === 'left') {
+        const postContractPanels = [
+          'chords',
+          '@signalsandsorcery/drum-generator',
+          '@signalsandsorcery/synth-generator',
+        ].filter((id) => isSectionVisible(id));
+        if (postContractPanels.length > 0) {
+          expandSectionsTogether(postContractPanels);
+          // Keep the top of the rail (Contract + Drums + Synths) anchored in view rather than
+          // letting the last newly-expanded panel scroll Contract above the fold.
+          requestAnimationFrame(() => {
+            const rail = document.querySelector('[data-testid="accordion-panel-rail"]');
+            if (rail && typeof rail.scrollTo === 'function') {
+              rail.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }
+          });
+          setTimeout(() => {
+            const rail = document.querySelector('[data-testid="accordion-panel-rail"]');
+            if (rail && typeof rail.scrollTo === 'function') {
+              rail.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }
+          }, 80);
+        }
+      }
     } catch (error) {
       if (!current()) return;
       // A save was refused on the way (the chords, the tempo): what this description had already saved goes back.
@@ -4342,6 +4374,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               collapsed sections (in-flight generation progress must survive). */}
           <div
             data-testid="accordion-panel-rail"
+            data-multi-open={
+              Object.entries(expandedSections).filter(([k, v]) => v && k !== 'scenes').length > 1
+                ? 'true'
+                : undefined
+            }
             className="flex-auto min-h-0 flex flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-28 sm:pb-0"
           >
           {/* Contract Section (formerly Chords) */}

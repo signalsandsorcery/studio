@@ -62,12 +62,12 @@ const FileLocationsSection: React.FC = () => {
   }, [load]);
 
   if (loading) {
-    return <p className="text-xs text-gray-400">Loading locations…</p>;
+    return <p className="text-xs text-sas-muted">Loading locations…</p>;
   }
 
   return (
     <div className="space-y-5" data-testid="file-locations-section">
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-sas-muted leading-relaxed">
         Where {APP_DISPLAY_NAME} keeps its files. These are read-only — use the buttons to open a
         folder in {SYSTEM_WORDS.fileManager}.
       </p>
@@ -75,14 +75,14 @@ const FileLocationsSection: React.FC = () => {
       {groups.map((group) => (
         <div key={group.group}>
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-gray-200">{group.group}</h4>
+            <h4 className="text-xs font-mono uppercase tracking-wider text-sas-brass">{group.group}</h4>
             {group.group === 'Ableton' && (
               <button
                 type="button"
                 onClick={handleClearExports}
                 disabled={clearing}
                 data-testid="clear-ableton-exports-btn"
-                className="px-2 py-1 text-xs font-medium text-red-300 bg-transparent border border-red-700/60 rounded hover:bg-red-900/30 disabled:opacity-50 whitespace-nowrap"
+                className="px-2.5 py-1 text-xs font-mono text-sas-danger bg-sas-danger/10 border border-sas-danger/40 rounded hover:bg-sas-danger hover:text-sas-bg disabled:opacity-50 whitespace-nowrap transition-colors"
               >
                 {clearing ? 'Clearing…' : 'Clear Exports'}
               </button>
@@ -93,28 +93,28 @@ const FileLocationsSection: React.FC = () => {
             {group.entries.map((entry) => (
               <div
                 key={entry.label}
-                className="p-3 bg-dark-bg border border-gray-700 rounded"
+                className="p-3 bg-sas-panel border border-sas-border/90 rounded-md"
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <p className="text-xs font-medium text-gray-300">{entry.label}</p>
+                      <p className="text-xs font-medium text-sas-text">{entry.label}</p>
                       <span
                         title={entry.exists ? 'Exists on disk' : 'Not created yet'}
                         className={`inline-block w-1.5 h-1.5 rounded-full ${
-                          entry.exists ? 'bg-green-500' : 'bg-gray-600'
+                          entry.exists ? 'bg-sas-accent' : 'bg-sas-muted/40'
                         }`}
                       />
                     </div>
                     {entry.description && (
-                      <p className="text-xs text-gray-500 mb-1">{entry.description}</p>
+                      <p className="text-xs text-sas-muted mb-1">{entry.description}</p>
                     )}
-                    <p className="text-xs text-gray-400 font-mono break-all">{entry.path}</p>
+                    <p className="text-xs text-sas-muted font-mono break-all">{entry.path}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleReveal(entry.path)}
-                    className="ml-3 px-2 py-1 text-xs font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark whitespace-nowrap"
+                    className="ml-2 px-2.5 py-1 text-xs font-mono font-medium text-sas-text bg-sas-panel-alt border border-sas-border hover:border-sas-accent hover:text-sas-accent rounded whitespace-nowrap transition-colors"
                   >
                     Open
                   </button>

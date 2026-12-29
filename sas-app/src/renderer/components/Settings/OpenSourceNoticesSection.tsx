@@ -89,14 +89,14 @@ export const OpenSourceNoticesSection: React.FC<OpenSourceNoticesSectionProps> =
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className="pt-2 border-t border-gray-700 space-y-2" data-testid="open-source-notices-section">
+    <div className="pt-2 border-t border-sas-border/70 space-y-2" data-testid="open-source-notices-section">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           data-testid="open-source-notices-toggle"
           aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
-          className="text-xs text-left text-primary hover:text-primary-dark hover:underline transition-colors"
+          className="text-xs text-left text-sas-accent hover:text-sas-accent-hover hover:underline transition-colors"
         >
           {expanded ? 'Hide Open-Source Synthesizers & DSP Licenses' : 'Open-Source Synthesizers & DSP Licenses'}
         </button>
@@ -104,7 +104,7 @@ export const OpenSourceNoticesSection: React.FC<OpenSourceNoticesSectionProps> =
           type="button"
           data-testid="open-source-notices-external"
           onClick={() => onOpenUrl('https://signalsandsorcery.com/open-source-notices/')}
-          className="text-[11px] text-gray-400 hover:text-gray-200 hover:underline transition-colors"
+          className="text-[11px] text-sas-muted hover:text-sas-text hover:underline transition-colors shrink-0"
         >
           Full Web Notices ↗
         </button>
@@ -115,41 +115,41 @@ export const OpenSourceNoticesSection: React.FC<OpenSourceNoticesSectionProps> =
           data-testid="open-source-notices-list"
           className="space-y-2.5 max-h-64 overflow-y-auto pr-1 pt-1"
         >
-          <p className="text-[11px] text-gray-400 leading-relaxed">
+          <p className="text-[11px] text-sas-muted leading-relaxed">
             Signals &amp; Sorcery Lab is open-source software licensed under{' '}
-            <strong className="text-gray-300">GPL-3.0-only</strong>, built over the{' '}
-            <strong className="text-gray-300">MIT</strong> Signals &amp; Sorcery Rust audio toolkit.
+            <strong className="text-sas-text">GPL-3.0-only</strong>, built over the{' '}
+            <strong className="text-sas-text">MIT</strong> Signals &amp; Sorcery Rust audio toolkit.
             Headless WebAssembly synthesizers and DSP modules carry their own licenses and corresponding-source links below:
           </p>
           {OPEN_SOURCE_SYNTH_AND_DSP_NOTICES.map((item) => (
             <div
               key={item.id}
               data-testid={`oss-notice-${item.id}`}
-              className="p-2.5 rounded bg-black/30 border border-gray-700/80 space-y-1"
+              className="p-2.5 rounded-md bg-sas-panel border border-sas-border/80 space-y-1"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-gray-200">{item.name}</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700 shrink-0">
+                <span className="text-xs font-medium text-sas-text">{item.name}</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sas-brass/10 text-sas-brass border border-sas-brass/30 shrink-0">
                   {item.license}
                 </span>
               </div>
-              <p className="text-[11px] text-gray-400">{item.copyright}</p>
-              <p className="text-[11px] text-gray-400">{item.notes}</p>
+              <p className="text-[11px] text-sas-muted">{item.copyright}</p>
+              <p className="text-[11px] text-sas-muted">{item.notes}</p>
               {item.disclaimer && (
-                <p className="text-[11px] text-amber-300/90">{item.disclaimer}</p>
+                <p className="text-[11px] text-sas-brass/90">{item.disclaimer}</p>
               )}
               <div className="flex items-center gap-3 pt-0.5">
                 <button
                   type="button"
                   onClick={() => onOpenUrl(item.sourceUrl)}
-                  className="text-[11px] text-primary hover:underline"
+                  className="text-[11px] text-sas-accent hover:underline"
                 >
                   Corresponding Source ↗
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenUrl(item.licenseUrl)}
-                  className="text-[11px] text-gray-400 hover:text-gray-200 hover:underline"
+                  className="text-[11px] text-sas-muted hover:text-sas-text hover:underline"
                 >
                   License Text ↗
                 </button>

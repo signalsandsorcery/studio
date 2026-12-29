@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import type { Scene } from '../../music-engine/models/LoopProject';
 import { getSceneDisplayName } from '../../shared/utils/scene-display-name';
 import { keyCompatHint } from '../utils/key-compat-hint';
@@ -19,6 +20,8 @@ import { keyCompatHint } from '../utils/key-compat-hint';
 // stray inline [2, 4, 8, 16] copy.
 import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { plainError } from '../../shared/plain-error';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { ArcaneSpinner } from './ArcaneSpinner';
 
 const BAR_OPTIONS = ALLOWED_SCENE_BARS;
 
@@ -59,6 +62,8 @@ export function CreateTransitionModal({
     }
   }, [open, scenes, defaultBarLength]);
 
+  useModalEscape(open, onClose, isCreating);
+
   if (!open) return null;
 
   const sourceScene = scenes.find((s) => s.id === sourceId) ?? null;
@@ -83,12 +88,12 @@ export function CreateTransitionModal({
   };
 
   const selectClass =
-    'w-full mb-3 px-2 py-1 min-h-[36px] sm:min-h-0 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none';
-  const labelClass = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
+    'w-full mb-2.5 px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none';
+  const labelClass = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4"
+      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={isCreating ? undefined : onClose}
       role="dialog"
@@ -96,11 +101,25 @@ export function CreateTransitionModal({
       aria-label="Create a transition"
     >
       <div
-        className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4"
+        className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-5"
         onClick={(e) => e.stopPropagation()}
         data-testid={testIdPrefix}
       >
-        <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-3">Create Transition</h2>
+        <div className="flex items-start justify-between gap-3 mb-3 pb-2.5 border-b border-sas-border/70">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Scene Bridge</p>
+            <h2 className="font-display text-base text-sas-text tracking-wide">Create Transition</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isCreating}
+            aria-label="Dismiss transition dialog"
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
         {/* SOURCE */}
         <label className={labelClass} htmlFor={`${testIdPrefix}-source`}>
@@ -120,8 +139,12 @@ export function CreateTransitionModal({
           ))}
         </select>
 
-        <div className="flex justify-center text-sas-accent text-lg font-bold mb-1" aria-hidden="true">
-          ↓
+        <div className="flex items-center gap-2.5 my-1.5" aria-hidden="true">
+          <div className="flex-1 h-px bg-gradient-to-r from-transparent via-sas-border to-sas-brass/40" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sas-panel-alt border border-sas-brass/35 text-[11px] font-mono text-sas-brass">
+            ✦ ↓ ✦
+          </span>
+          <div className="flex-1 h-px bg-gradient-to-l from-transparent via-sas-border to-sas-brass/40" />
         </div>
 
         {/* TARGET */}
@@ -203,13 +226,13 @@ export function CreateTransitionModal({
         )}
 
         {/* ACTIONS */}
-        <div className="flex justify-end gap-2 mt-1">
+        <div className="flex justify-end gap-2 mt-2 pt-3 border-t border-sas-border/70">
           <button
             type="button"
             onClick={onClose}
             disabled={isCreating}
             data-testid={`${testIdPrefix}-cancel-btn`}
-            className="min-h-[36px] sm:min-h-0 px-3 py-1 text-xs rounded-sm border border-sas-border text-sas-muted hover:text-sas-text disabled:opacity-50"
+            className="min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text hover:border-sas-accent transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -218,12 +241,13 @@ export function CreateTransitionModal({
             onClick={() => void handleCreate()}
             disabled={!canCreate}
             data-testid={`${testIdPrefix}-create-btn`}
-            className={`min-h-[36px] sm:min-h-0 px-3 py-1 text-xs rounded-sm border transition-colors ${
+            className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded border transition-colors ${
               canCreate
-                ? 'bg-sas-accent border-sas-accent text-sas-bg hover:opacity-90'
-                : 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
+                ? 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent-hover'
+                : 'bg-sas-panel-alt border-sas-border text-sas-muted cursor-not-allowed'
             }`}
           >
+            {isCreating && <ArcaneSpinner size="xs" />}
             {isCreating ? 'Generating…' : 'Create'}
           </button>
         </div>

@@ -15,8 +15,11 @@
  * progress is get_job_status, the result wait_for_job.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { useModalEscape } from '../../hooks/useModalEscape';
+import { ArcaneSpinner } from '../ArcaneSpinner';
 import { runTool } from '../../utils/run-tool';
 import type { ToolAnswer } from '../../../shared/types/tool-run';
 import {
@@ -192,17 +195,32 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   };
 
   const running = phase.kind === 'running';
-  const label = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
-  const input = 'px-2 py-1 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
-  const check = 'flex items-center gap-2 text-xs text-sas-text';
-  const button = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
-  const primary = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover disabled:opacity-40';
+  useModalEscape(true, onClose, running);
+  const label = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
+  const input = 'px-2.5 py-1.5 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
+  const check = 'flex items-center gap-2 text-xs text-sas-text cursor-pointer';
+  const button = 'min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent transition-colors disabled:opacity-40';
+  const primary = 'min-h-[36px] sm:min-h-0 px-3.5 py-1.5 rounded text-xs font-semibold bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors disabled:opacity-40';
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
-      <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-4" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
-        <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Export “{arrangementName}”</h2>
-        <p className="text-[11px] text-sas-muted mb-3">Rendered offline from the arrangement, never recorded live. The monitor-only master chain is not included.</p>
+    <div className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
+      <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Master &amp; Stems</p>
+            <h2 className="font-display text-base text-sas-text tracking-wide truncate">Export “{arrangementName}”</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={running}
+            aria-label="Dismiss export dialog"
+            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-[11px] text-sas-muted leading-relaxed mb-3.5 pb-3 border-b border-sas-border/70">Rendered offline from the arrangement, never recorded live. The monitor-only master chain is not included.</p>
 
         {phase.kind === 'form' && (
           <>
@@ -374,12 +392,18 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
         {phase.kind === 'running' && (
           <div data-testid="export-running">
-            <div className="h-2 bg-sas-panel-alt rounded mb-2 overflow-hidden">
-              <div className="h-full bg-sas-accent transition-all" style={{ width: `${Math.max(2, Math.min(100, phase.percent))}%` }} />
+            <div className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
+              <div
+                className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-300 ease-out"
+                style={{ transform: `scaleX(${Math.max(2, Math.min(100, phase.percent)) / 100})` }}
+              />
             </div>
-            <p className="text-xs text-sas-text mb-3" data-testid="export-progress">
-              {Math.round(phase.percent)}% — {phase.message}
-            </p>
+            <div className="flex items-center gap-2 mb-3">
+              <ArcaneSpinner size="xs" />
+              <p className="text-xs text-sas-text" data-testid="export-progress">
+                {Math.round(phase.percent)}% — {phase.message}
+              </p>
+            </div>
             <div className="flex justify-end">
               <button className={button} data-testid="export-cancel" disabled={!phase.jobId || phase.cancelling} onClick={(): void => void cancel()}>
                 {phase.cancelling ? 'Cancelling…' : 'Cancel'}

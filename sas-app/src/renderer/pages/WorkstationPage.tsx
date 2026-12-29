@@ -27,6 +27,7 @@ import { useDocumentDirty } from '../hooks/useDocumentDirty';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { OpensWhat } from '../components/OpensWhat';
+import { ArcaneCrest, ArcaneSpinner } from '../components/ArcaneSpinner';
 import { isComposingKey } from '../services/edit-command-router';
 
 // Same platform derivation as useKeyboardShortcuts — Windows/Linux users get
@@ -597,7 +598,7 @@ const WorkstationPage: React.FC = () => {
               opacity: 0.12,
             }}
           />
-          <div className="binding-modal">
+          <div className="binding-modal sas-modal-frame">
             <ProjectSelector
               mode={projectSelectorMode}
               onProjectBound={() => setShowProjectSelector(false)}
@@ -639,16 +640,16 @@ const WorkstationPage: React.FC = () => {
         }}
       >
         {/* Shared Status bar */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 bg-dark-surface px-2 sm:px-4 py-1.5 sm:py-2 border-b border-gray-800 flex-shrink-0 min-w-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 bg-sas-panel px-2 sm:px-4 py-1.5 sm:py-1.5 border-b border-sas-border flex-shrink-0 min-w-0">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             {/* Project Menu */}
             <div className="relative" ref={projectMenuRef}>
               <button
                 onClick={() => setShowProjectMenu(!showProjectMenu)}
-                className="px-2 sm:px-3 py-1 text-xs sm:text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors flex items-center gap-1"
+                className="px-2 sm:px-2.5 py-1 text-xs sm:text-xs font-mono text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt border border-transparent hover:border-sas-border/80 rounded transition-colors flex items-center gap-1.5"
                 title="Project options"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-3.5 h-3.5 text-sas-brass/90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                 </svg>
                 {isDocumentDirty && boundProject?.projectId && (
@@ -667,9 +668,9 @@ const WorkstationPage: React.FC = () => {
 
               {/* Project Dropdown Menu */}
               {showProjectMenu && (
-                <div className="absolute left-0 top-full mt-1 w-48 bg-sas-panel border border-sas-border rounded-sm shadow-lg z-50">
+                <div className="absolute left-0 top-full mt-1.5 w-56 sas-modal-frame rounded-md z-50 overflow-hidden">
                   {/* Current Project Info */}
-                  <div className="p-2 border-b border-sas-border">
+                  <div className="p-3 border-b border-sas-border/80 bg-sas-bg/35">
                     <div className="text-[10px] text-sas-muted uppercase tracking-wider">Current Project</div>
                     <div className="text-xs text-sas-text font-mono truncate">
                       {isDocumentDirty && boundProject?.projectId && (
@@ -853,11 +854,11 @@ const WorkstationPage: React.FC = () => {
             {/* Settings button */}
             <button
               onClick={() => setShowSettings(true)}
-              className="px-2 sm:px-3 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors flex items-center"
+              className="px-2 sm:px-2.5 py-1 text-xs font-mono text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt border border-transparent hover:border-sas-border/80 rounded transition-colors flex items-center"
               title="Settings"
               aria-label="Settings"
             >
-              <svg className="w-4 h-4 inline-block sm:mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 inline-block sm:mr-1.5 text-sas-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
               <span className="hidden sm:inline">Settings</span>
@@ -867,7 +868,7 @@ const WorkstationPage: React.FC = () => {
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('edit:undo'))}
               disabled={!canUndo}
-              className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              className="px-1.5 sm:px-2 py-1 text-xs font-mono text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt border border-transparent hover:border-sas-border/80 rounded transition-colors disabled:text-sas-muted/35 disabled:hover:bg-transparent disabled:hover:border-transparent disabled:cursor-not-allowed"
               title={canUndo ? `Undo (${MOD}Z)` : `Nothing to undo.${olderGone ? ` ${olderGone}` : ''}`}
               aria-label={`Undo (${MOD}Z)`}
             >
@@ -876,7 +877,7 @@ const WorkstationPage: React.FC = () => {
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('edit:redo'))}
               disabled={!canRedo}
-              className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              className="px-1.5 sm:px-2 py-1 text-xs font-mono text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt border border-transparent hover:border-sas-border/80 rounded transition-colors disabled:text-sas-muted/35 disabled:hover:bg-transparent disabled:hover:border-transparent disabled:cursor-not-allowed"
               title={canRedo ? `Redo (${SHIFT_MOD}Z)` : 'Nothing to redo.'}
               aria-label={`Redo (${SHIFT_MOD}Z)`}
             >
@@ -889,10 +890,10 @@ const WorkstationPage: React.FC = () => {
               aria-pressed={rows.collapsed === 'top'}
               aria-label={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
               title={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
-              className={`sm:hidden px-1.5 py-1 text-sm rounded transition-colors flex items-center justify-center ${
+              className={`sm:hidden px-1.5 py-1 text-sm rounded border transition-colors flex items-center justify-center ${
                 rows.collapsed === 'top'
-                  ? 'text-sas-accent bg-sas-panel-alt'
-                  : 'text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light'
+                  ? 'text-sas-accent bg-sas-accent/10 border-sas-accent/50'
+                  : 'text-sas-muted border-transparent hover:text-sas-text hover:bg-sas-panel-alt'
               }`}
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -948,7 +949,7 @@ const WorkstationPage: React.FC = () => {
           'reauth' (expired session — terse "sign back in"). */}
       {showSignupGate && (
         <div
-          className="fixed inset-0 bg-sas-bg/90 flex items-center justify-center z-50"
+          className="fixed inset-0 sas-modal-backdrop flex items-center justify-center z-50 p-4"
           // S-609: readable by ui_view_state (`modals` lists it) — the onboarding step a tool can see.
           data-testid="signup-gate-modal"
           data-variant={isReauth ? 'reauth' : 'signup'}
@@ -963,22 +964,28 @@ const WorkstationPage: React.FC = () => {
             }
           }}
         >
-          <div className="relative bg-sas-panel rounded-sm p-8 max-w-md w-full mx-4 text-center shadow-2xl border border-sas-border">
+          <div className="relative sas-modal-frame rounded-xl sm:rounded-lg p-7 sm:p-8 max-w-md w-full mx-2 text-center">
             {isBrowserMode && (
               <button
                 type="button"
                 onClick={dismissSignupGate}
                 aria-label="Close sign-in dialog"
                 data-testid="signup-gate-close"
-                className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center text-sas-muted hover:text-sas-text rounded-sm transition-colors"
+                className="absolute top-3.5 right-3.5 w-8 h-8 flex items-center justify-center text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt rounded transition-colors"
               >
                 ×
               </button>
             )}
-            <h2 className="text-sas-text text-xl font-bold mb-2 uppercase tracking-wider">
+            <div className="mx-auto mb-3 w-12 h-12 rounded-full bg-sas-bg/80 border border-sas-border flex items-center justify-center shadow-[0_0_20px_rgba(224,169,88,0.16)]">
+              <ArcaneCrest size={28} />
+            </div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-sas-brass mb-1">
+              ✦ Signals &amp; Sorcery Guild
+            </div>
+            <h2 className="text-sas-text text-xl font-display tracking-wide mb-2">
               {isReauth ? 'Sign back in' : 'Create your free account'}
             </h2>
-            <p className="text-sas-muted mb-5 text-sm">
+            <p className="text-sas-muted mb-5 text-xs sm:text-sm leading-relaxed">
               {isReauth
                 ? 'Your session expired — sign in to keep composing.'
                 : `You're one step away from composing with ${APP_DISPLAY_NAME}.`}
@@ -987,17 +994,17 @@ const WorkstationPage: React.FC = () => {
             {!isReauth && (
               <>
                 {/* Value prop bullets */}
-                <ul className="text-left text-sm text-sas-text space-y-2 mb-5 max-w-xs mx-auto">
-                  <li className="flex items-start gap-2">
-                    <span className="text-sas-accent mt-0.5">✓</span>
+                <ul className="text-left text-xs sm:text-sm text-sas-text space-y-2.5 mb-5 max-w-xs mx-auto bg-sas-bg/55 border border-sas-border/80 rounded-md p-3.5">
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-sas-brass mt-0.5 leading-none">✦</span>
                     <span>Prompt to layer MIDI</span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-sas-accent mt-0.5">✓</span>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-sas-accent mt-0.5 leading-none">✦</span>
                     <span>Prompt to layer Audio &amp; Samples</span>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-sas-accent mt-0.5">✓</span>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-sas-brass mt-0.5 leading-none">✦</span>
                     <span>Export projects directly into Ableton</span>
                   </li>
                 </ul>
@@ -1010,19 +1017,16 @@ const WorkstationPage: React.FC = () => {
             )}
 
             {loginError && (
-              <p className="text-sas-danger text-xs mb-4" role="alert" data-testid="signup-gate-login-error">
+              <p className="text-sas-danger text-xs mb-4 bg-sas-danger/10 border border-sas-danger/30 rounded px-3 py-2" role="alert" data-testid="signup-gate-login-error">
                 {loginError}
               </p>
             )}
 
             {isAuthenticating ? (
               <div className="space-y-4">
-                <div className="flex items-center justify-center gap-2 text-sas-muted">
-                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  <span>Waiting for browser login...</span>
+                <div className="flex items-center justify-center gap-2.5 text-sas-text">
+                  <ArcaneSpinner size="sm" />
+                  <span className="text-xs sm:text-sm">Waiting for browser login...</span>
                 </div>
                 <p className="text-sas-muted text-xs">
                   Complete login in your browser, then return here.

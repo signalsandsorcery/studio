@@ -10,36 +10,36 @@ interface ToastProps {
 }
 
 const TOAST_ICONS: Record<ToastType['type'], string> = {
-  success: '>>',
-  error: '!!',
-  warning: '??',
-  info: '::'
+  success: '✦',
+  error: '!',
+  warning: '◆',
+  info: '✧'
 };
 
 const TOAST_COLORS: Record<ToastType['type'], { bg: string; border: string; icon: string; accent: string }> = {
   success: {
-    bg: 'bg-sas-panel',
-    border: 'border-sas-accent',
+    bg: 'bg-sas-panel/95',
+    border: 'border-sas-accent/60',
     icon: 'text-sas-accent',
     accent: 'bg-sas-accent'
   },
   error: {
-    bg: 'bg-sas-panel',
-    border: 'border-sas-danger',
+    bg: 'bg-sas-panel/95',
+    border: 'border-sas-danger/70',
     icon: 'text-sas-danger',
     accent: 'bg-sas-danger'
   },
   warning: {
-    bg: 'bg-sas-panel',
-    border: 'border-yellow-500',
-    icon: 'text-yellow-500',
-    accent: 'bg-yellow-500'
+    bg: 'bg-sas-panel/95',
+    border: 'border-sas-brass/70',
+    icon: 'text-sas-brass',
+    accent: 'bg-sas-brass'
   },
   info: {
-    bg: 'bg-sas-panel',
-    border: 'border-sas-muted',
-    icon: 'text-sas-muted',
-    accent: 'bg-sas-muted'
+    bg: 'bg-sas-panel/95',
+    border: 'border-sas-border',
+    icon: 'text-sas-brass',
+    accent: 'bg-sas-brass'
   }
 };
 
@@ -138,7 +138,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
               {toast.action && (
                 <button
                   onClick={toast.action.onClick}
-                  className="pointer-events-auto text-xs font-medium text-sas-accent hover:text-sas-accent-soft transition-colors uppercase tracking-wide"
+                  className="pointer-events-auto text-xs font-medium text-sas-accent hover:text-sas-accent-hover transition-colors uppercase tracking-wide"
                 >
                   {toast.action.label}
                 </button>
@@ -180,8 +180,8 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
       {toast.duration !== undefined && toast.duration > 0 && (
         <div className={`${compactMobilePill ? 'hidden sm:block' : 'mt-1.5'} sm:mt-3 h-0.5 bg-sas-border rounded-full overflow-hidden`}>
           <div
-            className={`h-full ${colors.accent} transition-all duration-100 ease-linear`}
-            style={{ width: `${progress}%` }}
+            className={`h-full w-full origin-left ${colors.accent} transition-transform duration-100 ease-linear`}
+            style={{ transform: `scaleX(${Math.max(0, Math.min(100, progress)) / 100})` }}
           />
         </div>
       )}

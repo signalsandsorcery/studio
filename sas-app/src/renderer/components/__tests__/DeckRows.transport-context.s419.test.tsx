@@ -49,7 +49,7 @@ describe('DeckRows: the transport context of each row (S-419)', () => {
     });
     expect(transportContext().get()).toBe('arrangement');
     expect(row('arrangement').getAttribute('data-transport-active')).toBe('true');
-    expect(row('arrangement').className).toContain('shadow-[inset_2px_0_0_0_rgba(106,242,197,0.35)]');
+    expect(row('arrangement').className).toContain('shadow-[inset_2px_0_0_0_rgba(224,169,88,0.42)]');
     expect(row('composition').getAttribute('data-transport-active')).toBe('false');
     act(() => {
       fireEvent.pointerDown(screen.getByTestId('scene-card-verse'));

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArcaneSpinner } from './ArcaneSpinner';
 
 export interface ProjectNameModalProps {
   isOpen: boolean;
@@ -66,7 +67,7 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-[120] sas-modal-backdrop flex items-center justify-center p-4"
       data-testid={mode === 'create' ? 'new-project-modal' : 'rename-project-modal'}
       role="dialog"
       aria-modal="true"
@@ -86,11 +87,14 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
     >
       <form
         onSubmit={handleFormSubmit}
-        className="w-full max-w-md rounded-2xl sm:rounded-md bg-sas-panel border border-sas-border shadow-2xl p-5 flex flex-col gap-4"
+        className="w-full max-w-md rounded-2xl sm:rounded-lg sas-modal-frame p-6 flex flex-col gap-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold font-mono uppercase tracking-wider text-sas-text">
+            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
+              ✦ {mode === 'create' ? 'New Composition' : 'Rename Composition'}
+            </div>
+            <h2 className="text-lg font-display tracking-wide text-sas-text">
               {title}
             </h2>
             <p className="text-xs text-sas-muted mt-0.5">{subtitle}</p>
@@ -100,7 +104,7 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
             onClick={onCancel}
             disabled={isSubmitting}
             aria-label="Close"
-            className="w-8 h-8 flex items-center justify-center rounded-full sm:rounded-sm text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+            className="w-8 h-8 flex items-center justify-center rounded-full sm:rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
           >
             ✕
           </button>
@@ -124,7 +128,7 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
             autoComplete="off"
             placeholder="e.g. Midnight Acid, Velvet Chords…"
             data-testid={mode === 'create' ? 'new-project-name-input' : 'rename-project-name-input'}
-            className="sas-input w-full px-3.5 py-2.5 text-base sm:text-sm font-mono rounded-xl sm:rounded-sm"
+            className="sas-input w-full px-3.5 py-2.5 text-base sm:text-sm font-mono rounded-xl sm:rounded"
           />
           {error && (
             <p className="text-xs text-sas-danger font-mono mt-0.5" role="alert">
@@ -133,13 +137,13 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-sas-border/70">
           <button
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
             data-testid={mode === 'create' ? 'new-project-cancel-button' : 'rename-project-cancel-button'}
-            className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-mono rounded-xl sm:rounded-sm border border-sas-border bg-sas-panel-alt text-sas-muted hover:text-sas-text transition-colors disabled:opacity-40"
+            className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-mono rounded-xl sm:rounded border border-sas-border bg-sas-panel-alt text-sas-muted hover:text-sas-text transition-colors disabled:opacity-40"
           >
             Cancel
           </button>
@@ -147,9 +151,10 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
             type="submit"
             disabled={!canSubmit}
             data-testid={mode === 'create' ? 'new-project-submit-button' : 'rename-project-submit-button'}
-            className="min-h-[44px] sm:min-h-[36px] px-5 py-2 text-xs font-mono font-bold rounded-xl sm:rounded-sm border border-sas-accent bg-sas-accent text-sas-bg hover:brightness-110 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            className="min-h-[44px] sm:min-h-[36px] px-5 py-2 text-xs font-mono font-bold rounded-xl sm:rounded border border-sas-accent bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-all disabled:bg-sas-panel-alt disabled:border-sas-border disabled:text-sas-muted/70 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
           >
-            {submitLabel}
+            {isSubmitting && <ArcaneSpinner size="xs" />}
+            <span>{submitLabel}</span>
           </button>
         </div>
       </form>

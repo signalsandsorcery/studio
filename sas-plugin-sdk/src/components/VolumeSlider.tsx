@@ -137,7 +137,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
         onTouchEnd={handleMouseUp}
         disabled={disabled}
         style={{
-          background: `linear-gradient(to right, var(--sas-accent, #6af2c5) 0%, var(--sas-accent, #6af2c5) ${pct}%, #374151 ${pct}%, #374151 100%)`,
+          background: `linear-gradient(to right, var(--sas-accent, #E0A958) 0%, var(--sas-accent, #E0A958) ${pct}%, #374151 ${pct}%, #374151 100%)`,
         }}
         className={`
           w-full h-1.5 rounded-full appearance-none cursor-pointer
