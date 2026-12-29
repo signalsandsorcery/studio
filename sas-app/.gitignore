@@ -1,4 +1,5 @@
 # Dependencies
+node_modules
 node_modules/
 .pnp
 .pnp.js
@@ -122,6 +123,8 @@ resources/ffmpeg/
 # S-871 P12: the release-smoke helper (owned-process-metadata) is staged by `node scripts/build-process-metadata.js`
 # during the release (build output, like sas-core above); a staged copy must never leave untracked files behind.
 resources/release-smoke/
+# Staged 3,369-preset Simulacrum library for desktop builds (scripts/stage-simulacrum-desktop.mjs)
+resources/presets/Simulacrum/
 
 # Linux build-only .deb output (scripts/release-linux-deb.js --out)
 /dist-deb/

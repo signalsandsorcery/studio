@@ -24,6 +24,10 @@ jest.mock('../../../services/llm-service', () => ({ getLLMService: () => mockLLM
 jest.mock('../../../tracking/midi-generation-tracker', () => ({ midiGenerationTracker: { startGeneration: jest.fn(), setLLMAvailable: jest.fn(), trackGenerationContext: jest.fn(), trackLLMRequest: jest.fn(), trackLLMResponse: jest.fn(), trackValidation: jest.fn(), trackInsertion: jest.fn(), completeGeneration: () => null } }));
 const mockPreset = { getRandomPreset: jest.fn<(...args: unknown[]) => Promise<unknown>>() };
 jest.mock('../../../../music-engine/services/engine-preset-service', () => ({ enginePresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) } }));
+jest.mock('../../../../music-engine/services/simulacrum-preset-service', () => ({
+  simulacrumPresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) },
+  OFFICIAL_SIMULACRUM_CATEGORIES: ['Basses', 'Keys', 'Kicks'],
+}));
 /** The machine's sample library (read only). */
 const mockSamples = new Map<string, Record<string, unknown>>();
 jest.mock('../../../services/sample-library-service', () => ({
@@ -159,7 +163,7 @@ describe('revise_scene on core', () => {
     expect(fake.submits().map((c) => c.command)).toEqual(['clip.editNotes']);
   });
   it('L4: says when the failed step may already have changed its preset (presets load before the notes)', async () => {
-    mockHost.answer = async (method) => { if (method === 'setPluginState') throw new Error('preset rejected'); return method === 'getGenerationContext' ? context : undefined; };
+    mockHost.answer = async (method) => { if (method === 'setRawPluginState') throw new Error('preset rejected'); return method === 'getGenerationContext' ? context : undefined; };
     const failed = await terminal(await run('revise_scene', { direction: 'darker', scope: 'rhythm' }));
     expect(failed).toMatchObject({ status: 'failed', result: { changes: { appliedSteps: 0, presetChangedOnFailedStep: true, resourcesRetained: true } } });
     expect(fake.submits()).toHaveLength(0);

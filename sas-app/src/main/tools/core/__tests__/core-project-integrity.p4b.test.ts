@@ -122,6 +122,16 @@ function dependencyFake(): FakeCore {
   const pad = ((verse[1] as Json).tracks as Json[])[0] as Json;
   pad.meta = { 'app.owner': 'sas-loops-plugin', 'app.sample': { sampleId: 's1', filename: 'pad.wav' } };
   pad.audioClips = [{ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1', source: AUDIO_SRC, rate: 48_000, startFrames: 0, offsetFrames: 0, lengthFrames: 48_000, gainDb: 0 }];
+  // Default synth tracks on the engine core use built-in Simulacrum (`sas.simulacrum`), which is never a third-party dependency.
+  for (const sc of verse) {
+    for (const tr of (sc as Json).tracks as Json[]) {
+      for (const sl of (tr.chain as Json[]) ?? []) {
+        if (typeof sl.identifier === 'string' && sl.identifier.startsWith('VST3-Surge XT-')) {
+          sl.identifier = 'sas.simulacrum';
+        }
+      }
+    }
+  }
   return fake;
 }
 

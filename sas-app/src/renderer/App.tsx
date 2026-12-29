@@ -59,14 +59,14 @@ function App() {
 
       try {
         // Check actual dependency status
-        // Note: Audio engine is bundled with the app, so we only check Surge XT
+        // Built-in Simulacrum satisfies the default synth requirement without requiring external Surge XT.vst3
         const surge = await window.electronAPI.setup.checkSurgeXt().catch(() => ({ installed: false, loadable: false }));
-        const surgeInstalled = surge.installed &&
-          (!window.electronAPI.setup.linuxSurgeSetup || surge.loadable === true);
+        const synthReady =
+          ('builtInDefault' in surge && surge.builtInDefault === true) ||
+          (surge.installed && (!window.electronAPI.setup.linuxSurgeSetup || surge.loadable === true));
 
-        // If Surge XT is missing, show wizard regardless of stored flag
-        if (!surgeInstalled) {
-          console.log('[App] Surge XT not installed, showing setup wizard');
+        if (!synthReady) {
+          console.log('[App] Default synth engine not ready, showing setup wizard');
           setSetupComplete(false);
           return;
         }

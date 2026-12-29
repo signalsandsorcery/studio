@@ -293,15 +293,17 @@ export function TrackDrawer({
     return tabs;
   }, [fxEnabled, pickEnabled, historyEnabled, importEnabled, editEnabled, freezeEnabled]);
 
-  /** Sentinel pluginId for the default Surge XT entry */
-  const SURGE_XT_DEFAULT_ID = 'Surge XT';
+  /** Sentinel pluginId for the built-in default Simulacrum entry */
+  const DEFAULT_SYNTH_ID = 'Simulacrum';
 
-  const defaultName = instruments.find((i) => i.isDefault)?.name ?? 'Surge XT';
+  const defaultInstrument = instruments.find((i) => i.isDefault);
+  const defaultName = defaultInstrument?.name ?? DEFAULT_SYNTH_ID;
+  const defaultPluginId = defaultInstrument?.pluginId ?? DEFAULT_SYNTH_ID;
 
   // Filter instruments by search query, with selected instrument always first.
   // Computed unconditionally so the hook order is stable across tab switches.
   const filtered = useMemo((): InstrumentDescriptor[] => {
-    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Surge XT' && !i.isDefault);
+    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Simulacrum' && !i.isDefault);
     if (search.trim()) {
       const q = search.toLowerCase();
       all = all.filter(
@@ -801,7 +803,7 @@ export function TrackDrawer({
           {/* Permanent entry of the default instrument — always available */}
           <button
             key="__surge-xt-default__"
-            onClick={() => onSelect?.(SURGE_XT_DEFAULT_ID)}
+            onClick={() => onSelect?.(defaultPluginId)}
             className={`flex flex-col items-start px-2 py-1.5 rounded-sm border text-left transition-colors ${
               isDefaultSelected
                 ? 'border-sas-accent bg-sas-accent/20 text-sas-accent'

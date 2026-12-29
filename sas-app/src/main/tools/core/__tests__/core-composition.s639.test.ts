@@ -22,6 +22,10 @@ jest.mock('../../../services/llm-service', () => ({ getLLMService: () => mockLLM
 jest.mock('../../../tracking/midi-generation-tracker', () => ({ midiGenerationTracker: { startGeneration: jest.fn(), setLLMAvailable: jest.fn(), trackGenerationContext: jest.fn(), trackLLMRequest: jest.fn(), trackLLMResponse: jest.fn(), trackValidation: jest.fn(), trackInsertion: jest.fn(), completeGeneration: () => null } }));
 const mockPreset = { getRandomPreset: jest.fn<(...args: unknown[]) => Promise<unknown>>() };
 jest.mock('../../../../music-engine/services/engine-preset-service', () => ({ enginePresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) } }));
+jest.mock('../../../../music-engine/services/simulacrum-preset-service', () => ({
+  simulacrumPresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) },
+  OFFICIAL_SIMULACRUM_CATEGORIES: ['Basses', 'Keys', 'Kicks'],
+}));
 const mockPreview = { render: jest.fn<(...args: unknown[]) => Promise<unknown>>() };
 jest.mock('../../../services/core-scene-export', () => ({ coreGetOrRenderPreview: (...args: unknown[]) => mockPreview.render(...args) }));
 jest.mock('../../../services/scene-service', () => ({ ALLOWED_SCENE_BARS: [2, 4, 8, 16], createSceneWithEngine: () => { throw new Error('legacy scene forbidden'); }, deleteSceneWithEngine: () => { throw new Error('legacy delete forbidden'); } }));

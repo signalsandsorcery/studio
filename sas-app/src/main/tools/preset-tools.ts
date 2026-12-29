@@ -1,25 +1,21 @@
 /**
  * Preset Tools
  *
- * dsl_shuffle_preset mirrors the UI's "shuffle preset" button
- * (`TrackInput.tsx:556`): picks a random Surge XT preset from the track's
- * role-derived category and applies it via `engine.setPluginState`, leaving
- * the MIDI clip untouched. dsl_set_preset (Phase 2) is its deliberate
- * sibling — same gate stack + shared `applySurgePreset` apply block, but the
- * preset is chosen BY NAME (resolved against the manifest, with
- * clarification on ambiguity). dsl_list_presets is the read-only browse
- * surface feeding dsl_set_preset.
- *
- * Keeps the consent gate model: these are normal music-domain tools, no
- * `requireConsent()` — they operate inside the audio engine, not on the
- * user's filesystem.
+ * Headless preset browse, apply, shuffle (random + acoustic-similarity), and
+ * cross-project Favorites / Hide-from-Shuffle / User-Preset CRUD over the
+ * built-in 3,369-preset Simulacrum library across all 24 unified Signals & Sorcery
+ * instrument categories.
  */
 
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { findTrackBySelector, requireProjectAsync } from './lib/prerequisites';
 import { mkRemediation, remediationToSuggestion } from '../services/next-steps-engine';
-import { EnginePresetService } from '../../music-engine/services/engine-preset-service';
+import {
+  SimulacrumPresetService,
+  simulacrumPresetService,
+  type SimulacrumPresetSelection,
+} from '../../music-engine/services/simulacrum-preset-service';
 import { startAsyncJob } from '../services/async-job-helper';
 
 export const dsl_shuffle_preset: ToolDefinition = {
@@ -28,15 +24,15 @@ export const dsl_shuffle_preset: ToolDefinition = {
     command: 'track shuffle-preset',
     examples: [
       'sas track shuffle-preset --track Snare',
-      'sas run dsl_shuffle_preset -p track=Bass',
+      'sas run dsl_shuffle_preset -p track=Bass -p mode=similar',
     ],
   },
-  description: `Shuffle (randomise) the Surge XT preset on a synth track without touching its MIDI clip. Equivalent to clicking the 🎲 button on the track row in the UI.
+  description: `Shuffle the built-in Simulacrum preset on a synth track without touching its MIDI clip. Supports both uniform random shuffle and pinned-anchor acoustic-similarity shuffle (mode="similar").
 
-WHEN TO USE: User says "change the sound of the snare", "try a different bass preset", "shuffle the lead's tone", "I don't like this synth, give me another one". The MIDI stays — only the instrument timbre changes.
-WHEN NOT TO USE: For changing the MIDI pattern itself (use dsl_generate_midi). For adding effects on top of the existing preset (use rack_apply_random_fx or fx_add_plugin). For sample tracks — this tool only affects synth tracks (those with a Surge XT plugin loaded). For audio tracks (use process_audio when available).
-INPUTS: track="Snare" (name, GUID, or engine ID, required).
-OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emits preset:loaded. Failure → structured remediation: 'no_project_bound' if no project is loaded; 'track_not_found' or 'clarification_needed' if the selector doesn't resolve cleanly; 'unsupported_value' if the track has no role; 'engine_unreachable' if Surge XT can't be loaded or the preset can't be applied.`,
+WHEN TO USE: User says "change the sound of the snare", "try a different bass preset", "give me something similar to this lead tone", "I don't like this synth, give me another one". The MIDI stays — only the instrument timbre changes.
+WHEN NOT TO USE: For changing the MIDI pattern itself (use dsl_generate_midi). For adding effects on top of the existing preset (use rack_apply_random_fx or fx_add_plugin). For sample tracks or external third-party VST3 instruments (whose patches are changed in their own plugin editor).
+INPUTS: track="Snare" (name, GUID, or engine ID, required); mode="random" | "similar" (optional); category="Basses" (optional); description="warm sub bass" (optional).
+OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory } } and emits preset:loaded. Failure → structured remediation: 'no_project_bound' if no project is loaded; 'track_not_found' or 'clarification_needed' if the selector doesn't resolve cleanly; 'unsupported_value' if the track hosts an external VST3.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -44,6 +40,19 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
         type: 'string',
         aliases: ['trackId', 'trackGuid'],
         description: 'Track selector (name, GUID, or engine ID; also accepts `trackId` / `trackGuid` from `sas track list`)',
+      },
+      mode: {
+        type: 'string',
+        enum: ['random', 'similar'],
+        description: 'Shuffle strategy: "random" (default) or "similar" (pinned-anchor acoustic cousin search)',
+      },
+      category: {
+        type: 'string',
+        description: 'Optional unified preset category override (e.g. "Basses", "Pads", "Keys", "Synths")',
+      },
+      description: {
+        type: 'string',
+        description: 'Optional timbre description hint for category selection',
       },
       dependsOn: {
         type: 'array',
@@ -59,8 +68,8 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
     properties: {
       track: { type: 'string', description: 'The track name that was shuffled' },
       trackId: { type: 'string', description: 'Engine track id' },
-      presetName: { type: 'string', description: 'New preset name now applied' },
-      presetCategory: { type: 'string', description: 'Preset category used (e.g. basses-low)' },
+      presetName: { type: 'string', description: 'New preset badge name now applied' },
+      presetCategory: { type: 'string', description: 'Unified preset category used (e.g. Basses)' },
       previousPresetName: { type: 'string', description: 'The preset that was replaced (if known)' },
     },
     required: ['track', 'trackId', 'presetName', 'presetCategory'],
@@ -69,7 +78,6 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
     const action = 'shuffle_preset';
     const trackSelector = params.track as string;
 
-    // (1) Sync prereq gates — same shape as every other mutating tool.
     const projectGate = await requireProjectAsync(action);
     if (!projectGate.ok) return projectGate.errorResult;
 
@@ -77,11 +85,11 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
     if (!trackGate.ok) return trackGate.errorResult;
     const { trackId: engineTrackId, trackName } = trackGate;
 
-    // (2) Queue the async work.
     const depsRaw = params.dependsOn;
-    const dependsOn = Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string')
-      ? (depsRaw as string[])
-      : undefined;
+    const dependsOn =
+      Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string')
+        ? (depsRaw as string[])
+        : undefined;
 
     return startAsyncJob(
       {
@@ -99,8 +107,6 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
       async (reportProgress) => {
         try {
           reportProgress(10, 'Reading current preset state…');
-          // The track's row was the retired music DB's (D-672): thrown inside the try, so the caught envelope is
-          // unchanged. The tool is core-routed on a core project.
           throw new LegacyDatabaseRetiredError(`dsl_shuffle_preset: ${trackName}`);
         } catch (error: unknown) {
           const msg = error instanceof Error ? error.message : String(error);
@@ -112,74 +118,40 @@ OUTPUTS: success → { changes: { track, presetName, presetCategory } } and emit
 };
 
 export interface PresetRef {
+  id?: string;
   name: string;
+  badgeName?: string;
   category: string;
 }
 
 export type PresetSelection =
-  | { status: 'resolved'; name: string; category: string }
+  | { status: 'resolved'; id?: string; name: string; badgeName?: string; category: string }
   | { status: 'ambiguous'; matches: PresetRef[] }
   | { status: 'not_found'; categories: string[] }
   | { status: 'unavailable'; error: string };
 
 /**
- * Resolve a preset NAME (optionally category-qualified) against the Surge XT
- * manifest. With a category: exact lookup inside that category. Without:
- * scan every category — case-insensitive exact match first, then substring.
+ * Resolve a preset name or stable ID (`simulacrum:sim_...`, `sim_...`, `user-preset:...`,
+ * or display name) against `SimulacrumPresetService`.
  */
 export async function resolvePresetSelection(
-  service: EnginePresetService,
+  service: Pick<SimulacrumPresetService, 'resolvePresetSelection'>,
   presetName: string,
   category?: string,
 ): Promise<PresetSelection> {
-  let categories: string[];
-  try {
-    categories = await service.getCategories();
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    return { status: 'unavailable', error: msg };
+  const sel: SimulacrumPresetSelection = await service.resolvePresetSelection(presetName, category);
+  if (sel.status === 'resolved') {
+    return {
+      status: 'resolved',
+      id: sel.preset.id,
+      name: sel.preset.name,
+      badgeName: sel.preset.badgeName,
+      category: sel.preset.category,
+    };
   }
-
-  if (category) {
-    const canonical =
-      categories.find((c) => c.toLowerCase() === category.toLowerCase()) ?? category;
-    let names: string[] = [];
-    try {
-      names = await service.getPresetsForCategory(canonical);
-    } catch {
-      names = [];
-    }
-    const exact = names.find((n) => n === presetName);
-    if (exact) return { status: 'resolved', name: exact, category: canonical };
-    return { status: 'not_found', categories };
-  }
-
-  const all: PresetRef[] = [];
-  for (const cat of categories) {
-    try {
-      const names = await service.getPresetsForCategory(cat);
-      for (const name of names) all.push({ name, category: cat });
-    } catch {
-      /* skip unreadable categories */
-    }
-  }
-
-  const lowered = presetName.toLowerCase();
-  const ciExact = all.filter((p) => p.name.toLowerCase() === lowered);
-  if (ciExact.length === 1) return { status: 'resolved', name: ciExact[0].name, category: ciExact[0].category };
-  if (ciExact.length > 1) return { status: 'ambiguous', matches: ciExact };
-
-  const substr = all.filter((p) => p.name.toLowerCase().includes(lowered));
-  if (substr.length === 1) return { status: 'resolved', name: substr[0].name, category: substr[0].category };
-  if (substr.length > 1) return { status: 'ambiguous', matches: substr };
-
-  return { status: 'not_found', categories };
+  return sel;
 }
 
-/**
- * dsl_set_preset's reply for a selection that did not resolve to one preset (unavailable / not found / ambiguous). Shared with the core-project handler (S-639 B3, core-preset-tool-handlers.ts), so both
- * answer in the same words.
- */
 export function presetSelectionRefusal(
   action: string,
   selection: Exclude<PresetSelection, { status: 'resolved' }>,
@@ -189,13 +161,13 @@ export function presetSelectionRefusal(
 ): OperationResult {
   if (selection.status === 'unavailable') {
     const remediation = mkRemediation('unsupported_value', {
-      reason: `Surge XT preset library is unavailable: ${selection.error}`,
-      fix: 'Verify the Surge XT preset library is staged under resources/ (reinstall if missing).',
+      reason: `Simulacrum preset library is unavailable: ${selection.error}`,
+      fix: 'Verify the Simulacrum preset library is staged under resources/presets/Simulacrum/.',
     });
     return {
       success: false,
       action,
-      message: 'Surge XT preset library unavailable',
+      message: 'Simulacrum preset library unavailable',
       error: selection.error,
       remediation,
       suggestion: remediationToSuggestion(remediation),
@@ -205,9 +177,9 @@ export function presetSelectionRefusal(
   if (selection.status === 'not_found') {
     const remediation = mkRemediation('unsupported_value', {
       reason: categoryInput
-        ? `No preset named '${presetInput}' exists in category '${categoryInput}' (exact match required when a category is given).`
-        : `No Surge XT preset matches '${presetInput}'.`,
-      fix: 'Browse the installed presets and retry with a listed name.',
+        ? `No preset matching '${presetInput}' exists in category '${categoryInput}'.`
+        : `No Simulacrum preset matches '${presetInput}'.`,
+      fix: 'Browse the installed presets and retry with a listed name or preset id.',
       cli: `sas run dsl_list_presets -p search="${presetInput}"`,
       mcp: { tool: 'dsl_list_presets', args: { search: presetInput } },
     });
@@ -230,13 +202,12 @@ export function presetSelectionRefusal(
     };
   }
 
-  // ambiguous: several presets match
   const MAX_OPTIONS = 10;
   const options = selection.matches.slice(0, MAX_OPTIONS).map((m) => ({
-    label: `${m.name} (${m.category})`,
-    detail: `category=${m.category}`,
-    cli: `sas run dsl_set_preset -p track=${engineTrackId} -p preset="${m.name}" -p category="${m.category}"`,
-    mcp: { tool: 'dsl_set_preset', args: { track: engineTrackId, preset: m.name, category: m.category } },
+    label: m.badgeName ?? `${m.name} (${m.category})`,
+    detail: `category=${m.category}${m.id ? ` id=${m.id}` : ''}`,
+    cli: `sas run dsl_set_preset -p track=${engineTrackId} -p preset="${m.id ?? m.name}" -p category="${m.category}"`,
+    mcp: { tool: 'dsl_set_preset', args: { track: engineTrackId, preset: m.id ?? m.name, category: m.category } },
   }));
   const clarification = {
     question: `Which preset did you mean by "${presetInput}"?`,
@@ -245,7 +216,7 @@ export function presetSelectionRefusal(
   };
   const remediation = mkRemediation('clarification_needed', {
     reason: `'${presetInput}' matches ${selection.matches.length} presets.`,
-    fix: 'Pick one of the offered options (pass category to disambiguate).',
+    fix: 'Pick one of the offered options (pass category or preset id to disambiguate).',
   });
   return {
     success: false,
@@ -254,9 +225,13 @@ export function presetSelectionRefusal(
     error: 'Clarification required',
     remediation,
     clarification,
-    suggestion: 'Pick one of the listed presets and retry with its category.',
+    suggestion: 'Pick one of the listed presets and retry with its category or preset id.',
     changes: {
-      candidates: selection.matches.map((m) => ({ name: m.name, category: m.category })),
+      candidates: selection.matches.map((m) => ({
+        ...(m.id ? { id: m.id } : {}),
+        name: m.name,
+        category: m.category,
+      })),
     },
   };
 }
@@ -267,16 +242,16 @@ export const dsl_set_preset: ToolDefinition = {
   cli: {
     command: 'track set-preset',
     examples: [
-      'sas track set-preset --track Lead --preset "Warm Keys"',
-      'sas run dsl_set_preset -p track=Bass -p preset="Deep Sub" -p category=Basses-Low',
+      'sas track set-preset --track Lead --preset "Temple" --category Guitars',
+      'sas run dsl_set_preset -p track=Bass -p preset="simulacrum:sim_b8ce1fc84591e758"',
     ],
   },
-  description: `Apply a SPECIFIC Surge XT preset by name to a synth track, leaving its MIDI untouched. The deliberate sibling of dsl_shuffle_preset (random pick) — use this when the user names the sound.
+  description: `Apply a SPECIFIC Simulacrum preset by name or preset ID to a synth track, leaving its MIDI untouched. The deliberate sibling of dsl_shuffle_preset (random/similar pick) — use this when the user names the sound.
 
-WHEN TO USE: User asks for a preset by name ("put Warm Keys on the lead", "use the Deep Sub preset on bass"), or after browsing with dsl_list_presets.
-WHEN NOT TO USE: For "something different / surprise me" (dsl_shuffle_preset). For drum samples (dsl_set_drum_kit). These are Surge XT SYNTH presets — NOT the SAS_Preset_Map FX-chain categories that dsl_get_preset_categories lists.
-INPUTS: track="Lead" (selector, required); preset="Warm Keys" (preset name, required — case-insensitive, substring accepted when unambiguous); category="Keys" (optional — exact name lookup inside that category only).
-OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, previousPresetName } } and emits preset:loaded. Failure → 'unsupported_value' with a dsl_list_presets pointer when no preset matches; 'clarification_needed' listing "name (category)" options when several match; 'no_project_bound' / 'track_not_found' / 'engine_unreachable' as usual.`,
+WHEN TO USE: User asks for a preset by name or ID ("put Temple on the lead", "use simulacrum:sim_... on bass"), or after browsing with dsl_list_presets.
+WHEN NOT TO USE: For "something different / surprise me" (dsl_shuffle_preset). For drum samples (dsl_set_drum_kit). For external VST3 plugins (change patches in the plugin's own editor).
+INPUTS: track="Lead" (selector, required); preset="Temple" or "simulacrum:sim_..." (required — case-insensitive, substring accepted when unambiguous); category="Guitars" (optional — restricts lookup to one of the 24 unified categories).
+OUTPUTS: success → { changes: { track, trackId, presetId, presetName, presetCategory, previousPresetName } } and emits preset:loaded. Failure → 'unsupported_value' with a dsl_list_presets pointer when no preset matches; 'clarification_needed' when several match.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -287,12 +262,12 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
       },
       preset: {
         type: 'string',
-        aliases: ['presetName', 'name'],
-        description: 'Preset name (case-insensitive; substring ok when it matches exactly one preset)',
+        aliases: ['presetName', 'name', 'presetId'],
+        description: 'Preset name or stable preset ID (e.g. simulacrum:sim_... or user-preset:...)',
       },
       category: {
         type: 'string',
-        description: 'Optional preset category — restricts the lookup to an exact name match inside it (see dsl_list_presets)',
+        description: 'Optional unified preset category (one of the 24 official categories — see dsl_list_presets)',
       },
       dependsOn: {
         type: 'array',
@@ -308,8 +283,9 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
     properties: {
       track: { type: 'string', description: 'The track name the preset was applied to' },
       trackId: { type: 'string', description: 'Engine track id' },
-      presetName: { type: 'string', description: 'Preset name now applied (canonical casing)' },
-      presetCategory: { type: 'string', description: 'Category the preset came from' },
+      presetId: { type: 'string', description: 'Stable Simulacrum preset ID' },
+      presetName: { type: 'string', description: 'Preset name now applied' },
+      presetCategory: { type: 'string', description: 'Unified category the preset came from' },
       previousPresetName: { type: 'string', description: 'The preset that was replaced (if known)' },
     },
     required: ['track', 'trackId', 'presetName', 'presetCategory'],
@@ -318,11 +294,11 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
     const action = 'set_preset';
     const trackSelector = params.track as string;
     const presetInput = params.preset as string;
-    const categoryInput = typeof params.category === 'string' && params.category.length > 0
-      ? (params.category as string)
-      : undefined;
+    const categoryInput =
+      typeof params.category === 'string' && params.category.length > 0
+        ? (params.category as string)
+        : undefined;
 
-    // (1) Sync prereq gates — same shape as dsl_shuffle_preset.
     const projectGate = await requireProjectAsync(action);
     if (!projectGate.ok) return projectGate.errorResult;
 
@@ -330,23 +306,16 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
     if (!trackGate.ok) return trackGate.errorResult;
     const { trackId: engineTrackId, trackName } = trackGate;
 
-    // (2) Resolve the preset name SYNCHRONOUSLY so bad names fail with a
-    //     structured envelope instead of a queued job.
-    const presetService = new EnginePresetService();
-    const selection = await resolvePresetSelection(presetService, presetInput, categoryInput);
-
+    const selection = await resolvePresetSelection(simulacrumPresetService, presetInput, categoryInput);
     if (selection.status !== 'resolved') {
       return presetSelectionRefusal(action, selection, presetInput, categoryInput, engineTrackId);
     }
 
-    const resolvedName = selection.name;
-
-    // (3) Queue the async apply (Surge load can take seconds — same job shape
-    //     as dsl_shuffle_preset).
     const depsRaw = params.dependsOn;
-    const dependsOn = Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string')
-      ? (depsRaw as string[])
-      : undefined;
+    const dependsOn =
+      Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string')
+        ? (depsRaw as string[])
+        : undefined;
 
     return startAsyncJob(
       {
@@ -355,7 +324,7 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
           projectId: projectGate.project.id,
           trackId: engineTrackId,
           trackName,
-          presetName: resolvedName,
+          presetName: selection.name,
         },
         etaSeconds: { min: 1, max: 5 },
         blockingDownstream: ['play_scene'],
@@ -365,8 +334,6 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
       async (reportProgress) => {
         try {
           reportProgress(10, 'Reading current preset state…');
-          // The track's row was the retired music DB's (D-672): thrown inside the try, so the caught envelope is
-          // unchanged. The tool is core-routed on a core project.
           throw new LegacyDatabaseRetiredError(`dsl_set_preset: ${trackName}`);
         } catch (error: unknown) {
           const msg = error instanceof Error ? error.message : String(error);
@@ -379,27 +346,28 @@ OUTPUTS: success → { changes: { track, trackId, presetName, presetCategory, pr
 
 export const dsl_list_presets: ToolDefinition = {
   name: 'dsl_list_presets',
-  // Verified read-only (2026-08-14 handler audit): no local state mutation.
   readOnly: true,
   deferLoading: true,
   cli: {
     command: 'preset list',
     examples: [
       'sas preset list --search warm',
-      'sas run dsl_list_presets -p category=Basses-Low -p limit=20',
+      'sas run dsl_list_presets -p category=Basses -p limit=20',
     ],
   },
-  description: `List the installed Surge XT SYNTH presets (names + categories) so a specific one can be applied with dsl_set_preset. Read-only.
+  description: `List the installed built-in Simulacrum synth presets across the 24 unified Signals & Sorcery categories so a specific one can be applied with dsl_set_preset. Read-only.
 
-WHEN TO USE: Before dsl_set_preset when the user's preset name doesn't resolve, or to answer "what bass presets are there?". Filter with category and/or search.
-WHEN NOT TO USE: For FX-chain categories — dsl_get_preset_categories lists the SAS_Preset_Map FX directories, which are a DIFFERENT thing (track effect chains, not synth sounds). To apply a random preset, dsl_shuffle_preset needs no browsing.
-INPUTS: category="Basses-Low" (optional), search="warm" (optional case-insensitive name filter), limit=50 (optional, max returned presets).
-OUTPUTS: success → { changes: { categories: [...], presets: [{ name, category }], total, truncated? } }. Failure → 'unsupported_value' when the preset library is missing or the category doesn't exist.`,
+WHEN TO USE: Before dsl_set_preset when the user's preset name doesn't resolve, or to answer "what bass presets are there?". Filter with category, search, favoritesOnly, or userOnly.
+WHEN NOT TO USE: For FX-chain categories — dsl_get_preset_categories lists FX directories, not synth sounds. To apply a random or similar preset, dsl_shuffle_preset needs no browsing.
+INPUTS: category="Basses" (optional), search="warm" (optional case-insensitive filter), favoritesOnly=false (optional), userOnly=false (optional), limit=50 (optional).
+OUTPUTS: success → { changes: { categories: [...], presets: [{ id, name, badgeName, category, role, isFavorite, isHidden, isUserPreset }], total, truncated? } }. Failure → 'unsupported_value' when the preset library is missing or the category doesn't exist.`,
   inputSchema: {
     type: 'object',
     properties: {
-      category: { type: 'string', description: 'Restrict to one preset category (case-insensitive)' },
-      search: { type: 'string', description: 'Case-insensitive substring filter on preset names' },
+      category: { type: 'string', description: 'Restrict to one unified preset category (case-insensitive)' },
+      search: { type: 'string', description: 'Case-insensitive substring filter on preset names or IDs' },
+      favoritesOnly: { type: 'boolean', description: 'Only return starred favorite presets' },
+      userOnly: { type: 'boolean', description: 'Only return saved user presets' },
       limit: { type: 'number', description: 'Max presets returned (default 50)' },
     },
     required: [],
@@ -407,8 +375,8 @@ OUTPUTS: success → { changes: { categories: [...], presets: [{ name, category 
   outputSchema: {
     type: 'object',
     properties: {
-      categories: { type: 'array', description: 'All installed preset categories' },
-      presets: { type: 'array', description: 'Matching presets as { name, category }' },
+      categories: { type: 'array', description: 'All 24 unified preset categories' },
+      presets: { type: 'array', description: 'Matching presets as { id, name, badgeName, category }' },
       total: { type: 'number', description: 'Total matches before the limit was applied' },
       truncated: { type: 'boolean', description: 'true when total exceeded limit' },
     },
@@ -416,40 +384,52 @@ OUTPUTS: success → { changes: { categories: [...], presets: [{ name, category 
   },
   async handler(params): Promise<OperationResult> {
     const action = 'list_presets';
-    const categoryInput = typeof params.category === 'string' && params.category.length > 0
-      ? (params.category as string)
-      : undefined;
-    const search = typeof params.search === 'string' && params.search.length > 0
-      ? (params.search as string).toLowerCase()
-      : undefined;
+    const categoryInput =
+      typeof params.category === 'string' && params.category.length > 0
+        ? (params.category as string)
+        : undefined;
+    const search =
+      typeof params.search === 'string' && params.search.length > 0
+        ? (params.search as string)
+        : undefined;
+    const favoritesOnly = params.favoritesOnly === true;
+    const userOnly = params.userOnly === true;
     const limitRaw = params.limit;
-    const limit = typeof limitRaw === 'number' && Number.isFinite(limitRaw) && limitRaw > 0
-      ? Math.floor(limitRaw)
-      : 50;
+    const limit =
+      typeof limitRaw === 'number' && Number.isFinite(limitRaw) && limitRaw > 0
+        ? Math.floor(limitRaw)
+        : 50;
 
-    const presetService = new EnginePresetService();
     let categories: string[];
     try {
-      categories = await presetService.getCategories();
+      categories = await simulacrumPresetService.getCategories();
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       const remediation = mkRemediation('unsupported_value', {
-        reason: `Surge XT preset library is unavailable: ${msg}`,
-        fix: 'Verify the Surge XT preset library is staged under resources/ (reinstall if missing).',
+        reason: `Simulacrum preset library is unavailable: ${msg}`,
+        fix: 'Verify the Simulacrum preset library is staged under resources/presets/Simulacrum/.',
       });
       return {
         success: false,
         action,
-        message: 'Surge XT preset library unavailable',
+        message: 'Simulacrum preset library unavailable',
         error: msg,
         remediation,
         suggestion: remediationToSuggestion(remediation),
       };
     }
 
-    let scanCategories = categories;
     if (categoryInput) {
-      const canonical = categories.find((c) => c.toLowerCase() === categoryInput.toLowerCase());
+      const stripped = categoryInput.trim().replace(/-(Low|Hi|Mid)$/i, '');
+      const lower = stripped.toLowerCase();
+      const canonical =
+        lower === 'my presets' || lower === 'favorites'
+          ? stripped
+          : categories.find(
+              (c) =>
+                c.toLowerCase() === categoryInput.trim().toLowerCase() ||
+                c.replace(/-(Low|Hi|Mid)$/i, '').toLowerCase() === lower,
+            );
       if (!canonical) {
         const remediation = mkRemediation('unsupported_value', {
           reason: `Unknown preset category '${categoryInput}'.`,
@@ -465,50 +445,229 @@ OUTPUTS: success → { changes: { categories: [...], presets: [{ name, category 
           changes: { categories },
         };
       }
-      scanCategories = [canonical];
     }
 
-    const matches: PresetRef[] = [];
-    for (const cat of scanCategories) {
-      try {
-        const names = await presetService.getPresetsForCategory(cat);
-        for (const name of names) {
-          if (search && !name.toLowerCase().includes(search)) continue;
-          matches.push({ name, category: cat });
-        }
-      } catch {
-        /* skip unreadable categories */
-      }
-    }
+    const matches = await simulacrumPresetService.listPresets({
+      category: categoryInput ?? null,
+      search: search ?? null,
+      favoritesOnly,
+      userOnly,
+    });
 
     const total = matches.length;
     const truncated = total > limit;
-    const presets = matches.slice(0, limit);
+    const presets = matches.slice(0, limit).map((p) => ({
+      id: p.id,
+      name: p.name,
+      badgeName: p.badgeName,
+      category: p.category,
+      role: p.role,
+      isFavorite: p.isFavorite,
+      isHidden: p.isHidden,
+      isUserPreset: p.isUserPreset,
+    }));
 
     return {
       success: true,
       action,
       message: truncated
-        ? `Found ${total} presets (showing first ${limit}) across ${scanCategories.length} categor${scanCategories.length === 1 ? 'y' : 'ies'}`
-        : `Found ${total} presets across ${scanCategories.length} categor${scanCategories.length === 1 ? 'y' : 'ies'}`,
+        ? `Found ${total} presets (showing first ${limit})`
+        : `Found ${total} presets across ${categories.length} categories`,
       changes: {
         categories,
         presets,
         total,
         ...(truncated ? { truncated: true } : {}),
       },
-      nextSteps: presets.length > 0
-        ? [
-            {
-              description: 'Apply one of these presets to a track',
-              cli: `sas run dsl_set_preset -p track=<track> -p preset="${presets[0].name}" -p category="${presets[0].category}"`,
-              mcp: { tool: 'dsl_set_preset', args: { preset: presets[0].name, category: presets[0].category } },
-              priority: 'primary',
-            },
-          ]
-        : undefined,
+      nextSteps:
+        presets.length > 0
+          ? [
+              {
+                description: 'Apply one of these presets to a track',
+                cli: `sas run dsl_set_preset -p track=<track> -p preset="${presets[0]!.id}" -p category="${presets[0]!.category}"`,
+                mcp: {
+                  tool: 'dsl_set_preset',
+                  args: { preset: presets[0]!.id, category: presets[0]!.category },
+                },
+                priority: 'primary',
+              },
+            ]
+          : undefined,
     };
   },
 };
 
-export const presetTools: ToolDefinition[] = [dsl_shuffle_preset, dsl_set_preset, dsl_list_presets];
+export const dsl_preset_prefs: ToolDefinition = {
+  name: 'dsl_preset_prefs',
+  deferLoading: true,
+  cli: {
+    command: 'preset prefs',
+    examples: [
+      'sas preset prefs --action get',
+      'sas run dsl_preset_prefs -p action=toggle_favorite -p presetId="simulacrum:sim_b8ce1fc84591e758"',
+      'sas run dsl_preset_prefs -p action=save_user_preset -p name="My Warm Bass" -p sourcePresetId="simulacrum:sim_b8ce1fc84591e758" -p category=Basses',
+    ],
+  },
+  description: `Read or update cross-project Simulacrum synth preset preferences: ★ Favorites, Hide from Shuffle, Reset Hidden, and User Preset CRUD (save, rename, delete).
+
+WHEN TO USE: User or UI stars/unstars a favorite preset across projects, hides an unwanted preset from shuffle, resets hidden presets, or saves/renames/deletes a custom user preset.
+WHEN NOT TO USE: To apply a preset onto a track in the open project (use dsl_set_preset or dsl_shuffle_preset). For per-track session sound history (use dsl_sound_history / dsl_sound_favorite).
+INPUTS: action="get" | "include_sha_map" | "toggle_favorite" | "set_favorite" | "toggle_hidden" | "set_hidden" | "reset_hidden" | "save_user_preset" | "rename_user_preset" | "delete_user_preset" (required); presetId, value, name, sourcePresetId, category, role, patchJson as applicable.
+OUTPUTS: success → { changes: { favorites, favoriteSummaries, hidden, hiddenCount, userPresets, shaMap?, updated? } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: [
+          'get',
+          'include_sha_map',
+          'toggle_favorite',
+          'set_favorite',
+          'toggle_hidden',
+          'set_hidden',
+          'reset_hidden',
+          'save_user_preset',
+          'rename_user_preset',
+          'delete_user_preset',
+        ],
+        description: 'Preference or user-preset operation to perform',
+      },
+      presetId: {
+        type: 'string',
+        description: 'Target preset ID (e.g. simulacrum:sim_... or user-preset:...)',
+      },
+      value: {
+        type: 'boolean',
+        description: 'Boolean target state for set_favorite / set_hidden',
+      },
+      name: {
+        type: 'string',
+        description: 'Display name for save_user_preset or rename_user_preset',
+      },
+      sourcePresetId: {
+        type: 'string',
+        description: 'Base preset ID for save_user_preset',
+      },
+      category: {
+        type: 'string',
+        description: 'Optional category for save_user_preset or rename_user_preset',
+      },
+      role: {
+        type: 'string',
+        description: 'Optional role for save_user_preset',
+      },
+      patchJson: {
+        type: 'string',
+        description: 'Optional custom PatchSpec JSON string for save_user_preset',
+      },
+    },
+    required: ['action'],
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      favorites: { type: 'array', description: 'Starred favorite preset IDs' },
+      favoriteSummaries: { type: 'array', description: 'Hydrated favorite descriptors' },
+      hidden: { type: 'array', description: 'Hidden preset IDs excluded from shuffle' },
+      hiddenCount: { type: 'number', description: 'Number of hidden presets' },
+      userPresets: { type: 'array', description: 'Saved user preset records' },
+    },
+    required: ['favorites', 'hidden', 'hiddenCount', 'userPresets'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const op = String(params.action ?? 'get');
+    try {
+      let updated: unknown = undefined;
+      switch (op) {
+        case 'get':
+        case 'include_sha_map':
+          break;
+        case 'toggle_favorite':
+          updated = simulacrumPresetService.toggleFavorite(String(params.presetId ?? ''));
+          break;
+        case 'set_favorite':
+          updated = simulacrumPresetService.setFavorite(
+            String(params.presetId ?? ''),
+            Boolean(params.value),
+          );
+          break;
+        case 'toggle_hidden':
+          updated = simulacrumPresetService.toggleHidden(String(params.presetId ?? ''));
+          break;
+        case 'set_hidden':
+          updated = simulacrumPresetService.setHidden(
+            String(params.presetId ?? ''),
+            Boolean(params.value),
+          );
+          break;
+        case 'reset_hidden':
+          simulacrumPresetService.clearHidden();
+          updated = true;
+          break;
+        case 'save_user_preset':
+          updated = await simulacrumPresetService.saveUserPreset({
+            name: String(params.name ?? ''),
+            sourcePresetId: String(params.sourcePresetId ?? params.presetId ?? ''),
+            ...(typeof params.category === 'string' ? { category: params.category } : {}),
+            ...(typeof params.role === 'string' ? { role: params.role } : {}),
+            ...(typeof params.patchJson === 'string' ? { patchJson: params.patchJson } : {}),
+          });
+          break;
+        case 'rename_user_preset':
+          updated = simulacrumPresetService.renameUserPreset(String(params.presetId ?? ''), {
+            ...(typeof params.name === 'string' ? { name: params.name } : {}),
+            ...(typeof params.category === 'string' ? { category: params.category } : {}),
+          });
+          break;
+        case 'delete_user_preset':
+          updated = simulacrumPresetService.deleteUserPreset(String(params.presetId ?? ''));
+          break;
+        default:
+          return {
+            success: false,
+            action: 'preset_prefs',
+            message: `Unsupported preset_prefs action '${op}'`,
+            error: `Unsupported action: ${op}`,
+          };
+      }
+
+      const favorites = simulacrumPresetService.listFavoriteIds();
+      const hidden = simulacrumPresetService.listHiddenIds();
+      const userPresets = simulacrumPresetService.listUserPresets();
+      const favoriteSummaries = await simulacrumPresetService.listFavoriteSummaries().catch(() => []);
+      const shaMap =
+        op === 'include_sha_map' ? simulacrumPresetService.getSha256ToPresetIdMapSync() : undefined;
+
+      return {
+        success: true,
+        action: 'preset_prefs',
+        message: `Preset preferences (${op}): ${favorites.length} favorites, ${hidden.length} hidden, ${userPresets.length} user presets`,
+        changes: {
+          favorites,
+          favoriteSummaries,
+          hidden,
+          hiddenCount: hidden.length,
+          userPresets,
+          ...(shaMap ? { shaMap } : {}),
+          ...(updated !== undefined ? { updated } : {}),
+        },
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        success: false,
+        action: 'preset_prefs',
+        message: `Preset preferences failed: ${msg}`,
+        error: msg,
+      };
+    }
+  },
+};
+
+export const presetTools: ToolDefinition[] = [
+  dsl_shuffle_preset,
+  dsl_set_preset,
+  dsl_list_presets,
+  dsl_preset_prefs,
+];

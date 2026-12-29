@@ -4055,6 +4055,7 @@ export type PluginErrorCode =
   | 'CANCELLED'              // User cancelled the operation
   | 'INCOMPATIBLE'           // Plugin requires newer SDK version
   | 'CAPABILITY_DENIED'      // Plugin lacks required capability
+  | 'PERMISSION_DENIED'      // Plugin is not authorized to access a restricted host bridge
   | 'SECRET_NOT_FOUND'       // Secret key doesn't exist
   | 'NO_PROJECT'             // No project is currently bound
   | 'VALIDATION_ERROR'       // Inputs failed schema/format validation

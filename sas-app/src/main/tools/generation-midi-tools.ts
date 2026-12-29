@@ -149,7 +149,13 @@ export async function selectPresetCategoryWithLLM(
   }
 
   try {
-    const rawCategories = await enginePresetService.getCategories();
+    let rawCategories: string[] = [];
+    try {
+      rawCategories = await enginePresetService.getCategories();
+    } catch {
+      const { OFFICIAL_SIMULACRUM_CATEGORIES } = await import('../../music-engine/services/simulacrum-preset-service');
+      rawCategories = [...OFFICIAL_SIMULACRUM_CATEGORIES];
+    }
 
     if (rawCategories.length === 0) {
       throw new Error('[Preset Selection] No preset categories available');

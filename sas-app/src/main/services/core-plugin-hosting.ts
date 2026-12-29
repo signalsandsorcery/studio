@@ -71,6 +71,8 @@ import { coreSceneFor } from './core-musical-context';
 import { corePanelDataPort, type CorePanelDataCaller, type CorePanelDataScope } from './core-panel-data-port';
 import { META_REGISTRY, coreTrackRole, metaPatchIntent } from './core-meta';
 import { DATABASE_FILE_REFUSED, databaseFileRefused, databaseFileRefusedMessage } from './database-file-refused';
+import { simulacrumPresetService } from '../../music-engine/services/simulacrum-preset-service';
+import { getPresetRetrievalService, semanticPatchesEnabled } from './preset-retrieval-service';
 
 /** The S5 call (core-host-methods.ts `CoreHostCall`), restated so this module never imports its dispatcher. */
 export interface CoreHostingCall {
@@ -95,8 +97,12 @@ const OWNER_KEY = META_REGISTRY.track.owner;
 const PLUGINS_KEY = META_REGISTRY.track.plugins;
 /** A meta value is at most 1 KiB (core-meta.ts): the records of a long chain past it are not kept (names fall back). */
 const PLUGINS_VALUE_MAX = 1000;
-/** The legacy default (`createTrackReserved`: `options.instrumentPluginId ?? options.synthName ?? 'Surge XT'`). */
-export const DEFAULT_SYNTH = 'Surge XT';
+/** The built-in default synthesizer (`createTrackReserved`: `options.instrumentPluginId ?? options.synthName ?? 'Simulacrum'`). */
+export const DEFAULT_SYNTH = 'Simulacrum';
+/** The core document's slot identifier for built-in in-process Simulacrum (`crates/model/src/types.rs`). */
+export const SIMULACRUM_IDENTIFIER = 'sas.simulacrum';
+/** The legacy external Surge XT synth name (preserved as an external VST3 on saved and ported projects). */
+export const LEGACY_SURGE_SYNTH = 'Surge XT';
 /** The legacy host's default limit (PluginHostImpl `maxTracks`). */
 const DEFAULT_MAX_TRACKS = 16;
 /** Legacy sampler markers (`tracks.instrument_plugin_id`), kept in `app.plugins` for the panels that read them. */
@@ -320,14 +326,40 @@ function recordsByClassId(doc: CoreDocument): Map<string, CorePluginRecord> {
 }
 
 /**
- * The default instrument's ids (the legacy path's "NULL column = default Surge XT"): the load-by-name id and the
- * bundled Surge XT's scan id (plugin-registry.ts `BUILTIN_INSTRUMENT_IDS`, guarded equal by the test).
+ * Built-in default Simulacrum instrument identifiers across Desktop (`Simulacrum`, `sas.simulacrum`,
+ * `internal:simulacrum`) and Web Lab (`simulacrum-wasm`).
  */
-export const DEFAULT_SURGE_IDS: ReadonlySet<string> = new Set([DEFAULT_SYNTH, 'VST3-Surge XT-4e479fad-190e4fbd']);
+export const DEFAULT_SIMULACRUM_IDS: ReadonlySet<string> = new Set([
+  DEFAULT_SYNTH,
+  SIMULACRUM_IDENTIFIER,
+  'simulacrum-wasm',
+  'internal:simulacrum',
+]);
 
-/** Is this the default instrument (Surge XT, by id or by name)? */
+/** Is this the built-in default instrument (Simulacrum, by id or by name)? */
+export function isDefaultSimulacrum(id: { pluginId: string; name: string }): boolean {
+  return (
+    DEFAULT_SIMULACRUM_IDS.has(id.pluginId) ||
+    id.pluginId.toLowerCase() === SIMULACRUM_IDENTIFIER ||
+    id.name === DEFAULT_SYNTH
+  );
+}
+
+export const SURGE_VST3_CLASS_ID = 'abcdef019182faeb566d624153675854';
+
+/**
+ * Legacy external Surge XT VST3 identifiers. Under Option A, saved and ported projects referencing
+ * Surge XT keep hosting external `Surge XT.vst3` with their saved SASP `stateRef`.
+ */
+export const DEFAULT_SURGE_IDS: ReadonlySet<string> = new Set([
+  LEGACY_SURGE_SYNTH,
+  'VST3-Surge XT-4e479fad-190e4fbd',
+  SURGE_VST3_CLASS_ID,
+]);
+
+/** Is this legacy external Surge XT (by id or by name)? */
 export function isDefaultSurge(id: { pluginId: string; name: string }): boolean {
-  return DEFAULT_SURGE_IDS.has(id.pluginId) || id.name === DEFAULT_SYNTH;
+  return DEFAULT_SURGE_IDS.has(id.pluginId) || id.name === LEGACY_SURGE_SYNTH;
 }
 
 /** The sampler markers (legacy `tracks.instrument_plugin_id`): a sampler is the default too (never "missing"). */
@@ -347,12 +379,19 @@ function instrumentSlotSync(track: CoreTrack): CoreSlot | null {
   return corePluginRecords(track).get(first.id)?.kind === 'fx' ? null : first;
 }
 
-/** Is the default instrument (Surge XT) what makes this track's sound? From the document alone. */
+/**
+ * Does this track rely on external `Surge XT.vst3` to be heard (`core-deck-play.ts` / `silentTracksNotice` when Surge XT
+ * is not installed)? Built-in `Simulacrum` runs in-process inside `sas-core` and is never silent when VST3s are absent.
+ */
 export function playsDefaultSurge(track: CoreTrack): boolean {
   const slot = instrumentSlotSync(track);
   if (slot?.type !== 'external' || !slot.enabled) return false;
+  const id = identifierOf(slot);
+  if (id === SIMULACRUM_IDENTIFIER) return false;
   const record = corePluginRecords(track).get(slot.id);
-  return record ? isDefaultSurge(record) : identifierOf(slot).includes(`-${DEFAULT_SYNTH}-`);
+  return record
+    ? isDefaultSurge(record)
+    : id.includes(`-${LEGACY_SURGE_SYNTH}-`) || id.toLowerCase() === SURGE_VST3_CLASS_ID;
 }
 
 /** The app's record of the track's instrument slot, or null. */
@@ -463,18 +502,32 @@ async function scanSets(): Promise<{ instruments: ReadonlySet<string>; fx: Reado
 }
 
 async function slotIdentity(doc: CoreDocument, track: CoreTrack, slot: CoreSlot): Promise<CoreSlotIdentity | null> {
+  if (slot.type === 'external' && identifierOf(slot) === SIMULACRUM_IDENTIFIER) {
+    return { pluginId: DEFAULT_SYNTH, name: DEFAULT_SYNTH, kind: 'instrument', source: 'identifier' };
+  }
   const rec = corePluginRecords(track).get(slot.id);
   if (rec) return { pluginId: rec.pluginId, name: rec.name, kind: rec.kind, source: 'record' };
   if (slot.type === 'sampler') return { pluginId: INSTRUMENT_SAMPLER_ID, name: 'Sampler', kind: 'instrument', source: 'identifier' };
   if (slot.type !== 'external') return null;
   const id = identifierOf(slot);
   if (id === '') return null;
+  if (DEFAULT_SIMULACRUM_IDS.has(id)) {
+    return { pluginId: DEFAULT_SYNTH, name: DEFAULT_SYNTH, kind: 'instrument', source: 'identifier' };
+  }
   const scan = await scanByClassId(id);
   if (scan) return { pluginId: scan.descriptor.pluginId, name: scan.descriptor.name, kind: scan.instrument ? 'instrument' : 'fx', source: 'scan' };
   const listed = await listedIdentity(track, slot, id);
   if (listed) return listed;
   const other = recordsByClassId(doc).get(id.toLowerCase());
   if (other) return { pluginId: other.pluginId, name: other.name, kind: other.kind, source: 'project' };
+  if (id.toLowerCase() === SURGE_VST3_CLASS_ID) {
+    return {
+      pluginId: 'VST3-Surge XT-4e479fad-190e4fbd',
+      name: LEGACY_SURGE_SYNTH,
+      kind: 'instrument',
+      source: 'identifier',
+    };
+  }
   // A converted track's plugin identifier (`VST3-<name>-<hash>-<uid>`) names the plugin; a bare class id names nothing.
   if (id.split('-').length < 4) return null;
   const { defaultSlotName } = await import('../tools/lib/resolver-source');
@@ -486,10 +539,16 @@ async function slotIdentity(doc: CoreDocument, track: CoreTrack, slot: CoreSlot)
 export async function coreSlotSoundIdentity(doc: CoreDocument, track: CoreTrack, slot: CoreSlot): Promise<Pick<PluginSynthInfo, 'role' | 'instrumentId'>> {
   if (slot.type === 'sampler') return { role: 'instrument' };
   if (slot.type !== 'external') return { role: 'other' };
+  const identifier = identifierOf(slot);
+  if (identifier === SIMULACRUM_IDENTIFIER || DEFAULT_SIMULACRUM_IDS.has(identifier)) {
+    return { role: 'instrument', instrumentId: 'internal:simulacrum' };
+  }
   const identity = await slotIdentity(doc, track, slot);
   if (!identity?.kind) return { role: 'unknown' };
   if (identity.kind === 'fx') return { role: 'fx' };
-  const identifier = identifierOf(slot);
+  if (isDefaultSimulacrum(identity)) {
+    return { role: 'instrument', instrumentId: 'internal:simulacrum' };
+  }
   const classId = /^[0-9a-f]{32}$/i.test(identifier) ? identifier : corePluginRecords(track).get(slot.id)?.classId;
   const format = typeof slot.fields.format === 'string' ? slot.fields.format.toLowerCase() : '';
   if (format === 'vst3' && classId && /^[0-9a-f]{32}$/i.test(classId)) return { role: 'instrument', instrumentId: 'vst3:' + classId.toLowerCase() };
@@ -543,12 +602,13 @@ export async function instrumentsIn(doc: CoreDocument, track: CoreTrack): Promis
   return out;
 }
 
-/** Is the track's instrument the default Surge XT? */
-async function instrumentIsSurge(doc: CoreDocument, track: CoreTrack): Promise<boolean> {
+/** Is the track's instrument the built-in default Simulacrum? */
+async function instrumentIsSimulacrum(doc: CoreDocument, track: CoreTrack): Promise<boolean> {
   const slot = await instrumentSlot(doc, track);
   if (!slot || slot.type !== 'external') return false;
+  if (identifierOf(slot) === SIMULACRUM_IDENTIFIER) return true;
   const id = await slotIdentity(doc, track, slot);
-  return id !== null && isDefaultSurge(id);
+  return id !== null && isDefaultSimulacrum(id);
 }
 
 async function scanFxRead(pluginId: string): Promise<InstrumentDescriptor | null | 'unknown'> {
@@ -886,16 +946,19 @@ async function loadInstrumentAt0(call: CoreHostingCall, trackId: string, pluginI
   if ((await instrumentsIn(doc, t)).length > 0) {
     throw new PluginError('ENGINE_ERROR', `Track ${trackId} already has an instrument; nothing was loaded (one instrument per track)`, { trackId, pluginId, reason: 'INSTRUMENT_PRESENT' });
   }
+  const targetId = DEFAULT_SIMULACRUM_IDS.has(pluginId) ? DEFAULT_SYNTH : pluginId;
   const pre = new Set(t.chain.map((s) => s.id));
-  await loadExternal(call, trackId, pluginId, 0);
+  await loadExternal(call, trackId, targetId, 0);
   const now = trackNow(trackId);
   const slot = now.chain[0];
   if (!slot || pre.has(slot.id)) {
-    console.error(`[CoreHosting:${call.pluginId}] "${pluginId}" was loaded on ${trackId} but the document does not show it at chain[0]`);
+    console.error(`[CoreHosting:${call.pluginId}] "${targetId}" was loaded on ${trackId} but the document does not show it at chain[0]`);
     return;
   }
-  const name = (await scanInstrument(pluginId))?.name ?? pluginId;
-  await recordPlugin(now, slot.id, { pluginId, name, classId: identifierOf(slot), kind: 'instrument' });
+  const name = DEFAULT_SIMULACRUM_IDS.has(targetId)
+    ? DEFAULT_SYNTH
+    : ((await scanInstrument(targetId))?.name ?? targetId);
+  await recordPlugin(now, slot.id, { pluginId: targetId, name, classId: identifierOf(slot), kind: 'instrument' });
   await sweepExtraInstruments(call, trackId);
 }
 
@@ -1061,12 +1124,10 @@ async function loadInstrumentAfterScan(call: CoreHostingCall, trackId: string, p
 
 /** A track with the default synth is there: its sound is chosen soon, so what that choice reads is read now. */
 async function warmSoundChoice(): Promise<void> {
-  try {
-    const { semanticPatchesEnabled, getPresetRetrievalService } = await import('./preset-retrieval-service');
-    if (semanticPatchesEnabled()) await getPresetRetrievalService().warm();
-  } catch {
-    /* the choice itself reads it then */
-  }
+  await Promise.allSettled([
+    simulacrumPresetService.getCategories(),
+    semanticPatchesEnabled() ? getPresetRetrievalService().warm() : Promise.resolve(),
+  ]);
 }
 
 async function loadNewTrackInstrument(call: CoreHostingCall, trackId: string, plugin: string): Promise<void> {
@@ -1164,16 +1225,19 @@ const createTrack: CoreHostingHandler = async (call, [raw]) => {
       if (options.loadSynth === true) {
         const plugin = instrumentPluginId ?? (typeof options.synthName === 'string' && options.synthName.length > 0 ? options.synthName : DEFAULT_SYNTH);
         await loadNewTrackInstrument(call, trackId, plugin);
-        if (DEFAULT_SURGE_IDS.has(plugin)) void warmSoundChoice();
+        if (DEFAULT_SIMULACRUM_IDS.has(plugin) || DEFAULT_SURGE_IDS.has(plugin)) void warmSoundChoice();
       }
-      if (instrumentPluginId) instrumentName = (await scanInstrument(instrumentPluginId))?.name ?? instrumentPluginId;
+      if (instrumentPluginId && !DEFAULT_SIMULACRUM_IDS.has(instrumentPluginId)) {
+        instrumentName = (await scanInstrument(instrumentPluginId))?.name ?? instrumentPluginId;
+      }
+      const returnedPluginId = instrumentPluginId && !DEFAULT_SIMULACRUM_IDS.has(instrumentPluginId) ? instrumentPluginId : null;
       console.log(`[CoreHosting:${call.pluginId}] Created track: ${name} (${trackId})`);
       return {
         id: trackId,
         name,
         dbId: trackId,
         ...(role !== null ? { role } : {}),
-        instrumentPluginId,
+        instrumentPluginId: returnedPluginId,
         instrumentName,
       };
     });
@@ -1263,12 +1327,13 @@ export async function coreCustomInstrument(doc: CoreDocument, track: CoreTrack):
   // it stands only. getTrackInstrument, asked per track, still resolves fully (plugin.list, a scan read).
   const slot = instrumentSlotSync(track);
   if (!slot || slot.type !== 'external') return null;
+  if (identifierOf(slot) === SIMULACRUM_IDENTIFIER) return null;
   const rec = corePluginRecords(track).get(slot.id);
   const id: { pluginId: string; name: string } | null = rec
     ? (rec.kind === 'fx' ? null : { pluginId: rec.pluginId, name: rec.name })
     : await cachedSlotIdentity(doc, slot);
   if (!id) return null;
-  if (isDefaultSurge(id) || isSamplerMarker(id.pluginId)) return null;
+  if (isDefaultSimulacrum(id) || isSamplerMarker(id.pluginId)) return null;
   return id;
 }
 
@@ -1276,6 +1341,9 @@ export async function coreCustomInstrument(doc: CoreDocument, track: CoreTrack):
 async function cachedSlotIdentity(doc: CoreDocument, slot: CoreSlot): Promise<{ pluginId: string; name: string } | null> {
   const id = identifierOf(slot);
   if (id === '') return null;
+  if (id === SIMULACRUM_IDENTIFIER || DEFAULT_SIMULACRUM_IDS.has(id)) {
+    return { pluginId: DEFAULT_SYNTH, name: DEFAULT_SYNTH };
+  }
   let scan: { descriptor: InstrumentDescriptor; instrument: boolean } | undefined;
   try {
     const { pluginScanCache } = await import('./plugin-scan-cache');
@@ -1286,6 +1354,9 @@ async function cachedSlotIdentity(doc: CoreDocument, slot: CoreSlot): Promise<{ 
   if (scan) return scan.instrument ? { pluginId: scan.descriptor.pluginId, name: scan.descriptor.name } : null;
   const other = recordsByClassId(doc).get(id.toLowerCase());
   if (other) return other.kind === 'fx' ? null : { pluginId: other.pluginId, name: other.name };
+  if (id.toLowerCase() === SURGE_VST3_CLASS_ID) {
+    return { pluginId: 'VST3-Surge XT-4e479fad-190e4fbd', name: LEGACY_SURGE_SYNTH };
+  }
   if (id.split('-').length >= 4) {
     const { defaultSlotName } = await import('../tools/lib/resolver-source');
     return { pluginId: id, name: defaultSlotName(slot) };
@@ -1295,25 +1366,25 @@ async function cachedSlotIdentity(doc: CoreDocument, slot: CoreSlot): Promise<{ 
 }
 
 /**
- * The legacy `getTrackInstrument`: null for the default (Surge XT by id or name, no instrument), else the scan's
- * descriptor of the instrument, or a `missing` one. A sampler is null here, where the legacy path answers a
- * `missing` descriptor for its marker (`sas.drum-sampler` / `sas.instrument-sampler` are not scan ids, and
- * `BUILTIN_INSTRUMENT_IDS` says they are never missing): no panel that calls this hosts a sampler.
+ * `getTrackInstrument`: null for the built-in default (`Simulacrum` by id or name, or no instrument / sampler), else
+ * the scan's descriptor of the external VST3/AU instrument (including legacy `Surge XT.vst3` on saved/ported projects
+ * under Option A!), or a `missing` descriptor if not installed.
  */
 const getTrackInstrument: CoreHostingHandler = async (call, [trackId]): Promise<InstrumentDescriptor | null> => {
   const { doc, track } = ownedTrack(call, trackId);
   const slot = await instrumentSlot(doc, track);
   if (!slot || slot.type !== 'external') return null;
+  if (identifierOf(slot) === SIMULACRUM_IDENTIFIER) return null;
   const id = await slotIdentity(doc, track, slot);
   if (!id) return { pluginId: identifierOf(slot), name: identifierOf(slot), manufacturer: '', type: 'vst3', category: '', missing: true };
-  if (isDefaultSurge(id) || isSamplerMarker(id.pluginId)) return null;
+  if (isDefaultSimulacrum(id) || isSamplerMarker(id.pluginId)) return null;
   return (await scanInstrument(id.pluginId)) ?? { pluginId: id.pluginId, name: id.name, manufacturer: '', type: 'vst3', category: '', missing: true };
 };
 
 /**
- * The legacy `setTrackInstrument`: the same instrument is a no-op (the patch is kept); otherwise every instrument
- * leaves the chain and the new one loads at chain[0], in ONE undo step (`swapInstrument`). A plugin the scan does not
- * know is refused before anything changes.
+ * `setTrackInstrument`: the same instrument is a no-op (the patch is kept); otherwise every instrument leaves the chain
+ * and the new one loads at chain[0], in ONE undo step (`swapInstrument`). Built-in Simulacrum loads without any plugin
+ * scan; external VST3/AU plugins not in the scan are refused before anything changes.
  */
 const setTrackInstrument: CoreHostingHandler = async (call, args) => {
   const [trackId, pluginId] = args;
@@ -1321,12 +1392,17 @@ const setTrackInstrument: CoreHostingHandler = async (call, args) => {
   if (typeof pluginId !== 'string' || pluginId.length === 0) throw new PluginError('VALIDATION_ERROR', 'pluginId is required');
   const inst = await instrumentSlot(doc, track);
   const current = inst ? await slotIdentity(doc, track, inst) : null;
-  if (current && (current.pluginId === pluginId || (isDefaultSurge(current) && DEFAULT_SURGE_IDS.has(pluginId)))) {
+  if (
+    current &&
+    (current.pluginId === pluginId ||
+      (isDefaultSimulacrum(current) && DEFAULT_SIMULACRUM_IDS.has(pluginId)) ||
+      (isDefaultSurge(current) && DEFAULT_SURGE_IDS.has(pluginId)))
+  ) {
     console.log(`[CoreHosting:${call.pluginId}] setTrackInstrument: "${pluginId}" already loaded on ${track.id}: preserving patch (no reload)`);
     return;
   }
   // A scan that cannot answer now ('unknown') leaves it to the core (its typed refusal comes back unchanged).
-  if (!DEFAULT_SURGE_IDS.has(pluginId) && (await scanInstrumentRead(pluginId)) === null) {
+  if (!DEFAULT_SIMULACRUM_IDS.has(pluginId) && (await scanInstrumentRead(pluginId)) === null) {
     throw new PluginError('PLUGIN_NOT_FOUND', `Failed to load plugin "${pluginId}": the plugin scan does not list it; nothing was changed`, { trackId: track.id, pluginId });
   }
   await hostingWrite(call, 'setTrackInstrument', args, () => swapInstrument(call, track.id, () => loadInstrumentAt0(call, track.id, pluginId)));
@@ -1437,7 +1513,8 @@ const loadSynthPlugin: CoreHostingHandler = async (call, args) => {
   const [trackId, pluginName] = args;
   const { doc, track } = ownedTrack(call, trackId);
   if (typeof pluginName !== 'string' || pluginName.length === 0) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');
-  const listed = DEFAULT_SURGE_IDS.has(pluginName) ? 'instrument' : await scanInstrumentRead(pluginName);
+  const isBuiltinSim = DEFAULT_SIMULACRUM_IDS.has(pluginName);
+  const listed = isBuiltinSim ? 'instrument' : await scanInstrumentRead(pluginName);
   const fxListed = listed === 'unknown' || listed === null ? await scanFxRead(pluginName) : null;
   // The scan cannot tell now and the track has an instrument: never risk a second one (one instrument per track).
   if (listed === 'unknown' && (fxListed === 'unknown' || fxListed === null) && (await instrumentSlot(doc, track))) {
@@ -1448,7 +1525,14 @@ const loadSynthPlugin: CoreHostingHandler = async (call, args) => {
     const inst = await instrumentSlot(doc, track);
     if (inst) {
       const id = await slotIdentity(doc, track, inst);
-      if (id && (id.pluginId === pluginName || (isDefaultSurge(id) && DEFAULT_SURGE_IDS.has(pluginName)))) return 0;
+      if (
+        id &&
+        (id.pluginId === pluginName ||
+          (isDefaultSimulacrum(id) && DEFAULT_SIMULACRUM_IDS.has(pluginName)) ||
+          (isDefaultSurge(id) && DEFAULT_SURGE_IDS.has(pluginName)))
+      ) {
+        return 0;
+      }
       throw new PluginError('ENGINE_ERROR', `Track ${track.id} already has an instrument; use setTrackInstrument to change it (one instrument per track)`, { trackId: track.id, plugin: pluginName, reason: 'INSTRUMENT_PRESENT' });
     }
     return hostingWrite(call, 'loadSynthPlugin', args, async () => {
@@ -1624,14 +1708,17 @@ const applySurgeFxpPreset: CoreHostingHandler = async (call, args) => {
 };
 
 /**
- * S-639 B3: what a core track's instrument is, for the preset tools (dsl_set_preset): the default Surge XT, none at
- * all (an empty or recovered track), or another instrument (its name). Read-only.
+ * What a core track's instrument is, for the preset and generation tools (`dsl_set_preset`, `dsl_generate_midi`):
+ * the built-in default Simulacrum (`'simulacrum'`), none at all (an empty or recovered track), or another instrument
+ * (including external VST3 `Surge XT` on saved/ported projects under Option A, Diva, Serum, or Sampler). Read-only.
  */
-export async function coreTrackInstrumentKind(trackId: string): Promise<{ kind: 'surge' } | { kind: 'none' } | { kind: 'other'; name: string }> {
+export async function coreTrackInstrumentKind(
+  trackId: string,
+): Promise<{ kind: 'simulacrum' } | { kind: 'surge' } | { kind: 'none' } | { kind: 'other'; name: string }> {
   const doc = docOrThrow();
   const place = findCoreTrack(doc.project, trackId);
   if (!place) return { kind: 'none' };
-  if (await instrumentIsSurge(doc, place.track)) return { kind: 'surge' };
+  if (await instrumentIsSimulacrum(doc, place.track)) return { kind: 'simulacrum' };
   const inst = await instrumentSlot(doc, place.track);
   if (!inst) return { kind: 'none' };
   const { defaultSlotName } = await import('../tools/lib/resolver-source');
@@ -1719,78 +1806,111 @@ async function trackNotes(track: CoreTrack): Promise<PluginMidiNote[]> {
 }
 
 /**
- * The legacy `shufflePreset`: a Surge XT preset for the track's role and register (the semantic pick first when the
- * track has a description), applied as the legacy ValueTree preset (`plugin.setState`, converted by the core), up to
- * three tries. A non-Surge instrument is refused (INCOMPATIBLE); a track with no instrument gets Surge XT first.
+ * `shufflePreset`: selects a Simulacrum preset from the 3,369-patch catalog across the 24 unified unsplit categories
+ * (supporting both Random and pinned-anchor `afp1`+`s12` Similar shuffle, Favorites, and Hide from Shuffle), and
+ * applies its `PatchSpec` JSON via `plugin.setRawState`. External VST3 instruments (including legacy `Surge XT.vst3`
+ * on saved/ported projects under Option A) are refused (`INCOMPATIBLE`); an empty track gets built-in Simulacrum first.
  */
 const shufflePreset: CoreHostingHandler = async (call, args) => {
   const [trackId, excludeNames, options] = args;
   const { track, scene } = ownedTrack(call, trackId);
   return hostingWrite(call, 'shufflePreset', args, async (): Promise<ShufflePresetResult> => {
-    const notes = await trackNotes(track);
-    const pitches = notes.map((n) => n.pitch);
     const sceneScope: CorePanelDataScope = { kind: 'scene', sceneId: scene.id };
     const storedRole = await getPanelData(call, sceneScope, `track:${track.id}:role`);
     const role = typeof storedRole === 'string' && storedRole.length > 0 ? storedRole : (coreTrackRole(track) ?? '');
     const live = isRecord(options) && typeof options.description === 'string' ? options.description.trim() : '';
     const storedPrompt = live ? null : await getPanelData(call, sceneScope, `track:${track.id}:prompt`);
     const prompt = live || (typeof storedPrompt === 'string' ? storedPrompt.trim() : '');
-    const { buildPresetCategory } = await import('../../music-engine/services/note-range-analyzer');
-    const category = buildPresetCategory(role || 'synth');
+    const shuffleMode = isRecord(options) && options.mode === 'similar' ? 'similar' : 'random';
+    const explicitCategory =
+      isRecord(options) && typeof (options as { category?: unknown }).category === 'string'
+        ? ((options as { category: string }).category.trim() || null)
+        : null;
+    const storedCategoryRaw = await getPanelData(call, sceneScope, `track:${track.id}:presetCategory`);
+    const storedCategory = typeof storedCategoryRaw === 'string' ? storedCategoryRaw : null;
     const storedPreset = await getPanelData(call, sceneScope, `track:${track.id}:presetName`);
+    const storedPresetIdRaw = await getPanelData(call, sceneScope, `track:${track.id}:presetId`);
+    const storedAnchorIdRaw = await getPanelData(call, sceneScope, `track:${track.id}:similarAnchorPresetId`);
 
     let now = trackNow(track.id);
-    if (!(await instrumentIsSurge(docOrThrow(), now))) {
+    if (!(await instrumentIsSimulacrum(docOrThrow(), now))) {
       const inst = await instrumentSlot(docOrThrow(), now);
       if (inst) {
         const { defaultSlotName } = await import('../tools/lib/resolver-source');
         const name = (await slotIdentity(docOrThrow(), now, inst))?.name ?? defaultSlotName(inst);
-        throw new PluginError('INCOMPATIBLE', `Preset shuffle applies to the default Surge XT synth. "${name}" patches are changed in the plugin's own editor, not by shuffle.`, { trackId: track.id, instrument: name });
+        throw new PluginError(
+          'INCOMPATIBLE',
+          `Preset shuffle applies to the built-in Simulacrum synth. "${name}" patches are changed in the plugin's own editor, not by shuffle.`,
+          { trackId: track.id, instrument: name },
+        );
       }
-      // No instrument at all (an empty or recovered track): Surge XT first, as legacy (never next to another one).
-      await loadInstrumentAfterScan(call, track.id, DEFAULT_SYNTH, 'shufflePreset');
+      await loadInstrumentAt0(call, track.id, DEFAULT_SYNTH);
       now = trackNow(track.id);
     }
-    if (!(await instrumentIsSurge(docOrThrow(), now))) throw new PluginError('PLUGIN_NOT_FOUND', 'No Surge XT plugin found on track for preset shuffle', { trackId: track.id });
-
-    const { EnginePresetService } = await import('../../music-engine/services/engine-preset-service');
-    const presets = new EnginePresetService();
-    const tried: string[] = Array.from(new Set<string>([
-      ...(Array.isArray(excludeNames) ? excludeNames.filter((n): n is string => typeof n === 'string') : []),
-      ...(typeof storedPreset === 'string' ? [storedPreset] : []),
-    ]));
-    const maxAttempts = 3;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      let preset: { name: string; category: string; state: string } | null = null;
-      if (prompt) {
-        try {
-          const { semanticPatchesEnabled, getPresetRetrievalService } = await import('./preset-retrieval-service');
-          if (semanticPatchesEnabled()) {
-            preset = await getPresetRetrievalService().getSemanticPreset({
-              trackKey: `${call.projectRef}:${track.id}`,
-              description: prompt,
-              pitches,
-              notes: notes.map((n) => ({ pitch: n.pitch, startBeat: n.startBeat, durationBeats: n.durationBeats })),
-              excludeNames: tried,
-            });
-          }
-        } catch {
-          preset = null; // best-effort by contract
-        }
-      }
-      if (!preset) preset = await presets.getRandomPreset(category, tried);
-      if (!preset) throw new PluginError('ENGINE_ERROR', `No presets available in category "${category}"`, { category });
-      const r = await facade(call, 'plugin.setState', { trackId: track.id, pluginIndex: 0, state: preset.state }, false);
-      if (r.ok && succeeded(r.data)) {
-        await putPanelData(call, sceneScope, `track:${track.id}:presetName`, preset.name);
-        await putPanelData(call, sceneScope, `track:${track.id}:presetCategory`, preset.category);
-        console.log(`[CoreHosting:${call.pluginId}] Shuffled preset on track ${track.id}: ${preset.name} (${preset.category})`);
-        return { presetName: preset.name, presetCategory: preset.category };
-      }
-      console.warn(`[CoreHosting:${call.pluginId}] Preset ${preset.name} (${preset.category}) failed on attempt ${attempt}/${maxAttempts}: ${r.ok ? 'the engine could not read it' : r.error}`);
-      tried.push(preset.name);
+    if (!(await instrumentIsSimulacrum(docOrThrow(), now))) {
+      throw new PluginError('PLUGIN_NOT_FOUND', 'No Simulacrum synth found on track for preset shuffle', { trackId: track.id });
     }
-    throw new PluginError('ENGINE_ERROR', `All ${maxAttempts} preset shuffle attempts failed for category "${category}"`, { category, triedNames: tried });
+
+    const { simulacrumPresetService } = await import('../../music-engine/services/simulacrum-preset-service');
+    let currentPresetId = typeof storedPresetIdRaw === 'string' && storedPresetIdRaw.length > 0 ? storedPresetIdRaw : null;
+    if (!currentPresetId) {
+      const raw = await liveRawState(track.id, 0);
+      if (raw) currentPresetId = simulacrumPresetService.extractPresetIdFromRawStateSync(raw);
+    }
+    const pinnedAnchorId =
+      shuffleMode === 'similar'
+        ? (typeof storedAnchorIdRaw === 'string' && storedAnchorIdRaw.length > 0
+            ? storedAnchorIdRaw
+            : currentPresetId)
+        : null;
+
+    const tried: string[] = Array.from(
+      new Set<string>([
+        ...(Array.isArray(excludeNames) ? excludeNames.filter((n): n is string => typeof n === 'string') : []),
+        ...(typeof storedPreset === 'string' ? [storedPreset] : []),
+      ]),
+    );
+    const maxAttempts = 3;
+    let lastCategory = storedCategory ?? 'Synths';
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let preset: Awaited<ReturnType<typeof simulacrumPresetService.shufflePreset>>;
+      try {
+        preset = await simulacrumPresetService.shufflePreset({
+          pluginId: call.pluginId,
+          role,
+          currentId: currentPresetId,
+          anchorId: pinnedAnchorId,
+          mode: shuffleMode,
+          excludeNames: tried,
+          category: explicitCategory,
+          description: shuffleMode === 'similar' ? null : (prompt || null),
+          currentCategory: storedCategory,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new PluginError('ENGINE_ERROR', msg, { category: lastCategory, triedNames: tried });
+      }
+      lastCategory = preset.category;
+      const r = await facade(call, 'plugin.setRawState', { trackId: track.id, pluginIndex: 0, state: preset.stateBase64 }, false);
+      if (r.ok && succeeded(r.data)) {
+        await putPanelData(call, sceneScope, `track:${track.id}:presetId`, preset.id);
+        await putPanelData(
+          call,
+          sceneScope,
+          `track:${track.id}:similarAnchorPresetId`,
+          shuffleMode === 'similar' ? (pinnedAnchorId ?? preset.id) : null,
+        );
+        await putPanelData(call, sceneScope, `track:${track.id}:presetName`, preset.badgeName);
+        await putPanelData(call, sceneScope, `track:${track.id}:presetCategory`, preset.category);
+        console.log(`[CoreHosting:${call.pluginId}] Shuffled Simulacrum preset on track ${track.id}: ${preset.badgeName} [${preset.id}]`);
+        return { presetName: preset.badgeName, presetCategory: preset.category };
+      }
+      console.warn(
+        `[CoreHosting:${call.pluginId}] Simulacrum preset ${preset.badgeName} [${preset.id}] failed on attempt ${attempt}/${maxAttempts}: ${r.ok ? 'the engine could not read it' : r.error}`,
+      );
+      tried.push(preset.badgeName, preset.name, preset.id);
+    }
+    throw new PluginError('ENGINE_ERROR', `All ${maxAttempts} preset shuffle attempts failed for category "${lastCategory}"`, { category: lastCategory, triedNames: tried });
   });
 };
 
@@ -1829,7 +1949,7 @@ const getTrackSound: CoreHostingHandler = async (call, [sourceTrackDbId]): Promi
       label: typeof label === 'string' && label.length > 0 ? label : 'preset',
       stateType: 'raw',
       ...(instrumentId ? { instrumentId } : {}),
-      ...(ident && !isDefaultSurge(ident) ? { instrument: { pluginId: ident.pluginId, name: ident.name } } : {}),
+      ...(ident && !isDefaultSimulacrum(ident) ? { instrument: { pluginId: ident.pluginId, name: ident.name } } : {}),
     };
   }
   if (family === 'instrument') {
@@ -1937,7 +2057,7 @@ const loadTrackExternalFx: CoreHostingHandler = async (call, args): Promise<Trac
   if (typeof pluginId !== 'string' || pluginId.length === 0) throw new PluginError('VALIDATION_ERROR', 'pluginId is required');
   const fx = await scanFx(pluginId);
   // Legacy: instruments are rejected here (the core would insert one anywhere: one instrument per track).
-  if (!fx && (DEFAULT_SURGE_IDS.has(pluginId) || (await scanInstrument(pluginId)) !== null)) {
+  if (!fx && (DEFAULT_SIMULACRUM_IDS.has(pluginId) || DEFAULT_SURGE_IDS.has(pluginId) || (await scanInstrument(pluginId)) !== null)) {
     throw new PluginError('VALIDATION_ERROR', `"${pluginId}" is an instrument, not an effect; use setTrackInstrument`, { trackId: track.id, pluginId });
   }
   return hostingWrite(call, 'loadTrackExternalFx', args, async () => {
@@ -2295,7 +2415,7 @@ const loadPanelBusFx: CoreHostingHandler = async (call, args): Promise<PanelBusF
   if (typeof pluginId !== 'string' || pluginId.length === 0) throw new PluginError('VALIDATION_ERROR', 'pluginId is required');
   const fx = await scanFx(pluginId);
   // The core refuses an instrument on a bus too (ext_plugins.rs); said here in the panel's words, before any write.
-  if (!fx && (DEFAULT_SURGE_IDS.has(pluginId) || (await scanInstrument(pluginId)) !== null)) {
+  if (!fx && (DEFAULT_SIMULACRUM_IDS.has(pluginId) || DEFAULT_SURGE_IDS.has(pluginId) || (await scanInstrument(pluginId)) !== null)) {
     throw new PluginError('VALIDATION_ERROR', `"${pluginId}" is an instrument, not an effect: a panel bus carries effects only`, { sceneId: scene.id, pluginId });
   }
   return hostingWrite(call, 'loadPanelBusFx', args, async () => {
@@ -2789,8 +2909,8 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
   if (scene.tracks.filter((t) => ownerOf(t) === call.pluginId).length >= max) {
     throw new PluginError('TRACK_LIMIT_EXCEEDED', `Plugin "${call.pluginId}" has reached the maximum of ${max} tracks`, { pluginId: call.pluginId, maxTracks: max });
   }
-  const wasSurge = await instrumentIsSurge(doc, track);
-  const inst = coreInstrumentMeta(track);
+  const wasSimulacrum = await instrumentIsSimulacrum(doc, track);
+  const custom = await coreCustomInstrument(doc, track);
   const sceneScope: CorePanelDataScope = { kind: 'scene', sceneId: scene.id };
   const warnings: string[] = [];
   const warn = (w: string): void => {
@@ -2857,8 +2977,8 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
       await putPanelData(call, sceneScope, 'panelTrackOrder', next);
     }
 
-    // (5) v1 (D-403): a new sound for a default Surge XT copy
-    if (wasSurge) {
+    // (5) Built-in Simulacrum gets a different preset on copy; external VST3s (including saved Surge XT.vst3) keep their cloned patch
+    if (wasSimulacrum) {
       const sourcePreset = await getPanelData(call, sceneScope, `track:${track.id}:presetName`);
       try {
         await shufflePreset(call, [newId, typeof sourcePreset === 'string' ? [sourcePreset] : []]);
@@ -2867,14 +2987,13 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
       }
     }
     console.log(`[CoreHosting:${call.pluginId}] Duplicated track ${track.id} → ${newId}`);
-    const instrumentPluginId = inst && !isDefaultSurge(inst) ? inst.pluginId : null;
     return {
       id: newId,
       name,
       dbId: newId,
       ...(track.role !== null ? { role: track.role } : {}),
-      instrumentPluginId,
-      instrumentName: instrumentPluginId ? (isSamplerMarker(instrumentPluginId) ? inst?.name ?? null : (await scanInstrument(instrumentPluginId))?.name ?? inst?.name ?? instrumentPluginId) : null,
+      instrumentPluginId: custom?.pluginId ?? null,
+      instrumentName: custom ? ((await scanInstrument(custom.pluginId))?.name ?? custom.name) : null,
       warnings,
     };
   });

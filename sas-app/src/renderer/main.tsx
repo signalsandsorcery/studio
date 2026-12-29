@@ -7,6 +7,8 @@ import { store } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles/index.css';
 import './services/browserElectronApiShim'; // Browser-mode window.electronAPI shim (no-op inside Electron)
+import { installDesktopPresetPrefsBridge } from './services/desktopPresetPrefsBridge';
+installDesktopPresetPrefsBridge();
 import { initBrowserClerk } from './services/browserClerkLoader';
 import './services/electronApi'; // Import the compatibility layer
 void initBrowserClerk();

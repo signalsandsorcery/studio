@@ -21,6 +21,10 @@ jest.mock('../../../services/llm-service', () => ({ getLLMService: () => mockLLM
 jest.mock('../../../tracking/midi-generation-tracker', () => ({ midiGenerationTracker: { startGeneration: jest.fn(), setLLMAvailable: jest.fn(), trackGenerationContext: jest.fn(), trackLLMRequest: jest.fn(), trackLLMResponse: jest.fn(), trackValidation: jest.fn(), trackInsertion: jest.fn(), completeGeneration: () => null } }));
 const mockPreset = { getRandomPreset: jest.fn<(...args: unknown[]) => Promise<unknown>>() };
 jest.mock('../../../../music-engine/services/engine-preset-service', () => ({ enginePresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) } }));
+jest.mock('../../../../music-engine/services/simulacrum-preset-service', () => ({
+  simulacrumPresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) },
+  OFFICIAL_SIMULACRUM_CATEGORIES: ['Basses', 'Keys', 'Kicks'],
+}));
 const mockHost = { calls: [] as Array<{ owner: string; method: string; args: unknown[]; group?: string; sceneId?: string }>, answer: async (_method: string, _args: unknown[]): Promise<unknown> => undefined };
 jest.mock('../../../ipc-plugin-host', () => ({ invokePluginHostMethod: async (owner: string, method: string, args: unknown[], sceneId?: string) => { const { currentCoreWrite } = jest.requireActual<typeof import('../../../services/core-write-context')>('../../../services/core-write-context'); mockHost.calls.push({ owner, method, args, group: currentCoreWrite()?.group, sceneId }); return mockHost.answer(method, args); } }));
 const mockKinds = new Map<string, { kind: 'other'; name: string }>();
@@ -99,11 +103,11 @@ afterEach(() => { expect(getSharedEngine).not.toHaveBeenCalled(); uninstallFakeC
 
 describe('B5 actual public definitions, core routing', () => {
   it('generates through the LLM validator and shared processing, applies preset before one atomic note replacement', async () => {
-    const host = mockHost.answer; mockHost.answer = async (method, args) => { if (method === 'setPluginState') expect(fake.submits()).toHaveLength(0); return host(method, args); };
+    const host = mockHost.answer; mockHost.answer = async (method, args) => { if (method === 'setRawPluginState') expect(fake.submits()).toHaveLength(0); return host(method, args); };
     const done = await terminal(await run('dsl_generate_midi', { track: IDS.lead, description: 'bright keys', bars: 4, referenceTracks: ['Bass'] }));
     expect(done).toMatchObject({ status: 'completed', result: { success: true, changes: { notes_generated: 2, preset_loaded: true, preset_name: 'Synthetic' } } });
     expect(mockLLM.generateMIDI).toHaveBeenCalledWith(expect.objectContaining({ concurrentTracks: expect.arrayContaining([expect.objectContaining({ trackId: IDS.bass, pinned: true })]) }));
-    expect(mockHost.calls.map(c => c.method)).toEqual(['loadSynthPlugin', 'setPluginState', 'setSceneData', 'setSceneData']);
+    expect(mockHost.calls.map(c => c.method)).toEqual(['loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
     expect(fake.submits().map(c => c.command)).toEqual(['clip.editNotes']);
     expect(fake.clips.get(IDS.clipLead)).toHaveLength(2);
     expect(new Set([...mockHost.calls.map(c => c.group), ...fake.submits().map(c => c.group)]).size).toBe(1);
@@ -167,7 +171,7 @@ describe('B5 actual public definitions, core routing', () => {
   it('preset application failure preserves existing notes and rolls back a new fill', async () => {
     const before = [...fake.clips.get(IDS.clipBass)!];
     const host = mockHost.answer;
-    mockHost.answer = async (method, args) => { if (method === 'setPluginState') throw new Error('preset rejected'); return host(method, args); };
+    mockHost.answer = async (method, args) => { if (method === 'setRawPluginState') throw new Error('preset rejected'); return host(method, args); };
     expect(await terminal(await run('dsl_generate_midi', { track: IDS.bass }))).toMatchObject({ status: 'failed', error: expect.stringContaining('preset rejected') });
     expect(fake.clips.get(IDS.clipBass)).toEqual(before);
     expect(await run('dsl_generate_fill', { seed: 'b5', bars: 4 })).toMatchObject({ success: false, error: expect.stringContaining('preset rejected') });

@@ -17,13 +17,13 @@ import { startAsyncJob } from '../../services/async-job-helper';
 import { generationSignal } from '../../services/generations';
 import { getCurrentExecuteContext, runInExecuteContext } from '../../services/execute-context';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
-import { coreGenerationContextForScene } from '../../services/core-plugin-hosting';
+import { coreGenerationContextForScene, DEFAULT_SYNTH } from '../../services/core-plugin-hosting';
 import { JobManager } from '../../services/job-manager';
 import { findTrackBySelector, findSceneBySelector } from '../lib/prerequisites';
 import { coreOwnedTrack, invokeOwnerHost } from './core-panel-route';
 import type { GenerationContext } from '../generation-midi-tools';
 import { computeGrooveDigest, isGrooveDigestEnabled, renderGrooveDigest } from '../../services/groove-digest';
-import { enginePresetService } from '../../../music-engine/services/engine-preset-service';
+import { simulacrumPresetService } from '../../../music-engine/services/simulacrum-preset-service';
 import { buildPresetCategory } from '../../../music-engine/services/note-range-analyzer';
 import { toInstrumentType } from '../../../music-engine/constants/instrument-classification';
 import { midiQuality } from '../../services/midi-quality-signals';
@@ -94,23 +94,31 @@ async function notesFor(trackId: string): Promise<Array<{ startBeat: number; dur
   return (read.data[0]?.notes ?? []).map((n) => ({ startBeat: n.start / TICKS_PER_QUARTER, durationBeats: n.dur / TICKS_PER_QUARTER, pitch: n.pitch, velocity: n.vel }));
 }
 
-async function applyPreset(trackId: string, preset: { state: string; name: string; category?: string }, check: Check): Promise<void> {
+async function applyPreset(
+  trackId: string,
+  preset: { id?: string; state: string; stateBase64?: string; name: string; badgeName?: string; category?: string },
+  check: Check,
+): Promise<void> {
   check();
   const owned = coreOwnedTrack('generate_midi', trackId);
   if (!owned.ok) throw new Error(owned.fail.message);
   const { coreTrackInstrumentKind } = await import('../../services/core-plugin-hosting');
   const inst = await coreTrackInstrumentKind(trackId);
   check();
-  if (inst.kind === 'other') throw new Error(`Surge XT presets cannot replace '${inst.name}'; use skipPresetSelection to keep its sound.`);
-  if (inst.kind === 'none') await invokeOwnerHost(owned.owner, 'loadSynthPlugin', [trackId, 'Surge XT']);
+  if (inst.kind === 'other') throw new Error(`${DEFAULT_SYNTH} presets cannot replace '${inst.name}'; use skipPresetSelection to keep its sound.`);
+  if (inst.kind === 'none') await invokeOwnerHost(owned.owner, 'loadSynthPlugin', [trackId, DEFAULT_SYNTH]);
   check();
   const { invalidateParamCache } = await import('../../services/plugin-host-mixins/instrument');
   invalidateParamCache(trackId);
-  await invokeOwnerHost(owned.owner, 'setPluginState', [trackId, 0, preset.state]);
+  await invokeOwnerHost(owned.owner, 'setRawPluginState', [trackId, 0, preset.stateBase64 ?? preset.state]);
   check();
   const sceneId = findCoreTrack(documentNow().project, trackId)?.scene.id;
   if (sceneId) {
-    await invokeOwnerHost(owned.owner, 'setSceneData', [sceneId, `track:${trackId}:presetName`, preset.name]);
+    if (preset.id) {
+      await invokeOwnerHost(owned.owner, 'setSceneData', [sceneId, `track:${trackId}:presetId`, preset.id]);
+      check();
+    }
+    await invokeOwnerHost(owned.owner, 'setSceneData', [sceneId, `track:${trackId}:presetName`, preset.badgeName ?? preset.name]);
     check();
     await invokeOwnerHost(owned.owner, 'setSceneData', [sceneId, `track:${trackId}:presetCategory`, preset.category ?? null]);
   }
@@ -199,11 +207,11 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   if (params.skipPresetSelection !== true && !ownSound) {
     const category = buildPresetCategory(await selectPresetCategoryWithLLM(description, role));
     check();
-    const selected = await enginePresetService.getRandomPreset(category);
+    const selected = await simulacrumPresetService.getRandomPreset(category);
     check();
     if (!selected) return failure('generate_midi', `No presets installed for category '${category}'.`);
     await applyPreset(trackId, selected, check);
-    preset = { loaded: true, state: selected.state, name: selected.name, category: selected.category ?? category };
+    preset = { loaded: true, state: selected.stateBase64 ?? selected.state, name: selected.badgeName ?? selected.name, category: selected.category ?? category };
   }
   check();
   const written = await callCore('midi_write_notes', { track: trackId, notes: finalSpec.notes.map((n) => ({ pitch: n.pitch, startBeat: startBeat + n.start_qn, durationBeats: n.dur_qn, velocity: n.vel, channel: n.chan ?? 0 })) });
@@ -303,9 +311,9 @@ const fillImpl: Handler = async (params) => {
     if (built.notes.length === 0) return noNotes(action, FILL_EMPTY, FILL_AGAIN);
     const role = decision.targetRoleFamily;
     const category = buildPresetCategory(role);
-    const preset = await enginePresetService.getRandomPreset(category);
+    const preset = await simulacrumPresetService.getRandomPreset(category);
     check();
-    if (!preset) return unsupported(action, `No drum preset available for a ${role} fill`, 'No drum presets installed', 'Verify the Surge XT preset library is staged under resources/.');
+    if (!preset) return unsupported(action, `No drum preset available for a ${role} fill`, 'No drum presets installed', 'Verify the Simulacrum preset library is staged under resources/presets/Simulacrum/.');
     const name = `Fill (${decision.family})`;
     const id = await createTrack(name, role, scene.id);
     try {
@@ -315,7 +323,7 @@ const fillImpl: Handler = async (params) => {
       if (!written.success) throw new Error(written.error ?? written.message);
     } catch (err) { await rollback(id, check); return failure(action, `Failed to build the fill track: ${messageOf(err)}`); }
     return { success: true, action, message: `Added a ${decision.family} fill (${bars} bars) on new track '${name}'`,
-      changes: { track: name, trackId: id, fillFamily: decision.family, density: decision.params.densityLevel, bars, presetName: preset.name, presetCategory: preset.category ?? category, noteCount: built.notes.length },
+      changes: { track: name, trackId: id, fillFamily: decision.family, density: decision.params.densityLevel, bars, presetName: preset.badgeName ?? preset.name, presetCategory: preset.category ?? category, noteCount: built.notes.length },
       events: [makeDomainEvent('track:created', { sceneId: scene.id, trackId: id, engineTrackId: id, role, displayName: name, kind: 'synth' }), makeDomainEvent('track:midi-written', { trackId: id, noteCount: built.notes.length })] };
   } catch (err) { return failure(action, messageOf(err)); }
 };

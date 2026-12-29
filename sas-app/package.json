@@ -90,7 +90,8 @@
     "live:electron:busy": "node scripts/live-electron/busy.mjs",
     "update-downloads": "node ./scripts/update-download-links.js",
     "build:deps": "node scripts/build-file-deps.js",
-    "build:contract": "node scripts/build-contract-dist.js"
+    "build:contract": "node scripts/build-contract-dist.js",
+    "stage:simulacrum:desktop": "node ./scripts/stage-simulacrum-desktop.mjs"
   },
   "keywords": [
     "electron",
@@ -250,6 +251,13 @@
       {
         "from": "resources/synth-presets/",
         "to": "synth-presets/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/presets/Simulacrum/",
+        "to": "presets/Simulacrum/",
         "filter": [
           "**/*"
         ]

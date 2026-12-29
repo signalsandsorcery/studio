@@ -1837,7 +1837,14 @@ export function useGeneratorPanelCore({
 
   const handleInstrumentSelect = useCallback(
     async (trackId: string, pluginId: string): Promise<void> => {
-      const isDefaultInstrument = pluginId === (identity.defaultInstrumentPluginId ?? 'Surge XT');
+      const configuredDefault =
+        identity.defaultInstrumentPluginId ??
+        availableInstruments.find((i) => i.isDefault)?.pluginId ??
+        'Simulacrum';
+      const isDefaultInstrument =
+        pluginId === configuredDefault ||
+        pluginId === 'Simulacrum' ||
+        pluginId === 'simulacrum-wasm';
 
       if (isDefaultInstrument) {
         // Revert to default — close drawer
@@ -1901,7 +1908,7 @@ export function useGeneratorPanelCore({
         );
       }
     },
-    [host, identity.defaultInstrumentPluginId, logTag, broadcastInstrumentFromTrack],
+    [host, identity.defaultInstrumentPluginId, availableInstruments, logTag, broadcastInstrumentFromTrack],
   );
 
   const handleShowEditor = useCallback(

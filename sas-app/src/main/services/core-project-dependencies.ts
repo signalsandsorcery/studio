@@ -22,7 +22,7 @@
 
 import { META_REGISTRY } from './core-meta';
 import { coreTracks, type CoreDocument, type CoreSlot, type CoreTrack } from './core-document';
-import { corePluginRecords, isDefaultSurge, type CorePluginRecord } from './core-plugin-hosting';
+import { corePluginRecords, isDefaultSimulacrum, SIMULACRUM_IDENTIFIER, type CorePluginRecord } from './core-plugin-hosting';
 import type { CoreProjectSample } from './core-project-samples';
 
 /** What the plugin scan knows of one slot identifier (`pluginScanCache.getByClassId`, or the id itself listed). */
@@ -154,7 +154,7 @@ export function buildCoreDependencyInventory(doc: CoreDocument, inputs: CoreDepe
     const hit = scan ? (scan.hits.get(identifier) ?? (u.record ? scan.hits.get(u.record.pluginId) : undefined)) : undefined;
     const pluginId = hit?.pluginId ?? u.record?.pluginId ?? identifier;
     const name = u.record?.name ?? hit?.name ?? convertedPluginDisplayName(identifier) ?? identifier;
-    if (isDefaultSurge({ pluginId, name })) continue;
+    if (identifier === SIMULACRUM_IDENTIFIER || isDefaultSimulacrum({ pluginId, name })) continue;
     // The app's record decides (it loaded the slot); else the scan; else the C++ app's structural rule: an instrument
     // is the first plugin of a track's chain, a bus never hosts one.
     const kind: 'instrument' | 'fx' = u.record?.kind ?? (hit ? (hit.instrument ? 'instrument' : 'fx') : u.track && u.position === 0 ? 'instrument' : 'fx');

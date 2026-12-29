@@ -88,10 +88,13 @@ async function scanSets(): Promise<CoreEditorScanSets | null> {
 
 /** A slot's display name (`TAL-BassLine-101`, `Surge XT`, `Reverb`, `Sampler`): resolver-source.ts `defaultSlotName`. */
 export async function coreEditorSlotName(slot: CoreSlot): Promise<string> {
+  const identifier = identifierOf(slot);
+  if (slot.type === 'external' && identifier === 'sas.simulacrum') {
+    return 'Simulacrum';
+  }
   const { defaultSlotName } = await import('../tools/lib/resolver-source');
   // #558: a slot loaded by app id carries the bare class id as its identifier; the scan names it (so the words, and
   // instrumentEditorGuard's Surge rule, see "Surge XT" rather than 32 hex digits).
-  const identifier = identifierOf(slot);
   if (slot.type === 'external' && identifier !== '') {
     const { scanNameOfClassId } = await import('./core-plugin-hosting');
     const scanned = await scanNameOfClassId(identifier);
@@ -139,6 +142,7 @@ export type CoreSlotKind = 'instrument' | 'fx' | 'unknown';
  */
 export async function coreSlotKind(track: CoreTrack, slot: CoreSlot): Promise<CoreSlotKind> {
   const id = identifierOf(slot);
+  if (id === 'sas.simulacrum') return 'instrument';
   if (id !== '') {
     const scan = await scanSets();
     if (scan) {
@@ -197,6 +201,14 @@ export function unknownInstrumentWords(trackId: string, name: string): string {
 export async function openCoreInstrumentEditor(track: CoreTrack): Promise<CoreEditorOutcome> {
   const found = coreInstrumentSlot(track);
   if (!found) return { ok: false, code: 'NO_INSTRUMENT', error: 'No instrument plugin found on track' };
+  if (found.slot.type === 'external' && identifierOf(found.slot) === 'sas.simulacrum') {
+    return {
+      ok: false,
+      code: 'NO_WINDOW',
+      name: 'Simulacrum',
+      error: 'Simulacrum is built into Studio and has no separate plugin window; use Shuffle or the track sound controls to change its sound',
+    };
+  }
   const name = await coreEditorSlotName(found.slot);
   const kind = found.slot.type === 'sampler' ? 'instrument' : found.slot.type === 'external' ? await coreSlotKind(track, found.slot) : 'fx';
   if (kind === 'unknown') return { ok: false, code: 'UNKNOWN_KIND', error: unknownInstrumentWords(track.id, name), name };

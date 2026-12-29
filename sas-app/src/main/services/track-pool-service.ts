@@ -460,10 +460,10 @@ export class TrackPoolService {
     }
     const engineTrackId = createResult.data as string;
 
-    // 2. Load Surge XT
-    const loadResult = await this.engine.loadPlugin(engineTrackId, 'Surge XT');
+    // 2. Load built-in default synthesizer (Simulacrum)
+    const loadResult = await this.engine.loadPlugin(engineTrackId, 'Simulacrum');
     if (!loadResult.ok) {
-      console.error(`[TrackPool] Failed to load Surge XT on "${trackName}": ${loadResult.error}`);
+      console.error(`[TrackPool] Failed to load Simulacrum on "${trackName}": ${loadResult.error}`);
       this.lastLoadError = loadResult.error ?? loadResult.errorCode ?? null;
       if (loadResult.errorCode === 'SCAN_NOT_READY' || (loadResult.error ?? '').includes(CORE_LOAD_RESCAN_HINT)) {
         this.scanNotReady = true;
@@ -479,9 +479,9 @@ export class TrackPoolService {
       pluginIndex = loadResult.data;
     } else {
       // Fallback: look it up
-      const search = await getPluginIndexSafe(this.engine, engineTrackId, 'Surge XT');
+      const search = await getPluginIndexSafe(this.engine, engineTrackId, 'Simulacrum');
       if (!search.found) {
-        console.error(`[TrackPool] Surge XT not found after loading on "${trackName}"`);
+        console.error(`[TrackPool] Simulacrum not found after loading on "${trackName}"`);
         await this.engine.deleteTrack(engineTrackId).catch(() => {});
         return null;
       }

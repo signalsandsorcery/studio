@@ -78,7 +78,7 @@ describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px 
     expect(search.className).toContain('min-w-0');
     expect(search.className).toContain('text-base sm:text-xs');
 
-    const surgeBtn = screen.getByTitle('Surge XT — Default instrument');
-    expect(surgeBtn.parentElement?.className).toContain('grid-cols-2 sm:grid-cols-3');
+    const defaultBtn = screen.getByTitle('Simulacrum — Default instrument');
+    expect(defaultBtn.parentElement?.className).toContain('grid-cols-2 sm:grid-cols-3');
   });
 });

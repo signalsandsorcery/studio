@@ -21,7 +21,7 @@ const MAX_FILE_BYTES = 32 * 1024 * 1024;
 /** Panels whose tracks play a synth. The others play a sound from the musician's own library, so none is chosen here. */
 const SYNTH_PANELS = new Set(['synth', 'bass', 'pad', 'arp', 'ensemble'].map((name) => `@signalsandsorcery/${name}-generator`));
 
-type Done = { ok: true } | { ok: false; error: string };
+type Done = { ok: true; exactPresetApplied?: boolean } | { ok: false; error: string };
 
 export interface WebSongOpenDeps {
   parse(bytes: Uint8Array): { ok: true; project: WebSong } | { ok: false; error: string };
@@ -37,7 +37,7 @@ export interface WebSongOpenDeps {
   setPanelData(pluginId: string, sceneId: string, key: string, value: unknown): Promise<Done>;
   /** A call of the panel that owns the track or the bus, as the panel itself makes it. */
   asPanel(pluginId: string, sceneId: string, method: string, args: unknown[]): Promise<Done>;
-  loadDefaultSound(pluginId: string, sceneId: string, trackId: string): Promise<Done>;
+  loadDefaultSound(pluginId: string, sceneId: string, trackId: string, webSound?: string | null): Promise<Done>;
   activate(sceneId: string): Promise<Done>;
 }
 
@@ -158,12 +158,13 @@ async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenD
   let why: string | null = null;
   for (const { trackId, sceneId, pluginId, webSound } of plan.instruments) {
     if (lost.has(sceneId)) continue;
-    const r: Done | null = SYNTH_PANELS.has(pluginId) ? await step(() => d.loadDefaultSound(pluginId, sceneId, trackId)) : null;
+    const r: Done | null = SYNTH_PANELS.has(pluginId) ? await step(() => d.loadDefaultSound(pluginId, sceneId, trackId, webSound)) : null;
     if (parseOwnSound(webSound)) {
       own.push(names.get(trackId) ?? 'Track');
       continue;
     }
     if (r && !r.ok) why = r.error;
+    if (r?.ok && r.exactPresetApplied) continue;
     (r?.ok ? played : silent).push(names.get(trackId) ?? 'Track');
   }
   const list = (all: string[]): string => [...new Set(all)].join(', ');
@@ -223,7 +224,28 @@ async function defaultDeps(): Promise<WebSongOpenDeps> {
     },
     setPanelData: (pluginId, sceneId, key, value) => asPanel(pluginId, sceneId, 'setSceneData', [sceneId, key, value]),
     asPanel,
-    loadDefaultSound: (pluginId, sceneId, trackId) => asPanel(pluginId, sceneId, 'loadSynthPlugin', [trackId, DEFAULT_SYNTH]),
+    loadDefaultSound: async (pluginId, sceneId, trackId, webSound) => {
+      const loaded = await asPanel(pluginId, sceneId, 'loadSynthPlugin', [trackId, DEFAULT_SYNTH]);
+      if (!loaded.ok) return loaded;
+      if (typeof webSound === 'string' && (webSound.startsWith('simulacrum:') || webSound.startsWith('sim_'))) {
+        try {
+          const { simulacrumPresetService } = await import('../../music-engine/services/simulacrum-preset-service');
+          const preset = await simulacrumPresetService.loadPresetById(webSound);
+          if (preset) {
+            const applied = await asPanel(pluginId, sceneId, 'setRawPluginState', [trackId, 0, preset.stateBase64]);
+            if (applied.ok) {
+              await asPanel(pluginId, sceneId, 'setSceneData', [sceneId, `track:${trackId}:presetId`, preset.id]);
+              await asPanel(pluginId, sceneId, 'setSceneData', [sceneId, `track:${trackId}:presetName`, preset.badgeName]);
+              await asPanel(pluginId, sceneId, 'setSceneData', [sceneId, `track:${trackId}:presetCategory`, preset.category]);
+              return { ok: true, exactPresetApplied: true };
+            }
+          }
+        } catch {
+          // Fall back to default Simulacrum init patch with warning
+        }
+      }
+      return loaded;
+    },
     activate: async (contentId) => {
       const r = await coreDeckSetActiveScene({ deckId: 'loop-a', contentId });
       if (!r.success) return { ok: false, error: r.error ?? 'It could not be chosen.' };

@@ -106,10 +106,12 @@ export const CORE_DATA_UNDO_LEDGER: readonly UndoLedgerEntry[] = [
   BOOK('text2voice.previewCache', 'a cache'),
   BOOK('text2voiceForceMelody', 'a one-shot generation flag'),
   BOOK('text2voiceForceWords', 'a one-shot generation flag'),
-  // S-639 B3: the host's record of a synth track's Surge XT preset (core-plugin-hosting.ts shufflePreset /
+  // S-639 B3: the host's record of a synth track's preset (core-plugin-hosting.ts shufflePreset /
   // applySurgeFxpPreset / persistTrackPresetState, dsl_set_preset): undone with the state it labels
-  MUSIC('presetName', "the name of the Surge XT preset the track plays"),
-  MUSIC('presetCategory', "the category of the Surge XT preset the track plays"),
+  MUSIC('presetId', "the stable Simulacrum preset id the track plays"),
+  MUSIC('similarAnchorPresetId', "the pinned anchor preset id for Similar shuffle on the track"),
+  MUSIC('presetName', "the name of the synth preset the track plays"),
+  MUSIC('presetCategory', "the category of the synth preset the track plays"),
   // S-871 P3a: the host's index of files imported into the project (core-project-samples.ts, `sas-app/projectSamples`):
   // it pins the imported blobs (the core's 24 h import lease), so an undo never drops an import
   BOOK('projectSamples', "the project's imported-sample index (bookkeeping: it keeps the imported files)"),

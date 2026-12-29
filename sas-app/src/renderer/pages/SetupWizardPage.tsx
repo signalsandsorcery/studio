@@ -10,9 +10,15 @@ import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { ArcaneCrest, ArcaneSpinner } from '../components/ArcaneSpinner';
 
-function surgeRequirementMet(status: { installed: boolean; pluginsDisabled?: boolean; loadable?: boolean; error?: string }, linux: boolean): boolean {
-  return status.pluginsDisabled === true ||
-    (status.installed === true && (!linux || (status.loadable === true && status.error === undefined)));
+function surgeRequirementMet(
+  status: { installed: boolean; builtInDefault?: boolean; pluginsDisabled?: boolean; loadable?: boolean; error?: string },
+  linux: boolean,
+): boolean {
+  return (
+    status.builtInDefault === true ||
+    status.pluginsDisabled === true ||
+    (status.installed === true && (!linux || (status.loadable === true && status.error === undefined)))
+  );
 }
 
 interface SetupWizardPageProps {
@@ -65,6 +71,7 @@ const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ onComplete }) => {
       },
       surge: {
         installed: surge.installed || false,
+        ...('builtInDefault' in surge && surge.builtInDefault === true ? { builtInDefault: true } : {}),
         ...('pluginsDisabled' in surge && surge.pluginsDisabled === true ? { pluginsDisabled: true } : {}),
         loadable: linux ? surgeRequirementMet(surge, true) : ('loadable' in surge ? (surge.loadable || false) : surge.installed || false),
         checking: false,
@@ -278,7 +285,7 @@ const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ onComplete }) => {
 
   // Calculate progress
   const steps: WizardStep[] = ['welcome', 'audioEngine'];
-  if (!dependencyStatus.surge.pluginsDisabled) steps.push('surge');
+  if (!dependencyStatus.surge.pluginsDisabled && !dependencyStatus.surge.builtInDefault) steps.push('surge');
   steps.push('bridge');
   if (stemModelSetup) steps.push('stemModel');
   steps.push('complete');
