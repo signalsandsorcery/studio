@@ -9,6 +9,7 @@
  */
 
 import { base64ToUint8Array, sha256HexSync } from '../../shared/utils/sha256-sync';
+import { isBrowserShimActive } from './browserModeAuth';
 
 const DESKTOP_PRESET_PREFS_EVENT = 'sas:desktop-preset-prefs-changed';
 
@@ -30,7 +31,7 @@ interface PrefsPayload {
 export function installDesktopPresetPrefsBridge(): void {
   if (typeof window === 'undefined') return;
   const api = (window as unknown as { electronAPI?: { isBrowserMode?: boolean; mcp?: { execute: (tool: string, args?: unknown) => Promise<{ success: boolean; result?: { changes?: PrefsPayload } }> } } }).electronAPI;
-  if (!api || api.isBrowserMode === true || typeof api.mcp?.execute !== 'function') {
+  if (!api || api.isBrowserMode === true || isBrowserShimActive(api) || typeof api.mcp?.execute !== 'function') {
     return;
   }
 

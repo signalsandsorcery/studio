@@ -416,6 +416,7 @@ export function useGeneratorPanelCore({
         engineToDbIdRef.current = idMap;
 
         const trackStates: GeneratorTrackState[] = [];
+        const hasNativeEditorByDbId = new Map<string, boolean>();
         for (const handle of handles) {
           // Get runtime state
           let runtimeState: PluginTrackRuntimeState = {
@@ -453,21 +454,40 @@ export function useGeneratorPanelCore({
             host.setSceneData(sceneAtStart, promptKey, prompt).catch(() => {});
           }
 
-          // Detect missing instrument plugins (only for custom instruments)
+          // Detect missing or non-default instrument plugins (Desktop VST3/AU + Web Wasm synths)
           let instrumentMissing = false;
-          if (handle.instrumentPluginId) {
-            try {
-              const instrDescriptor = await host.getTrackInstrument(handle.id);
-              if (instrDescriptor?.missing) {
+          let hydratedInstrumentPluginId: string | null = handle.instrumentPluginId ?? null;
+          let hydratedInstrumentName: string | null = handle.instrumentName ?? null;
+          let hasNativeEditorOnHydrate = Boolean(handle.instrumentPluginId);
+          try {
+            const instrDescriptor = await host.getTrackInstrument(handle.id);
+            if (instrDescriptor) {
+              hydratedInstrumentPluginId = instrDescriptor.pluginId ?? hydratedInstrumentPluginId;
+              hydratedInstrumentName = instrDescriptor.name ?? hydratedInstrumentName;
+              if (instrDescriptor.missing) {
                 instrumentMissing = true;
               }
-            } catch {
-              // Non-fatal — assume available
+              hasNativeEditorOnHydrate = instrDescriptor.format !== 'wasm' && instrDescriptor.format !== 'web-audio';
+            } else if (!handle.instrumentPluginId) {
+              hasNativeEditorOnHydrate = false;
             }
+          } catch {
+            // Non-fatal — assume available
           }
 
+          const hydratedHandle =
+            hydratedInstrumentPluginId !== (handle.instrumentPluginId ?? null) ||
+            hydratedInstrumentName !== (handle.instrumentName ?? null)
+              ? {
+                  ...handle,
+                  instrumentPluginId: hydratedInstrumentPluginId,
+                  instrumentName: hydratedInstrumentName,
+                }
+              : handle;
+
+          hasNativeEditorByDbId.set(handle.dbId, hasNativeEditorOnHydrate);
           trackStates.push(
-            newTrackState(handle, {
+            newTrackState(hydratedHandle, {
               prompt,
               role: handle.role ?? '',
               runtimeState,
@@ -481,7 +501,19 @@ export function useGeneratorPanelCore({
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
         for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
-        setTracks((prev) => keepNewerEdits(prev, keepNewerRows(prev, carryTrackViewState([...left, ...prev], trackStates), shownBefore), mixChanged, orderChanged('rows')));
+        setTracks((prev) =>
+          keepNewerEdits(
+            prev,
+            keepNewerRows(prev, carryTrackViewState([...left, ...prev], trackStates), shownBefore).map((t) => {
+              if (hasNativeEditorByDbId.get(t.handle.dbId) === false && t.editorStage) {
+                return { ...t, editorStage: false };
+              }
+              return t;
+            }),
+            mixChanged,
+            orderChanged('rows'),
+          ),
+        );
         leftRowsRef.current = null;
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
@@ -1875,19 +1907,22 @@ export function useGeneratorPanelCore({
         return;
       }
 
-      // Custom instrument — load it, then transition to the editor stage
-      setTracks((prev) =>
-        prev.map((t: GeneratorTrackState) => (t.handle.id === trackId ? { ...t, drawerTab: 'pick', editorStage: true } : t)),
-      );
-
+      // Custom instrument — load it, then transition to the native editor stage only if the host reports
+      // an external desktop plugin descriptor (VST3/AU; never for built-in/Wasm Web synths).
       try {
         await host.setTrackInstrument(trackId, pluginId);
         const descriptor = await host.getTrackInstrument(trackId);
+        const hasNativeEditor = Boolean(
+          descriptor && descriptor.format !== 'wasm' && descriptor.format !== 'web-audio',
+        );
         setTracks((prev) =>
           prev.map((t: GeneratorTrackState) =>
             t.handle.id === trackId
               ? {
                   ...t,
+                  drawerOpen: hasNativeEditor ? t.drawerOpen : false,
+                  drawerTab: hasNativeEditor ? 'pick' : t.drawerTab,
+                  editorStage: hasNativeEditor,
                   instrumentPluginId: descriptor?.pluginId ?? null,
                   instrumentName: descriptor?.name ?? null,
                   instrumentMissing: descriptor?.missing ?? false,

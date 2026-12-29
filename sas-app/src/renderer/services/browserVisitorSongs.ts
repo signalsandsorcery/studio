@@ -6,6 +6,7 @@
  * All of it is one step: when anything is in the way, nothing has moved and the songs are where they were, to be seen
  * again after signing out. Audio is kept by its content, for every account of the browser, and need not move.
  */
+import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { isPlainObject } from './browserStoredRecords';
 
 const MARK = 'studio:v2:visitor-signs-in';
@@ -54,34 +55,96 @@ function closed(text: string | null, active: string | null): [string, string] | 
   return projectId ? [`${TRACKS}::${projectId}`, JSON.stringify({ tracks, kv })] : null;
 }
 
-function hasVisitorStarterWork(visitor: Map<string, string>): boolean {
+const UNTOUCHED_STARTER_NAMES = new Set(['Starter Project', 'Untitled Project', 'Untitled Song']);
+const DEFAULT_STARTER_CHORDS = expandChordsToBeats(['C:maj', 'A:min', 'F:maj', 'G:maj'], 4, 4);
+
+function isDefaultAutoArrangement(arrangement: unknown, firstSceneId: unknown): boolean {
+  if (!isPlainObject(arrangement)) return false;
+  if (arrangement.id !== `auto-${STARTER_ID}`) return false;
+  const instances = isPlainObject(arrangement.instances) ? Object.values(arrangement.instances) : null;
+  if (!instances || instances.length !== 1) return false;
+  const only = instances[0];
+  if (!isPlainObject(only)) return false;
+  if (typeof firstSceneId === 'string' && only.sceneId !== undefined && only.sceneId !== firstSceneId) {
+    return false;
+  }
+  return true;
+}
+
+function hasVisitorStarterWork(visitor: Map<string, string>, songs: Row[]): boolean {
+  const starterRow = songs.find((row) => row.id === STARTER_ID);
+  if (typeof starterRow?.name === 'string') {
+    const trimmedName = starterRow.name.trim();
+    if (trimmedName && !UNTOUCHED_STARTER_NAMES.has(trimmedName)) return true;
+  }
+
+  for (const key of visitor.keys()) {
+    if (
+      key.endsWith(`::${STARTER_ID}`) &&
+      key !== `${PROJECT_STATE_PREFIX}${STARTER_ID}` &&
+      key !== `${TRACKS}::${STARTER_ID}`
+    ) {
+      return true;
+    }
+    if (key.startsWith(STEM_PREFIX)) {
+      try {
+        const tuple = JSON.parse(key.slice(STEM_PREFIX.length)) as unknown;
+        if (Array.isArray(tuple) && tuple[0] === STARTER_ID) return true;
+      } catch {
+        return true;
+      }
+    }
+  }
+
   const active = visitor.get(ACTIVE) ?? STARTER_ID;
   for (const raw of [
     active === STARTER_ID ? visitor.get(TRACKS) : undefined,
     visitor.get(`${TRACKS}::${STARTER_ID}`),
   ]) {
     if (!raw) continue;
-    const parsed = JSON.parse(raw) as { tracks?: unknown; kv?: unknown; projectId?: string | null };
+    let parsed: { tracks?: unknown; kv?: unknown; projectId?: string | null };
+    try {
+      parsed = JSON.parse(raw) as { tracks?: unknown; kv?: unknown; projectId?: string | null };
+    } catch {
+      return true;
+    }
     if ((parsed.projectId ?? STARTER_ID) !== STARTER_ID && raw === visitor.get(TRACKS)) continue;
     if (Array.isArray(parsed.tracks) && parsed.tracks.length > 0) return true;
     if (isPlainObject(parsed.kv) && Object.keys(parsed.kv).length > 0) return true;
   }
+
   const rawState = visitor.get(`${PROJECT_STATE_PREFIX}${STARTER_ID}`);
   if (!rawState) return false;
-  const state = JSON.parse(rawState) as {
+  let state: {
     bpm?: unknown;
+    arrangement?: unknown;
+    arrangementEdited?: unknown;
     scenes?: Record<string, Record<string, unknown>>;
   };
+  try {
+    state = JSON.parse(rawState) as typeof state;
+  } catch {
+    return true;
+  }
   if (typeof state.bpm === 'number' && state.bpm !== 120) return true;
+  if (state.arrangementEdited === true) return true;
   const scenes = isPlainObject(state.scenes) ? Object.values(state.scenes) : [];
   if (scenes.length > 1) return true;
   const first = scenes[0];
+  if (state.arrangement !== undefined && !isDefaultAutoArrangement(state.arrangement, isPlainObject(first) ? first.id : undefined)) {
+    return true;
+  }
   if (!isPlainObject(first)) return false;
+  if (typeof first.name === 'string' && first.name.trim() && first.name.trim() !== 'Scene 1') return true;
   if (typeof first.bars === 'number' && first.bars !== 4) return true;
   if (typeof first.timeSignature === 'string' && first.timeSignature !== '4/4') return true;
   if (typeof first.genre === 'string' && first.genre !== 'Electronic') return true;
   if (typeof first.contractPrompt === 'string' && first.contractPrompt !== 'Starter groove in C major') return true;
   if (isPlainObject(first.key) && (first.key.tonic !== 'C' || first.key.mode !== 'major')) return true;
+  if (Array.isArray(first.chords)) {
+    if (first.chords.length !== DEFAULT_STARTER_CHORDS.length) return true;
+    if (first.chords.some((ch, i) => ch !== DEFAULT_STARTER_CHORDS[i])) return true;
+  }
   return false;
 }
 
@@ -147,13 +210,21 @@ export function bringVisitorSongs(from: string, to: string, storage: Storage = l
       songs.some(({ id }) => id === STARTER_ID) &&
       ownSongs.some(({ id }) => id === STARTER_ID)
     ) {
-      if (hasVisitorStarterWork(visitor)) {
+      if (hasVisitorStarterWork(visitor, songs)) {
         songs = rekeyVisitorStarter(visitor, songs, `browser-${crypto.randomUUID()}`);
       } else {
         songs = songs.filter(({ id }) => id !== STARTER_ID);
         visitor.set(PROJECTS, JSON.stringify(songs));
         visitor.delete(`${PROJECT_STATE_PREFIX}${STARTER_ID}`);
         visitor.delete(`${TRACKS}::${STARTER_ID}`);
+        const openTracks = visitor.get(TRACKS);
+        if (openTracks !== undefined) {
+          const parsedOpen = JSON.parse(openTracks) as { projectId?: string | null };
+          const openPid = parsedOpen.projectId ?? visitor.get(ACTIVE) ?? STARTER_ID;
+          if (openPid === STARTER_ID) {
+            visitor.delete(TRACKS);
+          }
+        }
         if (visitor.get(ACTIVE) === STARTER_ID) {
           const nextActive = typeof songs[0]?.id === 'string' ? songs[0].id : null;
           if (nextActive) visitor.set(ACTIVE, nextActive);
@@ -169,6 +240,7 @@ export function bringVisitorSongs(from: string, to: string, storage: Storage = l
 
     if (songs.some(({ id }) => ownSongs.some((song) => song.id === id))) throw Error('two songs with one id');
 
+    const allowedSongIds = new Set(songs.map((row) => String(row.id)));
     const writes = new Map<string, string>();
     for (const [key, text] of visitor) {
       if (LEFT_BEHIND.has(key) || key === ACTIVE || key === REVISION || key === TRACKS) continue;
@@ -180,8 +252,8 @@ export function bringVisitorSongs(from: string, to: string, storage: Storage = l
     if (ownOpen) writes.set(...ownOpen);
     const active = visitor.get(ACTIVE) ?? null;
     const open = closed(visitor.get(TRACKS) ?? null, active);
-    if (open) writes.set(...open);
-    if (active) {
+    if (open && allowedSongIds.has(open[0].slice(TRACKS.length + 2))) writes.set(...open);
+    if (active && allowedSongIds.has(active)) {
       writes.set(ACTIVE, active);
       // The page reads the open song's tracks from their own place, and finds none when that is missing.
       const { settings } = JSON.parse(own(TRACKS) ?? visitor.get(TRACKS) ?? '{}') as { settings?: unknown };

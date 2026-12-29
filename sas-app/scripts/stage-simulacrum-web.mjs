@@ -105,10 +105,13 @@ fs.copyFileSync(
   path.join(librarySrc, 'preset-manifest.json'),
   path.join(patchesDir, 'preset-manifest.json'),
 );
-fs.copyFileSync(
-  path.join(librarySrc, 'desktop-category-manifest.json'),
-  path.join(patchesDir, 'desktop-category-manifest.json'),
-);
+const desktopCatManifest = path.join(librarySrc, 'desktop-category-manifest.json');
+if (fs.existsSync(desktopCatManifest)) {
+  fs.copyFileSync(
+    desktopCatManifest,
+    path.join(patchesDir, 'desktop-category-manifest.json'),
+  );
+}
 fs.cpSync(path.join(librarySrc, 'patches'), path.join(patchesDir, 'patches'), {
   recursive: true,
   force: true,

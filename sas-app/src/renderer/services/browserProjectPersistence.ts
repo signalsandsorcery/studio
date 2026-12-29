@@ -21,6 +21,8 @@ export interface BrowserProjectState {
   formatVersion?: number;
   origin?: ProjectOrigin;
   arrangement?: ArrangementDoc;
+  /** Persisted marker indicating the user explicitly edited `arrangement` so auto-sync never clobbers edits on cold reload/export. */
+  arrangementEdited?: boolean;
   bpm?: number;
   beatsPerBar?: number;
   activeSceneId: string | null;
@@ -178,6 +180,7 @@ export function loadProjectState(
     activeSceneId,
     scenes,
     ...(parsed.arrangement?.projectId === projectId ? { arrangement: parsed.arrangement } : {}),
+    ...(parsed.arrangementEdited === true ? { arrangementEdited: true } : {}),
     updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
   };
 }

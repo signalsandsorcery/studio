@@ -181,4 +181,136 @@ describe('all or nothing', () => {
     expect(read(TRACKS)).toEqual({ tracks: [{ id: 'her-synth' }], kv: {}, settings: {}, projectId: 'browser-default' });
     expect(Object.keys(localStorage).filter((key) => key.startsWith(GUEST))).toEqual([]);
   });
+
+  it('preserves account browser-default tracks and KV when guest has untouched starter open alongside another song', () => {
+    put(GUEST, {
+      'sas-browser-projects': [
+        { id: 'browser-default', name: 'Starter Project' },
+        { id: 'browser-2', name: 'Guest B' },
+      ],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': {
+        projectId: 'browser-default',
+        bpm: 120,
+        scenes: { 'scene-1': { id: 'scene-1', name: 'Scene 1', genre: 'Electronic', contractPrompt: 'Starter groove in C major', key: { tonic: 'C', mode: 'major' }, bars: 4, timeSignature: '4/4' } },
+      },
+      'sas_browser_project_state::browser-2': { projectId: 'browser-2', bpm: 128, scenes: { s1: { id: 's1' } } },
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+      [`${TRACKS}::browser-2`]: { tracks: [{ id: 'g-drum' }], kv: { kit: '808' } },
+    });
+    put(ANNA, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }],
+      'sas-browser-active-project': 'browser-default',
+      [TRACKS]: { tracks: [{ id: 'her-synth' }], kv: { patch: 'warm-pad' }, settings: { theme: 'dark' }, projectId: 'browser-default' },
+    });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('brought');
+    expect(read(`${TRACKS}::browser-default`)).toEqual({
+      tracks: [{ id: 'her-synth' }],
+      kv: { patch: 'warm-pad' },
+    });
+    expect(localStorage.getItem(`${ANNA}sas-browser-active-project`)).toBe('browser-2');
+    expect(read(TRACKS)).toEqual({
+      tracks: [{ id: 'g-drum' }],
+      kv: { kit: '808' },
+      settings: { theme: 'dark' },
+      projectId: 'browser-2',
+    });
+    expect(Object.keys(localStorage).filter((key) => key.startsWith(GUEST))).toEqual([]);
+  });
+
+  it('re-keys guest browser-default when only chords were edited', () => {
+    put(GUEST, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Starter Project' }],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': {
+        projectId: 'browser-default',
+        bpm: 120,
+        scenes: {
+          'scene-1': {
+            id: 'scene-1',
+            name: 'Scene 1',
+            genre: 'Electronic',
+            contractPrompt: 'Starter groove in C major',
+            key: { tonic: 'C', mode: 'major' },
+            bars: 4,
+            timeSignature: '4/4',
+            chords: Array(4).fill('D:min').concat(Array(4).fill('G:7'), Array(4).fill('C:maj7'), Array(4).fill('A:min7')),
+          },
+        },
+      },
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+    });
+    put(ANNA, { 'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }] });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('brought');
+    const projects = read('sas-browser-projects') as Array<{ id: string }>;
+    expect(projects).toHaveLength(2);
+    expect(projects[1].id).toMatch(/^browser-[0-9a-f-]{36}$/);
+  });
+
+  it('re-keys guest browser-default when only project name was renamed', () => {
+    put(GUEST, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Midnight Idea' }],
+      'sas-browser-active-project': 'browser-default',
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+    });
+    put(ANNA, { 'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }] });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('brought');
+    const projects = read('sas-browser-projects') as Array<{ id: string; name: string }>;
+    expect(projects).toHaveLength(2);
+    expect(projects[1].name).toBe('Midnight Idea');
+  });
+
+  it('re-keys guest browser-default when only arrangement was customized', () => {
+    put(GUEST, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Starter Project' }],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-default': {
+        projectId: 'browser-default',
+        bpm: 120,
+        scenes: { 'scene-1': { id: 'scene-1', name: 'Scene 1', bars: 4, timeSignature: '4/4' } },
+        arrangement: { id: 'auto-browser-default', projectId: 'browser-default', instances: { a: { sceneId: 'scene-1' }, b: { sceneId: 'scene-1' } } },
+        arrangementEdited: true,
+      },
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+    });
+    put(ANNA, { 'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }] });
+    noteVisitorSignsIn();
+    expect(bring()).toBe('brought');
+    const projects = read('sas-browser-projects') as Array<{ id: string }>;
+    expect(projects).toHaveLength(2);
+  });
+
+  it('rolls back untouched on quota refusal and succeeds on retry when space is freed', () => {
+    put(GUEST, {
+      'sas-browser-projects': [
+        { id: 'browser-default', name: 'Starter Project' },
+        { id: 'browser-2', name: 'Guest B' },
+      ],
+      'sas-browser-active-project': 'browser-default',
+      'sas_browser_project_state::browser-2': { projectId: 'browser-2', bpm: 120, scenes: { s1: { id: 's1' } } },
+      [TRACKS]: { tracks: [], kv: {}, settings: {}, projectId: 'browser-default' },
+      [`${TRACKS}::browser-2`]: { tracks: [{ id: 'g-1' }], kv: {} },
+    });
+    put(ANNA, {
+      'sas-browser-projects': [{ id: 'browser-default', name: 'Hers' }],
+      'sas-browser-active-project': 'browser-default',
+      [TRACKS]: { tracks: [{ id: 'her-1' }], kv: { k: 'v' }, settings: {}, projectId: 'browser-default' },
+    });
+    noteVisitorSignsIn();
+    const before = all();
+    const origSet = Storage.prototype.setItem;
+    const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === `${ANNA}${TRACKS}::browser-2`) throw new DOMException('full', 'QuotaExceededError');
+      origSet.call(this, key, value);
+    });
+    expect(bring()).toBe('kept');
+    expect(all()).toEqual(before);
+    spy.mockRestore();
+    expect(bring()).toBe('brought');
+    expect(read(`${TRACKS}::browser-default`)).toEqual({ tracks: [{ id: 'her-1' }], kv: { k: 'v' } });
+    expect(read(TRACKS)).toMatchObject({ tracks: [{ id: 'g-1' }], projectId: 'browser-2' });
+  });
 });

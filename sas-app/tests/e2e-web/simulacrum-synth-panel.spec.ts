@@ -235,12 +235,14 @@ test('simulacrum-synth-panel: defaults to 3,369-preset obfuscated Simulacrum, le
   expect(padCousin2).not.toBe(padPresetAnchor);
   expect(await readPluginTrackMidi('@signalsandsorcery/synth-generator', 2)).toBe(padMidiBeforeSimilar);
 
-  // 4b. Regenerate MIDI on Track 2 -> changes MIDI notes while keeping the shuffled preset unchanged!
+  // 4b. Regenerate MIDI on Track 2 -> non-empty, changes MIDI notes, and keeps the shuffled preset unchanged across reload!
   await brassRow.getByTestId('sdk-generate-button').click();
   await page.getByTestId('track-regenerate-confirm-confirm').click();
   await expect
     .poll(() => readPluginTrackMidi('@signalsandsorcery/synth-generator', 1), { timeout: 10_000 })
     .not.toBe(brassMidiAfterShuffle);
+  const brassMidiAfterRegen = await readPluginTrackMidi('@signalsandsorcery/synth-generator', 1);
+  expect(brassMidiAfterRegen.length).toBeGreaterThan(0);
   expect(((await brassRow.getByTestId('sdk-active-preset-badge').textContent()) ?? '').trim()).toBe(afterShuffle);
 
   // 4c. Desktop Drum High-Hats: Create -> Shuffle swaps sample & keeps MIDI -> Regenerate swaps MIDI & keeps sample!

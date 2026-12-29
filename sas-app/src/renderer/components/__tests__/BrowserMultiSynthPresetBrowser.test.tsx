@@ -4,11 +4,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserWebSynthPresetPicker } from '../BrowserWebSynthPresetPicker';
 import { OpenSourceNoticesSection } from '../Settings/OpenSourceNoticesSection';
 import { BrowserPluginStateStore } from '../../services/browserPluginState';
+import { OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT } from '../../services/browserTrackSound';
 import { SURGE_INSTRUMENT_ID, useSurgeManifestForTests } from '../../services/browserSurgePresets';
 import {
   clearWasmInstrumentManifestsForTests,
+  installBrowserPresetPrefsBridge,
+  SIMULACRUM_INSTRUMENT_ID,
   useWasmInstrumentManifestForTests,
 } from '../../services/browserWasmInstruments';
+import { installDesktopPresetPrefsBridge } from '../../services/desktopPresetPrefsBridge';
+import { encodePresetState } from '../../services/browserTrackSound';
 
 describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNoticesSection', () => {
   const origBrowserAudio = (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__;
@@ -145,5 +150,92 @@ describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNot
     expect(screen.getByTestId('oss-notice-plaits-wasm').textContent).toContain('MIT');
     expect(screen.getByTestId('oss-notice-msfa-dx7-wasm').textContent).toContain('Apache-2.0');
     expect(screen.getByTestId('oss-notice-sfizz-wasm').textContent).toContain('BSD-2-Clause');
+  });
+
+  it('auto-opens the preset browser focused on the requested track when OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT fires', async () => {
+    useSurgeManifestForTests({
+      schemaVersion: 1,
+      assets: {},
+      presets: [
+        { id: 'factory/leads/alpha', name: 'Alpha Lead', folder: 'Leads', category: 'Lead', role: 'lead', fxpPath: 'patches_factory/Leads/Alpha.fxp', shuffleEligible: true },
+      ],
+    });
+    const synthPlugin = '@signalsandsorcery/synth-generator';
+    const store = new BrowserPluginStateStore();
+    const track1 = store.addTrack(synthPlugin, { name: 'Lead 1', role: 'lead' }, 'scene-1');
+    const track2 = store.addTrack(synthPlugin, { name: 'Lead 2', role: 'lead' }, 'scene-1');
+
+    const invokeMock = jest.fn(async (pid: string, method: string, args: unknown[] = [], sid?: string | null) =>
+      store.invoke(pid, method, args, sid).result,
+    );
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { pluginHost: { invoke: invokeMock } };
+
+    render(
+      <BrowserWebSynthPresetPicker
+        pluginId={synthPlugin}
+        activeSceneId="scene-1"
+        isExpanded={true}
+        modalOnly={true}
+      />,
+    );
+
+    // Hidden while closed in modalOnly mode so no legacy accordion footer shows on normal load.
+    expect(screen.queryByTestId('web-synth-preset-picker')).toBeNull();
+    expect(screen.queryByTestId('web-synth-category-browser')).toBeNull();
+
+    window.dispatchEvent(
+      new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+        detail: { pluginId: synthPlugin, trackId: track2.id, open: true, source: 'editor' },
+      }),
+    );
+
+    expect(await screen.findByTestId('web-synth-category-browser')).toBeDefined();
+    await waitFor(() => {
+      expect((screen.getByTestId('web-synth-track-select') as HTMLSelectElement).value).toBe(track2.id);
+    });
+    expect(track1.id).not.toBe(track2.id);
+
+    window.dispatchEvent(
+      new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+        detail: { pluginId: synthPlugin, trackId: track2.id, open: false, source: 'editor' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('web-synth-category-browser')).toBeNull();
+      expect(screen.queryByTestId('web-synth-preset-picker')).toBeNull();
+    });
+  });
+
+  it('does not let installDesktopPresetPrefsBridge overwrite browser __sasPresetPrefs when __isBrowserShim is true', () => {
+    useWasmInstrumentManifestForTests(SIMULACRUM_INSTRUMENT_ID, {
+      schemaVersion: 1,
+      instrument: SIMULACRUM_INSTRUMENT_ID,
+      presets: [
+        { id: 'sim_fav1', name: 'Warm Sub', category: 'Basses', role: 'bass' },
+      ],
+    });
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {
+      __isBrowserShim: true,
+      mcp: { execute: jest.fn() },
+    };
+
+    installBrowserPresetPrefsBridge();
+    installDesktopPresetPrefsBridge();
+
+    const bridge = (globalThis as unknown as {
+      __sasPresetPrefs?: {
+        setFavoriteDescriptor: (descriptor: unknown, fav: boolean) => void;
+        listFavorites: () => Array<{ presetId: string; label: string }>;
+      };
+    }).__sasPresetPrefs;
+    expect(bridge).toBeDefined();
+
+    const descriptor = { state: encodePresetState('simulacrum:sim_fav1'), stateType: 'raw' };
+    bridge!.setFavoriteDescriptor(descriptor, true);
+    expect(bridge!.listFavorites()).toEqual([
+      expect.objectContaining({ presetId: 'simulacrum:sim_fav1', label: 'Warm Sub (Basses)' }),
+    ]);
   });
 });

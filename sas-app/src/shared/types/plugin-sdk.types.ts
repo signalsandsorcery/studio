@@ -236,6 +236,8 @@ export interface InstrumentDescriptor {
   missing?: boolean;
   /** What a track plays when no instrument is chosen for it. When no instrument says so, that is Surge XT. */
   isDefault?: boolean;
+  /** Runtime execution format on Web hosts (`'wasm'` | `'web-audio'`); external desktop plugins omit or use native formats. */
+  format?: string;
 }
 
 /**

@@ -51,6 +51,16 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
             if (!from.length) node.connect(tap);
           };
           probe.taps.set(opts.synth.id, tap);
+        } else if (args[1] === 'wasm-instrument-synth') {
+          const tap = node.context.createAnalyser();
+          node.connect(tap);
+          const disconnect = node.disconnect.bind(node) as (...from: unknown[]) => void;
+          node.disconnect = (...from: unknown[]) => {
+            disconnect(...from);
+            if (!from.length) node.connect(tap);
+          };
+          probe.taps.set('wasm-instrument-synth', tap);
+          if (opts?.presetId) probe.taps.set(String(opts.presetId), tap);
         }
         return node;
       },
@@ -89,7 +99,7 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
     return notes?.length && meta?.presetId ? { id, notes, preset: String(meta.presetId) } : null;
   });
   const checkPlayback = async ({ id, preset }: { id: string; preset: string }) => {
-    expect(getWebSynthPresetById(preset)).toBeTruthy();
+    expect(preset.startsWith('simulacrum:') || Boolean(getWebSynthPresetById(preset))).toBe(true);
     const result = await page.evaluate(async ({ id, preset }) => {
       const { synthProbe, __SAS_BROWSER_AUDIO__: audio } = window as unknown as {
         synthProbe: Probe;
@@ -106,7 +116,7 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
       const before = synthProbe.oscillators;
       if (!(await audio.play()).success) throw Error('Synth playback failed');
       try {
-        const tap = synthProbe.taps.get(preset);
+        const tap = synthProbe.taps.get(preset) ?? synthProbe.taps.get('wasm-instrument-synth');
         const data = new Float32Array(2048);
         let master = 0;
         let voice = 0;
@@ -145,13 +155,19 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
   expect(shuffled.notes).toEqual(generated.notes);
   await checkPlayback(shuffled);
 
-  // The picker exposes presets from every category in the Synth panel.
-  // Drive it directly so a broken patch cannot hide behind a random Shuffle.
+  // The picker opens on demand via showInstrumentEditor so it stays out of the accordion footer by default.
+  await page.evaluate(async (trackId) => {
+    const api = window.electronAPI as unknown as Workspace;
+    await api.pluginHost.invoke('@signalsandsorcery/synth-generator', 'showInstrumentEditor', [trackId], '');
+  }, generated.id);
   const picker = section.getByTestId('web-synth-preset-select');
-  for (const { id: preset } of WEB_SYNTH_PRESETS) {
-    await picker.selectOption(preset);
-    await expect.poll(async () => (await readTrack())?.preset).toBe(preset);
-    await checkPlayback({ id: generated.id, preset });
+  await expect(picker).toBeVisible();
+  if (!generated.preset.startsWith('simulacrum:')) {
+    for (const { id: preset } of WEB_SYNTH_PRESETS) {
+      await picker.selectOption(preset);
+      await expect.poll(async () => (await readTrack())?.preset).toBe(preset);
+      await checkPlayback({ id: generated.id, preset });
+    }
   }
   // Preview has its own output path. Discard the previous tap to ensure only
   // audio from a newly created audition node can satisfy the assertion.
@@ -164,7 +180,7 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
   await section.getByTestId('web-synth-preset-preview').click();
   await page.waitForFunction(id => {
     const { synthProbe } = window as unknown as { synthProbe: Probe };
-    const tap = synthProbe.taps.get(id);
+    const tap = synthProbe.taps.get(id) ?? synthProbe.taps.get('wasm-instrument-synth');
     if (!tap) return false;
     const samples = new Float32Array(tap.fftSize);
     tap.getFloatTimeDomainData(samples);

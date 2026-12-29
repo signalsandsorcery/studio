@@ -12,6 +12,7 @@ import React, { Component, useState, useEffect, useCallback, type ErrorInfo, typ
 import { AccordionSection } from './AccordionSection';
 import { recordingOffSubtitle, RecordingPreviewNotice } from './RecordingPreviewNotice';
 import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
+import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import type {
   GeneratorPlugin,
   PluginHost,
@@ -298,7 +299,7 @@ export function PluginAccordionSection({
         backgroundStyle={backgroundStyle}
         subtitle={recordingOffSubtitle()}
       >
-        <RecordingPreviewNotice />
+        <RecordingPreviewNotice host={host} />
       </AccordionSection>
     );
   }
@@ -361,6 +362,12 @@ export function PluginAccordionSection({
             className="mx-2 mb-2"
           />
         )}
+      <BrowserWebSynthPresetPicker
+        pluginId={plugin.id}
+        activeSceneId={activeSceneId}
+        isExpanded={isExpanded}
+        modalOnly={true}
+      />
       {footer}
     </AccordionSection>
   );

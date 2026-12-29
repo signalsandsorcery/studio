@@ -153,7 +153,7 @@ import { BrowserPanels } from './browserPanels';
 import { BrowserSongLyrics } from './browserSongLyrics';
 import { BrowserSongCalls, type ProjectDataStep, type SongCallsHost } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
-import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
+import { BrowserTrackSound, soundFamily, type SoundStep } from './browserTrackSound';
 import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
 import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
 import { sceneKicks } from './browserBusShape';
@@ -4381,6 +4381,9 @@ function createBrowserElectronAPI() {
           })), ...saved];
         }
         if (method === 'getAvailableInstruments') {
+          if (pluginId && soundFamily(pluginId) !== 'synth') {
+            return [];
+          }
           const loadedWasm = getLoadedWasmInstrumentSpecs();
           const simulacrumSpec = loadedWasm.find((s) => s.id === SIMULACRUM_INSTRUMENT_ID);
           const list = [];
@@ -4575,7 +4578,8 @@ function createBrowserElectronAPI() {
     },
     contractPrompt: {
       generate: async (params: BrowserContractPromptParams) => {
-        const st = loadBrowserProjectState(currentId());
+        const pid = currentId();
+        const st = loadBrowserProjectState(pid);
         const targetSid =
           (params.sceneId && Object.hasOwn(st.scenes, params.sceneId) ? params.sceneId : null) ||
           st.activeSceneId ||
@@ -4585,6 +4589,9 @@ function createBrowserElectronAPI() {
         const result = await generateContractPromptViaGateway(
           {
             ...params,
+            projectId: params.projectId ?? pid,
+            timeSignature: params.timeSignature ?? currentScene?.timeSignature,
+            meterAuthority: params.meterAuthority ?? (params.shuffle ? 'caller' : undefined),
             allowOfflineFallback: true,
             avoidKey: params.avoidKey ?? currentScene?.key ?? null,
             avoidChords: params.avoidChords ?? currentScene?.chords ?? undefined,

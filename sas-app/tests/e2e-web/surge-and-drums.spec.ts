@@ -1,20 +1,20 @@
 /**
- * Verifies Surge XT WASM default instrument, preset mapping, real WASM audio
+ * Verifies Simulacrum default + Surge XT WASM opt-in switching, preset mapping, real WASM audio
  * synthesis inside Chrome, and the expanded role-grouped Web drum library.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
-test.describe('Surge XT WASM default & expanded Web drum library', () => {
-  test('Surge XT defaults on synth panel, renders non-silent WASM PCM, and expanded drum packs serve 20+ samples per core role', async ({ page }) => {
+test.describe('Surge XT WASM switching & expanded Web drum library', () => {
+  test('Simulacrum defaults while Surge XT switches cleanly via preset browser, renders non-silent WASM PCM, and drum packs serve 20+ samples per core role', async ({ page }) => {
     const errors = await launchStudio(page, {
       viewport: { width: 1280, height: 800 },
       e2eTestMode: true,
     });
 
-    // 1. Check expanded drum library served at /studio/sampler/packs.json
+    // 1. Check expanded drum library served at /lab/sampler/packs.json (with /studio fallback)
     const drumSummary = await page.evaluate(async () => {
-      const resp = await fetch('/studio/sampler/packs.json');
+      const resp = await fetch('/lab/sampler/packs.json').catch(() => fetch('/studio/sampler/packs.json'));
       if (!resp.ok) throw new Error(`packs.json HTTP ${resp.status}`);
       const packs = (await resp.json()) as Array<{
         packId: string;
@@ -44,23 +44,28 @@ test.describe('Surge XT WASM default & expanded Web drum library', () => {
     expect(drumSummary.roleCounts['hat-closed']).toBeGreaterThanOrEqual(20);
     expect(drumSummary.roleCounts.clap).toBeGreaterThanOrEqual(15);
 
-    // 2. Confirm shim exposes Surge XT as default instrument with factory categories
+    // 2. Confirm shim exposes Simulacrum as default instrument and Surge XT as switchable secondary WASM synth
     const hostInfo = await page.evaluate(async () => {
       const invoke = window.electronAPI!.pluginHost!.invoke;
       const instruments = await invoke('@signalsandsorcery/synth-generator', 'getAvailableInstruments', [], null);
       const categories = await invoke('@signalsandsorcery/synth-generator', 'getPresetCategories', ['Surge XT'], null);
-      const presets = await invoke('@signalsandsorcery/synth-generator', 'getPluginPresets', ['Basses'], null);
+      const presets = await invoke('@signalsandsorcery/synth-generator', 'getPluginPresets', ['Basses', null, 'Surge XT'], null);
       return { instruments, categories, bassCount: Array.isArray(presets) ? presets.length : 0 };
     });
-    expect(hostInfo.instruments).toEqual([
-      expect.objectContaining({ id: 'Surge XT', name: 'Surge XT', isDefault: true, format: 'wasm' }),
-    ]);
+    expect((hostInfo.instruments as Array<{ isDefault?: boolean; name?: string }>)[0]).toEqual(
+      expect.objectContaining({ id: 'simulacrum-wasm', name: 'Simulacrum', isDefault: true, format: 'wasm' }),
+    );
+    expect(hostInfo.instruments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'Surge XT', name: 'Surge XT', isDefault: false, format: 'wasm' }),
+      ]),
+    );
     expect(hostInfo.categories).toEqual(
       expect.arrayContaining(['Basses', 'Leads', 'Pads', 'Plucks', 'Polysynths']),
     );
     expect(hostInfo.bassCount).toBeGreaterThanOrEqual(50);
 
-    // 3. Create a contract and add a Synth track -> UI preset picker defaults to Surge XT
+    // 3. Create a contract, add a Synth track, switch it to Surge XT, and open the preset browser modal
     const contractInput = page.getByTestId('contract-description-input');
     await contractInput.fill('4 bars minor synthwave 118 bpm');
     await page.getByTestId('contract-description-submit').click();
@@ -68,7 +73,17 @@ test.describe('Surge XT WASM default & expanded Web drum library', () => {
 
     const synthSection = page.getByTestId('accordion-section-synths');
     await synthSection.getByTestId('add-synth-track-button').first().click();
+    await expect(synthSection.getByTestId('sdk-track-row-wrapper')).toHaveCount(1, { timeout: 10000 });
 
+    await page.evaluate(async () => {
+      const invoke = window.electronAPI!.pluginHost!.invoke;
+      const tracks = (await invoke('@signalsandsorcery/synth-generator', 'getSceneTracks', [], null)) as Array<{ id: string }>;
+      if (!tracks.length) throw new Error('expected synth track');
+      await invoke('@signalsandsorcery/synth-generator', 'setTrackInstrument', [tracks[0].id, 'Surge XT'], null);
+      await invoke('@signalsandsorcery/synth-generator', 'showInstrumentEditor', [tracks[0].id], null);
+    });
+
+    await expect(synthSection.getByTestId('web-synth-category-browser')).toBeVisible({ timeout: 10000 });
     await expect(synthSection.getByTestId('web-synth-engine-label')).toHaveText('Surge XT', { timeout: 10000 });
     const select = synthSection.getByTestId('web-synth-preset-select');
     await expect(select).toBeVisible();
@@ -109,7 +124,7 @@ test.describe('Surge XT WASM default & expanded Web drum library', () => {
 
     // 4. Directly verify Surge XT WASM produces non-silent finite stereo PCM in Chrome
     const audioStats = await page.evaluate(async () => {
-      const mjsUrl = '/studio/surge/plugins/surge_headless.mjs';
+      const mjsUrl = '/lab/surge/plugins/surge_headless.mjs';
       const ns = (await import(/* @vite-ignore */ mjsUrl)) as {
         default: (opts: unknown) => Promise<{
           HEAPU8: Uint8Array;
@@ -125,8 +140,8 @@ test.describe('Surge XT WASM default & expanded Web drum library', () => {
         }>;
       };
       const [wasmBuf, fxpBuf] = await Promise.all([
-        fetch('/studio/surge/plugins/surge_headless.wasm').then((r) => r.arrayBuffer()),
-        fetch('/studio/surge/patches/patches_factory/Leads/Asymptote.fxp').then((r) => r.arrayBuffer()),
+        fetch('/lab/surge/plugins/surge_headless.wasm').then((r) => r.arrayBuffer()),
+        fetch('/lab/surge/patches/patches_factory/Leads/Asymptote.fxp').then((r) => r.arrayBuffer()),
       ]);
       const wasmMod = await WebAssembly.compile(wasmBuf);
       const mod = await ns.default({

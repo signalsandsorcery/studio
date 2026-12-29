@@ -2332,17 +2332,19 @@ export function DrumGeneratorPanel({
       return;
     }
 
-    setTracks(prev => prev.map((t: DrumTrackState) =>
-      t.handle.id === trackId ? { ...t, drawerTab: 'pick', editorStage: true } : t
-    ));
-
     try {
       await host.setTrackInstrument(trackId, pluginId);
       const descriptor = await host.getTrackInstrument(trackId);
+      const hasNativeEditor = Boolean(
+        descriptor && descriptor.format !== 'wasm' && descriptor.format !== 'web-audio',
+      );
       setTracks(prev => prev.map((t: DrumTrackState) =>
         t.handle.id === trackId
           ? {
               ...t,
+              drawerOpen: hasNativeEditor ? t.drawerOpen : false,
+              drawerTab: hasNativeEditor ? 'pick' : t.drawerTab,
+              editorStage: hasNativeEditor,
               instrumentPluginId: descriptor?.pluginId ?? null,
               instrumentName: descriptor?.name ?? null,
               instrumentMissing: descriptor?.missing ?? false,

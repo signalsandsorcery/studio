@@ -207,4 +207,34 @@ describe('Web: a track names its instrument and its sound', () => {
       expect([id, soundFamily(id)]).toEqual([id, familyFromPluginId(id)]);
     }
   });
+
+  it('reports non-default Web instruments via getTrackInstrument and dispatches preset browser event on showInstrumentEditor', async () => {
+    const { call, add } = open();
+    const id = await add();
+    // Default instrument returns null so no native editor button/stage triggers.
+    expect(await call('getTrackInstrument', [id])).toBeNull();
+
+    const received: Array<{ pluginId?: string; trackId?: string; open?: boolean; source?: string }> = [];
+    const listener = (ev: Event) => {
+      received.push((ev as CustomEvent).detail);
+    };
+    window.addEventListener('sas:open-web-synth-preset-browser', listener);
+    try {
+      expect(await call('showInstrumentEditor', [id])).toBeUndefined();
+      expect(await call('hideInstrumentEditor', [id])).toBeUndefined();
+    } finally {
+      window.removeEventListener('sas:open-web-synth-preset-browser', listener);
+    }
+    expect(received).toEqual([
+      { pluginId: SYNTH, trackId: id, open: true, source: 'editor' },
+      { pluginId: SYNTH, trackId: id, open: false, source: 'editor' },
+    ]);
+
+    // Non-synth panels return [] from getAvailableInstruments and refuse showInstrumentEditor.
+    expect(await call('getAvailableInstruments', [], DRUMS)).toEqual([]);
+    const drumId = await add(DRUMS);
+    await expect(call('showInstrumentEditor', [drumId], DRUMS)).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
+  });
 });

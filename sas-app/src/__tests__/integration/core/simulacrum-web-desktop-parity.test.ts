@@ -325,7 +325,6 @@ function analyzeSignal(left: Float32Array, right: Float32Array): {
   let nonFinite = 0;
   let sumSq = 0;
   const n = Math.min(left.length, right.length);
-  // Simple first-order 3-band split (300 Hz & 3,000 Hz at 48 kHz) to verify spectral tilt parity
   const aLow = 1 - Math.exp((-2 * Math.PI * 300) / RATE);
   const aHigh = 1 - Math.exp((-2 * Math.PI * 3000) / RATE);
   let lp300 = 0;
@@ -361,6 +360,98 @@ function analyzeSignal(left: Float32Array, right: Float32Array): {
     midFrac: midE / totalBand,
     highFrac: highE / totalBand,
   };
+}
+
+/** Deterministic in-place radix-2 Cooley-Tukey FFT (power-of-two N). */
+function fftRadix2(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i]!;
+      re[i] = re[j]!;
+      re[j] = tr;
+      const ti = im[i]!;
+      im[i] = im[j]!;
+      im[j] = ti;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wlenR = Math.cos(ang);
+    const wlenI = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let wR = 1;
+      let wI = 0;
+      for (let j = 0; j < half; j++) {
+        const uR = re[i + j]!;
+        const uI = im[i + j]!;
+        const vR = re[i + j + half]! * wR - im[i + j + half]! * wI;
+        const vI = re[i + j + half]! * wI + im[i + j + half]! * wR;
+        re[i + j] = uR + vR;
+        im[i + j] = uI + vI;
+        re[i + j + half] = uR - vR;
+        im[i + j + half] = uI - vI;
+        const nextWR = wR * wlenR - wI * wlenI;
+        wI = wR * wlenI + wI * wlenR;
+        wR = nextWR;
+      }
+    }
+  }
+}
+
+/**
+ * Multi-Resolution STFT log-magnitude spectral distance (dB) across `[512, 1024, 2048]`
+ * Hann windows with 75% overlap (`hop = N / 4`), masking bins below -80 dBFS noise floor.
+ */
+function multiResolutionStftDiffDb(
+  aL: Float32Array,
+  aR: Float32Array,
+  bL: Float32Array,
+  bR: Float32Array,
+  fftSizes: readonly number[] = [512, 1024, 2048],
+): number {
+  const n = Math.min(aL.length, aR.length, bL.length, bR.length);
+  const floorDb = -80;
+  let worstWindowMeanDb = 0;
+  for (const fftSize of fftSizes) {
+    const hop = Math.max(1, fftSize >> 2);
+    const hann = new Float64Array(fftSize);
+    for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / fftSize));
+    const reA = new Float64Array(fftSize);
+    const imA = new Float64Array(fftSize);
+    const reB = new Float64Array(fftSize);
+    const imB = new Float64Array(fftSize);
+    const bins = (fftSize >> 1) + 1;
+    let sumAbsDb = 0;
+    let countedBins = 0;
+    for (let start = 0; start + fftSize <= n; start += hop) {
+      for (let i = 0; i < fftSize; i++) {
+        const w = hann[i]!;
+        reA[i] = 0.5 * (aL[start + i]! + aR[start + i]!) * w;
+        imA[i] = 0;
+        reB[i] = 0.5 * (bL[start + i]! + bR[start + i]!) * w;
+        imB[i] = 0;
+      }
+      fftRadix2(reA, imA);
+      fftRadix2(reB, imB);
+      for (let k = 0; k < bins; k++) {
+        const magA = Math.hypot(reA[k]!, imA[k]!) / fftSize;
+        const magB = Math.hypot(reB[k]!, imB[k]!) / fftSize;
+        const dbA = 20 * Math.log10(Math.max(1e-9, magA));
+        const dbB = 20 * Math.log10(Math.max(1e-9, magB));
+        if (dbA < floorDb && dbB < floorDb) continue;
+        sumAbsDb += Math.abs(dbA - dbB);
+        countedBins += 1;
+      }
+    }
+    const meanDb = countedBins > 0 ? sumAbsDb / countedBins : 0;
+    if (meanDb > worstWindowMeanDb) worstWindowMeanDb = meanDb;
+  }
+  return worstWindowMeanDb;
 }
 
 describe('Cross-Host Web Lab (WASM) <-> Local Desktop Lab (sas-core) Simulacrum DSP & UX Parity', () => {
@@ -457,19 +548,18 @@ describe('Cross-Host Web Lab (WASM) <-> Local Desktop Lab (sas-core) Simulacrum 
       const bytes = fs.readFileSync(path.join(presetsDir, rel));
       const spec = JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, unknown>;
       // Determinism: disable random unison phase jitter or LFO free-running drift only by picking deterministic patches (no mutation of patch bytes!)
-      const oscA = (spec.osc_a ?? {}) as Record<string, unknown>;
-      const oscType = String(oscA.osc_type ?? '').toLowerCase();
+      const gen = (spec.generator ?? {}) as Record<string, unknown>;
+      const arch = String(gen.arch ?? '').toLowerCase();
       const voiceMode = String(spec.voice_mode ?? '').toLowerCase();
-      const fmAmt = Number(spec.fm_amount ?? oscA.fm_amount ?? 0);
-      const glide = Number(spec.glide_ms ?? spec.portamento_ms ?? spec.glide ?? 0);
+      const glide = Number(spec.glide_ms ?? 0);
 
-      if (!wavetableEntry && oscType.includes('wavetable')) {
+      if (!wavetableEntry && arch === 'wavetable' && voiceMode === 'polyphonic') {
         wavetableEntry = { id: entry.id, name: entry.name, bytes };
-      } else if (!fmEntry && (oscType.includes('fm') || fmAmt > 0.15)) {
+      } else if (!fmEntry && arch === 'fm_operators' && voiceMode === 'polyphonic') {
         fmEntry = { id: entry.id, name: entry.name, bytes };
-      } else if (!acidMonoEntry && (voiceMode === 'mono' || voiceMode === 'legato') && glide > 0) {
+      } else if (!acidMonoEntry && voiceMode === 'mono_legato_acid' && glide > 0) {
         acidMonoEntry = { id: entry.id, name: entry.name, bytes };
-      } else if (!vaEntry && (oscType.includes('saw') || oscType.includes('pulse') || oscType.includes('va'))) {
+      } else if (!vaEntry && arch === 'virtual_analog' && voiceMode === 'polyphonic') {
         vaEntry = { id: entry.id, name: entry.name, bytes };
       }
     }
@@ -509,16 +599,16 @@ describe('Cross-Host Web Lab (WASM) <-> Local Desktop Lab (sas-core) Simulacrum 
         topology: 'fm_operators',
         patch: fmEntry ?? fallbackAt(250),
         notes: [
-          { pitch: 64, startBeat: 0, durationBeats: 1.25, velocity: 108 },
-          { pitch: 71, startBeat: 1.5, durationBeats: 1.75, velocity: 102 },
+          { pitch: 64, startBeat: 0, durationBeats: 1.5, velocity: 108 },
+          { pitch: 71, startBeat: 1.5, durationBeats: 1.5, velocity: 102 },
         ],
       },
       {
         topology: 'mono_legato_acid',
         patch: acidMonoEntry ?? fallbackAt(500),
         notes: [
-          { pitch: 36, startBeat: 0, durationBeats: 1.25, velocity: 112 },
-          { pitch: 48, startBeat: 1.0, durationBeats: 1.25, velocity: 110 }, // overlapping legato slide!
+          { pitch: 36, startBeat: 0, durationBeats: 1.5, velocity: 112 },
+          { pitch: 48, startBeat: 1.0, durationBeats: 1.5, velocity: 110 }, // overlapping legato slide!
           { pitch: 39, startBeat: 2.0, durationBeats: 1.5, velocity: 108 },
         ],
       },
@@ -577,12 +667,16 @@ describe('Cross-Host Web Lab (WASM) <-> Local Desktop Lab (sas-core) Simulacrum 
       expect(webStats.rmsDb).toBeGreaterThan(-45);
       expect(desktopStats.rmsDb).toBeGreaterThan(-45);
 
-      // Loudness parity within 0.05 dB & 3-band spectral energy parity within 1%
+      // Loudness parity within 0.05 dB & Multi-Resolution STFT [512, 1024, 2048] spectral distance < 0.05 dB
       const rmsDiffDb = Math.abs(webStats.rmsDb - desktopStats.rmsDb);
       expect(rmsDiffDb).toBeLessThan(0.05);
-      expect(Math.abs(webStats.lowFrac - desktopStats.lowFrac)).toBeLessThan(0.01);
-      expect(Math.abs(webStats.midFrac - desktopStats.midFrac)).toBeLessThan(0.01);
-      expect(Math.abs(webStats.highFrac - desktopStats.highFrac)).toBeLessThan(0.01);
+      const mrStftDiffDb = multiResolutionStftDiffDb(
+        webOut.left,
+        webOut.right,
+        desktopWav.left.subarray(0, FRAMES_1_BAR),
+        desktopWav.right.subarray(0, FRAMES_1_BAR),
+      );
+      expect(mrStftDiffDb).toBeLessThan(0.05);
     }
 
     await rpc!.call('project.close', {});

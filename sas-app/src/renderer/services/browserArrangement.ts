@@ -220,7 +220,7 @@ class BrowserArrangement {
     if (state.arrangement && (state.arrangement.projectId !== id || validateDoc(state.arrangement).length)) {
       return fail('The saved arrangement is invalid for this project.', 'INVALID_ARRANGEMENT');
     }
-    return ok(this.ensureAutoArrangement(state));
+    return this.ensureAutoArrangement(state);
   }
 
   /**
@@ -228,16 +228,19 @@ class BrowserArrangement {
    * automatically track their Compose scenes in order (`auto-<projectId>`). That lets users go straight from
    * Scenes -> Transitions -> Publish / Export .sasplay for Minstrel without manually managing a timeline.
    */
-  private ensureAutoArrangement(state: BrowserProjectState): BrowserProjectState {
+  private ensureAutoArrangement(state: BrowserProjectState): Reply<BrowserProjectState> {
     const catalog = catalogOf(state);
     const autoId = `auto-${state.projectId}`;
     const existing = state.arrangement;
-    if (existing && (existing.id !== autoId || this.past.length > 0)) return state;
+    if (existing && (existing.id !== autoId || state.arrangementEdited === true || this.past.length > 0)) {
+      return ok(state);
+    }
     if (catalog.scenes.length === 0) {
-      if (!existing) return state;
-      const next = { ...state, arrangement: undefined };
-      saveProjectState(next);
-      return next;
+      if (!existing) return ok(state);
+      const next: BrowserProjectState = { ...state, arrangement: undefined, arrangementEdited: undefined };
+      const saved = saveProjectState(next);
+      if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+      return ok(next);
     }
     try {
       const wanted = seedDoc(catalog, null, {
@@ -246,13 +249,14 @@ class BrowserArrangement {
         name: this.host.songName() || 'Song',
       });
       if (existing && JSON.stringify(existing) === JSON.stringify(wanted)) {
-        return state;
+        return ok(state);
       }
-      const next = { ...state, arrangement: wanted };
-      saveProjectState(next);
-      return next;
-    } catch {
-      return state;
+      const next: BrowserProjectState = { ...state, arrangement: wanted };
+      const saved = saveProjectState(next);
+      if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+      return ok(next);
+    } catch (error) {
+      return fail(toErrorMessage(error));
     }
   }
 
@@ -384,7 +388,7 @@ class BrowserArrangement {
       doc = kind === 'undo' ? entry.before : entry.after;
       label = entry.label;
     }
-    const saved = saveProjectState({ ...state, arrangement: doc });
+    const saved = saveProjectState({ ...state, arrangement: doc, arrangementEdited: true });
     if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
     if (kind === 'edit') {
       this.past.push({ before: current, after: structuredClone(doc), label });

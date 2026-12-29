@@ -23,6 +23,7 @@ import { generateChordProgressionWithKey } from '../../music-engine/services/cho
 
 export interface BrowserContractPromptParams {
   prompt: string;
+  projectId?: string;
   bars?: 2 | 4 | 8 | 16;
   sceneId?: string;
   barsAuthority?: 'prompt' | 'caller';
@@ -121,9 +122,33 @@ const HARMONIC_FLAVORS = [
   'punchy club progression with distinct bar-to-bar contrast',
 ] as const;
 
-let lastOfflineShuffleKey = '';
-let lastOfflineShuffleSig = '';
-const recentGatewayContracts: Array<{ keySig: string; chordSig: string; summary: string }> = [];
+interface ProjectShuffleMemory {
+  lastOfflineShuffleKey: string;
+  lastOfflineShuffleSig: string;
+  recentGatewayContracts: Array<{ keySig: string; chordSig: string; summary: string }>;
+}
+
+const DEFAULT_MEMORY_SCOPE = '__default__';
+const shuffleMemoryByProject = new Map<string, ProjectShuffleMemory>();
+
+function memoryFor(projectId?: string): ProjectShuffleMemory {
+  const scope = projectId && projectId.trim() ? projectId.trim() : DEFAULT_MEMORY_SCOPE;
+  let mem = shuffleMemoryByProject.get(scope);
+  if (!mem) {
+    mem = { lastOfflineShuffleKey: '', lastOfflineShuffleSig: '', recentGatewayContracts: [] };
+    shuffleMemoryByProject.set(scope, mem);
+  }
+  return mem;
+}
+
+/** Clears shuffle/chord anti-repetition history (e.g. on account change or project delete). */
+export function resetContractPromptHistory(projectId?: string): void {
+  if (projectId && projectId.trim()) {
+    shuffleMemoryByProject.delete(projectId.trim());
+  } else {
+    shuffleMemoryByProject.clear();
+  }
+}
 
 function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
@@ -249,6 +274,7 @@ function pickRandomKeyAvoiding(
 
 function buildVariedShuffleProgression(opts: {
   cleanPrompt: string;
+  projectId?: string;
   explicitKey: { tonic: string; mode: 'major' | 'minor' } | null;
   rerollKey?: boolean;
   avoidKey?: { tonic: string; mode: string } | null;
@@ -257,11 +283,12 @@ function buildVariedShuffleProgression(opts: {
   timeSignature: string;
   genreName: string | null;
 }): { key: { tonic: string; mode: 'major' | 'minor' }; chords: string[]; style: string } {
+  const mem = memoryFor(opts.projectId);
   const beatsPerBar = tryParseTimeSignature(opts.timeSignature)?.slotsPerBar ?? 4;
   const avoidKeySet = new Set<string>();
-  if (lastOfflineShuffleKey) avoidKeySet.add(lastOfflineShuffleKey);
+  if (mem.lastOfflineShuffleKey) avoidKeySet.add(mem.lastOfflineShuffleKey);
   if (opts.avoidKey) avoidKeySet.add(keySignatureOf(opts.avoidKey));
-  for (const r of recentGatewayContracts.slice(-4)) avoidKeySet.add(r.keySig);
+  for (const r of mem.recentGatewayContracts.slice(-4)) avoidKeySet.add(r.keySig);
 
   let moodFilter: 'major' | 'minor' | null = null;
   if (/\b(dark|moody|sad|brooding|melancholic|heavy)\b/i.test(opts.cleanPrompt)) {
@@ -314,15 +341,15 @@ function buildVariedShuffleProgression(opts: {
     chosenStyle = styleCandidate;
     if (
       sig !== avoidSig &&
-      sig !== lastOfflineShuffleSig &&
+      sig !== mem.lastOfflineShuffleSig &&
       (opts.bars < 2 || distinctCount >= 2 || /\b(drone|minimal)\b/i.test(opts.cleanPrompt))
     ) {
       break;
     }
   }
 
-  lastOfflineShuffleKey = keySignatureOf(targetKey);
-  lastOfflineShuffleSig = collapseProgressionSignature(chosenChords, beatsPerBar);
+  mem.lastOfflineShuffleKey = keySignatureOf(targetKey);
+  mem.lastOfflineShuffleSig = collapseProgressionSignature(chosenChords, beatsPerBar);
   return { key: targetKey, chords: chosenChords, style: chosenStyle };
 }
 
@@ -361,7 +388,7 @@ export function parseContractPromptOffline(
   prompt: string,
   opts?: Pick<
     BrowserContractPromptParams,
-    'bars' | 'barsAuthority' | 'timeSignature' | 'meterAuthority' | 'shuffle' | 'rerollKey' | 'avoidKey' | 'avoidChords'
+    'projectId' | 'bars' | 'barsAuthority' | 'timeSignature' | 'meterAuthority' | 'shuffle' | 'rerollKey' | 'avoidKey' | 'avoidChords'
   >,
 ) {
   const cleanPrompt = normalizeAccidentals(prompt.trim());
@@ -380,6 +407,7 @@ export function parseContractPromptOffline(
   if (isShuffleOrRandomChordRequest(cleanPrompt, opts)) {
     const varied = buildVariedShuffleProgression({
       cleanPrompt,
+      projectId: opts?.projectId,
       explicitKey,
       rerollKey: opts?.rerollKey,
       avoidKey: opts?.avoidKey,
@@ -451,8 +479,9 @@ export async function generateContractPromptViaGateway(
   const cleanPrompt = normalizeAccidentals(prompt);
   const effectiveBars: 2 | 4 | 8 | 16 =
     params.bars === 2 || params.bars === 4 || params.bars === 8 || params.bars === 16 ? params.bars : 4;
-  const parsedMeter = tryParseTimeSignature(params.timeSignature);
-  const effectiveTimeSignature = parsedMeter ? formatMeter(parsedMeter) : DEFAULT_TIME_SIGNATURE;
+  const mem = memoryFor(params.projectId);
+  const effectiveTimeSignature = parseEffectiveMeter(cleanPrompt, params.timeSignature, params.meterAuthority);
+  const parsedMeter = tryParseTimeSignature(effectiveTimeSignature);
   const beatsPerBar = parsedMeter?.slotsPerBar ?? parsedMeter?.num ?? 4;
 
   const explicitKey = extractExplicitKey(cleanPrompt);
@@ -469,7 +498,7 @@ export async function generateContractPromptViaGateway(
     const seed = Math.floor(Math.random() * 900000) + 100000;
     const avoidSummaries = [
       ...(avoidChordsSig ? [avoidChordsSig] : []),
-      ...recentGatewayContracts.slice(-4).map((r) => r.summary),
+      ...mem.recentGatewayContracts.slice(-4).map((r) => r.summary),
     ];
     const avoidClause =
       avoidSummaries.length > 0
@@ -477,7 +506,7 @@ export async function generateContractPromptViaGateway(
         : '';
 
     if (!explicitKey && params.rerollKey !== false) {
-      const avoidKeys = new Set<string>(recentGatewayContracts.slice(-5).map((r) => r.keySig));
+      const avoidKeys = new Set<string>(mem.recentGatewayContracts.slice(-5).map((r) => r.keySig));
       if (params.avoidKey) avoidKeys.add(keySignatureOf(params.avoidKey));
       suggestedKey = pickRandomKeyAvoiding(avoidKeys);
       userContent =
@@ -496,8 +525,8 @@ export async function generateContractPromptViaGateway(
     }
   } else if (!explicitKey) {
     temperature = 0.75;
-    if (recentGatewayContracts.length > 0) {
-      const recentList = recentGatewayContracts
+    if (mem.recentGatewayContracts.length > 0) {
+      const recentList = mem.recentGatewayContracts
         .slice(-3)
         .map((r) => r.summary)
         .join(' | ');
@@ -565,6 +594,7 @@ export async function generateContractPromptViaGateway(
     ? isShuffle
       ? buildVariedShuffleProgression({
           cleanPrompt,
+          projectId: params.projectId,
           explicitKey: explicitKey ?? {
             tonic: key.tonic,
             mode: normalizeMode(key.mode) === 'major' ? 'major' : 'minor',
@@ -588,10 +618,11 @@ export async function generateContractPromptViaGateway(
   if (
     isShuffle &&
     ((avoidChordsSig && progressionSig === avoidChordsSig) ||
-      recentGatewayContracts.some((r) => r.chordSig === progressionSig))
+      mem.recentGatewayContracts.some((r) => r.chordSig === progressionSig))
   ) {
     const fallbackVaried = buildVariedShuffleProgression({
       cleanPrompt,
+      projectId: params.projectId,
       explicitKey,
       rerollKey: params.rerollKey,
       avoidKey: params.avoidKey,
@@ -605,13 +636,13 @@ export async function generateContractPromptViaGateway(
     progressionSig = collapseProgressionSignature(progression, beatsPerBar);
   }
 
-  recentGatewayContracts.push({
+  mem.recentGatewayContracts.push({
     keySig: keySignatureOf(key),
     chordSig: progressionSig,
     summary: `${key.tonic} ${key.mode}: ${progressionSig}`,
   });
-  if (recentGatewayContracts.length > 8) {
-    recentGatewayContracts.shift();
+  if (mem.recentGatewayContracts.length > 8) {
+    mem.recentGatewayContracts.shift();
   }
 
   return {
