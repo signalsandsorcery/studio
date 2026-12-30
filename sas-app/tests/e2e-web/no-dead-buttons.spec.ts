@@ -8,7 +8,7 @@ test('the page offers no Ableton export, which Web cannot do @web', async ({ pag
   if ((await scenes.getAttribute('aria-expanded')) !== 'true') await scenes.click();
   // The scene's other buttons are there, and so is each panel's own Add.
   await expect(page.getByTestId('vertical-scene-nav-duplicate-btn').first()).toBeVisible();
-  for (const add of ['add-drum-track-button', 'add-instrument-track-button', 'add-synth-track-button', 'add-bass-track-button']) {
+  for (const add of ['add-drum-track-button', 'add-synth-track-button']) {
     await expect(page.getByTestId(add).first()).toBeVisible();
   }
   await expect(page.locator('[data-testid*="-export-ableton-btn-"]')).toHaveCount(0);

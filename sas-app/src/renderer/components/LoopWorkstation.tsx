@@ -760,20 +760,21 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Defaults mirror src/plugins/index.ts so first paint matches the
   // persisted state of an uncustomized install and there's no flicker
   // before the IPC resolves.
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [builtinEnabled, setBuiltinEnabled] = useState<Record<string, boolean>>({
     '@signalsandsorcery/synth-generator': true,
-    '@signalsandsorcery/bass-generator': true,
-    '@signalsandsorcery/ensemble-generator': true,
-    '@signalsandsorcery/arp-generator': true,
-    '@signalsandsorcery/pad-generator': true,
+    '@signalsandsorcery/bass-generator': !isBrowserMode,
+    '@signalsandsorcery/ensemble-generator': !isBrowserMode,
+    '@signalsandsorcery/arp-generator': !isBrowserMode,
+    '@signalsandsorcery/pad-generator': !isBrowserMode,
     '@signalsandsorcery/drum-generator': true,
-    '@signalsandsorcery/instrument-generator': true,
+    '@signalsandsorcery/instrument-generator': !isBrowserMode,
     '@signalsandsorcery/animate': false,
     // S-600: off, as src/plugins/index.ts ships it (defaultEnabled: false). `true` here mounted the panel before
     // plugin:list answered, and every one of its pluginHost:* calls hit a registration with no host ("No active
     // PluginHost for plugin @signalsandsorcery/mix-assets").
     '@signalsandsorcery/mix-assets': false,
-    '@signalsandsorcery/loops': true, // ships enabled (2026-09-20) — mirrors src/plugins/index.ts
+    '@signalsandsorcery/loops': !isBrowserMode, // ships enabled on Desktop (2026-09-20); hidden on Web Lab
     '@signalsandsorcery/stems': false,
     '@signalsandsorcery/recorder': false,
     '@signalsandsorcery/chat-panel': false,
@@ -795,7 +796,19 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ordered.push(p.id);
           }
         }
-        setBuiltinEnabled((prev) => ({ ...prev, ...next }));
+        setBuiltinEnabled((prev) => {
+          if (isBrowserShimActive(window.electronAPI)) {
+            const strictWeb: Record<string, boolean> = {};
+            for (const id of Object.keys(prev)) {
+              strictWeb[id] = Boolean(next[id]);
+            }
+            for (const [id, val] of Object.entries(next)) {
+              strictWeb[id] = val;
+            }
+            return strictWeb;
+          }
+          return { ...prev, ...next };
+        });
         if (ordered.length > 0) {
           // Defensive: keep any known panel the registry didn't report at
           // the end, in default relative order, rather than dropping it.
