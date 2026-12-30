@@ -26,9 +26,23 @@ test('desktop Web Lab opens Scenes panel, keeps multiple scenes visible on Add S
   const sceneRows = scenesSection.getByTestId('vertical-scene-nav-scene');
   const addSceneBtn = scenesSection.getByTestId('vertical-scene-nav-add-btn');
 
-  // No footer "Click" button in bottom-left transport bar.
+  // No footer "Click" button in bottom-left transport bar, while the SceneTab Glyph dock remains present.
   await expect(page.getByTestId('web-metronome-toggle')).toHaveCount(0);
   await expect(page.getByTestId('desktop-metronome-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('left-deck-scene-tab-glyph-dock-canvas')).toBeVisible();
+
+  // Web Lab must expose ONLY Scenes + the 3 core panels (Contract, Drums, Synths) — never Electron local panels.
+  const renderedPanels = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="accordion-section-"]')].map((el) =>
+      el.getAttribute('data-testid'),
+    ),
+  );
+  expect(renderedPanels).toEqual([
+    'accordion-section-scenes',
+    'accordion-section-chords',
+    'accordion-section-drums',
+    'accordion-section-synths',
+  ]);
 
   // Desktop layout must not carry `data-mobile-stage` or show `mobile-stage-tabs`.
   await expect(workstation).not.toHaveAttribute('data-mobile-stage');
