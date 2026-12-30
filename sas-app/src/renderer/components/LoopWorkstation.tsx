@@ -946,10 +946,47 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const contractOpenedForProject = useRef<string | undefined>(undefined);
   const userSelectedMobileStageForProject = useRef<string | undefined>(undefined);
   const liveHasContractRef = useRef<boolean>(false);
-  const accordionActionsRef = useRef({ openSection, setExpanded });
-  accordionActionsRef.current = { openSection, setExpanded };
+  const [isNarrowMobileViewport, setIsNarrowMobileViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(max-width: 639px)').matches;
+    }
+    return window.innerWidth < 640;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)') : null;
+    const update = (): void => {
+      setIsNarrowMobileViewport(mq ? mq.matches : window.innerWidth < 640);
+    };
+    update();
+    if (mq && typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  const isMobileStageMode = isBrowserMode && deckId === 'left' && isNarrowMobileViewport;
   const openedProjectId = project?.id;
   const [mobileScenesFocused, setMobileScenesFocused] = useState(false);
+  const openContractForScene = useCallback((): void => {
+    if (isMobileStageMode) {
+      setMobileScenesFocused(false);
+      openSection('chords' as AccordionSectionId);
+      return;
+    }
+    // Desktop layout: keep Scenes open alongside Contract when Scenes is currently expanded
+    // so new projects and '+ Add Scene' leave multiple scenes visible above Contract while
+    // closing unrelated plugin panels.
+    if (revealExpandedRef.current('scenes')) {
+      expandSectionsTogether(['scenes', 'chords']);
+    } else {
+      openSection('chords' as AccordionSectionId);
+    }
+  }, [isMobileStageMode, openSection, expandSectionsTogether]);
+  const accordionActionsRef = useRef({ openSection, setExpanded, openContractForScene });
+  accordionActionsRef.current = { openSection, setExpanded, openContractForScene };
   const [mobilePanelCounts, setMobilePanelCounts] = useState<{ drums: number; synths: number }>({
     drums: 0,
     synths: 0,
@@ -994,11 +1031,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       }
       if (stage === 'scenes') {
         setMobileScenesFocused(true);
-        accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, true);
+        accordionActionsRef.current.openSection('scenes' as AccordionSectionId);
         return;
       }
       setMobileScenesFocused(false);
-      accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
       const sectionId =
         stage === 'drums'
           ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
@@ -1014,8 +1050,22 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     [openedProjectId],
   );
 
+  useEffect(() => {
+    if (!isExpanded('scenes') && mobileScenesFocused) {
+      setMobileScenesFocused(false);
+    }
+  }, [isExpanded, mobileScenesFocused]);
+
+  const onlyScenesExpanded =
+    isExpanded('scenes') &&
+    !isExpanded('chords') &&
+    !isExpanded('@signalsandsorcery/drum-generator') &&
+    !isExpanded('@signalsandsorcery/synth-generator') &&
+    !(builtinEnabled['@signalsandsorcery/recorder'] && isExpanded('@signalsandsorcery/recorder')) &&
+    !(builtinEnabled['@signalsandsorcery/animate'] && isExpanded('@signalsandsorcery/animate'));
+
   const activeMobileStage: 'scenes' | 'chords' | 'drums' | 'synths' | 'recorder' | 'animate' =
-    mobileScenesFocused && isExpanded('scenes')
+    (mobileScenesFocused && isExpanded('scenes')) || onlyScenesExpanded
       ? 'scenes'
       : builtinEnabled['@signalsandsorcery/recorder'] && isExpanded('@signalsandsorcery/recorder')
         ? 'recorder'
@@ -1027,9 +1077,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               ? 'synths'
               : 'chords';
 
-  // Ensure single-stage mobile mode is never left blank when every visible section is collapsed
+  // Ensure single-stage mobile mode (<640px) is never left blank when every visible section is collapsed.
+  // Never runs in desktop layout (>=640px), where accordion panels expand/collapse freely.
   useEffect(() => {
-    if (!isBrowserMode || deckId !== 'left' || activeMobileStage === 'scenes') return;
+    if (!isMobileStageMode || activeMobileStage === 'scenes') return;
     const visibleIds = visibleSectionIdsRef.current;
     const hasAnyVisibleExpanded = visibleIds
       ? [...visibleIds].some((id) => isExpanded(id))
@@ -1037,7 +1088,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (!hasAnyVisibleExpanded) {
       accordionActionsRef.current.openSection('chords' as AccordionSectionId);
     }
-  }, [isBrowserMode, deckId, activeMobileStage, isExpanded, expandedSections]);
+  }, [isMobileStageMode, activeMobileStage, isExpanded, expandedSections]);
 
   useEffect(() => {
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
@@ -1102,7 +1153,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       };
     }
     contractOpenedForProject.current = openedProjectId;
-    accordionActionsRef.current.openSection('chords' as AccordionSectionId);
+    accordionActionsRef.current.openContractForScene();
     offerCursor(() => contractInputRef.current, 350);
   }, [deckId, visible, openedProjectId, effectiveSceneId, isBrowserMode]);
 
@@ -2328,7 +2379,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           setTimeout(() => {
             if (liveHasContractRef.current) return;
             if (targetPid && userSelectedMobileStageForProject.current === targetPid) return;
-            accordionActionsRef.current.openSection('chords' as AccordionSectionId);
+            accordionActionsRef.current.openContractForScene();
             offerCursor(() => contractInputRef.current, 400);
           }, 500);
         }
@@ -2908,7 +2959,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           const cp = switchedScene?.chordProgression;
           const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
-            openSection('chords' as AccordionSectionId);
+            openContractForScene();
             offerCursor(() => contractInputRef.current, 400);
           }
         }
@@ -4148,7 +4199,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   return (
     <div
       data-testid="loop-workstation"
-      data-mobile-stage={isBrowserMode && deckId === 'left' ? activeMobileStage : undefined}
+      data-mobile-stage={isMobileStageMode ? activeMobileStage : undefined}
       className="bg-sas-panel border-t border-sas-border p-3 flex flex-col h-full overflow-hidden relative font-mono"
     >
       {/* Mobile Single-Operation Stage Switcher (<640px Web Lab): replaces the desktop accordion pile */}
@@ -4247,6 +4298,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         <AccordionSection
           id="scenes"
           title={selectedSceneName ? `Scenes — ${selectedSceneName}` : 'Scenes'}
+          subtitle={(project?.scenes?.length ?? 0) > 1 ? `${project!.scenes!.length} scenes` : 'add & switch scenes'}
           isExpanded={isExpanded('scenes')}
           onToggle={(id) => toggleSection(id as AccordionSectionId)}
           testId="accordion-section-scenes"
@@ -4749,7 +4801,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           sourceSceneName={deckId === 'left' ? selectedSceneName : undefined}
           testIdPrefix={`${deckId}-deck-scene-tab`}
           onSelectScene={deckId === 'left' ? (): void => {
-            if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
+            if (isMobileStageMode) {
               selectMobileStage('scenes');
             } else {
               openSection('scenes');
