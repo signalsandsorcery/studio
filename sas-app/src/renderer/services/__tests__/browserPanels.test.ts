@@ -45,6 +45,17 @@ describe('Web: the panels', () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it('reports synchronous enabled state via isEnabled with defaults and unknown IDs', async () => {
+    const panels = open();
+    expect(panels.isEnabled(RECORDER)).toBe(false);
+    expect(panels.isEnabled(DRUMS)).toBe(true);
+    expect(panels.isEnabled('@signalsandsorcery/stems')).toBe(false);
+    expect(await panels.setEnabled(RECORDER, true)).toEqual({ success: true });
+    expect(panels.isEnabled(RECORDER)).toBe(true);
+    expect(await panels.setEnabled(RECORDER, false)).toEqual({ success: true });
+    expect(panels.isEnabled(RECORDER)).toBe(false);
+  });
+
   it('refuse what cannot be done or kept, and read a damaged choice as none', async () => {
     expect(await open().setEnabled('@signalsandsorcery/stems', true)).toMatchObject({ success: false, error: expect.stringContaining('no panel') });
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });

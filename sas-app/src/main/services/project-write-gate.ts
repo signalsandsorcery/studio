@@ -473,6 +473,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'onEngineReady',
   'onSongLyricsChanged', // S-406: a listener; the writers are ledger-mapped (lyrics_set_*), so the gate covers them
   'onInputDeviceChange',
+  'onMetronomeChange',
   'onPanelBusLevels',
   'onRecordingChunkFinalized',
   'onRecordingEnded',
@@ -610,7 +611,7 @@ export async function assertSceneInCurrentProject(sceneId: string, what: string)
  * (sent a moment later) filled it. Without the wait (macOS, fast opens) the same call answers the stale scene's
  * nothing quietly. The read now answers the same either way; writes keep the check.
  */
-const CORE_READ_ONLY_GATED_HOST_METHODS: ReadonlySet<string> = new Set(['adoptSceneTracks']);
+const CORE_READ_ONLY_GATED_HOST_METHODS: ReadonlySet<string> = new Set(['adoptSceneTracks', 'setMetronome']);
 
 /** After a gated host method waited out a transition: refuse a scene of the closed project, unless the call writes nothing. */
 export async function assertHostSceneAfterWait(method: string, sceneId: string, what: string): Promise<void> {

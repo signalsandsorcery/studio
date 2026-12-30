@@ -2,12 +2,12 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The metronome's switch, the same on both hosts: off by default, switched through the host's own door and through
- * the button in the transport bar, kept across a reload, and the button inside the window at every size the host has.
- * Desktop's door is the agent tools (`metronome_get`, `metronome_set`); Web's is the page's audio API. What is heard
- * is not this flow's subject: the click's timing is tested where the click is made.
+ * the "Enable Click" button in the Recorder panel, kept across a reload, and the button inside the window at every
+ * size the host has. Desktop's door is the agent tools (`metronome_get`, `metronome_set`); Web's is the page's audio
+ * API. What is heard is not this flow's subject: the click's timing is tested where the click is made.
  */
 export interface MetronomeHost {
-  /** The button in the transport bar. */
+  /** The "Enable Click" button in the Recorder panel. */
   toggle(): Locator;
   /** Whether this host's engine can click. When it cannot, the flow checks that the host says so and fakes nothing. */
   supported(): Promise<boolean>;
@@ -26,7 +26,7 @@ export interface MetronomeHost {
 /** Start from a loaded Studio with the metronome as a first run has it. */
 export async function exerciseMetronome(page: Page, host: MetronomeHost) {
   const button = host.toggle();
-  await expect(button, 'the button is in the transport bar').toBeVisible();
+  await expect(button, 'the Enable Click button is in the Recorder panel').toBeVisible();
 
   if (!await host.supported()) {
     // An engine without a click: the host says so, in the button and at the door, and nothing is switched.

@@ -184,3 +184,83 @@ describe('the metronome tools', () => {
     for (const tool of metronomeTools) expect(classifyToolForCore(tool.name)).toEqual({ core: 'native', route: 'as-is', why: 'engine-session' });
   });
 });
+
+describe('the PluginHost metronome handlers on core projects', () => {
+  it('reads, switches, emits settings:changed, and maps refusals to PluginError codes', async () => {
+    const { CORE_DECK_HOST_HANDLERS } = await import('../core-deck-host');
+    const coreState = await import('../core-project-state');
+    const { DomainEventBus } = await import('../domain-event-bus');
+
+    const spy = jest.spyOn(coreState, 'getCurrentCoreProject').mockReturnValue({
+      id: 'core:test',
+      path: '/tmp/test.sasproj',
+      mode: 'package',
+      readOnly: false,
+      openedAt: 1,
+      openEpoch: 1,
+    } as never);
+
+    const emitted: Array<{ type: string; payload: unknown }> = [];
+    const off = DomainEventBus.getInstance().subscribe('settings:changed', (e) => {
+      emitted.push({ type: e.type, payload: e.payload });
+    });
+
+    try {
+      const call = { pluginId: '@signalsandsorcery/recorder', projectRef: 'core:test', activeSceneId: 's1' };
+      expect(await CORE_DECK_HOST_HANDLERS.getMetronome(call, [])).toEqual({ enabled: false, supported: true });
+      expect(await CORE_DECK_HOST_HANDLERS.setMetronome(call, [true])).toEqual({ enabled: true, supported: true });
+      expect(emitted).toEqual([{ type: 'settings:changed', payload: { key: METRONOME_SETTING_KEY } }]);
+
+      await expect(CORE_DECK_HOST_HANDLERS.setMetronome(call, ['on'])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+      engine.mode = 'no-click';
+      expect(await CORE_DECK_HOST_HANDLERS.getMetronome(call, [])).toEqual({
+        enabled: false,
+        supported: false,
+        reason: METRONOME_UNSUPPORTED,
+      });
+      await expect(CORE_DECK_HOST_HANDLERS.setMetronome(call, [true])).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+
+      await expect(
+        CORE_DECK_HOST_HANDLERS.getMetronome({ ...call, projectRef: 'core:other' }, []),
+      ).rejects.toMatchObject({ code: 'NO_PROJECT' });
+    } finally {
+      off();
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('disabling Recorder silences the metronome', () => {
+  it('turns off an active click and emits settings:changed when @signalsandsorcery/recorder is disabled', async () => {
+    const { PluginRegistry } = await import('../plugin-registry');
+    const enabledStore = await import('../plugin-enabled-store');
+    const { DomainEventBus } = await import('../domain-event-bus');
+    const { applyPluginEnabled } = await import('../plugin-enable-service');
+
+    const regSpy = jest.spyOn(PluginRegistry, 'getInstance').mockReturnValue({
+      setEnabled: jest.fn(async () => undefined),
+      get: jest.fn(() => ({ manifest: { id: '@signalsandsorcery/recorder' }, status: 'disabled' })),
+      activate: jest.fn(async () => undefined),
+    } as never);
+    const persistSpy = jest.spyOn(enabledStore, 'setPersistedEnabled').mockImplementation(() => undefined);
+
+    const emitted: Array<{ type: string; payload: unknown }> = [];
+    const off = DomainEventBus.getInstance().subscribe('settings:changed', (e) => {
+      emitted.push({ type: e.type, payload: e.payload });
+    });
+
+    try {
+      await setMetronome(true);
+      expect(engine.enabled).toBe(true);
+      await applyPluginEnabled('@signalsandsorcery/recorder', false);
+      expect(engine.enabled).toBe(false);
+      expect(preference).toBe(false);
+      expect(emitted).toEqual([{ type: 'settings:changed', payload: { key: METRONOME_SETTING_KEY } }]);
+    } finally {
+      off();
+      regSpy.mockRestore();
+      persistSpy.mockRestore();
+    }
+  });
+});

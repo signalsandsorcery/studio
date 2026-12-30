@@ -254,4 +254,53 @@ describe('browserMetronome', () => {
       persisted: false,
     });
   });
+
+  describe('SDK BrowserRecordingCalls & sas:metronome-changed integration', () => {
+    it('dispatches sas:metronome-changed on setMetronomeEnabled and toggleMetronome and serves PluginHost getMetronome/setMetronome', async () => {
+      const { BrowserRecordingCalls } = await import('../browserRecordingCalls');
+      const { ctx } = createMockCtx();
+      const engine = new BrowserAudioEngine(() => ctx);
+      engines.push(engine);
+
+      let notifications = 0;
+      const onChanged = (): void => { notifications += 1; };
+      window.addEventListener('sas:metronome-changed', onChanged);
+      try {
+        const calls = new BrowserRecordingCalls(
+          {} as never,
+          () => ({ sceneId: 's1', bpm: 120, bars: 4, timeSignature: '4/4', sampleRate: 48000 }),
+          {
+            isEnabled: () => engine.isMetronomeEnabled(),
+            setEnabled: (enabled) => engine.setMetronomeEnabled(enabled).enabled,
+          },
+        );
+
+        expect(calls.handles('getMetronome')).toBe(true);
+        expect(calls.handles('setMetronome')).toBe(true);
+        expect(await calls.invoke('recorder', 'getMetronome', [])).toEqual({ enabled: false, supported: true });
+
+        expect(await calls.invoke('recorder', 'setMetronome', [true])).toEqual({ enabled: true, supported: true });
+        expect(engine.isMetronomeEnabled()).toBe(true);
+        expect(notifications).toBe(1);
+
+        engine.toggleMetronome();
+        expect(notifications).toBe(2);
+        expect(await calls.invoke('recorder', 'getMetronome', [])).toEqual({ enabled: false, supported: true });
+
+        await expect(calls.invoke('recorder', 'setMetronome', ['yes'])).rejects.toThrow(/true or false/);
+
+        const unsupportedCalls = new BrowserRecordingCalls(
+          {} as never,
+          () => ({ sceneId: 's1', bpm: 120, bars: 4, timeSignature: '4/4', sampleRate: 48000 }),
+        );
+        expect(await unsupportedCalls.invoke('recorder', 'getMetronome', [])).toMatchObject({
+          enabled: false,
+          supported: false,
+        });
+        await expect(unsupportedCalls.invoke('recorder', 'setMetronome', [true])).rejects.toThrow(/no metronome/i);
+      } finally {
+        window.removeEventListener('sas:metronome-changed', onChanged);
+      }
+    });
+  });
 });

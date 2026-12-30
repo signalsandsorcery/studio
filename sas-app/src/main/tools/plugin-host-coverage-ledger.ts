@@ -298,6 +298,8 @@ export const HOST_METHOD_TOOL_MAP: Record<string, HostMethodToolMapping> = {
   stopTrackRecording: { tools: ['recording_stop'], kind: 'mutating' },
   getRecordingInputLevel: { tools: ['recording_get_input_level'], kind: 'read' },
   clearRecordingInputClipIndicator: { tools: ['recording_clear_input_clip_indicator'], kind: 'mutating' },
+  getMetronome: { tools: ['metronome_get'], kind: 'read' },
+  setMetronome: { tools: ['metronome_set'], kind: 'mutating' },
   getAudioInputDevices: { tools: ['audio_list_input_devices'], kind: 'read' },
   getCurrentInputDevice: {
     tools: ['audio_list_input_devices'],
@@ -668,6 +670,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   onEngineReady: { reason: 'event-subscription' },
   onSongLyricsChanged: { reason: 'event-subscription', note: 'agents read lyrics_get; lyrics:changed is on the event stream' },
   onInputDeviceChange: { reason: 'event-subscription' },
+  onMetronomeChange: { reason: 'event-subscription' },
   onPanelBusLevels: { reason: 'event-subscription' },
   onRecordingChunkFinalized: { reason: 'event-subscription' },
   onRecordingEnded: { reason: 'event-subscription' },

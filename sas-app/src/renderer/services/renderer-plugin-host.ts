@@ -102,6 +102,7 @@ import type {
   PluginAppTool,
   PluginAppToolResult,
   AudioInputDevice,
+  PluginMetronomeState,
   RecordingTargetInfo,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
@@ -1533,5 +1534,36 @@ export class RendererPluginHost implements PluginHost {
 
   async clearRecordingInputClipIndicator(): Promise<void> {
     await this.invoke<void>('clearRecordingInputClipIndicator');
+  }
+
+  async getMetronome(): Promise<PluginMetronomeState> {
+    return this.invoke<PluginMetronomeState>('getMetronome');
+  }
+
+  async setMetronome(enabled: boolean): Promise<PluginMetronomeState> {
+    return this.invoke<PluginMetronomeState>('setMetronome', enabled);
+  }
+
+  onMetronomeChange(listener: () => void): UnsubscribeFn {
+    const safeCall = (): void => {
+      try {
+        listener();
+      } catch (err) {
+        console.error('[renderer-plugin-host] onMetronomeChange listener threw:', err);
+      }
+    };
+    const offDomain = window.electronAPI?.events?.onDomainEvent?.('settings:changed', (event: { payload?: Record<string, unknown> }) => {
+      if (event?.payload?.key === 'transport.metronomeEnabled') safeCall();
+    });
+    const onBrowserChange = (): void => safeCall();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('sas:metronome-changed', onBrowserChange);
+    }
+    return () => {
+      offDomain?.();
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('sas:metronome-changed', onBrowserChange);
+      }
+    };
   }
 }

@@ -1191,6 +1191,7 @@ export class BrowserAudioEngine {
     this.metronomeEnabled = Boolean(enabled);
     writeMetronomePreference(this.metronomeEnabled);
     this.refreshTransport();
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:metronome-changed'));
     return { success: true, enabled: this.metronomeEnabled };
   }
 
@@ -1198,6 +1199,7 @@ export class BrowserAudioEngine {
     const { enabled, persisted } = toggleMetronomeState(this.metronomeEnabled);
     this.metronomeEnabled = enabled;
     this.refreshTransport();
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:metronome-changed'));
     return { success: true, enabled, persisted };
   }
 

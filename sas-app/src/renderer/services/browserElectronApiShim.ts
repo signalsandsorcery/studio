@@ -1705,7 +1705,16 @@ function createBrowserElectronAPI() {
     },
   });
   const presets = new BrowserPluginPresets(STORE_PREFIX, warnMusician);
-  const panels = new BrowserPanels(STORE_PREFIX, changes.panelsChanged);
+  const RECORDER_PLUGIN_ID = '@signalsandsorcery/recorder';
+  const panels = new BrowserPanels(STORE_PREFIX, (type, pluginId) => {
+    if (type === 'plugin:disabled' && pluginId === RECORDER_PLUGIN_ID && audioEngine.isMetronomeEnabled()) {
+      audioEngine.setMetronomeEnabled(false);
+    }
+    changes.panelsChanged(type, pluginId);
+  });
+  if (!panels.isEnabled(RECORDER_PLUGIN_ID) && audioEngine.isMetronomeEnabled()) {
+    audioEngine.setMetronomeEnabled(false);
+  }
   const appTools = new BrowserAppTools({
     scene: () => sceneNow(),
     invoke: (pluginId, method, args) => {
@@ -1875,7 +1884,10 @@ function createBrowserElectronAPI() {
       sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
     };
   };
-  const recording = new BrowserRecordingCalls(recorder, recordedScene);
+  const recording = new BrowserRecordingCalls(recorder, recordedScene, {
+    isEnabled: () => audioEngine.isMetronomeEnabled(),
+    setEnabled: (on) => audioEngine.setMetronomeEnabled(on).enabled,
+  });
   const onStalled = (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
     audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason }));
   /** Desktop's deck event, for the one deck Web has. */

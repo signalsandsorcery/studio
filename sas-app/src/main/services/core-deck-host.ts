@@ -8,8 +8,12 @@
  * (clock A: deck B's player runs beside it, as the legacy engine's SimpleLoopPlayer runs beside its transport).
  */
 
-import type { PluginTransportState } from '../../shared/types/plugin-sdk.types';
+import { PluginError, type PluginMetronomeState, type PluginTransportState } from '../../shared/types/plugin-sdk.types';
+import { makeDomainEvent } from '../../shared/types/domain-events';
 import type { CoreHostHandler } from './core-host-methods';
+import { getCurrentCoreProject } from './core-project-state';
+import { DomainEventBus } from './domain-event-bus';
+import { METRONOME_SETTING_KEY, MetronomeError, getMetronome as readEngineMetronome, setMetronome as writeEngineMetronome } from './metronome';
 
 function deckIdArg(v: unknown): string | null {
   return v === 'loop-a' || v === 'loop-b' ? v : null;
@@ -50,9 +54,39 @@ const getTransportState: CoreHostHandler = async (): Promise<PluginTransportStat
   }
 };
 
+const getMetronome: CoreHostHandler = async (call): Promise<PluginMetronomeState> => {
+  if (getCurrentCoreProject()?.id !== call.projectRef) throw new PluginError('NO_PROJECT', 'The metronome read belongs to another project.');
+  try {
+    return await readEngineMetronome();
+  } catch (err) {
+    throw new PluginError('ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+  }
+};
+
+const setMetronome: CoreHostHandler = async (call, [enabled]): Promise<PluginMetronomeState> => {
+  if (getCurrentCoreProject()?.id !== call.projectRef) throw new PluginError('NO_PROJECT', 'The metronome switch belongs to another project.');
+  try {
+    const state = await writeEngineMetronome(enabled);
+    DomainEventBus.getInstance().emit(makeDomainEvent('settings:changed', { key: METRONOME_SETTING_KEY }));
+    return state;
+  } catch (err) {
+    if (err instanceof MetronomeError) {
+      const code = err.code === 'INVALID_PARAMS'
+        ? 'VALIDATION_ERROR'
+        : err.code === 'METRONOME_UNAVAILABLE'
+          ? 'NOT_IMPLEMENTED'
+          : 'ENGINE_ERROR';
+      throw new PluginError(code, err.message);
+    }
+    throw new PluginError('ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+  }
+};
+
 /** The deck and transport host methods' core handlers. */
 export const CORE_DECK_HOST_HANDLERS: Readonly<Record<string, CoreHostHandler>> = {
   deckPlay,
   deckStop,
   getTransportState,
+  getMetronome,
+  setMetronome,
 };

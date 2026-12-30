@@ -2999,6 +2999,32 @@ export interface PluginHost {
    * @since SDK 2.3.0
    */
   clearRecordingInputClipIndicator(): Promise<void>;
+
+  /**
+   * Read the audio engine's metronome / click-track state.
+   * On Desktop, applies this computer's saved preference if the engine just started;
+   * on Web, reads the browser audio engine's persisted metronome state.
+   *
+   * @since SDK 3.26.0
+   */
+  getMetronome?(): Promise<PluginMetronomeState>;
+
+  /**
+   * Enable or disable the audio engine's metronome / click track, persisting the user's
+   * preference on this computer / browser (outside project undo history) and returning the
+   * engine's confirmed state.
+   *
+   * @since SDK 3.26.0
+   */
+  setMetronome?(enabled: boolean): Promise<PluginMetronomeState>;
+
+  /**
+   * Subscribe to metronome / click-track state changes (e.g. from CLI/agent `metronome_set`
+   * or engine restarts). Returns an unsubscribe callback.
+   *
+   * @since SDK 3.26.0
+   */
+  onMetronomeChange?(listener: () => void): UnsubscribeFn;
 }
 
 // ============================================================================
@@ -4402,6 +4428,20 @@ export interface RecordingTargetInfo {
    */
   canRecordSamplePerfect?: boolean;
   recordingCompatibilityReason?: string;
+}
+
+
+/**
+ * Engine metronome / click-track state exposed to recording plugins.
+ * @since SDK 3.26.0
+ */
+export interface PluginMetronomeState {
+  /** Whether the click track is currently enabled in the audio engine. False whenever `supported` is false. */
+  enabled: boolean;
+  /** Whether the active audio engine supports a metronome click. */
+  supported: boolean;
+  /** Human-readable explanation when `supported` is false. */
+  reason?: string;
 }
 
 /** A recording that ended by itself: `empty` when it left no file at all. `reason` is open: new ones may come. */

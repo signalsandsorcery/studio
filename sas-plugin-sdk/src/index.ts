@@ -176,6 +176,7 @@ export type {
   // Audio recording (since SDK 2.1.0)
   AudioInputDevice,
   RecordingTargetInfo,
+  PluginMetronomeState,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
   // Drum sampler (since SDK 1.2.0)
@@ -381,6 +382,15 @@ export * from './ensemble-core';
 
 export { useSceneState } from './hooks/useSceneState';
 export { useAnySolo } from './hooks/useAnySolo';
+export {
+  useMetronome,
+  METRONOME_UNSUPPORTED_REASON,
+  normalizeMetronomeState,
+  createMetronomeController,
+  type MetronomeSnapshot,
+  type MetronomeController,
+  type UseMetronomeResult,
+} from './hooks/useMetronome';
 export {
   useSoundHistory,
   type UseSoundHistoryResult,

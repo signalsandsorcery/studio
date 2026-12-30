@@ -287,6 +287,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['web-actions', "a scene's own meter on the page moves while the scene plays, and rests when the page lets it go @web", [
     'scene.acquireLevelStream', 'scene.releaseLevelStream',
   ]],
+  ['web-metronome', 'web-metronome: off by default, switched by the page API and by the button, kept across a reload', [
+    'pluginHost:setMetronome',
+  ]],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */

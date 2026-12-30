@@ -26,8 +26,6 @@ import { AnchorMixModal } from './AnchorMixModal';
 import type { AnchorMixPlan, AnchorMixSceneTrack } from '../../shared/types/anchor-mix.types';
 import { AccordionSection } from './AccordionSection';
 import { MasterStrip } from './MasterStrip';
-import { BrowserMetronomeToggle } from './BrowserMetronomeToggle';
-import { DesktopMetronomeToggle } from './DesktopMetronomeToggle';
 import { MasterFxDrawer } from './MasterFxDrawer';
 import { useMasterMonitor } from '../hooks/useMasterMonitor';
 import { useConnection } from '../contexts/ConnectionContext';
@@ -4007,6 +4005,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         <AccordionSection
           id="scenes"
           title={selectedSceneName ? `Scenes — ${selectedSceneName}` : 'Scenes'}
+          subtitle={(project?.scenes?.length ?? 0) > 1 ? `${project!.scenes!.length} scenes` : 'add & switch scenes'}
           isExpanded={isExpanded('scenes')}
           onToggle={(id) => toggleSection(id as AccordionSectionId)}
           testId="accordion-section-scenes"
@@ -4509,9 +4508,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       {/* Transport Bar - Play/Stop at bottom */}
       <div className="relative flex items-center h-12 px-4 border-t border-sas-border flex-shrink-0">
-        {/* The metronome button: Web's own (null on Electron), and Desktop's through the tools (null on Web) */}
-        <BrowserMetronomeToggle />
-        <DesktopMetronomeToggle />
         {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
             editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
         {/* Center: Play button (absolutely positioned for true centering; on a phone between its neighbours, which leave no room for that) */}
