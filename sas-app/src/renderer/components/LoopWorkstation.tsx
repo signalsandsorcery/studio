@@ -61,6 +61,7 @@ import { reportTrackLoadResult } from '../utils/audio-track-load-report';
 import { ChordProgressionBar } from './ChordProgressionBar';
 import { SorceryProgressBar } from './SorceryProgressBar';
 import { SceneTab } from './SceneTab';
+import { compileLabSceneGlyph, type CompiledLabGlyph } from '../glyphs/glyph-compiler';
 import { ImportSamplesButton } from './ImportSamplesButton';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
 import type { DbSample, DbSampleTrack } from '../../shared/types/sample-library.types';
@@ -1122,6 +1123,22 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSceneId, project?.tempo, isBulkGeneratingForCurrentScene, project?.scenes, project?.currentLoop?.tracks, bulkAddTracksByScene]);
+
+  // Compile deterministic Runepact Glyphs for every scene & transition (pure O(tracks + chords), 0 WebGL)
+  const sceneGlyphsById = useMemo((): Record<string, CompiledLabGlyph> => {
+    const scenes = project?.scenes ?? [];
+    if (scenes.length === 0) return {};
+    const allMidiTracks = project?.currentLoop?.tracks ?? [];
+    const sampleHints = sampleTracks.map(({ track, sample }) => ({
+      sceneId: track.sceneId ?? undefined,
+      label: `${sample.category ?? ''} ${track.displayName || sample.filename}`,
+    }));
+    const out: Record<string, CompiledLabGlyph> = {};
+    for (const sc of scenes) {
+      out[sc.id] = compileLabSceneGlyph(sc, allMidiTracks, audioTracks, scenes, sampleHints);
+    }
+    return out;
+  }, [project?.scenes, project?.currentLoop?.tracks, audioTracks, sampleTracks]);
 
   // ============================================
   // Sample Track Handlers
@@ -4063,6 +4080,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 onSceneLevelChange={sceneLevelState.setLevel}
                 sceneLevelsDisabled={sceneLevelState.support === 'no'}
                 sceneMeters={sceneMeters}
+                sceneGlyphs={sceneGlyphsById}
               />
           )}
         </AccordionSection>
@@ -4438,7 +4456,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         </div>{/* /non-Scenes wrapper (solo-mode overlay anchor) */}
       </div>{/* /accordion-container */}
 
-      {/* Scene Tab - shows selected scene above transport bar */}
+      {/* Scene Tab - shows selected scene + audio-priority live Glyph dock above transport bar */}
       {deckId && (
         <SceneTab
           variant={deckId === 'left' ? 'source' : 'target'}
@@ -4451,6 +4469,23 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
             : undefined}
           contractPrompt={synthSceneContext?.contractPrompt ?? undefined}
+          sceneGlyph={deckId === 'left' && effectiveSceneId ? (sceneGlyphsById[effectiveSceneId] ?? null) : null}
+          isPlaying={deckId ? (deckState?.isPlaying ?? false) : isPlaying}
+          playbackProgress={playbackProgress}
+          livePlaybackBarIndex={livePlaybackBarIndex}
+          levelSource={masterMonitor.levelSource}
+          audioPriorityBlocked={
+            freezeOperation.busy ||
+            freezingAll ||
+            freezingSceneId !== null ||
+            exportingSceneId !== null ||
+            renderLockState.blocksPlayback ||
+            isGeneratingContractForCurrentScene ||
+            isBulkGeneratingForCurrentScene ||
+            Boolean(deckState?.isPlayLoading) ||
+            Boolean(project.currentLoop?.tracks?.some((t) => t.ui?.generating)) ||
+            audioTracks.some((a) => a.ui?.generating)
+          }
         />
       )}
 

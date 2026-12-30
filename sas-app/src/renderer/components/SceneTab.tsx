@@ -1,4 +1,7 @@
 import React from 'react';
+import type { MasterLevelsSource } from '../hooks/master-levels-store';
+import type { CompiledLabGlyph } from '../glyphs/glyph-compiler';
+import { LabSceneGlyphDock } from '../glyphs/LabSceneGlyphDock';
 
 /**
  * Props for the SceneTab component
@@ -22,6 +25,18 @@ interface SceneTabProps {
   contractSummary?: string;
   /** Original generation prompt (e.g., "Funky Break Beats in Emin") shown under the scene name */
   contractPrompt?: string | null;
+  /** Compiled Runepact Glyph for the active scene (docked on the right edge) */
+  sceneGlyph?: CompiledLabGlyph | null;
+  /** Transport playback state for audio-priority Glyph motion */
+  isPlaying?: boolean;
+  /** Progress (0..1) within active scene loop */
+  playbackProgress?: number;
+  /** Live bar index within scene loop */
+  livePlaybackBarIndex?: number | null;
+  /** Passive S-296 master meter source (zero React re-renders, zero FFT) */
+  levelSource?: MasterLevelsSource;
+  /** True during recording, freezing, bouncing, render-lock, or track generation (instant 0 FPS yield) */
+  audioPriorityBlocked?: boolean;
 }
 
 /**
@@ -41,6 +56,12 @@ export const SceneTab: React.FC<SceneTabProps> = ({
   onGenerateContract,
   contractSummary,
   contractPrompt,
+  sceneGlyph,
+  isPlaying = false,
+  playbackProgress = 0,
+  livePlaybackBarIndex = null,
+  levelSource,
+  audioPriorityBlocked = false,
 }) => {
   // Source variant (left deck)
   if (variant === 'source') {
@@ -72,7 +93,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
     if (!hasContract && onGenerateContract) {
       return (
         <div
-          className="flex items-center h-8 px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0 cursor-pointer group"
+          className={`flex items-center ${sceneGlyph ? 'min-h-[2rem] py-1' : 'h-8'} px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0 cursor-pointer group`}
           data-testid={`${testIdPrefix}-source-contract-cta`}
           onClick={onGenerateContract}
           role="button"
@@ -87,6 +108,17 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           <span className="text-[10px] uppercase tracking-wider animate-cta-pulse">
             GENERATE A CONTRACT
           </span>
+          {sceneGlyph && (
+            <LabSceneGlyphDock
+              glyph={sceneGlyph}
+              isPlaying={isPlaying}
+              playbackProgress={playbackProgress}
+              livePlaybackBarIndex={livePlaybackBarIndex}
+              levelSource={levelSource}
+              audioPriorityBlocked={audioPriorityBlocked}
+              testIdPrefix={testIdPrefix}
+            />
+          )}
         </div>
       );
     }
@@ -129,6 +161,17 @@ export const SceneTab: React.FC<SceneTabProps> = ({
             </span>
           )}
         </div>
+        {sceneGlyph && (
+          <LabSceneGlyphDock
+            glyph={sceneGlyph}
+            isPlaying={isPlaying}
+            playbackProgress={playbackProgress}
+            livePlaybackBarIndex={livePlaybackBarIndex}
+            levelSource={levelSource}
+            audioPriorityBlocked={audioPriorityBlocked}
+            testIdPrefix={testIdPrefix}
+          />
+        )}
       </div>
     );
   }
@@ -159,6 +202,17 @@ export const SceneTab: React.FC<SceneTabProps> = ({
             </span>
           )}
         </div>
+        {sceneGlyph && (
+          <LabSceneGlyphDock
+            glyph={sceneGlyph}
+            isPlaying={isPlaying}
+            playbackProgress={playbackProgress}
+            livePlaybackBarIndex={livePlaybackBarIndex}
+            levelSource={levelSource}
+            audioPriorityBlocked={audioPriorityBlocked}
+            testIdPrefix={testIdPrefix}
+          />
+        )}
       </div>
     );
   }

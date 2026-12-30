@@ -11,10 +11,12 @@
  * - No auto-selection on scroll
  */
 
-import React, { useRef, useEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { Boxes, Download, Loader2, Snowflake } from 'lucide-react';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { Scene } from '../../music-engine/models/LoopProject';
+import { compileLabSceneGlyph, type CompiledLabGlyph } from '../glyphs/glyph-compiler';
+import { SceneCardGlyphBadge } from '../glyphs/SceneCardGlyphBadge';
 import { parseExtractedBpm, isExtractedBpmDifferent } from '../../shared/utils/bpm-display';
 import { SceneBarTrack } from './SceneBarTrack';
 import type { SceneLoopRange } from '../../shared/utils/scene-loop-range';
@@ -133,6 +135,8 @@ interface VerticalSceneNavigatorProps {
   sceneLevelsDisabled?: boolean;
   /** The cards' meters (each strip reads its own scene). */
   sceneMeters?: SceneMeterStore;
+  /** Optional pre-compiled Runepact Glyphs keyed by scene.id (includes track-layer detail). */
+  sceneGlyphs?: Record<string, CompiledLabGlyph>;
 }
 
 /**
@@ -243,6 +247,7 @@ export function VerticalSceneNavigator({
   onSceneLevelChange,
   sceneLevelsDisabled = false,
   sceneMeters,
+  sceneGlyphs,
 }: VerticalSceneNavigatorProps): React.ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const [centeredSceneId, setCenteredSceneId] = useState<string | null>(null);
@@ -350,6 +355,15 @@ export function VerticalSceneNavigator({
 
   // Sort scenes by position
   const sortedScenes = [...scenes].sort((a, b) => a.position - b.position);
+
+  // Fallback memoized Glyphs for standalone VerticalSceneNavigator mounts (0 WebGL, O(scenes))
+  const resolvedGlyphs = useMemo((): Record<string, CompiledLabGlyph> => {
+    const map: Record<string, CompiledLabGlyph> = {};
+    for (const sc of scenes) {
+      map[sc.id] = sceneGlyphs?.[sc.id] ?? compileLabSceneGlyph(sc, [], [], scenes);
+    }
+    return map;
+  }, [scenes, sceneGlyphs]);
 
   /**
    * Set up Intersection Observer to detect centered scene
@@ -516,6 +530,13 @@ export function VerticalSceneNavigator({
               }
             >
               <div className="scene-picker-item-content">
+                {resolvedGlyphs[scene.id] && (
+                  <SceneCardGlyphBadge
+                    glyph={resolvedGlyphs[scene.id]}
+                    isActive={isActive}
+                    testId={`${testIdPrefix}-glyph-badge-${scene.id}`}
+                  />
+                )}
                 <div className="flex flex-col flex-1 min-w-0">
                   {/* Top row: Editable display name - auto-sizes to fit content */}
                   <input
