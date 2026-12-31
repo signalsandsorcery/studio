@@ -44,7 +44,7 @@ test.describe('Android Chrome (Pixel 7) Web Lab regressions @mobile @web', () =>
         const [g0, g1] = reqObj.gapFrames;
         const silentGap = parsed.context.subarray(g0 * 4, g1 * 4).every((b) => b === 0);
         capturedTransitions.push({
-          request: parsed.request as Record<string, unknown>,
+          request: { ...parsed.request },
           contextLen: parsed.context.length,
           silentGap,
         });
