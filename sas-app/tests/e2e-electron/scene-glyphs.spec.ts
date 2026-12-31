@@ -140,10 +140,19 @@ test.describe('the 3D glyphs of the scenes', () => {
     await expect(page.getByTestId('left-deck-scene-tab-glyph-inspector')).toHaveCount(0);
     await page.waitForTimeout(500);
     const closed = await seen(page);
+    // Looked at again and again: each opening takes a context of its own, and none may wait for the garbage collector.
+    for (let i = 0; webgl && i < CARDS; i++) {
+      const { made } = await seen(page);
+      await page.getByTestId('left-deck-scene-tab-glyph-dock-btn').click();
+      await expect.poll(async () => (await seen(page)).made).toBeGreaterThan(made);
+      await page.getByTestId('left-deck-scene-tab-glyph-inspector-close').click();
+    }
+    await page.waitForTimeout(500);
+    const often = await seen(page);
     const devtools = await page.context().newCDPSession(page);
     await devtools.send('HeapProfiler.collectGarbage');
     const collected = await seen(page);
-    console.log('[glyphs]', JSON.stringify({ drawn, idle, open, playing, closed, collected, cards, dockPixels, inspector, inspectorDraws, still, drawsPlaying: playing.draws - started.draws, again, errors }, null, 1));
+    console.log('[glyphs]', JSON.stringify({ drawn, idle, open, playing, closed, often, collected, cards, dockPixels, inspector, inspectorDraws, still, drawsPlaying: playing.draws - started.draws, again, errors }, null, 1));
 
     if (webgl) expect.soft(drawn.draws, 'the cards were drawn by WebGL').toBeGreaterThan(CARDS);
     for (const [i, card] of cards.entries()) {
@@ -161,6 +170,8 @@ test.describe('the 3D glyphs of the scenes', () => {
     expect.soft(still.spread, 'its picture stands in while it plays').toBeGreaterThan(8);
     expect.soft(again, 'the inspector is live again after Stop').toBe(webgl);
     expect.soft(closed.live, 'contexts left after the inspector').toBe(0);
+    expect.soft(often.live, 'contexts left after opening it many times').toBe(0);
+    if (webgl && process.platform === 'win32') expect.soft(open.renderer, 'Windows draws through Direct3D').toContain('Direct3D');
     expect.soft(errors.filter(text => !text.includes('GL Driver Message (OpenGL, Performance') && /content security policy|webgl|shader|three|glyph|unhandled/i.test(text))).toEqual([]);
   });
 });
