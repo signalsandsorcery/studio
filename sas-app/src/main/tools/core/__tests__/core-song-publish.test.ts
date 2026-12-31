@@ -138,6 +138,20 @@ describe('publishing the open song', () => {
     expect([...site.values()]).toMatchObject([{ glyphs: null }]);
   });
 
+  it('of a song with more scenes than fit it carries the first Glyphs, whole and in order', async () => {
+    const scenes = Array.from({ length: 30 }, (_, i) => ({ id: `scene-${i}`, name: `\u00c9tude ${i}`, tracks: ['x'.repeat(900)] }));
+    jest.spyOn(sceneGlyphs, 'publishedCoreSceneGlyphs').mockResolvedValueOnce(scenes as never);
+    const said = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await publish()).toMatchObject({ ok: true });
+    const [{ glyphs }] = [...site.values()];
+    const sent = JSON.parse(decodeURIComponent(glyphs!)) as unknown[];
+    expect(sent).toEqual(scenes.slice(0, sent.length));
+    expect(glyphs!.length).toBeLessThanOrEqual(14_000);
+    expect(encodeURIComponent(JSON.stringify(scenes.slice(0, sent.length + 1))).length).toBeGreaterThan(14_000);
+    expect(said).toHaveBeenCalledWith(expect.stringContaining(`the last ${30 - sent.length} scenes`));
+    said.mockRestore();
+  });
+
   it('with a chosen transition the song has it', async () => {
     const list = await coreSongTransitions.list();
     if (!list.ok) throw Error(list.error);

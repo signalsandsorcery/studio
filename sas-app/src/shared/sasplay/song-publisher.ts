@@ -118,6 +118,21 @@ const together = (...notes: (string | false | undefined)[]): { userMessage?: str
   return said ? { userMessage: said } : {};
 };
 
+/** What a server takes as one header. A longer one may be refused, and the song with it. */
+const GLYPH_HEADER_LIMIT = 14_000;
+
+/** The Glyphs of the scenes as a header, from the first scene on: as many as fit, and how many are left out. */
+export function glyphHeader(glyphs: readonly unknown[]): { text: string; left: number } {
+  let text = '';
+  let taken = 0;
+  for (; taken < glyphs.length; taken++) {
+    const more = encodeURIComponent(JSON.stringify(glyphs.slice(0, taken + 1)));
+    if (more.length > GLYPH_HEADER_LIMIT) break;
+    text = more;
+  }
+  return { text, left: glyphs.length - taken };
+}
+
 export class SongPublisher implements SongPublishing {
   /** The list is read, changed and written by one at a time: two songs at once would lose one. */
   private lastChange: Promise<unknown> = Promise.resolve();
@@ -229,8 +244,8 @@ export class SongPublisher implements SongPublishing {
     // A header holds western letters only. Any other title is written right after.
     const title = wish.title ?? name;
     const plainTitle = /^[\x20-\x7e]*$/.test(title);
-    const glyphText = Array.isArray(sceneGlyphs) && sceneGlyphs.length > 0 ? encodeURIComponent(JSON.stringify(sceneGlyphs)) : '';
-    const hasGlyphHeader = Boolean(glyphText && glyphText.length <= 14_000);
+    const { text: glyphText, left } = glyphHeader(Array.isArray(sceneGlyphs) ? sceneGlyphs : []);
+    if (left > 0) console.warn(`[publish] the Glyphs of the last ${left} scenes do not fit, so the song goes without them`);
     let response: Response;
     try {
       response = await this.host.request('/v1/songs', {
@@ -239,7 +254,7 @@ export class SongPublisher implements SongPublishing {
           'Content-Type': 'application/vnd.sasplay',
           'X-Song-Visibility': wish.listed && plainTitle ? 'public' : 'unlisted',
           ...(plainTitle ? { 'X-Song-Title': title } : {}),
-          ...(hasGlyphHeader ? { 'X-Song-Glyphs': glyphText } : {}),
+          ...(glyphText ? { 'X-Song-Glyphs': glyphText } : {}),
         },
       });
     } catch (error) {
