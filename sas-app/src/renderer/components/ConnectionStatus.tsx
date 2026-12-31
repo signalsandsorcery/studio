@@ -5,6 +5,7 @@ import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
 import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { plainError } from '../../shared/plain-error';
+import { BUILT_IN_SYNTH_LIBRARY } from '../../shared/constants/built-in-synth';
 
 interface ConnectionStatusProps {
   onOpenAgentWorkflows?: () => void;
@@ -29,6 +30,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   } = useConnection();
   // A browser tab has no plug-ins, no installed parts and no port for an agent: it says nothing of them.
   const onWeb = isBrowserShimActive(window.electronAPI);
+  // With the built-in synth, Surge XT is only for the songs that were made with it: its absence is no fault.
+  const surgeOptional = presetsStatus.version === BUILT_IN_SYNTH_LIBRARY;
   const [showDetails, setShowDetails] = useState(false);
   const toolPortTaken = useToolPortNotice(showDetails);
   const [isFlashing, setIsFlashing] = useState(false);
@@ -229,6 +232,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <span className="text-xs text-yellow-500">Needs Scan</span>
                       </>
                     )
+                  ) : surgeOptional ? (
+                    <span className="text-xs text-sas-muted">Optional</span>
                   ) : (
                     <>
                       <AlertCircle className="h-3 w-3 text-yellow-500" />
@@ -237,6 +242,9 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   )}
                 </div>
               </div>
+              {surgeOptional && !surgeStatus.installed && (
+                <div className="text-xs text-sas-muted">Only songs made with Surge XT need it.</div>
+              )}
               {surgeStatus.installed && (
                 <>
                   {surgeStatus.loadable && surgeStatus.pluginName && (

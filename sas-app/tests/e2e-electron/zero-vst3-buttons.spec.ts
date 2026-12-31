@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/electron-fixture';
+import CliHttpHelper from './fixtures/http-helper';
 import { isolated } from './isolated-profile';
 import { allow, compose } from './tones';
 import { openPanel, tracks } from '../flows/studio-page';
@@ -34,9 +35,19 @@ test('every synth panel adds a track with the built-in synth, and nothing waits 
     await expect.configure({ soft: true }).poll(async () => (await tracks(page, owner)).length, { message: `${section}: tracks after ${label}`, timeout: 15_000 }).toBe(1);
     console.log(`[zero] ${section}:`, JSON.stringify(await tracks(page, owner)), JSON.stringify((await page.locator('[role="alert"], [role="status"]').allInnerTexts()).filter(Boolean)));
   }
-  console.log('[zero] Surge:', JSON.stringify(await page.evaluate(() => (window as unknown as { electronAPI: { setup: { checkSurgeXt(): Promise<unknown> } } }).electronAPI.setup.checkSurgeXt())));
+  const surge = await page.evaluate(() => (window as unknown as { electronAPI: { setup: { checkSurgeXt(): Promise<{ installed: boolean }> } } }).electronAPI.setup.checkSurgeXt());
+  console.log('[zero] Surge:', JSON.stringify(surge));
   console.log('[zero] pill:', await pill.innerText(), '|', await pill.getAttribute('title'));
   await page.screenshot({ path: info.outputPath('after.png') });
   await expect.soft(page.getByText(/Surge XT.*(not in its list|could not|wasn't found)|synth could not be loaded/i)).toHaveCount(0);
   expect.soft(await pill.getAttribute('title') ?? '', 'the synth is ready').not.toMatch(/synth/i);
+
+  // An agent gives an empty track its synth.
+  const agent = new CliHttpHelper();
+  const made = await agent.execute('dsl_track_create', { name: 'Empty', role: 'lead' });
+  expect.soft(await agent.execute('rack_set_instrument', { trackGuid: made.guid ?? made.changes?.trackId }), 'the synth of an empty track').toMatchObject({ success: true, changes: { pluginIndex: 0 } });
+
+  await pill.click();
+  if (!surge.installed) await expect(page.getByText('Only songs made with Surge XT need it.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('details.png') });
 });

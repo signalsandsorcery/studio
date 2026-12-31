@@ -3,7 +3,7 @@
  *
  * S-639 B2 (D-499 headless parity): tracks and instruments on a core project, through the registry, each step a
  * panel's routed host method (recorded): dsl_track_create → the role's panel's createTrack (empty, active scene only),
- * rack_set_instrument → loadSynthPlugin 'Surge XT', dsl_set_instrument_sampler → setTrackInstrumentSampler; the
+ * rack_set_instrument → loadSynthPlugin 'Simulacrum', dsl_set_instrument_sampler → setTrackInstrumentSampler; the
  * machine reads (list_instruments, CheckSurgeXTLoadable) run as they are. Never the music DB or the legacy engine.
  *
  * (The setup below is B1's.)
@@ -188,13 +188,13 @@ describe('dsl_track_create', () => {
 });
 
 describe('rack_set_instrument / dsl_set_instrument_sampler', () => {
-  it("loads Surge XT through the owning panel's loadSynthPlugin; the legacy reply (presetPath is a no-op)", async () => {
+  it("loads the built-in synth through the owning panel's loadSynthPlugin; the legacy reply (presetPath is a no-op)", async () => {
     mockHost.answer = () => 0;
     const r = await run('rack_set_instrument', { trackGuid: IDS.bass, presetPath: '/p/Sub.fxp' });
     expect(r).toMatchObject({ success: true, changes: { trackId: IDS.bass, pluginIndex: 0, presetApplied: false } });
     expect(r.message).toMatch(/presetPath="Sub.fxp" was accepted but is currently a no-op/);
-    expect(mockHost.calls).toEqual([{ pluginId: BASS, method: 'loadSynthPlugin', args: [IDS.bass, 'Surge XT'] }]);
-    mockHost.answer = () => new PluginError('PLUGIN_NOT_FOUND', 'Surge XT is not in the scan');
+    expect(mockHost.calls).toEqual([{ pluginId: BASS, method: 'loadSynthPlugin', args: [IDS.bass, 'Simulacrum'] }]);
+    mockHost.answer = () => new PluginError('PLUGIN_NOT_FOUND', 'the synth is not there');
     expect(await run('rack_set_instrument', { trackGuid: IDS.bass })).toMatchObject({ success: false, message: 'Failed to load instrument plugin' });
     expect(await run('rack_set_instrument', {})).toMatchObject({ success: false, message: 'Track identifier required' });
   });

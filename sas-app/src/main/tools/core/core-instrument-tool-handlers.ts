@@ -151,7 +151,7 @@ const rackSetInstrument: CoreInstrumentToolHandler = async (params) => {
   if (!owned.ok) return owned.fail;
   let pluginIndex: number;
   try {
-    pluginIndex = await invokeOwnerHost<number>(owned.owner, 'loadSynthPlugin', [t.trackId, 'Surge XT']);
+    pluginIndex = await invokeOwnerHost<number>(owned.owner, 'loadSynthPlugin', [t.trackId, 'Simulacrum']);
   } catch (err: unknown) {
     const msg = hostErrorText(err);
     return {
@@ -160,8 +160,8 @@ const rackSetInstrument: CoreInstrumentToolHandler = async (params) => {
       message: 'Failed to load instrument plugin',
       error: msg,
       suggestion:
-        'If you wanted a role-appropriate instrument (not a specific .fxp file), prefer `add_instrument` — it picks a Surge XT preset matching the track role and applies it correctly. Example: `sas add_instrument name="Bass" role="bass" prompt="walking bass"`.',
-      remediation: { category: 'engine_unreachable', reason: `Surge XT failed to load on track ${t.trackId}: ${msg}.`, fix: 'Use `add_instrument` for role-based preset selection (handles the load + preset apply chain), OR confirm Surge XT is installed and indexed.', cli: 'sas help add_instrument' },
+        'If you wanted a role-appropriate instrument (not a specific .fxp file), prefer `add_instrument` — it picks a preset matching the track role and applies it correctly. Example: `sas add_instrument name="Bass" role="bass" prompt="walking bass"`.',
+      remediation: { category: 'engine_unreachable', reason: `The built-in synth failed to load on track ${t.trackId}: ${msg}.`, fix: 'Use `add_instrument` for role-based preset selection (handles the load + preset apply chain).', cli: 'sas help add_instrument' },
     };
   }
   const base = presetPath.split('/').pop() ?? presetPath;
@@ -169,8 +169,8 @@ const rackSetInstrument: CoreInstrumentToolHandler = async (params) => {
     success: true,
     action,
     message: presetPath
-      ? `Loaded empty Surge XT shell on track ${t.trackId} (presetPath="${base}" was accepted but is currently a no-op — call setPluginState to apply preset state, or use add_instrument)`
-      : `Loaded empty Surge XT shell on track ${t.trackId} (no preset applied — use add_instrument for role-driven preset selection)`,
+      ? `Loaded the built-in synth (Simulacrum) on track ${t.trackId} (presetPath="${base}" was accepted but is currently a no-op — call setPluginState to apply preset state, or use add_instrument)`
+      : `Loaded the built-in synth (Simulacrum) on track ${t.trackId} (no preset applied — use add_instrument for role-driven preset selection)`,
     changes: { trackId: t.trackId, presetPath, pluginIndex, presetApplied: false },
   };
 };

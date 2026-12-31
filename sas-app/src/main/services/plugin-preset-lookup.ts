@@ -1,5 +1,5 @@
 /**
- * The preset lookups a plugin gets from its host (getRandomPreset, getPresetByName), on the app's Surge XT library.
+ * The preset lookups a plugin gets from its host (getRandomPreset, getPresetByName), on the app's preset library.
  *
  * The library files most categories by register ("Basses-Hi", "Basses-Low"), while getPresetCategories offers "Basses".
  * Both forms work here; the answer names the library's own category. `null` means that nothing matches. A library that
@@ -18,7 +18,7 @@ async function entriesOf(library: PresetLibrary, category: string): Promise<Arra
   try {
     all = await library.getCategories();
   } catch {
-    throw new PluginError('ENGINE_ERROR', 'The Surge XT preset library is not installed. Restart Studio to install it.', {
+    throw new PluginError('ENGINE_ERROR', 'The synth preset library is not installed. Restart Studio to install it.', {
       reason: 'PRESETS_NOT_INSTALLED',
     });
   }
