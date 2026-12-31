@@ -1328,6 +1328,19 @@ describe('AudioEngineManager', () => {
       expect(manager['recovering']).toBe(false);
     });
 
+    it('says that it starts, never that it is stopped, from the crash until it runs again', async () => {
+      const manager = await startRunningManager(async () => undefined);
+      const said = new Set<string>();
+      jest.useFakeTimers();
+      mockProcess!.emit('exit', null, 'SIGSEGV');
+      for (let i = 0; i < 30; i++) {
+        said.add(manager['lastStatus'].status);
+        await jest.advanceTimersByTimeAsync(100);
+      }
+      jest.useRealTimers();
+      expect([...said]).toEqual(['starting', 'running']);
+    });
+
     it('does NOT invoke the recovery handler on a clean exit (code 0)', async () => {
       const recovery = jest.fn(async (): Promise<void> => {});
       const manager = await startRunningManager(recovery);

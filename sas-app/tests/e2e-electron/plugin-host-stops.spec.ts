@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/electron-fixture';
+import { end } from './this-computer';
 import { apiReady, openPanel } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { compose, panel } from './tones';
@@ -25,7 +26,7 @@ test.describe('The plugin host stops while a scene plays', () => {
       for (const until = Date.now() + 600; Date.now() < until;) expect(await level(plugin, track)).toBeLessThanOrEqual(-60);
     };
     const sounds = () => heard(SYNTH, id, 30_000);
-    const kill = async () => process.kill((await engine('plugin.getHostState')).pid, 'SIGKILL'); // this profile's own host
+    const kill = async () => end((await engine('plugin.getHostState')).pid); // this profile's own host
 
     await page.reload(); // the panel lists the tracks made above
     await apiReady(page);
@@ -58,7 +59,7 @@ test.describe('The plugin host stops while a scene plays', () => {
     // Stopped again and again, the engine gives the host up: the row says so, and the project menu restarts it.
     await expect(async () => {
       const { pid, state } = await engine('plugin.getHostState');
-      if (pid) process.kill(pid, 'SIGKILL');
+      if (pid) end(pid);
       expect(state).toBe('down');
     }).toPass({ timeout: 60_000 });
     await expect(notice).toContainText('Plugin stopped');

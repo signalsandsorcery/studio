@@ -11,12 +11,13 @@ test.describe('The strip of a panel’s bus', () => {
 
   test('comes without pushing the tracks below it away from under the pointer', async ({ page, electronApp }, info) => {
     await compose(page, name => info.outputPath(name), [['synth', 480, 0.1]]);
-    // The bus is read slowly, so that the tracks are there before its strip.
+    // The bus is read only when the test says so: the tracks are there before its strip.
     await electronApp.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const read = new Promise<void>(resolve => { (globalThis as unknown as { readTheBus: () => void }).readTheBus = resolve; });
       const invoke = handlers.get('pluginHost:invoke')!;
       handlers.set('pluginHost:invoke', async (event, ...args) => {
-        if (args.includes('getPanelBusState')) await new Promise((later) => { setTimeout(later, 3000); });
+        if (args.includes('getPanelBusState')) await read;
         return invoke(event, ...args);
       });
     });
@@ -30,6 +31,7 @@ test.describe('The strip of a panel’s bus', () => {
     await expect(row).toBeVisible();
     const before = await below();
     expect(await strip.count(), 'measured while the bus is still read').toBe(0);
+    await electronApp.evaluate(() => (globalThis as unknown as { readTheBus: () => void }).readTheBus());
     await expect(strip).toBeVisible({ timeout: 10_000 });
     expect(await below()).toBeCloseTo(before, 0);
   });

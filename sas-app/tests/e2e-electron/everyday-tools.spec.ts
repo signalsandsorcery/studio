@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { userDataDirUnder } from '../../src/main/services/core-render-cache';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
+import { appFolder, needsRecording } from './this-computer';
 import { allow, compose, heard, panel, PARTS, pitchOf, play, reopen, settled, tone, tool, type Studio } from './tones';
 
 /** Tools a musician asks for now and then, on Desktop: judged by the sound, the files or the project, never by their own answer. */
@@ -71,6 +71,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
   });
 
   test('the input\'s clip light stays on after an overload until a tool clears it', async ({ page }, info) => {
+    needsRecording();
     await compose(page, name => info.outputPath(name), [['synth', 480, 0.9], ['bass', 480, 0.9]] as never);
     await enable(page, RECORDER);
     await tool(page, 'audio_set_input_device', { deviceId: 'simulated-input' });
@@ -93,7 +94,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
   test('the drum pack that came with Studio is put aside, not deleted', async ({ page, electronApp }) => {
     await compose(page, name => name, []);
     await allow(electronApp);
-    const root = join(userDataDirUnder(await electronApp.evaluate(() => String(process.env.HOME))), 'sample-packs');
+    const root = join(appFolder(), 'sample-packs');
     const pack = join(root, 'drums');
     expect(existsSync(pack), 'this profile has no pack of its own').toBe(false);
     mkdirSync(pack, { recursive: true });

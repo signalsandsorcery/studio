@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady, project, openPanel } from '../flows/studio-page';
-import { userDataDirUnder } from '../../src/main/services/core-render-cache';
 import { isolated } from './isolated-profile';
+import { appFolder, needsRecording } from './this-computer';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
 /** A take by tools alone on Desktop, from the input to the scene. The input is the engine's own silent output, simulated: a tone that plays is what it hears. */
@@ -71,6 +71,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
   test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; });
 
   test('the input is chosen and metered, a take is recorded, placed, heard and kept, and its recording is deleted', async ({ page, electronApp }, info) => {
+    needsRecording();
     await allow(electronApp);
     expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
     const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
@@ -108,7 +109,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     expect(Math.abs(alone - plain), 'the take alone, as loud as what it recorded').toBeLessThan(2);
 
     // A second one, not kept: it waits, is put down, and its sound leaves the disk.
-    const audio = join(userDataDirUnder(await electronApp.evaluate(() => String(process.env.HOME))), 'recordings/audio');
+    const audio = join(appFolder(), 'recordings/audio');
     const sounds = (sid: string) => existsSync(join(audio, sid)) ? readdirSync(join(audio, sid)).filter(name => name.endsWith('.wav')) : [];
     await tool(page, 'recording_start', { again: 1 });
     await page.waitForTimeout(3000);
@@ -172,6 +173,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
   });
 
   test('a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', async ({ page, electronApp }, info) => {
+    needsRecording();
     await allow(electronApp);
     expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
     const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
@@ -190,7 +192,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     const before = await waiting(page);
     const sessionId = String(sids(before).find(sid => !others.includes(sid)));
     // The store keeps its notes under the app's folder of this run's own home.
-    const notes = join(userDataDirUnder(await electronApp.evaluate(() => String(process.env.HOME))), 'recordings/meta');
+    const notes = join(appFolder(), 'recordings/meta');
     const files = () => readdirSync(notes, { recursive: true }).map(String).sort().map(name => `${name} ${statSync(join(notes, name)).size}`);
     const written = files();
     await tool(page, 'recording_store_resolve', { kind: 'compact' });

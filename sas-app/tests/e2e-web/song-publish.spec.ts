@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 import type { PublishedSceneGlyphRecipe } from '../../src/shared/glyphs/glyph-compiler';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { readSong, spoiled } from '../e2e-electron/player-file';
-import { asked, transition } from './helpers/pretended-services';
+import { asked, makeTransition, songSent } from './helpers/pretended-services';
 import { howMuch } from './helpers/song-by-ear';
 import { launchStudio } from './helpers/studio-harness';
 
@@ -36,7 +36,7 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
     expect(request.headers().authorization).toBe('Bearer generated-session');
     if (request.method() === 'POST') {
       if (refuse) return route.fulfill({ status: refuse.status, json: { error: refuse.error, message: 'no' } });
-      seen.songs.push({ headers: request.headers(), bytes: request.postDataBuffer() ?? Buffer.alloc(0) });
+      seen.songs.push(await songSent(route));
       return route.fulfill({ status: 201, json: { id: ID, state: 'checking' } });
     }
     if (request.method() === 'PATCH') seen.changes.push(request.postDataJSON());
@@ -49,8 +49,7 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
 }
 
 /** The service that makes transitions: each one is a tone between the scenes. */
-const transitionService = (page: Page): Promise<void> => page.route(/\/v1\/lyria\/transitions$/, (route) =>
-  route.fulfill({ json: transition(route.request().postDataBuffer()!).answer }));
+const transitionService = (page: Page): Promise<void> => page.route(/\/v1\/lyria\/transitions$/, async (route) => { await makeTransition(route); });
 
 const publishButton = (page: Page) => page.getByTestId('arrangement-publish');
 const wayToDrop = (page: Page) => page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
@@ -216,12 +215,11 @@ test('song-publish: without an account the page says what to do @web', async ({ 
 test('song-publish: a transition is made from the music on both sides, heard, chosen, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(240_000);
   const seen = await site(page);
-  const wishes: ReturnType<typeof transition>[] = [];
+  const wishes: Awaited<ReturnType<typeof makeTransition>>[] = [];
   let refuse = true;
-  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
+  await page.route(/\/v1\/lyria\/transitions$/, async (route) => {
     if (refuse) return route.fulfill({ status: 502, json: { detail: 'no' } });
-    wishes.push(transition(route.request().postDataBuffer()!, wishes.length ? 40 * 48 : undefined));
-    return route.fulfill({ json: wishes[wishes.length - 1].answer });
+    wishes.push(await makeTransition(route, wishes.length ? 40 * 48 : undefined));
   });
   await compose(page, webLabUrl, { plain: true });
   await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
@@ -276,9 +274,9 @@ test('song-publish: every way between the scenes gets its transition by command,
   test.setTimeout(240_000);
   const seen = await site(page);
   let made = 0;
-  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
+  await page.route(/\/v1\/lyria\/transitions$/, async (route) => {
     made += 1;
-    return route.fulfill({ json: transition(route.request().postDataBuffer()!, made * 5).answer });
+    await makeTransition(route, made * 5);
   });
   await compose(page, webLabUrl);
   const run = (name: string, params: object) => page.evaluate(async ([plugin, tool, given]) => {
@@ -309,12 +307,11 @@ test('song-publish: singing is not in what a transition is made from, and is in 
   const seen = await site(page);
   const VOICE = 82;
   const hertz = 440 * 2 ** ((VOICE - 69) / 12);
-  const bodies: Buffer[] = [];
+  const wishes: Awaited<ReturnType<typeof makeTransition>>[] = [];
   let refuse = true;
-  await page.route(/\/v1\/lyria\/transitions$/, (route) => {
-    bodies.push(route.request().postDataBuffer()!);
+  await page.route(/\/v1\/lyria\/transitions$/, async (route) => {
     if (refuse) return route.fulfill({ status: 422, json: { detail: 'Lyria declined this prompt (content filter)' } });
-    return route.fulfill({ json: transition(bodies.at(-1)!).answer });
+    wishes.push(await makeTransition(route));
   });
   await compose(page, webLabUrl, { plain: true, voice: VOICE });
   const place = wayToDrop(page);
@@ -325,8 +322,7 @@ test('song-publish: singing is not in what a transition is made from, and is in 
   refuse = false;
   await place.getByTestId('transition-make').click();
   await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
-  const { request, context } = transition(bodies[1]);
-  const { gapFrames: [, back] } = request as { gapFrames: [number, number] };
+  const [{ request: { gapFrames: [, back] }, context }] = wishes;
   const heard = Float32Array.from({ length: 96_000 }, (_, i) => context.readInt16LE((back + i) * 4) / 32768);
   const low = 440 * 2 ** ((45 - 69) / 12);
   expect(howMuch(heard, low, 48_000)).toBeGreaterThan(0.01);

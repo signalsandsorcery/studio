@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project, rows, standsStill, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
+import { appFolder } from './this-computer';
 import { compose, heard, master, panel, PARTS, play, reopen, silent, tone, tool } from './tones';
 
 /*
@@ -86,12 +86,9 @@ test.describe('The everyday work by hand in a disposable desktop profile', () =>
     expect(await panel(page, SYNTH, sceneId, 'getPluginTracks'), 'the copy is saved').toHaveLength(2);
   });
 
-  test('a loop of the library on this computer is listened to and stopped, and stays out of the scene', async ({ page, electronApp }) => {
+  test('a loop of the library on this computer is listened to and stopped, and stays out of the scene', async ({ page }) => {
     // The library is a folder; the one a musician downloads has nine hundred loops, this one has one.
-    const home = String(await electronApp.evaluate(() => process.env.HOME));
-    expect(home, 'the profile is not the one of this account').not.toBe(userInfo().homedir);
-    const library = join(home, 'Library', 'Application Support', 'signals-and-sorcery', 'sample-packs', 'loops');
-    test.skip(process.platform !== 'darwin', 'the folder is named for macOS');
+    const library = join(appFolder(), 'sample-packs', 'loops');
     expect(existsSync(library), 'an empty profile').toBe(false);
     try {
       mkdirSync(join(library, '120'), { recursive: true });

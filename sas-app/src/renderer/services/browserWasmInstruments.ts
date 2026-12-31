@@ -1590,7 +1590,11 @@ export async function fetchWasmInstrumentPresetData(
   if (!spec) {
     throw new Error(`Unknown Wasm instrument preset prefix: ${presetId}`);
   }
-  const cat = loadedCatalogs.get(spec.id);
+  let cat = loadedCatalogs.get(spec.id);
+  if (!cat) {
+    await initWasmInstrumentCatalogs(opts?.fetch);
+    cat = loadedCatalogs.get(spec.id);
+  }
   if (!cat) {
     throw new Error(`${spec.name} preset catalog is not loaded.`);
   }

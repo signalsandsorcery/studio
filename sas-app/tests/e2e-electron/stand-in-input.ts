@@ -1,4 +1,5 @@
 import type { ElectronApplication } from '@playwright/test';
+import { needsRecording } from './this-computer';
 
 /**
  * A stand-in for the engine's recording: the test machines have no input, and the engine opens one only beside a real
@@ -20,7 +21,9 @@ export interface StandIn { calls: string[]; opened: string[]; closed: number; se
  */
 export interface Hearing { slow?: number; clicks?: boolean; loop?: { from: number; length: number }; tellsPlace?: boolean }
 
-export const standInInput = (app: ElectronApplication, folder: string, hearing: Hearing = {}): Promise<void> => app.evaluate((_electron, [dir, { slow = 0, clicks = false, loop = { from: 0, length: 2 }, tellsPlace = false }]) => {
+export const standInInput = (app: ElectronApplication, folder: string, hearing: Hearing = {}): Promise<void> => {
+  needsRecording();
+  return app.evaluate((_electron, [dir, { slow = 0, clicks = false, loop = { from: 0, length: 2 }, tellsPlace = false }]) => {
   type Message = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown };
   type Session = { sid: string; state: string; from: number; chunks: Map<number, { filePath: string; durationMs: number }> };
   const { Socket } = process.getBuiltinModule('node:net'), fs = process.getBuiltinModule('node:fs'), { join } = process.getBuiltinModule('node:path');
@@ -172,6 +175,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
     return (emit as (...every: unknown[]) => boolean).call(this, event, ...all);
   } as typeof emit;
 }, [folder, hearing] as const);
+};
 
 /** The engine ends the running take by itself, as when the input is unplugged. `empty`: before its first sound. */
 export const endTake = (app: ElectronApplication, why: string, empty = false): Promise<void> => app.evaluate((_electron, [cause, nothing]) => (globalThis as unknown as { endTake(why: string, empty: boolean): void }).endTake(cause, nothing), [why, empty] as const);

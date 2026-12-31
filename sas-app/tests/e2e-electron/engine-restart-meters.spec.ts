@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
+import { enginePid } from './engine-call';
 import { project, SYNTH } from '../flows/studio-page';
-import { enginePid, signalEngine } from './engine-call';
 import { isolated } from './isolated-profile';
+import { end } from './this-computer';
 import { compose, master, panel, PARTS } from './tones';
 
 /** Whether the arrangement's meters tell a level of the track within the time. */
@@ -34,7 +35,9 @@ test.describe('The audio engine is ended by force', () => {
     await expect(play).toHaveText('Stop');
     expect(await metered(page, track, 10_000), 'the meters before').toBe(true);
 
-    const pid = signalEngine('SIGKILL');
+    const pid = enginePid();
+    expect(pid).toBeGreaterThan(1);
+    end(pid);
     await expect(page.getByText('Press Play to continue.')).toBeVisible({ timeout: 40_000 });
     expect(enginePid()).not.toBe(pid);
     await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');

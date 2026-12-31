@@ -179,6 +179,19 @@ describe('S-182: every auto-restart reopens the project', () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it('the health timer leaves an engine on its way back as starting, and calls one that is gone stopped', async () => {
+    const { m } = managerWith({ alive: true, messageThreadStallMs: null, pendingRequests: null });
+    const internals = m as unknown as { process: unknown; lastStatus: { status: string } };
+    internals.process = null;
+    internals.lastStatus = { status: 'starting' };
+    runHealthCheck(m);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(internals.lastStatus.status).toBe('starting');
+    internals.lastStatus = { status: 'running' };
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(internals.lastStatus.status).toBe('stopped');
+  });
+
   it('two failures then a pong: no restart, nothing armed', async () => {
     const ping: Ping = { alive: false, messageThreadStallMs: null, pendingRequests: null };
     const { m, stop } = managerWith(ping);

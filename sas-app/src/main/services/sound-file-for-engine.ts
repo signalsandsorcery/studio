@@ -76,6 +76,13 @@ export async function soundFileForEngine(file: string): Promise<string> {
 const PATHS = ['filePath', 'samplePath'] as const;
 const SOUND_CALLS: ReadonlySet<string> = new Set(['audio.import', 'audio.addClip', 'sampler.setSingleSound', 'sampler.setMultiZone']);
 
+/** The sound files that an engine call names. */
+export function soundFilesOf(method: string, params: Record<string, unknown>): string[] {
+  if (!SOUND_CALLS.has(method)) return [];
+  const zones = Array.isArray(params.zones) ? (params.zones as Array<Record<string, unknown>>) : [];
+  return [params, ...zones].flatMap((one) => PATHS.map((key) => one[key])).filter((file): file is string => typeof file === 'string');
+}
+
 /** The parameters of an engine call, with every sound file in them as the engine reads it. */
 export async function withEngineSounds(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!SOUND_CALLS.has(method)) return params;

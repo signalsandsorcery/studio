@@ -17,6 +17,8 @@ import {
 import { auditionSurgePreset, createSurgeVoice } from './browserSurgeSynth';
 import {
   getWasmPresetById,
+  initWasmInstrumentCatalogs,
+  instrumentIdFromPresetId,
   isWasmInstrumentLoaded,
   isWasmInstrumentPresetId,
   unwrapPlayablePresetId,
@@ -341,7 +343,15 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset, id
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
-  const id = await findSound(track);
+  const candidatePreset = unwrapPlayablePresetId(track.presetId) ?? track.presetId;
+  if (candidatePreset && isWasmInstrumentPresetId(candidatePreset)) {
+    const instId = instrumentIdFromPresetId(candidatePreset);
+    if (instId && !isWasmInstrumentLoaded(instId)) {
+      await initWasmInstrumentCatalogs();
+    }
+  }
+  const rawId = await findSound(track);
+  const id = unwrapPlayablePresetId(rawId) ?? rawId;
   if (id && isWasmInstrumentPresetId(id)) {
     return { synth: undefined, surgePresetId: undefined, wasmPresetId: id, drums: false, zones: [] };
   }

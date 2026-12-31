@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
-import { coreDataDirUnder } from '../../src/main/services/core-render-cache';
 import { isolatedWithPlugins } from './isolated-profile';
+import { engineFolder } from './this-computer';
 import { compose, heard, panel, play, reopen, silent, tool } from './tones';
 
 /** The engine's lists of the plug-ins on this computer, in this disposable home: emptied, as if none were installed. */
 const emptyTheLists = (): void => {
-  const folder = coreDataDirUnder(process.env.HOME!);
+  const folder = engineFolder('lists');
   const lists = readdirSync(folder).filter((name) => /^plugin-scan.*\.json$/.test(name));
   expect(lists.length, 'the engine kept its lists').toBeGreaterThan(0);
   for (const name of lists) {

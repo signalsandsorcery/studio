@@ -254,10 +254,11 @@ export class BrowserAudioEngine {
     this.createAudioContext = createAudioContext;
     this.samplers.onSoundsLoaded = () => this.refreshTransport();
   }
+  private meterSplitter: ChannelSplitterNode | null = null;
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
-  private bufL: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
-  private bufR: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
+  private bufL: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
+  private bufR: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
   private noiseBuffer: AudioBuffer | null = null;
 
   private playing = false;
@@ -304,6 +305,7 @@ export class BrowserAudioEngine {
       this.masterPan = null;
       this.masterGain = null;
       this.masterOutTap = null;
+      this.meterSplitter = null;
       this.analyserL = null;
       this.analyserR = null;
       this.noiseBuffer = null;
@@ -337,10 +339,11 @@ export class BrowserAudioEngine {
       // master insert both hosts run, so it is in the export too.
 
       const splitter = this.ctx.createChannelSplitter(2);
+      this.meterSplitter = splitter;
       this.analyserL = this.ctx.createAnalyser();
       this.analyserR = this.ctx.createAnalyser();
-      this.analyserL.fftSize = 256;
-      this.analyserR.fftSize = 256;
+      this.analyserL.fftSize = 2048;
+      this.analyserR.fftSize = 2048;
       this.bufL = new Float32Array(new ArrayBuffer(this.analyserL.fftSize * 4));
       this.bufR = new Float32Array(new ArrayBuffer(this.analyserR.fftSize * 4));
 
@@ -419,6 +422,7 @@ export class BrowserAudioEngine {
     this.masterPan = null;
     this.masterGain = null;
     this.masterOutTap = null;
+    this.meterSplitter = null;
     this.analyserL = null;
     this.analyserR = null;
     this.noiseBuffer = null;

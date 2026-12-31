@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { needsRecording } from './this-computer';
 import { compose, PARTS, play, tool, type Studio } from './tones';
 
 /**
@@ -17,6 +18,7 @@ test.describe('Calibrate', () => {
   test.afterAll(() => { if (asked === undefined) delete process.env.SAS_ENGINE_SIMULATED_INPUT; else process.env.SAS_ENGINE_SIMULATED_INPUT = asked; });
 
   test('measures the way from the output to the input to the frame, saves it, and refuses while music plays', async ({ page }, info) => {
+    needsRecording();
     await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const saved = () => page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.getRecordingLatencyOffset());
     expect(await page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.setInput('simulated-input'))).toMatchObject({ success: true });

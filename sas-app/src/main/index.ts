@@ -1,6 +1,7 @@
 import './packaged-smoke-bootstrap';
 import { StartupFailureBoundary } from './services/startup-failure-boundary';
 import { storeBeforeQuit } from './services/store-before-quit';
+import { outliveBrokenOutput } from './broken-output';
 import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, powerMonitor } from 'electron';
 import path from 'path';
 import * as dns from 'dns';
@@ -165,6 +166,7 @@ export function getConnectionManager(): ConnectionManager | null {
 }
 
 // Set up crash handlers
+outliveBrokenOutput();
 process.on('uncaughtException', (error) => {
   crashLogger.logCrash('Uncaught Exception', error);
   logger.error('Uncaught Exception', error, 'Main');

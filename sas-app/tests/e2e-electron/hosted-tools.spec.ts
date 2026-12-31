@@ -6,6 +6,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
+import { end } from './this-computer';
 import { scanned, soundsAreHere, windowsOf } from './plugins';
 import { compose, heard, panel, PARTS, play, reopen, tool } from './tones';
 
@@ -65,7 +66,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     // This profile's own host.
     for (let times = 0; times < 2; times++) {
       const { pid } = await engine('plugin.getHostState');
-      process.kill(pid, 'SIGKILL');
+      end(pid);
       await expect.poll(async () => { const now = await engine('plugin.getHostState'); return now.state === 'up' && now.pid !== pid; }, { timeout: 15_000, intervals: [50] }).toBe(true);
       await page.waitForTimeout(700); // the plug-in is loaded again
     }

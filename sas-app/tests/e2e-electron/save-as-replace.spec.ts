@@ -18,7 +18,36 @@ const EXT = '.sasproject';
 test.describe('Save As onto an existing project in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
 
+  // Two folders change places in one step, or nothing is replaced. Windows has no such step, so there the engine refuses.
+  test('on Windows a project is not replaced: it says so, and both songs are as they were', async ({ page, electronApp }, info) => {
+    test.skip(process.platform !== 'win32', 'Replacing works here');
+    const root = await mkdtemp(info.outputPath('replace-'));
+    expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject())).success).toBe(true);
+    const saveAs = async (name: string) => {
+      await electronApp.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, path.join(root, name + EXT));
+      return page.evaluate(async () => {
+        const api = (window as unknown as { electronAPI: {
+          projectBinding: { getCurrentProject(): Promise<{ project: { id: string; path: string } }> };
+          binding: { saveProjectAs(id: string): Promise<{ success: boolean; error?: string }> };
+        } }).electronAPI;
+        const answer = await api.binding.saveProjectAs((await api.projectBinding.getCurrentProject()).project.id);
+        return { ...answer, open: (await api.projectBinding.getCurrentProject()).project.path };
+      });
+    };
+    const stored = async () => Promise.all(['First', 'Second'].map(name => readFile(path.join(root, name + EXT, 'project.json'), 'utf8')));
+    expect(await saveAs('First')).toMatchObject({ success: true });
+    expect(await saveAs('Second')).toMatchObject({ success: true });
+    const before = await stored();
+    const refused = await saveAs('First');
+    expect(refused).toMatchObject({ success: false, open: path.join(root, 'Second' + EXT) });
+    expect(refused.error).toMatch(/nothing was changed\. Choose another name/);
+    expect(await stored()).toEqual(before);
+    expect((await readdir(root)).sort()).toEqual(['First' + EXT, 'Second' + EXT]);
+    expect(await saveAs('Third'), 'another name is taken').toMatchObject({ success: true, open: path.join(root, 'Third' + EXT) });
+  });
+
   test('replaces only a name the user confirmed, asks in the extension gap, and a tool call says replace itself', async ({ page, electronApp }, info) => {
+    test.skip(process.platform === 'win32', 'Windows cannot swap two folders in one step');
     const root = await mkdtemp(info.outputPath('replace-'));
     const made = await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject());
     expect(made.success).toBe(true);

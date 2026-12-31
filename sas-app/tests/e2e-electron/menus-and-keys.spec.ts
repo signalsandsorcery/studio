@@ -4,15 +4,16 @@ import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studi
 import { arrangement, arrangeSong, box } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { MAC, MOD, WINDOWS } from './this-computer';
 import { choose, compose, heard, master, panel, PARTS, silent, tool } from './tones';
 
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
-/** What macOS does by itself; Studio only names it. */
-const BY_THE_SYSTEM = ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
+/** What the system does by itself; Studio only names it. */
+const BY_THE_SYSTEM = !MAC ? [WINDOWS ? 'Exit' : 'Quit', 'Minimize', 'Zoom', 'Close', 'Toggle Full Screen'] : ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
   'Close Window', 'Minimize', 'Toggle Full Screen'] // window-entries.spec.ts chooses these three
-const HERE = ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
-  'Stop Recording', // recorder.spec.ts presses it
+const HERE = ['Export Song for the Player…', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
+  ...(WINDOWS ? [] : ['Stop Recording']), // recorder.spec.ts presses it
   'Reload', 'Force Reload', 'Toggle Developer Tools', 'Actual Size', 'Zoom In', 'Zoom Out'];
 
 const windowIs = (app: ElectronApplication, what: 'isVisible' | 'isMinimized' | 'isFullScreen'): Promise<boolean> =>
@@ -61,6 +62,11 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     const pane = page.getByTestId('arrangement-pane');
     const sections = pane.locator('[data-sas-part="instance"]');
     await expect(sections).toHaveCount(2);
+    // The one entry of the File menu that is Studio's own: the export with the song for the player ticked, and nothing begun.
+    await choose(electronApp, 'Export Song for the Player…');
+    await expect(page.getByTestId('export-song')).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('export-song')).toHaveCount(0);
     await standsStill(sections.last());
     const press = async (which: 'first' | 'last') => { const b = await box(sections[which]()); await page.mouse.click(b.x + b.width / 4, b.y + b.height / 2); };
     type Doc = Awaited<ReturnType<typeof arrangement>>;
@@ -161,6 +167,13 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
 
     await page.getByTestId('deck-play-button').first().click();
     await expect.poll(() => master(page)).toBeGreaterThan(-40);
+    if (!MAC) { // the window is the app: closing it ends Studio
+      await tool(page, 'project_save', {});
+      const app = electronApp.process();
+      await itself('close').catch(() => undefined);
+      await expect.poll(() => app.exitCode, { timeout: 30_000, message: 'Studio ends' }).toBe(0);
+      return;
+    }
     await itself('close');
     await expect.poll(() => windowIs(electronApp, 'isVisible')).toBe(false);
     await page.waitForTimeout(300);
@@ -173,19 +186,20 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
   test('every key that Studio lists does what the list says', async ({ page, electronApp }, info) => {
     const { ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await openPanel(page, 'synths');
-    await page.keyboard.press('ControlOrMeta+/');
+    await page.keyboard.press(`${MOD}+/`);
     const help = page.getByTestId('keyboard-shortcuts');
     await expect(help).toBeVisible();
     // The keys of an editor stand in a section of their own; the editors' own page tests press them.
     const editor = (name: string) => help.getByRole('region', { name }).locator('kbd').allTextContents();
-    expect(await editor('In the piano roll')).toEqual(['← → ↑ ↓', '⇧ ↑ ↓', 'Enter', '⌥ ← → ↑ ↓', '⇧ ← →']);
-    expect(await editor('In the Arranger')).toEqual(['← →', '⇧ ← →', 'Home End', '⌥ ← →', 'F2', 'Delete']);
+    expect(await editor('In the piano roll')).toEqual(['← → ↑ ↓', '⇧ ↑ ↓', 'Enter', `${MAC ? '⌥' : 'Alt'} ← → ↑ ↓`, '⇧ ← →']);
+    expect(await editor('In the Arranger')).toEqual(['← →', '⇧ ← →', 'Home End', `${MAC ? '⌥' : 'Alt'} ← →`, 'F2', 'Delete']);
     const listed = (await help.locator('kbd').allTextContents()).slice(0, -12); // those eleven, and the sentence under the list
-    expect(listed).toEqual(['⌘,', '⌘/', '⌘⇧R', '⌘S', '⌘⇧S', '⌘O', '⌘Z', '⌘⇧Z', 'Esc', '⌘⌥↑ ⌘⌥↓', 'Space', 'Space Space']);
+    expect(listed).toEqual(MAC ? ['⌘,', '⌘/', '⌘⇧R', '⌘S', '⌘⇧S', '⌘O', '⌘Z', '⌘⇧Z', 'Esc', '⌘⌥↑ ⌘⌥↓', 'Space', 'Space Space']
+      : ['Ctrl+,', 'Ctrl+/', 'Ctrl+⇧+R', 'Ctrl+S', 'Ctrl+⇧+S', 'Ctrl+O', 'Ctrl+Z', 'Ctrl+⇧+Z', 'Esc', 'Ctrl+Alt+↑ Ctrl+Alt+↓', 'Space', 'Space Space']);
     await page.keyboard.press('Escape');
     await expect(help, 'Esc closes').toHaveCount(0);
 
-    await page.keyboard.press('ControlOrMeta+,');
+    await page.keyboard.press(`${MOD}+,`);
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
@@ -193,14 +207,14 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     const mute = page.locator(`[data-track-id="${ids[0]}"]`).getByTestId('sdk-mute-button').first();
     await mute.click();
     await expect(mute).toHaveAttribute('title', 'Unmute track');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${MOD}+z`);
     await expect(mute).toHaveAttribute('title', 'Mute track');
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press(`${MOD}+Shift+z`);
     await expect(mute).toHaveAttribute('title', 'Unmute track');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${MOD}+z`);
     await expect(mute).toHaveAttribute('title', 'Mute track');
 
-    await page.keyboard.press('ControlOrMeta+s');
+    await page.keyboard.press(`${MOD}+s`);
     await expect(page.getByText('Project Saved').first()).toBeVisible();
     const { path } = await project(page) as unknown as { path: string };
     const copy = info.outputPath('Copy.sasproject');
@@ -209,10 +223,10 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [first] })) as typeof dialog.showOpenDialog;
     }, [copy, path] as const);
     const bound = async () => ((await project(page).catch(() => null)) as { path?: string } | null)?.path;
-    await page.keyboard.press('ControlOrMeta+Shift+s');
+    await page.keyboard.press(`${MOD}+Shift+s`);
     await expect.poll(bound, 'Save As goes on in the copy').toBe(copy);
     expect(existsSync(copy)).toBe(true);
-    await page.keyboard.press('ControlOrMeta+o');
+    await page.keyboard.press(`${MOD}+o`);
     await expect.poll(bound, 'Open').toBe(path);
 
     await page.keyboard.press('Space');
@@ -224,13 +238,13 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     const arranger = page.getByTestId('workstation-row-arrangement');
     const height = async () => Math.round((await box(arranger)).height);
     const low = await height();
-    await page.keyboard.press('ControlOrMeta+Alt+ArrowUp');
+    await page.keyboard.press(`${MOD}+Alt+ArrowUp`);
     await expect.poll(height, 'the Arranger grows').toBeGreaterThan(low);
-    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+    await page.keyboard.press(`${MOD}+Alt+ArrowDown`);
     await expect.poll(height, 'and shrinks').toBe(low);
 
     // Last: the connection is made again, and the song still plays.
-    await page.keyboard.press('ControlOrMeta+Shift+r');
+    await page.keyboard.press(`${MOD}+Shift+r`);
     await page.waitForTimeout(1_000);
     await tool(page, 'dsl_play', { nonce: Math.random() });
     await expect.poll(() => master(page)).toBeGreaterThan(-40);

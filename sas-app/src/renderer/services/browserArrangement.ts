@@ -108,7 +108,8 @@ const [RENEW_MS, RENEW_TRIES] = [150, 3];
 const MOST_LEFT = 4;
 
 export function copyArrangement(doc: ArrangementDoc, projectId: string): ArrangementDoc {
-  return { ...doc, projectId, id: asArrangementId(crypto.randomUUID()) };
+  const isAuto = String(doc.id).startsWith('auto-');
+  return { ...doc, projectId, id: asArrangementId(isAuto ? `auto-${projectId}` : crypto.randomUUID()) };
 }
 
 class BrowserArrangement {
@@ -232,7 +233,29 @@ class BrowserArrangement {
     const catalog = catalogOf(state);
     const autoId = `auto-${state.projectId}`;
     const existing = state.arrangement;
-    if (existing && (existing.id !== autoId || state.arrangementEdited === true || this.past.length > 0)) {
+    let hasOrphanedRefs = false;
+    if (existing) {
+      try {
+        const trackSceneById = new Map(catalog.tracks.map((t) => [String(t.id), String(t.homeSceneId)]));
+        const geo = planGeometry(lowerLiteral(existing, catalog), catalog, { bpm: 60, sampleRate: 48_000 });
+        hasOrphanedRefs = geo.layers.some(
+          (layer) => !layer.trackId || trackSceneById.get(String(layer.trackId)) !== String(layer.sceneId),
+        );
+      } catch {
+        hasOrphanedRefs = true;
+      }
+    }
+    // Prior copyArrangement() stamped a v4 UUID when rehoming/Save-As copied an auto-<oldId> arrangement.
+    // Heal unedited v4-UUID copies and any arrangement referencing deleted Compose tracks/scenes, while keeping explicit custom arrangements intact.
+    const isLegacyCopiedAuto = Boolean(
+      existing && state.arrangementEdited !== true && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(existing.id)),
+    );
+    if (
+      existing
+      && !hasOrphanedRefs
+      && !isLegacyCopiedAuto
+      && (existing.id !== autoId || state.arrangementEdited === true || this.past.length > 0)
+    ) {
       return ok(state);
     }
     if (catalog.scenes.length === 0) {
@@ -248,10 +271,14 @@ class BrowserArrangement {
         arrangementId: asArrangementId(autoId),
         name: this.host.songName() || 'Song',
       });
-      if (existing && JSON.stringify(existing) === JSON.stringify(wanted)) {
+      if (existing && !hasOrphanedRefs && JSON.stringify(existing) === JSON.stringify(wanted)) {
         return ok(state);
       }
-      const next: BrowserProjectState = { ...state, arrangement: wanted };
+      const next: BrowserProjectState = {
+        ...state,
+        arrangement: wanted,
+        ...(hasOrphanedRefs ? { arrangementEdited: undefined } : {}),
+      };
       const saved = saveProjectState(next);
       if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
       return ok(next);

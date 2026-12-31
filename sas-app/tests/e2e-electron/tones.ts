@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
+import { needsRecording } from './this-computer';
 import { apiReady, project } from '../flows/studio-page';
 import { FlacFileWriter } from '../../src/main/services/arranger/flac-encoder';
 
@@ -48,6 +49,7 @@ export async function panel(page: Page, plugin: string, sceneId: string, method:
 
 /** The Recorder on, with the engine's own simulated input chosen as in Settings (engine-profile.ts says how it is asked for). */
 export const recordTheEngine = async (page: Page): Promise<void> => {
+  needsRecording();
   const answers = await page.evaluate(async () => {
     const api = (window as unknown as { electronAPI: {
       pluginManager: { setEnabled(id: string, on: boolean): Promise<{ success: boolean }> };

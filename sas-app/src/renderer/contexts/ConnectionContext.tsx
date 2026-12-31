@@ -499,6 +499,9 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
   // (red team NITs 1-2: through a suspended tick, and when a read changes nothing).
   useEngineStatusRecheck(audioEngineStatus.status, refreshAudioEngineStatus, shouldSuspendPollingRef);
 
+  // A project that was just loaded came from an engine that runs: Play must not wait for the next read to be allowed.
+  useEffect(() => window.electronAPI?.engine?.onProjectLoaded(() => { void refreshAudioEngineStatus(); }), [refreshAudioEngineStatus]);
+
   // Check sample library installation status (deep check: flag + DB)
   const refreshSampleLibraryStatus = useCallback(async () => {
     try {

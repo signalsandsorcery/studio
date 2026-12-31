@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project } from '../flows/studio-page';
-import { userDataDirUnder } from '../../src/main/services/core-render-cache';
+import { appFolder, WINDOWS } from './this-computer';
 import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
@@ -170,10 +170,10 @@ test.describe('The Recorder with the engine\'s own recording', () => {
 
 /** The place for recordings is a small volume of its own, made for this test in its own home folder. */
 test.describe('The Recorder with little free disk space', () => {
-  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.skip(!isolated || WINDOWS, 'Dedicated isolated native runner on macOS or Linux required: Windows makes a small disk only for an administrator');
   test.setTimeout(90_000);
   const home = process.env.HOME ?? '';
-  const place = join(userDataDirUnder(home), 'recordings');
+  const place = isolated ? join(appFolder(), 'recordings') : '';
   let small: ReturnType<typeof smallDisk> | undefined;
   test.beforeAll(() => {
     if (process.env.CFFIXED_USER_HOME !== home) throw new Error('not a disposable home');

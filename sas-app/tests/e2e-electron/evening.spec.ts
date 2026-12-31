@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { openPanel, project, SYNTH } from '../flows/studio-page';
-import { LSOF } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { processes, type Process } from './this-computer';
 import { allow, compose, heard, panel, PARTS, play, readWav, settled, tool, type Studio } from './tones';
 
 /**
@@ -14,21 +13,7 @@ import { allow, compose, heard, panel, PARTS, play, readWav, settled, tool, type
  */
 const MINUTES = Number(process.env.EVENING_MINUTES ?? 2);
 
-type Process = { kind: string; pid: number; mb: number; cpuSeconds: number; handles: number };
-/** The app and every process under it. */
-function processes(root: number): Process[] {
-  const all = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,rss=,time=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
-    .map(line => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+([\d:.]+)\s+(.*)$/.exec(line)).filter(match => match !== null)
-    .map(([, pid, parent, rss, time, command]) => ({ pid: Number(pid), parent: Number(parent), mb: Number(rss) / 1024, cpuSeconds: time!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0), command: command! }));
-  const mine = new Set([root]);
-  for (let before = 0; before !== mine.size;) { before = mine.size; for (const one of all) if (mine.has(one.parent)) mine.add(one.pid); }
-  return all.filter(({ pid, command }) => mine.has(pid) && !/^\S*\/(ps|lsof) /.test(command)).map(({ pid, mb, cpuSeconds, command }) => {
-    let handles = 0;
-    try { handles = execFileSync(LSOF, ['-n', '-P', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').length - 2; } catch { /* it is gone */ }
-    const kind = pid === root ? 'main' : /--type=([\w-]+)/.exec(command)?.[1] ?? command.split(' ')[0]!.split('/').pop()!;
-    return { kind, pid, mb: Math.round(mb), cpuSeconds: Math.round(cpuSeconds * 100) / 100, handles };
-  });
-}
+const kilobytes = (folder: string) => Math.round(readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).reduce((sum, entry) => sum + statSync(join(entry.parentPath, entry.name)).size, 0) / 1024);
 
 type Look = { minute: number; round: number; songKb?: number[]; processes: Process[]; page: Record<string, number>; mainHeapMb: number };
 async function look(app: ElectronApplication, page: Page, minute: number, round: number): Promise<Look> {
@@ -105,7 +90,7 @@ test.describe('A whole evening in a disposable desktop profile', () => {
       await tool(page, 'project_save', { nonce: Math.random() });
       if (round % 5 === 0) await page.reload(); // as a musician who is lost might
       if (round < 4 || round % 4 === 0) {
-        const now = { ...await look(electronApp, page, minute(), round), songKb: songs.map(({ path }) => Number(execFileSync('/usr/bin/du', ['-sk', path], { encoding: 'utf8' }).split('\t')[0])) };
+        const now = { ...await look(electronApp, page, minute(), round), songKb: songs.map(({ path }) => kilobytes(path)) };
         looks.push(now);
         const line = JSON.stringify(now);
         console.log(`EVENING ${line}`);

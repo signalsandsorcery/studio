@@ -10,10 +10,11 @@ import { compose, panel, tool } from './tones';
 /** Save As of a song with long recordings, to a place where its files are copied and not only named again: the window says how far it is, and Cancel ends it. */
 
 const RECORDER = '@signalsandsorcery/recorder';
-const [RATE, SECONDS] = [48_000, 4000];
+/** Together a little over an hour of stereo, about 770 MB. Several files: a single one of that size is refused as an import where a disk is slow. */
+const [RATE, SECONDS, TAKES] = [48_000, 500, 8];
 
-/** A little over an hour of stereo, about 770 MB, no two seconds alike. */
-function longTake(file: string): void {
+/** A take of its own for each number, no two seconds alike. */
+function longTake(file: string, number: number): void {
   const size = RATE * SECONDS * 4;
   const head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + size, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
@@ -23,7 +24,7 @@ function longTake(file: string): void {
   writeSync(out, head);
   const second = Buffer.alloc(RATE * 4);
   for (let s = 0; s < SECONDS; s += 1) {
-    for (let i = 0; i < RATE * 2; i += 1) second.writeInt16LE(Math.round(3000 * Math.sin(i * (0.01 + s / 100_000))), i * 2);
+    for (let i = 0; i < RATE * 2; i += 1) second.writeInt16LE(Math.round(3000 * Math.sin(i * (0.01 + (number * SECONDS + s) / 100_000))), i * 2);
     writeSync(out, second);
   }
   closeSync(out);
@@ -66,10 +67,13 @@ test.describe('A long Save As in a disposable desktop profile', () => {
     test.setTimeout(240_000);
     const { sceneId } = await compose(page, (name) => info.outputPath(name), [['synth', 480, 0.1]]);
     await page.evaluate((plugin) => (window as unknown as { electronAPI: { pluginManager: { setEnabled(id: string, on: boolean): Promise<unknown> } } }).electronAPI.pluginManager.setEnabled(plugin, true), RECORDER);
-    const { id } = await panel(page, RECORDER, sceneId, 'createTrack', { name: 'Long take', role: 'vocals' }) as { id: string };
-    const file = info.outputPath('long.wav');
-    longTake(file);
-    await panel(page, RECORDER, sceneId, 'writeAudioClip', id, file);
+    let id = '';
+    for (let number = 0; number < TAKES; number += 1) {
+      ({ id } = await panel(page, RECORDER, sceneId, 'createTrack', { name: `Long take ${number + 1}`, role: 'vocals' }) as { id: string });
+      const file = info.outputPath(`long-${number + 1}.wav`);
+      longTake(file, number);
+      await panel(page, RECORDER, sceneId, 'writeAudioClip', id, file);
+    }
     await tool(page, 'project_save', {});
     const song = await project(page) as unknown as { id: string; path: string };
 
