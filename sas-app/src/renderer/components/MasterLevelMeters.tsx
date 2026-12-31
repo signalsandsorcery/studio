@@ -21,8 +21,8 @@ const COLOR_TRACK_BG = '#121822';
 const COLOR_TRACK_BORDER = '#1F2A3A';
 const COLOR_SEGMENT_GAP = '#0A0E14';
 const METER_GRADIENT = `linear-gradient(90deg, ${COLOR_GREEN} 0%, ${COLOR_GREEN} 45%, ${COLOR_ORANGE} 72%, ${COLOR_RED} 90%, ${COLOR_RED} 100%)`;
-const SEGMENTS = 22;
-const SEGMENT_GAP_PX = 2;
+const SEGMENTS = 14;
+const SEGMENT_LIT_PCT = 76;
 
 /** dBFS → lit fraction of the bar: -60 dB → 0, 0 dB → 1, clamped (the SDK meter's scale). */
 export function litFraction(db: number, active: boolean): number {
@@ -47,7 +47,7 @@ const Bar: React.FC<{ testId: string; maskRef: React.RefObject<HTMLDivElement> }
       style={{
         position: 'relative',
         flex: 1,
-        height: 5,
+        height: 6,
         background: COLOR_TRACK_BG,
         border: `1px solid ${COLOR_TRACK_BORDER}`,
         borderRadius: 2,
@@ -73,7 +73,7 @@ const Bar: React.FC<{ testId: string; maskRef: React.RefObject<HTMLDivElement> }
           position: 'absolute',
           inset: 0,
           pointerEvents: 'none',
-          backgroundImage: `linear-gradient(90deg, transparent 0, transparent calc(100% - ${SEGMENT_GAP_PX}px), ${COLOR_SEGMENT_GAP} calc(100% - ${SEGMENT_GAP_PX}px), ${COLOR_SEGMENT_GAP} 100%)`,
+          backgroundImage: `linear-gradient(90deg, transparent 0, transparent ${SEGMENT_LIT_PCT}%, ${COLOR_SEGMENT_GAP} ${SEGMENT_LIT_PCT}%, ${COLOR_SEGMENT_GAP} 100%)`,
           backgroundSize: `calc(100% / ${SEGMENTS}) 100%`,
         }}
       />

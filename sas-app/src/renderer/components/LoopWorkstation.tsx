@@ -256,7 +256,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // / headphone virtualization). Global state, so it is mounted ONCE, on the
   // left deck. The meter poll is gated on the deck playing (D-674: Deck B,
   // loop-b, is retired; the chain sits downstream of the device sum).
-  const anyDeckPlaying = deckContext.leftDeck.isPlaying;
+  const [isPlaying, setIsPlaying] = useState(false);
+  const anyDeckPlaying = deckContext.leftDeck.isPlaying || Boolean(deckState?.isPlaying) || isPlaying;
   const masterMonitor = useMasterMonitor({ playing: anyDeckPlaying, visible: visible && deckId === 'left' });
   const [masterFxDrawerOpen, setMasterFxDrawerOpen] = useState(false);
   const showMasterStrip = deckId === 'left' && masterMonitor.available;
@@ -291,7 +292,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   });
 
   const [project, setProject] = useState<LoopProject | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [generatingContractScenes, setGeneratingContractScenes] = useState<Set<string>>(new Set());
   const [pendingSceneBars, setPendingSceneBars] = useState<Record<string, SceneBarOption>>({});
   const [bulkGeneratingScenes, setBulkGeneratingScenes] = useState<Set<string>>(new Set());
@@ -2287,7 +2287,16 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       };
       service.on('playback-position-updated', handlePlaybackPositionUpdate);
 
+      // Refresh playback progress immediately on loop wrap or scene-queue handover so Bar 1 highlights without delay.
+      const pollImmediate = () => {
+        void (service as unknown as { pollTransportState?: () => Promise<void> }).pollTransportState?.();
+      };
+      const offLoopBoundary = window.electronAPI?.deck?.onLoopBoundary?.(() => pollImmediate());
+      const offSceneQueue = window.electronAPI?.deck?.onSceneQueueChanged?.(() => pollImmediate());
+
       return () => {
+        offLoopBoundary?.();
+        offSceneQueue?.();
         service.off('project-updated', handleProjectUpdate);
         service.off('transport-state-changed', handleTransportStateChange);
         service.off('playback-position-updated', handlePlaybackPositionUpdate);
@@ -2946,9 +2955,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const service = serviceRef.current as any;
         const previousSceneId = project?.activeSceneId;
 
-        // OPTIMIZATION: Skip if clicking the same scene
-        // This prevents unnecessary mute/unmute operations that could affect audio state
-        if (sceneId === previousSceneId) {
+        // OPTIMIZATION: Skip if clicking the same scene AND UI effectiveSceneId already matches
+        // This prevents unnecessary mute/unmute operations while still switching back cleanly after queued boundary handovers
+        if (sceneId === previousSceneId && sceneId === effectiveSceneId) {
           console.log('[LoopWorkstation] Same scene clicked, no changes needed:', sceneId);
           return;
         }
@@ -3048,7 +3057,19 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // This guides the user to describe a mood before adding tracks.
         // (A scene Add Scene has just made is not in this render's project yet, and has no contract.)
         const switchedScene = project?.scenes?.find(s => s.id === sceneId);
-        if (switchedScene || addedSceneId.current === sceneId) {
+        const deckNowPlaying = deckId ? Boolean(deckContextRef.current.getDeck(deckId)?.isPlaying) : isPlaying;
+        let hasSceneTracks = (project?.currentLoop?.tracks ?? []).some(t => t.sceneId === sceneId);
+        if (!hasSceneTracks && typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
+          try {
+            hasSceneTracks = getBrowserPluginStateStore().listSceneTracks(sceneId).length > 0;
+          } catch {
+            // ignore
+          }
+        }
+        if (
+          (switchedScene || addedSceneId.current === sceneId) &&
+          !(isMobileStageMode && addedSceneId.current !== sceneId && (deckNowPlaying || hasSceneTracks))
+        ) {
           const cp = switchedScene?.chordProgression;
           const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
@@ -3419,6 +3440,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
   const handlePlayPause = async () => {
     console.log(`[LoopWorkstation] handlePlayPause called - deckId=${deckId}, deckState.isPlaying=${deckState?.isPlaying}, isPlaying=${isPlaying}, timestamp=${Date.now()}`);
+
+    // Unlock AudioContext synchronously within the user's touch/click gesture on mobile browsers (Android Chrome)
+    // before any async checks or stem preparation run.
+    const currentlyPlayingNow = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
+    if (!currentlyPlayingNow && isBrowserMode) {
+      void window.electronAPI?.connection?.reconnect?.();
+    }
 
     // The app can have a scene that this page has not read yet: ask, then press again with it.
     // What is playing can always be stopped.
@@ -4348,7 +4376,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 aria-selected={active}
                 data-testid={`mobile-stage-tab-${tab.id}`}
                 onClick={() => selectMobileStage(tab.id)}
-                className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                className={`min-h-[38px] px-1 rounded-lg text-[10px] min-[390px]:text-[11px] tracking-tight font-semibold flex items-center justify-center gap-1 transition-all ${
                   active
                     ? 'bg-sas-accent text-sas-bg shadow-sm'
                     : 'text-sas-muted hover:text-sas-text'
@@ -4893,7 +4921,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       <div
         data-testid="workstation-floating-footer"
-        className="fixed bottom-0 inset-x-0 z-30 bg-sas-panel/95 backdrop-blur-sm shadow-[0_-4px_16px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)] sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none sm:shadow-none sm:pb-0 flex-shrink-0"
+        className={`${!visible ? 'hidden sm:block ' : ''}fixed bottom-0 inset-x-0 z-30 bg-sas-panel/95 backdrop-blur-sm shadow-[0_-4px_16px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)] sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none sm:shadow-none sm:pb-0 flex-shrink-0`}
       >
       {/* Scene Tab - shows selected scene + audio-priority live Glyph dock above transport bar */}
       {deckId && (
@@ -4961,12 +4989,27 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         />
       )}
 
-      {/* Transport Bar - Play/Stop at bottom */}
-      <div className="relative flex items-center h-12 px-4 border-t border-sas-border flex-shrink-0">
-        {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
-            editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
-        {/* Center: Play button (absolutely positioned for true centering; on a phone between its neighbours, which leave no room for that) */}
-        <div className="relative mx-auto sm:mx-0 sm:absolute sm:left-1/2 sm:-translate-x-1/2">
+      {/* Transport Bar - Play/Stop dead-centered across mobile & desktop via symmetric 3-column grid */}
+      <div className="relative grid grid-cols-[1fr_auto_1fr] items-center h-12 px-3 sm:px-4 border-t border-sas-border flex-shrink-0">
+        <div className="justify-self-start flex items-center min-w-0">
+          {isBrowserMode && onOpenTransitions && (
+            <button
+              type="button"
+              data-testid="mobile-footer-transitions-btn"
+              onClick={onOpenTransitions}
+              aria-label="Transitions & Publish"
+              title="Transitions & Publish"
+              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded-md border border-sas-border bg-sas-panel-alt/80 hover:border-sas-accent text-sas-accent text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+              <span>Transitions</span>
+            </button>
+          )}
+        </div>
+        {/* Center: Play button */}
+        <div className="relative justify-self-center">
           {(() => {
             // Use deck state if available, otherwise fall back to local state
             const isDeckPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
@@ -5033,16 +5076,17 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           })()}
         </div>
 
-        {/* Right: master monitor meter + FX drawer toggle. The play button
-            above is absolutely centred, so this ml-auto group does not move it. */}
-        {showMasterStrip && (
-          <MasterStrip
-            levelSource={masterMonitor.levelSource}
-            fxCount={masterMonitor.fx.length}
-            drawerOpen={masterFxDrawerOpen}
-            onToggleDrawer={handleToggleMasterFxDrawer}
-          />
-        )}
+        {/* Right: master monitor meter + FX drawer toggle */}
+        <div className="justify-self-end flex items-center min-w-0">
+          {showMasterStrip && (
+            <MasterStrip
+              levelSource={masterMonitor.levelSource}
+              fxCount={masterMonitor.fx.length}
+              drawerOpen={masterFxDrawerOpen}
+              onToggleDrawer={handleToggleMasterFxDrawer}
+            />
+          )}
+        </div>
       </div>
       </div>
 

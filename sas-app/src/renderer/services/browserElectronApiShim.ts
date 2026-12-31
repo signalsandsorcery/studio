@@ -1364,7 +1364,10 @@ function createBrowserElectronAPI() {
     setSceneLevels: (levels, label) => setSceneLevels(levels, label),
     account: {
       signedIn: async () => Boolean((await getAuthHeader()).Authorization),
-      request: async (path, init) => account.send(await getAuthHeader(), (signIn) => gatewayFetch(path, { ...init, headers: { ...init.headers, ...signIn } })),
+      request: async (path, init) => {
+        const forceFresh = Boolean(init.method && init.method !== 'GET' && (path.startsWith('/v1/lyria/') || path.startsWith('/v1/songs')));
+        return account.send(await getAuthHeader(forceFresh), (signIn) => gatewayFetch(path, { ...init, headers: { ...init.headers, ...signIn } }));
+      },
       origin: () => getGatewayBase() || window.location.origin,
     },
   });
@@ -1529,6 +1532,7 @@ function createBrowserElectronAPI() {
     const played = audioEngine.getState().playing || arrangement.plays();
     void arrangement.stop(true);
     audioEngine.stop();
+    sceneQueue.onStop();
     return played ? ['loop-a'] : [];
   }, event => { for (const listener of renderListeners) listener(event); });
   const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();

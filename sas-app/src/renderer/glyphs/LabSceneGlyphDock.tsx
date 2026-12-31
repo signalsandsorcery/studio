@@ -359,7 +359,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     const idx = isPlaying
       ? (typeof livePlaybackBarIndex === 'number' && livePlaybackBarIndex >= 0
           ? livePlaybackBarIndex % count
-          : Math.floor(playbackProgress * count) % count)
+          : Math.min(count - 1, Math.max(0, Math.round(playbackProgress * count) - 1)))
       : 0;
     return displayedGlyph.chords[idx]?.symbol ?? displayedGlyph.chords[0].symbol;
   }, [displayedGlyph.chords, isPlaying, livePlaybackBarIndex, playbackProgress]);

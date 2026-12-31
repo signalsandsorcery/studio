@@ -175,6 +175,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['metronome', 'off by default, switched by the tools and by the button, kept across a reload', [
     'pluginHost:setMetronome',
   ]],
+  ['save-as-progress', 'says how far it is, is ended by Cancel with nothing left, and goes to its end the next time', [
+    'binding.cancelSaveAs',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */

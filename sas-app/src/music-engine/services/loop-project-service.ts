@@ -267,11 +267,10 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
   private startTransportPolling(): void {
     DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Starting transport state polling...');
 
-    // Poll every 500ms (2Hz) for playback position updates
-    // Reduced from 200ms to avoid overwhelming the audio engine
+    // Poll every 125ms (8Hz) so bar highlights and queued scene handovers track Bar 1 immediately without 500ms lag.
     this.transportPollInterval = setInterval(async () => {
       await this.pollTransportState();
-    }, 500);
+    }, 125);
   }
 
   /**
@@ -279,7 +278,11 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
    * that scene's, over that scene's length.
    */
   setPlayingSceneId(sceneId: string | null): void {
+    const changed = this.playingSceneId !== sceneId;
     this.playingSceneId = sceneId;
+    if (changed && this.transportPollInterval) {
+      void this.pollTransportState();
+    }
   }
 
   /**

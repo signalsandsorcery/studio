@@ -137,7 +137,11 @@ export function isSilent({ gap, channels }: BridgeContext, side: 'before' | 'aft
 
 /** "A:min7" as the service reads it: "Am7". What it would not know is the plain triad, and no chord is null. */
 export function chordForService(chord: string): string | null {
-  const [, root, quality] = /^([A-G][#b]?):?([^/]*)/.exec(chord.trim()) ?? [];
+  const normalized = chord
+    .trim()
+    .replace(/^([A-G]):?(?:flat|♭)/i, '$1b')
+    .replace(/^([A-G]):?(?:sharp|♯)/i, '$1#');
+  const [, root, quality] = /^([A-G][#b]?):?([^/]*)/.exec(normalized) ?? [];
   if (!root) return null;
   const short = quality.replace(/^maj(?!\d)/, '').replace(/^min/, 'm');
   return /^[A-Za-z0-9#b+]{0,8}$/.test(short) ? root + short : root;
