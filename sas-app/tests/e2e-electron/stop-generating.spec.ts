@@ -93,7 +93,6 @@ test.describe('Generating is stopped', () => {
       await page.getByTestId('track-regenerate-confirm-confirm').click();
       await expect.poll(pitches, { timeout: 15_000 }).toEqual(['"pitch":72']);
       await expect(row.getByTestId('sdk-generate-button')).toBeEnabled();
-      await row.getByTestId('sdk-mute-button').click(); // a new part comes muted
       await expect(row.getByTestId('sdk-mute-button')).toHaveAttribute('aria-pressed', 'false');
       await play(page);
       expect((await heard(page)).level, 'it is heard').toBeGreaterThan(-60);
