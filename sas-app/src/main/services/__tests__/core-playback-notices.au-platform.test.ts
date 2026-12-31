@@ -4,7 +4,7 @@
  * never instruct the user to install it on a non-Mac OS.
  */
 import { describe, expect, it } from '@jest/globals';
-import { applyPlaybackNotice, noticeNamesOf, type CoreNoticeNames } from '../core-playback-notices';
+import { applyPlaybackNotice, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../core-playback-notices';
 import type { CoreProjectModel } from '../core-document';
 
 function withPlatform<T>(platform: NodeJS.Platform, fn: () => T): T {
@@ -53,6 +53,24 @@ describe('missing Audio Unit notices across platforms', () => {
     expect(issue.banner.message).toContain('its track is silent');
     expect(issue.row?.message).toContain('this track is silent');
     expect(issue.banner.message).not.toContain('Install it and start Studio again');
+  });
+
+  it.each(['notInScanRecord', 'scanRecordAbsent', 'scanRecordInvalid', 'ambiguous'])('never sends anyone to a scan or an install for an Audio Unit off macOS (%s)', (code) => {
+    const { issues: [issue] } = withPlatform('linux', () => applyPlaybackNotice([], { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code }, names('au', false))!);
+    const [render] = withPlatform('linux', () => renderPluginWarnings([{ slotId: 's1', ownerId: 't1', code, reason: null }], names('au', false)));
+    expect(issue.banner.title).toBe('Plugin missing');
+    for (const words of [issue.banner.message, render]) {
+      expect(words).toContain('is a macOS Audio Unit and cannot run on');
+      expect(words).toMatch(/Its settings are kept intact in the project; open it on a Mac to hear it again\.$/);
+      expect(words).not.toMatch(/Install it|Studio again|scanned/);
+    }
+  });
+
+  it('keeps the scan wording for an Audio Unit on macOS and for VST3 elsewhere', () => {
+    for (const [platform, format] of [['darwin', 'au'], ['linux', 'vst3']] as const) {
+      const { issues: [issue] } = withPlatform(platform, () => applyPlaybackNotice([], { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'scanRecordAbsent' }, names(format, false))!);
+      expect(issue.banner.message).toContain('Start Studio again to bring it back.');
+    }
   });
 
   it('keeps install wording for AU on macOS and VST3 on Windows', () => {

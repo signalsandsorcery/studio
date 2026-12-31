@@ -280,18 +280,19 @@ function unresolvedWhy(
   reason: string | null,
   format?: string,
   platform: NodeJS.Platform = process.platform,
-): { why: string; cure?: string } {
+): { why: string; cure?: string; macOnly?: true } {
+  const f = format?.toLowerCase();
+  // Whatever the plugin list says, or before there is one: no scan and no install brings an Audio Unit to another system.
+  if ((f === 'au' || f === 'audiounit') && platform !== 'darwin' && UNRESOLVED_PLUGIN_CODES.has(code ?? '')) {
+    return {
+      why: `is a macOS Audio Unit and cannot run on ${SYSTEM_WORDS.thisComputer}`,
+      cure: 'Its settings are kept intact in the project; open it on a Mac to hear it again',
+      macOnly: true,
+    };
+  }
   switch (code) {
-    case 'notInScanRecord': {
-      const f = format?.toLowerCase();
-      if ((f === 'au' || f === 'audiounit') && platform !== 'darwin') {
-        return {
-          why: `is a macOS Audio Unit and cannot run on ${SYSTEM_WORDS.thisComputer}`,
-          cure: 'Its settings are kept intact in the project; open it on a Mac to hear it again',
-        };
-      }
+    case 'notInScanRecord':
       return { why: `wasn't found on ${SYSTEM_WORDS.thisComputer}`, cure: 'Install it and start Studio again' };
-    }
     case 'scanRecordAbsent':
       return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, cure: 'Start Studio again' };
     case 'scanRecordInvalid':
@@ -320,14 +321,12 @@ function pluginNotResolvedBanner(n: CoreProjectNotice, names: CoreNoticeNames | 
   const slotId = str(n.slotId);
   const slot = slotId ? names?.slot(slotId) : null;
   const what = capital(slotPhrase(slotId, str(n.ownerId), names));
-  const { why, cure } = unresolvedWhy(str(n.code), str(n.reason), slot?.format);
+  const { why, cure, macOnly } = unresolvedWhy(str(n.code), str(n.reason), slot?.format);
   const instrument = isInstrument(slotId, names);
-  const f = slot?.format?.toLowerCase();
-  const isAuOffMac = str(n.code) === 'notInScanRecord' && (f === 'au' || f === 'audiounit') && process.platform !== 'darwin';
-  const tail = isAuOffMac && cure ? ` ${cure}.` : cure ? ` ${cure} to bring it back.` : '';
+  const tail = cure ? ` ${cure}${macOnly ? '' : ' to bring it back'}.` : '';
   return {
     severity: 'warning',
-    title: str(n.code) === 'notInScanRecord' ? 'Plugin missing' : instrument ? 'Plugin silent' : 'Plugin bypassed',
+    title: macOnly || str(n.code) === 'notInScanRecord' ? 'Plugin missing' : instrument ? 'Plugin silent' : 'Plugin bypassed',
     message: `${what} ${why}, so ${instrument ? 'its track is silent' : 'it is bypassed: the sound passes through without it'}, live and in renders.${tail}`,
     sticky: false,
   };
@@ -1566,9 +1565,9 @@ export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[],
       out.push(`PLUGIN_ADVISORY: ${pluginAdvisorySentence(n.slotId, n.ownerId, n.code, n.reason, names)}`);
       continue;
     }
-    const { why, cure } = unresolvedWhy(n.code, n.reason);
+    const { why, cure, macOnly } = unresolvedWhy(n.code, n.reason, names?.slot(n.slotId)?.format);
     out.push(
-      `${PLUGIN_BYPASSED_WARNING}: ${capital(slotPhrase(n.slotId, n.ownerId, names))} ${why}, so ${isInstrument(n.slotId, names) ? 'its track is silent in the render, as it is live' : 'the render played it bypassed, as live playback does'}.${cure ? ` ${cure}, then render again to include it.` : ''}`
+      `${PLUGIN_BYPASSED_WARNING}: ${capital(slotPhrase(n.slotId, n.ownerId, names))} ${why}, so ${isInstrument(n.slotId, names) ? 'its track is silent in the render, as it is live' : 'the render played it bypassed, as live playback does'}.${cure ? ` ${cure}${macOnly ? '' : ', then render again to include it'}.` : ''}`
     );
   }
   return out;
