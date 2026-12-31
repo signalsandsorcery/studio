@@ -476,6 +476,10 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
     reason: 'plugin-runtime',
     note: "a panel's own verification of its state write (the \"→ All\" broadcast's verify-and-retry); a failed apply also raises a user notice — nothing an agent asks for",
   },
+  tellsMutedPart: {
+    reason: 'panel-ui',
+    note: 'a fact about the page (Web says when a new part is muted), nothing to call',
+  },
   // ── Managed FX (SDK 3.0.0, built-in FX removal) ──────────────────────────
   applyManagedFxPreset: {
     reason: 'panel-ui',
