@@ -2,9 +2,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { apiReady, openPanel, project } from '../flows/studio-page';
+import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { panel, tool } from './tones';
+import { heard, panel, play, settled, silent, tool } from './tones';
 
 /*
  * Transitions and risers on Desktop, heard at the master output. One scene's loop is on the left only and the other's
@@ -166,5 +166,53 @@ test.describe('Transitions in a disposable desktop profile', () => {
     expect(heard[3]!.left, 'the last two seconds sound').toBeGreaterThan(-40);
     expect(Math.max(heard[1]!.left, heard[2]!.left), 'the bars before are silent').toBeLessThan(-50);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
+  });
+
+  test('a transition scene between two scenes of the built-in synth keeps each side its own sound, and is heard', async ({ page, electronApp }) => {
+    // The bridge between the two parts is written by a model: this stands for it.
+    await electronApp.evaluate(() => {
+      const real = globalThis.fetch;
+      process.env.CLERK_AUTH_TOKEN = 'stand-in';
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.startsWith('http://127.0.0.1')) return real(input, init);
+        if (!url.includes('gemini')) return new Response('{}', { status: 404 });
+        const notes = Array.from({ length: 8 }, (_, i) => ({ pitch: 60 + i, startBeat: i * 2, durationBeats: 2, velocity: 100 }));
+        return Response.json({ choices: [{ message: { role: 'assistant', content: JSON.stringify({ notes }) }, finish_reason: 'stop' }], usage: { total_tokens: 1 }, usage_info: { daily_used: 1, daily_limit: 100 } });
+      }) as typeof fetch;
+    });
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.binding.newProject())).success).toBe(true);
+    const activate = async (sceneId: string) => {
+      await tool(page, 'scene_activate', { sceneId });
+      await expect.poll(async () => (await project(page)).active_scene_id).toBe(sceneId);
+    };
+    const sounds: string[] = [];
+    for (const [name, category] of [['From', 'Basses'], ['To', 'Pads']] as const) {
+      const sceneId = String((await tool(page, 'scene_create', { name })).sceneId);
+      await activate(sceneId);
+      await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
+      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: `${name} lead`, role: 'lead', loadSynth: true }) as { id: string };
+      expect(await panel(page, SYNTH, sceneId, 'getTrackInstrument', id), 'the built-in synth, no plug-in').toBeNull();
+      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 8 }, (_, i) => ({ pitch: 60, startBeat: i * 2, durationBeats: 2, velocity: 100 })) });
+      const { presets } = await tool(page, 'dsl_list_presets', { category, limit: 1 }) as { presets: { id: string }[] };
+      await settled(page, 'dsl_set_preset', { track: id, preset: presets[0]!.id });
+      sounds.push(String(await panel(page, SYNTH, sceneId, 'getRawPluginState', id, 0)));
+    }
+    expect(new Set(sounds).size).toBe(2);
+    const transition = String((await tool(page, 'create_transition_scene', { fromScene: 'From', toScene: 'To', barLength: 4 })).sceneId);
+    await activate(transition);
+    await settled(page, 'transition_add_crossfade', { originTrack: 'From lead', targetTrack: 'To lead', transitionScene: transition });
+    const layers = await panel(page, SYNTH, transition, 'getPluginTracks') as { id: string }[];
+    expect(layers).toHaveLength(2);
+    const kept: string[] = [];
+    for (const { id } of layers) {
+      expect(await panel(page, SYNTH, transition, 'getTrackInstrument', id)).toBeNull();
+      kept.push(String(await panel(page, SYNTH, transition, 'getRawPluginState', id, 0)));
+    }
+    expect(kept.sort(), 'each side has the preset of its scene').toEqual(sounds.sort());
+    await play(page);
+    expect((await heard(page)).level).toBeGreaterThan(-45);
+    await play(page);
+    await silent(page);
   });
 });
