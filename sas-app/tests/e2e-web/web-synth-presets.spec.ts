@@ -1,10 +1,10 @@
 /**
- * Unified Web Studio E2E spec for Web Poly Synth, 18 curated presets, and Web Audio activity.
+ * The presets of the two synths of the Web: Simulacrum, which a new track gets, and the small Web Poly Synth, which is heard here.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
-test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and RMS activity @web', async ({ page }) => {
+test('web-synth-presets: Simulacrum has 3,369 presets in 24 categories, Web Poly Synth 18 in 6; audition, and RMS activity @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
 
   const result = await page.evaluate(async () => {
@@ -33,6 +33,7 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
       name: string;
       category: string;
     }>;
+    const usual = (await api.pluginHost.invoke(synthPid, 'getPluginPresets', [])) as Array<{ id: string; category: string }>;
     const instruments = (await api.pluginHost.invoke(synthPid, 'getAvailableInstruments', [])) as Array<{
       id: string;
       pluginId: string;
@@ -95,6 +96,8 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
       presetCount: presets.length,
       distinctPresetIds: new Set(presets.map((p) => p.id)).size,
       instruments,
+      usualPresets: new Set(usual.map((p) => p.id)).size,
+      usualCategories: new Set(usual.map((p) => p.category)).size,
       previewBassOk: Boolean(previewBass?.success),
       previewBassId: previewBass?.presetId ?? null,
       auditionKeysOk: Boolean(auditionKeys?.success),
@@ -117,6 +120,10 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
     name: 'Web Poly Synth',
     presetCount: 18,
   });
+  // The synth a new track gets, and what is offered when no synth is named.
+  expect(result.instruments?.find(({ pluginId }) => pluginId === 'simulacrum-wasm')).toMatchObject({ isDefault: true, presetCount: 3369 });
+  expect(result.usualPresets).toBe(3369);
+  expect(result.usualCategories).toBe(24);
   expect(result.previewBassOk).toBe(true);
   expect(result.auditionKeysOk).toBe(true);
   expect(result.zeroTrackMaxRms).toBe(0);
