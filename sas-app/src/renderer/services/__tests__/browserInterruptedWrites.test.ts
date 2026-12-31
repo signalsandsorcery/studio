@@ -135,8 +135,11 @@ const ACTIONS: Readonly<Record<string, (at: Awaited<ReturnType<typeof start>>) =
   },
 };
 
-/** Each writes the song once: there is no moment at which a part of it is stored. */
-const AT_ONCE = ['a new scene', 'a new track', 'a track is copied', 'a track is brought from another scene'];
+/**
+ * Each writes the song once: there is no moment at which a part of it is stored. (A new scene is not one of them: a second
+ * write takes it into the order that follows the scenes, and any read makes that order again if the page died before.)
+ */
+const AT_ONCE = ['a new track', 'a track is copied', 'a track is brought from another scene'];
 
 describe('a page that dies between two writes', () => {
   beforeEach(() => { window.prompt = () => 'Copy'; });

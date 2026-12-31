@@ -13,6 +13,7 @@ afterEach(() => { jest.restoreAllMocks(); });
 
 it('a pass begins at the first marker of its own moment, though the markers are moved right after', () => {
   jest.spyOn(control, 'usesGrimoire').mockReturnValue(true);
+  jest.spyOn(control, 'beatAt').mockImplementation((anchor, rate, frame) => anchor.beat + ((frame - anchor.frame) / rate) * (anchor.bpm / 60));
   const engine = new BrowserAudioEngine();
   const inside = engine as unknown as Inside;
   // Four bars at 120 bpm that began at 1 s, with markers around the third bar: a pass is two seconds.

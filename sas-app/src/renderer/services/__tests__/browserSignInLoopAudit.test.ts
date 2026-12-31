@@ -29,7 +29,7 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
     const tokenMock = jest.fn(async () => 'jwt-token-1');
     const openSignInMock = jest.fn();
     const signOutMock = jest.fn(async () => {
-      (window.Clerk as { session: unknown }).session = null;
+      Object.assign(window.Clerk as object, { user: null, session: null });
     });
 
     globalThis.fetch = jest.fn(async () => {
@@ -61,7 +61,8 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
 
     window.Clerk = {
       load: jest.fn(async () => {}),
-      session: { getToken: tokenMock },
+      user: null,
+      session: null,
       openSignIn: openSignInMock,
       signOut: signOutMock,
     };
@@ -72,15 +73,27 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
     await initBrowserClerk();
     expect(document.head.querySelectorAll('script')).toHaveLength(1);
 
-    // 3. Sign-In -> token hydration -> Logout (clears token) -> Sign-In again
+    // 3. Signed out: the button opens the sign-in, and there is no token
     window.__SAS_CLERK_OPEN_SIGN_IN__!();
     expect(openSignInMock).toHaveBeenCalledTimes(1);
+    expect(await window.__SAS_CLERK_GET_TOKEN__!()).toBeNull();
+
+    // 4. The redirect loads the page again, now with an account: its token is there, and no second sign-in opens
+    jest.resetModules();
+    const clerk = window.Clerk as unknown as Record<string, unknown>;
+    Object.assign(clerk, { user: { id: 'user-1' }, session: { getToken: tokenMock } });
+    await (await import('../browserClerkLoader')).initBrowserClerk();
     expect(await window.__SAS_CLERK_GET_TOKEN__!()).toBe('jwt-token-1');
 
+    // 5. Logout: no token of that account comes out of this page any more
+    jest.spyOn(console, 'error').mockImplementation(() => undefined); // jsdom cannot reload a page
     await window.__SAS_CLERK_LOGOUT__!();
     expect(signOutMock).toHaveBeenCalledTimes(1);
     expect(await window.__SAS_CLERK_GET_TOKEN__!()).toBeNull();
 
+    // 6. The page after that signs in again
+    jest.resetModules();
+    await (await import('../browserClerkLoader')).initBrowserClerk();
     window.__SAS_CLERK_OPEN_SIGN_IN__!();
     expect(openSignInMock).toHaveBeenCalledTimes(2);
   });

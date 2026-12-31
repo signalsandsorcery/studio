@@ -107,11 +107,12 @@ describe('Web: the words of the song', () => {
     expect(await set({ instanceId: 'two', lines: ['host may'] })).toMatchObject({ success: true });
   });
 
-  it('need an arrangement', async () => {
+  it('go with the order of the scenes while the song has no order of its own', async () => {
     const api = loadBrowserShim<ShimApi>();
     await api.pluginHost.invoke(SYNTH, 'createTrack', [{ name: 'T' }]);
-    expect(await api.tools.execute('lyrics_get')).toMatchObject({ success: false, error: 'no-arrangement' });
-    await expect(api.pluginHost.invoke(VOICE, 'setSongDescription', ['x'])).rejects.toMatchObject({ details: { reason: 'no-arrangement' } });
+    expect(await api.tools.execute('lyrics_get')).toMatchObject({ success: true });
+    await api.pluginHost.invoke(VOICE, 'setSongDescription', ['x']);
+    expect(JSON.stringify(await api.tools.execute('lyrics_get'))).toContain('"x"');
     expect(await api.tools.execute('no_such_tool')).toMatchObject({ success: false });
   });
 

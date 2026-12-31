@@ -57,18 +57,19 @@ describe('Web: a panel asks about the song', () => {
     });
   });
 
-  it('reads the song order: none before there is an arrangement, then its sections', async () => {
+  it('reads the song order: the one that follows the scenes at first, then the one that was made', async () => {
     const { call, song } = open();
     const { projectId, first } = await song();
-    expect(await call('getArrangementOutline')).toBeNull();
+    const own = (await call('getArrangementOutline')) as { sections: Record<string, unknown>[] };
+    expect(own.sections.map(s => [s.sceneId, s.startBar])).toEqual([[first, 1]]);
     const state = loadProjectState(projectId);
-    state.arrangement = seedDoc(catalogOf(state), [asSceneId(first), asSceneId('s2')], {
+    state.arrangement = seedDoc(catalogOf(state), [asSceneId('s2'), asSceneId(first)], {
       arrangementId: asArrangementId('a1'), projectId,
     });
     saveProjectState(state);
     const outline = (await call('getArrangementOutline')) as { sections: Record<string, unknown>[] };
-    expect(outline.sections.map(s => [s.sceneId, s.sceneName, s.bars, s.occurrence])).toEqual([[first, 'Verse', 8, 1], ['s2', 'Chorus', 4, 1]]);
-    expect(outline.sections.map(s => s.startBar)).toEqual([1, 9]);
+    expect(outline.sections.map(s => [s.sceneId, s.sceneName, s.bars, s.occurrence])).toEqual([['s2', 'Chorus', 4, 1], [first, 'Verse', 8, 1]]);
+    expect(outline.sections.map(s => s.startBar)).toEqual([1, 5]);
   });
 });
 

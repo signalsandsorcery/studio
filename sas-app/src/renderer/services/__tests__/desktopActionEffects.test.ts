@@ -10,6 +10,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { declaredMethods, isAction } from './appInterface';
 
+const exposed: Record<string, unknown> = {};
+jest.mock('electron', () => ({
+  contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { exposed[name] = api; } },
+  ipcRenderer: { on: () => undefined, send: () => undefined, invoke: () => Promise.resolve(), removeListener: () => undefined },
+  webUtils: {},
+}));
+
 const TESTS = path.resolve(__dirname, '../../../../tests');
 
 /** A spec in tests/e2e-electron, words of the title of its test, and the actions whose effect that test sees. */
@@ -277,10 +284,20 @@ describe('every action on Desktop has a test that sees its effect, or is listed 
     ...declaredMethods('PluginHost', 'shared/types/plugin-sdk.types.ts').map((name) => `pluginHost:${name}`),
   ].filter((name) => !name.includes('(type ') && isAction(name));
 
+  /** Declared for the page, which asks whether they are there; Desktop does not offer them. Web has their tests. */
+  const WEB_ONLY = ['binding.renameProject', 'binding.exportSasplayFile', 'deck.releaseAudioFocus'];
+
   it('has no action that is in no list, and lists none that is gone', () => {
     expect(actions.length).toBeGreaterThan(300);
-    expect(actions.filter((name) => !listed.includes(name))).toEqual([]);
+    expect(actions.filter((name) => !listed.includes(name) && !WEB_ONLY.includes(name))).toEqual([]);
     expect(listed.filter((name) => !actions.includes(name))).toEqual([]);
+  });
+
+  it('leaves out only what Desktop really does not offer', () => {
+    jest.requireActual('../../../preload/index');
+    const offers = (name: string): boolean => typeof name.split('.')
+      .reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], exposed.electronAPI) === 'function';
+    expect(actions.filter((name) => !name.startsWith('pluginHost:') && !offers(name)).sort()).toEqual([...WEB_ONLY].sort());
   });
 
   it('lists nothing twice', () => expect(listed.filter((name, i) => listed.indexOf(name) !== i)).toEqual([]));

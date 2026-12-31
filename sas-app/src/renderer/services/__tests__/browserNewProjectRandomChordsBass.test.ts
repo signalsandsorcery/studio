@@ -174,7 +174,7 @@ describe('New projects with random chord progressions produce distinct chords an
     expect(uniqueMidi.size).toBe(4);
   });
 
-  it('signed-in: diversifies gateway chord shuffles (high temperature + fresh key hint + anti-repeat guard) and passes each project progression into Bass LLM context', async () => {
+  it('signed-in: diversifies gateway chord shuffles (high temperature + fresh key hint, no repeat within a project, nothing of one project told to another) and passes each project progression into Bass LLM context', async () => {
     const api = loadBrowserShim<ShimApi>(() => {
       localStorage.setItem('sas-auth_token', JSON.stringify('jwt-signed-in'));
     });
@@ -267,6 +267,12 @@ describe('New projects with random chord progressions produce distinct chords an
       'scene-1',
     );
 
+    // The model gives the same progression again: within one project it is not taken twice
+    const again = await api.contractPrompt.generate({
+      prompt: 'a fresh chord progression', bars: 4, sceneId: 'scene-1', barsAuthority: 'caller', shuffle: true, rerollKey: true,
+    });
+    expect(again.chords!.join(',')).not.toBe(shuf1.chords!.join(','));
+
     // Project 2
     await api.binding.newProject({ name: 'Cloud 2' });
     const shuf2 = await api.contractPrompt.generate({
@@ -292,22 +298,18 @@ describe('New projects with random chord progressions produce distinct chords an
       'scene-1',
     );
 
-    expect(contractBodies).toHaveLength(2);
+    expect(contractBodies).toHaveLength(3);
     expect(contractBodies[0].temperature).toBeGreaterThanOrEqual(0.9);
-    expect(contractBodies[1].temperature).toBeGreaterThanOrEqual(0.9);
+    expect(contractBodies[2].temperature).toBeGreaterThanOrEqual(0.9);
     expect(contractBodies[0].userContent).not.toBe(contractBodies[1].userContent);
 
-    // Even though the mocked LLM tried to repeat A:min-F:maj-C:maj-G:maj on Project 2,
-    // our anti-repeat shuffle guard guaranteed Project 2 received a distinct progression!
-    expect(shuf2.chords!.join(',')).not.toBe(shuf1.chords!.join(','));
+    // The project's own request names what to avoid; another project's request is never told what this one holds
+    expect(contractBodies[1].userContent).toContain('A:min - F:maj - C:maj - G:maj');
+    expect(contractBodies[2].userContent).not.toContain('A:min - F:maj - C:maj - G:maj');
+    expect(shuf2.chords!.join(',')).toBe(shuf1.chords!.join(','));
 
-    // And the two signed-in Bass LLM calls received distinct Chord Progression contexts!
+    // Each bass request carries its own project's chords
     expect(bassContextUsers).toHaveLength(2);
-    expect(bassContextUsers[0]).not.toBe(bassContextUsers[1]);
-    const progLine1 = bassContextUsers[0].split('\n').find((l) => l.startsWith('- Chord Progression:'));
-    const progLine2 = bassContextUsers[1].split('\n').find((l) => l.startsWith('- Chord Progression:'));
-    expect(progLine1).toBeDefined();
-    expect(progLine2).toBeDefined();
-    expect(progLine1).not.toBe(progLine2);
+    for (const user of bassContextUsers) expect(user).toMatch(/- Chord Progression:.*A/);
   });
 });

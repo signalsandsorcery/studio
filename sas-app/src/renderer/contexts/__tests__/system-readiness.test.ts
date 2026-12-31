@@ -145,7 +145,7 @@ describe('each action asks only for what it needs', () => {
       .filter((id) => notReadyFor(PANEL_NEEDS[id], input) === null).map((id) => id.split('/')[1]);
     expect(open(engineOnly)).toEqual(['drum-generator', 'instrument-generator', 'recorder']);
     expect(open({ ...engineOnly, audioTool: { status: 'installed' } }))
-      .toEqual(['drum-generator', 'instrument-generator', 'loops', 'stems', 'text2voice-generator', 'recorder']);
+      .toEqual(['drum-generator', 'instrument-generator', 'loops', 'prompt2audio', 'stems', 'text2voice-generator', 'recorder']);
     expect(open({ ...ready, audioTool: { status: 'not_installed' } })).toEqual(['drum-generator', 'instrument-generator',
       'synth-generator', 'bass-generator', 'ensemble-generator', 'arp-generator', 'pad-generator', 'recorder']);
     expect(open({ ...ready, engine: { status: 'stopped' } })).toEqual([]);

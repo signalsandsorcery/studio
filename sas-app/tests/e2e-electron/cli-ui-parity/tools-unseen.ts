@@ -10,6 +10,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['user-presets', 'the tools save a track\'s sound by name and put it on a track of another project', [
     'dsl_saved_sound_apply', 'dsl_saved_sound_delete', 'dsl_saved_sound_rename', 'dsl_saved_sound_save',
   ]],
+  ['simulacrum-default-local-lab', 'new tracks across panels load Simulacrum with 24 unsplit categories', [
+    'dsl_preset_prefs',
+  ]],
   ['core-lifecycle', 'close and reopen the package keeps the document', [
     'project_close', 'project_open',
   ]],
