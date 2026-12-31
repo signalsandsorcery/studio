@@ -39,12 +39,12 @@ test.describe('Android Chrome (Pixel 7) Web Lab regressions @mobile @web', () =>
     await page.route(/\/v1\//, async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/v1/lyria/transitions') {
-        const parsed = transition(route.request().postDataBuffer()!);
+        const parsed = transition(route.request());
         const reqObj = parsed.request as { gapFrames: [number, number] };
         const [g0, g1] = reqObj.gapFrames;
         const silentGap = parsed.context.subarray(g0 * 4, g1 * 4).every((b) => b === 0);
         capturedTransitions.push({
-          request: parsed.request as Record<string, unknown>,
+          request: { ...parsed.request },
           contextLen: parsed.context.length,
           silentGap,
         });
