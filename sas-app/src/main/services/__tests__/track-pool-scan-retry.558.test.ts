@@ -91,7 +91,7 @@ describe('the track pool after an unfinished first plugin scan (#558)', () => {
   });
 });
 
-describe('#613: when the retries run out the user is told, once; a refill starts over', () => {
+describe('when the retries run out the user is told, once; a refill starts over', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     resetTrackPoolService();
