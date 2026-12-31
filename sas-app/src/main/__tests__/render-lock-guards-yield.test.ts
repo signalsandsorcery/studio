@@ -31,7 +31,7 @@ describe('render-lock guards yield background work before refusing (S-115)', () 
   it('the lock itself: a user-invoked withLock waits for a yieldable holder', () => {
     const source = fs.readFileSync(path.join(SRC, 'services/transition-render-lock.ts'), 'utf8');
     const withLock = source.indexOf('async withLock<T>');
-    const refuse = source.indexOf('throw new ConcurrentTransitionRenderError()', withLock);
+    const refuse = source.indexOf('throw new ConcurrentTransitionRenderError(', withLock);
     const yieldCall = source.indexOf('await this.yieldToUser()', withLock);
     expect(yieldCall).toBeGreaterThan(withLock);
     expect(yieldCall).toBeLessThan(refuse);
