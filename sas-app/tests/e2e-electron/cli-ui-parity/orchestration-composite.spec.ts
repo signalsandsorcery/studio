@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect } from './_harness';
 
-/** The model's stand-in answers with these: chords for the scene, and one note to each of four bars for a track. */
+/** The model's stand-in answers with these: chords for the scene, a kind of sound, and one note to each of four bars for a track. */
 const ANSWERS = join(tmpdir(), 'composite-answers.json');
 
 test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
@@ -26,6 +26,7 @@ test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
   test.beforeAll(() => {
     writeFileSync(ANSWERS, JSON.stringify({ answers: [
       { when: 'music theory engine', content: JSON.stringify({ reasoning: 'x', genre: 'techno', key: 'A minor', progression: 'i-VI-III-VII', bpm: 126 }) },
+      { when: 'Your ONLY job is to return one category name', content: 'Basses' },
       { when: '', content: JSON.stringify({ meta: { role: 'bass', key: 'A', mode: 'minor', bars: 4, time_signature: '4/4', swing: 0 },
         notes: [0, 1, 2, 3].map(bar => ({ pitch: 45, start_qn: bar * 4, dur_qn: 4, vel: 100, startBeat: bar * 4, durationBeats: 4, velocity: 100 })) }) },
     ] }));

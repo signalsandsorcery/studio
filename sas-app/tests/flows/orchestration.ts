@@ -43,6 +43,8 @@ const step = (page: Page, action: 'undo' | 'redo') => page.evaluate(async action
   return { ok, label };
 }, action);
 
+type Tempo = { electronAPI: { deck: { setGlobalBPM(bpm: number): Promise<unknown> } } };
+
 /** Everything one description may write: the scenes' contracts with their length and meter, and the project's tempo. */
 const written = async (page: Page) => {
   const { tempo, scenes } = await project(page);
@@ -98,6 +100,11 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   await expect(scenes(page)).toHaveCount(1);
   expect(await activeOnScreen(page)).toBe(first);
 
+  // A tempo set from outside is announced once, with the value. The song has one scene still: more hold its tempo.
+  await host.setTempo(128);
+  await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '128');
+  if (host.announces) await expect(toast(page, 'Tempo').locator('xpath=following-sibling::p')).toHaveText('128 BPM');
+
   // A scene made from outside is listed.
   const verse = await host.createScene('Verse');
   await expect(scenes(page), 'the new scene is listed').toHaveCount(2);
@@ -120,11 +127,6 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
     await expect.poll(() => activeOnScreen(page), `the page follows to ${name}`).toBe(id);
     expect((await project(page)).active_scene_id, `the document follows to ${name}`).toBe(id);
   }
-
-  // A tempo set from outside is announced once, with the value.
-  await host.setTempo(128);
-  await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '128');
-  if (host.announces) await expect(toast(page, 'Tempo').locator('xpath=following-sibling::p')).toHaveText('128 BPM');
 
   // The musician's own Add Scene with the deck stopped: the scene is listed, never announced, and it becomes the
   // active one, with the Contract section open on it (its input describes the active scene).
@@ -206,4 +208,55 @@ export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
   expect(await step(page, 'redo'), 'one Redo, called the same').toEqual({ ok: true, label: 'Describe scene' });
   await expect.poll(() => written(page), 'one Redo returns all of it').toEqual(after);
   await expect(toast(page, 'Contract Not Saved')).toHaveCount(0);
+}
+
+/**
+ * All scenes share one tempo: the second scene holds it, whatever its description asks for, and it is free again when
+ * one scene is left. Start from a new project with one scene and no tracks, the deck stopped.
+ */
+export async function exerciseTempoLock(page: Page, host: ContractHost) {
+  const tempo = page.getByTestId('bpm-display').first();
+  const edit = tempo.getByTitle('Click to edit BPM');
+  // On Web one section is open at a time.
+  const unfold = async (section: string) => {
+    const header = page.getByTestId(`accordion-header-${section}`).first();
+    if (await header.getAttribute('aria-expanded') === 'false') await header.click();
+  };
+  const describe = async (words: string) => {
+    const description = page.getByTestId('contract-description-input');
+    await expect(description).toBeEnabled();
+    await description.fill(words);
+    await description.press('Enter');
+    await expect.poll(async () => (await project(page)).scenes.map(scene => scene.contract_prompt), 'the description is written').toContain(words);
+  };
+  const is = async (bpm: number) => {
+    await expect(tempo).toHaveAttribute('data-bpm', String(bpm));
+    expect((await project(page)).tempo, 'the song\u2019s tempo').toBe(bpm);
+  };
+  await host.stubContractGenerator(techno(90));
+  await describe('slow techno at 90');
+  await is(90);
+  await expect(edit, 'one scene leaves it free').toBeVisible();
+
+  await addSceneStopped(page);
+  await host.stubContractGenerator(techno(174));
+  await describe('drum and bass at 174');
+  await expect(toast(page, 'BPM Locked').locator('xpath=following-sibling::p').first(), 'the artist is told').toContainText('keeping 90 BPM');
+  await is(90);
+  await expect(edit).toHaveCount(0);
+  await expect(tempo.getByRole('button')).toHaveAttribute('title', /^BPM is locked with 2 scenes/);
+  const refused = await page.evaluate(() => (window as unknown as Tempo).electronAPI.deck.setGlobalBPM(174));
+  expect(refused, 'nor does the page set it another way').toMatchObject({ success: false, bpmLocked: true });
+  await is(90);
+
+  await unfold('scenes');
+  await page.locator('[data-testid$="-delete-btn"]:visible').first().click();
+  await page.getByTestId('scene-delete-confirm-confirm').click();
+  await expect(scenes(page)).toHaveCount(1);
+  await unfold('chords');
+  await edit.click();
+  await tempo.getByLabel('Tempo in BPM').fill('108');
+  await tempo.getByLabel('Tempo in BPM').press('Enter');
+  await expect(tempo, 'one scene is left: the tempo is free again').toHaveAttribute('data-bpm', '108');
+  await expect.poll(async () => (await project(page)).tempo).toBe(108);
 }

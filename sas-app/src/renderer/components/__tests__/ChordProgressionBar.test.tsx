@@ -310,4 +310,16 @@ describe('BPM draft ownership', () => {
     fireEvent.blur(input);
     expect(send.mock.calls).toEqual([[127]]);
   });
+
+  it.each([
+    ['BPM is locked with 2 scenes', 'BPM is locked with 2 scenes'],
+    [undefined, 'Delete audio tracks to change BPM'],
+  ])('a held tempo opens no field and says why (%s)', (tempoHeldBy, words) => {
+    const warning = jest.fn();
+    Object.assign(window, { toast: { warning } });
+    render(<ChordProgressionBar {...defaultProps} tempo={90} onTempoChange={jest.fn()} canEditTempo={false} tempoHeldBy={tempoHeldBy} />);
+    fireEvent.click(screen.getByRole('button', { name: /^90/ }));
+    expect(warning).toHaveBeenCalledWith('BPM Locked', words);
+    expect(screen.queryByLabelText('Tempo in BPM')).toBeNull();
+  });
 });

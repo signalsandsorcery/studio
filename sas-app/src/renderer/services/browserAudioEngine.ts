@@ -896,6 +896,7 @@ export class BrowserAudioEngine {
   }
 
   public syncTracks(tracks: PluginTrackSnapshot[]): void {
+    const all = tracks;
     this.mixer.setTrackFx(new Map(tracks.map((t) => [t.id, { pluginId: t.pluginId, fx: toPanelFxChain(t.meta?.fx) }])));
     if (this.currentScene) {
       const snapshot = this.currentScene();
@@ -970,6 +971,22 @@ export class BrowserAudioEngine {
     this.samplers.prune(this.ctx, kept);
     this.syncRevision++;
     if (this.playing && this.ctx) this.refreshTransport();
+    this.refreshQueuedScene(all);
+  }
+
+  /** The scene that waits for the end of the loop, prepared again as it is now: it begins with what was made or changed meanwhile. */
+  public refreshQueuedScene(all?: PluginTrackSnapshot[]): void {
+    const waiting = this.queuedHandoverSpec;
+    if (!waiting || !this.playing) return;
+    const now = this.currentScene?.() ?? waiting.snapshot;
+    this.warmQueuedScene({ ...now, activeSceneId: waiting.targetSceneId }, all ?? this.pluginStateStore?.listAllTracks() ?? waiting.allTracks);
+  }
+
+  /** Whether this track is only in the scene that waits: then its mix is that scene's, and nothing changes in the one that sounds. */
+  private waits(trackId: string): boolean {
+    if (this.tracks.has(trackId) || !this.queuedHandoverSpec?.tracks.has(trackId)) return false;
+    this.refreshQueuedScene();
+    return true;
   }
 
   /** Pre-buffer a queued scene's voices/samples and pre-stage a sample-accurate loop-boundary handover. */
@@ -1548,6 +1565,7 @@ export class BrowserAudioEngine {
   }
 
   public setTrackVolume(trackId: string, volume: number): { success: boolean } {
+    if (this.waits(trackId)) return { success: true };
     const t = this.getOrCreateTrack(trackId);
     if (Number.isFinite(volume) && !t.lane) t.volume = sliderToGain(volume);
     this.samplers.mix(this.tracks);
@@ -1555,6 +1573,7 @@ export class BrowserAudioEngine {
   }
 
   public setTrackPan(trackId: string, pan: number): { success: boolean } {
+    if (this.waits(trackId)) return { success: true };
     const t = this.getOrCreateTrack(trackId);
     t.pan = Number.isFinite(pan) ? Math.min(1, Math.max(-1, pan)) : t.pan;
     this.samplers.mix(this.tracks);
@@ -1562,6 +1581,7 @@ export class BrowserAudioEngine {
   }
 
   public setTrackMute(trackId: string, muted: boolean): { success: boolean } {
+    if (this.waits(trackId)) return { success: true };
     const t = this.getOrCreateTrack(trackId);
     t.ownMuted = Boolean(muted);
     this.applyBuses();
@@ -1570,6 +1590,7 @@ export class BrowserAudioEngine {
   }
 
   public setTrackSolo(trackId: string, solo: boolean): { success: boolean } {
+    if (this.waits(trackId)) return { success: true };
     const t = this.getOrCreateTrack(trackId);
     t.ownSolo = Boolean(solo);
     this.applyBuses();

@@ -112,6 +112,29 @@ test.describe('Generating is stopped', () => {
     }
   });
 
+  test('a part goes to the scene it was made for, also when the musician goes to another one meanwhile', async ({ page, electronApp }, info) => {
+    const { seen, end } = await aiService(electronApp);
+    try {
+      const { sceneId, ids: [id] } = await compose(page, name => info.outputPath(name), [['synth', 480, 0.1]]);
+      const { sceneId: other } = await tool(page, 'scene_create', { name: 'Other' });
+      await openPanel(page, 'synths');
+      const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${id}"]`);
+      let answer = (): void => undefined;
+      seen.answer = (response) => { answer = () => { response.setHeader('content-type', 'application/json'); response.end(answered); }; };
+      await row.getByTestId('sdk-prompt-input').fill('steady keys');
+      await row.getByTestId('sdk-generate-button').click();
+      await page.getByTestId('track-regenerate-confirm-confirm').click();
+      await expect.poll(() => seen.asked).toBe(1);
+      await tool(page, 'scene_activate', { sceneId: other });
+      await expect(row).toHaveCount(0);
+      answer();
+      await expect.poll(async () => JSON.stringify(await panel(page, SYNTH, sceneId, 'readMidiNotes', id)), { timeout: 15_000 }).toContain('"pitch":72');
+      await expect(page.getByRole('status').filter({ hasText: /fail/i })).toHaveCount(0);
+    } finally {
+      end();
+    }
+  });
+
   test('fills, a transition and the chat stop too: the request is cut off, nothing is added, and the next one can begin', async ({ page, electronApp }, info) => {
     test.setTimeout(150_000);
     const { seen, end } = await aiService(electronApp);

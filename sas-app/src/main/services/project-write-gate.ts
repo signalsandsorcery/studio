@@ -458,6 +458,9 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'writePluginFile',
   // previews, dialogs, installers, status / progress, editor windows, event subscriptions
   'noteEdit', // writes nothing itself: the call it is about passes the gate
+  'oneCreationAtATime', // a fact about the page
+  'tellsMutedPart', // a fact about the page
+  'inThisScene', // writes nothing itself: the writes through its result pass the gate
   'asOneUndoStep', // writes nothing itself: the writes through its result pass the gate as they are
   'auditionNote',
   // clearRecordingInputClipIndicator is covered by the recording_clear_input_clip_indicator tool (no longer excluded)

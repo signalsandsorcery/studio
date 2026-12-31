@@ -81,7 +81,7 @@ export function useGenerationStops(host: PluginHost): GenerationStops {
     running.current.set(id, control);
     const release = holdCreation(host);
     return {
-      ...runFor(host, of === 'track' ? id : undefined, control.signal),
+      ...runFor(host.inThisScene?.() ?? host, of === 'track' ? id : undefined, control.signal),
       end: () => { release(); if (running.current.get(id) === control) running.current.delete(id); },
     };
   }, [host]);

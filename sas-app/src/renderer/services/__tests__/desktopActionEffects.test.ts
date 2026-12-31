@@ -156,6 +156,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['edit-history', 'one press of a fade, a crossfade or an Animate slider is one Undo and one Redo', [
     'pluginHost:asOneUndoStep',
   ]],
+  ['stop-generating', 'a part goes to the scene it was made for, also when the musician goes to another one meanwhile', [
+    'pluginHost:inThisScene',
+  ]],
   ['export-dialog', 'every kind of file, then at once another export', [
     'arrangement.export',
   ]],

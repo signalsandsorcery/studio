@@ -1,3 +1,4 @@
+import { tempoHeldByScenes } from '../utils/tempo-held';
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
 import { cutText } from '../../shared/cut-text';
 import { writeContractWhole } from './loop-workstation/contract-write';
@@ -3085,9 +3086,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           if (owner !== sceneEditOwner.current) return;
 
           // Programmatically switch to the new active scene (same as clicking the scene button)
-          if (result.newActiveSceneId) {
-            console.log('[LoopWorkstation] 🗑️ Programmatically switching to scene:', result.newActiveSceneId);
-            await handleSceneSwitch(result.newActiveSceneId);
+          // The desktop engine names none when the open scene was deleted: then the first one left, so the page never stands empty.
+          const next = result.newActiveSceneId ?? project.scenes.find(scene => scene.id !== sceneId)?.id;
+          if (next) {
+            console.log('[LoopWorkstation] 🗑️ Programmatically switching to scene:', next);
+            await handleSceneSwitch(next);
           }
         } else {
           console.error('[LoopWorkstation] Failed to delete scene:', result.error);
@@ -4728,7 +4731,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onRefreshChords={handleChordRefresh}
               tempo={project.tempo}
               tempoOwner={JSON.stringify([project.id, tempoBinding?.bindingRevision])}
-              canEditTempo={getActiveSceneAudioTracks().length === 0}
+              canEditTempo={getActiveSceneAudioTracks().length === 0 && !tempoHeldByScenes(project.scenes)}
+              tempoHeldBy={tempoHeldByScenes(project.scenes) ?? undefined}
               onTempoChange={async bpm => { await handleTempoChange(bpm); }}
               genre={getActiveScene()?.genre}
               extractedBpm={getActiveScene()?.extractedBpm}

@@ -6,7 +6,7 @@
 import { test, expect } from './_harness';
 import type { ToolResult } from '../fixtures/http-helper';
 import type { ElectronApplication } from '@playwright/test';
-import { exerciseContractOneUndo, exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../../flows/orchestration';
+import { exerciseContractOneUndo, exerciseOrchestration, exerciseRefusedContract, exerciseTempoLock, type ContractHost } from '../../flows/orchestration';
 
 const done = (reply: ToolResult): ToolResult => {
   expect(reply, reply.action).toMatchObject({ success: true });
@@ -51,5 +51,9 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
 
   test('one description is one Undo: it restores key, chords, genre, prompt, length, meter and tempo, and one Redo returns them', async ({ page, electronApp }) => {
     await exerciseContractOneUndo(page, contractSeams(electronApp));
+  });
+
+  test('the second scene holds the tempo, whatever its description asks for, and deleting it frees the tempo', async ({ page, electronApp }) => {
+    await exerciseTempoLock(page, contractSeams(electronApp));
   });
 });

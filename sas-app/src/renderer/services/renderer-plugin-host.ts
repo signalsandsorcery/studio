@@ -294,6 +294,10 @@ export class RendererPluginHost implements PluginHost {
     return noteEdit('pluginHost.invoke', [this.pluginId, method, args, this._activeSceneId]);
   }
 
+  inThisScene(): PluginHost {
+    return Object.create(this, { _activeSceneId: { value: this._activeSceneId } }) as RendererPluginHost;
+  }
+
   asOneUndoStep(): PluginHost {
     // The same host in all but the step: the scene, the settings and the listeners stay this object's.
     return Object.create(this, { undoStep: { value: editStep(this.pluginId) } }) as RendererPluginHost;

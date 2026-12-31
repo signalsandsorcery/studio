@@ -770,13 +770,13 @@ export function DrumGeneratorPanel({
   // their own duplicated patterns).
   const isTransitionScene = sceneContext?.sceneType === 'transition';
   const runHatInterplay = useCallback(
-    (mcArg?: MusicalContext): Promise<HatApplyOutcome | null> => {
+    (mcArg?: MusicalContext, on: PluginHost = host): Promise<HatApplyOutcome | null> => {
       const sceneId = activeSceneId;
       if (!sceneId || isTransitionScene) return Promise.resolve(null);
       const run = async (): Promise<HatApplyOutcome | null> => {
         try {
-          const mc = mcArg ?? (await host.getMusicalContext());
-          const outcome = await applyHatInterplay(host, sceneId, hatEnvelope(mc));
+          const mc = mcArg ?? (await on.getMusicalContext());
+          const outcome = await applyHatInterplay(on, sceneId, hatEnvelope(mc));
           if (outcome.members.length === 0) return outcome;
           for (const member of outcome.members) {
             editLoadStartedRef.current.add(member.trackId);
@@ -814,13 +814,13 @@ export function DrumGeneratorPanel({
   // changed member clips, and mirror the resolved projection into panel
   // state. Serialized on its own chain; skipped in transition scenes.
   const runTomInterplay = useCallback(
-    (mcArg?: MusicalContext): Promise<TomApplyOutcome | null> => {
+    (mcArg?: MusicalContext, on: PluginHost = host): Promise<TomApplyOutcome | null> => {
       const sceneId = activeSceneId;
       if (!sceneId || isTransitionScene) return Promise.resolve(null);
       const run = async (): Promise<TomApplyOutcome | null> => {
         try {
-          const mc = mcArg ?? (await host.getMusicalContext());
-          const outcome = await applyTomInterplay(host, sceneId, hatEnvelope(mc));
+          const mc = mcArg ?? (await on.getMusicalContext());
+          const outcome = await applyTomInterplay(on, sceneId, hatEnvelope(mc));
           if (outcome.members.length === 0) return outcome;
           for (const member of outcome.members) {
             editLoadStartedRef.current.add(member.trackId);
@@ -1840,7 +1840,7 @@ export function DrumGeneratorPanel({
 
     const run = generationStops.begin(trackId);
     try {
-      const musicalContext = await host.getMusicalContext();
+      const musicalContext = await run.host.getMusicalContext();
       // Pin every sibling drum layer as a budget-exempt REFERENCE track.
       // The generation-context budget drops whole low-priority drum tracks
       // first in busy scenes — exactly the siblings (e.g. the other toms)
@@ -1850,7 +1850,7 @@ export function DrumGeneratorPanel({
       const pinTrackDbIds = tracks
         .filter(t => t.handle.id !== trackId && t.hasMidi)
         .map(t => engineToDbIdRef.current.get(t.handle.id) ?? t.handle.id);
-      const generationContext = await host.getGenerationContext(
+      const generationContext = await run.host.getGenerationContext(
         trackId,
         pinTrackDbIds.length > 0 ? { pinTrackDbIds } : undefined,
       );
@@ -1900,7 +1900,7 @@ export function DrumGeneratorPanel({
       // sample), but DO NOT quantize — the LLM's micro-timing IS the
       // groove for drum patterns. quantize default is 1/16 @ 75%, which
       // would flatten ghost notes and intentional pushes.
-      const processedNotes = await host.postProcessMidi(flattenedNotes, {
+      const processedNotes = await run.host.postProcessMidi(flattenedNotes, {
         quantize: false,
         removeOverlaps: true,
       });
@@ -1913,7 +1913,7 @@ export function DrumGeneratorPanel({
       };
       await run.host.writeMidiClip(trackId, clipData);
 
-      const genDbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+      const genDbId = engineToDbIdRef.current.get(trackId) ?? track.handle.dbId;
       // Validate the LLM-emitted role against the live FS-discovered list
       // (Phase 0.8). Fall back to current track role if the LLM hallucinated;
       // last-resort fallback to the first available role if both are empty.
@@ -1921,11 +1921,11 @@ export function DrumGeneratorPanel({
       const newRole = (parsed.role && availableRoles.includes(parsed.role)) ? parsed.role : fallbackRole;
 
       if (activeSceneId && newRole) {
-        host.setSceneData(activeSceneId, `track:${genDbId}:role`, newRole).catch(() => {});
+        run.host.setSceneData(activeSceneId, `track:${genDbId}:role`, newRole).catch(() => {});
       }
       if (newRole && newRole !== track.role) {
         try {
-          await host.setTrackRole(trackId, newRole);
+          await run.host.setTrackRole(trackId, newRole);
         } catch (err) {
           console.warn('[DrumGeneratorPanel] setTrackRole failed:', err);
         }
@@ -1950,12 +1950,12 @@ export function DrumGeneratorPanel({
         const picked = await kitResolver.pick(newRole, currentExclude);
         if (picked) {
           try {
-            await soundEdits.run(genDbId, () => host.setTrackDrumKit(trackId, { samplePath: picked }));
+            await soundEdits.run(genDbId, () => run.host.setTrackDrumKit(trackId, { samplePath: picked }));
             newSamplePath = picked;
             // Fills borrowing this track's sound follow the fresh pick.
             if (activeSceneId) {
-              soundEdits.run(genDbId, () => host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked)).catch(() => {});
-              void applyFillSoundFollow(host, activeSceneId, genDbId, picked);
+              soundEdits.run(genDbId, () => run.host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked)).catch(() => {});
+              void applyFillSoundFollow(run.host, activeSceneId, genDbId, picked);
             }
           } catch (err) {
             soundProblem = err instanceof Error ? err.message : String(err);
@@ -1977,12 +1977,12 @@ export function DrumGeneratorPanel({
       if (activeSceneId && !isTransitionScene && (isHat || wasHat)) {
         if (isHat) {
           const source: HatSourceData = { version: 1, notes: processedNotes, updatedAt: Date.now() };
-          await host.setSceneData(activeSceneId, hatSourceKey(genDbId), source).catch(() => {});
+          await run.host.setSceneData(activeSceneId, hatSourceKey(genDbId), source).catch(() => {});
         } else {
           // Re-roled away from hats — drop the stale authored source.
-          await host.deleteSceneData(activeSceneId, hatSourceKey(genDbId)).catch(() => {});
+          await run.host.deleteSceneData(activeSceneId, hatSourceKey(genDbId)).catch(() => {});
         }
-        const outcome = await runHatInterplay(musicalContext);
+        const outcome = await runHatInterplay(musicalContext, run.host);
         const mine = outcome?.members.find(m => m.trackId === trackId);
         if (mine) displayNotes = mine.notes;
       }
@@ -1996,12 +1996,12 @@ export function DrumGeneratorPanel({
       if (activeSceneId && !isTransitionScene && (isTom || wasTom)) {
         if (isTom) {
           const source: TomSourceData = { version: 1, notes: processedNotes, updatedAt: Date.now() };
-          await host.setSceneData(activeSceneId, tomSourceKey(genDbId), source).catch(() => {});
+          await run.host.setSceneData(activeSceneId, tomSourceKey(genDbId), source).catch(() => {});
         } else {
           // Re-roled away from toms — drop the stale authored source.
-          await host.deleteSceneData(activeSceneId, tomSourceKey(genDbId)).catch(() => {});
+          await run.host.deleteSceneData(activeSceneId, tomSourceKey(genDbId)).catch(() => {});
         }
-        const tomOutcome = await runTomInterplay(musicalContext);
+        const tomOutcome = await runTomInterplay(musicalContext, run.host);
         const mineTom = tomOutcome?.members.find(m => m.trackId === trackId);
         if (mineTom) displayNotes = mineTom.notes;
       }

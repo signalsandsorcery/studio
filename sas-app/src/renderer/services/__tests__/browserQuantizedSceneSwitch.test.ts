@@ -36,6 +36,7 @@ const mockAudio = {
   attachSampleBufferResolver: jest.fn(),
   syncTracks: jest.fn(),
   warmQueuedScene: jest.fn(),
+  refreshQueuedScene: jest.fn(),
   clearQueuedWarm: jest.fn(),
   commitQueuedHandoverIfReady: jest.fn(() => false),
   setPanelBuses: jest.fn(),
@@ -61,7 +62,9 @@ interface QueueTestApi {
   };
   scene: {
     setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }>;
+    setLevel: (sceneId: string, db: number) => Promise<unknown>;
   };
+  pluginHost: { invoke: (plugin: string, method: string, args: unknown[], scene?: string | null) => Promise<{ id: string }> };
   deck: {
     play: (id?: string) => Promise<{ success: boolean }>;
     stop: (id?: string) => Promise<{ success: boolean }>;
@@ -172,6 +175,33 @@ describe('browser quantized scene switching', () => {
     expect(mockAudio.syncTracks).toHaveBeenCalledTimes(1);
     expect((await api.deck.getState('loop-a')).deck.loopBars).toBe(8);
     expect(seen.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('a change of the mix of a waiting scene waits with it, and leaves the one that sounds as it is', async () => {
+    const api = loadFreshShim();
+    const sceneA = (await api.projectBinding.getCurrentProject()).project.activeSceneId;
+    const created = await api.projectBinding.createScene('BBB');
+    const sceneB = (created.sceneId ?? created.id)!;
+    await api.projectBinding.switchActiveScene(sceneA);
+    await api.deck.play('loop-a');
+    await api.projectBinding.switchActiveScene(sceneB);
+    mockAudio.setSceneLevel.mockClear();
+    mockAudio.refreshQueuedScene.mockClear();
+    await api.scene.setLevel(sceneB, -6);
+    expect(mockAudio.setSceneLevel).not.toHaveBeenCalled();
+    expect(mockAudio.refreshQueuedScene).toHaveBeenCalledTimes(1);
+    await api.scene.setLevel(sceneA, -3);
+    expect(mockAudio.setSceneLevel).toHaveBeenCalledWith(-3);
+  });
+
+  it('a track added while a panel has no scene goes to the scene of the song, and never to one that is not there', async () => {
+    const api = loadFreshShim();
+    const scene = (await api.projectBinding.getCurrentProject()).project.activeSceneId;
+    const add = (at: string | null) => api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'createTrack', [{ name: 'Kick' }], at);
+    const { id } = await add(null);
+    const listed = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'listSceneTracks', [], scene) as unknown as { dbId: string }[];
+    expect(listed.map((track) => track.dbId)).toEqual([id]);
+    await expect(add('gone')).rejects.toThrow('This scene is no longer there');
   });
 
   it('cancels a queued switch when clicking back on the playing scene before the boundary', async () => {

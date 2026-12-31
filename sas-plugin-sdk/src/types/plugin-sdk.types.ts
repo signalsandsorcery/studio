@@ -905,6 +905,12 @@ export interface PluginHost {
   /** Whether Create waits in every panel while one of them makes something (Web). Optional: without it panels create side by side. */
   readonly oneCreationAtATime?: boolean;
 
+  /**
+   * The same host for the scene that is active now, also after the musician has gone to another one: what is made for a
+   * scene goes into that scene. Optional: without it every call is for the scene that is active then.
+   */
+  inThisScene?(): PluginHost;
+
   /** Set track mute state. Only works on owned tracks. */
   setTrackMute(trackId: string, muted: boolean): Promise<void>;
 

@@ -62,13 +62,14 @@ describe('the fades of a scene go with its length', () => {
     expect(curves()).toEqual(ends(seconds));
   });
 
-  it('follows the tempo in a scene that is not open, by that scene\'s own length', async () => {
+  it('stays as it is when the tempo is refused, because the song has a second scene', async () => {
     const { api, scene } = await setup();
     await api.scene.setBars(scene, 8);
     const other = (await api.projectBinding.createScene('Other')).sceneId;
     await api.projectBinding.switchActiveScene(other);
-    await api.deck.setGlobalBPM(240);
-    expect(curves()).toEqual(ends(8));
+    const before = curves();
+    expect(await api.deck.setGlobalBPM(240)).toMatchObject({ success: false, error: 'BPM is locked with 2 scenes', bpmLocked: true });
+    expect(curves()).toEqual(before);
   });
 
   it('a drag of the tempo is one step, adds up no rounding, and leaves nothing when it ends where it began', async () => {

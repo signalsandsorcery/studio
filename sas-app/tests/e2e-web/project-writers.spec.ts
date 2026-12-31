@@ -151,7 +151,8 @@ test('deck and editor report the same scene, tempo and tracks before and after r
   const { page, check } = await tab(webContext);
   const source = await song(page, 'Shared state', 61);
   const second = await page.evaluate(async () => {
-    const { projectBinding } = (window as unknown as Host).electronAPI;
+    const { deck, projectBinding } = (window as unknown as Host).electronAPI;
+    if (!(await deck.setGlobalBPM(139)).success) throw Error('Tempo not set'); // with one scene; the second one holds it
     const result = await projectBinding.createScene('Chorus');
     if (!result.success || !await projectBinding.switchActiveScene(result.sceneId)) throw Error('Scene unavailable');
     return result.sceneId;
@@ -178,9 +179,9 @@ test('deck and editor report the same scene, tempo and tracks before and after r
     }
     if (!await projectBinding.switchActiveScene(scene)) throw Error('Scene selection was not saved');
     return [await deck.setActiveScene('loop-a', scene), await deck.setLoopBars('loop-a', 8),
-      await deck.setGlobalBPM(139), await deck.setActiveScene('loop-a', 'missing')];
+      await deck.setGlobalBPM(150), await deck.setActiveScene('loop-a', 'missing')];
   }, source.scene);
-  expect(changed.map(r => r.success)).toEqual([true, true, true, false]);
+  expect(changed.map(r => r.success)).toEqual([true, true, false, false]);
   const expected = { scenes: Array(4).fill(source.scene), bars: 8, tempos: [139, 139, 139], project: ids, active: ids, engine: ids };
   expect(await view()).toEqual(expected);
   await page.reload({ waitUntil: 'domcontentloaded' });

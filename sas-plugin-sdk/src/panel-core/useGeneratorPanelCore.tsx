@@ -1530,7 +1530,7 @@ export function useGeneratorPanelCore({
             ),
           run: (reportStep) => adapter.generation.generate(track, { ...makeServices(run.host), reportStep }),
         });
-        if (host.tellsMutedPart && (await host.getTrackInfo(trackId).catch(() => null))?.muted) {
+        if (host.tellsMutedPart && (await run.host.getTrackInfo(trackId).catch(() => null))?.muted) {
           host.showToast('success', 'Made. Tap M to hear it.');
         }
       } catch (error: unknown) {

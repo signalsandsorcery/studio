@@ -117,4 +117,17 @@ describe('the step of an edit written later and through several methods', () => 
       ['synth', 'setSceneData', ['s1', 'k', 1], 's2'],
     ]);
   });
+
+  it('a view kept in a scene stays there when the musician goes to another one; the host itself goes along', async () => {
+    const invoke = jest.fn(async (..._call: unknown[]) => undefined);
+    (window as unknown as { electronAPI: unknown }).electronAPI = { pluginHost: { invoke } };
+    const host = new RendererPluginHost('synth');
+    host._setActiveSceneId('s1');
+    const kept = host.inThisScene();
+    host._setActiveSceneId('s2');
+    await kept.setTrackRole!('t1', 'bass');
+    await host.setTrackRole!('t2', 'lead');
+    expect(invoke.mock.calls.map((call) => call[3])).toEqual(['s1', 's2']);
+    expect([kept.getActiveSceneId(), host.getActiveSceneId()]).toEqual(['s1', 's2']);
+  });
 });

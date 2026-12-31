@@ -19,6 +19,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`useGenerationStops(host)`** and **`StopGeneratingButton`**: Stop for what a panel generates. `begin(trackId)` gives the
   host for one run, and `stop(trackId)` ends its request to the AI service; `begin(name, 'panel')` is for something that is
   no track yet. Tracks that a stopped run made are taken out again, unless their notes or sound are being written.
+- `PluginHost.inThisScene()` (optional): the same host kept in the scene that is active now. A generation runs on it, so
+  its notes and sound go to the scene it began in, also when the musician goes to another one meanwhile.
 - **`PluginHost.oneCreationAtATime?`**, **`useCreationWaits(host)`**, **`creationWaits(host)`**, **`holdCreation(host)`**, **`TrackRow` `createWaits?`**:
   on a host that asks for it, Create waits in every panel while one of them makes something. `useGenerationStops` holds it
   for each run. Without the property, panels create side by side as before.

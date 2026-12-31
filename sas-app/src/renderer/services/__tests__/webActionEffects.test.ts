@@ -274,11 +274,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['track-order', 'track-order: a row dragged to the top stays there after a reload @web', ['pluginHost:adoptSceneTracks']],
   ['web-actions', "a panel's raw sound state changes what a track plays, undoes, and is saved @web", ['pluginHost:setRawPluginState']],
-  ['midi-generation', 'midi-generation: generator Create across 6 panels persists tracks & MIDI clips across reload @web', [
+  ['midi-generation', 'midi-generation: generator Create in both panels persists tracks & MIDI clips across reload @web', [
     'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools', 'pluginHost:postProcessMidi',
   ]],
   ['web-actions', "what the AI read from a scene's words is kept with the scene, also after a reload @web", [
     'projectBinding.saveSceneExtractionAudit',
+  ]],
+  ['second-scene', 'second-scene: a part goes to the scene it was made for, also when the musician goes to another one meanwhile @web', [
+    'pluginHost:inThisScene',
   ]],
   ['account-create', 'account-create: the model hears what kind of sound a synth part asks for, and the page API gets its answer @web', [
     'gateway.geminiChatCompletion', 'pluginHost:classifyPresetCategory',

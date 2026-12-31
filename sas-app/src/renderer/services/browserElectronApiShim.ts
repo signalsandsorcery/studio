@@ -126,6 +126,7 @@ import {
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { generateBrowserTransitionChords } from './browserTransitionContract';
+import { browserBpmLockStatus, refusedTempo } from './browserBpmLock';
 import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
@@ -543,18 +544,8 @@ function createBrowserDeck(
     addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
     getBpmLockStatus: async () => {
       const bpm = audio.getState().bpm;
-      const sceneCount = Object.keys(read().scenes).length;
-      return {
-        success: true,
-        lockStatus: {
-          isLocked: false,
-          currentBpm: bpm,
-          sceneCount,
-          transitionCount: 0,
-        },
-        locked: false,
-        bpm,
-      };
+      const lockStatus = browserBpmLockStatus(read(), bpm);
+      return { success: true, lockStatus, locked: lockStatus.isLocked, bpm };
     },
     getPhase: async () => {
       const st = audio.getState();
@@ -1778,6 +1769,11 @@ function createBrowserElectronAPI() {
     const entry = undoStack.at(-1);
     drag = !named && entry && 'mix' in entry ? { key: '', at: Date.now(), entry } : null;
   };
+  /** A change of a scene's mix: at once when it is the one that sounds, and with its first note when it waits for its turn. */
+  const mixScene = (sceneId: string, atOnce: () => void): void => {
+    if (sceneQueue.effectiveSceneId() === sceneId) atOnce();
+    else if (sceneQueue.getQueuedSceneId() === sceneId) audioEngine.refreshQueuedScene();
+  };
   const setSceneLevel = async (sceneId: string, levelDb: number, step?: unknown) => {
     if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
     return edit('scenes', () => {
@@ -1787,7 +1783,7 @@ function createBrowserElectronAPI() {
       if (!res.success || !res.state) return { success: false, error: res.error };
       recordMix('Change scene level', before, res.state, JSON.stringify([pid, sceneId]), step);
       const set = toSceneLevelDb(levelDb);
-      if (res.state.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
+      mixScene(sceneId, () => audioEngine.setSceneLevel(set));
       return { success: true, levelDb: set };
     });
   };
@@ -1806,7 +1802,7 @@ function createBrowserElectronAPI() {
     recordMix(label, before, after);
     for (const { sceneId } of levels) {
       const set = toSceneLevelDb(after.scenes[sceneId]?.levelDb);
-      if (after.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
+      mixScene(sceneId, () => audioEngine.setSceneLevel(set));
       changes.sceneLevelChanged(sceneId, set);
     }
     return { success: true };
@@ -1847,7 +1843,8 @@ function createBrowserElectronAPI() {
       const res = persistPanelBus(pid, sceneId, pluginId, values);
       if (!res.success || !res.state) return { success: false, error: res.error };
       recordMix(label, before, res.state, dragKey, press);
-      if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
+      const buses = res.state.scenes[sceneId]?.panelBuses;
+      mixScene(sceneId, () => audioEngine.setPanelBuses(buses));
       return { success: true };
     });
     const label = BUS_LABELS[method] ?? 'Reset panel bus';
@@ -2505,15 +2502,30 @@ function createBrowserElectronAPI() {
     return edit('tempo', () => {
       if (pid !== currentId()) return superseded;
       if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
+      const locked = refusedTempo(browserBpmLockStatus(loadBrowserProjectState(pid), audioEngine.getState().bpm));
+      if (locked) return locked;
       const result = saveTiming('Change tempo', pid, undoStep, () => persistProjectBpm(pid, bpm));
       if (result.success) audioEngine.setTempo(bpm);
       return result;
     });
   }
 
+  /**
+   * The scene a new track goes to: the one the panel shows, or the song's own while a panel has none for a moment. In a
+   * scene that is not there it would be on the page and never be heard.
+   */
+  function sceneForNewTrack(asked: string | null | undefined): string {
+    const { scenes, activeSceneId } = loadBrowserProjectState(currentId());
+    const scene = asked?.trim() || activeSceneId;
+    // A song that could not be read has none: the write that follows says so.
+    const unread = Object.keys(scenes).length === 0;
+    if (!scene || (!unread && !Object.hasOwn(scenes, scene))) throw new Error('This scene is no longer there. Choose a scene, and add the track again.');
+    return scene;
+  }
+
   async function setLocalTempo(bpm: number, undoStep?: string) {
     const result = await saveLocalTempo(currentId(), bpm, undoStep);
-    return { success: result.success, bpm: audioEngine.getState().bpm, error: result.error };
+    return { success: result.success, bpm: audioEngine.getState().bpm, error: result.error, ...('lockStatus' in result ? { bpmLocked: true, lockStatus: result.lockStatus } : {}) };
   }
 
   // Resolve asynchronous opens against the latest request. Publish the active
@@ -4257,7 +4269,8 @@ function createBrowserElectronAPI() {
             method = 'updateTrack';
           }
           const renameLabel = audioLabel ?? trackRenameLabel(method, args);
-          const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
+          const adds = method === 'addTrack' || method === 'createTrack';
+          const callArgs = adds ? withoutCallerIds(args ?? []) : args ?? [];
           const edit = method;
           const trackAsIs = () => (typeof callArgs[0] === 'string' ? plugins.captureTrack(pluginId, callArgs[0], activeSceneId) : null);
           /** What Undo puts back: read when the edit's turn has come, so it holds what the edits before it left. */
@@ -4270,7 +4283,8 @@ function createBrowserElectronAPI() {
           let before: ReturnType<typeof readBefore> | undefined;
           const invoke = () => {
             before = readBefore();
-            return getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+            const scene = adds ? sceneForNewTrack(activeSceneId) : activeSceneId;
+            return getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, scene);
           };
           const dragged = method === 'setTrackVolume' || method === 'setTrackPan';
           const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
@@ -4287,7 +4301,7 @@ function createBrowserElectronAPI() {
               emitUndoChanged();
             } else pushUndo({ label: 'Delete track', projectId: currentId(), removed: [removal], ...(isPageUndoStep(undoStep) ? { step: undoStep } : {}) });
           }
-          if (handled.handled && (method === 'addTrack' || method === 'createTrack')) {
+          if (handled.handled && adds) {
             const added = handled.result as { id?: unknown; sceneId?: unknown } | null;
             if (added && typeof added.id === 'string' && typeof added.sceneId === 'string') {
               recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);

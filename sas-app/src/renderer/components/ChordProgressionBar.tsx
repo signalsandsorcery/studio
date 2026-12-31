@@ -67,6 +67,8 @@ export interface ChordProgressionBarProps {
   tempo?: number;
   /** Whether BPM can be edited (false when audio tracks exist) */
   canEditTempo?: boolean;
+  /** Why the tempo stays as it is, when that is not because of audio tracks. */
+  tempoHeldBy?: string;
   /** Opening that owns the input draft, even when two songs share the same BPM. */
   tempoOwner?: string;
   /** Callback when tempo is changed */
@@ -115,6 +117,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   hideRefreshButtons = false,
   tempo,
   canEditTempo = false,
+  tempoHeldBy,
   tempoOwner,
   onTempoChange,
   genre,
@@ -366,7 +369,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
 
   const handleBpmLockedClick = (): void => {
     if (typeof window !== 'undefined' && window.toast) {
-      window.toast.warning('BPM Locked', 'Delete audio tracks to change BPM');
+      window.toast.warning('BPM Locked', tempoHeldBy ?? 'Delete audio tracks to change BPM');
     }
   };
 
@@ -476,7 +479,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                 <button
                   onClick={handleBpmLockedClick}
                   className="text-sas-text text-xs font-semibold flex items-center gap-1 hover:text-sas-accent cursor-pointer transition-colors"
-                  title="BPM locked - delete audio tracks to edit"
+                  title={tempoHeldBy ?? 'BPM locked - delete audio tracks to edit'}
                 >
                   {tempo}
                   <span className="text-sas-brass text-[10px]">🔒</span>

@@ -89,7 +89,7 @@ describe('BrowserPluginStateStore', () => {
   it('verifies browserElectronApiShim wires getBrowserPluginStateStore().invoke', () => {
     const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
     const src = fs.readFileSync(shimPath, 'utf8');
-    expect(src).toMatch(/getBrowserPluginStateStore\(\)\.invoke\(pluginId, \w+, callArgs, activeSceneId\)/);
+    expect(src).toMatch(/getBrowserPluginStateStore\(\)\.invoke\(pluginId, \w+, callArgs, scene\)/);
   });
 
   it('persists settings.set / settings.get / settings.getAll across reload', () => {
