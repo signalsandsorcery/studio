@@ -18,7 +18,7 @@ test('voices-rest: voices are let go after Stop, not while the song plays, and P
     window.AudioWorkletNode = new Proxy(AudioWorkletNode, {
       construct(target, args: ConstructorParameters<typeof AudioWorkletNode>) {
         const node = new target(...args);
-        if (args[1] !== 'grimoire-sampler') return node;
+        if (args[1] !== 'grimoire-sampler' && args[1] !== 'wasm-instrument-synth') return node;
         voices.made++;
         const post = node.port.postMessage.bind(node.port);
         node.port.postMessage = (message: { type?: string }) => {

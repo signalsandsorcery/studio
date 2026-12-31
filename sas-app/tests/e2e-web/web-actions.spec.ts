@@ -107,20 +107,20 @@ test('a new order of the panels is the order on the page, at once and after a re
   await expect(async () => {
     const last = before;
     before = await shown();
-    expect(before).toContain('bass');
+    expect(before).toContain('synths');
     expect(before).toEqual(last);
   }).toPass({ intervals: [300], timeout: 15_000 });
-  const bass = before.indexOf('bass');
+  const synths = before.indexOf('synths');
   const drums = before.indexOf('drums');
   expect(drums).toBeGreaterThan(-1);
-  expect(bass).toBeGreaterThan(drums);
+  expect(synths).toBeGreaterThan(drums);
   await api(page, async ({ electronAPI: { pluginManager } }) => {
     const ids = (await pluginManager.list()).map((panel) => panel.id);
-    const first = '@signalsandsorcery/bass-generator';
+    const first = '@signalsandsorcery/synth-generator';
     return pluginManager.reorder([first, ...ids.filter((id) => id !== first)]);
   });
-  const expected = before.filter((id) => id !== 'bass');
-  expected.splice(drums, 0, 'bass');
+  const expected = before.filter((id) => id !== 'synths');
+  expected.splice(drums, 0, 'synths');
   await expect.poll(shown).toEqual(expected);
   await page.reload();
   await apiReady(page);
@@ -211,6 +211,7 @@ test('the instrument picker offers the synths Web has, and another one is refuse
   await expect(page.getByTestId('browser-toast-item')).toHaveCount(0);
 
   const sound = () => plugin('getTrackSound', [id]);
+  await expect.poll(sound, 'the picked synth is on the track').toMatchObject({ instrumentId: 'web-synth' });
   const was = await sound();
   for (const [method, args] of [['setTrackInstrument', ['Diva']], ['loadSynthPlugin', ['Diva']], ['setSynthParameters', [{ Cutoff: 1 }]]] as const) {
     await expect(plugin(method, [id, ...args]), method).rejects.toThrow('not available in Web Studio');

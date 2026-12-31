@@ -165,7 +165,7 @@ for (const [rate, meter, steps, pulse, tracks] of [
         window.AudioWorkletNode = class extends Worklet {
           constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
             super(context, name, options);
-            if (options?.processorOptions?.synth?.id === 'transport-click') {
+            if (name === 'grimoire-sampler' && options?.processorOptions?.drums) {
               const tap = new Worklet(context, 'capture-timing', { processorOptions: { impulse: false } });
               tap.port.onmessage = ev => metronome.push(ev.data);
               this.connect(tap).connect(ctx.destination);
