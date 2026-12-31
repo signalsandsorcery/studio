@@ -77,7 +77,8 @@ export const test = base.extend<ElectronFixtures>({
     //
     // Isolated userData only when a test asks for it (useIsolatedData).
     const app = await electron.launch({
-      args: [mainPath],
+      // Chromium switches for this run, such as software WebGL on a computer without a graphics card
+      args: [...(process.env.STUDIO_E2E_CHROMIUM_SWITCHES?.split(' ').filter(Boolean) ?? []), mainPath],
       env: {
         ...process.env,
         // A custom userData path only when a test asks for one

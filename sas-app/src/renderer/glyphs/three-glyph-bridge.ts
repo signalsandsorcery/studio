@@ -27,11 +27,28 @@ const threeDataUrlCache = new Map<string, string>();
 const MAX_CACHE_ENTRIES = 160;
 let enginePromise: Promise<MinstrelGlyphEngineModule | null> | null = null;
 
+let webgl2: boolean | null = null;
+
+/** Asked once, on a canvas of its own whose context is given back at once. Without a graphics card there may be none. */
+function hasWebGL2(): boolean {
+  if (webgl2 === null) {
+    try {
+      const context = document.createElement('canvas').getContext('webgl2');
+      webgl2 = context !== null && !context.isContextLost();
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      webgl2 = false;
+    }
+  }
+  return webgl2;
+}
+
+/** Whether glyphs are drawn in 3D here; where they are not, the 2D drawing takes their place everywhere. */
 export function canUseThreeGlyphEngine(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
   if (/jsdom|happy-dom/i.test(ua)) return false;
-  return true;
+  return hasWebGL2();
 }
 
 function loadEngine(): Promise<MinstrelGlyphEngineModule | null> {

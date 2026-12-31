@@ -65,6 +65,8 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
 }) => {
   const useThree = canUseThreeGlyphEngine();
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  /** The live 3D view gives its WebGL context back while there is sound to make; its picture stands in. */
+  const inspectorYields = audioPriorityBlocked || isPlaying;
   const [docHidden, setDocHidden] = useState<boolean>(
     typeof document !== 'undefined' ? Boolean(document.hidden) : false
   );
@@ -224,7 +226,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
 
   // Mount live Three.js 3D Inspector Viewport ONLY while popover is open & unblocked (instant dispose on close/block!)
   useEffect(() => {
-    if (!useThree || !inspectorOpen || audioPriorityBlocked) {
+    if (!useThree || !inspectorOpen || inspectorYields) {
       if (inspector3DRef.current) {
         inspector3DRef.current.dispose();
         inspector3DRef.current = null;
@@ -258,7 +260,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useThree, inspectorOpen, audioPriorityBlocked]);
+  }, [useThree, inspectorOpen, inspectorYields]);
 
   // Hot-swap glyph inside an already-open 3D Inspector without recreating the WebGL2 context
   useEffect(() => {
@@ -430,7 +432,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
           </div>
 
           <div className="flex items-center justify-center rounded bg-[#070a10] border border-sas-border/60 overflow-hidden">
-            {useThree && audioPriorityBlocked && threeDockUrl ? (
+            {useThree && inspectorYields && threeDockUrl ? (
               <img
                 src={threeDockUrl}
                 alt=""
@@ -441,6 +443,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
               />
             ) : (
               <canvas
+                key={inspectorYields ? 'still' : 'live'} // a context that was given back does not return on the same canvas
                 ref={inspectorCanvasRef}
                 width={240}
                 height={240}
