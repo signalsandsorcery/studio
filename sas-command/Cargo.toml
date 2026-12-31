@@ -1,0 +1,21 @@
+[package]
+name = "sas-command"
+version = "0.1.0"
+description = "sas.exe: the sas command on Windows without cmd in between. Not in the installer yet: it has to be signed first"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# A workspace of its own, with a lock file of its own: the loop engine's pin counts every file of ../sas-native-tools.
+[workspace]
+
+[[bin]]
+name = "sas"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
