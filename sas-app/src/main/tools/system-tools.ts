@@ -257,11 +257,11 @@ export const synthEngineRescan: ToolDefinition = {
     command: 'system rescan-synths',
     examples: ['sas run synth_engine_rescan'],
   },
-  description: `Check for Surge XT again and, when the engine can load it, refresh the plugin list and refill the pre-loaded synth track pool, with no restart. The headless twin of the "Synth sounds aren't ready … click Rescan" notice.
+  description: `Check for Surge XT again and, when the engine can load it, refresh the plugin list, with no restart. Only songs made with Surge XT need it: new tracks use the built-in synth.
 
-WHEN TO USE: After installing Surge XT mid-session, or when synth tracks are slow to appear and the pool reports it gave up (changes.pool.gaveUp).
+WHEN TO USE: After installing Surge XT mid-session, for a song that was made with it.
 INPUTS: none.
-OUTPUTS: success → { changes: { installed, loadable, ready, pool: { size, target, gaveUp, waitingForPluginScan, lastLoadError } } }. ready=true when the engine loads Surge XT (the pool, an optimisation, may stay empty). installed=false: Surge XT is not on this machine (install it first); installed=true, loadable=false: the engine could not load it (the message gives its reason).`,
+OUTPUTS: success → { changes: { installed, loadable, ready, pool: { size, target, gaveUp, waitingForPluginScan, lastLoadError } } }. ready=true when the engine loads Surge XT (the pool, an optimisation, may stay empty). installed=false: Surge XT is not on this machine; installed=true, loadable=false: the engine could not load it.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const action = 'synth_engine_rescan';
@@ -270,12 +270,12 @@ OUTPUTS: success → { changes: { installed, loadable, ready, pool: { size, targ
       const r = await getSurgeManager().rescanForSynths();
       // #613 rework (mac-b's finding 2): "ready" only when the engine loads Surge XT and the pool is full, never from
       // the file check; otherwise the cause, in the notice's words.
-      const { poolNoticeFor } = await import('../services/track-pool-service');
+      const { surgeNoticeFor } = await import('../services/track-pool-service');
       const message = r.ready
         ? `Surge XT is ready${r.pool.size > 0 ? `; the synth track pool has ${r.pool.size}/${r.pool.target} tracks` : ''}.`
         : !r.installed
-          ? "Surge XT wasn't found. Install it, then run synth_engine_rescan again."
-          : poolNoticeFor(true, r.pool.lastLoadError).message.replace('Click Rescan to try again', 'Run synth_engine_rescan to try again');
+          ? `Surge XT wasn't found. ${surgeNoticeFor(false).message}`
+          : surgeNoticeFor(true).message.replace('Click Rescan to try again', 'Run synth_engine_rescan to try again');
       return { success: true, action, message, changes: { installed: r.installed, loadable: r.loadable, ready: r.ready, pool: r.pool } };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);

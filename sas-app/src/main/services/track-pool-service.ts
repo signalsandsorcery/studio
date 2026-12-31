@@ -34,27 +34,25 @@ export const TARGET_POOL_SIZE = 3;
 /** #613 (mac-b's F2): the one toast slot of the Surge notices: a later one (Rescan's answer) replaces the earlier. */
 export const SURGE_POOL_TOAST_KEY = 'surge-pool';
 
-/** #613 (D-872): what the user is told when the pool stops waiting for Surge XT, by cause. */
+/** What the user is told when the pool stops waiting: its tracks have the built-in synth, which every new track needs. */
 export const POOL_GAVE_UP_TITLE = "Synth sounds aren't ready";
-export const POOL_GAVE_UP_MESSAGE = "Surge XT wasn't found. Install it, then click Rescan.";
 
 /** The engine's load refusal, shortened for a notice: its first sentence, at most 160 characters. */
 function shortReason(reason: string | null): string {
-  const first = (reason ?? '').split(/(?<=[.!?])\s/)[0]?.trim() ?? '';
+  const first = ((reason ?? '').split(/(?<=[.!?])\s/)[0]?.trim() ?? '').replace(/[.!?]$/, '');
   if (!first) return 'the audio engine refused to load it';
   return first.length > 160 ? `${first.slice(0, 157)}...` : first;
 }
 
-/**
- * #613 rework (mac-b's finding 3): the notice says what is actually wrong. "Not found, install it" only when Surge XT
- * is not installed; when it is installed and the engine still could not load it, the engine's reason and what to try.
- */
-export function poolNoticeFor(installed: boolean, reason: string | null): { title: string; message: string } {
-  if (!installed) return { title: POOL_GAVE_UP_TITLE, message: POOL_GAVE_UP_MESSAGE };
-  return {
-    title: POOL_GAVE_UP_TITLE,
-    message: `Surge XT is installed but couldn't be loaded: ${shortReason(reason)}. Click Rescan to try again, or reinstall Surge XT.`,
-  };
+export function poolNoticeFor(reason: string | null): { title: string; message: string } {
+  return { title: POOL_GAVE_UP_TITLE, message: `The built-in synth couldn't be loaded: ${shortReason(reason)}. Quit Studio and open it again.` };
+}
+
+/** The answer to a rescan that did not find a Surge XT that loads. Only songs made with it need it. */
+export function surgeNoticeFor(installed: boolean): { title: string; message: string } {
+  return installed
+    ? { title: "Surge XT isn't ready", message: "Surge XT is installed but the audio engine couldn't load it. Click Rescan to try again, or reinstall Surge XT." }
+    : { title: "Surge XT wasn't found", message: 'Only songs made with Surge XT need it. New tracks use the built-in synth.' };
 }
 export const SCAN_RETRY_DELAYS_MS: readonly number[] = [2000, 4000, 8000, 16000, 30000, 30000];
 
@@ -90,8 +88,6 @@ export class TrackPoolService {
   private scanRetries = 0;
   /** #613: the scan retries ran out with Surge XT still not loadable; the user was told once (until a refill). */
   private gaveUp = false;
-  /** #613: after a drain cancelled the wait, the notice-only check (never builds anything; see drain). */
-  private noticeCheckTimer: ReturnType<typeof setTimeout> | null = null;
   /** #613 rework: the last Surge XT load refusal, for the notice (cleared when a fill succeeds). */
   private lastLoadError: string | null = null;
 
@@ -246,49 +242,14 @@ export class TrackPoolService {
    * mid-session (e.g. the setup wizard just installed Surge XT) so a pool
    * that failed to load Surge XT at boot can recover without an app restart.
    */
-  /**
-   * #613 (D-872): the retries ran out and synth tracks have no pre-loaded Surge XT. Say why and what to do, once, with
-   * a Rescan action (setup:rescan-surge-xt, the synth_engine_rescan tool headless) instead of going quiet.
-   */
+  /** The pool gave up: say why, once, instead of going quiet. */
   private notifyGaveUp(): void {
     void (async (): Promise<void> => {
-      let installed = false;
-      try {
-        const { getSurgeManager } = await import('../surge-manager');
-        installed = getSurgeManager().getStatus().installed === true;
-      } catch {
-        // no manager (a test, an early shutdown): the not-installed words
-      }
-      const notice = poolNoticeFor(installed, this.lastLoadError);
+      const notice = poolNoticeFor(this.lastLoadError);
       console.warn(`[TrackPool] ${notice.title}: ${notice.message} (pool ${this.pool.length}/${TARGET_POOL_SIZE})`);
       const { showToast } = await import('../toast-helper');
-      showToast({ type: 'warning', title: notice.title, message: notice.message, duration: 0, action: { label: 'Rescan', id: 'surge-rescan' }, key: SURGE_POOL_TOAST_KEY });
+      showToast({ type: 'warning', title: notice.title, message: notice.message, duration: 0, key: SURGE_POOL_TOAST_KEY });
     })().catch(() => undefined);
-  }
-
-  /**
-   * #613: the notice without the pool. When the drained wait's budget would have run out, ask the engine's plugin list
-   * whether Surge XT loads; if not, tell the user (the cause's words), once. Builds nothing, in any project.
-   */
-  private scheduleNoticeCheck(delayMs: number): void {
-    if (this.noticeCheckTimer) clearTimeout(this.noticeCheckTimer);
-    this.noticeCheckTimer = setTimeout(() => {
-      this.noticeCheckTimer = null;
-      void (async (): Promise<void> => {
-        let loads = false;
-        try {
-          const { pluginScanCache } = await import('./plugin-scan-cache');
-          loads = await pluginScanCache.isAvailableByName('Surge XT');
-        } catch {
-          loads = false;
-        }
-        if (!loads && !this.gaveUp) {
-          this.gaveUp = true;
-          this.notifyGaveUp();
-        }
-      })();
-    }, delayMs);
-    (this.noticeCheckTimer as { unref?: () => void }).unref?.();
   }
 
   /** #613: how full the pool is and whether it gave up waiting for Surge XT (synth_engine_rescan, the Rescan action). */
@@ -297,7 +258,7 @@ export class TrackPoolService {
       size: this.pool.length,
       target: TARGET_POOL_SIZE,
       gaveUp: this.gaveUp,
-      waitingForPluginScan: this.scanRetryTimer !== null || this.noticeCheckTimer !== null,
+      waitingForPluginScan: this.scanRetryTimer !== null,
       lastLoadError: this.lastLoadError,
       // #613: with a project open the pool is empty on purpose (it lives only in the no-project state)
       projectOpen: isCoreProjectOpenOrOpening(),
@@ -309,10 +270,6 @@ export class TrackPoolService {
     if (this.scanRetryTimer) {
       clearTimeout(this.scanRetryTimer);
       this.scanRetryTimer = null;
-    }
-    if (this.noticeCheckTimer) {
-      clearTimeout(this.noticeCheckTimer);
-      this.noticeCheckTimer = null;
     }
     this.scanRetries = 0;
     this.gaveUp = false;
@@ -370,10 +327,7 @@ export class TrackPoolService {
       this.replenishTimer = null;
     }
     // #613: a project opened while the pool waits for the plugin scan. The pool is never rebuilt inside the project
-    // (its scene and tracks would be saved into it), so the retry stops here; but the user is still told, when the
-    // budget would have run out, if the engine still cannot load Surge XT (a notice-only check that creates nothing).
-    const waitingForScan = this.scanRetryTimer !== null;
-    const remainingMs = SCAN_RETRY_DELAYS_MS.slice(Math.max(0, this.scanRetries - 1)).reduce((a, b) => a + b, 0);
+    // (its scene and tracks would be saved into it), so the retry stops here.
     if (this.scanRetryTimer) {
       clearTimeout(this.scanRetryTimer);
       this.scanRetryTimer = null;
@@ -410,7 +364,6 @@ export class TrackPoolService {
     }
     this.poolSceneId = null;
     this.replenishInProgress = false;
-    if (waitingForScan && !this.gaveUp) this.scheduleNoticeCheck(remainingMs);
 
     console.log('[TrackPool] Pool drained');
   }

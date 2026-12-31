@@ -21,7 +21,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
-import { ToolPortNotice, useToolPortNotice } from '../ToolPortNotice';
+import { ToolPortNotice, useToolPort } from '../ToolPortNotice';
 import { plainError } from '../../../shared/plain-error';
 
 type InstallLocation = 'system' | 'user';
@@ -157,7 +157,7 @@ export const CliIntegrationSection: React.FC = () => {
     }
   }, [refresh]);
 
-  const toolPortTaken = useToolPortNotice(true);
+  const toolPort = useToolPort(true);
 
   const runUninstall = useCallback(async () => {
     const bridge = getBridge();
@@ -191,8 +191,8 @@ export const CliIntegrationSection: React.FC = () => {
       <div className="text-xs text-sas-muted leading-relaxed">
         On Linux the <code>sas</code> command comes with the .deb package. You can also drive{' '}
         {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
-        or MCP (<code>localhost:19100/sse</code>).
-        <ToolPortNotice notice={toolPortTaken} />
+        or MCP (<code>localhost:{toolPort.port}/sse</code>).
+        <ToolPortNotice notice={toolPort.notice} />
       </div>
     );
   }

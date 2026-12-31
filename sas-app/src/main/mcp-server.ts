@@ -57,13 +57,14 @@ import fs from 'fs';
 import { ToolRegistry } from './services/tool-registry';
 import { guardToolExecutionResult, type ToolExecutionPolicy } from './services/tool-execution-policy';
 import type { OperationResult } from '../shared/types/tool-registry.types';
+import { DEFAULT_TOOL_PORT } from '../shared/types/tool-port';
 
 // Port 19100 is the long-standing MCP endpoint that Cursor / Claude
 // Desktop / custom MCP clients have been configured against (originally
 // served by DeclarAgent). Commit D retires DeclarAgent and the native
 // server takes over the same port so existing client configs keep
 // working without reconfiguration.
-const DEFAULT_PORT = 19100;
+const DEFAULT_PORT = DEFAULT_TOOL_PORT;
 
 interface DiscoveryFile {
   mcpEndpoint: string;

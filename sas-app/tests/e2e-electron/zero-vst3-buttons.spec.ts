@@ -49,5 +49,6 @@ test('every synth panel adds a track with the built-in synth, and nothing waits 
 
   await pill.click();
   if (!surge.installed) await expect(page.getByText('Only songs made with Surge XT need it.')).toBeVisible();
+  await expect(page.getByText(`SSE on port ${process.env.SAS_NATIVE_MCP_PORT ?? 19100}`)).toBeVisible();
   await page.screenshot({ path: info.outputPath('details.png') });
 });

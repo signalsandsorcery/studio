@@ -1,6 +1,6 @@
 /**
  * #613 rework (mac-b's finding 2): synth_engine_rescan says "ready" only when the engine loads Surge XT and the pool is
- * full; installed-but-not-loadable gives the engine's reason; not installed says to install it.
+ * full; installed-but-not-loadable says what to do; not installed says which songs need it.
  */
 import { describe, it, expect, jest } from '@jest/globals';
 
@@ -20,17 +20,17 @@ describe('synth_engine_rescan', () => {
     expect(r.changes).toMatchObject({ ready: true });
   });
 
-  it('installed but not loadable: never "ready"; the engine\'s reason and what to run', async () => {
+  it('installed but not loadable: never "ready"; what to run', async () => {
     mockRescan = { installed: true, loadable: false, ready: false, pool: pool(0, 'Failed to load plugin: Surge XT (the plugin scan has not listed it).') };
     const r = await synthEngineRescan.handler({});
     expect(r.message).not.toMatch(/ready/i);
-    expect(r.message).toMatch(/^Surge XT is installed but couldn't be loaded: Failed to load plugin: Surge XT/);
+    expect(r.message).toMatch(/^Surge XT is installed but the audio engine couldn't load it\./);
     expect(r.message).toMatch(/Run synth_engine_rescan to try again, or reinstall Surge XT\./);
     expect(r.changes).toMatchObject({ installed: true, loadable: false, ready: false });
   });
 
-  it('not installed: says to install it', async () => {
+  it('not installed: says which songs need it', async () => {
     mockRescan = { installed: false, loadable: false, ready: false, pool: pool(0) };
-    expect((await synthEngineRescan.handler({})).message).toBe("Surge XT wasn't found. Install it, then run synth_engine_rescan again.");
+    expect((await synthEngineRescan.handler({})).message).toBe("Surge XT wasn't found. Only songs made with Surge XT need it. New tracks use the built-in synth.");
   });
 });

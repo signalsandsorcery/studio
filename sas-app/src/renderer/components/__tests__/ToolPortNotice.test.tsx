@@ -75,3 +75,15 @@ describe.each([
     expect(screen.getByText('AI Agent Bridge')).toBeTruthy();
   });
 });
+
+it('the places that name the port name the one this app has', async () => {
+  api({ state: 'open', port: 12713 });
+  const settings = await act(async () => render(<Provider store={store}><Settings isOpen onClose={() => undefined} initialSection="AI Agent Workflows" /></Provider>));
+  expect(document.body.textContent).toContain('http://localhost:12713/sse');
+  expect(document.body.textContent).not.toContain('19100');
+  settings.unmount();
+  await act(async () => { render(<ConnectionStatus />); });
+  await act(async () => { fireEvent.click(screen.getByTestId('connection-status-pill')); });
+  expect(document.body.textContent).toContain('SSE on port 12713');
+  expect(document.body.textContent).not.toContain('19100');
+});
