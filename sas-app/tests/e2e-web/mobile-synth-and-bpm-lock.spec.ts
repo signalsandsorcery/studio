@@ -1,5 +1,5 @@
 /**
- * Mobile Web Lab (390x844) Synth Panel UX + Second-Contract BPM Lock E2E (D-1104 / S-1388).
+ * Mobile Web Lab (390x844) Synth Panel UX + Second-Contract BPM Lock E2E.
  *
  * Verifies in real Chrome at mobile viewport (390x844):
  *  1. Generating a synth disables the Create button and shows the progress icon until completion.

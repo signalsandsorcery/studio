@@ -743,12 +743,19 @@ async function resyncStore(): Promise<void> {
  */
 async function facade(call: CoreHostingCall, method: string, params: Record<string, unknown>, structural: boolean): Promise<CoreWriteResult<unknown>> {
   assertSameProject(call, method);
-  const { withEngineSounds } = await import('./sound-file-for-engine');
+  const { soundFilesOf, withEngineSounds } = await import('./sound-file-for-engine');
   try {
     params = await withEngineSounds(method, params);
   } catch (err: unknown) {
     return { ok: false, error: err instanceof Error ? err.message : String(err), errorCode: 'AUDIO_FILE_UNREADABLE', retryable: false };
   }
+  const files = soundFilesOf(method, params);
+  if (!files.length) return facadeOnce(call, method, params, structural);
+  const { importInTurn } = await import('./long-import');
+  return importInTurn(files, () => facadeOnce(call, method, params, structural));
+}
+
+async function facadeOnce(call: CoreHostingCall, method: string, params: Record<string, unknown>, structural: boolean): Promise<CoreWriteResult<unknown>> {
   assertSameProject(call, method); // another project may be open by now
   const o = coreWriteOptions();
   const engine = await hostingEngine();

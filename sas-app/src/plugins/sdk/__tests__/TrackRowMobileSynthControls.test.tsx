@@ -8,7 +8,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { TrackRow } from '../../../../../sas-plugin-sdk/src/components/TrackRow';
 import type { PluginMidiNote } from '../../../../../sas-plugin-sdk/src/types/plugin-sdk.types';
 
-describe('Mobile Web Lab Synth TrackRow controls (D-1104 / S-1388)', () => {
+describe('Mobile Web Lab Synth TrackRow controls', () => {
   const originalMatchMedia = window.matchMedia;
 
   beforeEach(() => {
