@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { encodePresetState } from '../../src/renderer/services/browserTrackSound';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { transition } from './helpers/pretended-services';
+import { makeTransition, songSent } from './helpers/pretended-services';
 import { readSong } from '../e2e-electron/player-file';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
@@ -182,10 +182,10 @@ test('arranger-effects: a published song has the value that was heard @web', asy
   await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await page.route(/\/v1\//, async (route) => {
     const request = route.request();
-    if (request.url().endsWith('/v1/lyria/transitions')) return route.fulfill({ json: transition(request.postDataBuffer()!).answer });
+    if (request.url().endsWith('/v1/lyria/transitions')) return void await makeTransition(route);
     if (!new URL(request.url()).pathname.startsWith('/v1/songs')) return route.fulfill({ json: { id: 'tester', plan: 'free' } });
     if (request.method() !== 'POST') return route.fulfill({ json: { id: 'abcdefghij012345' } });
-    sent.push(request.postDataBuffer() ?? Buffer.alloc(0));
+    sent.push((await songSent(route)).bytes);
     return route.fulfill({ status: 201, json: { id: 'abcdefghij012345', state: 'checking' } });
   });
   await page.reload();
