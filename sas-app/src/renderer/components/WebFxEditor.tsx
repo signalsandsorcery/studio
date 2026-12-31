@@ -103,6 +103,12 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
 export const WebFxEditor: React.FC = () => {
   const [target, setTarget] = useState(openFxEditor);
   const [shown, setShown] = useState(0);
-  useEffect(() => onFxEditor(() => { setTarget(openFxEditor()); setShown((n) => n + 1); }), []);
+  useEffect(() => {
+    const again = (): void => { setTarget(openFxEditor()); setShown((n) => n + 1); };
+    // Opened after the page was drawn and before it listens here: that is not told again.
+    if (openFxEditor() !== target) again();
+    return onFxEditor(again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `target` is what the first drawing had
+  }, []);
   return target ? <Editor key={shown} target={target} /> : null;
 };
