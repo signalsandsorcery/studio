@@ -285,8 +285,9 @@ type SongCalls = Window & { electronAPI: { arrangement: {
 export async function startArrangement(page: Page): Promise<void> {
   const reply = await page.evaluate(() => (window as unknown as SongCalls).electronAPI.arrangement.enterMode());
   expect(reply, 'the song is there').toMatchObject({ ok: true, data: { doc: expect.anything() } });
+  // The page may open it by itself just now: then the button is gone, and there is nothing to press.
   const open = page.getByRole('button', { name: 'Show arranger' });
-  if (await open.isVisible()) await open.click();
+  await expect(async () => { if (await open.isVisible()) await open.click({ timeout: 1000 }); }).toPass({ timeout: 15_000 });
 }
 export async function playSong(page: Page, fromSeconds?: number, timeout = 20_000): Promise<void> {
   const reply = await page.evaluate((from) => (window as unknown as SongCalls).electronAPI.arrangement.play(from), fromSeconds);
