@@ -28,7 +28,37 @@ describe('S-940 startup order: path overrides before the single-instance lock', 
     const { app, calls } = fakeApp();
     const got = requestSingleInstanceLockAfterPathOverrides(app, { ELECTRON_USER_DATA_PATH: '/lab/userData' }, quiet);
     expect(got).toBe(true);
-    expect(calls).toEqual(['setPath:userData=/lab/userData', 'requestSingleInstanceLock']);
+    expect(calls[0]).toBe('setPath:userData=/lab/userData');
+    expect(calls.indexOf('requestSingleInstanceLock')).toBe(calls.length - 1);
+  });
+
+  describe('Windows: a run with its own userData never reaches the installed app\'s folder in %APPDATA%', () => {
+    const home = 'C:\\Users\\someone';
+    const apply = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'win32'): { calls: string[]; env: NodeJS.ProcessEnv } => {
+      const { app, calls } = fakeApp();
+      applyStartupPathOverrides(app, env, quiet, platform, () => home);
+      return { calls, env };
+    };
+
+    it.each([['the real folders', `${home}\\AppData\\Roaming`, `${home}\\AppData\\Local`], ['no folders', undefined, undefined]])(
+      'moves appData and both variables into the run, given %s', (_what, roaming, local) => {
+        const { calls, env } = apply({ ELECTRON_USER_DATA_PATH: 'D:\\run', APPDATA: roaming, LOCALAPPDATA: local });
+        expect(calls).toEqual(['setPath:userData=D:\\run', 'setPath:appData=D:\\run\\AppData\\Roaming']);
+        expect([env.APPDATA, env.LOCALAPPDATA]).toEqual(['D:\\run\\AppData\\Roaming', 'D:\\run\\AppData\\Local']);
+      });
+
+    it('keeps the folders that the run named itself, also when they lie elsewhere in the same home', () => {
+      const own = { APPDATA: `${home}\\lab\\h\\Roaming`, LOCALAPPDATA: `${home}\\lab\\h\\Local` };
+      const { calls, env } = apply({ ELECTRON_USER_DATA_PATH: 'D:\\run', ...own });
+      expect(calls[1]).toBe(`setPath:appData=${own.APPDATA}`);
+      expect(env).toMatchObject(own);
+    });
+
+    it('changes nothing in production, nor on another system', () => {
+      const real = { APPDATA: `${home}\\AppData\\Roaming` };
+      expect(apply({ ...real })).toEqual({ calls: [], env: real });
+      expect(apply({ ELECTRON_USER_DATA_PATH: '/run' }, 'darwin').calls).toEqual(['setPath:userData=/run']);
+    });
   });
 
   it('without the env var (production), only the lock is requested; no path is overridden', () => {
