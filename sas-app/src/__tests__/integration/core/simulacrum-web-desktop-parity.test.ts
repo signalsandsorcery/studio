@@ -15,6 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { SimulacrumPresetService } from '../../../music-engine/services/simulacrum-preset-service';
 import { buildSasplayZip } from '../../../renderer/services/browserSasplayExport';
+import { getNativeBinaryArchDir } from '../../../shared/paths';
 import { parseSasplayZip } from '../../../shared/sasplay/reader';
 import { planWebSongImport } from '../../../main/services/web-song-import';
 import { base64ToUint8Array, sha256HexSync } from '../../../shared/utils/sha256-sync';
@@ -79,7 +80,7 @@ function resolveCoreBinaryPath(): string {
     return process.env.SAS_CORE_BIN;
   }
   const exe = process.platform === 'win32' ? 'sas-core.exe' : 'sas-core';
-  const archFolder = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const archFolder = getNativeBinaryArchDir(); // the folder the app itself starts its engine from
   const candidates = [
     path.resolve(__dirname, `../../../../resources/sas-core/${archFolder}/${exe}`),
     path.resolve(__dirname, `../../../../resources/sas-core/${exe}`),
@@ -88,6 +89,26 @@ function resolveCoreBinaryPath(): string {
     if (fs.existsSync(p)) return p;
   }
   throw new Error(`Unable to locate staged ${exe} (set SAS_CORE_BIN or stage into resources/sas-core/${archFolder}/${exe})`);
+}
+
+/** Windows names the home by more than HOME, and a lab engine refuses to start unless each of them lies in its lab root. */
+function windowsHome(homeDir: string): NodeJS.ProcessEnv {
+  if (process.platform !== 'win32') return {};
+  const roaming = path.join(homeDir, 'AppData', 'Roaming');
+  const local = path.join(homeDir, 'AppData', 'Local');
+  const temp = path.join(homeDir, 'tmp');
+  for (const d of [roaming, local, temp]) fs.mkdirSync(d, { recursive: true });
+  const drive = path.parse(homeDir).root.replace(/[\\/]+$/, '');
+  return {
+    USERPROFILE: homeDir,
+    HOMEDRIVE: drive,
+    HOMEPATH: homeDir.slice(drive.length),
+    APPDATA: roaming,
+    LOCALAPPDATA: local,
+    TEMP: temp,
+    TMP: temp,
+    XDG_RUNTIME_DIR: temp, // the unit setup names one outside this lab root
+  };
 }
 
 async function findFreePort(): Promise<number> {
@@ -509,13 +530,21 @@ describe('Cross-Host Web Lab (WASM) <-> Local Desktop Lab (sas-core) Simulacrum 
         ...process.env,
         HOME: homeDir,
         CFFIXED_USER_HOME: homeDir,
+        ...windowsHome(homeDir),
         SAS_CORE_TEST_RUNNER_LAB_ROOT: scratchRoot,
         SAS_REQUIRE_ISOLATED_HOME: '1',
         SAS_EXIT_WITH_PARENT: '1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    await waitForPort(port, 15_000);
+    // A refusal (exit 78) is said on stderr only: without it a failed start reads as a slow one.
+    let said = '';
+    coreProc.stdout?.on('data', (c: Buffer) => (said += c.toString('utf8')));
+    coreProc.stderr?.on('data', (c: Buffer) => (said += c.toString('utf8')));
+    const child = coreProc;
+    await waitForPort(port, 15_000).catch((err: Error) => {
+      throw new Error(`${err.message}; exit code ${child.exitCode}; it said: ${said.slice(-2000)}`);
+    });
     rpc = await SimpleJsonRpcClient.connect(port);
   }, 60_000);
 
