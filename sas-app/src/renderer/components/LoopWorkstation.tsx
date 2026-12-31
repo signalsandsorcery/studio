@@ -1393,7 +1393,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const sceneGlyphsById = useMemo((): Record<string, CompiledLabGlyph> => {
     const scenes = project?.scenes ?? [];
     if (scenes.length === 0) return {};
-    const allMidiTracks = project?.currentLoop?.tracks ?? [];
+    // The Web's loop tracks are the panel tracks that are read below: counting both draws another Glyph than the published one.
+    const allMidiTracks = isBrowserMode ? [] : project?.currentLoop?.tracks ?? [];
     const sampleHints = sampleTracks.map(({ track, sample }) => ({
       sceneId: track.sceneId ?? undefined,
       label: `${sample.category ?? ''} ${track.displayName || sample.filename}`,
