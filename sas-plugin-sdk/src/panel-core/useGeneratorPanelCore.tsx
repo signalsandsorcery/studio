@@ -1769,6 +1769,7 @@ export function useGeneratorPanelCore({
   // the editor / triggering load loops.
   const handleNotesChange = useCallback(
     (trackId: string, notes: PluginMidiNote[]): void => {
+      editLoadStartedRef.current.add(trackId);
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
       const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;

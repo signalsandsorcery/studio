@@ -1314,8 +1314,25 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     return [];
   };
 
+  // Helper: Count active scene tracks across both core/loop state and Web BrowserPluginStateStore
+  // (in Web Lab, project.currentLoop.tracks does not mirror BrowserPluginStateStore edits until reload).
+  const getActiveSceneTrackCount = (): number => {
+    const loopCount = getActiveSceneTracks().length;
+    if (!effectiveSceneId || typeof window === 'undefined' || !isBrowserShimActive(window.electronAPI)) {
+      return loopCount;
+    }
+    try {
+      const browserCount = getBrowserPluginStateStore()
+        .listSceneTracks(effectiveSceneId)
+        .filter((t) => !(t.name ?? '').startsWith('Fill ')).length;
+      return Math.max(loopCount, browserCount);
+    } catch {
+      return loopCount;
+    }
+  };
+
   // #585: the contract description is locked by the scene's tracks unless the scene has no contract yet (fill mode).
-  const contractInputLocked = contractFillMode(getActiveScene(), getActiveSceneTracks().length) === 'locked';
+  const contractInputLocked = contractFillMode(getActiveScene(), getActiveSceneTrackCount()) === 'locked';
 
   // Helper: Get audio tracks for active scene
   // Uses the unified effectiveSceneId computed via useMemo above
@@ -1332,8 +1349,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const scene = getActiveScene();
     if (!scene || !effectiveSceneId) return null;
     const cp = scene.chordProgression;
-    const sceneTracks = getActiveSceneTracks();
-    const hasTracks = sceneTracks.length > 0 || currentSceneBulkTracks.length > 0;
+    const hasTracks = getActiveSceneTrackCount() > 0 || currentSceneBulkTracks.length > 0;
     const hasContract = !!(scene.genre || scene.contractPrompt) && !!(cp?.chords?.length);
     // SDK contract: `chords` is the COLLAPSED progression the listener hears
     // (["A:min", "F:maj", ...]), not the raw per-slot grid (the array is stored
@@ -3473,7 +3489,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
     // A scene with tracks changes length too: its notes stay and its chords are cleared. New chords are never composed
     // under tracks that were written for others: the musician describes the scene again, or undoes.
-    const hasTracks = getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0;
+    const hasTracks = getActiveSceneTrackCount() > 0 || getActiveSceneAudioTracks().length > 0;
     // When the scene has a stored contractPrompt (Migration 043), re-run the
     // LLM with the prompt + appended bar count so the new chord progression
     // is sized for the new length. Without a stored prompt we fall back to
@@ -3892,7 +3908,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Check if tracks exist - contract changes would invalidate existing audio. #585: a scene that got tracks before a
     // contract may have the MISSING contract filled in (the same rule as set_musical_context): its bars, meter, tempo
     // and any chords it already has stay; a description that would change them is refused before anything is written.
-    const fillMode = contractFillMode(getActiveScene(), getActiveSceneTracks().length);
+    const fillMode = contractFillMode(getActiveScene(), getActiveSceneTrackCount());
     if (fillMode === 'locked') {
       if (window.toast) {
         window.toast.warning(
@@ -4081,8 +4097,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // No concurrent change — check standard BPM lock (2+ scenes / transitions)
         const lockStatusResult = await window.electronAPI.deck.getBpmLockStatus();
         if (!current()) return;
-        // #585: filling in a contract under existing tracks never re-times them.
-        bpmIsLocked = fillMode !== 'free' || !!(lockStatusResult.success && lockStatusResult.lockStatus?.isLocked);
+        // #585: filling in a contract under existing tracks never re-times them, and 2+ scenes lock global BPM.
+        bpmIsLocked =
+          fillMode !== 'free' ||
+          tempoHeldByScenes(project?.scenes) !== null ||
+          !!(lockStatusResult.success && lockStatusResult.lockStatus?.isLocked);
 
         if (bpmIsLocked) {
           // BPM is locked - use existing project tempo, ignore extracted BPM
@@ -4646,7 +4665,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               const activeScene = getActiveScene();
               const activeBars = (activeScene?.bars ?? 4) as 2 | 4 | 8 | 16;
               const meterLocked =
-                getActiveSceneTracks().length > 0 ||
+                getActiveSceneTrackCount() > 0 ||
                 getActiveSceneAudioTracks().length > 0;
               return (
                 <>
@@ -4726,7 +4745,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 ...(getActiveScene()?.chordProgression || project.currentLoop?.chordProgression),
                 // Compute locked based on whether the active scene has tracks
                 // (not from stored value, which may be stale)
-                locked: getActiveSceneTracks().length > 0
+                locked: getActiveSceneTrackCount() > 0
               }}
               onRefreshKey={handleKeyRefresh}
               onRefreshChords={handleChordRefresh}

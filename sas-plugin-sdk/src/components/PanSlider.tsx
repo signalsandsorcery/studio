@@ -25,9 +25,20 @@ interface PanSliderProps {
 /**
  * Convert pan value (-1 to 1) to display string
  */
-function toPanDisplay(value: number): string {
+export function toPanDisplay(value: number): string {
   if (Math.abs(value) < 0.02) {
     return 'Center';
+  }
+  const percent = Math.abs(Math.round(value * 100));
+  return value < 0 ? `L${percent}` : `R${percent}`;
+}
+
+/**
+ * Compact pan readout for narrow mobile mixer cells ("C", "L50", "R50").
+ */
+export function toCompactPanLabel(value: number): string {
+  if (Math.abs(value) < 0.02) {
+    return 'C';
   }
   const percent = Math.abs(Math.round(value * 100));
   return value < 0 ? `L${percent}` : `R${percent}`;
@@ -74,6 +85,7 @@ export const PanSlider: React.FC<PanSliderProps> = ({
   // Local state for immediate visual feedback
   const [localValue, setLocalValue] = useState(value);
   const [isDragging, setIsDragging] = useState(false);
+  const changedDuringDragRef = useRef(false);
 
   // Sync local value with prop when not dragging
   useEffect(() => {
@@ -87,6 +99,7 @@ export const PanSlider: React.FC<PanSliderProps> = ({
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      changedDuringDragRef.current = true;
       const newValue = parseFloat(e.target.value);
       setLocalValue(newValue);
       debouncedOnChange(newValue);
@@ -95,24 +108,30 @@ export const PanSlider: React.FC<PanSliderProps> = ({
   );
 
   const handleMouseDown = useCallback(() => {
+    changedDuringDragRef.current = false;
     setIsDragging(true);
   }, []);
 
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
-    // Send final value immediately on release
-    onChange(localValue);
+    // Only commit on release when the slider value actually changed (avoids
+    // spurious updates when a touch scroll brushes past the control).
+    if (changedDuringDragRef.current) {
+      changedDuringDragRef.current = false;
+      onChange(localValue);
+    }
   }, [localValue, onChange]);
 
   // Double-click to reset to center
   const handleDoubleClick = useCallback(() => {
+    changedDuringDragRef.current = false;
     setLocalValue(0);
     onChange(0);
   }, [onChange]);
 
   return (
     <div
-      className={`flex items-center ${className}`}
+      className={`h-3.5 flex items-center touch-pan-y ${className}`}
       title={`Pan: ${toPanDisplay(localValue)}`}
     >
       <input

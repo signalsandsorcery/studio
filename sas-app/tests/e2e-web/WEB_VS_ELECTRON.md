@@ -76,6 +76,7 @@ Every shared UI and music-workflow behavior:
 - `.sasplay` ZIP export/import round-trip & malformed ZIP rejection (`../evil.txt`, bad CRC32, duplicate entries, untrimmed `__proto__`)
 - `opfs://browser-packs` empty-library handling (zero `TypeError`)
 - Browser-mode `AudioContext` unlock (`interrupted` / `closed` recovery) & zero `usePanelBus` retry warnings
+- `web-profile.spec.ts` — the panels (Scenes, Contract, Drums, Synths; Animate and the Recorder off) and no way to turn on another, and a scene card's Glyph with one layer for each track
 - `web-synth-presets.spec.ts` — Web Poly Synth, the plain synth beside Simulacrum (6 categories, 18 presets, audition, and `RMS > 0` activity)
 - `web-preset-reload.spec.ts` — Synth (`lead-bright-square`), Bass (`bass-sub-sine`), and Pad (`pad-shimmer-air`) preset persistence across reload
 - `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
