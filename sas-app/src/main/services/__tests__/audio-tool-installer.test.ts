@@ -765,12 +765,20 @@ describe('AudioToolInstallerService', () => {
       const usual = app.getPath.getMockImplementation();
       Object.defineProperty(process, 'platform', { value: platform, configurable: true });
       app.getPath.mockImplementation((name: unknown) => folders[String(name)]);
+      // Linux: the home folder and XDG_CONFIG_HOME, as the rest of the app reads them.
+      const config = process.env.XDG_CONFIG_HOME;
+      if (folders.config === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = folders.config;
       try {
         jest.isolateModules(() => {
+          jest.doMock('os', () => ({ ...jest.requireActual<typeof import('os')>('os'), homedir: () => folders.home }));
           const { AudioToolInstallerService: Fresh } = require('../audio-tool-installer') as typeof import('../audio-tool-installer');
           (Fresh as unknown as { cleanupLegacyInstall(): void }).cleanupLegacyInstall();
         });
       } finally {
+        jest.dontMock('os');
+        if (config === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = config;
         app.getPath.mockImplementation(usual!);
         Object.defineProperty(process, 'platform', { value: prev, configurable: true });
       }
@@ -791,6 +799,16 @@ describe('AudioToolInstallerService', () => {
       for (const dir of [inReal, legacyIn(appData)]) fs.mkdirSync(dir, { recursive: true });
       sweep('win32', { home: real, appData });
       expect(fs.existsSync(legacyIn(appData))).toBe(false);
+      expect(fs.existsSync(inReal)).toBe(true);
+    });
+
+    it('is removed on Linux from the run\'s own config folder, never from the home folder', () => {
+      const real = path.join(lab, 'real-home');
+      const config = path.join(lab, 'own', 'config');
+      const inReal = legacyIn(path.join(real, '.config'));
+      for (const dir of [inReal, legacyIn(config)]) fs.mkdirSync(dir, { recursive: true });
+      sweep('linux', { home: real, config });
+      expect(fs.existsSync(legacyIn(config))).toBe(false);
       expect(fs.existsSync(inReal)).toBe(true);
     });
 

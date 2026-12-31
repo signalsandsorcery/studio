@@ -18,7 +18,7 @@ import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { app } from 'electron';
 import Store from 'electron-store';
-import { getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
+import { getConsistentUserDataPath, getNativeBinaryArchDir, withExecutableExtension } from '../../shared/paths';
 
 /** Importing this module must not open settings; preserve one store per module on first use. */
 let store: Store | undefined;
@@ -63,11 +63,7 @@ export class AudioToolInstallerService {
   }
 
   private static readonly INSTALL_SUBPATH =
-    process.platform === 'darwin'
-      ? 'Library/Application Support/signals-and-sorcery/bin/audio-tool'
-      : process.platform === 'win32'
-        ? 'AppData/Roaming/signals-and-sorcery/bin/audio-tool'
-        : '.config/signals-and-sorcery/bin/audio-tool';
+    'Library/Application Support/signals-and-sorcery/bin/audio-tool';
 
   /**
    * Install directory left behind by older builds, beside today's. We sweep it best-effort on first launch — frees
@@ -86,6 +82,11 @@ export class AudioToolInstallerService {
       // so redirected profiles install beside the rest of the app's data
       // (matches getConsistentUserDataPath in shared/paths).
       return path.join(app.getPath('appData'), 'signals-and-sorcery', 'bin', 'audio-tool');
+    }
+    if (process.platform !== 'darwin') {
+      // Linux: beside the rest of the app's data, `$XDG_CONFIG_HOME` included. An install removes what is there first,
+      // so a run with folders of its own must never reach the ones in the home directory.
+      return path.join(getConsistentUserDataPath(), 'bin', 'audio-tool');
     }
     const homeDir = app.getPath('home');
     return path.join(homeDir, this.INSTALL_SUBPATH);
