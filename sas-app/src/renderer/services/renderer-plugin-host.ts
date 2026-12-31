@@ -255,6 +255,7 @@ const capsFinalizer: FinalizationRegistry<() => void> | null =
 
 export class RendererPluginHost implements PluginHost {
   readonly tellsMutedPart?: boolean;
+  readonly oneCreationAtATime?: boolean;
   private readonly pluginId: string;
   private readonly _settings: RendererSettingsStore;
   private _activeSceneId: string | null = null;
@@ -271,6 +272,7 @@ export class RendererPluginHost implements PluginHost {
         Object.defineProperty(this, missing, { value: undefined });
       }
       this.tellsMutedPart = true;
+      this.oneCreationAtATime = true;
     }
   }
 

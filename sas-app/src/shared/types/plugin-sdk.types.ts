@@ -775,6 +775,9 @@ export interface PluginHost {
   /** Whether a panel says so when a part it has just made is muted. Optional: the page of a newcomer needs it (Web). */
   readonly tellsMutedPart?: boolean;
 
+  /** Whether Create waits in every panel while one of them makes something (Web). Optional: without it panels create side by side. */
+  readonly oneCreationAtATime?: boolean;
+
   /** Set track mute state. Only works on owned tracks. */
   setTrackMute(trackId: string, muted: boolean): Promise<void>;
 

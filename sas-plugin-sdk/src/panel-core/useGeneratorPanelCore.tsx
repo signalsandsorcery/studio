@@ -37,6 +37,7 @@ import { type GeneratorTrackState, newTrackState, carryTrackViewState, friendlyT
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
 import { useGenerationStops } from '../hooks/useGenerationStops';
+import { CREATION_WAITS, creationWaits } from '../hooks/useOneCreation';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
@@ -1502,6 +1503,10 @@ export function useGeneratorPanelCore({
       if (blocked === 'prompt') return;
       if (blocked === 'auth') {
         host.showToast('warning', 'Sign In Required', 'Please sign in to generate MIDI');
+        return;
+      }
+      if (creationWaits(host)) {
+        host.showToast('info', CREATION_WAITS);
         return;
       }
 

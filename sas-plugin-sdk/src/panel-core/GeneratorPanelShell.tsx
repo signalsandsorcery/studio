@@ -25,6 +25,7 @@ import { TransitionDesigner } from '../components/TransitionDesigner';
 import { SorceryProgressBar } from '../components/SorceryProgressBar';
 import { PanelMasterStrip, PanelMasterStripPlace } from '../components/PanelMasterStrip';
 import { GroupCollapseChevron } from '../components/GroupCollapseChevron';
+import { useCreationWaits } from '../hooks/useOneCreation';
 import { usePanelBus } from '../hooks/usePanelBus';
 import type { CrossfadeSlot } from '../crossfade-meta';
 import type { TrackRowDragProps } from '../hooks/useTrackReorder';
@@ -268,6 +269,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
   const notifyBusTracksChanged = panelBus.notifyTracksChanged;
   useEffect(() => onTracksChanged(notifyBusTracksChanged), [onTracksChanged, notifyBusTracksChanged]);
   const { identity, features } = adapter;
+  const createWaits = useCreationWaits(host);
   // Alt-group collapse is view-local (a glance-level affordance, not document
   // state) — unlike the generic CollapsibleGroup, which persists per group
   // because those families have no other home for their UI flags.
@@ -365,6 +367,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         estimatedGenerationMs: identity.estimatedGenerationMs,
         onPromptChange: (prompt: string) => handlers.promptChange(id, prompt),
         onGenerate: () => handlers.generate(id),
+        ...(createWaits ? { createWaits } : {}),
         onStopGenerating: () => handlers.stopGenerating(id),
         onShuffle: () => handlers.shuffle(id),
         ...(handlers.shuffleSimilar ? { onShuffleSimilar: () => handlers.shuffleSimilar!(id) } : {}),
@@ -415,6 +418,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
       trackLevels,
       anySolo,
       isAuthenticated,
+      createWaits,
       identity,
       handlers,
       availableInstruments,

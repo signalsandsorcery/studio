@@ -357,7 +357,7 @@ export function createCoreCommands(): CommandDefinition[] {
         const scope = panelScope(ctx);
         const button = scope ? generateButton(scope) : null;
         if (!scope || !button) return fail('not_found', 'No Create button in that panel / row');
-        if (button.disabled) return fail('failed', 'Create is disabled (no prompt, signed out, or already generating)');
+        if (button.disabled) return fail('failed', 'Create is disabled (no prompt, signed out, already generating, or another part is being made)');
         const row = (button.closest('[data-testid="sdk-track-row-wrapper"]') as HTMLElement | null) ?? (scope as HTMLElement);
         // S-665: the row's error before the click, so an old failure is not reported as this one's.
         const errorBefore = rowError(row);

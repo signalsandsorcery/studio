@@ -19,6 +19,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`useGenerationStops(host)`** and **`StopGeneratingButton`**: Stop for what a panel generates. `begin(trackId)` gives the
   host for one run, and `stop(trackId)` ends its request to the AI service; `begin(name, 'panel')` is for something that is
   no track yet. Tracks that a stopped run made are taken out again, unless their notes or sound are being written.
+- **`PluginHost.oneCreationAtATime?`**, **`useCreationWaits(host)`**, **`creationWaits(host)`**, **`holdCreation(host)`**, **`TrackRow` `createWaits?`**:
+  on a host that asks for it, Create waits in every panel while one of them makes something. `useGenerationStops` holds it
+  for each run. Without the property, panels create side by side as before.
 - **`PanelMasterStripPlace`**: keeps the place of `PanelMasterStrip` while the bus is being read, so that the track rows do
   not move when the strip comes. The panel shell uses it.
 - **`TransitionDesigner` `canStop?`**: Stop on each row while it is made, and "Stop all". `onCreateCrossfade` and

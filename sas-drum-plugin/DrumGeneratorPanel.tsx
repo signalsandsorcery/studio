@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
+import { CREATION_WAITS, creationWaits, holdCreation, useCreationWaits, StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -1514,6 +1514,7 @@ export function DrumGeneratorPanel({
 
   // --- Delete track -----------------------------------------------------
   const generationStops = useGenerationStops(host);
+  const createWaits = useCreationWaits(host);
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
     generationStops.stop(trackId);
@@ -1600,7 +1601,12 @@ export function DrumGeneratorPanel({
       host.showToast('warning', 'Sign In Required', 'Please sign in to generate fills');
       return;
     }
+    if (creationWaits(host)) {
+      host.showToast('info', CREATION_WAITS);
+      return;
+    }
     setIsAddingFill(true);
+    const release = holdCreation(host); // for all of the fills, also between two of them
     try {
       let generated = 0;
       for (let i = 0; i < count; i++) {
@@ -1633,12 +1639,17 @@ export function DrumGeneratorPanel({
         host.showToast('success', generated === 1 ? 'Fill generated' : `${generated} fills generated`);
       }
     } finally {
+      release();
       setIsAddingFill(false);
     }
   }, [host, activeSceneId, isAddingFill, isAuthenticated, buildFillContext, regroupFillsFromScene, loadTracks, generationStops]);
 
   const handleRegenerateFill = useCallback(async (fillId: string, prompt: string | null): Promise<void> => {
     if (!activeSceneId) return;
+    if (creationWaits(host)) {
+      host.showToast('info', CREATION_WAITS);
+      return;
+    }
     setFills(prev => prev.map(f => (f.fillId === fillId ? { ...f, busy: true, generating: true } : f)));
     const run = generationStops.begin(`fill:${fillId}`, 'panel');
     try {
@@ -1816,6 +1827,10 @@ export function DrumGeneratorPanel({
     if (!track || !track.prompt.trim()) return;
     if (!isAuthenticated) {
       host.showToast('warning', 'Sign In Required', 'Please sign in to generate MIDI');
+      return;
+    }
+    if (creationWaits(host)) {
+      host.showToast('info', CREATION_WAITS);
       return;
     }
 
@@ -2775,11 +2790,12 @@ export function DrumGeneratorPanel({
               data-testid="drum-fills-add"
               onClick={() => { void handleGenerateFills(1, null); }}
               disabled={
+                createWaits ||
                 tracks.length + fillMemberCountRef.current >= MAX_TRACKS ||
                 !tracks.some(t => t.hasMidi && t.role)
               }
               className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:text-sas-accent hover:border-sas-accent disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Generate one more fill from the current groove"
+              title={createWaits ? CREATION_WAITS : 'Generate one more fill from the current groove'}
             >
               ＋ Add fill
             </button>}
@@ -2788,9 +2804,9 @@ export function DrumGeneratorPanel({
             <button
               data-testid="drum-fills-cta"
               onClick={() => { void handleGenerateFills(3, null); }}
-              disabled={isAddingFill || !tracks.some(t => t.hasMidi && t.role)}
+              disabled={isAddingFill || createWaits || !tracks.some(t => t.hasMidi && t.role)}
               className="w-full px-2 py-1.5 text-[10px] uppercase tracking-wide rounded-sm border border-dashed border-sas-border text-sas-muted hover:text-sas-accent hover:border-sas-accent disabled:opacity-40 disabled:cursor-not-allowed"
-              title={tracks.some(t => t.hasMidi && t.role) ? 'Generate 3 rotating fills from the current groove' : 'Generate a drum groove first'}
+              title={createWaits ? CREATION_WAITS : tracks.some(t => t.hasMidi && t.role) ? 'Generate 3 rotating fills from the current groove' : 'Generate a drum groove first'}
             >
               {isAddingFill ? 'Generating fills…' : 'Generate 3 fills'}
             </button>
@@ -2880,10 +2896,10 @@ export function DrumGeneratorPanel({
               setFillPromptOpenFor(promptOpen ? null : fill.fillId);
               setFillPromptText(fill.prompt ?? '');
             }}
-            disabled={fill.busy}
+            disabled={fill.busy || createWaits}
             className="px-1 text-[11px] text-sas-muted hover:text-sas-accent disabled:opacity-40 shrink-0"
             aria-label="Regenerate fill"
-            title="Regenerate this whole fill (optionally describe it)"
+            title={createWaits ? CREATION_WAITS : 'Regenerate this whole fill (optionally describe it)'}
           >
             {fill.busy ? '…' : '⟳'}
           </button>}
@@ -2904,7 +2920,7 @@ export function DrumGeneratorPanel({
               value={fillPromptText}
               onChange={e => setFillPromptText(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !createWaits) {
                   setFillPromptOpenFor(null);
                   void handleRegenerateFill(fill.fillId, fillPromptText.trim() || null);
                 }
@@ -2919,7 +2935,9 @@ export function DrumGeneratorPanel({
                 setFillPromptOpenFor(null);
                 void handleRegenerateFill(fill.fillId, fillPromptText.trim() || null);
               }}
-              className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:text-sas-accent"
+              disabled={createWaits}
+              title={createWaits ? CREATION_WAITS : undefined}
+              className="disabled:opacity-40 disabled:cursor-not-allowed px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:text-sas-accent"
             >
               Go
             </button>
@@ -2956,6 +2974,7 @@ export function DrumGeneratorPanel({
         estimatedGenerationMs={ESTIMATED_GENERATION_MS}
         onPromptChange={(prompt: string) => handlePromptChange(track.handle.id, prompt)}
         onGenerate={() => handleGenerate(track.handle.id)}
+        createWaits={createWaits}
         onStopGenerating={() => generationStops.stop(track.handle.id)}
         onShuffle={() => handleShuffle(track.handle.id)}
         onCopy={() => handleCopy(track.handle.id)}

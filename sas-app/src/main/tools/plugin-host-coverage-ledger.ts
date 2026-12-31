@@ -480,6 +480,10 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
     reason: 'panel-ui',
     note: 'a fact about the page (Web says when a new part is muted), nothing to call',
   },
+  oneCreationAtATime: {
+    reason: 'panel-ui',
+    note: 'a fact about the page (on the Web Create waits while a part is made), nothing to call',
+  },
   // ── Managed FX (SDK 3.0.0, built-in FX removal) ──────────────────────────
   applyManagedFxPreset: {
     reason: 'panel-ui',

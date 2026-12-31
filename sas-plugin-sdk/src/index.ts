@@ -210,6 +210,7 @@ export { PluginError, STATE_NOT_APPLIED } from './types/plugin-sdk.types';
 
 export { TrackRow, type SDKTrackRowProps } from './components/TrackRow';
 export { StopGeneratingButton } from './components/StopGeneratingButton';
+export { CREATION_WAITS, creationWaits, holdCreation, useCreationWaits } from './hooks/useOneCreation';
 export { useGenerationStops, type GenerationRun, type GenerationStops } from './hooks/useGenerationStops';
 export {
   CrossfadeTrackRow,

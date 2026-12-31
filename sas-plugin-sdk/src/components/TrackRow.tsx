@@ -11,6 +11,7 @@
  */
 
 import React from 'react';
+import { CREATION_WAITS } from '../hooks/useOneCreation';
 import { AlertCircle, ChevronDown, Dices, GripVertical, X } from 'lucide-react';
 import { TrackDrawer, type DrawerTab, type TrackDrawerProps } from './TrackDrawer';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -71,6 +72,8 @@ export interface SDKTrackRowProps {
   onPromptChange?: (prompt: string) => void;
   /** "Create" button / Enter key (optional — omit to hide Create button) */
   onGenerate?: () => void;
+  /** Create waits, because something else is being made (`useCreationWaits`). @since SDK 3.25.0 */
+  createWaits?: boolean;
   /** While the track generates, "Stop" stands where "Create" does (optional). @since SDK 3.25.0 */
   onStopGenerating?: () => void;
   /** Shuffle preset (optional — omit to hide Shuffle button) */
@@ -215,6 +218,7 @@ export function TrackRow({
   drawerTab,
   onTabChange,
   isGenerating = false,
+  createWaits = false,
   isAuthenticated = false,
   error,
   hasMidi = false,
@@ -441,7 +445,8 @@ export function TrackRow({
   const spokenName = track.name?.trim() || 'track';
   const freezeLabel = freezeState?.frozen ? `Unfreeze ${spokenName}` : `Freeze ${spokenName}`;
 
-  const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate);
+  const createOff = !isAuthenticated || isGenerating || createWaits || !prompt?.trim();
+  const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate || createWaits);
 
   // Brass for "needs generation": it pulses three times and then stands still.
   const borderColorStyle = needsGeneration
@@ -464,9 +469,9 @@ export function TrackRow({
         type="button"
         data-testid="sdk-generate-button"
         onClick={regenerate.request}
-        disabled={!isAuthenticated || isGenerating || !prompt?.trim()}
+        disabled={createOff}
         className={`w-full ${CELL_BASE} ${
-          !isAuthenticated || isGenerating || !prompt?.trim()
+          createOff
             ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : needsGeneration
               ? 'bg-sas-brass/25 border-sas-brass text-sas-brass hover:bg-sas-brass hover:text-sas-bg animate-notice font-semibold'
@@ -479,6 +484,8 @@ export function TrackRow({
             ? 'Please log in'
             : isGenerating
               ? 'Generating...'
+              : createWaits
+                ? CREATION_WAITS
               : hasMidi
                 ? 'Regenerate MIDI — replaces the current pattern (keeps sound)'
                 : 'Generate MIDI'
@@ -940,9 +947,9 @@ export function TrackRow({
                   type="button"
                   data-testid="sdk-generate-button"
                   onClick={regenerate.request}
-                  disabled={!isAuthenticated || !prompt?.trim()}
+                  disabled={createOff}
                   className={`w-full h-12 rounded-xl text-sm font-semibold transition-all border shadow-sm ${
-                    !isAuthenticated || !prompt?.trim()
+                    createOff
                       ? 'bg-sas-panel-alt border-sas-border text-sas-muted/50 cursor-not-allowed'
                       : !hasMidi
                         ? 'bg-sas-accent border-sas-accent text-sas-bg active:scale-[0.99]'
@@ -951,6 +958,8 @@ export function TrackRow({
                   title={
                     !isAuthenticated
                       ? 'Please log in'
+                      : createWaits
+                        ? CREATION_WAITS
                       : hasMidi
                         ? 'Regenerate MIDI — writes a new MIDI pattern and keeps your current sound'
                         : 'Generate MIDI'

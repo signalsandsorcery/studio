@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { holdCreation } from './useOneCreation';
 import { PluginError, type PluginHost } from '../types/plugin-sdk.types';
 
 /** One run of a generation. */
@@ -78,9 +79,10 @@ export function useGenerationStops(host: PluginHost): GenerationStops {
   const begin = useCallback((id: string, of: 'track' | 'panel' = 'track'): GenerationRun => {
     const control = new AbortController();
     running.current.set(id, control);
+    const release = holdCreation(host);
     return {
       ...runFor(host, of === 'track' ? id : undefined, control.signal),
-      end: () => { if (running.current.get(id) === control) running.current.delete(id); },
+      end: () => { release(); if (running.current.get(id) === control) running.current.delete(id); },
     };
   }, [host]);
   const stop = useCallback((id: string): void => running.current.get(id)?.abort(), []);

@@ -14,16 +14,16 @@ const invoke = <T>(page: Page, plugin: string, method: string, args: unknown[] =
   page.evaluate(([p, m, a, s]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a as unknown[], s as string | undefined), [plugin, method, args, scene] as const) as Promise<T>;
 
 /** A signed-in page whose every request to the model is kept and answered with `reply`. */
-async function signedIn(page: Page, webLabUrl: string, reply: (prompt: string, count: number) => object): Promise<string[]> {
+async function signedIn(page: Page, webLabUrl: string, reply: (prompt: string, count: number) => object | Promise<object>): Promise<string[]> {
   const prompts: string[] = [];
-  await page.route(/\/v1\//, (route) => {
+  await page.route(/\/v1\//, async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/v1/me') return route.fulfill({ json: { id: 'tester', plan: 'free' } });
     if (pathname !== '/v1/gemini/chat/completions') return route.fulfill({ json: {} });
     expect(route.request().headers().authorization).toBe('Bearer generated-session');
     const prompt = (route.request().postDataJSON() as Sent).messages.find(({ role }) => role === 'user')?.content ?? '';
     prompts.push(prompt);
-    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify(reply(prompt, prompts.length)) } }] } });
+    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify(await reply(prompt, prompts.length)) } }] } });
   });
   await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
@@ -198,3 +198,38 @@ test('account-create: a plan bought in another tab counts when the musician come
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
   await expect.poll(profiles).toBeGreaterThan(before);
 });
+
+for (const [name, width, height] of [['a wide window', 1440, 900], ['a phone', 390, 844]] as const) {
+  test(`account-create: while Drums or Synths makes a part, Create waits in both, on ${name} @web`, async ({ page, webLabUrl }) => {
+    await page.setViewportSize({ width, height });
+    let answer = (): void => undefined;
+    const prompts = await signedIn(page, webLabUrl, () => new Promise((done) => { answer = () => done({ role: 'kick', notes: [note(60, 0)] }); }));
+    for (const plugin of [DRUMS, SYNTH]) await invoke(page, plugin, 'createTrack', [{ name: 'New' }]);
+    const parts = Object.fromEntries((['drums', 'synths'] as const).map((panel) => {
+      const section = page.getByTestId(`accordion-section-${panel}`);
+      return [panel, { words: section.getByTestId('sdk-prompt-input').first(), create: section.getByTestId('sdk-generate-button').first(), stop: section.getByTestId('sdk-stop-generating').first() }];
+    }));
+    for (const panel of ['drums', 'synths']) {
+      await openPanel(page, panel);
+      await parts[panel]!.words.fill('one note');
+      await expect(parts[panel]!.create).toBeEnabled();
+    }
+    for (const [made, other] of [['drums', 'synths'], ['synths', 'drums']] as const) {
+      await openPanel(page, made);
+      const { length } = prompts;
+      await parts[made]!.create.click();
+      await expect.poll(() => prompts.length).toBe(length + 1);
+      await openPanel(page, other);
+      await expect(parts[other]!.create).toBeDisabled();
+      await expect(parts[other]!.create).toHaveAttribute('title', 'Another part is being made. Wait until it is ready, or stop it.');
+      await parts[other]!.words.press('Enter');
+      if (made === 'drums') {
+        await openPanel(page, made);
+        await parts[made]!.stop.click();
+      } else answer();
+      await openPanel(page, other);
+      await expect(parts[other]!.create).toBeEnabled({ timeout: 15_000 });
+      expect(prompts, 'Enter asked for nothing').toHaveLength(length + 1);
+    }
+  });
+}
