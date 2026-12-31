@@ -228,6 +228,12 @@ describe('Studio Lab Composing Glyph System', () => {
       gov.recordFrameSample(4.1, 140, 125);
       expect(gov.recordFrameSample(4.3, 140, 125)).toBe('static');
       expect(gov.shouldYieldCompletely({ isPlaying: true })).toBe(true);
+
+      // With the transport stopped an open inspector goes on slowly, and quickly again once the frames are
+      const open = { isPlaying: false, isInspectorOpen: true };
+      expect(gov.getFrameIntervalMs(open)).toBe(125);
+      for (let i = 0; i < 24; i++) gov.recordFrameSample(0.5, 125, 125);
+      expect(gov.getFrameIntervalMs(open)).toBeCloseTo(33.3, 1);
     });
   });
 

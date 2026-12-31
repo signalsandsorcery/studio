@@ -7,7 +7,8 @@
  *   2. 0-FPS On-Demand Paint when transport is stopped (repaints only on discrete composition edits).
  *   3. Capped 24 FPS (30 FPS only when actively orbiting the 240x240 3D inspector).
  *   4. Automatic Frame-Jitter Load-Shedding: if render cost > 2.8ms or main-thread lag > 90ms
- *      occurs across 3 consecutive ticks, steps down to 8 FPS -> static snapshot.
+ *      occurs across 3 consecutive ticks, steps down to 8 FPS -> static snapshot. Only sound that plays is worth a still
+ *      picture: with the transport stopped it goes on at 8 FPS, and comes back when the frames are quick again.
  */
 
 export interface AudioPriorityFlags {
@@ -38,7 +39,7 @@ export class AudioPriorityGlyphGovernor {
     if (!flags.isPlaying && !flags.isInspectorOpen) {
       return true;
     }
-    return this.tier === 'static';
+    return this.tier === 'static' && flags.isPlaying;
   }
 
   /**
@@ -46,7 +47,7 @@ export class AudioPriorityGlyphGovernor {
    */
   public getFrameIntervalMs(flags: AudioPriorityFlags): number {
     if (this.shouldYieldCompletely(flags)) return Number.POSITIVE_INFINITY;
-    if (this.tier === 'low-fps') return 125; // 8 FPS ultra-light fallback under CPU pressure
+    if (this.tier !== 'full') return 125; // 8 FPS ultra-light fallback under CPU pressure
     return flags.isInspectorOpen ? 33.3 : 41.6; // 30 FPS inspector, 24 FPS docked pill
   }
 
@@ -65,7 +66,7 @@ export class AudioPriorityGlyphGovernor {
     } else {
       this.breachStreak = Math.max(0, this.breachStreak - 1);
       this.recoveryStreak += 1;
-      if (this.recoveryStreak >= 24 && this.tier === 'low-fps') {
+      if (this.recoveryStreak >= 24 && this.tier !== 'full') {
         this.tier = 'full';
         this.recoveryStreak = 0;
       }

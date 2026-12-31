@@ -113,7 +113,9 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
   const inspectorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inspector3DRef = useRef<LabInspector3DHandle | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const governor = useMemo(() => new AudioPriorityGlyphGovernor(), []);
+  // A new one with each Play and Stop: what a busy moment before took away is not missing for good.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const governor = useMemo(() => new AudioPriorityGlyphGovernor(), [isPlaying]);
 
   // Latest motion values stored in refs so RAF never triggers React state commits
   const progressRef = useRef<number>(playbackProgress);
@@ -337,9 +339,9 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
         }
 
         const cost = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-        const nextTier = governor.recordFrameSample(cost, lastFrameAt > 0 ? delta : intervalMs, intervalMs);
+        governor.recordFrameSample(cost, lastFrameAt > 0 ? delta : intervalMs, intervalMs);
         lastFrameAt = now;
-        if (nextTier === 'static') return;
+        if (governor.shouldYieldCompletely(priorityFlags)) return;
       }
 
       rafId = window.requestAnimationFrame(tick);
