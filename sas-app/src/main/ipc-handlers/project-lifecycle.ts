@@ -17,6 +17,7 @@ import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
+import { endCopy, whileCopying, type SavingState } from '../services/save-as-copy';
 import { isCoreProjectId, isLegacyProjectPath, isSasprojectPath, isWebSongPath, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
@@ -28,15 +29,10 @@ import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
  * music database (D-672).
  */
 
-/**
- * Broadcast project loading state to the renderer for spinner overlay. `saving`: it waits for a Save As, which can
- * take minutes, and says so.
- */
-function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolean, saving = false): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('project:loadingState', { loading, ...(saving ? { saving: true } : {}) });
-  }
-}
+/** Tells the window that it waits for a project, or for a Save As and how far that is; and that the wait is over. */
+const tellWaiting = (mainWindow: BrowserWindow) => (state: SavingState | { loading: boolean }): void => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:loadingState', state);
+};
 
 /**
  * S-483 (doc 12 §2.2 Save As, core): pick a new `.sasproject` path beside the open package. Re-read S-F: the dialog is
@@ -97,8 +93,10 @@ async function copyAsking<T extends object>(
   return response === 0 ? copy(true) : { success: false, cancelled: true, error: 'Save As cancelled' };
 }
 
-const saveAsOptions = (replace: boolean, leaveOut: boolean): [{ replace?: true; leaveOut?: true }?] =>
-  (replace || leaveOut ? [{ ...(replace ? { replace } : {}), ...(leaveOut ? { leaveOut } : {}) }] : []);
+const saveAsOptions = (replace: boolean, leaveOut: boolean, cancelToken: string): { replace?: true; leaveOut?: true; cancelToken: string } =>
+  ({ ...(replace ? { replace } : {}), ...(leaveOut ? { leaveOut } : {}), cancelToken });
+/** Ended by the user: nothing was saved, and nothing failed. */
+const endedByUser = (saved: { errorCode?: string }): { cancelled?: true } => (saved.errorCode === 'SAVE_AS_CANCELLED' ? { cancelled: true } : {});
 
 /** Save As from the question about unsaved changes: the same file window and the same copy. The caller holds the door. */
 export async function saveOpenProjectAs(mainWindow: BrowserWindow): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
@@ -106,14 +104,10 @@ export async function saveOpenProjectAs(mainWindow: BrowserWindow): Promise<{ su
   const picked = await pickCoreSaveAsTarget(mainWindow, () => uuid !== undefined && getCurrentCoreProject()?.uuid === uuid);
   if (!picked.ok) return picked.result;
   const { saveCoreProjectAs } = await import('../services/core-project-session');
-  return copyAsking(mainWindow, async (leaveOut) => {
-    broadcastProjectLoadingState(mainWindow, true, true);
-    try {
-      return await saveCoreProjectAs(picked.target, ...saveAsOptions(picked.replace, leaveOut));
-    } finally {
-      broadcastProjectLoadingState(mainWindow, false);
-    }
-  });
+  return copyAsking(mainWindow, (leaveOut) => whileCopying(tellWaiting(mainWindow), async (token) => {
+    const saved = await saveCoreProjectAs(picked.target, saveAsOptions(picked.replace, leaveOut, token));
+    return { ...saved, ...endedByUser(saved) };
+  }));
 }
 
 /**
@@ -138,7 +132,7 @@ const saveAsProjectChanged = { success: false, errorCode: 'PROJECT_CHANGED', err
 export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): void {
   // Threads handler-scoped state into the shared project-switch service (Phase 4.1c extraction): the renderer spinner.
   const switchHooks: ProjectSwitchHooks = {
-    broadcastLoadingState: (loading: boolean) => broadcastProjectLoadingState(mainWindow, loading),
+    broadcastLoadingState: (loading: boolean) => tellWaiting(mainWindow)({ loading }),
     // S-390: no provenance — the switch service's default is the user's, read through userEventOptions() inside
     // the user intent this handler runs in (or the agent's, during a ui.* command).
   };
@@ -376,20 +370,17 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
           }
           return await copyAsking(mainWindow, (leaveOut) => runExclusiveProjectTransition('save-as', projectId, async () => {
             if (!stillCurrent()) return saveAsProjectChanged;
-            broadcastProjectLoadingState(mainWindow, true, true);
-            try {
+            return whileCopying(tellWaiting(mainWindow), async (token) => {
               const { saveCoreProjectAs } = await import('../services/core-project-session');
               if (!stillCurrent()) return saveAsProjectChanged;
-              const saved = await saveCoreProjectAs(picked.target, ...saveAsOptions(picked.replace, leaveOut));
+              const saved = await saveCoreProjectAs(picked.target, saveAsOptions(picked.replace, leaveOut, token));
               console.log(`[IPC] project:saveAs (new engine${picked.replace ? ', replace confirmed' : ''}) → ${saved.success ? `saved ${saved.filePath ?? picked.target}${saved.replaced ? ' (replaced the project there)' : ''}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
               return saved.success
                 ? { success: true, filePath: saved.filePath, documentPath: saved.filePath,
                     ...(saved.replaced ? { replaced: true } : {}),
                     ...(saved.bindingRevision && saved.projectId ? { projectId: saved.projectId, bindingRevision: saved.bindingRevision } : {}) }
-                : { success: false, error: saved.error, ...(saved.missing && !leaveOut ? { missing: saved.missing } : {}) };
-            } finally {
-              broadcastProjectLoadingState(mainWindow, false);
-            }
+                : { success: false, error: saved.error, ...endedByUser(saved), ...(saved.missing && !leaveOut ? { missing: saved.missing } : {}) };
+            });
           }));
         } finally {
           saveAsPending = false;
@@ -404,6 +395,12 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }));
+
+  // The Cancel of the window that waits for the copy. It holds nothing and waits for nothing: the Save As it ends does.
+  ipcMain.handle('project:cancelSaveAs', async () => {
+    const { getSharedEngine } = await import('../../audio-engine/engine-client');
+    return endCopy(async (token) => (await getSharedEngine()).coreProjectSaveAsCancel(token));
+  });
 
   // S-527 (Steve, D-400: "Until you empty trash (Recommended)"): the project menu's "Empty set-aside edits…" on a
   // core project: a native confirm naming the files and bytes, then the core's project.emptyTrash. A user-approval

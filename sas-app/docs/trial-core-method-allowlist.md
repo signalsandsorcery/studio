@@ -17,7 +17,7 @@ served by the core).
 
 Counts: 320 methods; 103 allowed (1 once, 1 narrowly); 99 hard-denied; 118 denied by default.
 
-Hard-denied whole namespaces: `bounce.*`, `render.*`, `recording.*`. Hard-denied names not in the list (refused if any caller sends them; most are model commands, not wire methods, at 47ec4151): `slot.setEnabled`, `track.setDormant`, `plugin.setStateRef`, `project.rename`.
+Hard-denied whole namespaces: `bounce.*`, `render.*`, `recording.*`. Hard-denied names not in the list (refused if any caller sends them; most are model commands, not wire methods, at 47ec4151): `slot.setEnabled`, `track.setDormant`, `plugin.setStateRef`, `project.saveAsCancel`, `project.rename`.
 
 Edit mode (S-704; `SAS_TRIAL_CORE_EDIT_ALLOW=mix` with `SAS_TRIAL_CORE_EDIT_PACKAGE=<absolute package path>`, only while the allowlist is
 on, ignored in a packaged app): the last column. It changes the verdict of

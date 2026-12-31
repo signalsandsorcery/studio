@@ -62,6 +62,9 @@ const EMPTY_STATE: EngineState = {
  */
 type DeckId = 'loop-a' | 'loop-b';
 
+/** Bytes of a copy. */
+export interface SavingProgress { doneBytes: number; totalBytes: number }
+
 /**
  * Context value interface - includes state and command methods
  */
@@ -73,6 +76,8 @@ interface EngineContextValue {
   projectLoading: boolean;
   /** It waits for a Save As, not for a project to open. */
   projectSaving: boolean;
+  /** How far that Save As is, once the engine has said so. */
+  projectSavingProgress: SavingProgress | null;
 
   // Track commands
   // deckContext is optional - when provided, mute/solo is gated by PlaybackRuleEngine
@@ -102,13 +107,14 @@ interface EngineProviderProps {
 
 /** Safety timeout for project loading spinner (30 seconds) */
 const PROJECT_LOADING_TIMEOUT_MS = 30000;
-/** A Save As copies every sound, from a slow drive for minutes: the engine is given up after ten and a half. */
+/** A Save As copies every sound, from a slow drive for minutes: the engine is given up ten and a half after its last word. */
 const PROJECT_SAVING_TIMEOUT_MS = 11 * 60_000;
 
 export function EngineProvider({ children }: EngineProviderProps): React.ReactElement {
   const [state, setState] = useState<EngineState>(EMPTY_STATE);
   const [projectLoading, setProjectLoading] = useState<boolean>(false);
   const [projectSaving, setProjectSaving] = useState<boolean>(false);
+  const [projectSavingProgress, setProjectSavingProgress] = useState<SavingProgress | null>(null);
   const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Safety timeout: auto-hide spinner if loading:false is never received
@@ -129,7 +135,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
         clearTimeout(loadingTimeoutRef.current);
       }
     };
-  }, [projectLoading, projectSaving]);
+  }, [projectLoading, projectSaving, projectSavingProgress]);
 
   // Subscribe to engine events on mount
   useEffect(() => {
@@ -181,9 +187,10 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
 
     // Subscribe to project loading state changes (spinner overlay)
     const unsubProjectLoading = window.electronAPI.engineState.onProjectLoadingState((data) => {
-      console.log('[EngineContext] Project loading state:', data.loading);
+      if (!data.progress) console.log('[EngineContext] Project loading state:', data.loading);
       setProjectLoading(data.loading);
       setProjectSaving(data.loading && data.saving === true);
+      setProjectSavingProgress(data.progress ?? null);
     });
 
     // Cleanup subscriptions on unmount
@@ -349,6 +356,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
     state,
     projectLoading,
     projectSaving,
+    projectSavingProgress,
     setTrackMute,
     setTrackSolo,
     setTrackVolume,

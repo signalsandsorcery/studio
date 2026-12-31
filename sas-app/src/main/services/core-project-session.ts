@@ -29,6 +29,7 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { SAVE_AS_PROGRESS } from './save-as-copy';
 import { cutText } from '../../shared/cut-text';
 import { copyMadeOfOpenSong, lostFilesMessage, lostFilesOf, type LostFile } from './lost-files';
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
@@ -999,6 +1000,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
     }
     return;
   }
+  if (params.kind === SAVE_AS_PROGRESS) return; // for the window that waits, never a notice of the project
   if (typeof params.kind === 'string') {
     const n: CoreProjectNotice = { ...params, kind: params.kind };
     // S-563: a kind ruled informational: one log line, no banner (kept in the project's notice history).
@@ -2197,11 +2199,11 @@ export function coreSaveAsRefusal(): CoreSaveResult | null {
 
 const numberOr = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
-async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean, leaveOut: boolean): Promise<CoreSaveResult> {
+async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean, leaveOut: boolean, cancelToken?: string): Promise<CoreSaveResult> {
   const originalBinding = currentBindingRevision();
   const mark = documentSaveMark();
   d.document?.savingAs();
-  const r = leaveOut ? await d.client.saveAs(target, replace, true) : replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
+  const r = cancelToken ? await d.client.saveAs(target, replace, leaveOut, cancelToken) : leaveOut ? await d.client.saveAs(target, replace, true) : replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
   if (!r.ok) {
     // No copy exists: re-arm the store's foreign-document check and checkpoint identity (savingAs cleared them).
     d.document?.saveAsRefused?.();
@@ -2217,6 +2219,10 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
         ? replaceWords
         : r.errorCode === 'SAVE_AS_EXISTS'
         ? 'A project with that name already exists there.'
+        : r.errorCode === 'SAVE_AS_CANCELLED'
+        ? 'Nothing was saved: Save As was cancelled.'
+        : r.errorCode === 'SAVE_AS_TIMEOUT'
+        ? 'Nothing was saved: the drive stopped taking or giving data for ten minutes. Check that it is connected, then try again.'
         : r.errorCode === 'SAVE_AS_NO_SPACE'
         ? diskSpaceMessage('save this copy', numberOr(details.neededBytes), numberOr(details.freeBytes))
         : r.errorCode === 'READ_ONLY'
@@ -2305,7 +2311,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
  */
 export async function saveCoreProjectAs(targetPath: string, opts: SaveAsOptions = {}): Promise<CoreSaveResult> {
   const d = deps();
-  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true, opts.leaveOut === true));
+  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true, opts.leaveOut === true, opts.cancelToken));
 }
 
 /**
@@ -2318,9 +2324,11 @@ export interface SaveAsOptions {
   replace?: boolean;
   /** Save without the files that are gone: only after a refusal that named them (`missing`), on the user's or the caller's word. */
   leaveOut?: boolean;
+  /** Names this copy, for its progress and its end (save-as-copy.ts). */
+  cancelToken?: string;
 }
 
-async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean, leaveOut: boolean): Promise<CoreSaveResult> {
+async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean, leaveOut: boolean, cancelToken?: string): Promise<CoreSaveResult> {
   stopBusyRetries();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
@@ -2332,7 +2340,7 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
   const inside = insideStudioRefusal(targetPath, 'A project');
   if (inside) return { success: false, errorCode: 'PROJECT_FOLDER', error: inside };
-  return track(saveAsNow(d, cur, path.resolve(targetPath), replace, leaveOut));
+  return track(saveAsNow(d, cur, path.resolve(targetPath), replace, leaveOut, cancelToken));
 }
 
 /**

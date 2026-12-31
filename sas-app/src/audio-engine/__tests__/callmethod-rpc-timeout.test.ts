@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /**
  * EngineClientCore — a request the engine never answers surfaces as a
  * TYPED timeout (RpcTimeoutError → BridgeResult.errorCode RPC_TIMEOUT), so
@@ -48,6 +49,25 @@ describe('RPC timeout is typed', () => {
     expect(err.method).toBe('plugin.load');
     expect(err.timeoutMs).toBe(60000);
     expect(err.message).toBe('Request timeout: plugin.load');
+  });
+
+  it('a Save As that goes on is waited for, and one that stopped is not', async () => {
+    jest.useFakeTimers();
+    const eng = new TestEngine();
+    connectSilentSocket(eng);
+    const line = (params: Record<string, unknown>): void =>
+      (eng as unknown as { handleLine: (line: string) => void }).handleLine(JSON.stringify({ jsonrpc: '2.0', method: 'event.projectNotice', params }));
+    const ended: string[] = [];
+    for (const method of ['project.saveAs', 'project.export']) {
+      void (eng as unknown as { sendRequest: SendRequest }).sendRequest(method, {}, 100).catch(() => { ended.push(method); });
+    }
+    await jest.advanceTimersByTimeAsync(80);
+    line({ kind: 'saveAsProgress', doneBytes: 1, totalBytes: 2 });
+    await jest.advanceTimersByTimeAsync(80);
+    expect(ended).toEqual(['project.export']);
+    line({ kind: 'autosaved' });
+    await jest.advanceTimersByTimeAsync(30);
+    expect(ended).toEqual(['project.export', 'project.saveAs']);
   });
 
   it('sendRequest rejects with RpcTimeoutError when the engine never answers', async () => {

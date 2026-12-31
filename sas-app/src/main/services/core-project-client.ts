@@ -166,7 +166,7 @@ export interface CoreProjectClient {
   create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>>;
   save(): Promise<CoreCallResult<CoreSaveReply>>;
   /** `replace`: replace an existing project at that path; `leaveOut`: save without missing files (each sent only when true). */
-  saveAs(packagePath: string, replace?: boolean, leaveOut?: boolean): Promise<CoreCallResult<CoreSaveAsReply>>;
+  saveAs(packagePath: string, replace?: boolean, leaveOut?: boolean, cancelToken?: string): Promise<CoreCallResult<CoreSaveAsReply>>;
   /** #233 item 10 follow-up: `project.export {dest}` (optional: a lifecycle-only fake has none). */
   exportPackage?(dest: string): Promise<CoreCallResult<CoreExportReply>>;
   /** S-614: `data` is the close's outcome (undefined from a fake or a core that says nothing). */
@@ -431,7 +431,7 @@ export interface CoreProjectEngine {
   coreProjectOpen(packagePath: string): Promise<BridgeResult<unknown>>;
   coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>>;
   coreProjectSave(): Promise<BridgeResult<unknown>>;
-  coreProjectSaveAs(packagePath: string, replace?: boolean, leaveOut?: boolean): Promise<BridgeResult<unknown>>;
+  coreProjectSaveAs(packagePath: string, replace?: boolean, leaveOut?: boolean, cancelToken?: string): Promise<BridgeResult<unknown>>;
   /** #233 item 10 follow-up (optional so a lifecycle-only fake still implements the interface). */
   coreProjectExport?(dest: string): Promise<BridgeResult<unknown>>;
   coreProjectClose(timeoutMs?: number): Promise<BridgeResult<unknown>>;
@@ -469,8 +469,9 @@ export function makeCoreProjectClient(
       assertCoreMutationContinuation();
       return reply;
     },
-    async saveAs(packagePath: string, replace = false, leaveOut = false): Promise<CoreCallResult<CoreSaveAsReply>> {
+    async saveAs(packagePath: string, replace = false, leaveOut = false, cancelToken?: string): Promise<CoreCallResult<CoreSaveAsReply>> {
       const engine = await getEngine();
+      if (cancelToken) return parseSaveAsReply(await engine.coreProjectSaveAs(packagePath, replace, leaveOut, cancelToken));
       if (leaveOut) return parseSaveAsReply(await engine.coreProjectSaveAs(packagePath, replace, true));
       // Without `replace` the call is the old one, argument for argument.
       return parseSaveAsReply(replace ? await engine.coreProjectSaveAs(packagePath, true) : await engine.coreProjectSaveAs(packagePath));

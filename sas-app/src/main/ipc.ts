@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { ConnectionManager } from './connection-manager';
 import { store } from './config-store';
 import { onSharedEngineEvent } from '../audio-engine/engine-client';
+import { hearCopyNotice } from './services/save-as-copy';
 import type { InputEngine } from './services/chosen-input';
 import { registerWindowHandlers } from './ipc-handlers/window';
 import { registerEditMenuHandlers } from './app-menu';
@@ -93,6 +94,7 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
     // S-563: the core's engine notices (an audio output refused, memory, recording recovery, ...) may arrive before the
     // core project session listens: held for it (it tells each once).
     const noticeKind: unknown = event.params?.kind;
+    if (event.eventName === 'projectNotice' && hearCopyNotice(event.params)) return;
     if ((event.eventName === 'recording.chunkFinalized' && (event.params?.interrupted || event.params?.lostFrames)) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
       void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper'), import('./services/core-recording-store')])
         .then(([r, t, s]) => {

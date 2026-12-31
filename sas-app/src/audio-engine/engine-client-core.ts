@@ -256,6 +256,7 @@ export class EngineClientCore {
       resolve: (value: EngineResponse) => void;
       reject: (error: Error) => void;
       timeout: NodeJS.Timeout;
+      method: string;
     }
   > = new Map();
   private eventListeners: Set<EngineEventListener> = new Set();
@@ -636,7 +637,10 @@ export class EngineClientCore {
         if (notification.method.startsWith('event.')) {
           const eventName = notification.method.substring(6); // Remove 'event.' prefix
           // Streams (meters, render progress) would flood main.log — QUIET_ENGINE_EVENTS.
-          if (!QUIET_ENGINE_EVENTS.has(eventName)) {
+          // A copy that goes on is no copy that hangs: its time counts from here. Ten notices a second are not logged.
+          const copying = eventName === 'projectNotice' && notification.params?.kind === 'saveAsProgress';
+          if (copying) for (const { method, timeout } of this.pendingRequests.values()) if (method === 'project.saveAs') timeout.refresh();
+          if (!copying && !QUIET_ENGINE_EVENTS.has(eventName)) {
             console.log(`[EngineClient] Received event: ${eventName}`, notification.params);
           }
           traceEngineEvent(eventName, notification.params); // S-918: off unless SAS_TRACE_SCENE_SWITCH=1
@@ -970,7 +974,7 @@ export class EngineClientCore {
         resolve(response);
       };
 
-      this.pendingRequests.set(id, { resolve: instrumentedResolve, reject, timeout });
+      this.pendingRequests.set(id, { resolve: instrumentedResolve, reject, timeout, method });
 
       const requestStr = JSON.stringify(request) + '\n';
       traceRpcSend(method, params, id); // S-918: off unless SAS_TRACE_SCENE_SWITCH=1

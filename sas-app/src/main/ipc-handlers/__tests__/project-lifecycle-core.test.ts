@@ -9,6 +9,8 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'fs';
+import { hearCopyNotice } from '../../services/save-as-copy';
+import { getSharedEngine } from '../../../audio-engine/engine-client';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -17,6 +19,7 @@ const handlers = new Map<string, Handler>();
 
 const mockOpenWebSong = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
 const mockToastWarning = jest.fn();
+jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: jest.fn() }));
 jest.mock('../../services/web-song-open', () => ({ openWebSong: (...args: unknown[]) => mockOpenWebSong(...args) }));
 jest.mock('../../toast-helper', () => ({ toast: { warning: (...args: unknown[]) => mockToastWarning(...args) } }));
 jest.mock('electron', () => ({
@@ -467,7 +470,7 @@ describe('core projects', () => {
     expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: '/m/B.sasproject', documentPath: '/m/B.sasproject' });
     expect(duringDialog).toBeNull();
     expect(duringCopy).toMatchObject({ kind: 'save-as' });
-    expect(session.saveCoreProjectAs).toHaveBeenCalledWith('/m/B.sasproject');
+    expect(session.saveCoreProjectAs).toHaveBeenCalledWith('/m/B.sasproject', { cancelToken: expect.any(String) });
     expect(getProjectTransitionInProgress()).toBeNull();
   });
 
@@ -505,14 +508,14 @@ describe('core projects', () => {
     it('a new name: a plain Save As, no question, no replace', async () => {
       pick('New.sasproject');
       expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'New.sasproject'), documentPath: path.join(dir, 'New.sasproject') });
-      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'New.sasproject')]]);
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'New.sasproject'), { cancelToken: expect.any(String) }]]);
       expect(dialog.showMessageBox).not.toHaveBeenCalled();
     });
 
     it('the exact name the OS dialog returned exists: its question was the yes, so replace is passed', async () => {
       pick('Song.sasproject');
       expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'Song.sasproject'), documentPath: path.join(dir, 'Song.sasproject'), replaced: true });
-      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true, cancelToken: expect.any(String) }]]);
       expect(dialog.showMessageBox).not.toHaveBeenCalled();
     });
 
@@ -522,7 +525,7 @@ describe('core projects', () => {
       expect(await call('project:saveAs', core.id)).toMatchObject({ success: true, replaced: true });
       const [, question] = (dialog.showMessageBox as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>];
       expect(question).toMatchObject({ message: '“Song.sasproject” already exists. Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
-      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true, cancelToken: expect.any(String) }]]);
     });
 
     it('the extension gap, answered Cancel: nothing is copied and the guard is never taken', async () => {
@@ -548,9 +551,29 @@ describe('core projects', () => {
         const [, question] = (dialog.showMessageBox as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>];
         expect(question).toMatchObject({ message: expect.stringMatching(/Save without it\?$/), detail: expect.stringContaining('an audio clip on "Keys" in "Verse"') });
         expect(held).toBeNull();
-        expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }], [path.join(dir, 'Song.sasproject'), { replace: true, leaveOut: true }]]);
+        expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true, cancelToken: expect.any(String) }], [path.join(dir, 'Song.sasproject'), { replace: true, leaveOut: true, cancelToken: expect.any(String) }]]);
         expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
         if (door === 'question') expect(told).toEqual([{ loading: true, saving: true }, { loading: false }, { loading: true, saving: true }, { loading: false }]);
+      });
+
+      it.each(['menu', 'question'] as const)('from the %s: Cancel ends the copy that is being made, and is no failure', async (door) => {
+        pick('New.sasproject');
+        told.length = 0;
+        let end: (saved: unknown) => void = () => undefined;
+        let token: unknown;
+        (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce((_: unknown, opts: unknown) => {
+          token = (opts as { cancelToken: string }).cancelToken;
+          return new Promise((resolve) => { end = resolve; });
+        });
+        const cancel = jest.fn(async () => { end({ success: false, errorCode: 'SAVE_AS_CANCELLED', error: 'Nothing was saved: Save As was cancelled.' }); return { ok: true, data: { cancelled: true } }; });
+        (getSharedEngine as jest.Mock).mockResolvedValue({ coreProjectSaveAsCancel: cancel } as never);
+        const saved = save[door]();
+        while (token === undefined) await new Promise((resolve) => { setTimeout(resolve, 1); });
+        expect(hearCopyNotice({ kind: 'saveAsProgress', cancelToken: token, doneBytes: 5, totalBytes: 9 })).toBe(true);
+        expect(await handlers.get('project:cancelSaveAs')!({})).toEqual({ success: true, ended: true });
+        expect(cancel).toHaveBeenCalledWith(token);
+        expect(await saved).toMatchObject({ success: false, cancelled: true });
+        if (door === 'question') expect(told).toEqual([{ loading: true, saving: true }, { loading: true, saving: true, progress: { doneBytes: 5, totalBytes: 9 } }, { loading: false }]);
       });
 
       it.each(['menu', 'question'] as const)('from the %s: a no saves nothing and is no failure', async (door) => {

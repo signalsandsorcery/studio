@@ -37,7 +37,7 @@ const eventCallbacks: {
     deck: EngineDeckState;
   }> | null;
   projectLoaded: EventCallback<EngineState> | null;
-  projectLoadingState: EventCallback<{ loading: boolean; saving?: true }> | null;
+  projectLoadingState: EventCallback<{ loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }> | null;
 } = {
   stateChanged: null,
   trackStateChanged: null,
@@ -101,7 +101,7 @@ const mockElectronAPI = {
       eventCallbacks.projectLoaded = callback;
       return jest.fn();
     }),
-    onProjectLoadingState: jest.fn((callback: EventCallback<{ loading: boolean; saving?: true }>) => {
+    onProjectLoadingState: jest.fn((callback: EventCallback<{ loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }>) => {
       eventCallbacks.projectLoadingState = callback;
       return jest.fn();
     }),
@@ -867,6 +867,15 @@ describe('EngineContext', () => {
         jest.advanceTimersByTime(10 * 60_000);
       });
       expect([result.current.projectLoading, result.current.projectSaving]).toEqual([true, true]);
+      // As long as it goes on, however long that is.
+      const progress = { doneBytes: 1, totalBytes: 2 };
+      act(() => {
+        eventCallbacks.projectLoadingState!({ loading: true, saving: true, progress });
+      });
+      act(() => {
+        jest.advanceTimersByTime(10 * 60_000);
+      });
+      expect([result.current.projectLoading, result.current.projectSaving, result.current.projectSavingProgress]).toEqual([true, true, progress]);
       act(() => {
         eventCallbacks.projectLoadingState!({ loading: false });
       });

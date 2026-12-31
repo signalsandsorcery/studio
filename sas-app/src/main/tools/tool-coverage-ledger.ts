@@ -530,6 +530,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'coreProject:emptyTrash': { reason: 'user-approval', note: "the project menu's Empty set-aside edits… (core projects): a confirm naming files and bytes, then project.emptyTrash" },
 
   // ── pure UI state ──────────────────────────────────────────────────────
+  'project:cancelSaveAs': { reason: 'pure-ui', note: 'the Cancel of the window that waits for a Save As of its own; a tool call waits for its answer' },
   'toast:show': { reason: 'pure-ui' },
   // Auto-recover toggle persistence — Settings-only; no agent equivalent
   // (the agent uses sas_reconcile_scan/surface directly, not the toggle).

@@ -131,9 +131,9 @@ class TranscriptEngine implements CoreProjectEngine {
   coreProjectSave(): Promise<BridgeResult<unknown>> {
     return this.answer('project.save', {});
   }
-  coreProjectSaveAs(p: string, replace?: boolean, leaveOut?: boolean): Promise<BridgeResult<unknown>> {
+  coreProjectSaveAs(p: string, replace?: boolean, leaveOut?: boolean, cancelToken?: string): Promise<BridgeResult<unknown>> {
     // As the engine sends it: `replace` and `leaveOut` on the wire only when true.
-    return this.answer('project.saveAs', { path: p, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}) });
+    return this.answer('project.saveAs', { path: p, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}), ...(cancelToken ? { cancelToken } : {}) });
   }
   coreProjectClose(): Promise<BridgeResult<unknown>> {
     return this.answer('project.close', {});
@@ -827,6 +827,8 @@ describe('new, save, save as, close', () => {
       refuse('SAVE_AS_SOUNDS_MISSING', { missing }),
       refuse('SAVE_AS_NO_SPACE', { neededBytes: 3e9, freeBytes: 1e9 }),
       refuse('FILE_UNREADABLE', { retryable: true }),
+      { ...refuse('SAVE_AS_CANCELLED', {}), params: { path: dst, cancelToken: 'copy-1' } },
+      refuse('SAVE_AS_TIMEOUT', {}),
       {
         method: 'project.saveAs',
         params: { path: dst, leaveOut: true },
@@ -841,6 +843,8 @@ describe('new, save, save as, close', () => {
     expect(await saveCoreProjectAs(dst)).toEqual({ success: false, errorCode: 'SAVE_AS_SOUNDS_MISSING', missing, error: expect.stringContaining('an audio clip on "Keys" in "Verse"') });
     expect((await saveCoreProjectAs(dst)).error).toMatch(/It needs about 3\.0 GB, and only 1\.0 GB is free/);
     expect(await saveCoreProjectAs(dst)).toMatchObject({ errorCode: 'FILE_UNREADABLE', retryable: true, error: expect.stringMatching(/could not be read just now/) });
+    expect(await saveCoreProjectAs(dst, { cancelToken: 'copy-1' })).toEqual({ success: false, errorCode: 'SAVE_AS_CANCELLED', error: 'Nothing was saved: Save As was cancelled.' });
+    expect((await saveCoreProjectAs(dst)).error).toMatch(/the drive stopped taking or giving data for ten minutes/);
     expect(getCurrentCoreProject()).toMatchObject({ uuid: 'u-src' });
     expect(h.toasts).toEqual([]);
     expect(await saveCoreProjectAs(dst, { leaveOut: true })).toMatchObject({ success: true, fromSession: true, leftOut: missing, undoMissing: ['audio/b.wav'] });

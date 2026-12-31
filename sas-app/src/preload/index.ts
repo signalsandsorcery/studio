@@ -1652,8 +1652,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('engine:graphReady', handler);
     },
     /** Subscribe to project loading state changes (for spinner overlay) */
-    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => {
-      const handler = (_: unknown, data: { loading: boolean; saving?: true }) => callback(data);
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => {
+      const handler = (_: unknown, data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => callback(data);
       ipcRenderer.on('project:loadingState', handler);
       return () => ipcRenderer.removeListener('project:loadingState', handler);
     }
@@ -1797,6 +1797,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       /** The copy took the name of an existing project, which the user confirmed replacing. */
       replaced?: boolean;
     }>,
+    /** End the Save As that the window waits for. `ended` false: it was finished already. */
+    cancelSaveAs: () => ipcRenderer.invoke('project:cancelSaveAs') as Promise<{ success: boolean; ended?: boolean; error?: string }>,
     // S-527: a core project's "Empty set-aside edits…" (main asks the confirm naming files and bytes).
     emptyCoreProjectTrash: () => ipcRenderer.invoke('coreProject:emptyTrash') as Promise<{
       success: boolean; cancelled?: boolean; files?: number; bytes?: number; errorCode?: string; userMessage: string;
@@ -3062,7 +3064,7 @@ export interface ElectronAPI {
     onPlaybackStalled: (callback: (data: { deckId: string; reason: string }) => void) => () => void;
     onProjectLoaded: (callback: (state: import('../main/services/engine-state-manager').EngineState) => void) => () => void;
     onGraphReady: (callback: (data: { graphReady: boolean }) => void) => () => void;
-    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => () => void;
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => () => void;
   };
   setup: {
     linuxSurgeSetup?: boolean;
@@ -3180,6 +3182,8 @@ export interface ElectronAPI {
     saveProject: (projectId: string, revision?: string) => Promise<{
       success: boolean; filePath?: string; error?: string; engineSaveWarning?: string;
     }>;
+    /** Only where a Save As copies files: Desktop. */
+    cancelSaveAs?: () => Promise<{ success: boolean; ended?: boolean; error?: string }>;
     saveProjectAs: (projectId: string, revision?: string) => Promise<{
       success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string; replaced?: boolean;
     }>;

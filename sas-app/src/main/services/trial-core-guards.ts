@@ -237,6 +237,7 @@ export const HARD_DENIED: ReadonlyMap<string, string> = new Map<string, string>(
   ['project.new', PROJECT],
   ['project.save', PROJECT],
   ['project.saveAs', PROJECT],
+  ['project.saveAsCancel', PROJECT],
   ['project.close', PROJECT],
   ['project.rename', PROJECT],
   ['project.emptyTrash', PROJECT],

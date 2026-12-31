@@ -43,6 +43,7 @@
     "quit-at-once",
     "render-tools",
     "repeated-call",
+    "save-as-progress",
     "save-as-replace",
     "save-interrupted",
     "scenes-and-contract",

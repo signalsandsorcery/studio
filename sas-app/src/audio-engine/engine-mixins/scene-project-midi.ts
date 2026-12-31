@@ -126,7 +126,7 @@ const CORE_CHECKPOINT_OWNED_METHODS = new Set([
   'intent.submit', 'data.put', 'entity.putData', 'pluginData.put', 'plugin.setState', 'plugin.load', 'plugin.remove',
 ]);
 
-/** S-483: the core's save-as copies the whole package (its own deadline is 10 min, `SAVE_AS_DEADLINE`). */
+/** The core ends a copy itself when nothing was copied for 10 min. The time counts anew with each `saveAsProgress` (engine-client-core.ts). */
 const CORE_SAVE_AS_TIMEOUT_MS = 10 * 60_000 + 30_000;
 
 /**
@@ -373,10 +373,16 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
    * `replace` (C-7 amendment 3) is sent only when true: the core then replaces an existing project at `path`. Only a
    * caller that holds the user's confirmation of that exact path, or a tool call that names it, may pass it.
    * `leaveOut` likewise: save without the files that are missing (after a `SAVE_AS_SOUNDS_MISSING` that named them).
+   * `cancelToken` names this copy in its progress notices and to {@link coreProjectSaveAsCancel}.
    */
-  async coreProjectSaveAs(packagePath: string, replace = false, leaveOut = false): Promise<BridgeResult<unknown>> {
-    const params = { path: packagePath, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}) };
+  async coreProjectSaveAs(packagePath: string, replace = false, leaveOut = false, cancelToken?: string): Promise<BridgeResult<unknown>> {
+    const params = { path: packagePath, ...(replace ? { replace: true } : {}), ...(leaveOut ? { leaveOut: true } : {}), ...(cancelToken ? { cancelToken } : {}) };
     return this.callMethod<unknown>('project.saveAs', params, 0, CORE_SAVE_AS_TIMEOUT_MS);
+  }
+
+  /** `project.saveAsCancel {cancelToken}` -> `{cancelled, why?}`: that Save As answers `SAVE_AS_CANCELLED` and leaves nothing. */
+  async coreProjectSaveAsCancel(cancelToken: string): Promise<BridgeResult<unknown>> {
+    return this.callMethod<unknown>('project.saveAsCancel', { cancelToken });
   }
 
   /**
