@@ -112,4 +112,29 @@ describe('TransitionRenderLock — background work steps aside for the user (S-1
     expect(bg.asked()).toBe(true);
     await bg.done;
   });
+
+  it('what the user asks for while the Arranger renders its layers follows it; two of them do not run at once', async () => {
+    const lock = new TransitionRenderLock({ deckController: { stopCueDeck: async () => undefined, stopMainDeck: async () => undefined } });
+    const order: string[] = [];
+    let done: () => void = () => undefined;
+    const prep = lock.withLock(() => new Promise<void>((resolve) => { done = () => { order.push('layers'); resolve(); }; }), { kind: 'arrangement-prep' });
+    const freeze = lock.withLock(async () => { order.push('freeze'); }, { kind: 'track-freeze' });
+    const bounce = lock.withLock(async () => { order.push('export'); }, { kind: 'track-bounce-export' }).catch((error: Error) => error);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(order).toEqual([]);
+    done();
+    await Promise.all([prep, freeze]);
+    expect(order.slice(0, 2)).toEqual(['layers', 'freeze']);
+    expect(await bounce).toEqual(expect.objectContaining({ name: 'ConcurrentTransitionRenderError', message: 'Track freeze render in progress: try again when it has finished' }));
+  });
+
+  it('the Arranger itself does not wait for its own render here', async () => {
+    const lock = new TransitionRenderLock({ deckController: { stopCueDeck: async () => undefined, stopMainDeck: async () => undefined } });
+    let done: () => void = () => undefined;
+    const prep = lock.withLock(() => new Promise<void>((resolve) => { done = resolve; }), { kind: 'arrangement-prep' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await expect(lock.withLock(async () => 'x', { kind: 'arrangement-prep' })).rejects.toBeInstanceOf(ConcurrentTransitionRenderError);
+    done();
+    await prep;
+  });
 });

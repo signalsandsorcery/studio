@@ -141,8 +141,8 @@ export class UserPlaybackActiveError extends Error {
 export const USER_YIELD_TIMEOUT_MS = 30_000;
 
 export class ConcurrentTransitionRenderError extends Error {
-  constructor() {
-    super('Transition render already in progress');
+  constructor(kind: RenderLockKind | null = null) {
+    super(`${describeActiveRender(kind)}: try again when it has finished`);
     this.name = 'ConcurrentTransitionRenderError';
   }
 }
@@ -274,9 +274,14 @@ export class TransitionRenderLock {
   async withLock<T>(fn: (ctx: { reportProgress: (stage: string, detail?: string) => void }) => Promise<T>, opts: WithLockOptions = {}): Promise<T> {
     // Background work steps aside for a user-invoked render (S-115); background never preempts background.
     if (this.held && this.yieldRequest && !opts.onYieldRequest) await this.yieldToUser();
+    // The Arranger renders its layers by itself after an edit, mostly for a second or two: what the user asks for meanwhile follows.
+    const until = Date.now() + USER_YIELD_TIMEOUT_MS;
+    while (this.activeKind === 'arrangement-prep' && !opts.onYieldRequest && opts.kind !== 'arrangement-prep' && Date.now() < until) {
+      await this.whenReleased(until - Date.now());
+    }
     if (this.held) {
       console.warn(`[TransitionRenderLock] ACQUIRE_REJECT requested=${opts.transitionId ?? 'null'} heldBy=${this.heldBy ?? 'null'} heldForMs=${this.heldSince === null ? 'n/a' : Date.now() - this.heldSince} silent=${opts.silent ?? false}`);
-      throw new ConcurrentTransitionRenderError();
+      throw new ConcurrentTransitionRenderError(this.activeKind);
     }
     if (opts.stepAsideIf?.()) {
       console.log(`[TransitionRenderLock] STEP_ASIDE kind=${opts.kind ?? 'transition'} — the user is playing; nothing stopped, it runs after the stop`);
