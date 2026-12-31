@@ -23,7 +23,7 @@ describe('ProjectLoadingOverlay', () => {
     render(<ProjectLoadingOverlay visible={true} />);
 
     const overlay = screen.getByTestId('project-loading-overlay');
-    const spinner = overlay.querySelector('.animate-spin');
+    const spinner = overlay.querySelector('.sas-spin-cw');
     expect(spinner).toBeTruthy();
   });
 });

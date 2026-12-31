@@ -140,34 +140,34 @@ describe('the Edit menu', () => {
 });
 
 describe('the macOS app menu (D-769: the display name, never app.name)', () => {
-  it('labels About / Hide / Quit "Signals & Sorcery Studio", with the standard roles and accelerators', () => {
+  it('labels About / Hide / Quit "Signals & Sorcery Lab", with the standard roles and accelerators', () => {
     const menu = macAppMenuTemplate();
-    expect(menu.label).toBe('Signals & Sorcery Studio');
+    expect(menu.label).toBe('Signals & Sorcery Lab');
     expect(menu.role).toBeUndefined(); // role 'appMenu' would label its items with app.name
     const rows = items(menu).map((i) => (i.type === 'separator' ? '—' : `${i.role}|${i.label}|${i.accelerator ?? ''}`));
     expect(rows).toEqual([
-      'about|About Signals & Sorcery Studio|',
+      'about|About Signals & Sorcery Lab|',
       '—',
       'services|Services|',
       '—',
-      'hide|Hide Signals & Sorcery Studio|Command+H',
+      'hide|Hide Signals & Sorcery Lab|Command+H',
       'hideOthers|Hide Others|Command+Alt+H',
       'unhide|Show All|',
       '—',
-      'quit|Quit Signals & Sorcery Studio|Command+Q',
+      'quit|Quit Signals & Sorcery Lab|Command+Q',
     ]);
     expect(JSON.stringify(menu)).not.toContain('signals-and-sorcery');
   });
 
   it('the About panel names the display name and the app version', () => {
-    expect(aboutPanelOptions('1.2.3')).toEqual({ applicationName: 'Signals & Sorcery Studio', applicationVersion: '1.2.3' });
+    expect(aboutPanelOptions('1.2.3')).toEqual({ applicationName: 'Signals & Sorcery Lab', applicationVersion: '1.2.3' });
   });
 });
 
 describe('the menu bar', () => {
   it("keeps Electron's standard menus around ours (the app menu on macOS only)", () => {
     const roles = (t: MenuItemConstructorOptions[]): string[] => t.map((m) => String(m.role ?? m.label));
-    expect(roles(appMenuTemplate('darwin', jest.fn()))).toEqual(['Signals & Sorcery Studio', 'File', 'Edit', 'viewMenu', 'windowMenu']);
+    expect(roles(appMenuTemplate('darwin', jest.fn()))).toEqual(['Signals & Sorcery Lab', 'File', 'Edit', 'viewMenu', 'windowMenu']);
     expect(roles(appMenuTemplate('win32', jest.fn()))).toEqual(['File', 'Edit', 'viewMenu', 'Window']);
   });
 
@@ -215,7 +215,7 @@ describe('the menu bar', () => {
 
   it('installAppMenu sets the About panel options and the application menu', () => {
     installAppMenu();
-    expect(setAbout).toHaveBeenCalledWith({ applicationName: 'Signals & Sorcery Studio', applicationVersion: '9.9.9' });
+    expect(setAbout).toHaveBeenCalledWith({ applicationName: 'Signals & Sorcery Lab', applicationVersion: '9.9.9' });
     expect(setMenu).toHaveBeenCalledTimes(1);
     expect(built[0].map((m) => m.role ?? m.label)).toContain('Edit');
   });

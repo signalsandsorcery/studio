@@ -89,6 +89,7 @@
     "recording-tools",
     "render-warnings",
     "scene-copy",
+    "simulacrum-default-local-lab",
     "song-by-commands",
     "song-by-tools",
     "song-transitions",
@@ -118,6 +119,7 @@
     "missing-plugins",
     "opened-in-a-row",
     "second-song",
+    "simulacrum-default-local-lab",
     "song-by-tools"
   ],
   "timing": [

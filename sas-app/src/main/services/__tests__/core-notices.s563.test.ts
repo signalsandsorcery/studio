@@ -370,7 +370,7 @@ describe('S-563: every core notice kind has words or a reason', () => {
 
   it('the device words name the output and the reason; the dummy fallback is "plays silently"', () => {
     expect(engineNoticeBanner(FAKE.deviceRefused)?.message).toBe(
-      "The new engine can't use the default audio output (its buffer size is too small), so it plays silently. Check the output in macOS Sound settings and its buffer size in Audio MIDI Setup, then quit and reopen Signals & Sorcery Studio."
+      "The new engine can't use the default audio output (its buffer size is too small), so it plays silently. Check the output in macOS Sound settings and its buffer size in Audio MIDI Setup, then quit and reopen Signals & Sorcery Lab."
     );
     expect(engineNoticeBanner({ ...FAKE.deviceRefused, device: 'MOTU M2', reason: 'hogged' })?.message).toMatch(/^The new engine can't use the audio output "MOTU M2" \(another app has exclusive use of it\)/);
     expect(engineNoticeBanner(FAKE.deviceLost)?.message).toMatch(/^The audio output "BuiltInSpeakerDevice" was changed by another app/);
@@ -423,7 +423,7 @@ describe('S-563: every core notice kind has words or a reason', () => {
 
   it('formatUpgradeRefused is a read-only notice: sticky, cleared when the document becomes writable', () => {
     expect(READ_ONLY_NOTICE_KINDS.has('formatUpgradeRefused')).toBe(true);
-    expect(stickyBanner('reader', null, [FAKE.formatUpgradeRefused])?.message).toMatch(/older version of Signals & Sorcery Studio /);
+    expect(stickyBanner('reader', null, [FAKE.formatUpgradeRefused])?.message).toMatch(/older version of Signals & Sorcery Lab /);
   });
 });
 
@@ -750,7 +750,7 @@ describe('S-563: the session tells the new kinds', () => {
     await open();
     expect(toasts.map((t) => t.title)).toEqual(['Engine limited to fewer connections', 'No sound: audio output refused']);
     expect(toasts[0].message).toBe(
-      "The new engine may only open 256 files at once (it wants 590), so it accepts 1 of 32 connections. Playback and saving are not affected; if the sas command line or another tool can't connect, quit and reopen Signals & Sorcery Studio."
+      "The new engine may only open 256 files at once (it wants 590), so it accepts 1 of 32 connections. Playback and saving are not affected; if the sas command line or another tool can't connect, quit and reopen Signals & Sorcery Lab."
     );
     engine.emit(ev(FAKE.deviceRefused)); // the same notice live: already told
     expect(toasts).toHaveLength(2);

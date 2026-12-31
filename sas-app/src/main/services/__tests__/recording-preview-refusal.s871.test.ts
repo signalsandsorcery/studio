@@ -235,6 +235,7 @@ describe('HTTP /api/v1/execute (the sas CLIs and any HTTP agent)', () => {
 
   it('recording_start answers 200 with the typed refusal and its words; the handler never runs', async () => {
     process.env.SAS_API_PORT = String(await freePort());
+    process.env.SAS_API_AUTH = 'compat'; // the token has its own tests
     const server = new SASApiServer();
     try {
       server.start();
@@ -248,6 +249,7 @@ describe('HTTP /api/v1/execute (the sas CLIs and any HTTP agent)', () => {
     } finally {
       server.stop();
       delete process.env.SAS_API_PORT;
+      delete process.env.SAS_API_AUTH;
     }
   });
 });

@@ -180,6 +180,7 @@ it('actual plugin pre-registry import cannot retarget a core read into legacy', 
 });
 it('actual HTTP route checks returned policy and emits neither mutation channel after a switch', async () => {
   const { SASApiServer } = await import('../../api-server');
+  process.env.SAS_API_AUTH = 'compat'; // the token has its own tests
   const api = new SASApiServer(); const broadcast = jest.fn(); api.setMutationBroadcaster(broadcast);
   const sse = jest.spyOn(api as unknown as { broadcastSSE: (type: string, event: unknown) => void }, 'broadcastSSE');
   const app = (api as unknown as { app: express.Express }).app;
@@ -194,7 +195,7 @@ it('actual HTTP route checks returned policy and emits neither mutation channel 
       req.on('error', reject); req.end(payload);
     });
     expect(JSON.parse(body).data).toMatchObject({ success: false, error: 'CORE_READ_CANCELLED' }); expect(broadcast).not.toHaveBeenCalled(); expect(sse.mock.calls.filter(c => c[0] === 'mutation')).toHaveLength(0);
-  } finally { await new Promise<void>(resolve => listener.close(() => resolve())); api.stop(); }
+  } finally { await new Promise<void>(resolve => listener.close(() => resolve())); api.stop(); delete process.env.SAS_API_AUTH; }
 });
 it('actual MCP dispatcher serializes guarded failure without mutation or legacy fallback', async () => {
   const { SasMcpServer } = await import('../../mcp-server'); const server = new SasMcpServer();

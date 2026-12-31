@@ -254,7 +254,7 @@ describe('Web starter packs', () => {
       loopsImported: 1,
     });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher).toHaveBeenCalledWith('/studio/sampler/starter-loops-v1.wav');
+    expect(fetcher).toHaveBeenCalledWith('/studio/sampler/starter-loops-v1.wav', { signal: expect.any(AbortSignal) });
 
     const listedAfter = await starterPacks.list();
     expect(listedAfter.packs.find((p) => p.packId === 'starter-loops-v1')?.installed).toBe(true);

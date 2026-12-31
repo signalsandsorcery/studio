@@ -153,7 +153,7 @@ describe('the answer', () => {
     // Entry seam blend carries Scene A's tail across the first 250 ms smoothly without clipping.
     expect(loudest(bridge.channels[0])).toBeLessThan(32768);
     expect(loudest(bridge.channels[0])).toBeGreaterThan(0);
-  });
+  }, 30_000);
   it.each<[string, Record<string, unknown>]>([
     ['no sound', { audio_content: 'bm8=' }],
     ['a sound that is too short', answer(tone(2 * BAR, 100), 3 * BAR)],

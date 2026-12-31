@@ -135,7 +135,7 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: true, filePaths: [] } as never);
     await call('project:open');
     expect(dialog.showOpenDialog).toHaveBeenCalledWith(win, {
-      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Studio Project', extensions: ['sasproject', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
+      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Lab Project', extensions: ['sasproject', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
     });
   });
 
