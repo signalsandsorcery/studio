@@ -250,7 +250,7 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
 
   // Hits 40 ms after the bar lines are named, and it can be taken all the same.
   await place.getByTestId('transition-make').click();
-  await expect(page.getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
+  await expect(page.getByTestId('transition-made').nth(1).getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
   await expect(page.getByTestId('transition-made').nth(1).getByRole('radio')).toBeChecked();
 
   // The other one is taken instead, and only that one is in the song.
