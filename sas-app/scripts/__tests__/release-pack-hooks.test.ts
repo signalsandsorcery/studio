@@ -28,6 +28,8 @@ jest.mock('../stage-windows-payload', () => ({
   loadPayload: jest.fn(() => ({ selection: { studioCommit: 'w'.repeat(40) } })),
 }));
 
+jest.mock('../simulacrum-stage', () => ({ assertSimulacrumStage: jest.fn() }));
+
 type Hook = (context: Record<string, unknown>) => Promise<void>;
 interface Mocked { [name: string]: jest.Mock }
 
@@ -46,6 +48,9 @@ const linux = require('../stage-linux-payload') as Mocked;
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const win = require('../stage-windows-payload') as Mocked;
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const simulacrum = require('../simulacrum-stage') as Mocked;
 
 const ARCH = { x64: 1, arm64: 3 };
 const linuxBuild = (productName: string): Record<string, unknown> => ({ electronPlatformName: 'linux', packager: { appInfo: { productName } } });
@@ -67,6 +72,12 @@ describe('the pack hooks dispatch on the platform', () => {
   it.each([['win32', 'Signals & Sorcery'], ['linux', 'signals-and-sorcery']])('before-pack, %s: a release without the synth presets is refused by name', async (electronPlatformName, productName) => {
     presets = false;
     await expect(beforePack({ electronPlatformName, packager: { appInfo: { productName } } })).rejects.toThrow('Not staged: the synth presets (resources/synth-presets)');
+  });
+
+  it.each([['win32', 'Signals & Sorcery'], ['linux', 'signals-and-sorcery']])("before-pack, %s: a release without the default synth's presets is refused", async (electronPlatformName, productName) => {
+    simulacrum.assertSimulacrumStage.mockImplementationOnce(() => { throw new Error('no Simulacrum'); });
+    await expect(beforePack({ electronPlatformName, packager: { appInfo: { productName } } })).rejects.toThrow('no Simulacrum');
+    expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources: path.resolve(__dirname, '../../resources') });
   });
 
   it.each([['win32', 'Signals & Sorcery'], ['linux', 'signals-and-sorcery']])('%s from the public source: one line says what was skipped, and the notices are still checked', async (electronPlatformName, productName) => {
@@ -99,6 +110,9 @@ describe('the pack hooks dispatch on the platform', () => {
     await beforePack({ electronPlatformName: 'darwin' });
     expect(contract.assertReleaseResources).toHaveBeenCalledTimes(1);
     expect(stems.assertDarwinStemModelStage).toHaveBeenCalledTimes(1);
+    expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources: path.resolve(__dirname, '../../resources') });
+    simulacrum.assertSimulacrumStage.mockImplementationOnce(() => { throw new Error('no Simulacrum'); });
+    await expect(beforePack({ electronPlatformName: 'darwin' })).rejects.toThrow('no Simulacrum');
     expect(linux.assertLinuxStage).not.toHaveBeenCalled();
     expect(linux.assertDescendsFrom).not.toHaveBeenCalled();
   });
@@ -119,6 +133,7 @@ describe('the pack hooks dispatch on the platform', () => {
       }
       await afterPack(context);
       expect(linux.assertLinuxStage).toHaveBeenCalledWith({ resources });
+      expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources });
       expect(signing.signNativeResources).not.toHaveBeenCalled();
 
       for (const name of names) {
@@ -138,7 +153,12 @@ describe('the pack hooks dispatch on the platform', () => {
   it('after-pack, macOS arm64: native signing as before; other platforms are refused', async () => {
     await afterPack({ electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: '/out/mac-arm64' });
     expect(signing.signNativeResources).toHaveBeenCalledWith(expect.any(String), path.join('/out/mac-arm64/Signals & Sorcery.app/Contents/Resources'));
+    expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources: path.join('/out/mac-arm64/Signals & Sorcery.app/Contents/Resources') });
     expect(linux.assertLinuxStage).not.toHaveBeenCalled();
+    signing.signNativeResources.mockClear();
+    simulacrum.assertSimulacrumStage.mockImplementationOnce(() => { throw new Error('no Simulacrum'); });
+    await expect(afterPack({ electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: '/out/mac-arm64' })).rejects.toThrow('no Simulacrum');
+    expect(signing.signNativeResources).not.toHaveBeenCalled();
     await expect(afterPack({ electronPlatformName: 'freebsd', arch: ARCH.x64, appOutDir: '/out' })).rejects.toThrow('macOS arm64');
   });
 
@@ -201,6 +221,7 @@ describe('the pack hooks dispatch on the platform', () => {
       }
       await afterPack(context);
       expect(win.assertWindowsStage).toHaveBeenCalledWith({ resources });
+      expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources });
       expect(signing.signNativeResources).not.toHaveBeenCalled();
 
       for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {

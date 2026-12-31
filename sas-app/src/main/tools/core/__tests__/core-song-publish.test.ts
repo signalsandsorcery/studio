@@ -23,6 +23,9 @@ import * as path from 'path';
 import { readSong } from '../../../../../tests/e2e-electron/player-file';
 import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
+import { coreScenes } from '../../../services/core-document';
+import { activeCoreDocument } from '../../../services/core-document-runtime';
+import * as sceneGlyphs from '../../../services/core-scene-glyphs';
 import { JobManager } from '../../../services/job-manager';
 import { CORE_SONG_PUBLISH_TOOL_HANDLERS as H, coreSongPublishHost, coreSongPublisher as publisher } from '../core-song-publish';
 import { coreSongTransitions } from '../core-song-transitions';
@@ -36,7 +39,7 @@ const signedInAs = (sub: string): string => `x.${Buffer.from(JSON.stringify({ su
 const realFetch = global.fetch;
 let rig: SongRig;
 /** The made-up site: what it has, by id, and what it was asked. */
-let site: Map<string, { bytes: Buffer; title: string; visibility: string }>;
+let site: Map<string, { bytes: Buffer; title: string; visibility: string; glyphs: string | null }>;
 let asked: { method: string; path: string; token: string | null }[];
 /** What the site answers instead, once. */
 let instead: (() => Response | Promise<Response>) | null;
@@ -60,7 +63,7 @@ beforeEach(() => {
       const bytes = Buffer.from(init.body as Uint8Array);
       const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
       const known = site.has(id);
-      if (!known) site.set(id, { bytes, title: headers.get('X-Song-Title') ?? '', visibility: headers.get('X-Song-Visibility') ?? '' });
+      if (!known) site.set(id, { bytes, title: headers.get('X-Song-Title') ?? '', visibility: headers.get('X-Song-Visibility') ?? '', glyphs: headers.get('X-Song-Glyphs') });
       const special = instead;
       instead = null;
       return special ? special() : Response.json({ id }, { status: known ? 200 : 201 });
@@ -118,6 +121,21 @@ describe('publishing the open song', () => {
     expect(sent.bytes.includes(rig.dir)).toBe(false);
     expect(await publisher.state(id)).toMatchObject({ ok: true, data: { state: 'live' } });
     expect(await songs()).toEqual(['Night Drive']);
+  });
+
+  it('carries the Glyph of each scene that it plays, and goes without them when they cannot be made', async () => {
+    await publish();
+    const [{ glyphs }] = [...site.values()];
+    const recipes = JSON.parse(decodeURIComponent(glyphs!)) as { id: string; name: string; tracks: unknown[]; chords: unknown[] }[];
+    const { doc } = activeCoreDocument()!;
+    expect(recipes.map(({ id, name }) => [id, name])).toEqual(coreScenes(doc.project).map(({ scene }) => [scene.id, scene.name]));
+    expect([recipes[0].tracks.length, recipes[0].chords.length]).toEqual([3, 3]);
+    expect(glyphs).toMatch(/^[\x20-\x7e]+$/);
+
+    site.clear();
+    jest.spyOn(sceneGlyphs, 'publishedCoreSceneGlyphs').mockRejectedValueOnce(new Error('no'));
+    expect(await publish()).toMatchObject({ ok: true });
+    expect([...site.values()]).toMatchObject([{ glyphs: null }]);
   });
 
   it('with a chosen transition the song has it', async () => {

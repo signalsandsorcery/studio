@@ -1,8 +1,8 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import SetupWizardPage from '../../../pages/SetupWizardPage';
 
-type SurgeStatus = { installed: boolean; loadable: boolean; installing?: boolean; error?: string };
+type SurgeStatus = { installed: boolean; loadable: boolean; installing?: boolean; error?: string; builtInDefault?: boolean };
 type StatusEvent = { installed: boolean; installing: boolean; installNotice?: string };
 
 const missing: SurgeStatus = { installed: false, loadable: false };
@@ -134,5 +134,15 @@ it.each(['manual check', 'status event'])('shares the in-flight result when the 
     expect(screen.getByRole('heading', { name: 'Sound presets are ready!' })).toBeTruthy();
   } finally {
     jest.useRealTimers();
+  }
+});
+
+it('goes on without Surge XT when the built-in synth is there, even if the Surge check fails', async () => {
+  for (const status of [missing, { ...missing, error: 'The status handler failed' }]) {
+    const { checkSurgeXt } = renderLinuxWizard(jest.fn<Promise<SurgeStatus>, []>().mockResolvedValue({ ...status, builtInDefault: true }));
+    await screen.findByRole('heading', { name: 'Setup complete!' });
+    expect(checkSurgeXt).toHaveBeenCalled();
+    expect(screen.queryByText(/Surge XT/)).toBeNull();
+    cleanup();
   }
 });

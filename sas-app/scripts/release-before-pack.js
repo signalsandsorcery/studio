@@ -1,12 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { hasPayloadList, privateReleaseStep } = require('./private-release-step');
+const { assertSimulacrumStage } = require('./simulacrum-stage');
 
 /** What a package is missing when its folder was never staged. Without the first, the app says so and does not start. */
 const STAGED_PARTS = {
   'sas-core': 'the audio engine',
   ffmpeg: 'ffmpeg',
   'synth-presets': 'the synth presets',
+  'presets/Simulacrum': "the default synth's presets",
   'audio-tool': 'the audio tool',
   'stem-splitter': 'the stem splitter',
 };
@@ -27,6 +29,7 @@ function assertPresets(projectDir) {
   if (!fs.existsSync(path.join(projectDir, 'resources', 'synth-presets', 'PRESET_VERSION'))) {
     throw new Error(`Not staged: ${STAGED_PARTS['synth-presets']} (resources/synth-presets)`);
   }
+  assertSimulacrumStage({ resources: path.join(projectDir, 'resources') });
 }
 
 module.exports = async function (context) {
@@ -69,5 +72,6 @@ module.exports = async function (context) {
   if (context?.electronPlatformName === 'darwin') {
     if (!stems) throw new Error('A release build needs stage-stem-splitter-models.js');
     stems.assertDarwinStemModelStage(projectDir);
+    assertSimulacrumStage({ resources: path.join(projectDir, 'resources') });
   }
 };

@@ -1,6 +1,7 @@
 const path = require('path');
 const { hasPayloadList, privateReleaseStep } = require('./private-release-step');
 const { assertStagePath, regular } = require('./stage-files');
+const { assertSimulacrumStage } = require('./simulacrum-stage');
 
 function assertPackagedNotices(resources) {
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
@@ -25,7 +26,10 @@ module.exports = async function (context) {
     // Linux x64 (electron-builder Arch.x64 = 1): the packed resources must hold exactly the reviewed payload.
     if (context.arch !== 1) throw new Error('The Linux package is x64 only');
     const resources = path.join(context.appOutDir, 'resources');
-    if (hasPayloadList('linux')) require('./stage-linux-payload').assertLinuxStage({ resources });
+    if (hasPayloadList('linux')) {
+      require('./stage-linux-payload').assertLinuxStage({ resources });
+      assertSimulacrumStage({ resources });
+    }
     assertPackagedNotices(resources);
     return;
   }
@@ -35,6 +39,7 @@ module.exports = async function (context) {
     const resources = path.join(context.appOutDir, 'resources');
     if (hasPayloadList('windows')) {
       require('./stage-windows-payload').assertWindowsStage({ resources });
+      assertSimulacrumStage({ resources });
       const fs = require('fs');
       const arches = fs.readdirSync(path.join(resources, 'sas-core'));
       if (arches.length !== 1 || arches[0] !== 'win32-x64') throw new Error(`The Windows package carries other sas-core folders: ${arches.join(', ')}`);
@@ -49,5 +54,7 @@ module.exports = async function (context) {
     assertPackagedNotices(path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources'));
     return; // public source: release-before-pack.js said that signing is skipped
   }
-  require('./release-native-signing').signNativeResources(path.resolve(__dirname, '..'), path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources'));
+  const resources = path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources');
+  assertSimulacrumStage({ resources });
+  require('./release-native-signing').signNativeResources(path.resolve(__dirname, '..'), resources);
 };

@@ -40,7 +40,7 @@ export const WelcomeStep: React.FC<WizardStepProps> = ({ onNext }) => {
           </li>
           <li className="flex items-center gap-2.5">
             <span className="text-[10px] text-sas-brass" aria-hidden="true">✦</span>
-            Sound Engine (Surge XT)
+            Sound Engine
           </li>
           <li className="flex items-center gap-2.5">
             <span className="text-[10px] text-sas-brass" aria-hidden="true">✦</span>

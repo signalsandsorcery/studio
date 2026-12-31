@@ -21,6 +21,9 @@ import { coreSceneCardLevels, coreSceneCardSetLevel } from '../services/core-sce
  * relative import paths bumped one level for the new ipc-handlers/ depth.
  */
 export function registerSceneHandlers(): void {
+  // The 3D Glyphs of every scene, from the engine's document.
+  ipcMain.handle('scene:getGlyphs', async () => (await import('../services/core-scene-glyphs')).coreSceneGlyphs());
+
   // Logic lives in scene-service.ts so the same rules apply when an AI
   // agent calls scene_set_bars / scene_get_bars via the tool surface.
   ipcMain.handle('scene:getBars', async (_, sceneId: string) => {

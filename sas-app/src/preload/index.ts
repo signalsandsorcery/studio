@@ -45,6 +45,7 @@ import type {
   ArrangementClipboardChangedEvent,
 } from '../shared/types/arrangement-editor.types';
 import type { SceneTransitions } from '../shared/types/song-transitions.types';
+import type { CompiledLabGlyph } from '../shared/glyphs/glyph-compiler';
 import type { SongPublishBridge, SongPublishing } from '../shared/types/song-publish.types';
 import type { InstrumentDescriptor } from '../shared/types/plugin-sdk.types';
 import type { UiCataloguePost, UiReply, UiRequest } from '../shared/ui-commands/protocol';
@@ -1943,6 +1944,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // calls these.
   // ----------------------------------------------------------------
   scene: {
+    /** The 3D Glyph of every scene of the open project, by the scene's id. */
+    getGlyphs: () => ipcRenderer.invoke('scene:getGlyphs') as Promise<Record<string, CompiledLabGlyph>>,
     /**
      * Read the bar length (loop_sections.length_bars) of a scene.
      * Returns 2, 4, or 8 (validated by migration 059's CHECK trigger).
@@ -3260,6 +3263,8 @@ export interface ElectronAPI {
     }) => void) => (() => void);
   };
   scene: {
+    /** Desktop only: Web compiles them in the page. */
+    getGlyphs?: () => Promise<Record<string, CompiledLabGlyph>>;
     getBars: (sceneId: string) => Promise<{
       success: boolean;
       bars?: number;

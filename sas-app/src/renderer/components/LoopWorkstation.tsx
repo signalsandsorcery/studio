@@ -15,6 +15,7 @@ import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { isFingerPage, useFingerPage } from '../utils/fingerPage';
 import { whenQuiet } from '../utils/when-quiet';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../utils/core-document-reload';
+import { useDesktopSceneGlyphs } from '../hooks/useDesktopSceneGlyphs';
 import { subscribePluginPanelRefresh } from '../utils/plugin-panel-refresh';
 import { LoopProjectService } from '../../music-engine/services/loop-project-service';
 import { LoopProject, LoopTrack, Scene, Key } from '../../music-engine/models/LoopProject';
@@ -1385,6 +1386,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     return () => window.removeEventListener('sas:browser-plugin-state-changed', onChanged);
   }, []);
 
+  const desktopGlyphs = useDesktopSceneGlyphs(isBrowserMode ? null : openedProjectId ?? null);
+
   // Compile deterministic Runepact Glyphs for every scene & transition (pure O(tracks + chords), 0 WebGL)
   const sceneGlyphsById = useMemo((): Record<string, CompiledLabGlyph> => {
     const scenes = project?.scenes ?? [];
@@ -1422,11 +1425,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
     const out: Record<string, CompiledLabGlyph> = {};
     for (const sc of scenes) {
-      out[sc.id] = compileLabSceneGlyph(sc, allMidiTracks, audioTracks, scenes, sampleHints, browserTracks);
+      out[sc.id] = desktopGlyphs[sc.id] ?? compileLabSceneGlyph(sc, allMidiTracks, audioTracks, scenes, sampleHints, browserTracks);
     }
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.scenes, project?.currentLoop?.tracks, audioTracks, sampleTracks, browserPluginGlyphRev]);
+  }, [project?.scenes, project?.currentLoop?.tracks, audioTracks, sampleTracks, browserPluginGlyphRev, desktopGlyphs]);
 
   // ============================================
   // Sample Track Handlers

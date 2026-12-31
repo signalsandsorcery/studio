@@ -16,6 +16,7 @@ import { checkPlayerSong } from '../../services/arranger/player-song-export';
 import { startAsyncJob } from '../../services/async-job-helper';
 import { coreArrangementTarget } from '../../services/core-arrangement-transport';
 import { getCurrentCoreProject } from '../../services/core-project-state';
+import { publishedCoreSceneGlyphs } from '../../services/core-scene-glyphs';
 import { generationSignal } from '../../services/generations';
 import { replaceFile } from '../../services/song-transition-files';
 import { trialOffline } from '../../services/trial-offline';
@@ -94,8 +95,13 @@ export const coreSongPublishHost: SongPublisherHost = {
         const { bridges, inSong, changed } = await coreSongTransitions.bridges(song);
         // Refuses what the player cannot carry before anything is rendered.
         checkPlayerSong(timeline, bridges);
+        // The scenes as they are now. A song without its Glyphs is still a song.
+        const sceneGlyphs = await publishedCoreSceneGlyphs(t.doc, timeline.sections).catch((error: unknown) => {
+          console.warn('[publish] the scene Glyphs could not be made', error);
+          return undefined;
+        });
         const bytes = await renderCoreSongFile(t, timeline, songCuts(song.sections, inSong), bridges, (message, percent) => progress(percent, message), signal);
-        return { bytes, changed, seconds: songSeconds + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0) / RATE };
+        return { bytes, changed, sceneGlyphs, seconds: songSeconds + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0) / RATE };
       },
     } };
   },

@@ -17,6 +17,7 @@ import { SurgeStep } from '../SurgeStep';
 import { BridgeStep } from '../BridgeStep';
 import { CompleteStep } from '../CompleteStep';
 import { DependencyStatus } from '../types';
+import { APP_DISPLAY_NAME } from '../../../../shared/constants/app-display-name';
 
 // Mock window.electronAPI
 const mockElectronAPI = {
@@ -77,7 +78,7 @@ describe('WelcomeStep', () => {
   it('renders welcome message and CTA button', () => {
     render(<WelcomeStep {...defaultProps} />);
 
-    expect(screen.getByText('Welcome to Signals & Sorcery Studio')).toBeTruthy();
+    expect(screen.getByText(`Welcome to ${APP_DISPLAY_NAME}`)).toBeTruthy();
     expect(screen.getByText(/Let's Go/)).toBeTruthy();
   });
 
@@ -385,7 +386,8 @@ describe('SurgeStep', () => {
     const { container } = render(<SurgeStep {...defaultProps} dependencyStatus={status} />);
 
     // Should have exactly one spinner (the one in the progress box)
-    const spinners = container.querySelectorAll('.animate-spin');
+    // Its outer ring: the inner star turns the other way.
+    const spinners = container.querySelectorAll('.sas-spin-cw');
     expect(spinners.length).toBe(1);
   });
 
