@@ -16,9 +16,14 @@ async function simulateMicrophone(page: Page): Promise<void> {
       constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
     };
     const speakers = new Map<BaseAudioContext, Set<AudioNode>>();
+    let hearing: MediaStreamAudioDestinationNode | undefined;
     const connect = AudioNode.prototype.connect as (this: AudioNode, ...to: unknown[]) => unknown;
     AudioNode.prototype.connect = function (this: AudioNode, ...to: unknown[]) {
-      if (to[0] === this.context.destination) speakers.set(this.context, (speakers.get(this.context) ?? new Set()).add(this));
+      if (to[0] === this.context.destination) {
+        speakers.set(this.context, (speakers.get(this.context) ?? new Set()).add(this));
+        // The page may join its output anew while the microphone is open: it goes on hearing the speakers.
+        if (hearing?.context === this.context) connect.call(this, hearing);
+      }
       return connect.apply(this, to);
     } as typeof AudioNode.prototype.connect;
     const track = { opened: 0, open: 0, click: 0.5 };
@@ -40,6 +45,7 @@ async function simulateMicrophone(page: Page): Promise<void> {
         const out = ctx.createMediaStreamDestination();
         clicks.connect(out);
         for (const node of speakers.get(ctx) ?? []) connect.call(node, out);
+        hearing = out;
         clicks.start(Math.ceil(ctx.currentTime + 0.05));
         const [live] = out.stream.getAudioTracks();
         const stop = live.stop.bind(live);

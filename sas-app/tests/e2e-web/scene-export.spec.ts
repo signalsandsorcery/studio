@@ -123,7 +123,7 @@ test('scene-export: every panel\'s note begins on its beat in the file, whatever
   for (const [plugin, pitch, options] of [
     [BASS, 40, { role: 'bass' }],
     ['@signalsandsorcery/synth-generator', 72, { role: 'lead', meta: { presetId: 'lead-bright-square' } }],
-    ['@signalsandsorcery/instrument-generator', 60, { role: 'piano' }],
+    ['@signalsandsorcery/instrument-generator', 60, { role: 'piano', meta: { presetId: 'lead-bright-square' } }], // its usual sound rises slowly
   ] as const) {
     const { id, sceneId } = await page.evaluate(async ([p, options, notes, before]) => {
       const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;

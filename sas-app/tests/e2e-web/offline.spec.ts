@@ -37,7 +37,7 @@ async function connection(page: Page, here: boolean) {
     const load = AudioWorklet.prototype.addModule;
     (window as unknown as Lab).sasOffline = offline;
     AudioWorklet.prototype.addModule = function addModule(this: AudioWorklet, ...args: Parameters<typeof load>) {
-      const refused = (window as unknown as Lab).sasOffline && !String(args[0]).includes('/sampler/');
+      const refused = (window as unknown as Lab).sasOffline && !/\/(sampler|instruments)\//.test(String(args[0]));
       return refused ? Promise.reject(new DOMException("Unable to load a worklet's module.", 'AbortError')) : load.apply(this, args);
     };
   }, !here);
@@ -51,7 +51,8 @@ test('offline: a song that plays takes its first fade without a connection @web'
   const plain = await loudest();
   expect(plain).toBeGreaterThan(0.01);
   await connected(false);
-  await page.route('**/*', (route) => route.abort('internetdisconnected'));
+  // A page served from this computer has no sign-in, so it asks for that again now and then: not what is tested here.
+  await page.route('**/*', (route) => (route.request().url().endsWith('/s/_/config.json') ? route.fallback() : route.abort('internetdisconnected')));
   await fade();
   await expect.poll(loudest).toBeLessThan(plain * 0.1);
   await expect(page.getByTestId('browser-toast-item')).toHaveCount(0);

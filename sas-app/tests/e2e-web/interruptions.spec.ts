@@ -33,7 +33,7 @@ async function song(page: Page): Promise<{ id: string; volume: () => Promise<num
     };
   });
   const { plugin } = await openNewProject(page, 'Interrupted');
-  const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low' }]);
+  const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low', role: 'lead', meta: { presetId: 'lead-analog-saw' } }]); // a sound that stays as loud as it is
   const change = (pitch: number): Promise<unknown> => plugin('writeMidiClip', [id, { notes: [{ pitch, velocity: 110, startBeat: 0, durationBeats: 16 }] }]);
   await change(45);
   return { id, change, volume: async () => (await plugin<{ volume: number }>('getTrackInfo', [id])).volume };
