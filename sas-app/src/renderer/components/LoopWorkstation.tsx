@@ -2916,6 +2916,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       logSceneSwitch('Not in deck mode - skipping deck operations', { deckId });
     }
 
+    // Overtaken by a newer click: that one is shown, and so is its mark. Lost to a project that was opening: it is said.
+    const notChosen = (): void => {
+      if (currentSelection.current !== request && currentSelection.current !== null) return;
+      setPendingSceneId(null);
+      window.toast?.info('One moment', SCENE_NOT_CHOSEN, 4000);
+    };
+
     if (serviceRef.current) {
       try {
         const service = serviceRef.current as any;
@@ -2954,12 +2961,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             deckId, sceneId, owner => service.switchActiveScene(sceneId, owner),
             () => currentSelection.current === request && serviceRef.current === service,
           );
-          if (!accepted) {
-            // Overtaken by a newer click: that one is shown. Lost to a project that was opening: it is said.
-            const newerClick = currentSelection.current !== request && currentSelection.current !== null;
-            if (!newerClick) window.toast?.info('One moment', SCENE_NOT_CHOSEN, 4000);
-            return;
-          }
+          if (!accepted) return notChosen();
         } else {
           await service.switchActiveScene(sceneId);
         }
@@ -3037,6 +3039,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
         }
       } catch (error) {
+        if (error instanceof SceneSelectionSupersededError) return notChosen();
         console.error('[LoopWorkstation] Failed to switch scene:', error);
         setPendingSceneId(null); // Clear pending on error
       }

@@ -292,12 +292,13 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     }
 
     // Validate scene exists
-    const scene = this.currentProject.scenes.find(s => s.id === sceneId);
+    let scene = this.currentProject.scenes.find(s => s.id === sceneId);
     if (!scene) {
       throw new Error(`[LoopProjectService] Scene ${sceneId} not found.`);
     }
 
     const project = this.currentProject;
+    const projectId = project.id;
     const request = {};
     const opening = this.observedOpening;
     pendingSceneSelection.set(this, request);
@@ -313,8 +314,10 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
           accepted = false;
         }
       }
-      if (this.observedOpening !== opening || pendingSceneSelection.get(this) !== request || this.currentProject !== project ||
-          project.scenes.find(candidate => candidate.id === sceneId) !== scene) {
+      // A re-read of the same project builds new scene objects, so the scene is found again by its id, as a chord
+      // write does: a selection the store has taken is not lost to it.
+      scene = project.id === projectId ? project.scenes.find(candidate => candidate.id === sceneId) : undefined;
+      if (this.observedOpening !== opening || pendingSceneSelection.get(this) !== request || this.currentProject !== project || !scene) {
         throw new SceneSelectionSupersededError('Scene selection was superseded.');
       }
       if (!accepted) throw new Error('Scene selection was refused.');

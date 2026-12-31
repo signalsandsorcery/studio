@@ -234,6 +234,47 @@ it.each([['Engine connection retired'], [undefined]])('a Play that is refused is
   expect(view.queryByText(/connection retired/)).toBeNull();
 });
 
+describe.each([['Desktop', false], ['Web', true]])('a scene chosen while another choice is under way, on %s', (_host, web) => {
+  let answers: Array<(accepted: boolean) => void>;
+  let error: jest.SpyInstance;
+  beforeEach(() => {
+    Object.assign(window.electronAPI!, { __isBrowserShim: web });
+    project.scenes = ['Verse', 'Chorus', 'Bridge'].map((name, i) => createScene(name, i, project.id, []));
+    chosen = project.activeSceneId = project.scenes[0].id;
+    answers = [];
+    const switchActiveScene = jest.fn(() => new Promise<boolean>(resolve => { answers.push(resolve); }));
+    Object.assign(window.electronAPI!.projectBinding!, { switchActiveScene });
+    error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  const failures = (): unknown[] => error.mock.calls.filter(([text]) => String(text).includes('Failed to switch scene'));
+
+  it('gives way to the newer click without a word', async () => {
+    const view = await open();
+    const scenes = view.getAllByTestId('vertical-scene-nav-scene');
+    fireEvent.click(scenes[1]!);
+    await settle();
+    fireEvent.click(scenes[2]!);
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[0]!(true); answers[1]!(true);
+    await settle();
+    expect(project.activeSceneId).toBe(project.scenes[2]!.id);
+    expect(failures()).toEqual([]);
+    expect(view.queryByText('One moment')).toBeNull();
+  });
+
+  it('is told when no newer click took its place', async () => {
+    const view = await open();
+    fireEvent.click(view.getAllByTestId('vertical-scene-nav-scene')[1]!);
+    await settle();
+    project.scenes = project.scenes.filter((_, i) => i !== 1); // an agent deleted it meanwhile
+    answers[0]!(true);
+    await settle();
+    expect(failures()).toEqual([]);
+    expect(view.getByText('One moment')).toBeTruthy();
+  });
+});
+
 describe('a scene that is not deleted', () => {
   it.each([
     ['refused', () => Promise.resolve({ success: false, error: "'scene_delete' refused by the project: An undo is waiting; retry the data write" })],

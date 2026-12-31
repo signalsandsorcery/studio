@@ -185,7 +185,7 @@ describe('LoopProjectService - Scene Management', () => {
         expect(save).not.toHaveBeenCalled();
       });
 
-      test.each(['newer', 'reopen', 'removed', 'replaced'])('discards late acceptance after %s', async change => {
+      test.each(['newer', 'reopen', 'removed', 'another project'])('discards late acceptance after %s', async change => {
         const { project, target, events, save } = await setup();
         let finish!: (ok: boolean) => void;
         send.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
@@ -198,13 +198,27 @@ describe('LoopProjectService - Scene Management', () => {
         }
         if (change === 'reopen') Object.assign(service, { currentProject: { ...project } });
         if (change === 'removed') project.scenes = project.scenes.filter(s => s.id !== target.id);
-        if (change === 'replaced') project.scenes = project.scenes.map(s => s.id === target.id ? { ...s } : s);
+        if (change === 'another project') project.id = 'another';
         const before = JSON.stringify(project);
         finish(true);
         await expect(pending).rejects.toThrow();
         expect(JSON.stringify(project)).toBe(before);
         expect(events).not.toHaveBeenCalled();
         expect(save).not.toHaveBeenCalled();
+      });
+
+      test('keeps a selection when the same song is read again meanwhile, and gives the scene as it was read', async () => {
+        const { project, target, events } = await setup();
+        let finish!: (ok: boolean) => void;
+        send.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+        const pending = service.switchActiveScene(target.id);
+        const key = { tonic: 'F#', mode: 'minor' } as const;
+        project.scenes = project.scenes.map(s => ({ ...s, chordProgression: { ...s.chordProgression, key } })) as typeof project.scenes;
+        finish(true);
+        await pending;
+        expect(project.activeSceneId).toBe(target.id);
+        expect(project.currentLoop.chordProgression.key).toEqual(key);
+        expect(events).toHaveBeenCalledWith('scene-switched', expect.objectContaining({ to: target.id }));
       });
 
       test('forwards the bound playback session with the scene', async () => {
