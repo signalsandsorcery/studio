@@ -218,7 +218,7 @@ export async function restartApp(
 
   // Relaunch with same configuration, on the same userData folder (it is not emptied: what the app kept is the point)
   const newApp = await electron.launch({
-    args: [mainPath],
+    args: [...(process.env.STUDIO_E2E_CHROMIUM_SWITCHES?.split(' ').filter(Boolean) ?? []), mainPath],
     env: {
       ...process.env,
       ...(process.env.E2E_ISOLATED_DATA === 'true' ? { ELECTRON_USER_DATA_PATH: TEST_DATA_DIR } : {}),
