@@ -335,10 +335,6 @@ test('desktop-window: with the mouse a musician takes other chords, another octa
     await expect.poll(async () => Math.abs(parseFloat((await editor.getByTestId('web-fx-time').innerText()).replace(',', '')) - quarters * 60_000 / 97), { message: `${name} at 97` }).toBeLessThanOrEqual(1);
   }
   await length.selectOption({ label: '1/16 triplet' });
-  // Until it is stored: the last turn before a reload can be lost, which COVERAGE-MATRIX.md lists as a known fault.
-  const kept = 1 + NOTE_LENGTHS.findIndex(([name]) => name === '1/16 triplet');
-  await expect.poll(() => page.evaluate((text) => Object.values(localStorage).some((value: string) => value.includes(text)), `"length":${kept}}`)).toBe(true);
-
   await page.reload();
   await openPanel(page, 'chords');
   await expect.poll(all, { timeout: 20_000 }).toEqual(now);

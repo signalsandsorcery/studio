@@ -87,7 +87,7 @@ import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
 import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
-import { dropNotesForRoom, keepLateEdits, watchPageLeaving } from './browserLateWrites';
+import { dropNotesForRoom, holdLateEdit, keepLateEdits, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -1839,7 +1839,7 @@ function createBrowserElectronAPI() {
     /** The panel's effects in this scene as they are saved now. */
     const chainNow = (): PanelFx[] =>
       toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).fx ?? [];
-    const change = (to: Partial<BrowserPanelBus> | (() => Partial<BrowserPanelBus> | null), label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
+    const change = (to: Partial<BrowserPanelBus> | (() => Partial<BrowserPanelBus> | null), label: string, dragKey?: string, press: unknown = step, stored?: () => void) => edit('scenes', () => {
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
       const values = typeof to === 'function' ? to() : to;
@@ -1847,6 +1847,7 @@ function createBrowserElectronAPI() {
       const res = persistPanelBus(pid, sceneId, pluginId, values);
       if (!res.success || !res.state) return { success: false, error: res.error };
       recordMix(label, before, res.state, dragKey, press);
+      stored?.();
       const buses = res.state.scenes[sceneId]?.panelBuses;
       mixScene(sceneId, () => audioEngine.setPanelBuses(buses));
       return { success: true };
@@ -1895,14 +1896,15 @@ function createBrowserElectronAPI() {
     return edits ? fxCall(edits, method, args.slice(1), {
       read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
       bpm: () => audioEngine.getState().bpm,
-      save: async (edited, words, dragged, press) => {
+      save: async (edited, words, dragged, press, stored) => {
         let chain: PanelFx[] | null = null;
         const saved = await change(() => {
           chain = currentId() === pid ? edited(chainNow()) : null;
           return chain && { fx: chain };
-        }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
+        }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step, stored);
         return { success: succeeded(saved), chain, error: 'The project could not be saved' };
       },
+      hold: (set) => holdFxValue(pluginId, 'setPanelBusFxParam', [sceneId, ...set], sceneId),
     }) : { success: false, error: 'Unknown panel bus call' };
   };
   /**
@@ -1924,6 +1926,11 @@ function createBrowserElectronAPI() {
     const entry = undoStack.at(-1);
     drag = !named && entry ? { key, at: Date.now(), entry } : null;
   };
+  /** Notes a value of an effect's open controls until it is stored, as the panel call that sets the same knob is noted. */
+  const holdFxValue = (pluginId: string, method: string, args: unknown[], sceneId: string | null): ((made: boolean) => void) => {
+    const done = holdLateEdit({ projectId: currentId, state: () => loadBrowserProjectState(currentId()), plugins }, 'pluginHost.invoke', [pluginId, method, args, sceneId]);
+    return (made) => done(made, plugins.hasWaitingSteps());
+  };
   /** One effect call on a track. Its effects are saved with it, so a copy of the track or its scene has them too. */
   const trackFxCall = async (pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown): Promise<unknown> => {
     const trackId = typeof args[0] === 'string' ? args[0] : '';
@@ -1933,7 +1940,7 @@ function createBrowserElectronAPI() {
       const held = find();
       return held && toPanelFxChain(held.track.meta?.fx);
     };
-    const save: FxChainPlace['save'] = (edited, label, dragged, press) => edit('tracks', () => {
+    const save: FxChainPlace['save'] = (edited, label, dragged, press, stored) => edit('tracks', () => {
       const before = find();
       if (!before) return { success: false, error: `Track not found: ${trackId}` };
       const fx = edited(toPanelFxChain(before.track.meta?.fx));
@@ -1941,6 +1948,7 @@ function createBrowserElectronAPI() {
       const sceneId = before.track.sceneId;
       const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
       if (!plugins.setTrackMeta(pluginId, trackId, sceneId, after.track.meta)) return { success: false, error: 'The project could not be saved' };
+      stored?.();
       const named = press ?? step;
       const key = dragged && JSON.stringify([pid, trackId, dragged]);
       const last = undoStack.at(-1);
@@ -1995,7 +2003,10 @@ function createBrowserElectronAPI() {
       return { builtIn: [], externalCopied: copied.length, externalMissing: [] };
     }
     const edits = TRACK_FX_CALLS.get(method);
-    return edits ? fxCall(edits, method, args.slice(1), { read, save, bpm: () => audioEngine.getState().bpm }) : { success: false, error: 'Unknown track effect call' };
+    return edits ? fxCall(edits, method, args.slice(1), {
+      read, save, bpm: () => audioEngine.getState().bpm,
+      hold: (set) => holdFxValue(pluginId, 'setTrackExternalFxParam', [trackId, ...set], find()?.track.sceneId ?? activeSceneId),
+    }) : { success: false, error: 'Unknown track effect call' };
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
