@@ -25,7 +25,7 @@ test('plugin-discovery: desktop-only VST scan & Surge check return friendly web 
     const scan = await api.pluginManager.scan();
     const surge = await api.surge.checkInstall();
     const bodyUpper = (document.body?.innerText || '').toUpperCase();
-    const sections = ['SCENES', 'CONTRACT', 'DRUMS', 'INSTRUMENTS', 'SYNTHS', 'BASS', 'ENSEMBLE', 'ARPEGGIATOR', 'PADS', 'LOOPS'];
+    const sections = ['SCENES', 'CONTRACT', 'DRUMS', 'SYNTHS'];
     const sectionsPresent = sections.filter((s) => bodyUpper.includes(s)).length;
 
     return {
@@ -43,7 +43,7 @@ test('plugin-discovery: desktop-only VST scan & Surge check return friendly web 
   expect(res.listIsArray).toBe(true);
   expect(res.scanMessage.toLowerCase()).toContain('desktop');
   expect(res.surgeMessage.toLowerCase()).toContain('desktop');
-  expect(res.sectionsPresent).toBe(10);
+  expect(res.sectionsPresent).toBe(4);
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });

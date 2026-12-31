@@ -346,7 +346,7 @@ describe('registerBuiltinPlugins', () => {
     mockGetPersistedSortOrder.mockReset().mockReturnValue(null);
   });
 
-  it('registers all sixteen built-in plugins (Synth V removed, S-603)', async () => {
+  it('registers all sixteen built-in plugins (Synth V removed)', async () => {
     const { registerBuiltinPlugins } = await import('../index');
     await registerBuiltinPlugins();
 

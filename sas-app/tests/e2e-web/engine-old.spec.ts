@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
 
+/** Drums play from samples, through the Grimoire engine; a synth track plays the built-in synth. */
+const DRUMS = '@signalsandsorcery/drum-generator';
+
 type Answer = { success: boolean; error?: string };
 const play = (page: Page): Promise<Answer> => page.evaluate(() => window.electronAPI.deck.play('loop-a') as Promise<Answer>);
 
@@ -30,9 +33,9 @@ for (const [what, code, words] of [
         return add.call(this, swap ? other : url, options);
       };
     }, code);
-    const { plugin } = await openNewProject(page, 'Engine');
-    const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low' }]);
-    await plugin('writeMidiClip', [id, { notes: [{ pitch: 45, velocity: 110, startBeat: 0, durationBeats: 16 }] }]);
+    const { plugin } = await openNewProject(page, 'Engine', DRUMS);
+    const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Low', role: 'kick' }]);
+    await plugin('writeMidiClip', [id, { notes: [{ pitch: 36, velocity: 110, startBeat: 0, durationBeats: 16 }] }]);
     const refused = await play(page);
     expect(refused.success).toBe(false);
     expect(refused.error).toContain(words);

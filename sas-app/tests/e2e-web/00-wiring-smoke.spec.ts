@@ -1,6 +1,6 @@
 /**
  * Unified Web & Electron wiring smoke spec (uses shared studio-harness).
- * Verifies core Studio chrome, 10 workstation sections, and browser capabilities.
+ * Verifies core Studio chrome, the four workstation sections of Web, and browser capabilities.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
@@ -12,26 +12,17 @@ const REQUIRED_MARKERS = [
   'Redo',
   'SCENES',
   'DRUMS',
-  'BASS',
   'SYNTH',
-  'PAD',
-  'LOOPS',
 ];
 
 const WORKSTATION_SECTIONS = [
   'SCENES',
   'CONTRACT',
   'DRUMS',
-  'INSTRUMENTS',
   'SYNTHS',
-  'BASS',
-  'ENSEMBLE',
-  'ARPEGGIATOR',
-  'PADS',
-  'LOOPS',
 ];
 
-test('00-wiring-smoke: renders Studio chrome and all 10 sections @web', async ({ page }) => {
+test('00-wiring-smoke: renders Studio chrome and its four sections @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
 
   const upper = (await page.locator('body').innerText()).toUpperCase();

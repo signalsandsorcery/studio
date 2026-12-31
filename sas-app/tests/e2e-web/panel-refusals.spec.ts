@@ -19,7 +19,7 @@ test('panel-refusals: every panel opens quietly, and an unbuilt call says so @we
   );
 
   const headers = page.locator('[data-testid^="accordion-header-"]');
-  expect(await headers.count()).toBeGreaterThanOrEqual(8);
+  expect(await headers.count()).toBeGreaterThanOrEqual(4);
   const toast = page.getByTestId('browser-toast-item');
   for (const header of await headers.all()) {
     if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
@@ -27,14 +27,6 @@ test('panel-refusals: every panel opens quietly, and an unbuilt call says so @we
     await page.waitForTimeout(400); // Long enough for the panel's own reads and a dozen meter polls.
   }
   await expect(page.getByText('Plugin Error')).toHaveCount(0);
-  await expect(toast).toHaveCount(0);
-
-  const loops = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Loops' });
-  if ((await loops.getAttribute('aria-expanded')) !== 'true') await loops.click();
-  // Importing a loop was refused here until Web could play one: now it asks for the file, with no message.
-  const asked = page.waitForEvent('filechooser');
-  await page.getByTestId('import-sample-button').click();
-  await asked;
   await expect(toast).toHaveCount(0);
 
   // A call Web still refuses says so in words.

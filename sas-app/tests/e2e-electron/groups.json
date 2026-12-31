@@ -54,6 +54,7 @@
   "second": [
     "agent-memory",
     "agent-tools",
+    "all-panels",
     "arranger-edits",
     "arranger-levels",
     "authoring-flow",
@@ -91,6 +92,7 @@
     "scene-copy",
     "scene-glyphs",
     "simulacrum-default-local-lab",
+    "song-audition",
     "song-by-commands",
     "song-by-tools",
     "song-transitions",

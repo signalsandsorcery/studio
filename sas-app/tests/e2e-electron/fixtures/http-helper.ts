@@ -11,6 +11,14 @@
  * the same UI reactivity the IPC path does.
  */
 
+import { readDoorToken } from '../../../cli/door';
+
+/** The app answers only who holds the token of this start, which it leaves in the run's own home. */
+const known = (): Record<string, string> => {
+  const token = readDoorToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 const DEFAULT_BASE_URL = `http://localhost:${process.env.SAS_API_PORT ?? '7655'}`;
 
 export interface ApiEnvelope<T = unknown> {
@@ -87,7 +95,7 @@ export class CliHttpHelper {
   async execute(action: string, params: Record<string, unknown> = {}): Promise<ToolResult> {
     const res = await fetch(`${this.baseUrl}/api/v1/execute`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...known() },
       body: JSON.stringify({ action, params }),
     });
     const envelope = (await res.json()) as ApiEnvelope<ToolResult>;
@@ -108,7 +116,7 @@ export class CliHttpHelper {
     if (!started.success || typeof jobId !== 'string') {
       throw new Error(`No job was started: ${JSON.stringify(started).slice(0, 400)}`);
     }
-    const res = await fetch(`${this.baseUrl}/api/v1/jobs/${jobId}/wait?timeout=${timeoutMs}`);
+    const res = await fetch(`${this.baseUrl}/api/v1/jobs/${jobId}/wait?timeout=${timeoutMs}`, { headers: known() });
     const envelope = (await res.json()) as ApiEnvelope<FinishedJob>;
     if (!res.ok || !envelope.data) throw new Error(`Job ${jobId}: ${envelope.error ?? res.status}`);
     return envelope.data;
@@ -121,7 +129,7 @@ export class CliHttpHelper {
    */
   async listActions(includeDeferred = true): Promise<ActionDescriptor[]> {
     const url = `${this.baseUrl}/api/v1/actions${includeDeferred ? '?all=true' : ''}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: known() });
     const envelope = (await res.json()) as ApiEnvelope<ActionDescriptor[]>;
     if (!res.ok || !envelope.success || !envelope.data) {
       throw new Error(`Failed to list actions: ${envelope.error ?? res.status}`);

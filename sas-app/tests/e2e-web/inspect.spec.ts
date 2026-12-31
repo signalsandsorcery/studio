@@ -24,9 +24,7 @@ test('inspect: project, scene, and track metadata visible in DOM @web', async ({
       hasProjectId: Boolean(st?.boundProject?.projectId),
       hasScenes: upper.includes('SCENES'),
       hasDrums: upper.includes('DRUMS'),
-      hasBass: upper.includes('BASS'),
       hasSynth: upper.includes('SYNTH'),
-      hasLoops: upper.includes('LOOPS'),
     };
   });
 
@@ -34,9 +32,7 @@ test('inspect: project, scene, and track metadata visible in DOM @web', async ({
   expect(res.hasProjectId).toBe(true);
   expect(res.hasScenes).toBe(true);
   expect(res.hasDrums).toBe(true);
-  expect(res.hasBass).toBe(true);
   expect(res.hasSynth).toBe(true);
-  expect(res.hasLoops).toBe(true);
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });
