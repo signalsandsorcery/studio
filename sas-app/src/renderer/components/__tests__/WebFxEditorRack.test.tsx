@@ -101,3 +101,13 @@ it('offers the new effect in the place of an older one, and then shows its knobs
   expect(slider('Knee').value).toBe('12');
   expect(screen.queryByTestId('web-fx-renew')).toBeNull();
 });
+
+it('shows an effect that was opened between the first drawing and the first listening', () => {
+  const Opens: React.FC = () => {
+    React.useLayoutEffect(() => showFxEditor({ read: () => FILTER, set: async () => true, renew: async () => false, bpm: () => 120 }), []);
+    return null;
+  };
+  render(<><WebFxEditor /><Opens /></>);
+  expect(screen.getByRole('dialog', { name: 'Filter' })).toBeTruthy();
+});
+const FILTER = one('web-filter');
