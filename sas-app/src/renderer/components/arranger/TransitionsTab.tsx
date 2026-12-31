@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { changedWishes } from '../../../shared/sasplay/changed-transitions';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
+import { subscribeCoreDocumentReload, windowDomainEvents } from '../../utils/core-document-reload';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
@@ -183,7 +184,6 @@ const Listen: React.FC<ListenProps> = ({
           <audio
             ref={audioRef}
             controls
-            playsInline
             preload="auto"
             src={url}
             aria-label={label}
@@ -291,6 +291,18 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     setFreshIds(new Set());
   }, [boundProjectId]);
   useEffect(() => transitions.onChanged(() => void read()), [transitions, read]);
+  // A scene that changes while the tab is open may make its transitions old. Once for a whole drag, and without a word if it fails.
+  useEffect(() => {
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const off = subscribeCoreDocumentReload(windowDomainEvents(), () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => {
+        const mine = (asked.current += 1);
+        void transitions.list().then((reply) => { if (reply.ok && mounted.current && mine === asked.current) setList(reply.data); }, () => undefined);
+      }, 300);
+    });
+    return () => { clearTimeout(soon); off(); };
+  }, [transitions]);
   useEffect(() => transitions.onProgress((now) => { if (mounted.current) setProgress(now); }), [transitions]);
 
   const make = async (all: TransitionWish[]): Promise<void> => {
