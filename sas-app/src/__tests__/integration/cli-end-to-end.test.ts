@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { ApiDoor } from '../../main/services/api-door';
 import { SASApiServer } from '../../main/api-server';
 
 // --- ToolRegistry mock --------------------------------------------------
@@ -143,6 +144,8 @@ describe('the installed sas, end to end', () => {
     expect(tsc.stdout).toBe('');
     process.env.SAS_API_PORT = String(TEST_PORT);
     server = new SASApiServer();
+    // The app asks every caller for this boot's token; the tool finds it where a musician's shell would, or is given it.
+    process.env.SAS_API_TOKEN = ApiDoor.getInstance().ensureCliToken().token;
     server.start();
     // Give the server a beat to bind.
     await new Promise((done) => { setTimeout(done, 200); });
@@ -152,6 +155,7 @@ describe('the installed sas, end to end', () => {
     if (server) server.stop();
     fs.rmSync(built, { recursive: true, force: true });
     delete process.env.SAS_API_PORT;
+    delete process.env.SAS_API_TOKEN;
   });
 
   beforeEach(() => {

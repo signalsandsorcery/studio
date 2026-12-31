@@ -87,7 +87,7 @@ describe('ffmpeg compress: the staged binary', () => {
       message = (e as Error).message;
     }
     expect(message).toBe(FFMPEG_MISSING_MESSAGE);
-    expect(message).toMatch(/^Compress needs ffmpeg, which comes with Signals & Sorcery Studio, but it is missing from this installation\. Reinstall/);
+    expect(message).toMatch(/^Compress needs ffmpeg, which comes with Signals & Sorcery Lab, but it is missing from this installation\. Reinstall/);
     expect(message).toContain('https://signalsandsorcery.com/getting-started/');
     expect(message).toContain('System requirements: https://signalsandsorcery.com/system-requirements/');
     expect(message).not.toContain(missing);

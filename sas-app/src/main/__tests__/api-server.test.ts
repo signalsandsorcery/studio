@@ -4,7 +4,13 @@
 
 import http from 'http';
 import net, { type AddressInfo } from 'net';
+import { ApiDoor } from '../services/api-door';
 import { SASApiServer } from '../api-server';
+
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+/** Only a caller that is known may say what it is. */
+const cliToken = () => ({ Authorization: `Bearer ${ApiDoor.getInstance().ensureCliToken().token}` });
 
 // Mock the ToolRegistry singleton — use inline fns to avoid hoisting issues
 const mockListTools = jest.fn();
@@ -169,7 +175,7 @@ describe('SASApiServer', () => {
       TEST_PORT,
       '/api/v1/execute',
       { action: 'scene_create', params: { name: 'CLI Scene' } },
-      { 'X-Provenance': 'cli' }
+      { ...cliToken(), 'X-Provenance': 'cli' }
     );
     expect(res.status).toBe(200);
     expect(mockExecute).toHaveBeenCalledWith(
@@ -213,7 +219,7 @@ describe('SASApiServer', () => {
     const res = await httpGet(TEST_PORT, '/');
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body.data.message).toBe('Signals & Sorcery Studio API');
+    expect(body.data.message).toBe('Signals & Sorcery Lab API');
     expect(body.data.endpoints).toContain('/api/v1/execute');
     expect(body.data.endpoints).toContain('/api/v1/actions');
   });

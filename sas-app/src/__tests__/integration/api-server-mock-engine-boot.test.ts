@@ -71,6 +71,9 @@ jest.mock('../../main/services/prerequisite-graph', () => ({
 
 import { SASApiServer } from '../../main/api-server';
 
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+
 interface ApiResponse<T = unknown> {
   status: number;
   body: { success: boolean; data?: T; error?: string };

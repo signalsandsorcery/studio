@@ -144,12 +144,12 @@ describe('TrackPoolService', () => {
       expect(mockEngine.createTrack).not.toHaveBeenCalled();
     });
 
-    it('loads Surge XT on each pool track', async () => {
+    it('loads the built-in synth on each pool track', async () => {
       await service.initialize(mockEngine as any, mockTransport);
 
       const calls = mockEngine.loadPlugin.mock.calls;
       for (let i = 0; i < TARGET_POOL_SIZE; i++) {
-        expect(calls[i][1]).toBe('Surge XT');
+        expect(calls[i][1]).toBe('Simulacrum');
       }
     });
 

@@ -177,7 +177,7 @@ describe('WorkstationPage Settings modal Escape integration', () => {
       if (mode === 'rejected') throw new Error(error);
       return { success: false, error };
     });
-    Object.assign(window.electronAPI, { binding: { openProjectFile } });
+    Object.assign(window.electronAPI, { __isBrowserShim: false, binding: { openProjectFile } });
     render(<WorkstationPage />);
     mockRefresh.mockClear();
     await act(async () => { window.dispatchEvent(new Event('project:open-shortcut')); });

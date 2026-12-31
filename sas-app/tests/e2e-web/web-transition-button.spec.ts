@@ -10,7 +10,7 @@ type Lab = { electronAPI: { projectBinding: { createTransitionScene(from: string
 
 test('web-transition-button: no button on Web, and a transition scene of a song shows and is kept @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
-  await page.getByRole('button', { name: 'Add Scene' }).click();
+  await page.getByTestId('vertical-scene-nav-add-btn').click();
   await expect.poll(async () => (await project(page)).scenes.length).toBe(2);
   await expect(page.getByTestId('create-transition-btn')).toHaveCount(0);
 

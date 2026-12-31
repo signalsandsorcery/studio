@@ -20,6 +20,8 @@ const mockInstallStemModel = jest.fn();
 let mockHome: string;
 let mockAppPath: string;
 let mockPackaged: boolean;
+/** The sounds of the built-in synth ship with the app; without them setup looks for the older catalog, which most of these tests are about. */
+let mockBuiltIn = false;
 
 jest.mock('electron', () => ({
   app: {
@@ -43,6 +45,10 @@ jest.mock('electron-store', () => jest.fn(() => ({
 jest.mock('os', () => ({
   ...jest.requireActual<typeof import('os')>('os'),
   homedir: () => mockHome,
+}));
+jest.mock('../../../music-engine/services/simulacrum-preset-service', () => ({
+  isSimulacrumDesktopLibraryInstalled: () => mockBuiltIn,
+  resolveDefaultSimulacrumLibraryPath: () => '/app/presets/Simulacrum',
 }));
 jest.mock('../../surge-manager', () => ({ surgeManager: {} }));
 jest.mock('../analytics', () => ({
@@ -118,6 +124,7 @@ describe.each([
 
     jest.clearAllMocks();
     mockStoreData.clear();
+    mockBuiltIn = false;
     mockHandlers.clear();
     mockInstallAudio.mockReset().mockResolvedValue(undefined);
     registerSetupSystemHandlers();
@@ -172,6 +179,12 @@ describe.each([
     await expect(EnginePresetInstallerService.installPresets()).rejects.toThrow(/preset|manifest/i);
     expect(fs.existsSync(install)).toBe(false);
     expect(mockStoreSet).not.toHaveBeenCalled();
+  });
+
+  it('reports the built-in synth\'s own sounds first', async () => {
+    seedInstalled();
+    mockBuiltIn = true;
+    await expect(callSetup('setup:check-presets')).resolves.toEqual({ installed: true, version: 'simulacrum-v1', path: '/app/presets/Simulacrum' });
   });
 
   it('does not report a marker and stale store metadata as availability', async () => {

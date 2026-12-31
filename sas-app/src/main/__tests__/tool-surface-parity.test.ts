@@ -134,7 +134,7 @@ describe('Tool surface parity — /api/v1/actions <-> host.listAppTools', () => 
   /** Drive listAppTools, return the opts passed to listTools. */
   async function callHost(opts?: ListOpts): Promise<ListOpts> {
     const { PluginHostImpl } = await import('../services/plugin-host-impl');
-    const host = new PluginHostImpl('@parity/test');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     mockListTools.mockClear();
     await host.listAppTools(opts);
     const lastCall = mockListTools.mock.calls[mockListTools.mock.calls.length - 1];
@@ -215,7 +215,7 @@ describe('Tool surface parity — same registry → same names', () => {
 
   test('host.listAppTools and api/actions return same name set for default filter', async () => {
     const { PluginHostImpl } = await import('../services/plugin-host-impl');
-    const host = new PluginHostImpl('@parity/test2');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const hostTools = await host.listAppTools();
     const hostNames = new Set(hostTools.map((t) => t.name));
 
@@ -229,7 +229,7 @@ describe('Tool surface parity — same registry → same names', () => {
 
   test('host.listAppTools({scope:scene}) and api/actions?scope=scene return same set', async () => {
     const { PluginHostImpl } = await import('../services/plugin-host-impl');
-    const host = new PluginHostImpl('@parity/test3');
+    const host = new PluginHostImpl('@signalsandsorcery/chat-panel');
     const hostTools = await host.listAppTools({ scope: 'scene' });
     const hostNames = new Set(hostTools.map((t) => t.name));
 

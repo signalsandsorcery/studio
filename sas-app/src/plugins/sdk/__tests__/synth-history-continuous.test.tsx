@@ -81,6 +81,7 @@ function lane(snapshot?: { history: TrackSoundHistory; live: string }) {
     identity: { logTag: 'fixture', familyKey: 'synth', maxTracks: 4 },
     features: {},
     sound: createSurgeSoundAdapter(host),
+    shuffle: {},
   } as unknown as GeneratorPanelAdapter;
 
   function Drawer({ initialTab }: { initialTab: DrawerTab }) {

@@ -42,6 +42,11 @@ import { CORE_UI_COMMANDS } from '../../shared/ui-commands/catalogue';
 import { makeDomainEvent, type DomainEvent } from '../../shared/types/domain-events';
 import type { UiPerformRequest, UiRequest } from '../../shared/ui-commands/protocol';
 
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+/** Only a caller that is known may say what it is. */
+const cliToken = () => ({ Authorization: `Bearer ${ApiDoor.getInstance().ensureCliToken().token}` });
+
 interface Res { status: number; body: string; headers: http.IncomingHttpHeaders }
 
 function request(port: number, method: string, path: string, data?: unknown, headers: Record<string, string> = {}): Promise<Res> {
@@ -128,7 +133,7 @@ describe('HTTP → registry → CommandGateway → ui:command → IPC (S-390)', 
   });
 
   it('headless (no window): ui_unavailable through the door', async () => {
-    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_scene_select', params: { sceneId: 's1', performance: 'narrated' } }, { 'X-Provenance': 'cli' });
+    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_scene_select', params: { sceneId: 's1', performance: 'narrated' } }, { ...cliToken(), 'X-Provenance': 'cli' });
     const body = JSON.parse(res.body) as { data: { success: boolean; remediation?: { category: string } } };
     expect(body.data.success).toBe(false);
     expect(body.data.remediation?.category).toBe('ui_unavailable');
@@ -140,7 +145,7 @@ describe('HTTP → registry → CommandGateway → ui:command → IPC (S-390)', 
     expect(await mockIpcHandlers.get('ui:catalogue')?.(ev, { version: 1, commands: CORE_UI_COMMANDS.map((c) => ({ id: c.id, agent: c.agent })) })).toMatchObject({ accepted: CORE_UI_COMMANDS.length });
 
     domainEvents.length = 0;
-    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_scene_select', params: { sceneId: 'scene-7', performance: 'narrated' } }, { 'X-Provenance': 'cli' });
+    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_scene_select', params: { sceneId: 'scene-7', performance: 'narrated' } }, { ...cliToken(), 'X-Provenance': 'cli' });
     const body = JSON.parse(res.body) as { data: { success: boolean; changes: Record<string, unknown> }; intentId: string };
     expect(body.data.success).toBe(true);
     expect(body.data.changes).toMatchObject({ commandId: 'ui.scene.select', performance: 'narrated', changed: true, steps: ['Open panel', 'Select scene'], effectTool: 'scene_activate' });
@@ -165,7 +170,7 @@ describe('HTTP → registry → CommandGateway → ui:command → IPC (S-390)', 
 
   it('a view-only command logs no intent and emits a uiEvent on the SSE stream', async () => {
     const before = IntentLog.getInstance().query({}).length;
-    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_panel_open', params: { panelId: 'scenes', performance: 'instant' } }, { 'X-Provenance': 'cli' });
+    const res = await request(port, 'POST', '/api/v1/execute', { action: 'ui_panel_open', params: { panelId: 'scenes', performance: 'instant' } }, { ...cliToken(), 'X-Provenance': 'cli' });
     expect(JSON.parse(res.body).data.success).toBe(true);
     expect(IntentLog.getInstance().query({}).length).toBe(before);
     const replay = EventStream.getInstance().since('0').frames.filter((f) => f.channel === 'uiEvent');

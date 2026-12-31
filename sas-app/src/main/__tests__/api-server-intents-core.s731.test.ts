@@ -25,6 +25,9 @@ import { setCurrentCoreProject, type CoreProjectState } from '../services/core-p
 import { applySessionIntents095 as sessionIntents } from '../../test/helpers/v1-partial/session-intents-095';
 import { LOCAL_OWNER_ACTOR } from '../../shared/types/actor';
 
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+
 const REF = 'core:/lab/Headless.sasproject';
 /** The next append the fake refuses with this code (once). */
 let refuseNext: string | null = null;

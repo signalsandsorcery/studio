@@ -8,6 +8,9 @@ import http from 'http';
 import os from 'os';
 import { SASApiServer } from '../api-server';
 
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+
 let mockLeft: { projectName: string; changes: number; cause: string } | null = null;
 jest.mock('../services/core-project-session', () => ({ ...(jest.requireActual('../services/core-project-session') as object), unsavedInMemory: async () => mockLeft }));
 jest.mock('../services/tool-registry', () => ({

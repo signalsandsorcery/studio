@@ -122,14 +122,14 @@ afterEach(() => {
 });
 
 describe('S-603: a DB that still holds Synth V rows', () => {
-  it('registers the fifteen built-ins, never Synth V, with no error logged', async () => {
+  it('registers the sixteen built-ins, never Synth V, with no error logged', async () => {
     const errorSpy = jest.spyOn(console, 'error');
     const { registerBuiltinPlugins } = await import('../index');
 
     await expect(registerBuiltinPlugins('p1')).resolves.toBeUndefined();
 
     const registry = PluginRegistry.getInstance();
-    expect(registry.size).toBe(15);
+    expect(registry.size).toBe(16);
     expect(registry.has(SYNTHV)).toBe(false);
     expect(registry.getAllPlugins().map((p) => p.plugin.id)).not.toContain(SYNTHV);
     expect(errorSpy).not.toHaveBeenCalled();

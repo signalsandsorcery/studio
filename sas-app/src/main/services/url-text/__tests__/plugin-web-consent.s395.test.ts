@@ -238,11 +238,11 @@ describe('through the real requireConsent (electron mocked)', () => {
     expect(new PluginConsentStore(() => settings).isAllowed(A, 'web', 'https://example.com')).toBe(false);
   });
 
-  it('a request without choices keeps the v1 dialog and result exactly ({ approved } only, Cancel / Allow)', async () => {
+  it('a request without choices keeps the v1 dialog and result ({ approved } only, Cancel / Allow), and Return does not allow it', async () => {
     mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false, isVisible: (): boolean => true }]);
     mockShowMessageBox.mockResolvedValueOnce({ response: 1 });
     expect(await requireConsent({ action: 'Read directory', reason: 'r', details: { path: '/tmp' } })).toEqual({ approved: true });
-    expect(mockShowMessageBox.mock.calls[0][1]).toMatchObject({ buttons: ['Cancel', 'Allow'], defaultId: 1, cancelId: 0, message: 'Read directory' });
+    expect(mockShowMessageBox.mock.calls[0][1]).toMatchObject({ buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, message: 'Read directory' });
   });
 
   it('ERRANTRY_AUTO_CONSENT approves once without a dialog (nothing persisted)', async () => {

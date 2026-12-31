@@ -481,6 +481,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'freeze:operation-state': { reason: 'renderer-poll', note: 'the Play buttons\' initial busy state; agents get it in the FREEZE_IN_PROGRESS refusal' },
   // ── S-061 arrangement editor UI plumbing ───────────────────────────────
   'arrangement:setLevelStreaming': { reason: 'pure-ui', note: 'the editor meters / playhead stream' },
+  'scene:getGlyphs': { reason: 'pure-ui', note: 'the pictures on the scene cards, drawn from what the scene tools read' },
   'scene:acquireLevelStream': { reason: 'pure-ui', note: 'the scene cards\' meter stream (refcounted)' },
   'scene:releaseLevelStream': { reason: 'pure-ui', note: 'the scene cards\' meter stream (refcounted)' },
   'arrangement:getPosition': { reason: 'pure-ui', note: 'the playhead resyncs to the engine position; agents read it via arrangement_status' },

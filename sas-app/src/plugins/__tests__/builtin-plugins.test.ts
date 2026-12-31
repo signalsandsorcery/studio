@@ -346,7 +346,7 @@ describe('registerBuiltinPlugins', () => {
     mockGetPersistedSortOrder.mockReset().mockReturnValue(null);
   });
 
-  it('registers all fifteen built-in plugins (Synth V removed, S-603)', async () => {
+  it('registers all sixteen built-in plugins (Synth V removed, S-603)', async () => {
     const { registerBuiltinPlugins } = await import('../index');
     await registerBuiltinPlugins();
 
@@ -367,7 +367,7 @@ describe('registerBuiltinPlugins', () => {
     expect(registry.has('@signalsandsorcery/text2voice-generator')).toBe(true);
     expect(registry.has('@signalsandsorcery/freesound')).toBe(true);
     expect(registry.has('@signalsandsorcery/synthv-generator')).toBe(false);
-    expect(registry.size).toBe(15);
+    expect(registry.size).toBe(16);
   });
 
   it('registers but does NOT activate the default-disabled plugins (recorder, stems, animate, mix-assets, chat, text2voice, freesound)', async () => {
@@ -520,7 +520,7 @@ describe('registerBuiltinPlugins', () => {
     await registerBuiltinPlugins();
     await registerBuiltinPlugins(); // Second call
 
-    expect(PluginRegistry.getInstance().size).toBe(15);
+    expect(PluginRegistry.getInstance().size).toBe(16);
   });
 
   it('respects persisted plugin_panel_order rows over the hardcoded default order', async () => {
@@ -563,6 +563,7 @@ describe('registerBuiltinPlugins', () => {
       '@signalsandsorcery/animate',
       '@signalsandsorcery/mix-assets',
       '@signalsandsorcery/loops',
+      '@signalsandsorcery/prompt2audio',
       '@signalsandsorcery/stems',
       '@signalsandsorcery/recorder',
       '@signalsandsorcery/text2voice-generator',
@@ -588,6 +589,7 @@ describe('registerBuiltinPlugins', () => {
       '@signalsandsorcery/animate',
       '@signalsandsorcery/mix-assets',
       '@signalsandsorcery/loops',
+      '@signalsandsorcery/prompt2audio',
       '@signalsandsorcery/stems',
       '@signalsandsorcery/recorder',
       '@signalsandsorcery/chat-panel',

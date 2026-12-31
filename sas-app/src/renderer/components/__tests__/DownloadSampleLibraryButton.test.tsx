@@ -53,7 +53,7 @@ describe('DownloadSampleLibraryButton', () => {
       render(<DownloadSampleLibraryButton />);
 
       const button = screen.getByTestId('download-sample-library-button');
-      expect(button.getAttribute('title')).toBe('Download the Signals & Sorcery Studio sample library');
+      expect(button.getAttribute('title')).toBe('Download the Signals & Sorcery Lab sample library');
     });
   });
 

@@ -30,6 +30,11 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { LOCAL_OWNER_ACTOR } from '../../shared/types/actor';
 
+/** These tests are about the routes; who may call them (by default only the holder of this boot's token) is tested in api-server-door.s387. */
+process.env.SAS_API_AUTH = 'compat';
+/** Only a caller that is known may say what it is. */
+const cliToken = () => ({ Authorization: `Bearer ${ApiDoor.getInstance().ensureCliToken().token}` });
+
 interface Res { status: number; body: string; headers: http.IncomingHttpHeaders }
 
 function request(port: number, method: string, urlPath: string, data?: unknown, headers: Record<string, string> = {}): Promise<Res> {
@@ -123,7 +128,7 @@ describe('/api/v1/runs and run-id validation (S-392)', () => {
   });
 
   it('start → work bound by X-SAS-Run-Id → get / events → end, recorded under the temp root', async () => {
-    const started = await request(port, 'POST', '/api/v1/runs', { goalId: 'goal_1', label: 'demo' }, { 'X-Provenance': 'cli' });
+    const started = await request(port, 'POST', '/api/v1/runs', { goalId: 'goal_1', label: 'demo' }, { ...cliToken(), 'X-Provenance': 'cli' });
     expect(started.status).toBe(200);
     const sb = JSON.parse(started.body) as { data: OperationResult; intentId: string };
     expect(sb.data.success).toBe(true);

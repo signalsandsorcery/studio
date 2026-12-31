@@ -138,7 +138,7 @@ describe('TokenUsageDisplay', () => {
       render(<TokenUsageDisplay />);
 
       await waitFor(() => {
-        expect(screen.getByText('Upgrade to Paid')).toBeTruthy();
+        expect(screen.getByText(/Upgrade to Paid/)).toBeTruthy();
       });
     });
 
@@ -154,7 +154,7 @@ describe('TokenUsageDisplay', () => {
         expect(screen.getByText('Pro Plan')).toBeTruthy();
       });
 
-      expect(screen.queryByText('Upgrade to Paid')).toBeNull();
+      expect(screen.queryByText(/Upgrade to Paid/)).toBeNull();
     });
   });
 
