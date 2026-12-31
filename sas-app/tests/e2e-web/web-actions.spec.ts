@@ -1,16 +1,20 @@
 /** Calls of the page's own API that had no test of what they change: judged by the page, by the sound, and after a reload. */
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady, openPanel, project, rows, SYNTH } from '../flows/studio-page';
+import { expectProjectTitle } from '../flows/project-menu';
+import { pulseLoop } from '../flows/sample-track';
+import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
-import { startArrangement } from './helpers/studio-harness';
+import { launchStudio, startArrangement } from './helpers/studio-harness';
 
 type Reply = { success: boolean; error?: string };
 type Lab = { electronAPI: {
   arrangement: { clipboardGet(): Promise<unknown> };
-  binding: { newProject(o: { name: string }): Promise<Reply & { projectId: string }>; listProjects(): Promise<unknown>; openProject(id: string): Promise<Reply>; removeProject(id: string): Promise<Reply> };
+  binding: { newProject(o: { name: string }): Promise<Reply & { projectId: string }>; listProjects(): Promise<unknown>; openProject(id: string): Promise<Reply>; removeProject(id: string): Promise<Reply>; openProjectFile(): Promise<Reply> };
   connection: { reconnect(): Promise<unknown> };
-  deck: { play(): Promise<Reply>; unmute(): Promise<Reply> };
+  deck: { play(): Promise<Reply>; stop(): Promise<Reply>; unmute(): Promise<Reply>; releaseAudioFocus(): Promise<Reply> };
   masterMonitor: { captureState(): Promise<{ fx: unknown[] }>; applyPersisted(snapshot?: unknown): Promise<Reply>; getLevels(): Promise<{ peakLeft: number; peakRight: number }> };
   pluginHost: { invoke(plugin: string, method: string, args?: unknown[]): Promise<unknown> };
   pluginManager: { list(): Promise<{ id: string }[]>; reorder(ids: string[]): Promise<Reply> };
@@ -191,7 +195,7 @@ test('sound the browser stopped comes back when the page starts it or connects a
   }
 });
 
-test('the instrument picker offers the one synth Web has, and another one is refused with the sound kept @web', async ({ page }) => {
+test('the instrument picker offers the synths Web has, and another one is refused with the sound kept @web', async ({ page }) => {
   const { plugin } = await openNewProject(page, 'Picker');
   const id = await tone(page);
   await openPanel(page, 'synths');
@@ -199,7 +203,8 @@ test('the instrument picker offers the one synth Web has, and another one is ref
   await row.getByTestId('sdk-plugin-button').click();
   await row.getByTestId('sdk-drawer-tab-pick').click();
   const own = row.getByRole('button', { name: /Web Poly Synth/ });
-  await expect(own).toHaveText(/✓ Web Poly SynthDefault/);
+  await expect(row.getByRole('button', { name: /Simulacrum/ })).toHaveText(/✓ SimulacrumDefault/);
+  await expect(own).toBeVisible();
   await expect(row).not.toContainText('Surge XT');
   await own.click();
   await expect(row.getByText('Open Plugin Editor')).toHaveCount(0);
@@ -374,4 +379,141 @@ test('a section copied in the Arranger can still be pasted after another song wa
   await apiReady(page);
   await page.getByRole('button', { name: 'Show arranger' }).click();
   await expect(sections, 'the pasted section is saved').toHaveCount(2);
+});
+
+const title = (page: Page) => page.getByTitle('Project options', { exact: true });
+
+test('a song renamed in the menu keeps its tracks and its place in the list, also after a reload @web', async ({ page }) => {
+  await openNewProject(page, 'Working title');
+  const [{ id }, track] = [await project(page), await tone(page)];
+  const rename = async (name: string) => {
+    await title(page).click();
+    await page.getByTestId('project-menu-rename').click();
+    await expect(page.getByTestId('rename-project-name-input')).toHaveValue('Working title');
+    await page.getByTestId('rename-project-name-input').fill(name);
+  };
+  await rename('Never');
+  await page.getByTestId('rename-project-cancel-button').click();
+  await expectProjectTitle(page, 'Working title');
+  await rename('  Lantern \u2013 \u00c9tude  ');
+  await page.getByTestId('rename-project-submit-button').click();
+  for (const when of ['at once', 'after a reload']) {
+    await expectProjectTitle(page, 'Lantern \u2013 \u00c9tude');
+    expect((await project(page)).id, when).toBe(id);
+    const listed = JSON.stringify(await api(page, (lab) => lab.electronAPI.binding.listProjects()));
+    expect(listed, when).toContain('Lantern \u2013 \u00c9tude');
+    expect(listed, when).not.toContain('Working title');
+    await expect.poll(async () => (await rows(page)).map((row) => row.id), when).toEqual([track]);
+    await page.reload();
+    await apiReady(page);
+  }
+});
+
+test('an exported song file opens as the same song: its scenes, their chords, and the notes @web', async ({ page }) => {
+  await openNewProject(page, 'Backup');
+  const { active_scene_id: scene } = await project(page);
+  await page.evaluate(async (at) => {
+    const { projectBinding } = (window as unknown as { electronAPI: { projectBinding: {
+      saveSceneChordProgression(params: object): Promise<Reply>;
+    } } }).electronAPI;
+    const chords = Array.from({ length: 16 }, (_, position) => ({ root: position < 8 ? 'D' : 'A', quality: 'min', position }));
+    const saved = await projectBinding.saveSceneChordProgression({ sceneId: at, chordProgression: { key: { tonic: 'D', mode: 'minor' }, chords } });
+    if (!saved.success) throw Error(saved.error);
+  }, scene);
+  await tone(page);
+  expect(await api(page, (lab) => (lab.electronAPI.projectBinding as unknown as { createScene(name: string): Promise<Reply> }).createScene('Bridge'))).toMatchObject({ success: true });
+  const facts = async () => (await project(page)).scenes.map(({ length_bars, chord_progression, contract_prompt }) => ({
+    bars: length_bars, words: contract_prompt, key: chord_progression?.key, chords: chord_progression?.chords,
+  }));
+  const before = await facts();
+  expect(before).toHaveLength(2);
+  expect(JSON.stringify(before[0])).toContain('"tonic":"D"');
+
+  await title(page).click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-menu-export-sasplay').click()]);
+  expect(file.suggestedFilename()).toBe('Backup.sasplay');
+  const bytes = await readFile(await file.path());
+  await openNewProject(page, 'Something else');
+  await answerFileChooser(page)([{ name: 'Backup.sasplay', bytes }], async () => {
+    await title(page).click();
+    await page.getByTestId('project-menu-import-sasplay').click();
+  });
+  await expectProjectTitle(page, 'Backup');
+  await expect.poll(facts).toEqual(before);
+  await page.reload();
+  await apiReady(page);
+  expect(await facts()).toEqual(before);
+  const notes = await page.evaluate(async ([synth, at]) => {
+    const { pluginHost } = (window as unknown as { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<unknown> } } }).electronAPI;
+    const [track] = (await pluginHost.invoke(synth, 'getPluginTracks', [], at)) as { id: string }[];
+    return ((await pluginHost.invoke(synth, 'readMidiNotes', [track!.id], at)) as { notes: unknown[] }).notes.length;
+  }, [SYNTH, (await project(page)).scenes[0]!.id] as const);
+  expect(notes).toBe(64);
+});
+
+test('leaving the sound to another page puts the browser\u2019s audio to rest, never while a song plays @web', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.AudioContext;
+    window.AudioContext = class extends Real {
+      constructor(...args: ConstructorParameters<typeof AudioContext>) {
+        super(...args);
+        Object.assign(window, { sasContext: this });
+      }
+    };
+  });
+  await openNewProject(page, 'Rest');
+  await tone(page);
+  await play(page);
+  const state = () => page.evaluate(() => (window as unknown as { sasContext: AudioContext }).sasContext.state);
+  await api(page, (lab) => lab.electronAPI.deck.releaseAudioFocus());
+  expect(await loudest(page), 'the song goes on').toBeGreaterThan(0.01);
+  expect(await state()).toBe('running');
+  await api(page, (lab) => lab.electronAPI.deck.stop());
+  await api(page, (lab) => lab.electronAPI.deck.releaseAudioFocus());
+  await expect.poll(state, { timeout: 2000 }).toBe('suspended');
+  await play(page);
+  expect(await loudest(page)).toBeGreaterThan(0.01);
+});
+
+test('a panel opens the sounds of the synth for the track it names, and closes them @web', async ({ page }) => {
+  const { plugin } = await openNewProject(page, 'Editor');
+  const [first, second] = [await tone(page), await tone(page)];
+  await openPanel(page, 'synths');
+  const sounds = page.getByTestId('web-synth-category-browser');
+  await expect(sounds).toHaveCount(0);
+  for (const id of [second, first]) {
+    await plugin('showInstrumentEditor', [id]);
+    await expect(sounds).toBeVisible();
+    await expect(page.getByTestId('web-synth-track-select')).toHaveValue(id);
+    await plugin('hideInstrumentEditor', [id]);
+    await expect(sounds).toHaveCount(0);
+  }
+});
+
+test('audio made from words by the account\u2019s service is kept, heard on a track, and there after a reload @web', async ({ page, webLabUrl }) => {
+  const asked: Record<string, unknown>[] = [];
+  await page.route(/\/v1\//, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/v1/me') return route.fulfill({ json: { id: 'tester', plan: 'free' } });
+    if (pathname !== '/v1/lyria/generate') return route.fulfill({ json: {} });
+    expect(route.request().headers().authorization).toBe('Bearer generated-session');
+    asked.push(route.request().postDataJSON() as Record<string, unknown>);
+    return route.fulfill({ json: { audio_content: pulseLoop(120, 4, 440).toString('base64'), generation: 'clip', model: 'stand-in' } });
+  });
+  await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const LOOPS = '@signalsandsorcery/loops';
+  const call = <T>(method: string, ...args: unknown[]) => api(page, (lab, [plugin, name, given]) =>
+    lab.electronAPI.pluginHost.invoke(plugin, name, given as unknown[]), [LOOPS, method, args] as const) as Promise<T>;
+  const made = await call<{ filePath: string; durationSeconds: number }>('generateAudioTexture', { prompt: '  rain on a tin roof ', generation: 'clip', barCount: 4 });
+  expect(asked).toEqual([expect.objectContaining({ description: 'rain on a tin roof', generation: 'clip', bar_count: 4, bpm: (await project(page)).tempo })]);
+  expect(made.durationSeconds).toBeCloseTo(8, 1);
+  const { id } = await call<{ id: string }>('createTrack', { name: 'Rain' });
+  await call('writeAudioClip', id, made.filePath);
+  await play(page);
+  expect(await loudest(page)).toBeGreaterThan(0.01);
+  await page.reload();
+  await apiReady(page);
+  await play(page);
+  expect(await loudest(page), 'the audio is kept').toBeGreaterThan(0.01);
 });

@@ -263,7 +263,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['web-actions', 'sound the browser stopped comes back when the page starts it or connects again @web', [
     'connection.reconnect', 'setup.startAudioEngine',
   ]],
-  ['web-actions', 'the instrument picker offers the one synth Web has, and another one is refused with the sound kept @web', [
+  ['web-actions', 'the instrument picker offers the synths Web has, and another one is refused with the sound kept @web', [
     'pluginHost:loadSynthPlugin', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
   ]],
   ['web-actions', 'master effects: a saved chain put back is heard at the output, and still after a reload @web', [
@@ -293,6 +293,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['web-metronome', 'web-metronome: off by default, switched by the page API and by the button, kept across a reload', [
     'pluginHost:setMetronome',
   ]],
+  ['web-transition-button', 'web-transition-button: no button on Web, and a transition scene of a song shows and is kept @web', ['projectBinding.createTransitionScene']],
+  ['web-actions', 'a song renamed in the menu keeps its tracks and its place in the list, also after a reload @web', ['binding.renameProject']],
+  ['web-actions', 'an exported song file opens as the same song: its scenes, their chords, and the notes @web', ['binding.exportSasplayFile']],
+  ['web-actions', 'audio to rest, never while a song plays @web', ['deck.releaseAudioFocus']],
+  ['web-actions', 'a panel opens the sounds of the synth for the track it names, and closes them @web', [
+    'pluginHost:hideInstrumentEditor', 'pluginHost:showInstrumentEditor',
+  ]],
+  ['web-actions', 'service is kept, heard on a track, and there after a reload @web', ['pluginHost:generateAudioTexture']],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */

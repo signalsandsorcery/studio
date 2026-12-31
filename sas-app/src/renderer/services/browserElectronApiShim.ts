@@ -1282,7 +1282,7 @@ function createBrowserElectronAPI() {
   /** The stored project without its save stamps. Equal before and after an edit: the edit changed nothing. */
   const storedProject = (id: string): string | null => {
     try {
-      return localStorage.getItem(projectStateKey(id))?.replace(/"updatedAt":"[^"]*"/g, '') ?? null;
+      return localStorage.getItem(projectStateKey(id))?.replace(/,?"updatedAt":"[^"]*"/g, '') ?? null;
     } catch {
       return null;
     }
@@ -2543,6 +2543,29 @@ function createBrowserElectronAPI() {
     changes.toolExecuted('project_switch', { success: true, projectId: id });
   };
 
+  /** A saved file has the notes, the scenes and the sounds by name. What it cannot hold is said. */
+  function tellWhatStays(id: string): void {
+    const named = (type: string): string => plugins.listAllTracks()
+      .filter(t => t.contentType === type || (type === 'sample' && parseOwnSound(t.meta?.presetId))).map(t => t.name).join(', ');
+    const loops = named('sample');
+    const audio = named('audio');
+    const words = lyrics.hasWords();
+    const animated = Object.values(loadBrowserProjectState(id).scenes).some((scene) => scene.animations);
+    if (loops || audio || words || animated) {
+      window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+        detail: {
+          pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'Part of this song stays in this browser',
+          message: [
+            loops && `On another computer, import the files again to hear: ${loops}.`,
+            audio && `Only this browser can play: ${audio}.`,
+            words && 'The saved file does not hold the lyrics and the description of the song.',
+            animated && 'The saved file does not hold what Animate does.',
+          ].filter(Boolean).join(' '),
+        },
+      }));
+    }
+  }
+
   async function rehomeCloudProjectForCurrentUser(
     oldId: string,
     authHeader: Record<string, string>,
@@ -3303,25 +3326,7 @@ function createBrowserElectronAPI() {
           );
           if (saved.success) {
             changedDocument(id);
-            const named = (type: string): string => plugins.listAllTracks()
-              .filter(t => t.contentType === type || (type === 'sample' && parseOwnSound(t.meta?.presetId))).map(t => t.name).join(', ');
-            const loops = named('sample');
-            const audio = named('audio');
-            const words = lyrics.hasWords();
-            const animated = Object.values(loadBrowserProjectState(id).scenes).some((scene) => scene.animations);
-            if (loops || audio || words || animated) {
-              window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
-                detail: {
-                  pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'Part of this song stays in this browser',
-                  message: [
-                    loops && `On another computer, import the files again to hear: ${loops}.`,
-                    audio && `Only this browser can play: ${audio}.`,
-                    words && 'The saved file does not hold the lyrics and the description of the song.',
-                    animated && 'The saved file does not hold what Animate does.',
-                  ].filter(Boolean).join(' '),
-                },
-              }));
-            }
+            tellWhatStays(id);
           }
           return saved;
         });
@@ -3383,6 +3388,8 @@ function createBrowserElectronAPI() {
           projectName,
           bpm: st.bpm,
           beatsPerBar: st.beatsPerBar,
+          activeSceneId: sourceState.activeSceneId,
+          scenes: Object.values(sourceState.scenes).map((scene) => ({ ...scene })),
           tracks,
           arrangement: sourceState.arrangement,
         });
@@ -3399,6 +3406,7 @@ function createBrowserElectronAPI() {
             URL.revokeObjectURL(zip.blobUrl);
           }
         }
+        tellWhatStays(targetId);
         return { success: true, filePath: zip.fileName };
       },
       removeProject: async (projectId?: string) => {
