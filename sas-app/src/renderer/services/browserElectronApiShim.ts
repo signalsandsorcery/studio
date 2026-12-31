@@ -306,6 +306,16 @@ function isLocalOnlyProjectId(id: string): boolean {
   return id.startsWith('browser-') || id.startsWith('web-');
 }
 
+function isLocalOnlyProjectRecord(rec: Pick<BrowserProjectRecord, 'id' | 'origin'>): boolean {
+  return isLocalOnlyProjectId(rec.id) || rec.origin === 'local';
+}
+
+function isLocalOnlyProject(id: string): boolean {
+  if (isLocalOnlyProjectId(id)) return true;
+  const rec = readLocalProjects().find((p) => p.id === id);
+  return rec?.origin === 'local';
+}
+
 function recordRemoteGeneration(id: string, gen: unknown): void {
   if (typeof gen === 'number' && Number.isInteger(gen) && gen >= 1) {
     remoteProjectGenerations.set(id, gen);
@@ -2533,6 +2543,160 @@ function createBrowserElectronAPI() {
     changes.toolExecuted('project_switch', { success: true, projectId: id });
   };
 
+  async function rehomeCloudProjectForCurrentUser(
+    oldId: string,
+    authHeader: Record<string, string>,
+    desiredTitle?: string,
+  ): Promise<{ success: boolean; projectId?: string; projectName?: string; filePath?: string; error?: string }> {
+    const existingRec = readLocalProjects().find((p) => p.id === oldId);
+    if (!existingRec) {
+      return { success: false, error: 'Project not found' };
+    }
+    const targetTitle = cutText((desiredTitle ?? existingRec.name ?? 'Untitled Studio Project').trim(), 200) || 'Untitled Studio Project';
+    try {
+      const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
+        method: 'POST',
+        body: jsonToSend({ title: targetTitle }),
+      });
+      const meta = created?.meta;
+      const newId = meta?.id ?? created?.projectId ?? created?.id;
+      if (!newId) throw Error('Missing project ID from server');
+      const initialGen = meta?.current_generation ?? 1;
+      const resolvedName = cutText((meta?.title ?? created?.title ?? created?.name ?? targetTitle).trim(), 200) || targetTitle;
+      const sourceState = loadBrowserProjectState(oldId);
+      const copiedArrangement = sourceState.arrangement && copyArrangement(sourceState.arrangement, newId);
+      const rec: BrowserProjectRecord = {
+        id: newId,
+        name: resolvedName,
+        kind: 'core',
+        origin: 'cloud',
+        formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+        updatedAt: meta?.updated_at ?? new Date().toISOString(),
+      };
+
+      const readStoredSnap = (pid: string): { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> } => {
+        try {
+          const raw = localStorage.getItem(pluginSnapshotKey(pid));
+          if (!raw) return { tracks: [], kv: {} };
+          const parsed: unknown = JSON.parse(raw);
+          if (!isRecordObject(parsed)) return { tracks: [], kv: {} };
+          return {
+            tracks: Array.isArray(parsed.tracks) ? (parsed.tracks as BrowserPluginTrack[]) : [],
+            kv: isRecordObject(parsed.kv) ? parsed.kv : {},
+          };
+        } catch {
+          return { tracks: [], kv: {} };
+        }
+      };
+
+      let snapForCommit: { tracks: BrowserPluginTrack[]; kv: Record<string, unknown> } = { tracks: [], kv: {} };
+      const rekeyed = await commit(() => {
+        const wasActive = oldId === currentId();
+        const snap = wasActive ? plugins.snapshot() : readStoredSnap(oldId);
+        snapForCommit = snap;
+        const existing = checkedProjects();
+        return plugins.transition(
+          [
+            BROWSER_PROJECTS_KEY,
+            projectStateKey(newId),
+            projectStateKey(oldId),
+            pluginSnapshotKey(newId),
+            pluginSnapshotKey(oldId),
+            leftUnreadKey(oldId),
+          ],
+          () => {
+            if (wasActive) plugins.checkpoint(oldId);
+            const savedState = saveBrowserProjectState({
+              ...sourceState,
+              projectId: newId,
+              formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
+              origin: 'cloud',
+              arrangement: copiedArrangement,
+            });
+            if (!savedState.success) return { success: false as const, error: savedState.error };
+            const replaced = existing.some((p) => p.id === oldId)
+              ? existing.map((p) => (p.id === oldId ? rec : p)).filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i)
+              : [rec, ...existing.filter((p) => p.id !== newId)];
+            const listRes = writeLocalProjects(replaced);
+            if (!listRes.ok) return { success: false as const, error: listRes.error };
+            if (wasActive) {
+              const copiedTracks = plugins.replaceSnapshot(snap, newId);
+              if (!copiedTracks.success) return { success: false as const, error: copiedTracks.error };
+              const pointer = writeActiveProjectId(newId);
+              if (!pointer.ok) return { success: false as const, error: pointer.error };
+            } else {
+              try {
+                localStorage.setItem(pluginSnapshotKey(newId), JSON.stringify(snap));
+              } catch (err) {
+                return { success: false as const, error: storageErrorWords(err) };
+              }
+            }
+            if (newId !== oldId) {
+              const stemPrefix = browserStorageKey('sas-stem-v1:');
+              for (let i = localStorage.length - 1; i >= 0; i--) {
+                const k = localStorage.key(i);
+                if (!k || !k.startsWith(stemPrefix)) continue;
+                try {
+                  const tuple = JSON.parse(k.slice(stemPrefix.length)) as unknown;
+                  if (Array.isArray(tuple) && tuple[0] === oldId) {
+                    const val = localStorage.getItem(k);
+                    if (val !== null) {
+                      localStorage.setItem(`${stemPrefix}${JSON.stringify([newId, ...tuple.slice(1)])}`, val);
+                    }
+                    localStorage.removeItem(k);
+                  }
+                } catch {
+                  // leave non-matching stem keys untouched
+                }
+              }
+              try {
+                localStorage.removeItem(projectStateKey(oldId));
+                localStorage.removeItem(pluginSnapshotKey(oldId));
+                localStorage.removeItem(leftUnreadKey(oldId));
+              } catch {
+                // ignore cleanup errors
+              }
+            }
+            return { success: true as const, wasActive };
+          },
+        );
+      });
+      if (!rekeyed.success) return rekeyed;
+      forgetRemoteGeneration(oldId);
+      recordRemoteGeneration(newId, initialGen);
+      if ('wasActive' in rekeyed && rekeyed.wasActive) {
+        session.adopt(newId);
+        emitProjectSwitched(newId, resolvedName);
+        changes.toolExecuted('project_switch', { success: true, projectId: newId });
+      }
+      try {
+        const blobSync = await uploadProjectBlobsToCloud({
+          projectId: newId,
+          tracks: snapForCommit.tracks,
+          authHeader,
+        });
+        const committed = await studioFetch<{ generation?: number }>(
+          `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
+          {
+            method: 'POST',
+            body: JSON.stringify(
+              buildRemoteCommitBody(newId, initialGen, 'Adopt project into active account', undefined, snapForCommit, blobSync.uploaded),
+            ),
+          },
+        );
+        recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+      } catch (commitErr) {
+        console.warn('[studio-shim] rehomed project initial commit failed, keeping new cloud ID', {
+          newId,
+          error: toErrorMessage(commitErr),
+        });
+      }
+      return { success: true, projectId: newId, projectName: resolvedName, filePath: 'Cloud' };
+    } catch (err) {
+      return { success: false, error: toErrorMessage(err) || 'Could not re-home project into active account.' };
+    }
+  }
+
   function adoptProject(
     rec: BrowserProjectRecord,
     request: number,
@@ -2769,7 +2933,10 @@ function createBrowserElectronAPI() {
             const remote = await studioFetch<{ projects?: StudioProjectMeta[] }>('/v1/studio/projects');
             if (Array.isArray(remote?.projects)) {
               // Songs that are only in this browser belong to the list, too.
-              const here = readLocalProjects().filter(({ id }) => isLocalOnlyProjectId(id)).map(normalizeProjectRecord);
+              const remoteIds = new Set(remote.projects.map((r) => r.id));
+              const here = readLocalProjects()
+                .filter((rec) => !remoteIds.has(rec.id) && isLocalOnlyProjectRecord(rec))
+                .map(normalizeProjectRecord);
               const projects = [...remote.projects.map(mapRemoteProjectMeta), ...here];
               return { success: true, projects, firstVisit: projects.length === 0 && nothingHere() };
             }
@@ -2842,7 +3009,7 @@ function createBrowserElectronAPI() {
           const current = readLocalProjects().find(project => project.id === id);
           if (current) return { success: true, kind: 'core', projectId: id, projectName: current.name };
         }
-        if (hdr.Authorization && !isLocalOnlyProjectId(id)) {
+        if (hdr.Authorization && !isLocalOnlyProject(id)) {
           try {
             const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
             const remoteGen = detail?.meta?.current_generation;
@@ -2894,6 +3061,9 @@ function createBrowserElectronAPI() {
             if (adopted.success && remoteGen) recordRemoteGeneration(id, remoteGen);
             return adopted;
           } catch (err) {
+            if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
+              forgetRemoteGeneration(id);
+            }
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
               error: toErrorMessage(err),
@@ -2927,7 +3097,7 @@ function createBrowserElectronAPI() {
             arrangement: project.arrangement && copyArrangement(project.arrangement, id),
           };
           return adoptProject({
-            id, name: project.projectName, kind: 'core', fileName: picked.fileName,
+            id, name: project.projectName, kind: 'core', origin: 'local', fileName: picked.fileName,
             updatedAt: new Date().toISOString(),
           }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
         }))();
@@ -2961,7 +3131,7 @@ function createBrowserElectronAPI() {
         });
         if (!localResult.success) return localResult;
         const hdr = await getAuthHeader();
-        if (hdr.Authorization && !isLocalOnlyProjectId(activeId)) {
+        if (hdr.Authorization && !isLocalOnlyProject(activeId)) {
           try {
             let expectedGen = getLastSyncedGeneration(activeId);
             if (!expectedGen) {
@@ -2991,6 +3161,10 @@ function createBrowserElectronAPI() {
               return { ...localResult, filePath: 'Cloud' };
             }
           } catch (err) {
+            if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
+              const rehomed = await rehomeCloudProjectForCurrentUser(activeId, hdr);
+              if (rehomed.success) return rehomed;
+            }
             console.warn('[studio-shim] remote saveProject commit failed, keeping local save', {
               projectId: activeId,
               error: toErrorMessage(err),
@@ -3157,13 +3331,23 @@ function createBrowserElectronAPI() {
         if (!projectId) return { success: false, error: 'Missing project' };
         if (!trimmed) return { success: false, error: 'Project name cannot be empty.' };
         const hdr = await getAuthHeader();
-        if (hdr.Authorization && !isLocalOnlyProjectId(projectId)) {
+        if (hdr.Authorization && !isLocalOnlyProject(projectId)) {
           try {
             await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(projectId)}`, {
               method: 'PATCH',
               body: jsonToSend({ title: trimmed }),
             });
           } catch (err) {
+            if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
+              const rehomed = await rehomeCloudProjectForCurrentUser(projectId, hdr, trimmed);
+              if (rehomed.success) {
+                return {
+                  success: true,
+                  projectId: rehomed.projectId,
+                  projectName: rehomed.projectName,
+                };
+              }
+            }
             return { success: false, error: toErrorMessage(err) || 'Could not rename cloud project.' };
           }
         }
@@ -3220,18 +3404,19 @@ function createBrowserElectronAPI() {
       removeProject: async (projectId?: string) => {
         if (!projectId) return { success: false, error: 'Missing project' };
         const hdr = await getAuthHeader();
-        if (hdr.Authorization && !isLocalOnlyProjectId(projectId)) {
+        if (hdr.Authorization && !isLocalOnlyProject(projectId)) {
           try {
             await studioFetch<{ deleted?: boolean }>(`/v1/studio/projects/${encodeURIComponent(projectId)}`, {
               method: 'DELETE',
             });
           } catch (err) {
-            if (!(err instanceof StudioApiError && err.status === 404)) {
+            if (!(err instanceof StudioApiError && (err.status === 404 || err.status === 403))) {
               return {
                 success: false,
                 error: 'Could not delete cloud project. Check your connection and try again.',
               };
             }
+            forgetRemoteGeneration(projectId);
           }
         }
         return commit(() => {
@@ -3304,7 +3489,7 @@ function createBrowserElectronAPI() {
         if (!saved.success) return saved;
         const hdr = await getAuthHeader();
         const expectedGen = remoteProjectGenerations.get(pid);
-        if (!hdr.Authorization || isLocalOnlyProjectId(pid) || !expectedGen) {
+        if (!hdr.Authorization || isLocalOnlyProject(pid) || !expectedGen) {
           return { success: true, localOnly: true, bpm };
         }
         return studioFetch<{ generation?: number; detail?: StudioProjectDetail }>(
