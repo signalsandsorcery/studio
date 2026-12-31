@@ -62,7 +62,7 @@ export async function getRandomPresetFromCategory(category: string): Promise<str
 }
 
 /**
- * Set instrument preset (loads Surge XT with an RfxChain file)
+ * Put the built-in synth on a track
  */
 export const rack_set_instrument: ToolDefinition = {
   name: 'rack_set_instrument',
@@ -70,16 +70,16 @@ export const rack_set_instrument: ToolDefinition = {
   cli: {
     command: 'rack set-instrument',
     examples: [
-      'sas rack set-instrument --track-id Bass --preset "Surge XT/Bass/Sub Bass"',
+      'sas rack set-instrument --track-id Bass --preset "Bass/Sub Bass"',
       'sas run rack_set_instrument -p trackId=Bass -p preset="Bass/Sub Bass"',
     ],
   },
-  description: `Load an empty Surge XT instrument plugin onto a track. The track gets the synth shell — but NOT a preset. The \`presetPath\` parameter is currently a no-op (the engine has no .fxp loader); only the plugin shell is added.
+  description: `Load the built-in synth (Simulacrum) onto a track that has no instrument; no plug-in is needed. The track gets the synth — but NOT a preset. The \`presetPath\` parameter is currently a no-op (the engine has no .fxp loader); only the synth is added.
 
-WHEN TO USE: Power-user case where you only want Surge XT loaded and will set its state via a separate \`setPluginState\` call (rare — typically reached from MCP, not the CLI).
-WHEN NOT TO USE: 99% of agent intent is "give this track an instrument preset". For that, use \`add_instrument\` — it picks a Surge XT preset matching the track's role, applies the preset state, and rolls back if anything fails. Or use \`dsl_generate_midi\` (which also auto-selects a preset as part of generation).
+WHEN TO USE: Power-user case where you only want the synth loaded and will set its state via a separate \`setPluginState\` call (rare — typically reached from MCP, not the CLI).
+WHEN NOT TO USE: 99% of agent intent is "give this track an instrument preset". For that, use \`add_instrument\` — it picks a preset matching the track's role, applies the preset state, and rolls back if anything fails. Or use \`dsl_generate_midi\` (which also auto-selects a preset as part of generation).
 INPUTS: trackGuid="abc-123" (or trackId/track via alias) OR trackIndex=0 — one required. \`presetPath\` is accepted but ignored (kept for API compat).
-OUTPUTS: success → { changes: { trackId, presetPath, pluginIndex } }. Failure → { error, suggestion pointing at add_instrument } when Surge XT can't be loaded onto the track.`,
+OUTPUTS: success → { changes: { trackId, presetPath, pluginIndex } }. Failure → { error, suggestion pointing at add_instrument } when the synth can't be loaded, or the track has another instrument.`,
   inputSchema: {
     type: 'object',
     properties: {

@@ -69,14 +69,14 @@ export const dsl_track_create: ToolDefinition = {
 
 WHEN TO USE: User wants to add an instrument/part to a scene ("add a bass", "give me a pad", "I need a drum track"). Use as the first step before dsl_generate_midi. Also use when an error response's suggestion says "Call dsl_track_create".
 WHEN NOT TO USE: For a fully-AI-composed track (empty track + generated MIDI + preset selection in one step), use add_instrument. To build an entire scene of tracks at once, use compose_scene. For sample tracks, use add_sample_track (when available).
-INPUTS: name="Bass" (string, optional — auto-generated if empty), role="bass"|"keys"|"lead"|"pads"|"strings"|"brass"|"winds"|"bells"|"plucked"|"kicks"|"snares"|"hats"|"808s"|"perc"|"atmospheres"|"fx"|"vocals" (string, optional but recommended — must be a Surge XT-backed InstrumentType; legacy aliases like "drums"/"melody"/"chords"/"arp"/"pad" are NOT supported), sceneId="abc-123" (string, optional — defaults to the active scene to prevent ROOT-level orphans).
+INPUTS: name="Bass" (string, optional — auto-generated if empty), role="bass"|"keys"|"lead"|"pads"|"strings"|"brass"|"winds"|"bells"|"plucked"|"kicks"|"snares"|"hats"|"808s"|"perc"|"atmospheres"|"fx"|"vocals" (string, optional but recommended — must be a synth InstrumentType; legacy aliases like "drums"/"melody"/"chords"/"arp"/"pad" are NOT supported), sceneId="abc-123" (string, optional — defaults to the active scene to prevent ROOT-level orphans).
 OUTPUTS: success → { guid, trackName, changes: { name, role, sceneId } } and emits track:created. Failure → { suggestion } with guidance if no project or scene is bound.
 NEW-ENGINE PROJECTS: the track belongs to the panel its role names: bass → the Bass panel, pads/atmospheres → the Pad panel, every other role or none → the Synth panel. That includes the drum and percussion roles (kicks, snares, hats, 808s, perc): they land on the Synth panel, not on a drum panel.`,
   inputSchema: {
     type: 'object',
     properties: {
       name: { type: 'string', description: 'Track name' },
-      role: { type: 'string', canonical: 'instrument_type', description: 'Track role — must be a Surge XT-backed InstrumentType (e.g. bass, keys, lead, pads, kicks, snares, hats, 808s, perc).' },
+      role: { type: 'string', canonical: 'instrument_type', description: 'Track role — must be a synth InstrumentType (e.g. bass, keys, lead, pads, kicks, snares, hats, 808s, perc).' },
       sceneId: { type: 'string', description: 'Engine scene ID to assign the track to (prevents ROOT-level orphans)' },
     },
     required: [],
