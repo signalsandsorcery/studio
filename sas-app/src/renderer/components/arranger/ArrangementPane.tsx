@@ -14,7 +14,7 @@
  * Opening an instance (double-click) jumps the composition to that scene in
  * compose mode and names the layers that instance plays (§4.5).
  */
-import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, type Op } from '@signalsandsorcery/arranger-contract';
+import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, keysBetween, type Op } from '@signalsandsorcery/arranger-contract';
 import { ArrangerTimeline, saveToLibraryOps, type ArrangerEditState, type ArrangerTheme, type ArrangerTimelineHandle } from '@signalsandsorcery/arranger-ui';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 
@@ -137,11 +137,15 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useEffect(() => {
     if (tabRequest) setTab(tabRequest.tab);
   }, [tabRequest?.seq]);
+  // The deck context is a new object whenever a deck changes, and a stop changes the decks: a callback that depended on it
+  // ran the effect below again and again, and the engine got one stop after another without end.
+  const stopAllDecks = useRef(deck.stopAllDecks);
+  stopAllDecks.current = deck.stopAllDecks;
   const stopScenePlayback = useCallback((): void => {
-    void Promise.resolve(deck.stopAllDecks?.())
+    void Promise.resolve(stopAllDecks.current?.())
       .then(() => window.electronAPI?.deck?.stopAll?.())
       .then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
-  }, [deck]);
+  }, []);
   // Stop Scene playback whenever switching to the Transitions view so previews & generation run cleanly.
   useEffect(() => {
     if (tab === 'transitions') stopScenePlayback();
@@ -159,6 +163,34 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const closePublishing = useCallback((): void => setPublishingSong(null), []);
   const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number; song?: boolean } | null>(null);
   const [transitionsSummary, setTransitionsSummary] = useState<{ pairs: number; chosen: number; busy: boolean }>({ pairs: 0, chosen: 0, busy: false });
+
+  // Desktop's Export and Publish are there without the tab, so what they wait for is read without it too.
+  useEffect(() => {
+    if (isBrowserMode || !sceneTransitions || !boundProjectId) return undefined;
+    let gone = false;
+    const count = async (): Promise<void> => {
+      const reply = await sceneTransitions.list().catch(() => null);
+      if (gone || !reply?.ok || reply.data.projectId !== boundProjectId) return;
+      const { pairs } = reply.data;
+      setTransitionsSummary((now) => ({ ...now, pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length }));
+    };
+    setTransitionsSummary({ pairs: 0, chosen: 0, busy: false });
+    void count();
+    const off = sceneTransitions.onChanged(() => void count());
+    return () => { gone = true; off(); };
+  }, [isBrowserMode, sceneTransitions, boundProjectId]);
+
+  /** The scenes that lead from one scene to another: they are not put in the song by themselves. Null: not known yet. */
+  const [bridges, setBridges] = useState<ReadonlySet<string> | null>(null);
+  const catalogScenes = view?.catalog.scenes;
+  useEffect(() => {
+    if (isBrowserMode || tab !== 'transitions' || !boundProjectId) return undefined;
+    let gone = false;
+    void Promise.resolve(window.electronAPI?.projectBinding?.getCurrentProject?.()).then((reply) => {
+      if (!gone) setBridges(new Set((reply?.project?.scenes ?? []).filter((scene) => scene.scene_type === 'transition').map(({ id }) => id)));
+    }, () => { if (!gone) setBridges(new Set()); });
+    return () => { gone = true; };
+  }, [isBrowserMode, tab, boundProjectId, catalogScenes]);
 
   const arrangeMode = !!view?.arrangeMode;
   useEffect(() => onModeChange?.(arrangeMode), [arrangeMode, onModeChange]);
@@ -268,6 +300,24 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const selectedInstance = selection.length === 1 && doc ? doc.instances[selection[0] as keyof typeof doc.instances] : undefined;
   const stems = view?.stemCounts;
   const total = doc ? orderedInstances(doc).length : 0;
+
+  /** Everything that sounds stops for a preview: the decks, and the Arranger's own playback, also one that is about to start. */
+  const stopEverything = (): void => {
+    stopScenePlayback();
+    if (view?.playing || editor.playPending) void editor.stop();
+  };
+  // A transition stands between two sections. Who comes straight from Compose has the scenes and no sections yet.
+  const placed = new Set(doc ? orderedInstances(doc).map((one) => String(doc.variants[one.variantId]?.sceneId)) : []);
+  const songScenes = !isBrowserMode && tab === 'transitions' && view && bridges && total < 2 ? view.catalog.scenes.filter((scene) => !bridges.has(String(scene.id))) : [];
+  const unplaced = songScenes.length > 1 ? songScenes.filter((scene) => !placed.has(String(scene.id))) : [];
+  const arrangeScenes = !unplaced.length ? undefined : (): void => {
+    if (!doc) { void editor.enterMode(); return; } // it starts with every scene once, in order
+    const keys = keysBetween(orderedInstances(doc).at(-1)?.orderKey ?? null, null, unplaced.length);
+    void editor.applyOps(unplaced.map((scene, i): Op => ({
+      op: 'insert_instance', instanceId: newId() as never, orderKey: keys[i],
+      newVariant: { variantId: newId() as never, sceneId: scene.id, lengthBars: scene.loopBars, newLayers: 'on' },
+    })), 'Arrange scenes in order');
+  };
 
   // The menu's "Export Song for the Player…", from any view: the same dialog, with the song ticked.
   const exportSong = (): void => {
@@ -429,15 +479,17 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   }
 
   const matchLevels = <KickLevelsControl disabled={!doc} onApplied={(): void => void editor.reload()} />;
+  const openExport = (): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0, song: tab === 'transitions' });
+  const openPublish = (): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' });
   const songOut = (
     <>
-      {arrangeMode && (
+      {(arrangeMode || tab === 'transitions') && (
         <button
           className={btn}
           data-testid="arrangement-export"
-          disabled={!doc || total === 0}
-          title="Export the Mix, a master or stems (rendered offline)"
-          onClick={(): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0 })}
+          disabled={!doc || total === 0 || transitionsSummary.busy}
+          title={transitionsSummary.busy ? 'A transition is being made. Export when it is ready.' : 'Export the Mix, a master or stems (rendered offline)'}
+          onClick={openExport}
         >
           Export…
         </button>
@@ -446,13 +498,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         <button
           className={btn}
           data-testid="arrangement-publish"
-          disabled={!doc || total === 0}
+          disabled={!doc || total === 0 || transitionsSummary.busy}
           title={
-            !doc || total === 0
+            transitionsSummary.busy ? 'A transition is being made. Publish when it is ready.'
+              : !doc || total === 0
               ? 'Add scenes to the Arrangement timeline first, then publish to Minstrel'
               : 'Publish interactive .sasplay song to Minstrel and get its share link'
           }
-          onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+          onClick={openPublish}
         >
           Publish…
         </button>
@@ -647,7 +700,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         )}
         {tab !== 'arrangement' && (
           <div className="ml-auto flex items-center gap-1 flex-shrink-0">
-            {tab === 'transitions' && songOut}
+            {tab === 'transitions' && !(narrow && doc) && songOut}
             {expandButton}
           </div>
         )}
@@ -735,7 +788,20 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         {tab === 'cloud' ? (
           <div className="flex-1 min-h-0 flex flex-col">{cloudPanel}</div>
         ) : tab === 'transitions' && sceneTransitions && boundProjectId && doc ? (
-          <TransitionsTab transitions={sceneTransitions} boundProjectId={boundProjectId} arrangement={doc} />
+          <TransitionsTab
+            transitions={sceneTransitions}
+            boundProjectId={boundProjectId}
+            arrangement={doc}
+            making={transitionsSummary.busy}
+            onSummaryChange={setTransitionsSummary}
+            onStopScenePlayback={stopEverything}
+            onArrangeScenes={arrangeScenes}
+            canExport={total > 0}
+            publishWithout
+            // On a narrow page they stand below the list, as on Web; on a wide one in the header.
+            onExport={narrow ? openExport : undefined}
+            onPublish={narrow && songPublishing ? openPublish : undefined}
+          />
         ) : tab === 'lyrics' && boundProjectId && doc ? (
           // S-406: the song's words, one card per section in song order (the third tab, design §3.2).
           <LyricsTab
@@ -761,9 +827,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             <Empty text="Loading…" />
           )
         ) : !doc ? (
-          <Empty text="No arrangement yet.">
-            <button className="px-3 py-1 rounded bg-sas-accent text-sas-bg text-[12px]" data-testid="arrangement-start" onClick={(): void => void editor.enterMode()}>
-              Start arrangement
+          <Empty text={tab === 'transitions' && arrangeScenes ? 'A transition needs two scenes in the arrangement.' : 'No arrangement yet.'}>
+            <button className="px-3 py-1 rounded bg-sas-accent text-sas-bg text-[12px]" data-testid={tab === 'transitions' && arrangeScenes ? 'transitions-arrange-scenes' : 'arrangement-start'} onClick={(): void => void editor.enterMode()}>
+              {tab === 'transitions' && arrangeScenes ? 'Arrange scenes in order' : 'Start arrangement'}
             </button>
           </Empty>
         ) : (

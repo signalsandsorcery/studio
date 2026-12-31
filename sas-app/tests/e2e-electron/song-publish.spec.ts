@@ -2,6 +2,7 @@
 import type { ElectronApplication, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { serializePublishedSceneGlyphRecipe, type CompiledLabGlyph, type PublishedSceneGlyphRecipe } from '../../src/shared/glyphs/glyph-compiler';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
@@ -9,7 +10,7 @@ import { readSong, spoiled } from './player-file';
 import { allow, settled, tool } from './tones';
 
 const BAR = 96_000; // frames at 120 BPM
-interface Site { songs: Record<string, { bytes: string; title: string | null; visibility: string | null }>; posts: number; hold: boolean }
+interface Site { songs: Record<string, { bytes: string; title: string | null; visibility: string | null; glyphs: string | null }>; posts: number; hold: boolean }
 
 /** Stands for the account's service and the music site: `hold` lets it take a song without an answer. */
 const services = (app: ElectronApplication): Promise<void> => app.evaluate((_, bar) => {
@@ -36,7 +37,7 @@ const services = (app: ElectronApplication): Promise<void> => app.evaluate((_, b
       const bytes = Buffer.from(init!.body as Uint8Array), headers = new Headers(init!.headers);
       const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 16);
       const known = id in site.songs;
-      site.songs[id] ??= { bytes: bytes.toString('base64'), title: headers.get('X-Song-Title'), visibility: headers.get('X-Song-Visibility') };
+      site.songs[id] ??= { bytes: bytes.toString('base64'), title: headers.get('X-Song-Title'), visibility: headers.get('X-Song-Visibility'), glyphs: headers.get('X-Song-Glyphs') };
       return Response.json({ id, pageUrl: `https://music.test/s/${id}` }, { status: known ? 200 : 201 });
     }
     const id = url.pathname.split('/').pop()!;
@@ -48,6 +49,17 @@ const services = (app: ElectronApplication): Promise<void> => app.evaluate((_, b
 const site = (app: ElectronApplication): Promise<Site> => app.evaluate(() => (globalThis as unknown as { site: Site }).site);
 const hold = (app: ElectronApplication, on: boolean): Promise<void> => app.evaluate((_, on) => { (globalThis as unknown as { site: Site }).site.hold = on; }, on);
 const signInAs = (app: ElectronApplication, sub: string): Promise<void> => app.evaluate((_, sub) => { process.env.CLERK_AUTH_TOKEN = `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`; }, sub);
+
+/** The Glyphs that a song was sent with are those of its scenes' cards, and none is empty. */
+async function expectGlyphs(page: Page, header: string | null, names: string[]): Promise<void> {
+  const sent = JSON.parse(decodeURIComponent(header ?? '[]')) as PublishedSceneGlyphRecipe[];
+  const shown = await page.evaluate(() => (window as unknown as { electronAPI: { scene: { getGlyphs(): Promise<Record<string, CompiledLabGlyph>> } } }).electronAPI.scene.getGlyphs());
+  expect(sent.map(({ name }) => name)).toEqual(names);
+  for (const one of sent) {
+    expect(one.tracks.length, `${one.name} has its layer`).toBeGreaterThan(0);
+    expect(one).toEqual(serializePublishedSceneGlyphRecipe(shown[one.id]!));
+  }
+}
 
 async function publish(page: Page, title: string): Promise<void> {
   await page.getByTestId('arrangement-publish').click();
@@ -76,6 +88,7 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
 
     const [[id, sent], ...more] = Object.entries((await site(electronApp)).songs);
     expect([more, sent!.title, sent!.visibility]).toEqual([[], 'Night Drive', 'unlisted']);
+    await expectGlyphs(page, sent!.glyphs, ['A', 'B']);
     const bytes = Buffer.from(sent!.bytes, 'base64');
     const song = readSong(bytes);
     expect(spoiled(song)).toEqual([]);
@@ -84,6 +97,12 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     expect(Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR)).toHaveLength(1);
     const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'Night Drive', outputs: ['sasplay'] }) as { sasplay: { path: string } };
     expect(bytes.equals(readFileSync(sasplay.path)), 'the very file that an export writes').toBe(true);
+    // How loud the transition was made to fit: only softer, by 24 dB at most, or nothing is said of it.
+    const { provenance } = Object.entries(song.manifest.assets).find(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR)![1];
+    expect(provenance, 'it says where it came from').toBeTruthy();
+    const { approveGainDb = -1 } = provenance as { approveGainDb?: number };
+    expect(approveGainDb).toBeGreaterThanOrEqual(-24);
+    expect(approveGainDb).toBeLessThan(0);
     // Nothing of this computer or of what made the sound.
     expect(JSON.stringify(song.manifest)).not.toMatch(/VST3|\.vst|\.component|\/private|\/Users|tone.*\.wav/i);
     for (const place of [homedir(), info.outputDir]) expect(bytes.includes(place), place).toBe(false);
@@ -118,6 +137,7 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     const there = Object.entries((await site(electronApp)).songs);
     expect(there.map(([key, { title, visibility }]) => [key, title, visibility])).toEqual([[byCommand.id, 'By Command', 'public']]);
     expect(Buffer.from(there[0]![1].bytes, 'base64').equals(bytes), 'the same sound as before').toBe(true);
+    await expectGlyphs(page, there[0]![1].glyphs, ['A', 'B']);
     await tool(page, 'take_down_song', { id: byCommand.id });
     expect((await site(electronApp)).songs).toEqual({});
   });

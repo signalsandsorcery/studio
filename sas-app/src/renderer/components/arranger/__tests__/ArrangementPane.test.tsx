@@ -18,14 +18,15 @@ import {
   type ArrangementDoc,
   type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import type { ArrangementViewState } from '../../../../shared/types/arrangement-editor.types';
 
 const setDeckScene = jest.fn();
+const stopAllDecks = jest.fn(async () => undefined);
 jest.mock('../../../contexts/DeckContext', () => ({
-  useDeck: (): { setDeckScene: jest.Mock } => ({ setDeckScene }),
+  useDeck: (): object => ({ setDeckScene, stopAllDecks: () => stopAllDecks() }),
 }));
 
 import { ArrangementPane, revealTargetOf } from '../ArrangementPane';
@@ -111,6 +112,7 @@ beforeAll(() => {
 beforeEach(() => {
   n = 0;
   setDeckScene.mockClear();
+  stopAllDecks.mockClear();
   listeners = new Map();
   currentView = viewOf();
   const editResult = { ok: true, doc: currentView.doc, dropped: [], undo: { canUndo: true, canRedo: false, undoLabel: 'Insert Hook', redoLabel: null } };
@@ -686,5 +688,85 @@ describe('S-216 (D-091): an arranger selection focuses its track in Compose', ()
     expect(revealTargetOf({ spans: [{ trackId: 'gone' }] }, catalog)).toEqual({ trackDbId: 'gone', sceneId: null, panelId: null });
     expect(revealTargetOf(null, catalog)).toBeNull();
     expect(revealTargetOf({ spans: [] }, catalog)).toBeNull();
+  });
+});
+
+describe('the Transitions tab on Desktop', () => {
+  const scenes = ['verse', 'hook'].map((id) => ({ id, scene_type: 'normal' }));
+  const pairs = [{ id: 'verse>hook', from: 'Verse', to: 'Hook', inSong: 1, bars: [1, 2], proposals: [], made: [{ id: 't1', type: 'riser', bars: 1 }], chosen: 't1' }];
+  let finish: () => void;
+  const open = async (over: Partial<ArrangementViewState> = {}, more: object[] = []): Promise<{ stopAllDecks: jest.Mock; again: () => void }> => {
+    currentView = viewOf({ arrangeMode: true, ...over });
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    const list = { projectId: 'p1', pairs, notInSong: [], left: 5, signedIn: true };
+    Object.assign(api, { transitions: {
+      list: jest.fn(() => ok(list)), choose: jest.fn(() => ok(list)), remove: jest.fn(() => ok(list)), stop: jest.fn(async () => undefined), sound: jest.fn(() => ok(new Uint8Array(44))),
+      make: jest.fn(() => new Promise((resolve) => { finish = (): void => resolve({ ok: true, data: { list, made: [] } }); })),
+      onProgress: () => () => undefined, onChanged: () => () => undefined,
+    } });
+    Object.assign((window as unknown as { electronAPI: object }).electronAPI, {
+      deck: { stopAll: jest.fn(async () => undefined) }, projectBinding: { getCurrentProject: async () => ({ project: { scenes: [...scenes, ...more] } }) },
+      fileMenu: undefined,
+    });
+    const pane = render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-tab-transitions');
+    return { stopAllDecks: stopAllDecks, again: () => pane.rerender(<ArrangementPane boundProjectId="p1" />) };
+  };
+  const press = (id: string): Promise<void> => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+  const canPress = (id: string): boolean => !(screen.getByTestId(id) as HTMLButtonElement).disabled;
+
+  it('stops the decks once when it opens, not again for each new state of theirs', async () => {
+    const { again } = await open();
+    await press('arrangement-tab-transitions');
+    for (let i = 0; i < 5; i++) await act(async () => again()); // the mock gives a new deck object each time, as the real context does
+    expect(stopAllDecks).toHaveBeenCalledTimes(1);
+  });
+
+  it('Export and Publish wait while a transition is made, also when the tab is closed and opened meanwhile', async () => {
+    await open();
+    expect(canPress('arrangement-export')).toBe(true);
+    await press('arrangement-tab-transitions');
+    await press('transition-regenerate');
+    expect(canPress('arrangement-export')).toBe(false);
+    await press('arrangement-tab-arrangement');
+    expect(canPress('arrangement-export')).toBe(false);
+    await press('arrangement-tab-transitions');
+    expect(canPress('transition-regenerate')).toBe(false);
+    await act(async () => finish());
+    expect([canPress('arrangement-export'), canPress('transition-regenerate')]).toEqual([true, true]);
+  });
+
+  it('a preview stops the Arranger too when it plays', async () => {
+    await open({ playing: true });
+    await press('arrangement-tab-transitions');
+    expect(api.stop).not.toHaveBeenCalled();
+    await press('transition-listen');
+    expect(api.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['no arrangement', null], ['an empty one', []], ['one of its scenes in it', ['verse']]] as const)('puts the scenes on the timeline in one press: %s', async (_what, had) => {
+    pairs.length = 0;
+    const seeded = had && seedDoc(catalog, had.map(asSceneId), { arrangementId: asArrangementId('arr-1'), projectId: 'p1', newId: () => `s${++n}` });
+    await open({ doc: seeded });
+    await press('arrangement-tab-transitions');
+    await press('transitions-arrange-scenes');
+    if (!seeded) { expect(api.enterMode).toHaveBeenCalledTimes(1); return; }
+    const [[, ops, label]] = api.applyOps.mock.calls;
+    expect(label).toBe('Arrange scenes in order');
+    const after = applyOps(seeded, ops, { catalog });
+    expect(after.dropped).toEqual([]);
+    expect(orderedInstances(after.doc!).map((one) => String(after.doc!.variants[one.variantId]!.sceneId))).toEqual(['verse', 'hook']);
+  });
+
+  it('offers nothing to arrange for one scene and its transition scene, nor for a song that has two sections', async () => {
+    scenes[1]!.scene_type = 'transition';
+    await open({ doc: null });
+    await press('arrangement-tab-transitions');
+    expect(screen.queryByTestId('transitions-arrange-scenes')).toBeNull();
+    cleanup();
+    scenes[1]!.scene_type = 'normal';
+    await open({ doc: seedDoc(catalog, ['verse', 'verse'].map(asSceneId), { arrangementId: asArrangementId('arr-1'), projectId: 'p1' }) });
+    await press('arrangement-tab-transitions');
+    expect(screen.queryByTestId('transitions-arrange-scenes')).toBeNull();
   });
 });

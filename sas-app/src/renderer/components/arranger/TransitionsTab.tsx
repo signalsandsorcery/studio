@@ -217,6 +217,8 @@ export interface TransitionsTabProps {
   arrangement: unknown;
   /** Nested Minstrel publish & export actions for Mobile Lab (< 640px). */
   canExport?: boolean;
+  /** Desktop: a song may be published without a transition, played as it is arranged. */
+  publishWithout?: boolean;
   onPublish?: () => void;
   onExport?: () => void;
   /** Reports transition readiness to the parent header (used on Desktop Web Lab). */
@@ -225,6 +227,10 @@ export interface TransitionsTabProps {
   onStopScenePlayback?: () => void;
   /** Return to the Composer view (shown on mobile empty states). */
   onShowComposer?: () => void;
+  /** Whether transitions are being made, also by this tab before it was closed and opened again. */
+  making?: boolean;
+  /** Puts the scenes that are not arranged yet on the timeline. Without: there is nothing to arrange. */
+  onArrangeScenes?: () => void;
 }
 
 export const TransitionsTab: React.FC<TransitionsTabProps> = ({
@@ -232,11 +238,14 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   boundProjectId,
   arrangement,
   canExport = false,
+  publishWithout = false,
   onPublish,
   onExport,
   onSummaryChange,
   onStopScenePlayback,
   onShowComposer,
+  making,
+  onArrangeScenes,
 }) => {
   const stopScenePlayback = useCallback((): void => {
     if (onStopScenePlayback) {
@@ -247,7 +256,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   }, [onStopScenePlayback]);
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(making ?? false);
+  useEffect(() => { if (making === false) setBusy(false); }, [making]);
   const [progress, setProgress] = useState<TransitionProgress | null>(null);
   /** What was pressed and waits for a yes, as it uses up the day. */
   const [asking, setAsking] = useState<'missing' | 'changed' | null>(null);
@@ -291,7 +301,11 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     stopScenePlayback();
     setBusy(true);
     const reply = await transitions.make(all);
-    if (!mounted.current) return;
+    if (!mounted.current) { // the tab was closed meanwhile: whoever waits for this still hears that it is over
+      const pairs = reply.ok ? reply.data.list.pairs : list?.pairs ?? [];
+      onSummaryChange?.({ pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length, busy: false });
+      return;
+    }
     setBusy(false);
     setProgress(null);
     if (!reply.ok) {
@@ -429,6 +443,16 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                 : 'A transition needs two scenes in the arrangement.'}
             </p>
           </div>
+          {onArrangeScenes && (
+            <button
+              type="button"
+              data-testid="transitions-arrange-scenes"
+              onClick={onArrangeScenes}
+              className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded bg-sas-accent text-sas-bg text-xs font-medium hover:bg-sas-accent-hover whitespace-nowrap"
+            >
+              Arrange scenes in order
+            </button>
+          )}
           {onShowComposer && (
             <button
               type="button"
@@ -571,7 +595,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-[11px] font-mono uppercase tracking-wider text-sas-text">Publish to Minstrel</h3>
-              {onPublish && (list.pairs.length === 0 || chosen === 0) ? (
+              {onPublish && !publishWithout && (list.pairs.length === 0 || chosen === 0) ? (
                 <p className="text-[11px] text-amber-300 mt-0.5" data-testid="publish-blocked-reason">
                   {list.pairs.length === 0
                     ? 'Add at least 2 scenes in Compose before generating transitions and publishing.'
@@ -600,7 +624,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   type="button"
                   className="min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                   data-testid="arrangement-publish"
-                  disabled={!canExport || busy || list.pairs.length === 0 || chosen === 0}
+                  disabled={!canExport || busy || (!publishWithout && (list.pairs.length === 0 || chosen === 0))}
                   onClick={onPublish}
                 >
                   Publish to Minstrel…

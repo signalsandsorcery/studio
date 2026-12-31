@@ -25,6 +25,7 @@ const service = (app: ElectronApplication): Promise<void> => app.evaluate((_, ba
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.endsWith('/lyria/transitions')) return url.startsWith('http://127.0.0.1') ? real(input, init) : new Response('{}', { status: 404 });
+    await (globalThis as unknown as { held?: Promise<void> }).held;
     const words = Buffer.from(init!.body as Uint8Array).toString('latin1');
     sent.push(Buffer.from(init!.body as Uint8Array).toString('base64'));
     const end = words.lastIndexOf('\r\n--');
@@ -85,8 +86,27 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     await ways.nth(0).getByTestId('transition-made').getByRole('radio').click();
     await expect(page.getByTestId('transitions-count')).toContainText('1 with a transition');
     expect((await exported('By hand')).transitions, 'chosen in the tab').toBe(1);
+
+    // Heard in its place: two bars before, the transition, two bars after. A bar is two seconds long.
+    const { bars } = (await listed())[0]!.made[0]!;
+    await ways.nth(0).getByTestId('transition-listen').click();
+    const player = ways.nth(0).locator('audio');
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.2);
+    expect(await player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBeCloseTo((4 + bars) * 2, 1);
+    await ways.nth(0).getByTestId('transition-listen').click();
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(true);
+
+    // While one is made, the song is neither exported nor published.
+    const wait = (on: boolean): Promise<void> => electronApp.evaluate((_, on) => {
+      const held = globalThis as unknown as { held?: Promise<void>; go?: () => void };
+      if (on) held.held = new Promise(resolve => { held.go = resolve; }); else held.go!();
+    }, on);
+    await wait(true);
     await ways.nth(1).getByTestId('transition-make').click();
+    for (const button of ['arrangement-export', 'arrangement-publish']) await expect(page.getByTestId(button)).toBeDisabled();
+    await wait(false);
     await expect(ways.nth(1).getByTestId('transition-made')).toHaveCount(1, { timeout: 30_000 });
+    for (const button of ['arrangement-export', 'arrangement-publish']) await expect(page.getByTestId(button)).toBeEnabled();
     expect((await exported('Made by hand')).transitions, 'made in the tab').toBe(2);
     await ways.nth(0).getByTestId('transition-remove').click();
     await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
