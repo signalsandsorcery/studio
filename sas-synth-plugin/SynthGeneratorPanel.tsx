@@ -160,24 +160,8 @@ async function generateSynthTrack(
     }
   }
 
-  // Update state on success. Seed the piano-roll edit buffer with the freshly
-  // generated notes so opening the Edit tab needs no round-trip, and mark the
-  // track loaded so the tab doesn't re-fetch over them.
-  services.updateTrack(trackId, (t) => ({
-    ...t,
-    isGenerating: false,
-    error: null,
-    role: newRole,
-    hasMidi: true,
-    generationProgress: 0,
-    editNotes: processedNotes,
-    editBars: musicalContext.bars,
-    editBpm: musicalContext.bpm,
-    editBeatsPerBar: panelQuarterNotesPerBar(musicalContext),
-  }));
-  services.markEditLoaded(trackId);
   if (!preserveExistingSound) {
-    // Seed baseline sound history so the active preset & category badge displays immediately.
+    // Seed baseline sound history before clearing isGenerating so the active preset badge and sound are ready together.
     services.soundHistory.clear(trackId);
     if (pickedPresetLabel && typeof host.getTrackSound === 'function') {
       try {
@@ -194,6 +178,23 @@ async function generateSynthTrack(
       }
     }
   }
+
+  // Update state on success only after both MIDI clip and preset/sound hydration have finished.
+  // Seed the piano-roll edit buffer with the freshly generated notes so opening the Edit tab
+  // (or tapping mobile Octave -/+) needs no extra round-trip.
+  services.updateTrack(trackId, (t) => ({
+    ...t,
+    isGenerating: false,
+    error: null,
+    role: newRole,
+    hasMidi: true,
+    generationProgress: 0,
+    editNotes: processedNotes,
+    editBars: musicalContext.bars,
+    editBpm: musicalContext.bpm,
+    editBeatsPerBar: panelQuarterNotesPerBar(musicalContext),
+  }));
+  services.markEditLoaded(trackId);
   host.showToast('success', 'MIDI generated');
 }
 

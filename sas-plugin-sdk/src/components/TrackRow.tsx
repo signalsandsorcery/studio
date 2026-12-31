@@ -24,10 +24,26 @@ import { usePhoneWidth } from '../hooks/usePhoneWidth';
 import { useTrackFreeze } from '../hooks/useTrackFreeze';
 import { useRegenerateGuard } from '../hooks/useRegenerateGuard';
 import { VolumeSlider } from './VolumeSlider';
-import { PanSlider } from './PanSlider';
+import { PanSlider, toCompactPanLabel } from './PanSlider';
+import { transposeNotes } from './PianoRollEditor';
 import { SorceryProgressBar } from './SorceryProgressBar';
 import { promptEnterToGenerate } from '../panel-core/panel-helpers';
 import { stepStatusText, type GenerationStep } from '../panel-core/generation-progress';
+
+function CreateProgressSpinner({ className = 'w-3.5 h-3.5' }: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      data-testid="sdk-create-progress-icon"
+      className={`${className} animate-spin shrink-0`}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.3" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 // ============================================================================
 // Props
@@ -445,8 +461,72 @@ export function TrackRow({
   const spokenName = track.name?.trim() || 'track';
   const freezeLabel = freezeState?.frozen ? `Unfreeze ${spokenName}` : `Freeze ${spokenName}`;
 
-  const createOff = !isAuthenticated || isGenerating || createWaits || !prompt?.trim();
-  const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate || createWaits);
+  // Immediate synchronous latch on Create tap so rapid double-taps on mobile touchscreens
+  // never fire twice before async generation state flips `isGenerating` to true.
+  const [pendingGenerate, setPendingGenerate] = React.useState(false);
+  React.useEffect(() => {
+    if (isGenerating || createWaits || error) {
+      setPendingGenerate(false);
+    }
+  }, [isGenerating, createWaits, error, hasMidi]);
+
+  const busyCreating = isGenerating || pendingGenerate;
+  const createOff = !isAuthenticated || busyCreating || createWaits || !prompt?.trim();
+
+  const handleGenerateClick = React.useCallback((): void => {
+    if (createOff) return;
+    if (!hasMidi) {
+      setPendingGenerate(true);
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => setPendingGenerate(false), 1500);
+      }
+    }
+    regenerate.request();
+  }, [createOff, hasMidi, regenerate]);
+
+  const handleKeyDown = promptEnterToGenerate(handleGenerateClick, !onGenerate || busyCreating || createWaits);
+
+  // Mobile 1-tap Octave Down / Up (-12 / +12 semitones) for pitched MIDI tracks (Synths/Bass/Pads/Arps).
+  // Uses live `editNotes` when already hydrated, or lazy-reads from `externalFxHost.readMidiNotes` after reload.
+  const [octaveBusy, setOctaveBusy] = React.useState(false);
+  const canOctaveDown =
+    !editNotes || editNotes.length === 0 || editNotes.every((n) => n.pitch - 12 >= 0);
+  const canOctaveUp =
+    !editNotes || editNotes.length === 0 || editNotes.every((n) => n.pitch + 12 <= 127);
+
+  const handleMobileOctaveShift = React.useCallback(
+    async (deltaSemitones: -12 | 12): Promise<void> => {
+      if (!onNotesChange || !hasMidi || busyCreating || octaveBusy) return;
+      let sourceNotes: readonly PluginMidiNote[] = editNotes ?? [];
+      if (sourceNotes.length === 0 && typeof externalFxHost?.readMidiNotes === 'function') {
+        setOctaveBusy(true);
+        try {
+          const res = await externalFxHost.readMidiNotes(track.id);
+          sourceNotes = res.clips[0]?.notes ?? [];
+        } catch {
+          sourceNotes = [];
+        } finally {
+          setOctaveBusy(false);
+        }
+      }
+      if (sourceNotes.length === 0) return;
+      const inBounds = sourceNotes.every(
+        (n) => n.pitch + deltaSemitones >= 0 && n.pitch + deltaSemitones <= 127,
+      );
+      if (!inBounds) {
+        externalFxHost?.showToast?.(
+          'info',
+          'Octave limit reached',
+          deltaSemitones < 0
+            ? 'Notes cannot shift another octave lower without clipping.'
+            : 'Notes cannot shift another octave higher without clipping.',
+        );
+        return;
+      }
+      onNotesChange(transposeNotes(sourceNotes, deltaSemitones));
+    },
+    [onNotesChange, hasMidi, busyCreating, octaveBusy, editNotes, externalFxHost, track.id],
+  );
 
   // Brass for "needs generation": it pulses three times and then stands still.
   const borderColorStyle = needsGeneration
@@ -468,9 +548,10 @@ export function TrackRow({
       <button
         type="button"
         data-testid="sdk-generate-button"
-        onClick={regenerate.request}
+        onClick={handleGenerateClick}
         disabled={createOff}
-        className={`w-full ${CELL_BASE} ${
+        aria-busy={busyCreating || createWaits || undefined}
+        className={`w-full gap-1 ${CELL_BASE} ${
           createOff
             ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : needsGeneration
@@ -482,7 +563,7 @@ export function TrackRow({
         title={
           !isAuthenticated
             ? 'Please log in'
-            : isGenerating
+            : busyCreating
               ? 'Generating...'
               : createWaits
                 ? CREATION_WAITS
@@ -491,7 +572,8 @@ export function TrackRow({
                 : 'Generate MIDI'
         }
       >
-        {hasMidi ? 'Re-gen' : 'Create'}
+        {(busyCreating || createWaits) && <CreateProgressSpinner className="w-3 h-3" />}
+        <span>{busyCreating ? 'Creating' : hasMidi ? 'Re-gen' : 'Create'}</span>
       </button>
     );
   const copyButton = onCopy && (
@@ -872,7 +954,7 @@ export function TrackRow({
             {/* Focused Single-Operation Body: folded away when TrackDrawer (Presets / Piano Roll / FX) owns the stage! */}
             {!drawerOpen && (
               <>
-            {isGenerating ? (
+            {busyCreating ? (
               <div className="space-y-2.5 py-1">
                 {prompt?.trim() && (
                   <div className="text-xs text-sas-muted truncate px-0.5">
@@ -890,12 +972,25 @@ export function TrackRow({
                     estimatedDurationMs={estimatedGenerationMs}
                   />
                 </div>
-                {onStopGenerating && (
-                  <StopGeneratingButton
-                    onStop={onStopGenerating}
-                    className="w-full h-11 text-xs font-semibold rounded-lg"
-                  />
-                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="sdk-generate-button"
+                    disabled={true}
+                    aria-busy="true"
+                    className="flex-1 h-11 px-3 rounded-xl text-xs font-semibold border bg-sas-panel-alt border-sas-border text-sas-brass cursor-not-allowed inline-flex items-center justify-center gap-2"
+                    title="Generating..."
+                  >
+                    <CreateProgressSpinner className="w-4 h-4 text-sas-brass" />
+                    <span className="truncate">{stepStatusText(generationStep) ?? 'Creating…'}</span>
+                  </button>
+                  {isGenerating && onStopGenerating && (
+                    <StopGeneratingButton
+                      onStop={onStopGenerating}
+                      className="h-11 px-4 text-xs font-semibold rounded-xl shrink-0"
+                    />
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -946,9 +1041,10 @@ export function TrackRow({
                 <button
                   type="button"
                   data-testid="sdk-generate-button"
-                  onClick={regenerate.request}
+                  onClick={handleGenerateClick}
                   disabled={createOff}
-                  className={`w-full h-12 rounded-xl text-sm font-semibold transition-all border shadow-sm ${
+                  aria-busy={createWaits || undefined}
+                  className={`w-full h-12 rounded-xl text-sm font-semibold transition-all border shadow-sm inline-flex items-center justify-center gap-2 ${
                     createOff
                       ? 'bg-sas-panel-alt border-sas-border text-sas-muted/50 cursor-not-allowed'
                       : !hasMidi
@@ -965,7 +1061,14 @@ export function TrackRow({
                         : 'Generate MIDI'
                   }
                 >
-                  {hasMidi ? '↻ Regenerate MIDI' : '✨ Create Track'}
+                  {createWaits ? (
+                    <>
+                      <CreateProgressSpinner className="w-4 h-4 text-sas-brass" />
+                      <span>Waiting for current track…</span>
+                    </>
+                  ) : (
+                    <span>{hasMidi ? '↻ Regenerate MIDI' : '✨ Create Track'}</span>
+                  )}
                 </button>
                 {hasMidi && (
                   <div className="text-[11px] text-sas-muted/75 text-center -mt-1">
@@ -1055,6 +1158,96 @@ export function TrackRow({
                     S
                   </button>
                 </div>
+
+                {/* Panning (50% on Synths, 100% on Drums) + Octave Down/Up (50% on Synths) directly under Volume */}
+                {!isDrumFamily && Boolean(onNotesChange) ? (
+                  <div
+                    data-testid="sdk-mobile-pan-octave-bar"
+                    className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2"
+                  >
+                    <div
+                      data-testid="sdk-mobile-pan-row"
+                      className="flex items-center gap-2 bg-sas-panel-alt/70 rounded-lg px-2.5 h-10 border border-sas-border/60 min-w-0"
+                    >
+                      <span className="text-[11px] text-sas-muted shrink-0">Pan</span>
+                      <PanSlider
+                        label={`Pan of ${spokenName}`}
+                        value={currentPan}
+                        onChange={onPanChange}
+                        disabled={busyCreating}
+                        className="flex-1 min-w-[48px]"
+                      />
+                      <button
+                        type="button"
+                        data-testid="sdk-mobile-pan-readout"
+                        onClick={() => onPanChange(0)}
+                        disabled={busyCreating}
+                        title="Tap to center pan"
+                        aria-label={`Reset pan of ${spokenName} to center`}
+                        className="text-[10px] font-mono text-sas-brass shrink-0 min-w-[24px] text-right"
+                      >
+                        {toCompactPanLabel(currentPan)}
+                      </button>
+                    </div>
+                    <div
+                      data-testid="sdk-mobile-octave-row"
+                      className="flex items-center gap-1.5 bg-sas-panel-alt/70 rounded-lg px-2 h-10 border border-sas-border/60 min-w-0"
+                    >
+                      <span className="text-[11px] text-sas-muted shrink-0">Oct</span>
+                      <button
+                        type="button"
+                        data-testid="sdk-octave-down-button"
+                        onClick={() => {
+                          void handleMobileOctaveShift(-12);
+                        }}
+                        disabled={busyCreating || octaveBusy || !canOctaveDown}
+                        aria-label={`Octave down for ${spokenName}`}
+                        title="Shift notes down one octave (-12 semitones)"
+                        className="flex-1 h-7 rounded-md text-xs font-bold border bg-sas-panel border-sas-border text-sas-text active:border-sas-accent active:text-sas-accent disabled:opacity-40 transition-colors"
+                      >
+                        −1
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="sdk-octave-up-button"
+                        onClick={() => {
+                          void handleMobileOctaveShift(12);
+                        }}
+                        disabled={busyCreating || octaveBusy || !canOctaveUp}
+                        aria-label={`Octave up for ${spokenName}`}
+                        title="Shift notes up one octave (+12 semitones)"
+                        className="flex-1 h-7 rounded-md text-xs font-bold border bg-sas-panel border-sas-border text-sas-text active:border-sas-accent active:text-sas-accent disabled:opacity-40 transition-colors"
+                      >
+                        +1
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="sdk-mobile-pan-row"
+                    className="flex items-center gap-2 bg-sas-panel-alt/70 rounded-lg px-2.5 h-10 border border-sas-border/60"
+                  >
+                    <span className="text-[11px] text-sas-muted shrink-0">Pan</span>
+                    <PanSlider
+                      label={`Pan of ${spokenName}`}
+                      value={currentPan}
+                      onChange={onPanChange}
+                      disabled={busyCreating}
+                      className="flex-1 min-w-[60px]"
+                    />
+                    <button
+                      type="button"
+                      data-testid="sdk-mobile-pan-readout"
+                      onClick={() => onPanChange(0)}
+                      disabled={busyCreating}
+                      title="Tap to center pan"
+                      aria-label={`Reset pan of ${spokenName} to center`}
+                      className="text-[10px] font-mono text-sas-brass shrink-0 min-w-[26px] text-right"
+                    >
+                      {toCompactPanLabel(currentPan)}
+                    </button>
+                  </div>
+                )}
 
                 {/* Secondary actions: FX, Copy, Sync, Freeze, Delete */}
                 <div className="flex items-center gap-2">
