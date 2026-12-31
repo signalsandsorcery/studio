@@ -901,7 +901,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             getPeakDb={() => meterLevelDbRef.current}
             active={isRecording}
             className="w-full h-full"
-            fillStyle={isRecording ? '#dc3545' : '#6af2c5'}
+            fillStyle={isRecording ? '#FF5C7A' : '#6af2c5'}
           />
         </div>
       )}

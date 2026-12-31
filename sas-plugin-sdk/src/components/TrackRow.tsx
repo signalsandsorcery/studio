@@ -1202,7 +1202,7 @@ export function TrackRow({
         ref={rowRef}
         className={`relative flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
         style={{
-          borderLeftColor: needsGeneration ? '#f59e0b' : borderColorStyle,
+          borderLeftColor: needsGeneration ? '#E0A958' : borderColorStyle,
           borderLeftWidth: '3px',
         }}
       >

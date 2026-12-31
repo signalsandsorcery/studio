@@ -63,27 +63,27 @@ interface MemberRow {
 }
 
 const S: Record<string, React.CSSProperties> = {
-  panel: { display: 'flex', flexDirection: 'column', gap: 12, padding: 12, color: '#e6edf3', fontSize: 13 },
-  card: { background: '#22272e', border: '1px solid #444c56', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 },
+  panel: { display: 'flex', flexDirection: 'column', gap: 12, padding: 12, color: '#F7FFFB', fontSize: 13 },
+  card: { background: '#121822', border: '1px solid #1F2A3A', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 },
   row: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  input: { background: '#1c2128', border: '1px solid #444c56', borderRadius: 6, color: '#e6edf3', padding: '6px 8px', fontSize: 13, flex: 1, minWidth: 120 },
-  button: { background: '#347d39', border: 'none', borderRadius: 6, color: '#fff', padding: '6px 12px', fontSize: 13, cursor: 'pointer' },
-  buttonSecondary: { background: '#373e47', border: '1px solid #444c56', borderRadius: 6, color: '#e6edf3', padding: '6px 12px', fontSize: 13, cursor: 'pointer' },
+  input: { background: '#050608', border: '1px solid #1F2A3A', borderRadius: 6, color: '#F7FFFB', padding: '6px 8px', fontSize: 13, flex: 1, minWidth: 120 },
+  button: { background: '#E0A958', border: 'none', borderRadius: 6, color: '#050608', padding: '6px 12px', fontSize: 13, cursor: 'pointer' },
+  buttonSecondary: { background: '#1F2A3A', border: '1px solid #1F2A3A', borderRadius: 6, color: '#F7FFFB', padding: '6px 12px', fontSize: 13, cursor: 'pointer' },
   buttonDisabled: { opacity: 0.5, cursor: 'default' },
-  chip: { border: '1px solid #444c56', borderRadius: 999, padding: '3px 10px', fontSize: 12, cursor: 'pointer', background: 'transparent', color: '#9198a1' },
-  chipOn: { background: '#316dca33', borderColor: '#316dca', color: '#e6edf3' },
+  chip: { border: '1px solid #1F2A3A', borderRadius: 999, padding: '3px 10px', fontSize: 12, cursor: 'pointer', background: 'transparent', color: '#AAB8C7' },
+  chipOn: { background: '#E0A95833', borderColor: '#E0A958', color: '#F7FFFB' },
   badge: { borderRadius: 4, padding: '1px 6px', fontSize: 11, fontWeight: 600 },
-  muted: { color: '#9198a1', fontSize: 12 },
-  resultRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 4px', borderBottom: '1px solid #2d333b' },
-  error: { color: '#f85149', fontSize: 12 },
+  muted: { color: '#AAB8C7', fontSize: 12 },
+  resultRow: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 4px', borderBottom: '1px solid #1F2A3A' },
+  error: { color: '#FF5C7A', fontSize: 12 },
 };
 
 function licenseBadgeStyle(bucket: LicenseBucket): React.CSSProperties {
   switch (bucket) {
-    case 'cc0': return { ...S.badge, background: '#347d3933', color: '#57ab5a' };
-    case 'by': return { ...S.badge, background: '#316dca33', color: '#539bf5' };
-    case 'by-nc': return { ...S.badge, background: '#96660033', color: '#c69026' };
-    default: return { ...S.badge, background: '#373e47', color: '#9198a1' };
+    case 'cc0': return { ...S.badge, background: '#6AF2C533', color: '#6AF2C5' };
+    case 'by': return { ...S.badge, background: '#B5DFDE33', color: '#B5DFDE' };
+    case 'by-nc': return { ...S.badge, background: '#E0A95833', color: '#E0A958' };
+    default: return { ...S.badge, background: '#1F2A3A', color: '#AAB8C7' };
   }
 }
 

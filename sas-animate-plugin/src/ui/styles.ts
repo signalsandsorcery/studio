@@ -8,11 +8,11 @@ export const palette = {
   textFaint: 'rgba(235, 235, 245, 0.35)',
   cardBg: 'rgba(255, 255, 255, 0.04)',
   cardBorder: 'rgba(255, 255, 255, 0.08)',
-  accent: '#8b7cf6',
-  accentSoft: 'rgba(139, 124, 246, 0.18)',
-  danger: '#e06c75',
+  accent: '#E0A958',
+  accentSoft: 'rgba(224, 169, 88, 0.18)',
+  danger: '#FF5C7A',
   chipBg: 'rgba(255, 255, 255, 0.07)',
-  chipActiveBg: 'rgba(139, 124, 246, 0.28)',
+  chipActiveBg: 'rgba(224, 169, 88, 0.28)',
 };
 
 export const styles: Record<string, CSSProperties> = {
@@ -22,8 +22,8 @@ export const styles: Record<string, CSSProperties> = {
     margin: '6px 0',
     padding: '6px 8px',
     borderRadius: 6,
-    background: 'rgba(224, 108, 117, 0.12)',
-    border: `1px solid rgba(224, 108, 117, 0.35)`,
+    background: 'rgba(255, 92, 122, 0.12)',
+    border: `1px solid rgba(255, 92, 122, 0.35)`,
     color: palette.danger,
     whiteSpace: 'pre-wrap',
   },
