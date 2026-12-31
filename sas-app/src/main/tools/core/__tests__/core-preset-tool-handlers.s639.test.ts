@@ -5,7 +5,7 @@
  * step the owning panel's routed host method (recorded): dsl_shuffle_preset → shufflePreset (the previous name read
  * from the panel's data), dsl_set_preset → (loadSynthPlugin when the track has no instrument) setPluginState then the
  * name into the panel's data; another instrument is refused; dsl_list_presets runs as it is. The legacy replies, one
- * plan group per call; never the music DB or the legacy engine (D-452, D-488). The track's own sound history gets the
+ * plan group per call; never the music DB or the legacy engine. The track's own sound history gets the
  * new sound, so that the panel names it and dsl_sound_restore can go back.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
