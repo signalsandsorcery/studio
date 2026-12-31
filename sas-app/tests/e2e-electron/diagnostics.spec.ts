@@ -12,11 +12,12 @@ import { compose, panel, PARTS, tool, type Studio } from './tones';
 
 /** Settings, Diagnostics: the bundle a musician hands over holds what the engine did, and none of their names unless they say so. */
 test.describe('Diagnostics in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated || process.platform === 'linux', 'Dedicated isolated native runner on macOS or Windows required');
 
   const NAMES = ['Zanzibarlied', 'Quittenscene', 'Mirabellenspur', 'Holunderdatei', 'Lindenwort'];
 
   test('the bundle holds each call of a verbose hour and no name or folder; with the tick it holds them', async ({ page, electronApp }, info) => {
+    test.skip(process.platform !== 'darwin', 'An engine built for tests keeps its logs in its own folder here');
     test.setTimeout(100_000);
     page.setDefaultTimeout(10_000);
     const [song, scene, track, file, words] = NAMES as [string, string, string, string, string];

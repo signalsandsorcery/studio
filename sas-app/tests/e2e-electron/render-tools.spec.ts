@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
+import { engineFolder } from './this-computer';
 import { allow, compose, heard, PARTS, play, readWav, tone, tool } from './tones';
 
 /** What an agent renders, measures and is told of a scene on Desktop, held against the files themselves and against what is heard. */
@@ -65,7 +65,7 @@ test.describe('Rendering and measuring by tools in a disposable desktop profile'
     const values = Object.fromEntries(measurements.map(one => [one.id, one.values]));
     expect(values['structural-1']).toMatchObject({ bars: 4 });
     // It measures the mix as it plays, not brought to the level of a file for the musician.
-    const cache = join(process.env.HOME ?? homedir(), 'Library/Application Support/sas-core/render-cache-core');
+    const cache = join(engineFolder(), 'render-cache-core');
     const mix = readdirSync(cache).filter(name => name.startsWith(sceneId) && name.includes('_nonorm_'));
     expect(mix).toHaveLength(1);
     const own = peakOf(join(cache, mix[0]!));

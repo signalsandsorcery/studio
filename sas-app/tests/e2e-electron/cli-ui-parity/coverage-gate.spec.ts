@@ -8,12 +8,16 @@
  */
 
 import { test, expect } from './_harness';
+import { WINDOWS } from '../this-computer';
 import { changing, gaps, NO_GAPS } from './coverage';
+
+/** The tools that Studio does not have where it does not record yet. */
+const RECORDS = /^(audio_set_input_device|input_monitoring_\w+|recording_\w+)$/;
 
 test.describe('CLI ↔ UI parity · coverage gate', () => {
   test('every mutating tool has a test, or is listed as unseen', async ({ cli }) => {
     const mutations = changing(await cli.listActions(true));
     expect(mutations.length).toBeGreaterThan(200);
-    expect(gaps(mutations)).toEqual(NO_GAPS);
+    expect(gaps(mutations, name => !WINDOWS || !RECORDS.test(name))).toEqual(NO_GAPS);
   });
 });

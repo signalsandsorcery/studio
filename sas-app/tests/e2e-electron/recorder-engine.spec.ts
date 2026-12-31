@@ -169,7 +169,7 @@ test.describe('The Recorder with the engine\'s own recording', () => {
 
 /** The place for recordings is a small volume of its own, made for this test in its own home folder. */
 test.describe('The Recorder with little free disk space', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required: Windows makes a small disk only for an administrator');
   test.setTimeout(90_000);
   const home = process.env.HOME ?? '';
   const place = join(home, 'Library/Application Support/signals-and-sorcery/recordings');

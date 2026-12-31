@@ -62,7 +62,7 @@ test.describe('What a screen reader hears in a disposable desktop profile', () =
     if (await open.count()) await open.getByRole('button', { name: /close|cancel/i }).first().click();
     await expect(open).toHaveCount(0);
 
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await expect(dialog('Settings')).toBeVisible();
     const sections = dialog('Settings').locator('button[aria-expanded="false"], [role="tab"], details:not([open]) > summary');
     for (let i = await sections.count(); i > 0; i--) await sections.nth(i - 1).click();
@@ -70,7 +70,7 @@ test.describe('What a screen reader hears in a disposable desktop profile', () =
     await hear('settings', '[role="dialog"][aria-label="Settings"]', 10);
     await page.keyboard.press('Escape');
 
-    await page.keyboard.press('Meta+/');
+    await page.keyboard.press('ControlOrMeta+/');
     await expect(dialog('Keyboard Shortcuts')).toBeVisible();
     await hear('shortcuts', '[data-testid="keyboard-shortcuts"]', 1);
     await page.keyboard.press('Escape');

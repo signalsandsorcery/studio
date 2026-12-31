@@ -172,7 +172,7 @@ test.describe('The second song of a session, in the same window', () => {
         const before = await sections.count();
         const { x, y, width, height } = (await sections.first().boundingBox())!;
         await page.mouse.click(x + width / 4, y + height / 2);
-        await page.keyboard.press('Meta+d');
+        await page.keyboard.press('ControlOrMeta+d');
         await expect(sections).toHaveCount(before + 1, { timeout: 10_000 });
         await page.getByTestId('arrangement-play').click();
         await expect.poll(() => master(page), 'the song is heard').toBeGreaterThan(-60);

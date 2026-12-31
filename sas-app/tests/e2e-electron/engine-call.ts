@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import * as net from 'node:net';
+import { listenerOf } from './this-computer';
 
 /** One call straight to the engine: this profile's app scans no plugins, and only the engine knows its host's pid. */
 export const engine = (method: string, params: unknown = {}): Promise<any> => new Promise((ok, no) => {
@@ -20,6 +20,4 @@ export const engine = (method: string, params: unknown = {}): Promise<any> => ne
 });
 
 /** The engine of this profile, found by the port only it listens on. */
-export const enginePid = (): number => {
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
-};
+export const enginePid = (): number => listenerOf(process.env.SAS_AUDIO_ENGINE_PORT);
