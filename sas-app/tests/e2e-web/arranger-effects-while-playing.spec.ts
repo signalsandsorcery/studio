@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { encodePresetState } from '../../src/renderer/services/browserTrackSound';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { transition } from './helpers/pretended-services';
 import { readSong } from '../e2e-electron/player-file';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
@@ -32,8 +33,8 @@ interface Song { first: string; second: string; one: string; two: string }
 type Turn = [at: number, method: string, ...args: unknown[]];
 interface Heard { samples: number[]; rate: number; from: number; startedLater: number }
 
-/** Two scenes of four seconds, each a deep note and a high one on every beat, with an equalizer on each track. */
-async function song(page: Page): Promise<Song> {
+/** Two scenes of sixteen beats (four seconds, unless told), each a deep note and a high one on every beat, with an equalizer on each track. */
+async function song(page: Page, bpm = 240): Promise<Song> {
   await listenAtSpeakers(page);
   await page.addInitScript(() => {
     Object.assign(window, { started: 0 });
@@ -43,9 +44,9 @@ async function song(page: Page): Promise<Song> {
   await page.reload();
   await apiReady(page);
   await openNewProject(page, 'Turned');
-  const made = await page.evaluate(async ([synth, keys, pitches]) => {
+  const made = await page.evaluate(async ([synth, keys, pitches, tempo]) => {
     const { deck, pluginHost, projectBinding } = (window as unknown as Lab).electronAPI;
-    await deck.setGlobalBPM(240);
+    await deck.setGlobalBPM(tempo);
     const first = (await projectBinding.getCurrentProject()).project.activeSceneId;
     const { sceneId: second } = await projectBinding.createScene('Second');
     const ids: string[] = [];
@@ -58,7 +59,7 @@ async function song(page: Page): Promise<Song> {
       ids.push(id);
     }
     return { first, second, one: ids[0]!, two: ids[1]! };
-  }, [SYNTH, encodePresetState('keys-warm-ep'), [DEEP, HIGH, LATER]] as const);
+  }, [SYNTH, encodePresetState('keys-warm-ep'), [DEEP, HIGH, LATER], bpm] as const);
   await startArrangement(page);
   return made;
 }
@@ -176,11 +177,12 @@ test('arranger-effects: a compressor put in while another knob is turned: both a
 
 test('arranger-effects: a published song has the value that was heard @web', async ({ page }) => {
   test.setTimeout(150_000);
-  const { first, one } = await song(page);
+  const { first, one } = await song(page, 200); // the fastest that a transition can be made for
   const sent: Buffer[] = [];
   await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await page.route(/\/v1\//, async (route) => {
     const request = route.request();
+    if (request.url().endsWith('/v1/lyria/transitions')) return route.fulfill({ json: transition(request.postDataBuffer()!).answer });
     if (!new URL(request.url()).pathname.startsWith('/v1/songs')) return route.fulfill({ json: { id: 'tester', plan: 'free' } });
     if (request.method() !== 'POST') return route.fulfill({ json: { id: 'abcdefghij012345' } });
     sent.push(request.postDataBuffer() ?? Buffer.alloc(0));
@@ -190,11 +192,15 @@ test('arranger-effects: a published song has the value that was heard @web', asy
   await apiReady(page);
   await startArrangement(page);
   const turned = await heard(page, first, [[1.2, ...low(one, -18)]], 3.95);
-  await page.getByTestId('arrangement-publish').click();
+  // A song goes out with a transition between two of its scenes. The one made is chosen.
+  await page.getByTestId('transition-pair').filter({ hasText: /→ Second/ }).getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-made').getByRole('radio')).toBeChecked({ timeout: 60_000 });
+  await page.getByTestId('arrangement-publish').first().click();
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
   const { manifest, files } = readSong(sent[0]!);
-  const levels = await Promise.all(Object.values(manifest.song.scenes).map(async ({ asset }) => {
+  const scenes = Object.values(manifest.song.scenes).filter(({ asset }) => !manifest.assets[asset]!.provenance);
+  const levels = await Promise.all(scenes.map(async ({ asset }) => {
     const bytes = [...files.get(manifest.assets[asset]!.path)!];
     const { samples, rate } = await page.evaluate(async (data) => {
       const sound = await new AudioContext().decodeAudioData(new Uint8Array(data).buffer);
