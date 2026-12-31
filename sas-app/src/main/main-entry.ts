@@ -61,8 +61,10 @@ async function enter(): Promise<void> {
   const { runPackagedSmoke } = await import('./packaged-smoke-runtime');
   await runPackagedSmoke(validated);
 }
-void enter().catch(() => {
+void enter().catch((error: unknown) => {
   // Never print the contract/key/body or initialize ordinary crash/storage services on bootstrap failure.
-  console.error('Packaged/main startup refused; no release proof produced');
+  if (smokeRequested(process.env)) console.error('Packaged/main startup refused; no release proof produced');
+  // An ordinary start has nothing of the kind to hide, and without the reason nobody can help.
+  else console.error('Signals & Sorcery could not start:', error);
   process.exit(1);
 });

@@ -205,6 +205,10 @@ function assertDebContents({ root, control, listing, productName, displayName, p
       throw new Error(`${name} is ${e.mode} ${e.owner} in the package, want ${MODE_STRING[mode]} root/root`);
     }
   }
+  // The app runs as an ordinary user: a source tree made under a private umask would ship files only root can read.
+  const shut = Object.entries(entries).filter(([name, { mode }]) => name.startsWith('opt/')
+    && !(mode[0] === 'd' ? /^d......r.x/ : /^(l|.......r)/).test(mode));
+  if (shut.length) throw new Error(`An ordinary user cannot read ${shut.length} of the packaged files, such as ${shut[0][0]} (${shut[0][1].mode})`);
   if (displayName !== undefined) {
     const entry = desktopEntry(root);
     if (entry.name !== displayName) throw new Error(`The menu entry ${entry.file} is named ${entry.name}, want ${displayName}`);

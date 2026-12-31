@@ -248,6 +248,15 @@ describe('the Linux x64 payload stage', () => {
     // An archive that stores owners by number lists root as 0/0 (what electron-builder's fpm writes).
     expect(check(control, listingOf(Object.fromEntries([...stage.expectedFiles(f.payload)].map(([rel, { mode }]: [string, { mode: number }]) =>
       [rel, row(rel, mode === 0o755 ? '-rwxr-xr-x' : '-rw-r--r--', '0/0')]))))).toHaveLength(7);
+    // Files only root can read (a tree made under umask 077): the app would not start for anybody else.
+    const app = `opt/${deb.LINUX_INSTALL_NAME}/resources/app.asar.unpacked`;
+    const extra = (mode: string, name: string): string => `${listing}\n${mode} root/root 1 2026-12-04 00:00 ./${app}/${name}`;
+    expect(() => check(control, extra('-rw-------', 'index.js'))).toThrow(`cannot read 1 of the packaged files, such as ${app}/index.js (-rw-------)`);
+    expect(() => check(control, extra('drwxr-x---', 'lib/'))).toThrow('cannot read 1 of the packaged files');
+    expect(() => check(control, extra('drwxr--r--', 'lib/'))).toThrow('cannot read 1 of the packaged files');
+    for (const [mode, name] of [['-rw-r--r--', 'index.js'], ['drwxr-xr-x', 'lib/'], ['-rwsr-xr-x', 'chrome-sandbox'], ['lrwxrwxrwx', 'a -> b']]) {
+      expect(check(control, extra(mode, name)).length).toBeGreaterThan(0);
+    }
     expect(() => check(control, listingOf({ 'audio-tool/x86_64/sas-audio-tool': '' }))).toThrow(`does not contain opt/${deb.LINUX_INSTALL_NAME}/resources/audio-tool/x86_64/sas-audio-tool`);
     expect(() => check(control.replace('amd64', 'arm64'))).toThrow('architecture is arm64');
     expect(() => check(control.replace('libgcc-s1 (>= 4.0), ', ''))).toThrow('does not depend on libgcc-s1 (>= 4.0)');
