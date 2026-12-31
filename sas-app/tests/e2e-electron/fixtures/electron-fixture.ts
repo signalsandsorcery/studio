@@ -10,6 +10,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { isolated, isolatedWithPlugins } from '../isolated-profile';
 import { resetDisposableDir } from './disposable-dir';
+import { keepControls, watchControls } from './pressed-controls';
 
 /** The isolated userData folder, when a test asks for one. */
 // Runs side by side each need their own folder (and SAS_API_PORT).
@@ -94,7 +95,9 @@ export const test = base.extend<ElectronFixtures>({
 
     console.log('[ElectronFixture] Electron app launched');
 
+    await watchControls(app.context(), testInfo);
     await use(app);
+    keepControls(testInfo);
 
     // Cleanup
     console.log('[ElectronFixture] Closing Electron app');
@@ -226,6 +229,7 @@ export async function restartApp(
   });
 
   console.log('[ElectronFixture] App relaunched');
+  await watchControls(newApp.context(), base.info());
 
   // Get the main window (not DevTools)
   let page = await newApp.firstWindow();
