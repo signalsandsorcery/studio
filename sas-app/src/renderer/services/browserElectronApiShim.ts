@@ -2949,6 +2949,8 @@ function createBrowserElectronAPI() {
         };
       },
       listProjects: async () => {
+        // The page greys a song out whose file is gone. A song of the browser or of the account is no file, and is always there.
+        const there = <T extends object>(project: T) => ({ ...project, fileExists: true });
         await relisted;
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
@@ -2960,7 +2962,7 @@ function createBrowserElectronAPI() {
               const here = readLocalProjects()
                 .filter((rec) => !remoteIds.has(rec.id) && isLocalOnlyProjectRecord(rec))
                 .map(normalizeProjectRecord);
-              const projects = [...remote.projects.map(mapRemoteProjectMeta), ...here];
+              const projects = [...remote.projects.map(mapRemoteProjectMeta), ...here].map(there);
               return { success: true, projects, firstVisit: projects.length === 0 && nothingHere() };
             }
           } catch (err) {
@@ -2968,9 +2970,9 @@ function createBrowserElectronAPI() {
               error: toErrorMessage(err),
             });
           }
-          return { success: true, projects: readLocalProjects().map(normalizeProjectRecord) };
+          return { success: true, projects: readLocalProjects().map(normalizeProjectRecord).map(there) };
         }
-        return { success: true, projects: readLocalProjects().map(normalizeProjectRecord), firstVisit: nothingHere() };
+        return { success: true, projects: readLocalProjects().map(normalizeProjectRecord).map(there), firstVisit: nothingHere() };
       },
       newProject: opensProject(async (payload?: Record<string, unknown>) => {
         // The song that a first visit opens by itself gives way to every song that somebody opens.

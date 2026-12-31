@@ -940,7 +940,6 @@ export function VerticalSceneNavigator({
             data-testid={`${testIdPrefix}-add-btn`}
             className="scene-picker-add-btn min-h-[36px] sm:min-h-0"
             onClick={onSceneCreate}
-            aria-label="Create new scene"
             title="Create new scene"
           >
             <svg

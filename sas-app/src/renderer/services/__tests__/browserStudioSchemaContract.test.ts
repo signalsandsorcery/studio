@@ -95,7 +95,7 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
     expect(await api.binding.listProjects()).toEqual({
       success: true,
       firstVisit: false,
-      projects: [{ id: 'remote-proj-2', name: 'Schema Audit', kind: 'core', origin: 'cloud', formatVersion: 1, updatedAt: '2026-12-21T00:00:00Z' }],
+      projects: [{ id: 'remote-proj-2', name: 'Schema Audit', kind: 'core', origin: 'cloud', formatVersion: 1, updatedAt: '2026-12-21T00:00:00Z', fileExists: true }],
     });
 
     // When the gateway cannot create the project, it is made on this device, and its edits never go to the gateway.

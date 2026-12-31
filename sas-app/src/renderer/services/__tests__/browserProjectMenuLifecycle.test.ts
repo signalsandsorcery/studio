@@ -9,7 +9,7 @@ interface ShimApi {
     saveProject: () => Promise<{ success: boolean; projectId: string; projectName: string; filePath?: string }>;
     saveProjectAs: (id?: string) => Promise<{ success: boolean; projectId?: string; filePath?: string }>;
     removeProject: (id?: string) => Promise<{ success: boolean }>;
-    listProjects: () => Promise<{ success: boolean; projects: Array<{ id: string; name: string }> }>;
+    listProjects: () => Promise<{ success: boolean; projects: Array<{ id: string; name: string; fileExists?: boolean }> }>;
   };
   projectBinding: {
     getCurrentProject: () => Promise<{ success: boolean; project: { id: string; scenes: Array<{ id: string; name: string }> } }>;
@@ -96,6 +96,9 @@ describe('Browser mode Project menu lifecycle (New -> Rename/Add -> Save -> Save
     await api.binding.removeProject(savedAs.projectId);
     const listAfter = await api.binding.listProjects();
     expect(listAfter.projects.some((p) => p.id === savedAs.projectId)).toBe(false);
+    // The list of songs greys out every one that does not say it is there.
+    expect(listAfter.projects.map((p) => p.fileExists)).toEqual(listAfter.projects.map(() => true));
+    expect(listAfter.projects.length).toBeGreaterThan(0);
     const fallbackProject = await api.projectBinding.getCurrentProject();
     expect(fallbackProject.project.id).toBe(created.projectId);
     expect(fallbackProject.project.scenes.map((s) => s.name)).toEqual(['Intro', 'Scene 2']);

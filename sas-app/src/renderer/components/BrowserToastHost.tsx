@@ -137,7 +137,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             type="button"
             aria-label="Dismiss notification"
             onClick={() => dismiss(toast.id)}
-            className="shrink-0 min-h-[28px] min-w-[28px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs text-sas-muted hover:text-sas-text rounded-full sm:rounded"
+            className="shrink-0 min-h-[40px] min-w-[40px] -my-1.5 -mr-2.5 sm:my-0 sm:mr-0 sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs text-sas-muted hover:text-sas-text rounded-full sm:rounded"
           >
             ×
           </button>
