@@ -255,6 +255,35 @@ describe('the host entity-data writer (D27 host rules)', () => {
     refused.mockRestore();
   });
 
+  it('a tool that is done waits for a change that is on its way already, and for no other', async () => {
+    jest.useFakeTimers();
+    const { w } = writer();
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const real = fake.coreEntityPutData.bind(fake);
+    const put = jest.spyOn(fake, 'coreEntityPutData').mockImplementation(async (...args) => { await held; return real(...args); });
+    w.put({ kind: 'project' }, '@sas/pad/a', 1); // nothing was sent before it: it leaves at once
+    let done = false;
+    const sent = w.sendWaiting().then(() => { done = true; });
+    await jest.advanceTimersByTimeAsync(PER_KEY_INTERVAL_MS);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(done).toBe(false);
+    answer();
+    await jest.advanceTimersByTimeAsync(0);
+    await sent;
+    expect(puts().map((p) => p.value)).toEqual([1]);
+    put.mockRestore();
+    await w.sendWaiting(); // nothing is on its way: no wait
+    const refused = jest.spyOn(fake, 'coreEntityPutData').mockResolvedValue({ ok: false as const, errorCode: 'ENGINE_BUSY', error: 'busy', details: { retryable: true } });
+    w.put({ kind: 'project' }, '@sas/pad/b', 1);
+    await jest.advanceTimersByTimeAsync(0); // refused: it sleeps before it asks again
+    let free = false;
+    void w.sendWaiting().then(() => { free = true; });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(free).toBe(true);
+    refused.mockRestore();
+  });
+
   it('reads: a value still waiting here wins over the core\'s answer', async () => {
     jest.useFakeTimers();
     const { w } = writer();

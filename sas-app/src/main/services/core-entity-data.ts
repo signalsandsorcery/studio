@@ -217,12 +217,13 @@ export class CoreEntityDataWriter {
   }
 
   /**
-   * Send now what waits only for its turn, and resolve when it is answered: a tool's change is in the history before
-   * the next edit is. A write that the engine refused as busy keeps its own pace.
+   * Send now what waits only for its turn, and resolve when it and what is on its way already are answered: a tool's
+   * change is in the history before the next edit is. A write that the engine refused as busy keeps its own pace.
    */
   async sendWaiting(): Promise<void> {
-    await Promise.all([...this.slots].filter(([, s]) => s.hasWaiting).map(([id, s]) => new Promise<void>((resolve) => {
+    await Promise.all([...this.slots].filter(([, s]) => s.hasWaiting || (s.inFlight && s.wake === null)).map(([id, s]) => new Promise<void>((resolve) => {
       s.idle.push(resolve);
+      if (!s.hasWaiting) return;
       s.now = true;
       if (s.timer === null) return; // one is on its way: this one follows at once
       this.deps.clearTimer(s.timer);

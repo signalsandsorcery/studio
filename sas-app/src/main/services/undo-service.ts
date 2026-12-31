@@ -194,7 +194,11 @@ export async function withUndo<T>(
 
 /** S-487: undo/redo on a core project: one `intent.undo` / `intent.redo` step (actor `app` from the UI). */
 async function coreStep(undoing: boolean): Promise<UndoResult> {
-  const [{ stepCore }, { activeCoreDocument }] = await Promise.all([import('./core-write-context'), import('./core-document-runtime')]);
+  const [{ stepCore }, { activeCoreDocument }, { coreAppDataSendWaiting }] = await Promise.all([
+    import('./core-write-context'), import('./core-document-runtime'), import('./core-app-data'),
+  ]);
+  // A panel's change that is still on its way is the newest one: without it, the step before it would be taken back.
+  await coreAppDataSendWaiting();
   const before = activeCoreDocument()?.doc.undo ?? { depth: 0, redoDepth: 0 };
   const r = await stepCore(undoing);
   // N10: the store's depths once it shows the step; until then, derived from the depths before it.
