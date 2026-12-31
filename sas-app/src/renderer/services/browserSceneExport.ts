@@ -100,6 +100,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
   if (layers.length === 0) throw Error('This scene has nothing to hear yet.');
 
   const mixer = new BrowserMixer();
+  mixer.setTempo(bpm);
   // The effects hold the sound back a little: that much more is made, and cut from the start.
   const wait = Math.ceil(SCENE_RATE / 10);
   const ctx = new OfflineAudioContext(2, frames + wait, SCENE_RATE);

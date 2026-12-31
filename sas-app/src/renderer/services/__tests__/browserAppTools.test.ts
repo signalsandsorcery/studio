@@ -35,7 +35,7 @@ describe('Web: an agent works on effects', () => {
     const effects = (await tool('list_effects', { query: 'eq' })).changes?.effects as Array<{ pluginId: string }>;
     expect(await tool('fx_add_plugin', { ...place, pluginId: effects[0].pluginId })).toMatchObject({ success: true, changes: { pluginIndex: 0 } });
     expect((await tool('fx_list_params', { ...place, pluginIndex: 0 })).changes?.parameters).toEqual(
-      [0, 1, 2].map((index) => ({ index, name: ['Low', 'Mid', 'High'][index], value: 0, min: -24, max: 24, unit: 'dB' })));
+      expect.arrayContaining([0, 1, 2].map((index) => ({ index, name: ['Low', 'Mid', 'High'][index], value: 0, min: -24, max: 24, unit: 'dB' }))));
     await tool('fx_set_param', { ...place, pluginIndex: 0, paramIndex: 1, value: -6 });
     // Two settings of one knob are two steps, however quickly an agent makes them.
     expect(await tool('fx_set_param', { ...place, pluginIndex: 0, paramIndex: 1, value: -99 })).toMatchObject({ success: true, changes: { value: -24 } });

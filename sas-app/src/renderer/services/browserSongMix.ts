@@ -423,6 +423,7 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, plan: SongPlan, l
   try {
     for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
       const mixer = new BrowserMixer();
+      mixer.setTempo(bpm);
       mixer.attach(ctx, out);
       setEffects(sceneId, mixer);
       mixer.setSceneLevel(plan.project.scenes[sceneId].levelDb);

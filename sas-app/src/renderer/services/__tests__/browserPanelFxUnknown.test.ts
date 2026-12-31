@@ -48,7 +48,7 @@ describe('an effect this version does not have', () => {
   });
 
   it('is named to an agent with the same words, whichever way it asks, and takes no value from it', async () => {
-    const place = { read: () => chain, save: async () => ({ success: true, chain }) };
+    const place = { read: () => chain, bpm: () => 120, save: async () => ({ success: true, chain }) };
     expect(await fxCall('params', 'getPanelBusFxParams', [1], place)).toEqual({ name: 'web-shimmer-9 (not available in this version)', params: [] });
     expect(JSON.stringify(await fxCall('set', 'setPanelBusFxParam', [1, 0, 100], place))).toContain('There is no such knob on this effect');
     expect(JSON.stringify(await fxCall('load', 'loadPanelBusFx', ['web-shimmer-9'], place))).toContain('PLUGIN_NOT_FOUND');

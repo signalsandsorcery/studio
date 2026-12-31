@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "cantrips"
-version = "0.6.0"
-source = "git+https://github.com/signalsandsorcery/cantrips-audio-dsp.git?rev=7b56e3a5dd43ae0b6cbf5ff5623dccac33933b03#7b56e3a5dd43ae0b6cbf5ff5623dccac33933b03"
+version = "0.8.0"
+source = "git+https://github.com/signalsandsorcery/cantrips-audio-dsp.git?rev=64aee7aaff2bf5b3fd6fc68b833a4644659f6188#64aee7aaff2bf5b3fd6fc68b833a4644659f6188"
 dependencies = [
  "libm",
 ]

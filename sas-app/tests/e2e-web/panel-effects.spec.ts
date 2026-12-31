@@ -68,11 +68,11 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   await still(bus.getByTestId('bus-fx-add-button'));
   await bus.getByTestId('bus-fx-add-button').click();
-  await bus.getByTestId('bus-fx-pick-web-eq-3band').click();
-  await expect.poll(() => chain(page, sceneId)).toEqual(['web-eq-3band']);
+  await bus.getByTestId('bus-fx-pick-web-equalizer').click();
+  await expect.poll(() => chain(page, sceneId)).toEqual(['web-equalizer']);
   await bus.getByTestId('bus-fx-edit-0').click();
   const editor = page.getByTestId('web-fx-editor');
-  const low = editor.getByRole('slider', { name: 'Low' });
+  const low = editor.getByRole('slider', { name: 'Low', exact: true });
   await low.focus();
   await low.press('Home');
   await expect(editor).toContainText('-24 dB');
@@ -80,11 +80,11 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
   expect(cut).toBeLessThan(plain - heard);
 
   await bus.getByTestId('bus-fx-toggle-0').click();
-  await expect.poll(() => chain(page, sceneId)).toEqual(['web-eq-3band off']);
+  await expect.poll(() => chain(page, sceneId)).toEqual(['web-equalizer off']);
   expect(Math.abs((await loudest(page, sceneId)) - plain)).toBeLessThan(1.5);
 
   await step(page, 'undo');
-  expect(await chain(page, sceneId)).toEqual(['web-eq-3band']);
+  expect(await chain(page, sceneId)).toEqual(['web-equalizer']);
   expect(await loudest(page, sceneId)).toBeLessThan(plain - heard);
   // The knob's own step: the open editor follows it.
   await step(page, 'undo');
@@ -96,9 +96,9 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
 
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
-  expect(await chain(page, sceneId)).toEqual(['web-eq-3band']);
+  expect(await chain(page, sceneId)).toEqual(['web-equalizer']);
   await call(page, 'showPanelBusFxEditor', sceneId, 0);
-  await expect(page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Low' })).toHaveValue('-24');
+  await expect(page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Low', exact: true })).toHaveValue('-24');
 });
 
 test('panel effects: a reverb sounds on after the notes, and removing it stops that @web', async ({ page }) => {
@@ -107,10 +107,10 @@ test('panel effects: a reverb sounds on after the notes, and removing it stops t
   // Looking again for effects gives the same ones: a browser installs none.
   const offered = (await call(page, 'rescanAvailableFx')) as { pluginId: string }[];
   expect(offered.map((fx) => fx.pluginId).sort()).toEqual([
-    'web-chorus', 'web-compressor', 'web-delay', 'web-drive', 'web-eq-3band', 'web-filter', 'web-limiter', 'web-reverb', 'web-tremolo',
+    'web-chorus', 'web-compressor-2', 'web-delay', 'web-drive', 'web-equalizer', 'web-filter', 'web-limiter-2', 'web-reverb-2', 'web-tremolo',
   ]);
   const dry = quiet(await readings(page, sceneId));
-  expect(await call(page, 'loadPanelBusFx', sceneId, 'web-reverb')).toMatchObject({ index: 0, name: 'Reverb', enabled: true });
+  expect(await call(page, 'loadPanelBusFx', sceneId, 'web-reverb-2')).toMatchObject({ index: 0, name: 'Reverb', enabled: true });
   const wet = quiet(await readings(page, sceneId));
   expect(wet).toBeGreaterThan(dry + 12);
   await call(page, 'removePanelBusFx', sceneId, 0);

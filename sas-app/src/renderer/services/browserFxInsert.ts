@@ -2,7 +2,7 @@
 // the time of a change two, each with its own end. A path that sounds is never cut: it is faded out first. The sound's own
 // thread does not wait for the page, so a cut and the connection that takes its place can be a silent moment apart.
 //
-// Delay, chorus, filter, drive and tremolo are played by the rack (browserFxRack.ts). A node of the rack stays while
+// All but the four effects of older songs are played by the rack (browserFxRack.ts). A node of the rack stays while
 // knobs turn and while the effects around it change: built anew, a delay would lose its repeats at every turn.
 import { clockLag } from './browserFade';
 import { fxHeard, fxRackNode, fxRackReady, loadFxRack, tellFxMissing } from './browserFxRack';

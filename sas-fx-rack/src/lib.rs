@@ -46,7 +46,8 @@ fn rack<T>(rack: u32, f: impl FnOnce(&mut Rack, u32) -> T) -> Option<T> {
     .flatten()
 }
 
-/// Effect number `kind`: 0 delay, 1 chorus, 2 filter, 3 drive, 4 tremolo.
+/// Effect number `kind`: 0 delay, 1 chorus, 2 filter, 3 drive, 4 tremolo, 5 equalizer, 6 compressor, 7 limiter,
+/// 8 reverb, 9 duck. The duck listens to a second sound, which nothing here gives it: it then changes nothing.
 fn kind(kind: u32) -> Option<Kind> {
     Kind::ALL.get(kind as usize).copied()
 }
@@ -59,7 +60,7 @@ fn tidy(rack: &mut Rack) {
 }
 
 /// Starts the program for a sample rate in Hz, or starts it again: every rack is gone then. Returns false for a rate
-/// that is not within 8000 to 192000 Hz.
+/// that is not within 4000 to 768000 Hz.
 #[no_mangle]
 pub extern "C" fn fx_start(rate: u32) -> bool {
     if Rack::new(rate).is_err() {
@@ -158,6 +159,13 @@ pub extern "C" fn fx_get(rack: u32, at: u32, knob: u32) -> f32 {
         .unwrap_or(f32::NAN)
 }
 
+/// By how many frames a rack delays the sound: the sum over its effects, also those that are switched off. It changes
+/// only when an effect is put in or taken out. 0 if there is no such rack.
+#[no_mangle]
+pub extern "C" fn fx_latency(rack: u32) -> u32 {
+    self::rack(rack, |rack, _| rack.latency() as u32).unwrap_or(0)
+}
+
 /// Empties every effect of a rack, and lets every change that is on its way hold at once.
 #[no_mangle]
 pub extern "C" fn fx_reset(rack: u32) {
@@ -232,7 +240,7 @@ mod tests {
         assert_eq!((fx_rack_new(), fx_len(1)), (0, 0));
         assert!(!fx_insert(1, 0, 0) && !fx_set(1, 0, 0, 1.0));
         fx_process(1, 128);
-        assert!(!fx_start(7_999) && !fx_start(192_001));
+        assert!(!fx_start(3_999) && !fx_start(768_001));
         assert!(fx_buffer(0).is_null());
         assert!(fx_start(48_000));
         assert!(!fx_buffer(0).is_null() && !fx_buffer(1).is_null() && fx_buffer(2).is_null());
@@ -267,7 +275,7 @@ mod tests {
         assert!(fx_insert(rack, 1, 4) && fx_move(rack, 1, 0) && fx_bypass(rack, 0, true));
         assert!(fx_remove(rack, 1) && !fx_remove(rack, 1) && !fx_move(rack, 0, 1));
         assert_eq!(fx_len(rack), 1);
-        assert!(!fx_insert(rack, 0, 5), "there are five kinds");
+        assert!(!fx_insert(rack, 0, 10), "there are ten kinds");
         assert!(fx_get(rack, 0, 9).is_nan() && fx_get(rack, 3, 0).is_nan());
         fx_reset(rack);
         let (left, _) = through(rack, &click, &click);
@@ -324,10 +332,29 @@ mod tests {
     }
 
     #[test]
+    fn a_rack_is_as_late_as_its_limiters_also_while_they_are_off() {
+        assert!(fx_start(44_100));
+        let rack = fx_rack_new();
+        assert!(fx_insert(rack, 0, 0) && fx_insert(rack, 1, 6));
+        assert_eq!((fx_latency(rack), fx_latency(rack + 1)), (0, 0));
+        assert!(fx_insert(rack, 2, 7));
+        assert_eq!(fx_latency(rack), 221, "5 ms, a whole frame up");
+        assert!(fx_bypass(rack, 2, true));
+        assert_eq!(fx_latency(rack), 221);
+        // And that is where a click comes out.
+        let mut click = [0.0_f32; 512];
+        click[0] = 0.5;
+        fx_bypass(rack, 0, true);
+        fx_reset(rack);
+        let (left, _) = through(rack, &click, &click);
+        assert_eq!(left.iter().position(|x| x.abs() > 1e-3), Some(221));
+    }
+
+    #[test]
     fn the_knobs_of_each_kind_can_be_asked_for() {
         assert_eq!(
-            [0, 1, 2, 3, 4, 5].map(|kind| fx_knobs(kind)),
-            [5, 4, 5, 4, 4, 0]
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(|kind| fx_knobs(kind)),
+            [5, 4, 5, 4, 4, 7, 6, 2, 2, 3, 0]
         );
         // The delay's time: 1 to 3,000 ms, 375 at first, any number.
         assert_eq!(
@@ -340,7 +367,7 @@ mod tests {
             [0.0, 1.0, 0.0, 1.0]
         );
         assert!(
-            fx_knob(0, 5, 0).is_nan() && fx_knob(5, 0, 0).is_nan() && fx_knob(0, 0, 4).is_nan()
+            fx_knob(0, 5, 0).is_nan() && fx_knob(10, 0, 0).is_nan() && fx_knob(0, 0, 4).is_nan()
         );
     }
 }

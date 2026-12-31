@@ -63,7 +63,7 @@ test('the strip of a group with ducking, motion and five effects: no control lie
   await panel.getByRole('button', { name: /^add\b/i }).first().click();
   await panel.getByTestId('bus-fx-add-button').click();
   for (const slot of [0, 1, 2, 3, 4]) {
-    await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
+    await panel.getByTestId('bus-fx-pick-web-equalizer').click();
     await expect(panel.getByTestId(`bus-fx-edit-${slot}`)).toBeVisible();
   }
   const covered = () => panel.getByTestId('panel-master-strip').evaluate((strip) => {

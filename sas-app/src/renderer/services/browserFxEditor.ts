@@ -7,6 +7,10 @@ export interface FxEditorTarget {
   read: () => PanelFx | null;
   /** Save one value. False when it could not be saved. */
   set: (key: string, value: number, step?: string) => Promise<boolean>;
+  /** Put the effect that took this one's place here, as one step. False when it could not be saved. */
+  renew: () => Promise<boolean>;
+  /** The song's tempo now, for a time that keeps to it. */
+  bpm: () => number;
 }
 
 let open: FxEditorTarget | null = null;

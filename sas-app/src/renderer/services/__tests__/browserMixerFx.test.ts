@@ -68,6 +68,23 @@ describe('tracks beside a compressor', () => {
   });
 });
 
+describe('a delay that keeps to a note length', () => {
+  afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+
+  it('is given its time again when the tempo changes, on a track and on a panel', () => {
+    const delay = addPanelFx([], 'web-delay') as PanelFx[];
+    const { mix } = mixer({ a: { pluginId: 'p', fx: delay } }, { p: { fx: delay } });
+    const set = jest.spyOn(BrowserFxInsert.prototype, 'set').mockImplementation(() => undefined);
+    mix.setTempo(90);
+    const times = set.mock.calls.map(([fx]) => fx[0]?.params.timeMs);
+    expect(times.length).toBeGreaterThan(1);
+    expect(new Set(times)).toEqual(new Set([500]));
+    set.mockClear();
+    mix.setTempo(90);
+    expect(set).not.toHaveBeenCalled();
+  });
+});
+
 describe('an effect that comes or goes while the track sounds', () => {
   afterEach(() => { Node.changed = () => undefined; jest.useRealTimers(); });
 

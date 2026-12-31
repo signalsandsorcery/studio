@@ -23,6 +23,10 @@ export interface FxParam {
   choices?: readonly string[];
   /** A slider gives equal room to each doubling: for a frequency. */
   scale?: 'log';
+  /** The page's own knob, which the rack does not have: it is worked out before the rack is told (`fxAtTempo`). */
+  own?: true;
+  /** What an effect has that was saved before there was this knob, so that a saved song sounds as it did. */
+  absent?: number;
 }
 
 export interface WebFxSpec {
@@ -35,6 +39,13 @@ export interface WebFxSpec {
    * knobs in the rack's order, each with the rack's range and start, in the rack's unit.
    */
   rack?: number;
+  /** By how many ms the rack's effect is late, switched on or off (the pin's `late` is measured from the module). */
+  lateMs?: number;
+  /**
+   * The effect that took this one's place. This one is played as ever in a song that has it, and is not offered any
+   * more: the two do not sound alike, so a song moves to the new one only when its owner says so (`renewPanelFx`).
+   */
+  newer?: string;
 }
 
 const param = (key: string, label: string, unit: string, min: number, max: number, step: number, initial: number): FxParam =>
@@ -44,9 +55,20 @@ const choice = (key: string, label: string, choices: readonly string[]): FxParam
 const hertz = (key: string, label: string, min: number, max: number, initial: number): FxParam =>
   ({ key, label, unit: 'Hz', min, max, step: 1, initial, scale: 'log' });
 
+/** The lengths a delay can keep to, each in quarter notes. The order is saved in songs: a new one goes to the end. */
+export const NOTE_LENGTHS: readonly (readonly [name: string, quarters: number])[] = [
+  ['1/1', 4], ['1/2', 2], ['1/2 dotted', 3], ['1/2 triplet', 4 / 3], ['1/4', 1], ['1/4 dotted', 1.5], ['1/4 triplet', 2 / 3],
+  ['1/8', 0.5], ['1/8 dotted', 0.75], ['1/8 triplet', 1 / 3], ['1/16', 0.25], ['1/16 dotted', 0.375], ['1/16 triplet', 1 / 6], ['1/32', 0.125],
+];
+/** 0 is a time in ms; each other number is one of the lengths. A new delay starts at a dotted eighth. */
+const LENGTH: FxParam = {
+  ...choice('length', 'Length', ['Free (ms)', ...NOTE_LENGTHS.map(([name]) => name)]),
+  initial: 1 + NOTE_LENGTHS.findIndex(([name]) => name === '1/8 dotted'), absent: 0, own: true,
+};
+
 export const WEB_FX: readonly WebFxSpec[] = [
   {
-    pluginId: 'web-eq-3band', name: '3-Band EQ', category: 'eq',
+    pluginId: 'web-eq-3band', name: '3-Band EQ', category: 'eq', newer: 'web-equalizer',
     params: [
       param('lowGainDb', 'Low', 'dB', -24, 24, 0.5, 0),
       param('midGainDb', 'Mid', 'dB', -24, 24, 0.5, 0),
@@ -54,7 +76,7 @@ export const WEB_FX: readonly WebFxSpec[] = [
     ],
   },
   {
-    pluginId: 'web-compressor', name: 'Compressor', category: 'dynamics',
+    pluginId: 'web-compressor', name: 'Compressor', category: 'dynamics', newer: 'web-compressor-2',
     params: [
       param('thresholdDb', 'Threshold', 'dB', -60, 0, 1, -18),
       param('ratio', 'Ratio', ': 1', 1, 20, 0.5, 4),
@@ -63,14 +85,14 @@ export const WEB_FX: readonly WebFxSpec[] = [
     ],
   },
   {
-    pluginId: 'web-limiter', name: 'Limiter', category: 'dynamics',
+    pluginId: 'web-limiter', name: 'Limiter', category: 'dynamics', newer: 'web-limiter-2',
     params: [param('ceilingDb', 'Ceiling', 'dB', -24, 0, 0.5, -1), param('releaseMs', 'Release', 'ms', 10, 1000, 10, 60)],
   },
   {
-    pluginId: 'web-reverb', name: 'Reverb', category: 'reverb',
+    pluginId: 'web-reverb', name: 'Reverb', category: 'reverb', newer: 'web-reverb-2',
     params: [param('mix', 'Mix', '', 0, 1, 0.01, 0.15), param('decaySec', 'Decay', 's', 0.1, 8, 0.1, 1.4)],
   },
-  // The five below are played by the rack. Their numbers are new and not yet judged by ear.
+  // All below are played by the rack. Their numbers are new and not yet judged by ear.
   {
     pluginId: 'web-delay', name: 'Delay', category: 'delay', rack: 0,
     params: [
@@ -79,6 +101,7 @@ export const WEB_FX: readonly WebFxSpec[] = [
       param('damping', 'Damping', '', 0, 0.99, 0.01, 0.2),
       param('mix', 'Mix', '', 0, 1, 0.01, 0.3),
       choice('pingPong', 'Ping-pong', ['Off', 'On']),
+      LENGTH,
     ],
   },
   {
@@ -118,6 +141,37 @@ export const WEB_FX: readonly WebFxSpec[] = [
       param('pan', 'Pan', '', 0, 1, 0.01, 0),
     ],
   },
+  {
+    pluginId: 'web-equalizer', name: 'Equalizer', category: 'eq', rack: 5,
+    params: [
+      param('lowGainDb', 'Low', 'dB', -24, 24, 0.5, 0),
+      param('midGainDb', 'Mid', 'dB', -24, 24, 0.5, 0),
+      param('highGainDb', 'High', 'dB', -24, 24, 0.5, 0),
+      hertz('lowHz', 'Low at', 20, 20000, 120),
+      hertz('midHz', 'Mid at', 20, 20000, 1000),
+      param('midQ', 'Mid width', 'Q', 0.1, 20, 0.1, 1),
+      hertz('highHz', 'High at', 20, 20000, 6000),
+    ],
+  },
+  {
+    pluginId: 'web-compressor-2', name: 'Compressor', category: 'dynamics', rack: 6,
+    params: [
+      param('thresholdDb', 'Threshold', 'dB', -60, 0, 1, -18),
+      param('ratio', 'Ratio', ': 1', 1, 20, 0.5, 4),
+      param('attackMs', 'Attack', 'ms', 0, 200, 1, 10),
+      param('releaseMs', 'Release', 'ms', 10, 1000, 10, 120),
+      param('kneeDb', 'Knee', 'dB', 0, 24, 0.5, 12),
+      param('gainDb', 'Gain', 'dB', -24, 24, 0.5, 0),
+    ],
+  },
+  {
+    pluginId: 'web-limiter-2', name: 'Limiter', category: 'dynamics', rack: 7, lateMs: 5,
+    params: [param('ceilingDb', 'Ceiling', 'dB', -24, 0, 0.5, -1), param('releaseMs', 'Release', 'ms', 10, 1000, 10, 60)],
+  },
+  {
+    pluginId: 'web-reverb-2', name: 'Reverb', category: 'reverb', rack: 8,
+    params: [param('mix', 'Mix', '', 0, 1, 0.01, 0.15), param('decaySec', 'Decay', 's', 0.1, 8, 0.1, 1.4)],
+  },
 ];
 
 /** More than anyone chains by hand; a damaged or hostile file cannot ask for thousands of nodes. */
@@ -126,7 +180,7 @@ export const MAX_PANEL_FX = 16;
 export const webFxSpec = (pluginId: unknown): WebFxSpec | undefined => WEB_FX.find((fx) => fx.pluginId === pluginId);
 
 const within = (p: FxParam, raw: unknown): number => {
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return p.initial;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return p.absent ?? p.initial;
   const held = Math.min(p.max, Math.max(p.min, raw));
   return p.choices ? Math.round(held) : held;
 };
@@ -171,8 +225,19 @@ const at = (chain: readonly PanelFx[], index: unknown): index is number =>
 
 /** Only an effect this version has can be added. */
 export function addPanelFx(chain: readonly PanelFx[], pluginId: unknown): PanelFx[] | null {
-  const fx = webFxSpec(pluginId) ? toPanelFx({ pluginId }) : null;
+  const spec = webFxSpec(pluginId);
+  const fx = spec ? toPanelFx({ pluginId, params: Object.fromEntries(spec.params.map((p) => [p.key, p.initial])) }) : null;
   return fx && chain.length < MAX_PANEL_FX ? [...chain, fx] : null;
+}
+
+/** The effect that took this one's place, with what was set on the knobs both have. Its other knobs are where they start. */
+export function renewPanelFx(chain: readonly PanelFx[], index: unknown): PanelFx[] | null {
+  if (!at(chain, index)) return null;
+  const held = chain[index];
+  const next = webFxSpec(webFxSpec(held.pluginId)?.newer);
+  if (!next) return null;
+  const params = Object.fromEntries(next.params.map((p) => [p.key, within(p, held.params[p.key] ?? p.initial)]));
+  return chain.map((fx, i) => (i === index ? { pluginId: next.pluginId, enabled: held.enabled, params } : fx));
 }
 
 export function removePanelFx(chain: readonly PanelFx[], index: unknown): PanelFx[] | null {
@@ -195,7 +260,9 @@ export function setPanelFxParam(chain: readonly PanelFx[], index: unknown, key: 
   if (!at(chain, index) || typeof value !== 'number' || !Number.isFinite(value)) return null;
   const p = webFxSpec(chain[index].pluginId)?.params.find((one) => one.key === key);
   if (!p) return null;
-  return chain.map((fx, i) => (i === index ? { ...fx, params: { ...fx.params, [p.key]: within(p, value) } } : fx));
+  // A time in ms is meant as one: the delay no longer keeps to a note length.
+  const free: Record<string, number> = p.key === 'timeMs' && webFxSpec(chain[index].pluginId)?.params.includes(LENGTH) ? { length: 0 } : {};
+  return chain.map((fx, i) => (i === index ? { ...fx, params: { ...fx.params, ...free, [p.key]: within(p, value) } } : fx));
 }
 
 /**
@@ -229,16 +296,39 @@ export interface RackFx { kind: number; bypass: boolean; values: number[] }
 export function toRackFx(fx: PanelFx): RackFx | null {
   const spec = webFxSpec(fx.pluginId);
   if (spec?.rack === undefined) return null;
-  return { kind: spec.rack, bypass: !fx.enabled, values: spec.params.map((p) => within(p, fx.params[p.key])) };
+  return { kind: spec.rack, bypass: !fx.enabled, values: spec.params.filter((p) => !p.own).map((p) => within(p, fx.params[p.key])) };
 }
+
+/** The time of a delay in ms at this tempo, and whether it is as long as it should be: the longest it can hold is 3 s. */
+export function delayTime(fx: PanelFx, bpm: number): { ms: number; whole: boolean } | null {
+  const spec = webFxSpec(fx.pluginId);
+  const time = spec?.params.find((p) => p.key === 'timeMs');
+  if (!time || !spec?.params.includes(LENGTH)) return null;
+  const quarters = NOTE_LENGTHS[within(LENGTH, fx.params.length) - 1]?.[1];
+  if (quarters === undefined || !(bpm > 0)) return { ms: within(time, fx.params.timeMs), whole: true };
+  const asked = (60_000 / bpm) * quarters;
+  const ms = within(time, asked);
+  return { ms, whole: ms === asked };
+}
+
+/** A chain as it is played at this tempo: a delay that keeps to a note length has its time in ms. */
+export const fxAtTempo = (chain: readonly PanelFx[], bpm: number): PanelFx[] => chain.map((fx) => {
+  const time = delayTime(fx, bpm);
+  return time ? { ...fx, params: { ...fx.params, timeMs: time.ms, length: 0 } } : fx;
+});
 
 /** The effects a panel can add, as its picker lists them. */
 export const availableWebFx = (): { pluginId: string; name: string; manufacturer: string; type: 'internal'; category: string }[] =>
-  WEB_FX.map(({ pluginId, name, category }) => ({ pluginId, name, manufacturer: 'Built in', type: 'internal', category }));
+  WEB_FX.filter((fx) => !fx.newer).map(({ pluginId, name, category }) => ({ pluginId, name, manufacturer: 'Built in', type: 'internal', category }));
 
-/** A browser's compressor looks 6 ms ahead, so it delays what passes through it; a limiter here is one too. */
+/**
+ * By how many seconds a chain is late. A browser's compressor looks 6 ms ahead, so it delays what passes through it, and
+ * the browser's limiter is one too: only while they are switched on. The rack's limiter keeps its time when it is off.
+ */
 const LOOKAHEAD_SECONDS = 0.006;
 export function panelFxLatency(chain: readonly PanelFx[], sampleRate: number): number {
   const one = Math.floor(LOOKAHEAD_SECONDS * sampleRate) / sampleRate;
-  return one * chain.filter((fx) => fx.enabled && (fx.pluginId === 'web-compressor' || fx.pluginId === 'web-limiter')).length;
+  const rack = (fx: PanelFx): number => Math.ceil(((webFxSpec(fx.pluginId)?.lateMs ?? 0) * sampleRate) / 1000) / sampleRate;
+  return chain.reduce((late, fx) =>
+    late + rack(fx) + (fx.enabled && (fx.pluginId === 'web-compressor' || fx.pluginId === 'web-limiter') ? one : 0), 0);
 }

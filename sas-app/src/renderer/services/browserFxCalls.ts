@@ -3,7 +3,7 @@
 import { PLUGIN_ERROR_IPC_KEY, type PluginErrorIpcEnvelope } from '../../shared/plugin-error-ipc';
 import { showFxEditor } from './browserFxEditor';
 import {
-  addPanelFx, enablePanelFx, MAX_PANEL_FX, movePanelFx, panelFxEntries, panelFxParams, removePanelFx, setPanelFxParam, webFxSpec, type PanelFx,
+  addPanelFx, enablePanelFx, MAX_PANEL_FX, movePanelFx, panelFxEntries, panelFxParams, removePanelFx, renewPanelFx, setPanelFxParam, webFxSpec, type PanelFx,
 } from './browserPanelFx';
 
 export type FxEdit = 'load' | 'remove' | 'enable' | 'move' | 'edit' | 'params' | 'set';
@@ -28,6 +28,8 @@ export type FxChange = (chain: PanelFx[]) => PanelFx[] | null;
 export interface FxChainPlace {
   /** The chain as it is saved now, or null when its scene or track is gone or another project is open. */
   read: () => PanelFx[] | null;
+  /** The song's tempo now. */
+  bpm: () => number;
   /**
    * Change the chain as one Undo step. `change` gets the chain when its turn to save comes, so two edits made at once are
    * both kept. Values with one `drag` that follow each other quickly, or in one press, join. Answers the saved chain, or
@@ -55,18 +57,26 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
   if (edit === 'edit') {
     const shown = typeof index === 'number' ? chain[index] : undefined;
     if (typeof index !== 'number' || !shown) return noFx;
+    let id = shown.pluginId;
     const read = (): PanelFx | null => {
       const fx = place.read()?.[index];
-      return fx?.pluginId === shown.pluginId ? fx : null;
+      // Undo puts the older effect back under open controls, and Redo the newer one.
+      if (fx && fx.pluginId !== id && (webFxSpec(fx.pluginId)?.newer === id || webFxSpec(id)?.newer === fx.pluginId)) id = fx.pluginId;
+      return fx?.pluginId === id ? fx : null;
     };
     showFxEditor({
       read,
       set: async (key, value, press) => {
         const saved = await place.save(
-          (now) => (now[index]?.pluginId === shown.pluginId ? setPanelFxParam(now, index, key, value) : null),
+          (now) => (now[index]?.pluginId === id ? setPanelFxParam(now, index, key, value) : null),
           'Change effect', `${index}\u0000${key}`, press);
         return saved.success && Boolean(saved.chain);
       },
+      renew: async () => {
+        const saved = await place.save((now) => (now[index]?.pluginId === id ? renewPanelFx(now, index) : null), 'Use the new effect');
+        return saved.success && Boolean(saved.chain);
+      },
+      bpm: place.bpm,
     });
     return { success: true };
   }

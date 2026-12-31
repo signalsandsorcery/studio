@@ -163,7 +163,7 @@ for (const [width, height] of [[320, 720], [430, 800]] as const) {
     const cut = (list: Locator) => list.locator('button span:first-child').evaluateAll(names => names.filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent));
     expect(await cut(picker), 'names one can read').toEqual([]);
 
-    await panel.getByTestId('bus-fx-pick-web-eq-3band').click();
+    await panel.getByTestId('bus-fx-pick-web-equalizer').click();
     await panel.getByTestId('bus-fx-edit-0').click();
     const [over, play] = [await box(page.getByTestId('web-fx-editor')), await box(page.getByTestId('deck-play-button'))];
     expect(over.y + over.height, 'above Play').toBeLessThanOrEqual(play.y);

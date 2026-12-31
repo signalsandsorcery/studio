@@ -7,7 +7,7 @@ import type { PanelFx } from '../../services/browserPanelFx';
 
 function open(fx: PanelFx): void {
   render(<WebFxEditor />);
-  act(() => showFxEditor({ read: () => fx, set: async () => false }));
+  act(() => showFxEditor({ read: () => fx, set: async () => false, renew: async () => false, bpm: () => 120 }));
 }
 afterEach(() => act(() => showFxEditor(null)));
 

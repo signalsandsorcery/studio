@@ -10,7 +10,7 @@ import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
 import { loadFxRack } from './browserFxRack';
-import { panelFxLatency, toRackFx, type PanelFx } from './browserPanelFx';
+import { fxAtTempo, panelFxLatency, toRackFx, type PanelFx } from './browserPanelFx';
 import type { BusClock, BusShape } from './browserBusShape';
 import { BUS_SHAPE_WORKLET } from './browserWorklets';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
@@ -183,10 +183,18 @@ export class BrowserMixer {
   }
 
   private building = false;
+  private bpm = 120;
   /** Make a whole mix at once. Its effects are built one time, at the end, so none fades in at the start of a file. */
   build(make: () => void): void {
     this.building = true;
     try { make(); } finally { this.building = false; }
+    this.applyFx();
+  }
+
+  /** A delay that keeps to a note length follows the song's tempo. */
+  setTempo(bpm: number): void {
+    if (this.bpm === bpm) return;
+    this.bpm = bpm;
     this.applyFx();
   }
 
@@ -221,9 +229,9 @@ export class BrowserMixer {
     const longest = this.needs();
     for (const { id, insert } of this.inserts.values()) {
       const { pluginId = '', fx = [] } = this.trackFx.get(id) ?? {};
-      insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
+      insert.set(fxAtTempo(fx, this.bpm), (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
     }
-    for (const [id, bus] of this.buses) bus.insert.set(busFx(id), longest - upTo(id));
+    for (const [id, bus] of this.buses) bus.insert.set(fxAtTempo(busFx(id), this.bpm), longest - upTo(id));
     this.lag = Math.round(longest * rate);
     this.trackLags = new Map([...slowest].map(([id, seconds]) => [id, Math.round(seconds * rate)]));
     this.sendClock();
@@ -277,7 +285,7 @@ export class BrowserMixer {
   }
 
   /**
-   * When the effects that a program of their own plays (delay, chorus, filter, drive, tremolo) are in the sound, or
+   * When the effects that a program of their own plays (all but the four of older songs) are in the sound, or
    * cannot be (false): before a mix is made into a file. A mix without them waits for nothing.
    */
   async effectsReady(): Promise<boolean> {

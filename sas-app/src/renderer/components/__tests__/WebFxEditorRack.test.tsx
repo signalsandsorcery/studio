@@ -3,19 +3,24 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { WebFxEditor } from '../WebFxEditor';
 import { showFxEditor } from '../../services/browserFxEditor';
-import { addPanelFx, setPanelFxParam, type PanelFx } from '../../services/browserPanelFx';
+import { addPanelFx, renewPanelFx, setPanelFxParam, type PanelFx } from '../../services/browserPanelFx';
 
-function open(first: PanelFx) {
+function open(first: PanelFx, tempo = { bpm: 120 }) {
   let fx = first;
   const sets: Array<[string, number]> = [];
   render(<WebFxEditor />);
   act(() => showFxEditor({
-    read: () => fx,
+    read: () => ({ ...fx }),
     set: async (key, value) => {
       sets.push([key, value]);
       fx = (setPanelFxParam([fx], 0, key, value) ?? [fx])[0];
       return true;
     },
+    renew: async () => {
+      fx = (renewPanelFx([fx], 0) ?? [fx])[0];
+      return true;
+    },
+    bpm: () => tempo.bpm,
   }));
   return { sets, now: () => fx };
 }
@@ -54,9 +59,45 @@ it('gives each doubling of a frequency the same room, and saves whole hertz', as
 });
 
 it('leaves an amount and a value with a unit as they were shown before', () => {
-  open(one('web-delay'));
+  open({ ...one('web-delay'), params: { ...one('web-delay').params, length: 0 } });
   expect(row('Time')).toContain('375 ms');
   expect(row('Feedback')).toContain('35%');
   expect([slider('Time').min, slider('Time').max, slider('Time').step]).toEqual(['1', '3000', '1']);
   expect(row('Ping-pong')).toContain('Off');
+});
+
+describe('a delay that keeps to a note length', () => {
+  const length = (): HTMLSelectElement => screen.getByRole('combobox', { name: 'Length' }) as HTMLSelectElement;
+  const time = (): string => screen.getByTestId('web-fx-time').textContent ?? '';
+
+  it('is a dotted eighth at first, says how long that is now, and has a time to set only when it is free', async () => {
+    const tempo = { bpm: 120 };
+    const { sets } = open(one('web-delay'), tempo);
+    expect(length().selectedOptions[0].textContent).toBe('1/8 dotted');
+    expect(time()).toBe('375 ms');
+    expect(screen.queryByRole('slider', { name: 'Time' })).toBeNull();
+    tempo.bpm = 90;
+    act(() => { window.dispatchEvent(new CustomEvent('edit:undo-changed')); });
+    expect(time()).toBe('500 ms');
+    await act(async () => { fireEvent.change(length(), { target: { value: '5' } }); });
+    expect(sets).toEqual([['length', 5]]);
+    expect(time()).toBe('667 ms');
+    await act(async () => { fireEvent.change(length(), { target: { value: '0' } }); });
+    expect(time()).toBe('');
+    expect(slider('Time').value).toBe('375');
+  });
+
+  it('says when the length is more than it can hold', () => {
+    open({ ...one('web-delay'), params: { ...one('web-delay').params, length: 1 } }, { bpm: 60 });
+    expect(time()).toBe('3000 ms (longest)');
+  });
+});
+
+it('offers the new effect in the place of an older one, and then shows its knobs', async () => {
+  const { now } = open({ pluginId: 'web-compressor', enabled: true, params: { thresholdDb: -30, ratio: 8, attackMs: 5, releaseMs: 200 } });
+  expect(screen.queryByRole('slider', { name: 'Knee' })).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByTestId('web-fx-renew')); });
+  expect(now()).toEqual({ pluginId: 'web-compressor-2', enabled: true, params: { thresholdDb: -30, ratio: 8, attackMs: 5, releaseMs: 200, kneeDb: 12, gainDb: 0 } });
+  expect(slider('Knee').value).toBe('12');
+  expect(screen.queryByTestId('web-fx-renew')).toBeNull();
 });

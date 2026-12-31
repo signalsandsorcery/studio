@@ -1445,6 +1445,7 @@ export class BrowserAudioEngine {
     if (isTempoInRange(nextBpm)) {
       const changed = this.bpm !== nextBpm;
       this.bpm = nextBpm;
+      this.mixer.setTempo(nextBpm);
       if (changed && this.animations.length > 0) {
         // A fade is so many bars long, and its curve is in seconds.
         const faded = this.animated(new Map(Array.from(this.tracks.keys(), (id) => [id, {}])));

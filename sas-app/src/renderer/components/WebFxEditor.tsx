@@ -1,7 +1,7 @@
 /** Web: the controls of one built-in effect, opened by its name in a panel's strip. */
 import React, { useEffect, useRef, useState } from 'react';
 import { onFxEditor, openFxEditor, showFxEditor, type FxEditorTarget } from '../services/browserFxEditor';
-import { FX_NOT_AVAILABLE, webFxSpec, type FxParam, type PanelFx } from '../services/browserPanelFx';
+import { delayTime, FX_NOT_AVAILABLE, webFxSpec, type FxParam, type PanelFx } from '../services/browserPanelFx';
 import { sliderStep } from '../services/slider-press';
 
 const close = (): void => showFxEditor(null);
@@ -53,14 +53,38 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
     setFx({ ...fx, params: { ...fx.params, [key]: value } });
     if (!(await target.set(key, value, sliderStep(`fx\u0000${key}`)))) setFx(target.read());
   };
+  const renew = async (): Promise<void> => { if (await target.renew()) setFx(target.read()); };
+  const time = delayTime(fx, target.bpm());
+  const synced = time !== null && Boolean(fx.params.length);
+  // The page's own knobs stand before those of the rack. A delay that keeps to a note length has no time to set.
+  const knobs = [...spec.params.filter((p) => p.own), ...spec.params.filter((p) => !p.own && !(synced && p.key === 'timeMs'))];
   return (
     <div ref={box} role="dialog" aria-label={spec.name} tabIndex={-1} data-testid="web-fx-editor" onKeyDown={onKeyDown} className={BOX}>
       <div className="flex items-center justify-between pb-1.5 mb-1 border-b border-sas-border/70">
         <span className="font-display tracking-wide text-sm text-sas-text">{spec.name}</span>
         <button type="button" onClick={close} aria-label="Close" className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 flex items-center justify-center rounded border border-sas-border/60 text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors">✕</button>
       </div>
-      {spec.params.map((p) => {
+      {spec.newer && (
+        <div className="mb-1 pb-1.5 border-b border-sas-border/70 text-sas-muted" data-testid="web-fx-newer">
+          <p>This song has the older one. The new one sounds different; Undo brings this one back.</p>
+          <button type="button" onClick={() => void renew()} data-testid="web-fx-renew"
+            className="mt-1 min-h-[36px] sm:min-h-0 px-2 py-1 rounded border border-sas-border/60 text-sas-text hover:bg-sas-panel-alt transition-colors">Use the new one</button>
+        </div>
+      )}
+      {knobs.map((p) => {
         const value = fx.params[p.key] ?? p.initial;
+        if (p.own && p.choices) return (
+          <label key={p.key} className="mt-1 flex items-center gap-2 min-h-[36px] sm:min-h-0">
+            <span className="w-16 text-sas-muted">{p.label}</span>
+            <select aria-label={p.label} value={value} onChange={(e) => void change(p.key, Number(e.target.value))}
+              className="flex-1 min-h-[36px] sm:min-h-0 px-1 py-0.5 rounded-sm border border-sas-border bg-sas-panel-alt text-sas-text">
+              {p.choices.map((name, number) => <option key={name} value={number}>{name}</option>)}
+            </select>
+            <span className="w-14 text-right tabular-nums" data-testid="web-fx-time">
+              {synced && time ? `${Math.round(time.ms)} ms${time.whole ? '' : ' (longest)'}` : ''}
+            </span>
+          </label>
+        );
         return (
           <label key={p.key} className="mt-1 flex items-center gap-2 min-h-[36px] sm:min-h-0">
             <span className="w-16 text-sas-muted">{p.label}</span>

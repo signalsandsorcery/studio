@@ -1890,6 +1890,7 @@ function createBrowserElectronAPI() {
     const pid = currentId();
     return edits ? fxCall(edits, method, args.slice(1), {
       read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
+      bpm: () => audioEngine.getState().bpm,
       save: async (edited, words, dragged, press) => {
         let chain: PanelFx[] | null = null;
         const saved = await change(() => {
@@ -1990,7 +1991,7 @@ function createBrowserElectronAPI() {
       return { builtIn: [], externalCopied: copied.length, externalMissing: [] };
     }
     const edits = TRACK_FX_CALLS.get(method);
-    return edits ? fxCall(edits, method, args.slice(1), { read, save }) : { success: false, error: 'Unknown track effect call' };
+    return edits ? fxCall(edits, method, args.slice(1), { read, save, bpm: () => audioEngine.getState().bpm }) : { success: false, error: 'Unknown track effect call' };
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {

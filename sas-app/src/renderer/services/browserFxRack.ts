@@ -1,4 +1,4 @@
-// Delay, chorus, filter, drive and tremolo are not Web Audio's own nodes: a small program plays them (WebAssembly,
+// The effects of Studio on the Web are not Web Audio's own nodes: a small program plays them (WebAssembly,
 // built from ../../../../sas-fx-rack), inside the sound's own thread (public/fx-rack/worklet.js). This file brings the
 // program to an audio context and makes its nodes.
 //
@@ -133,7 +133,7 @@ export function tellFxMissing(): void {
   if (told) return;
   told = true;
   window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: {
-    pluginId: 'studio', type: 'warning', title: 'Delay, Chorus, Filter, Drive and Tremolo are not heard',
+    pluginId: 'studio', type: 'warning', title: 'Some effects are not heard',
     message: 'This part of Studio could not be loaded. Check your internet connection: they come back when you change an effect.',
   } }));
 }

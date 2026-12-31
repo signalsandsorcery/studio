@@ -215,12 +215,12 @@ it('makes a node for both sides with the effects it is given', () => {
   });
 });
 
-it('tells the musician once that the five effects are not heard, and again after they were', async () => {
+it('tells the musician once that effects are not heard, and again after they were', async () => {
   FakeNode.answer = { problem: 'there is no room for one more chain of effects' };
   rack.fxRackNode(as(context()), []);
   rack.fxRackNode(as(context()), []);
   await jest.advanceTimersByTimeAsync(20);
-  expect(toasts.map(({ title }) => title)).toEqual(['Delay, Chorus, Filter, Drive and Tremolo are not heard']);
+  expect(toasts.map(({ title }) => title)).toEqual(['Some effects are not heard']);
   rack.tellFxMissing();
   expect(toasts).toHaveLength(1);
   rack.fxHeard();

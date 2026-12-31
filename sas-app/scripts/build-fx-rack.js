@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds the effects of the Web app that Web Audio has no node for (delay, chorus, filter, drive, tremolo):
+ * Builds the effects of the Web app (delay, equalizer, compressor, reverb and the others):
  * ../sas-fx-rack as WebAssembly, into public/fx-rack/, where the browser build picks it up. It goes the way of the loop
  * engine (build-loop-web.js): the module is never committed. src/renderer/services/browserFxRack.pin.json names the
  * source tree and the compiler it is built from, the SHA-256 of the published module, and the knobs of each effect as
@@ -62,10 +62,17 @@ built.knobs = [];
 for (let kind = 0; fx.fx_knobs(kind) > 0; kind += 1) {
   built.knobs.push(Array.from({ length: fx.fx_knobs(kind) }, (_, knob) => [0, 1, 2, 3].map((fact) => fx.fx_knob(kind, knob, fact))));
 }
+// By how many frames each effect is late, at two rates: the page makes the paths beside it wait as long.
+built.late = Object.fromEntries([44_100, 48_000].map((rate) => [rate, built.knobs.map((_, kind) => {
+  fx.fx_start(rate);
+  const rack = fx.fx_rack_new();
+  fx.fx_insert(rack, 0, kind);
+  return fx.fx_latency(rack);
+})]));
 
 if (write) fs.writeFileSync(pinFile, `${JSON.stringify(built, null, 2)}\n`);
 const pin = JSON.parse(fs.readFileSync(pinFile, 'utf8'));
-for (const key of ['source', 'rustc', 'knobs']) {
+for (const key of ['source', 'rustc', 'knobs', 'late']) {
   if (JSON.stringify(pin[key]) !== JSON.stringify(built[key])) {
     throw new Error(`${key} is ${JSON.stringify(built[key])}, the pin says ${JSON.stringify(pin[key])}; run with --pin after a deliberate change`);
   }

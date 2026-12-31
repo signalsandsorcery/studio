@@ -1,7 +1,7 @@
 [package]
 name = "sas-fx-rack"
 version = "0.1.0"
-description = "The Web app's delay, chorus, filter, drive and tremolo: Cantrips' rack of effects behind plain functions for an AudioWorklet"
+description = "The Web app's effects: Cantrips' rack of effects behind plain functions for an AudioWorklet"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The effects, at one revision of Cantrips' main.
-cantrips = { git = "https://github.com/signalsandsorcery/cantrips-audio-dsp.git", rev = "7b56e3a5dd43ae0b6cbf5ff5623dccac33933b03" }
+cantrips = { git = "https://github.com/signalsandsorcery/cantrips-audio-dsp.git", rev = "64aee7aaff2bf5b3fd6fc68b833a4644659f6188" }
 
 [profile.release]
 lto = "thin"

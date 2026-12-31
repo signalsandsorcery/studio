@@ -9,6 +9,7 @@ function place(first: PanelFx[]): FxChainPlace & { chain: () => PanelFx[] } {
   return {
     chain: () => chain,
     read: () => chain,
+    bpm: () => 96,
     save: (change) => {
       const mine = turn.then(() => new Promise((done) => { setTimeout(done, 5); })).then(() => {
         const next = change(chain);
@@ -46,5 +47,22 @@ describe('effect edits made at once', () => {
     const open = openFxEditor();
     const [, set] = await Promise.all([fxCall('remove', 'removePanelBusFx', [0], at), open?.set('lowGainDb', -24)]);
     expect([set, at.chain()]).toEqual([false, []]);
+  });
+
+  it('puts the new effect in the place of an older one under open controls, which stay open through Undo', async () => {
+    const at = place([...eq, ...eq]);
+    await fxCall('edit', 'showPanelBusFxEditor', [1], at);
+    const editor = openFxEditor()!;
+    expect(editor.bpm()).toBe(96);
+    expect(await editor.renew()).toBe(true);
+    expect(at.chain().map((fx) => fx.pluginId)).toEqual(['web-eq-3band', 'web-equalizer']);
+    expect(editor.read()?.pluginId).toBe('web-equalizer');
+    expect(await editor.set('midHz', 500)).toBe(true);
+    expect(at.chain()[1].params.midHz).toBe(500);
+    expect(await editor.renew()).toBe(false);
+    await at.save(() => [...eq, ...eq], 'Undo'); // as Undo does
+    expect(editor.read()?.pluginId).toBe('web-eq-3band');
+    await at.save(() => [eq[0], (addPanelFx([], 'web-drive') as PanelFx[])[0]], 'Undo');
+    expect(editor.read()).toBeNull();
   });
 });

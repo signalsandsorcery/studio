@@ -14,7 +14,7 @@ import { startArrangement, still } from './helpers/studio-harness';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
 const RATE = 48000;
-const NOT_HEARD = 'Delay, Chorus, Filter, Drive and Tremolo are not heard';
+const NOT_HEARD = 'Some effects are not heard';
 type Fx = { index: number; pluginId: string; name: string; enabled: boolean };
 type Lab = {
   electronAPI: {
@@ -257,6 +257,102 @@ test('rack effects: each of the five is in a scene\'s file from its first frame,
   expect(off.first).toBe(long.first);
 });
 
+test('rack effects: the equalizer, compressor, limiter and reverb are in a scene\'s file, in time with it @web', async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page);
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string; sceneId: string };
+  await call(page, 'writeMidiClip', id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] });
+  const plain = await exported(page, sceneId);
+
+  // Without its lows and with more of its highs, the bass goes through zero more often.
+  await only(page, sceneId, 'web-equalizer', [-24, 0, 24, 400, 1000, 1, 1500]);
+  expect((await exported(page, sceneId)).crossings(0.1, 0.6)).toBeGreaterThan(1.5 * plain.crossings(0.1, 0.6));
+
+  // A plucked note falls. Pressed twenty to one it falls much less.
+  const fall = (sound: typeof plain): number => sound.db(0.05, 0.3) - sound.db(3, 4);
+  expect(fall(plain), 'the note falls').toBeGreaterThan(6);
+  await only(page, sceneId, 'web-compressor-2', [-60, 20, 0, 100, 0, 0]);
+  expect(fall(await exported(page, sceneId))).toBeLessThan(fall(plain) / 2);
+
+  // The limiter listens ahead, so it is 5 ms late. The file is not: its start is where it was, with the limiter on and off.
+  await only(page, sceneId, 'web-limiter-2', [-24, 60]);
+  const limited = await exported(page, sceneId);
+  expect(limited.crest(0.05, 0.3), 'its peaks are held').toBeLessThan(plain.crest(0.05, 0.3) - 1);
+  expect(Math.abs(limited.first - plain.first), 'frames').toBeLessThan(24);
+  await call(page, 'setPanelBusFxEnabled', sceneId, 0, false);
+  expect(Math.abs((await exported(page, sceneId)).first - plain.first), 'frames, switched off').toBeLessThan(3);
+
+  // A short note, and the room after it.
+  await call(page, 'writeMidiClip', id, { notes: [0, 15.5].map((startBeat) => ({ pitch: 40, velocity: 110, startBeat, durationBeats: 0.25 })) });
+  while ((await chain(page, sceneId)).length) await call(page, 'removePanelBusFx', sceneId, 0);
+  const rings = (sound: typeof plain): number => sound.db(1.5, 2) - sound.db(0, 0.25);
+  const dry = rings(await exported(page, sceneId));
+  await only(page, sceneId, 'web-reverb-2', [0.5, 6]);
+  expect(rings(await exported(page, sceneId))).toBeGreaterThan(dry + 12);
+});
+
+test('rack effects: a delay keeps to a note length at every tempo, and to its own time when it is free @web', async ({ page }) => {
+  test.setTimeout(240_000);
+  await start(page);
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string; sceneId: string };
+  await call(page, 'writeMidiClip', id, { notes: [0, 15.5].map((startBeat) => ({ pitch: 40, velocity: 110, startBeat, durationBeats: 0.25 })) });
+  const tempo = (bpm: number) => page.evaluate((to) => (window as unknown as { electronAPI: { deck: { setGlobalBPM(bpm: number): Promise<{ success: boolean }> } } })
+    .electronAPI.deck.setGlobalBPM(to), bpm);
+  const start0 = (await exported(page, sceneId)).first;
+  await only(page, sceneId, 'web-delay', [500, 0, 0, 1, 0]);
+  await call(page, 'showPanelBusFxEditor', sceneId, 0);
+  const editor = page.getByTestId('web-fx-editor');
+  const length = editor.getByRole('combobox', { name: 'Length' });
+  await expect(editor.getByRole('slider', { name: 'Time' }), 'free: it has a time').toHaveValue('500');
+  await length.selectOption({ label: '1/8 dotted' });
+  await expect(editor.getByTestId('web-fx-time')).toHaveText('375 ms');
+  await expect(editor.getByRole('slider', { name: 'Time' })).toHaveCount(0);
+  const late = async (seconds: number, what: string) => {
+    const by = ((await exported(page, sceneId)).first - start0) / RATE;
+    expect(Math.abs(by - seconds), `${what}: ${by} s`).toBeLessThan(0.0005);
+  };
+  await late(0.375, 'a dotted eighth at 120');
+  expect(await tempo(90)).toMatchObject({ success: true });
+  await expect(editor.getByTestId('web-fx-time'), 'the open controls follow').toHaveText('500 ms');
+  await late(0.5, 'a dotted eighth at 90');
+  await length.selectOption({ label: '1/4 triplet' });
+  await late(60 / 90 * 2 / 3, 'a triplet at 90');
+  await length.selectOption({ label: 'Free (ms)' });
+  await expect(editor.getByRole('slider', { name: 'Time' })).toHaveValue('500');
+  await tempo(150);
+  await late(0.5, 'free');
+  // While it plays, a new tempo turns the delay that is there: made anew, it would lose its repeats.
+  await length.selectOption({ label: '1/4' });
+  const before = await rackNodes(page);
+  await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.play());
+  await expect.poll(() => rackNodes(page), 'the page plays the delay').toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  const nodes = await rackNodes(page);
+  await tempo(100);
+  await expect(editor.getByTestId('web-fx-time')).toHaveText('600 ms');
+  await page.waitForTimeout(500);
+  expect(await rackNodes(page), 'no delay was made anew').toBe(nodes);
+});
+
+test('rack effects: a song keeps its older compressor until "Use the new one" is pressed, and Undo brings it back @web', async ({ page }) => {
+  await start(page);
+  const { sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { sceneId: string };
+  await only(page, sceneId, 'web-compressor', [-30, 8, 5, 200]);
+  await page.reload();
+  await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
+  expect(await chain(page, sceneId)).toEqual(['web-compressor']);
+  await call(page, 'showPanelBusFxEditor', sceneId, 0);
+  const editor = page.getByTestId('web-fx-editor');
+  await expect(editor.getByRole('slider', { name: 'Knee' })).toHaveCount(0);
+  await editor.getByTestId('web-fx-renew').click();
+  await expect(editor.getByRole('slider', { name: 'Knee' })).toHaveValue('12');
+  await expect(editor.getByRole('slider', { name: 'Threshold' })).toHaveValue('-30');
+  expect(await chain(page, sceneId)).toEqual(['web-compressor-2']);
+  await page.evaluate(() => (window as unknown as { electronAPI: { undo: { undo(): Promise<unknown> } } }).electronAPI.undo.undo());
+  await expect(editor.getByTestId('web-fx-renew')).toBeVisible();
+  expect(await chain(page, sceneId)).toEqual(['web-compressor']);
+});
+
 // ---------------------------------------------------------------- a song made into a file
 
 /** The whole song as the Arranger's Export writes it, without the master and with no tail: the first frame with sound. */
@@ -401,7 +497,7 @@ test('rack effects: a filter is picked in the strip, set by the names of its typ
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   await still(bus.getByTestId('bus-fx-add-button'));
   await bus.getByTestId('bus-fx-add-button').click();
-  for (const id of ['web-delay', 'web-chorus', 'web-filter', 'web-drive', 'web-tremolo']) {
+  for (const id of ['web-delay', 'web-chorus', 'web-filter', 'web-drive', 'web-tremolo', 'web-equalizer', 'web-compressor-2', 'web-limiter-2', 'web-reverb-2']) {
     await expect(bus.getByTestId(`bus-fx-pick-${id}`)).toBeVisible();
   }
   await bus.getByTestId('bus-fx-pick-web-filter').click();
