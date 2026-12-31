@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { CheckCircle, AlertCircle, Download, Loader2, Play, RefreshCw, Info, ChevronRight, Copy, Check } from 'lucide-react';
 import { useConnection } from '../contexts/ConnectionContext';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
-import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
+import { ToolPortNotice, useToolPort } from './ToolPortNotice';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { plainError } from '../../shared/plain-error';
 import { BUILT_IN_SYNTH_LIBRARY } from '../../shared/constants/built-in-synth';
@@ -33,7 +33,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   // With the built-in synth, Surge XT is only for the songs that were made with it: its absence is no fault.
   const surgeOptional = presetsStatus.version === BUILT_IN_SYNTH_LIBRARY;
   const [showDetails, setShowDetails] = useState(false);
-  const toolPortTaken = useToolPortNotice(showDetails);
+  const toolPort = useToolPort(showDetails);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isReinstallingAudioTool, setIsReinstallingAudioTool] = useState(false);
   const [isRestartingAudioEngine, setIsRestartingAudioEngine] = useState(false);
@@ -515,7 +515,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   {/* Native MCP server runs in-process; available when the app
                       is running and has the port. (DeclarAgent retired in
                       Commit D.) */}
-                  {toolPortTaken ? (
+                  {toolPort.notice ? (
                     <>
                       <AlertCircle className="h-3 w-3 text-sas-brass" />
                       <span className="text-xs text-sas-brass">Port taken</span>
@@ -528,9 +528,9 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   )}
                 </div>
               </div>
-              <ToolPortNotice notice={toolPortTaken} />
+              <ToolPortNotice notice={toolPort.notice} />
               <div className="text-xs text-sas-muted">
-                SSE on port 19100 · Connect a coding agent (Claude Code, Cursor, etc.) to use agent workflows.
+                SSE on port {toolPort.port} · Connect a coding agent (Claude Code, Cursor, etc.) to use agent workflows.
               </div>
               {true && (
                 <>
@@ -548,12 +548,12 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <p className="text-xs text-sas-muted mb-1">Run this in your terminal (not inside Claude Code):</p>
                         <div className="relative">
                           <div className="text-xs font-mono text-sas-text bg-sas-bg/30 p-2 rounded-sm pr-8">
-                            claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+                            claude mcp add signals-and-sorcery -t sse -- http://localhost:{toolPort.port}/sse
                           </div>
                           <button
                             onClick={() => {
                               navigator.clipboard.writeText(
-                                'claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse'
+                                `claude mcp add signals-and-sorcery -t sse -- http://localhost:${toolPort.port}/sse`
                               );
                               setCopiedPrompt(true);
                               setTimeout(() => setCopiedPrompt(false), 2000);
@@ -571,7 +571,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <p className="text-xs font-medium text-sas-text mb-1.5">Other MCP-compatible agents</p>
                         <p className="text-xs text-sas-muted mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
                         <div className="text-xs font-mono text-sas-text bg-sas-bg/30 p-2 rounded-sm">
-                          http://localhost:19100/sse
+                          http://localhost:{toolPort.port}/sse
                         </div>
                         <p className="text-xs text-sas-muted mt-1">A discovery file is also written to <span className="font-mono">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
                       </div>

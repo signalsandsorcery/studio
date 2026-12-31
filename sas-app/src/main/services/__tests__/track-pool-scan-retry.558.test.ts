@@ -3,17 +3,13 @@
  * fills itself again on a bounded backoff; any other failure is not retried; a drain cancels the retry.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
-import { TrackPoolService, TARGET_POOL_SIZE, SCAN_RETRY_DELAYS_MS, resetTrackPoolService, POOL_GAVE_UP_TITLE, POOL_GAVE_UP_MESSAGE, poolNoticeFor } from '../track-pool-service';
+import { TrackPoolService, TARGET_POOL_SIZE, SCAN_RETRY_DELAYS_MS, resetTrackPoolService, POOL_GAVE_UP_TITLE, poolNoticeFor, surgeNoticeFor } from '../track-pool-service';
 import { CORE_LOAD_RESCAN_HINT } from '../../../audio-engine/engine-mixins/plugin';
 
 const mockShowToast = jest.fn();
 jest.mock('../../toast-helper', () => ({ showToast: (o: unknown) => mockShowToast(o) }));
-let mockSurgeInstalled = false;
 let mockProjectOpen = false;
 jest.mock('../core-project-state', () => ({ isCoreProjectOpenOrOpening: () => mockProjectOpen }));
-let mockSurgeLoads = false;
-jest.mock('../plugin-scan-cache', () => ({ pluginScanCache: { isAvailableByName: async () => mockSurgeLoads } }));
-jest.mock('../../surge-manager', () => ({ getSurgeManager: () => ({ getStatus: () => ({ installed: mockSurgeInstalled }) }) }));
 jest.mock('../../../audio-engine/plugin-utils', () => ({
   getPluginIndexSafe: jest.fn().mockResolvedValue({ found: true, pluginIndex: 0 } as never),
 }));
@@ -95,7 +91,7 @@ describe('the track pool after an unfinished first plugin scan (#558)', () => {
   });
 });
 
-describe('#613: when the retries run out the user is told, once, with a Rescan; a refill starts over', () => {
+describe('#613: when the retries run out the user is told, once; a refill starts over', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     resetTrackPoolService();
@@ -114,7 +110,7 @@ describe('#613: when the retries run out the user is told, once, with a Rescan; 
     await settle(10);
   };
 
-  it('says why and what to do once the delays are spent, with a Rescan action, and reports gaveUp', async () => {
+  it('says why and what to do once the delays are spent, and reports gaveUp', async () => {
     const e = engine(() => notReady);
     const pool = new TrackPoolService();
     await pool.initialize(e as never);
@@ -123,9 +119,9 @@ describe('#613: when the retries run out the user is told, once, with a Rescan; 
     expect(pool.status()).toMatchObject({ size: 0, gaveUp: true, waitingForPluginScan: false });
     expect(mockShowToast).toHaveBeenCalledTimes(1);
     expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'warning', title: POOL_GAVE_UP_TITLE, message: POOL_GAVE_UP_MESSAGE, duration: 0, action: { label: 'Rescan', id: 'surge-rescan' },
+      type: 'warning', title: POOL_GAVE_UP_TITLE, message: expect.stringMatching(/^The built-in synth couldn't be loaded: .+\. Quit Studio and open it again\.$/), duration: 0,
     }));
-    expect(POOL_GAVE_UP_MESSAGE).toMatch(/Surge XT wasn't found\. Install it, then click Rescan\./);
+    expect(JSON.stringify(mockShowToast.mock.calls[0])).not.toMatch(/install/i);
     await settle(60_000);
     expect(mockShowToast).toHaveBeenCalledTimes(1); // never repeated by itself
   });
@@ -161,7 +157,6 @@ describe('#613 rework (mac-b): a project open keeps the wait; the notice matches
     jest.useFakeTimers();
     resetTrackPoolService();
     mockShowToast.mockClear();
-    mockSurgeInstalled = false;
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -175,8 +170,7 @@ describe('#613 rework (mac-b): a project open keeps the wait; the notice matches
     await settle(10);
   };
 
-  it('a drain (a project opened) while the pool waits: NOTHING is written into the project, and the notice still comes', async () => {
-    mockSurgeLoads = false;
+  it('a drain (a project opened) while the pool waits: nothing is written into the project, and nothing is said', async () => {
     const e = engine(() => notReady);
     const pool = new TrackPoolService();
     await pool.initialize(e as never);
@@ -186,29 +180,12 @@ describe('#613 rework (mac-b): a project open keeps the wait; the notice matches
     await pool.drain(); // the project switch's cleanup
     const writes = (): number[] => [e.getOrCreateScene, e.createTrack, e.loadPlugin, e.setSceneMute, e.setTrackMute, e.setTrackName].map((f) => f.mock.calls.length);
     const after = writes();
-    expect(pool.status().waitingForPluginScan).toBe(true); // the notice-only check is pending
+    expect(pool.status().waitingForPluginScan).toBe(false);
     await exhaust();
-    // D-882: the user's project gets no __pool scene, no track, no plugin from the pool
     expect(writes()).toEqual(after);
-    expect(pool.status()).toMatchObject({ gaveUp: true, size: 0, projectOpen: true });
-    expect(mockShowToast).toHaveBeenCalledTimes(1);
-    mockProjectOpen = false;
-  });
-
-  it('a drain while waiting, the engine loads Surge by the time the budget runs out: no notice, still nothing written', async () => {
-    mockSurgeLoads = true;
-    const e = engine(() => notReady);
-    const pool = new TrackPoolService();
-    await pool.initialize(e as never);
-    await settle(SCAN_RETRY_DELAYS_MS[0]);
-    mockProjectOpen = true;
-    await pool.drain();
-    const calls = e.getOrCreateScene.mock.calls.length + e.createTrack.mock.calls.length;
-    await exhaust();
+    expect(pool.status()).toMatchObject({ gaveUp: false, size: 0, projectOpen: true });
     expect(mockShowToast).not.toHaveBeenCalled();
-    expect(e.getOrCreateScene.mock.calls.length + e.createTrack.mock.calls.length).toBe(calls);
     mockProjectOpen = false;
-    mockSurgeLoads = false;
   });
 
   it('with a project open, initialize and refill (a Rescan) build nothing in it', async () => {
@@ -230,25 +207,12 @@ describe('#613 rework (mac-b): a project open keeps the wait; the notice matches
     expect(pool.status().waitingForPluginScan).toBe(false);
   });
 
-  it('installed but not loadable: the notice says so, with the engine\'s reason, and never says "not found"', async () => {
-    mockSurgeInstalled = true;
-    const e = engine(() => notReady);
-    const pool = new TrackPoolService();
-    await pool.initialize(e as never);
-    await exhaust();
-    await settle(10);
-    const shown = mockShowToast.mock.calls[0]![0] as { message: string; action: unknown };
-    expect(shown.message).toMatch(/^Surge XT is installed but couldn't be loaded: Failed to load plugin: Surge XT/);
-    expect(shown.message).toMatch(/Click Rescan to try again, or reinstall Surge XT\.$/);
-    expect(shown.message).not.toMatch(/wasn't found/);
-    expect(shown.action).toEqual({ label: 'Rescan', id: 'surge-rescan' });
-    expect(pool.status().lastLoadError).toMatch(/Failed to load plugin: Surge XT/);
-  });
-
   it('the words by cause', () => {
-    expect(poolNoticeFor(false, 'anything')).toEqual({ title: POOL_GAVE_UP_TITLE, message: POOL_GAVE_UP_MESSAGE });
-    expect(poolNoticeFor(true, null).message).toBe("Surge XT is installed but couldn't be loaded: the audio engine refused to load it. Click Rescan to try again, or reinstall Surge XT.");
-    expect(poolNoticeFor(true, `${'x'.repeat(300)}`).message.length).toBeLessThan(260);
+    expect(poolNoticeFor(null).message).toBe("The built-in synth couldn't be loaded: the audio engine refused to load it. Quit Studio and open it again.");
+    expect(poolNoticeFor('No room left. More words.').message).toBe("The built-in synth couldn't be loaded: No room left. Quit Studio and open it again.");
+    expect(poolNoticeFor('x'.repeat(300)).message.length).toBeLessThan(260);
+    expect(surgeNoticeFor(false).message).toBe('Only songs made with Surge XT need it. New tracks use the built-in synth.');
+    expect(surgeNoticeFor(true).message).toMatch(/installed but .* Click Rescan to try again, or reinstall Surge XT\.$/);
   });
 });
 
@@ -257,7 +221,6 @@ describe('#613 (mac-b F1): a finished scan without Surge XT is told at once, nev
     jest.useFakeTimers();
     resetTrackPoolService();
     mockShowToast.mockClear();
-    mockSurgeInstalled = false;
     mockProjectOpen = false;
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -275,7 +238,7 @@ describe('#613 (mac-b F1): a finished scan without Surge XT is told at once, nev
     await settle(10);
     expect(pool.status()).toMatchObject({ size: 0, gaveUp: true, waitingForPluginScan: false });
     expect(mockShowToast).toHaveBeenCalledTimes(1);
-    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: POOL_GAVE_UP_MESSAGE, key: 'surge-pool' }));
+    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ title: POOL_GAVE_UP_TITLE, key: 'surge-pool' }));
     await settle(200_000);
     expect(mockShowToast).toHaveBeenCalledTimes(1);
   });

@@ -1,21 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { toolPortNotice } from '../../shared/types/tool-port';
+import { toolPortNotice, toolPortOf, type ToolPortStatus } from '../../shared/types/tool-port';
 
-/** The sentence for a tool port that this app does not have, or null. Asked each time `open` turns true. */
-export function useToolPortNotice(open: boolean): string | null {
-  const [notice, setNotice] = useState<string | null>(null);
+/** The tool port, and the sentence for one that this app does not have, or null. Asked each time `open` turns true. */
+export function useToolPort(open: boolean): { port: number; notice: string | null } {
+  const [status, setStatus] = useState<ToolPortStatus | null>(null);
   useEffect(() => {
     if (!open) return undefined;
     let shown = true;
     const ask = window.electronAPI?.setup?.toolPortStatus;
     void ask?.()
-      .then((s) => shown && setNotice(toolPortNotice(s)))
+      .then((s) => shown && setStatus(s))
       .catch(() => undefined);
     return () => {
       shown = false;
     };
   }, [open]);
-  return notice;
+  return { port: toolPortOf(status), notice: toolPortNotice(status) };
 }
 
 /** Says that assistants set to the tool port do not work in this copy of the app; nothing while they do. */

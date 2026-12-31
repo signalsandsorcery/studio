@@ -114,12 +114,12 @@ export function registerSetupSystemHandlers(): void {
       const r = await surgeManager.rescanForSynths();
       // #613 rework: the Rescan button answers at once, in the words for what it found (not after another wait)
       const { showToast } = await import('../toast-helper');
-      const { poolNoticeFor, SURGE_POOL_TOAST_KEY } = await import('../services/track-pool-service');
+      const { surgeNoticeFor, SURGE_POOL_TOAST_KEY } = await import('../services/track-pool-service');
       if (r.ready) {
-        showToast({ type: 'success', title: 'Synth sounds are ready', message: 'Surge XT loaded.', key: SURGE_POOL_TOAST_KEY });
+        showToast({ type: 'success', title: 'Surge XT is ready', message: 'Songs made with it play again.', key: SURGE_POOL_TOAST_KEY });
       } else {
-        const notice = poolNoticeFor(r.installed, r.pool.lastLoadError);
-        showToast({ type: 'warning', title: notice.title, message: notice.message, duration: 0, action: { label: 'Rescan', id: 'surge-rescan' }, key: SURGE_POOL_TOAST_KEY });
+        const notice = surgeNoticeFor(r.installed);
+        showToast({ type: 'warning', title: notice.title, message: notice.message, duration: 0, ...(r.installed ? { action: { label: 'Rescan', id: 'surge-rescan' } } : {}), key: SURGE_POOL_TOAST_KEY });
       }
       return { success: true, ...r };
     } catch (error) {

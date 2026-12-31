@@ -14,7 +14,7 @@ import { DiagnosticsSection } from './Settings/DiagnosticsSection';
 import { OpenSourceNoticesSection } from './Settings/OpenSourceNoticesSection';
 import FileLocationsSection from './FileLocationsSection';
 import { PreviewLimitationsSection } from './PreviewLimitationsSection';
-import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
+import { ToolPortNotice, useToolPort } from './ToolPortNotice';
 import { PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitations';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
@@ -50,7 +50,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
   const cueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dispatch = useAppDispatch();
-  const toolPortTaken = useToolPortNotice(isOpen);
+  const toolPort = useToolPort(isOpen);
   const { clerkUser, profileCheckFailure } = useAppSelector((state) => state.auth);
 
   const handleLogout = async () => {
@@ -349,11 +349,11 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                 <p className="text-xs text-sas-muted">
                   {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-sas-text">Claude Code</strong>, <strong className="text-sas-text">Cursor</strong>, or any MCP-compatible tool.
                 </p>
-                <ToolPortNotice notice={toolPortTaken} />
+                <ToolPortNotice notice={toolPort.notice} />
                 <div className="p-3 bg-sas-panel border border-sas-border rounded">
                   <p className="text-xs font-medium text-sas-text mb-2">How it works:</p>
                   <ol className="text-xs text-sas-muted space-y-1.5 list-decimal list-inside">
-                    <li>The app automatically starts a native MCP server on <span className="font-mono text-sas-accent">port 19100</span></li>
+                    <li>The app automatically starts a native MCP server on <span className="font-mono text-sas-accent">port {toolPort.port}</span></li>
                     <li>A discovery file is written to <span className="font-mono text-sas-text">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
                     <li>Your AI agent connects to the SSE endpoint and can execute music production workflows</li>
                   </ol>
@@ -362,13 +362,13 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                   <p className="text-xs font-medium text-sas-text mb-2">Claude Code</p>
                   <p className="text-xs text-sas-muted mb-1">Run this in your terminal (not inside Claude Code):</p>
                   <p className="text-xs font-mono text-sas-accent bg-sas-bg border border-sas-border/80 p-2 rounded mb-1 break-all">
-                    claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+                    claude mcp add signals-and-sorcery -t sse -- http://localhost:{toolPort.port}/sse
                   </p>
                   <p className="text-xs text-sas-muted mb-3">Then start a new Claude Code session.</p>
                   <p className="text-xs font-medium text-sas-text mb-2">Other MCP-compatible agents</p>
                   <p className="text-xs text-sas-muted mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
                   <p className="text-xs font-mono text-sas-accent bg-sas-bg border border-sas-border/80 p-2 rounded mb-1 break-all">
-                    http://localhost:19100/sse
+                    http://localhost:{toolPort.port}/sse
                   </p>
                   <p className="text-xs text-sas-muted">A discovery file is also written to <span className="font-mono text-sas-text">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
                 </div>
