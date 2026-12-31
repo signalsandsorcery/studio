@@ -1,0 +1,99 @@
+# What the page tests cover: Studio Web in a desktop window
+
+Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the management repository (S-1393). `coverageMatrix.test.ts` fails when a test named here is gone. It can't tell whether a test is good.
+
+`desktop-window.spec.ts` runs at 1280x800 and 1440x900 where the size matters. The services are stand-ins that refuse what the real ones refuse (`helpers/gateway-rules.ts`, `helpers/pretended-services.ts`).
+
+## 1. Shell, account and projects
+
+| What | Test file | Test |
+| --- | --- | --- |
+| First visit, and sign-in from it | `first-visit.spec.ts` | whoever signs in from that page |
+| New project | `new-project-clears-tracks.spec.ts` | creating a new project clears previous |
+| Open and switch | `page-actions.spec.ts` | another song is opened from the list |
+| Save | `project-files.spec.ts` | ordinary Save keeps a named clip |
+| Save As, in the browser | `project-files.spec.ts` | Save As changes the displayed name |
+| Save As, into the account (the service's own rules) | `desktop-window.spec.ts` | in a song that was saved under another name |
+| Rename | `web-actions.spec.ts` | a song renamed in the menu keeps its tracks |
+| Delete | `edit-history-flow.spec.ts` | deleting the open project shows the other one |
+| `.sasplay` out and in | `project-files.spec.ts` | Save As exports exact MIDI timing |
+| A Desktop project is refused in words | `desktop-project.spec.ts` | no form of it is opened |
+| No Ableton export on Web | `no-dead-buttons.spec.ts` | the page offers no Ableton export |
+| Undo and Redo | `steve-regressions.spec.ts` | Scene CRUD (Add |
+| Settings by keyboard | `keyboard-shortcuts.spec.ts` | undo, save, settings and help work |
+| About: the 10 open source parts | `desktop-window.spec.ts` | About names every open source part |
+| Sign-in window | `web-login.spec.ts` | Web Clerk can be dismissed and retried |
+| A sign-in that ran out | `account-create.spec.ts` | a sign-in that ran out is renewed unseen |
+
+## 2. Scenes, transport and Glyphs
+
+| What | Test file | Test |
+| --- | --- | --- |
+| Add, duplicate, rename, delete a scene | `steve-regressions.spec.ts` | Scene CRUD (Add |
+| 2, 4, 8 and 16 bars by their buttons | `desktop-window.spec.ts` | a description in flats |
+| 4/4, 3/4 and 6/8 by the list | `desktop-window.spec.ts` | a description in flats |
+| Play in the middle, nothing wider than the window (1280, 1440) | `desktop-window.spec.ts` | a description in flats |
+| Play and Stop are heard | `transport-tools.spec.ts` | tempo through the page API |
+| A waiting scene says so; each bar is lit in its turn | `desktop-window.spec.ts` | the master meter is lit |
+| The next scene begins on time | `second-scene.spec.ts` | parts made while the first scene still plays |
+| Freeze a scene, then play | `stem-freeze.spec.ts` | While a scene freezes, Play is off |
+| Freeze and unfreeze a track | `stem-freeze.spec.ts` | The badge on a row freezes the track |
+| Scene level | `scene-match.spec.ts` | the level of one scene is heard |
+| Anchor Mix | `track-mixer.spec.ts` | Anchor Mix moves every fader |
+| Glyphs, their inspector, no WebGL left behind | `scene-glyphs.spec.ts` | every card, the dock and the inspector |
+
+## 3. Chords and tempo
+
+| What | Test file | Test |
+| --- | --- | --- |
+| A description gives key, chords and tempo, in flats | `desktop-window.spec.ts` | a description in flats |
+| The first scene sets the tempo, the second keeps it, deleting frees it | `orchestration.spec.ts` | the second scene holds the tempo |
+| Key, chords and genre | `musical-context.spec.ts` | a tempo, key, chords and genre |
+| Other chords in the same key | `desktop-window.spec.ts` | with the mouse a musician |
+| Another chord for one beat | `desktop-window.spec.ts` | with the mouse a musician |
+| Chord preview is heard | `chord-preview.spec.ts` | the chord grid follows the bar |
+
+## 4. Panels and sounds
+
+| What | Test file | Test |
+| --- | --- | --- |
+| Only the Web panels | `web-profile.spec.ts` | the page has Scenes, Contract, Drums and Synths |
+| 3,369 sounds in 24 categories | `web-synth-presets.spec.ts` | Simulacrum has 3,369 presets |
+| Favorites, Hide and Reset | `desktop-window.spec.ts` | with the mouse a musician |
+| Shuffle | `shuffle.spec.ts` | every press changes the sound |
+| Create waits in both panels | `account-create.spec.ts` | while Drums or Synths makes a part |
+| Volume, pan, Mute, Solo | `track-mixer.spec.ts` | the faders, buttons and meters on the page |
+| An octave up and down (piano roll) | `desktop-window.spec.ts` | with the mouse a musician |
+| Delete a track and make another | `desktop-window.spec.ts` | in a song that was saved under another name |
+
+## 5. Effects and master
+
+| What | Test file | Test |
+| --- | --- | --- |
+| The master meter's lit width, dark after Stop | `desktop-window.spec.ts` | the master meter is lit |
+| Master effects: add, bypass, reorder, remove | `rack-tools.spec.ts` | open drawer |
+| Track and panel effects are heard | `panel-effects.spec.ts` | a track's own effects are heard |
+| The delay keeps to the tempo, in the sound | `rack-effects.spec.ts` | a delay keeps to a note length |
+| All 14 lengths of the delay, by the list | `desktop-window.spec.ts` | with the mouse a musician |
+| Equalizer, compressor, limiter, reverb | `rack-effects.spec.ts` | the equalizer, compressor, limiter and reverb |
+| Chorus, filter, drive, tremolo, delay | `rack-effects.spec.ts` | each of the five |
+
+## 6. Transitions, export and publishing
+
+| What | Test file | Test |
+| --- | --- | --- |
+| All four kinds, after Save As, a new part and a freeze | `desktop-window.spec.ts` | in a song that was saved under another name |
+| Listen has sound | `desktop-window.spec.ts` | in a song that was saved under another name |
+| The Arranger's sections | `arranger-flow.spec.ts` | seed scenes, edit, undo |
+| Export: mix, master and stems | `song-export-stems.spec.ts` | the stems add up to the Mix |
+| Publish, with the Glyphs | `song-publish.spec.ts` | the song goes to the music site |
+| Take down | `song-publish.spec.ts` | the song goes to the music site |
+
+## Not covered
+
+- **Known fault:** the last change in an effect's window can be lost when the page is reloaded at once. The window saves directly (`browserFxCalls.ts`), so `browserLateWrites.ts` does not note the change. Seen after a quick run of changes; nine single changes were all kept.
+- Cancel while a project is being saved is not pressed by any test.
+- The eight other time signatures are not chosen by the list.
+- Real sign-in, the live gateway and the real music site are not reached from here.
+- Firefox and WebKit were not run for `desktop-window.spec.ts`.
+- These specs test partly or only values they make themselves, so nothing above relies on them: `fx-chain-tools`, `fx-rack-edit`, `fx-error-recovery`, `error-recovery`, `sample-track-params`, `composite-producer-loop`.

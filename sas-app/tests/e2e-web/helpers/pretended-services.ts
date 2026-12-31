@@ -1,7 +1,8 @@
 /** The parts of the outside services that a test plays itself. What the real ones refuse is refused here too: gateway-rules.ts. */
-import type { Request, Route } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Page, Request, Route } from '@playwright/test';
 import { expect, type WebLabDiagnostics } from '../../e2e-electron/fixtures/web-fixture';
-import { checkSongRequest, planTransition, Refused, type TransitionRequest } from './gateway-rules';
+import { checkSignedIn, checkSongRequest, planTransition, Refused, type TransitionRequest } from './gateway-rules';
 
 /** The test's own site refused these requests on purpose. Takes exactly them back; any other refusal still fails the test. */
 export function asked(diagnostics: WebLabDiagnostics, path: string, status: number): void {
@@ -60,3 +61,79 @@ export const songSent = (route: Route): Promise<{ headers: Record<string, string
   checkSongRequest(sent.headers, sent.bytes);
   return sent;
 });
+
+interface CloudProject {
+  meta: { id: string; title: string; current_generation: number; updated_at: string };
+  project: Record<string, unknown>; scenes: Record<string, unknown>; mixer_graph: Record<string, unknown>;
+  /** What has arrived of its sounds, by fingerprint. */
+  sounds: Map<string, Buffer>;
+}
+
+/**
+ * The songs of one account. A save has to name the generation it was made from, and a sound has to be what its fingerprint says.
+ * What the real service refuses is refused, and kept in `refused`: Studio goes on with a copy in the browser then, which hides it.
+ */
+export async function cloudProjects(page: Page): Promise<{ all: Map<string, CloudProject>; refused: string[] }> {
+  const all = new Map<string, CloudProject>();
+  const refused: string[] = [];
+  const no = (status: number, message: string): never => { throw new Refused(status, 'studio', message, { detail: message }); };
+  const title = (value: unknown): string => (typeof value === 'string' && value.trim() && [...value].length <= 200 ? value.trim() : no(422, `the title ${JSON.stringify(value)}`));
+  const detail = ({ sounds: _, ...rest }: CloudProject): object => rest;
+  const answer = (request: Request): object => {
+    checkSignedIn(request.headers());
+    const [, id, what, sha] = /\/v1\/studio\/projects(?:\/([^/]+))?(?:\/(commit|blobs))?(?:\/([^/]+))?/.exec(new URL(request.url()).pathname) ?? [];
+    const method = request.method();
+    const body = method === 'POST' || method === 'PATCH' ? request.postDataJSON() as Record<string, unknown> : {};
+    if (!id && method === 'GET') return { projects: [...all.values()].map(({ meta }) => meta) };
+    if (!id && method === 'POST') {
+      const meta = { id: randomUUID(), title: title(body.title), current_generation: 1, updated_at: new Date().toISOString() };
+      const made = { meta, project: { title: meta.title, bpm: 120, key: 'C minor', bars: 8 }, scenes: { active_scene_id: null, scenes: [] }, mixer_graph: { tracks: [] }, sounds: new Map<string, Buffer>() };
+      all.set(meta.id, made);
+      return detail(made);
+    }
+    const project = all.get(decodeURIComponent(id ?? '')) ?? no(404, 'Studio project not found.');
+    if (what === 'commit') {
+      const { expected_generation: from, summary = '' } = body;
+      if (!Number.isInteger(from) || Number(from) < 1 || typeof summary !== 'string' || summary.length > 500) no(422, `generation ${from}, summary ${summary}`);
+      for (const part of ['project', 'scenes', 'mixer_graph'] as const) {
+        const value = body[part];
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) no(422, `${part} is no object`);
+      }
+      if (from !== project.meta.current_generation) no(409, `Generation conflict: expected ${from}.`);
+      Object.assign(project, { project: body.project, scenes: body.scenes, mixer_graph: body.mixer_graph });
+      project.meta.current_generation += 1;
+      project.meta.title = String(project.project.title ?? '').trim().slice(0, 200) || project.meta.title;
+      return { generation: project.meta.current_generation, detail: detail(project) };
+    }
+    if (what === 'blobs' && sha === 'presign-put') {
+      const { sha256, ext, kind = 'misc', byte_size: size } = body;
+      if (!/^[0-9a-f]{64}$/.test(String(sha256)) || !['wav', 'qoa', 'json'].includes(String(ext)) || !['stem', 'export', 'take', 'misc'].includes(String(kind)) || !Number.isInteger(size) || Number(size) < 1) no(422, `the sound ${JSON.stringify(body)}`);
+      const there = project.sounds.get(String(sha256));
+      if (there && there.length !== size) no(422, 'This sound is stored already, with another size.');
+      return { sha256, key: `${id}/${sha256}.${ext}`, upload_url: there ? '' : `https://sounds.test/${id}/${sha256}`, deduplicated: Boolean(there) };
+    }
+    if (what === 'blobs') return {};
+    if (method === 'PATCH') project.meta.title = title(body.title);
+    if (method === 'DELETE') all.delete(project.meta.id);
+    return detail(project);
+  };
+  await page.route(/\/v1\/studio\/projects/, async (route) => {
+    try {
+      await route.fulfill({ json: answer(route.request()) });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      refused.push(`${route.request().method()} ${new URL(route.request().url()).pathname}: ${error.message}`);
+      await route.fulfill({ status: error.status, json: error.json });
+    }
+  });
+  await page.route('https://sounds.test/**', async (route) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'PUT' };
+    if (route.request().method() !== 'PUT') return route.fulfill({ status: 204, headers });
+    const [, id, sha] = new URL(route.request().url()).pathname.split('/');
+    const bytes = route.request().postDataBuffer() ?? Buffer.alloc(0);
+    if (createHash('sha256').update(bytes).digest('hex') !== sha) refused.push(`the sound ${sha} is another one`);
+    all.get(id!)?.sounds.set(sha!, bytes);
+    return route.fulfill({ status: 200, headers });
+  });
+  return { all, refused };
+}
