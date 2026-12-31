@@ -145,6 +145,9 @@ export function createSurgeSoundAdapter(
     },
     copySnapshot: async (trackId: string, snap: TrackSoundSnapshot) => {
       if (snap.kind !== 'preset') return 'default';
+      // A new track has the host's built-in synth. A sound of another instrument (a saved song's Surge XT) needs that one
+      // first: its state means nothing to any other. The same instrument already there is left alone.
+      if (snap.instrument) await host.setTrackInstrument(trackId, snap.instrument.pluginId);
       await applySound(trackId, { state: snap.state, stateType: snap.stateType });
       // Persist the copy as the track's durable preset identity — getTrackSound
       // reads it, and the transition drift re-sync compares identities (an

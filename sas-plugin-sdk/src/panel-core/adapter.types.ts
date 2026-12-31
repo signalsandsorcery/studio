@@ -502,7 +502,7 @@ export interface TrackCreatedContext {
 export interface GeneratorPanelAdapter<M = unknown> {
   identity: PanelIdentity;
   features: PanelFeatureFlags;
-  /** Options for host.createTrack (name is core-built). Synth: `{loadSynth:true, synthName:'Surge XT'}`. */
+  /** Options for host.createTrack (name is core-built). Synth: `{loadSynth:true}`, the host's built-in synth. */
   createTrackOptions(): Omit<CreateTrackOptions, 'name'>;
   /**
    * Port-flow sound step after the MIDI copy (cross-panel Import Track).

@@ -17,6 +17,7 @@ function fixture(slots: PluginSynthInfo[], projectId: string | null = null) {
     getPluginState: jest.fn(),
     setRawPluginState: jest.fn(),
     setPluginState: jest.fn(),
+    setTrackInstrument: jest.fn(async () => undefined),
   };
   return { api, adapter: createSurgeSoundAdapter(api as unknown as PluginHost) };
 }
@@ -106,5 +107,27 @@ it.each([
   const { api, adapter } = fixture(slots, project);
   await expect(adapter.restoreHistorySound?.(trackId, { state, stateType: 'raw' }))
     .rejects.toThrow('no identifiable instrument');
+  expect(api.setRawPluginState).not.toHaveBeenCalled();
+});
+
+it('gives a copy the instrument that its sound belongs to before the sound', async () => {
+  const { api, adapter } = fixture([synth]);
+  const instrument = { pluginId: 'VST3-Surge XT-1-2', name: 'Surge XT' };
+  await adapter.copySnapshot(trackId, { kind: 'preset', state, label: 'Pad', stateType: 'raw', instrumentId, instrument });
+  expect(api.setTrackInstrument).toHaveBeenCalledWith(trackId, instrument.pluginId);
+  expect(api.setTrackInstrument.mock.invocationCallOrder[0]).toBeLessThan(api.setRawPluginState.mock.invocationCallOrder[0]);
+});
+
+it('leaves the built-in synth of a copy alone when the sound names no other instrument', async () => {
+  const { api, adapter } = fixture([{ ...synth, name: 'Simulacrum', instrumentId: 'internal:simulacrum' }]);
+  await adapter.copySnapshot(trackId, { kind: 'preset', state, label: 'Pad', stateType: 'raw', instrumentId: 'internal:simulacrum' });
+  expect(api.setTrackInstrument).not.toHaveBeenCalled();
+  expect(api.setRawPluginState).toHaveBeenCalledWith(trackId, 1, state);
+});
+
+it('puts no state on a copy whose instrument is not installed', async () => {
+  const { api, adapter } = fixture([synth]);
+  api.setTrackInstrument.mockRejectedValueOnce(new Error('the plugin scan does not list it'));
+  await expect(adapter.copySnapshot(trackId, { kind: 'preset', state, label: 'Pad', stateType: 'raw', instrument: { pluginId: 'x', name: 'X' } })).rejects.toThrow('does not list it');
   expect(api.setRawPluginState).not.toHaveBeenCalled();
 });

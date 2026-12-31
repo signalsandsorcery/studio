@@ -60,7 +60,7 @@ export const panel_create_track: ToolDefinition = {
   description: `Make a track in a panel (drums, synths, bass, pads, ...) the way the panel's own "add track" does: the track belongs to that panel, joins its bus when it has one, and gets its instrument when loadSynth is true (projects made with the new engine only).
 
 WHEN TO USE: "add a synth track", "make a drum track called Kick". Then put a sound on it (dsl_set_drum_kit for drums) and write notes (midi_write_notes).
-INPUTS: panel (required): drums | instruments | synths | bass | pads | arps | ensemble | loops (or a generator plugin id). name, role (optional). loadSynth (optional boolean) with synthName or instrumentPluginId (default Surge XT). trackIndex (optional, 0-based). sceneId (optional): must be the active scene (a panel makes tracks in its active scene).
+INPUTS: panel (required): drums | instruments | synths | bass | pads | arps | ensemble | loops (or a generator plugin id). name, role (optional). loadSynth (optional boolean) with synthName or instrumentPluginId (default: the built-in Simulacrum). trackIndex (optional, 0-based). sceneId (optional): must be the active scene (a panel makes tracks in its active scene).
 OUTPUTS: success → { changes: { trackId, name, panel, sceneId, role, instrumentPluginId, instrumentName, chain } }. A failed instrument load takes the new track out again and says why.`,
   inputSchema: {
     type: 'object',
@@ -69,7 +69,7 @@ OUTPUTS: success → { changes: { trackId, name, panel, sceneId, role, instrumen
       name: { type: 'string', description: 'The track name (default: the panel\'s).' },
       role: { type: 'string', description: 'The track role (a plural role token, e.g. kicks, leads).' },
       loadSynth: { type: 'boolean', description: 'Load an instrument on the new track.' },
-      synthName: { type: 'string', description: 'The instrument by name when loadSynth (default Surge XT).' },
+      synthName: { type: 'string', description: 'The instrument by name when loadSynth (default: the built-in Simulacrum).' },
       instrumentPluginId: { type: 'string', description: 'The instrument by scanned plugin id when loadSynth (wins over synthName).' },
       trackIndex: { type: 'number', description: 'Where in the scene (0-based); default the end.' },
       sceneId: { type: 'string', description: 'Optional: the active scene (any other is refused).' },

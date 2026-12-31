@@ -298,7 +298,7 @@ function createBassGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<Bas
       // output identical. Bass is the first family to ship it.
       busMotion: true,
     },
-    createTrackOptions: () => ({ loadSynth: true, synthName: 'Surge XT' }),
+    createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
     applyPortedTrackSound: async (handle: PluginTrackHandle, _role, source) => {
       // A ported part arrives wearing the SOURCE panel's role ('lead',
       // 'keys'…), which would send a preset shuffle hunting in the wrong

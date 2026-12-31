@@ -3090,7 +3090,7 @@ export interface CreateTrackOptions {
   role?: string;
   /** Load a synth plugin immediately (default: false) */
   loadSynth?: boolean;
-  /** Which synth to load (default: 'Surge XT'). Ignored if loadSynth=false. */
+  /** Which synth to load (default: the host's built-in synth). Ignored if loadSynth=false. */
   synthName?: string;
   /**
    * Stable plugin identifier for a custom instrument (VST3 TUID or AU component ID).

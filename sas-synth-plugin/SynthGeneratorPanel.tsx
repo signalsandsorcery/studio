@@ -13,7 +13,7 @@
  *   - the role-driven host.shufflePreset 🎲 with its exhausted-cycle regex
  *   - the single-track generation strategy (LLM → clip → mute → role →
  *     preset → edit-buffer seed)
- *   - identity literals (accent #A78BFA, 'synth-' names, Surge XT default)
+ *   - identity literals (accent #A78BFA, 'synth-' names)
  *
  * Behavior is pinned by sas-app/src/__tests__/synth-panel-behavior.test.tsx
  * (Phase-0 snapshot + host-call-sequence oracle) — it must pass UNCHANGED
@@ -232,7 +232,7 @@ function createSynthGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter {
       // arrangement. Synth is the first panel to carry this.
       altTracks: true,
     },
-    createTrackOptions: () => ({ loadSynth: true, synthName: 'Surge XT' }),
+    createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
     // Native, role-appropriate Surge preset (keeps the default patch on failure).
     applyPortedTrackSound: async (handle: PluginTrackHandle) => {
       try {

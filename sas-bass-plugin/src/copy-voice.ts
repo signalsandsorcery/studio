@@ -67,7 +67,6 @@ export async function copyBassVoice({
   const handle = await host.createTrack({
     name: `bass-${Date.now()}-v${nextVoiceIndex}`,
     loadSynth: true,
-    synthName: 'Surge XT',
   });
   try {
     // --- Notes: engine read → VALUE copy → write to the NEW track ---------

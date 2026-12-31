@@ -374,7 +374,7 @@ function createPadGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<PadV
       busSidechain: true,
       busMotion: true,
     },
-    createTrackOptions: () => ({ loadSynth: true, synthName: 'Surge XT' }),
+    createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
     // Anchor every newborn as a group of ONE so the header's intent controls
     // (patches / duration / pattern / voicing / rests) exist BEFORE the first
     // generation — never make the user burn a generation to reach a control.

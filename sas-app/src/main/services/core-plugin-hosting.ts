@@ -1191,7 +1191,7 @@ async function loadNewTrackInstrument(call: CoreHostingCall, trackId: string, pl
 
 /**
  * The legacy `createTrack` (plugin-host-impl.ts `createTrackReserved`): a track in the ACTIVE scene, owned by the
- * panel, with its instrument when `loadSynth` (the panel's `instrumentPluginId`, else `synthName`, else Surge XT). A
+ * panel, with its instrument when `loadSynth` (the panel's `instrumentPluginId`, else `synthName`, else Simulacrum). A
  * failed load is NOT a silent warning here, unlike legacy (`loadNewTrackInstrument`: one retry, then the error). The track joins the panel's bus in that scene when it has one (legacy G1).
  * The limit counts the panel's tracks in the document plus the creates in flight; a create the store has not shown
  * yet re-reads the document before its reservation ends, so the next create counts it.
