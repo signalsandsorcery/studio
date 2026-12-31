@@ -52,7 +52,7 @@ export const MasterStrip: React.FC<MasterStripProps> = ({
       </span>
 
       {/* The meter bars are flex:1, so they need a width-constrained parent. */}
-      <div className="flex flex-col gap-px w-12 sm:w-16" data-testid="master-meter">
+      <div className="flex flex-col gap-0.5 w-14 sm:w-16" data-testid="master-meter">
         <MasterLevelMeters source={source} />
       </div>
 

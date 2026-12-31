@@ -160,16 +160,31 @@ test('system.getTransportState guards 0 bpm / 0 beatsPerBar and distinguishes st
   assert.equal(stopped.position, 0);
   assert.equal(stopped.isPlaying, false);
   assert.equal(stopped.isPaused, false);
-  assert.equal(stopped.measures, 1);
-  assert.equal(stopped.currentMeasure, 1);
+  assert.equal(stopped.measures, 0);
+  assert.equal(stopped.currentMeasure, 0);
 
-  // Playing at 120 BPM, 6 beats
+  // Playing at 120 BPM, 6 beats (1.5 fractional measures = 0-indexed measure 1 / Bar 2)
   state = { playing: true, bpm: 120, positionBeats: 6, beatsPerBar: 4 };
   const playing = await fb.namespaces.system.getTransportState();
   assert.equal(playing.isPlaying, true);
   assert.equal(playing.isPaused, false);
   assert.equal(playing.position, 3);
-  assert.equal(playing.measures, 2);
+  assert.equal(playing.measures, 1.5);
+  assert.equal(playing.currentMeasure, 1);
+
+  // Playing an 8-bar scene on Bar 7 (24.5 beats -> 6.125 measures -> currentBar = floor(6.125 % 8) + 1 = 7)
+  state = { playing: true, bpm: 120, positionBeats: 24.5, beatsPerBar: 4 };
+  const bar7 = await fb.namespaces.system.getTransportState();
+  assert.equal(bar7.measures, 6.125);
+  assert.equal(bar7.currentMeasure, 6);
+  assert.equal(Math.floor(bar7.measures % 8) + 1, 7);
+
+  // Handover to Scene 2 Bar 1 (0.1 beats -> 0.025 measures -> currentBar = floor(0.025 % 8) + 1 = 1)
+  state = { playing: true, bpm: 120, positionBeats: 0.1, beatsPerBar: 4 };
+  const bar1 = await fb.namespaces.system.getTransportState();
+  assert.equal(bar1.measures, 0.025);
+  assert.equal(bar1.currentMeasure, 0);
+  assert.equal(Math.floor(bar1.measures % 8) + 1, 1);
 
   // Paused at 6 beats
   state = { playing: false, bpm: 120, positionBeats: 6, beatsPerBar: 4 };

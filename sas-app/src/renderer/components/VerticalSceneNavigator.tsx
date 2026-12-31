@@ -545,7 +545,7 @@ export function VerticalSceneNavigator({
                     className={`
                       text-sm font-medium bg-transparent border-none outline-none
                       focus:ring-1 focus:ring-sas-accent/50 rounded px-0.5 -mx-0.5
-                      ${isActive ? 'text-sas-accent' : 'text-sas-text'}
+                      ${isActive ? 'text-sas-accent' : 'text-sas-text max-sm:pointer-events-none'}
                       placeholder:text-sas-muted/50 placeholder:italic
                     `}
                     style={{
