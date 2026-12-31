@@ -107,7 +107,8 @@
     "undo-limit",
     "web-song",
     "what-went-wrong",
-    "without-play"
+    "without-play",
+    "zero-vst3-buttons"
   ],
   "plugins": [
     "cli-ui-parity/rack-tools",
