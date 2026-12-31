@@ -13,6 +13,7 @@ import { DEFAULT_SYNTH } from '../../services/core-plugin-hosting';
 import { startAsyncJob } from '../../services/async-job-helper';
 import { findTrackBySelector } from '../lib/prerequisites';
 import { coreDocOr, coreOwnedTrack, hostErrorText, invokeOwnerHost } from './core-panel-route';
+import { recordSynthChange, synthSoundNow } from './core-sound-history-handlers';
 
 export type CorePresetToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -65,6 +66,7 @@ const dslShufflePreset: CorePresetToolHandler = async (params) => {
     async (reportProgress) => {
       reportProgress(10, 'Reading current preset state…');
       const previous = await previousPresetName(owned.owner, engineTrackId);
+      const before = { sound: await synthSoundNow(owned.owner, engineTrackId), label: previous };
       reportProgress(25, 'Picking new preset…');
       let picked: ShufflePresetResult;
       try {
@@ -85,6 +87,7 @@ const dslShufflePreset: CorePresetToolHandler = async (params) => {
       } catch (err: unknown) {
         return { ok: false, error: `Failed to shuffle preset: ${hostErrorText(err)}` };
       }
+      await recordSynthChange(action, engineTrackId, before, picked.presetName);
       reportProgress(100, 'Preset shuffled');
       return {
         ok: true,
@@ -181,6 +184,7 @@ const dslSetPreset: CorePresetToolHandler = async (params) => {
         return { ok: false, error: `Failed to load ${DEFAULT_SYNTH} on "${trackName}": ${hostErrorText(err).replace(/\.$/, '')}.` };
       }
 
+      const before = { sound: loadedSynth ? null : await synthSoundNow(owned.owner, engineTrackId), label: previous };
       reportProgress(70, 'Applying preset state…');
       const { invalidateParamCache } = await import('../../services/plugin-host-mixins/instrument');
       invalidateParamCache(engineTrackId);
@@ -206,6 +210,7 @@ const dslSetPreset: CorePresetToolHandler = async (params) => {
         }
       }
 
+      await recordSynthChange(action, engineTrackId, before, displayLabel);
       reportProgress(100, 'Preset set');
       return {
         ok: true,
