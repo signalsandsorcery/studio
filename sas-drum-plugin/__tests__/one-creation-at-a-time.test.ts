@@ -109,6 +109,20 @@ it('fills wait for a part, and parts for fills', async () => {
   expect(create()).toEqual({ free: 4, wait: 0 });
 });
 
+it('Create waits until all the fills are made and in their places', async () => {
+  await page(true, true);
+  const hit = (startBeat: number) => ({ pitch: 36, startBeat, durationBeats: 0.25, velocity: 100 });
+  const answer = { name: 'Roll', lengthBars: 1, parts: [{ role: 'kick', notes: [hit(14), hit(15)] }] };
+  drums.give({ generateWithLLM: async () => ({ content: JSON.stringify(answer) }), postProcessMidi: async (notes: unknown) => notes });
+  const goOn = drums.hold('groupTrackAlternatives'); // the last step, after the last answer
+  await drums.press('drum-fills-cta');
+  await drums.wait(20);
+  expect(drums.tracks.some(({ name }) => name.startsWith('Fill'))).toBe(true);
+  expect(create().free).toBe(0);
+  await goOn();
+  expect(create()).toEqual({ free: 4, wait: 0 });
+});
+
 it('on a host that does not ask for it, parts are made side by side', async () => {
   await page(false);
   await drums.press(buttons()[0]);
