@@ -1,5 +1,8 @@
 import { signIn } from './helpers/live-studio-login';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { SYNTH } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
+import { listenAtSpeakers, type Speakers } from './helpers/speakers';
 import { launchStudio } from './helpers/studio-harness';
 
 test('scene switching keeps the selected scene and its synth audio isolated @web', async ({ webContext, webLabUrl }) => {
@@ -128,4 +131,49 @@ test('scene switching keeps the selected scene and its synth audio isolated @web
   await transport.click();
   await expect(transport).toHaveAttribute('title', 'Play');
   await errors.assertClean();
+});
+
+test('a scene that starts at the end of the loop is heard at its panel\'s level from its first note @web', async ({ page }) => {
+  await listenAtSpeakers(page);
+  const { plugin } = await openNewProject(page, 'Waiting scene');
+  const song = (scene: string, pitch: number) => page.evaluate(async ([at, note, panel]) => {
+    const { pluginHost } = (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<{ id: string }> } } }).electronAPI;
+    const { id } = await pluginHost.invoke(panel, 'createTrack', [{ name: 'Lead', role: 'lead', meta: { presetId: 'lead-analog-saw' } }], at);
+    await pluginHost.invoke(panel, 'writeMidiClip', [id, { notes: Array.from({ length: 8 }, (_, i) => ({ pitch: note, startBeat: i / 2, durationBeats: 0.45, velocity: 100 })) }], at);
+  }, [scene, pitch, SYNTH] as const);
+  type Api = {
+    projectBinding: { getCurrentProject(): Promise<{ project: { activeSceneId: string } }>; createScene(name: string): Promise<{ sceneId: string }>; switchActiveScene(id: string): Promise<boolean> };
+    deck: { play(): Promise<{ success: boolean }>; getSceneQueue(): Promise<{ playingSceneId: string; queuedSceneId: string | null }> };
+    scene: { setBars(id: string, bars: number): Promise<unknown> };
+  };
+  const [first, second] = await page.evaluate(async () => {
+    const { projectBinding } = (window as unknown as { electronAPI: Api }).electronAPI;
+    return [(await projectBinding.getCurrentProject()).project.activeSceneId, (await projectBinding.createScene('Quiet')).sceneId];
+  });
+  await song(first, 57);
+  await song(second, 57);
+  expect(await plugin('setPanelBusVolume', [second, -20])).toMatchObject({ success: true });
+  const heard = await page.evaluate(async ([from, to]) => {
+    const { electronAPI: api, heard: now } = window as unknown as { electronAPI: Api } & Speakers;
+    for (const id of [from, to]) await api.scene.setBars(id, 1);
+    await api.projectBinding.switchActiveScene(from);
+    await api.deck.play();
+    const loudestOf = async (ms: number) => {
+      let peak = -120;
+      for (const end = performance.now() + ms; performance.now() < end;) {
+        peak = Math.max(peak, now()[0]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return peak;
+    };
+    const before = await loudestOf(1500);
+    await api.projectBinding.switchActiveScene(to);
+    const waited = (await api.deck.getSceneQueue()).queuedSceneId === to;
+    while ((await api.deck.getSceneQueue()).playingSceneId !== to) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 300)); // the last sound of the first scene leaves the meter
+    return { waited, before, after: await loudestOf(1500) };
+  }, [first, second]);
+  expect(heard.waited, 'the scene waits for the end of the loop').toBe(true);
+  expect(heard.before - heard.after).toBeGreaterThan(18);
+  expect(heard.before - heard.after).toBeLessThan(22);
 });

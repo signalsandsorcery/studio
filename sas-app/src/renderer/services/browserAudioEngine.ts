@@ -964,13 +964,10 @@ export class BrowserAudioEngine {
       });
     }
     this.applyBuses();
-    this.mixer.prune(this.tracks);
-    this.samplers.prune(
-      this.ctx,
-      this.queuedRetainedTracks.size > 0
-        ? new Map([...this.queuedRetainedTracks, ...this.tracks])
-        : this.tracks,
-    );
+    // A scene that waits for the end of the loop has its voices ready: they keep their mixer inputs too, or it starts silent.
+    const kept = this.queuedRetainedTracks.size > 0 ? new Map([...this.queuedRetainedTracks, ...this.tracks]) : this.tracks;
+    this.mixer.prune(kept);
+    this.samplers.prune(this.ctx, kept);
     this.syncRevision++;
     if (this.playing && this.ctx) this.refreshTransport();
   }
@@ -1089,7 +1086,8 @@ export class BrowserAudioEngine {
     if (!staged || staged.targetSceneId !== targetSceneId) return false;
     this.stagedHandover = null;
     this.queuedHandoverSpec = null;
-    this.queuedRetainedTracks.clear();
+    // A new map: the old one is the list of tracks that plays from here on.
+    this.queuedRetainedTracks = new Map();
     this.clearPreWrapTimer();
     staged.handle.commit();
     this.sceneKey = JSON.stringify([staged.snapshot.projectId, targetSceneId]);
@@ -1118,7 +1116,7 @@ export class BrowserAudioEngine {
   public clearQueuedWarm(): void {
     this.cancelStagedHandover();
     this.queuedHandoverSpec = null;
-    this.queuedRetainedTracks.clear();
+    this.queuedRetainedTracks = new Map();
   }
 
   private applyBuses(): void {
@@ -1694,7 +1692,9 @@ export class BrowserAudioEngine {
   // Browser playback tests can meter individual voices before the master sum.
   // No analyser or extra audio node is created during normal playback.
   private trackOutput(id: string, master: GainNode | null): AudioNode | null {
-    const bus = (master && this.mixer.trackInput(id, this.tracks.get(id)?.pluginId)) ?? master;
+    // A track of a scene that waits for the end of the loop belongs to its panel already.
+    const track = this.tracks.get(id) ?? this.queuedRetainedTracks.get(id);
+    const bus = (master && this.mixer.trackInput(id, track?.pluginId)) ?? master;
     if (!bus || typeof window === 'undefined') return bus;
     const probe = window as unknown as {
       __E2E_TEST_MODE__?: boolean;
