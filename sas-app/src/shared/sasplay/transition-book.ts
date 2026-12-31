@@ -7,7 +7,7 @@ import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
 import type { SceneTransitions, TransitionOption, TransitionPair, TransitionPairList, TransitionProgress, TransitionsMade, TransitionWish } from '../types/song-transitions.types';
 import { toErrorMessage } from '../utils/error-message';
 import { fits, proposeTransitions, scenePairs, type ScenePair, type TransitionScene, type TransitionSection } from './scene-pairs';
-import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
+import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sanitizeBridgeProvenance, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
 
 const RATE = 48_000;
 /** Hits farther from the beat than this are heard as late or early. */
@@ -275,7 +275,7 @@ export class TransitionBook implements SceneTransitions {
         return null;
       });
       if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`${which} cannot be read any more. Make another one, or choose none.`);
-      const bridge = { channels: readStereoWav(wav), provenance };
+      const bridge = { channels: readStereoWav(wav), provenance: sanitizeBridgeProvenance(provenance) };
       bridges.set(pair.id, bridge);
       if (pair.inSong) inSong.push({ from: pair.from.id, to: pair.to.id, frames: bridge.channels[0].length, times: pair.inSong });
       if (chosen.around !== await around(song, pair)) changed = true;

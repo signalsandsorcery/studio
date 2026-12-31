@@ -25,6 +25,18 @@ export interface BridgeProvenance {
 }
 export interface SongBridge { channels: Stereo; provenance: BridgeProvenance }
 
+/** Ensure published v3 provenance only includes approveGainDb when it is negative attenuation in [-24, 0) to 2 decimals. */
+export function sanitizeBridgeProvenance(provenance: BridgeProvenance): BridgeProvenance {
+  if (!Object.hasOwn(provenance, 'approveGainDb') || provenance.approveGainDb === undefined) return provenance;
+  const raw = provenance.approveGainDb;
+  const rounded = typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw * 100) / 100 : NaN;
+  if (Number.isFinite(rounded) && rounded >= -24 && rounded < 0) {
+    return rounded === raw ? provenance : { ...provenance, approveGainDb: rounded };
+  }
+  const { approveGainDb: _dropped, ...clean } = provenance;
+  return clean;
+}
+
 /** The service's limits, and the player's for one join. */
 const MOST_SIDE_BARS = 4;
 const MOST_CONTEXT = 50 * RATE;
@@ -173,17 +185,17 @@ function loudness(channels: Stereo, from: number, to: number): number | null {
 }
 
 /**
- * Match a transition bridge's loudness bidirectionally to its neighbouring scenes:
+ * Match a transition bridge's loudness to its neighbouring scenes:
  * - Bridges louder than both neighbours (> +1 LU) are attenuated down to the neighbour mean (down to -24 dB).
- * - Bridges substantially quieter than both neighbours (< -5.8 LU, typical of raw unmastered Lyria 4 gap renders)
- *   are boosted up into the mastered loudness pocket (-0.5 LU for fills/sweeps/risers, -3.5 LU for breakdowns,
- *   capped at +14 dB) with a smooth soft-knee -1.0 dBFS limiter so transients never clip.
- * - Bridges already sitting naturally between or within 5.8 LU of their neighbours are left untouched (0 dB).
+ * - Per the .sasplay v3 provenance specification (`-24 <= approveGainDb < 0`), positive makeup gain is
+ *   disabled by default so Lab never writes a positive `approveGainDb`. Quiet bridges (< -6 LU vs neighbours) are
+ *   left unboosted and flagged `quiet: true`.
  */
 function levelled(
   context: BridgeContext,
   bridge: Stereo,
   kind?: string,
+  allowPositiveMakeupGain = false,
 ): { channels: Stereo; gainDb: number; quiet: boolean } {
   const frames = bridge[0].length;
   const total = context.channels[0].length;
@@ -199,7 +211,7 @@ function levelled(
   let gainDb = 0;
   if (Math.min(a, b) > 1) {
     gainDb = Math.max(-24, Math.round(-50 * (a + b)) / 100);
-  } else if (a < 0 && b < 0 && (a + b) / 2 < -6.4) {
+  } else if (allowPositiveMakeupGain && a < 0 && b < 0 && (a + b) / 2 < -6.4) {
     const half = Math.max(1, frames >> 1);
     const climax = loudness(bridge, frames - half, frames) ?? last;
     const bridgeRef = Math.max(climax, (first + last) / 2);
@@ -208,8 +220,9 @@ function levelled(
     gainDb = Math.min(14, Math.max(0, Math.round(100 * (neighborMean + targetOffset - bridgeRef)) / 100));
   }
 
+  const avgDiff = (a + b) / 2;
   if (Math.abs(gainDb) < 0.05) {
-    return { channels: bridge, gainDb: 0, quiet: false };
+    return { channels: bridge, gainDb: 0, quiet: avgDiff < -6 };
   }
 
   const gain = 10 ** (gainDb / 20);
@@ -228,7 +241,7 @@ function levelled(
     scaled = bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array];
   }
 
-  const residualDiff = (a + b) / 2 + gainDb;
+  const residualDiff = avgDiff + gainDb;
   return { channels: scaled, gainDb, quiet: residualDiff < -6 };
 }
 
@@ -308,7 +321,7 @@ export async function readBridge(
       provenance: {
         model: model.slice(0, 64) || 'unknown', prompt: prompt.slice(0, 4096) || 'unknown', generatedAt: `${now.toISOString().slice(0, 19)}Z`,
         sourceOptionSha256: String(source), approvedBridgeSha256: await sha256Hex(stereoWav(channels)),
-        ...(Math.abs(gainDb) >= 0.05 ? { approveGainDb: gainDb } : {}),
+        ...(gainDb < -0.05 ? { approveGainDb: gainDb } : {}),
       },
     },
   };

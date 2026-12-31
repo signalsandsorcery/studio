@@ -7,7 +7,7 @@ import { crc32 } from '../utils/crc32';
 import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
 import { joinOver, peakOf } from './scene-join';
-import { sha256Hex, withEdges, type SongBridge } from './song-bridge';
+import { sanitizeBridgeProvenance, sha256Hex, withEdges, type SongBridge } from './song-bridge';
 
 const RATE = 48_000;
 /** Frames in one tick at 1 beat a minute. */
@@ -262,7 +262,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][]; provenance?: SongBridge['provenance'] }> = {};
-  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, bridge.provenance]] : [])));
+  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, sanitizeBridgeProvenance(bridge.provenance)]] : [])));
   for (const [id, [left, right]] of sounds) {
     let blocks = 0;
     const flac = await encodeFlac(left, right, () => {
