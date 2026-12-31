@@ -31,7 +31,7 @@ const range = (page: Page, seconds: number) => page.evaluate(async time => {
 }, seconds * 1000);
 
 test.describe('Sound changed by hand in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(240_000);
 
   test('alternatives, an anchored mix, an animation taken away, a section pasted after a reload, an export stopped', async ({ page, electronApp }, info) => {

@@ -1,10 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { openPanel, project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, PARTS, tool, twoSaves, type Studio } from './tones';
+import { compose, damageLastSave, PARTS, tool, twoSaves, type Studio } from './tones';
 
 /** The last save of a project is damaged: Studio opens the one before it, and says so to the musician and to an agent. */
 
@@ -25,7 +25,7 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
     const last = manifest();
     const before = JSON.parse(readFileSync(join(path, 'manifest.prev.json'), 'utf8')) as { generation: number; savedAt: string };
     expect(before.generation).toBeLessThan(last.generation);
-    writeFileSync(join(path, 'project.json'), `${readFileSync(join(path, 'project.json'), 'utf8')} `);
+    damageLastSave(path);
 
     const opened = await page.evaluate((folder) => (window as unknown as Studio).electronAPI.tools.execute('project_open', { path: folder, nonce: Math.random() }), path);
     console.log('MEASURED older save', JSON.stringify({ last: last.generation, before: before.generation, answer: opened.result }));
@@ -56,7 +56,7 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
       await tool(page, 'project_save', { nonce: Math.random() });
     }
     await tool(page, 'project_close', {});
-    writeFileSync(join(path, 'project.json'), `${readFileSync(join(path, 'project.json'), 'utf8')} `);
+    damageLastSave(path);
     const opened = await page.evaluate((folder) => (window as unknown as Studio).electronAPI.tools.execute('project_open', { path: folder, nonce: Math.random() }), path);
     expect(opened.result?.changes?.warnings).toEqual([expect.stringMatching(SAID)]);
     // It can be worked on.

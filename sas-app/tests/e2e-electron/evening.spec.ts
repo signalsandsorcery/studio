@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { openPanel, project, SYNTH } from '../flows/studio-page';
+import { LSOF } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, readWav, settled, tool, type Studio } from './tones';
@@ -21,9 +22,9 @@ function processes(root: number): Process[] {
     .map(([, pid, parent, rss, time, command]) => ({ pid: Number(pid), parent: Number(parent), mb: Number(rss) / 1024, cpuSeconds: time!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0), command: command! }));
   const mine = new Set([root]);
   for (let before = 0; before !== mine.size;) { before = mine.size; for (const one of all) if (mine.has(one.parent)) mine.add(one.pid); }
-  return all.filter(({ pid, command }) => mine.has(pid) && !/^\/(bin\/ps|usr\/sbin\/lsof)/.test(command)).map(({ pid, mb, cpuSeconds, command }) => {
+  return all.filter(({ pid, command }) => mine.has(pid) && !/^\S*\/(ps|lsof) /.test(command)).map(({ pid, mb, cpuSeconds, command }) => {
     let handles = 0;
-    try { handles = execFileSync('/usr/sbin/lsof', ['-n', '-P', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').length - 2; } catch { /* it is gone */ }
+    try { handles = execFileSync(LSOF, ['-n', '-P', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').length - 2; } catch { /* it is gone */ }
     const kind = pid === root ? 'main' : /--type=([\w-]+)/.exec(command)?.[1] ?? command.split(' ')[0]!.split('/').pop()!;
     return { kind, pid, mb: Math.round(mb), cpuSeconds: Math.round(cpuSeconds * 100) / 100, handles };
   });
@@ -43,7 +44,7 @@ async function look(app: ElectronApplication, page: Page, minute: number, round:
 }
 
 test.describe('A whole evening in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout((MINUTES + 4) * 60_000);
 
   test('making, changing, undoing, exporting and switching songs for a long time leaves the app and the song as they were', async ({ page, electronApp }, info) => {

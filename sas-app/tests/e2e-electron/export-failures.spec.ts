@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
+import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
 import { allow, readWav, type Studio } from './tones';
 
@@ -36,7 +36,7 @@ const files = (dir: string): string[] => existsSync(dir)
 const PLAIN = /^(?!.*(ENOENT|ENOSPC|EACCES|mkdtemp|REPLY_SHAPE|receipt|\d{6,} bytes))/s;
 
 test.describe('Exports that cannot be finished, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(120_000);
 
   test('a taken name, a full disk, a folder that goes away and a cancel leave no half file', async ({ page, electronApp }, info) => {
@@ -50,9 +50,7 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
     const arranged = (dir: string) => ({ outputs: ['mix', 'stems'], path: dir, name: 'x', tail: '0' });
 
     // A disk of one megabyte, made for this test, with room for less than one of the files.
-    const disk = folder('disk'), image = info.outputPath('small');
-    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '1m', '-fs', 'HFS+', '-volname', 'Small', image]);
-    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', disk, `${image}.dmg`]);
+    const disk = folder('disk'), small = smallDisk(disk, info.outputPath('small'), '1m');
     try {
       writeFileSync(join(disk, 'other'), Buffer.alloc(500_000));
       writeFileSync(join(disk, 'x.wav'), 'earlier');
@@ -64,7 +62,7 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
         expect(readFileSync(join(disk, 'x.wav'), 'utf8'), `${tool} leaves the earlier file whole`).toBe('earlier');
       }
     } finally {
-      execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', disk]);
+      small.remove();
     }
 
     for (const [tool, params] of single) {

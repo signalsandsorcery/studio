@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
@@ -200,6 +201,18 @@ export function flac(file: string, hertz: number): string {
   writer.write(sound);
   writer.close();
   return file;
+}
+
+/**
+ * The song file of the last save is damaged, and so is the second copy the engine keeps of it: with that copy whole, the
+ * engine puts the file back and there is nothing to tell. Answers what the damaged song file holds.
+ */
+export function damageLastSave(path: string): string {
+  const { files } = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8')) as { files: Record<string, { sha256: string }> };
+  const song = join(path, 'project.json');
+  const damaged = `${readFileSync(song, 'utf8')} `;
+  for (const file of [song, join(path, '.commit/prev', files['project.json']!.sha256)]) if (existsSync(file)) writeFileSync(file, damaged);
+  return damaged;
 }
 
 /** Two saves with different songs: the second one is the close's, since a save and a close without an edit between hold the same song. */

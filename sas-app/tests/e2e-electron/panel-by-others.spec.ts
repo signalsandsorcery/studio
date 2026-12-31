@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { apiReady, tracks } from '../flows/studio-page';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
+import { userDataDirUnder } from '../../src/main/services/core-render-cache';
 import { isolated } from './isolated-profile';
 import { compose, reopen, tool } from './tones';
 
@@ -35,7 +36,7 @@ exports.HelloWorldPlugin = HelloWorldPlugin; exports.default = HelloWorldPlugin;
 
 function put(folder: string, id: string, main?: string): void {
   if (homedir() === userInfo().homedir) throw Error('This test only writes to a disposable home folder.');
-  const at = join(homedir(), 'Library/Application Support/signals-and-sorcery/plugins', folder);
+  const at = join(userDataDirUnder(homedir()), 'plugins', folder);
   mkdirSync(join(at, 'dist'), { recursive: true });
   writeFileSync(join(at, 'plugin.json'), JSON.stringify({ id, displayName: id === ID ? 'Hello World' : 'Not Built', version: '1.0.0', description: 'x', generatorType: 'midi', main: 'dist/index.js', minHostVersion: '2.0.0' }));
   if (main) writeFileSync(join(at, 'dist/index.js'), main);
@@ -48,7 +49,7 @@ async function openIt(page: Page): Promise<void> {
 }
 
 test.describe('A panel made by somebody else', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('loads, is shown, makes a track, brings its skill, and is there again after a restart; one that can\'t load says why', async ({ electronApp }, info) => {

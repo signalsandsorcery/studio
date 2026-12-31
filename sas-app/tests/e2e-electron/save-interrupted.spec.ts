@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady } from '../flows/studio-page';
+import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
 
 /*
@@ -88,36 +89,11 @@ const sas = (...args: string[]): Promise<{ code: number; out: string; err: strin
     (error, out, err) => done({ code: error ? Number(error.code ?? 1) : 0, out, err }));
 });
 
-/**
- * A disk of 8 MB of the test's own, thrown away afterwards. On macOS a disk image. On Linux a part of the memory, which only
- * a runner with mounts of its own can give: `unshare --user --map-current-user --mount --keep-caps <the runner>`.
- */
+/** On a disk of 8 MB of the test's own. */
 async function onSmallDisk(info: TestInfo, work: (disk: string, cable: { pull(): void; plug(): void }) => Promise<void>): Promise<void> {
-  const linux = process.platform === 'linux';
-  test.skip(!linux && process.platform !== 'darwin', 'The small disk is for macOS and Linux');
-  const image = info.outputPath(linux ? 'small-kept' : 'small.dmg');
   const disk = info.outputPath('small');
-  const run = (command: string, ...args: string[]) => execFileSync(command, args, { stdio: 'pipe' });
-  let there = false;
-  const plug = (): void => {
-    mkdirSync(disk, { recursive: true });
-    if (linux) run('mount', '--bind', image, disk); else run('hdiutil', 'attach', '-quiet', '-nobrowse', '-mountpoint', disk, image);
-    there = true;
-  };
-  const pull = (): void => { if (linux) run('umount', '--lazy', disk); else run('hdiutil', 'detach', '-quiet', '-force', disk); there = false; };
-  try {
-    if (linux) {
-      mkdirSync(image);
-      run('mount', '-t', 'tmpfs', '-o', 'size=8m', `small${process.pid}`, image);
-    } else run('hdiutil', 'create', '-quiet', '-size', '8m', '-fs', 'HFS+', '-volname', `Small${process.pid}`, image);
-    plug();
-  } catch (error) {
-    test.skip(true, `This computer makes no small disk here: ${String(error)}`);
-  }
-  try { await work(disk, { pull, plug }); } finally {
-    if (there) pull();
-    if (linux) run('umount', '--lazy', image);
-  }
+  const small = smallDisk(disk, info.outputPath('small-disk'), '8m');
+  try { await work(disk, small); } finally { small.remove(); }
 }
 /** Nothing fits on it any more. */
 const fill = (disk: string): void => {

@@ -19,7 +19,7 @@ const windowIs = (app: ElectronApplication, what: 'isVisible' | 'isMinimized' | 
   app.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what);
 
 test.describe('Menus and keys in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('the menu bar holds what is tried here and nothing else; Undo, Redo and the text commands do what they say', async ({ page, electronApp }, info) => {
@@ -173,7 +173,7 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
   test('every key that Studio lists does what the list says', async ({ page, electronApp }, info) => {
     const { ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await openPanel(page, 'synths');
-    await page.keyboard.press('Meta+/');
+    await page.keyboard.press('ControlOrMeta+/');
     const help = page.getByTestId('keyboard-shortcuts');
     await expect(help).toBeVisible();
     // The keys of an editor stand in a section of their own; the editors' own page tests press them.
@@ -185,7 +185,7 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await page.keyboard.press('Escape');
     await expect(help, 'Esc closes').toHaveCount(0);
 
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
@@ -193,14 +193,14 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     const mute = page.locator(`[data-track-id="${ids[0]}"]`).getByTestId('sdk-mute-button').first();
     await mute.click();
     await expect(mute).toHaveAttribute('title', 'Unmute track');
-    await page.keyboard.press('Meta+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(mute).toHaveAttribute('title', 'Mute track');
-    await page.keyboard.press('Meta+Shift+z');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect(mute).toHaveAttribute('title', 'Unmute track');
-    await page.keyboard.press('Meta+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(mute).toHaveAttribute('title', 'Mute track');
 
-    await page.keyboard.press('Meta+s');
+    await page.keyboard.press('ControlOrMeta+s');
     await expect(page.getByText('Project Saved').first()).toBeVisible();
     const { path } = await project(page) as unknown as { path: string };
     const copy = info.outputPath('Copy.sasproject');
@@ -209,10 +209,10 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [first] })) as typeof dialog.showOpenDialog;
     }, [copy, path] as const);
     const bound = async () => ((await project(page).catch(() => null)) as { path?: string } | null)?.path;
-    await page.keyboard.press('Meta+Shift+s');
+    await page.keyboard.press('ControlOrMeta+Shift+s');
     await expect.poll(bound, 'Save As goes on in the copy').toBe(copy);
     expect(existsSync(copy)).toBe(true);
-    await page.keyboard.press('Meta+o');
+    await page.keyboard.press('ControlOrMeta+o');
     await expect.poll(bound, 'Open').toBe(path);
 
     await page.keyboard.press('Space');
@@ -224,13 +224,13 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     const arranger = page.getByTestId('workstation-row-arrangement');
     const height = async () => Math.round((await box(arranger)).height);
     const low = await height();
-    await page.keyboard.press('Meta+Alt+ArrowUp');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowUp');
     await expect.poll(height, 'the Arranger grows').toBeGreaterThan(low);
-    await page.keyboard.press('Meta+Alt+ArrowDown');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
     await expect.poll(height, 'and shrinks').toBe(low);
 
     // Last: the connection is made again, and the song still plays.
-    await page.keyboard.press('Meta+Shift+r');
+    await page.keyboard.press('ControlOrMeta+Shift+r');
     await page.waitForTimeout(1_000);
     await tool(page, 'dsl_play', { nonce: Math.random() });
     await expect.poll(() => master(page)).toBeGreaterThan(-40);

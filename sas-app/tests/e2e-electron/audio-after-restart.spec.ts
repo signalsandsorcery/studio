@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { enginePid } from './engine-call';
+import { enginePid, signalEngine } from './engine-call';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, master, panel, play, readWav, reopen, settled, tone, tool, type Studio } from './tones';
 
@@ -96,8 +96,7 @@ test.describe('Tracks that play a file, in a disposable desktop profile', () => 
 
     const before = await listen();
     await stop();
-    const pid = enginePid();
-    process.kill(pid, 'SIGKILL'); // this profile's own engine
+    const pid = signalEngine('SIGKILL'); // this profile's own engine
     await expect.poll(() => { const now = enginePid(); return now > 1 && now !== pid; }, { timeout: 30_000, intervals: [50] }).toBe(true);
     await expect(page.getByText('Press Play to continue.').first()).toBeVisible({ timeout: 30_000 });
     const restarted = await listen();

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures/electron-fixture';
+import { userDataDirUnder } from '../../src/main/services/core-render-cache';
 import { isolatedWithPlugins } from './isolated-profile';
 import { compose, heard, PARTS, play, settled, tool } from './tones';
 
@@ -17,7 +18,7 @@ test.describe('Effect chains in a disposable desktop profile', () => {
 
   test('a chain is found in the map, put on a track and heard; one for an effect that is not installed changes nothing', async ({ page, electronApp }, info) => {
     const home = await electronApp.evaluate(() => process.env.HOME!);
-    const folder = join(home, 'Library/Application Support/signals-and-sorcery/presets/SAS_Preset_Map/FX/Test/Reverb');
+    const folder = join(userDataDirUnder(home), 'presets/SAS_Preset_Map/FX/Test/Reverb');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, `${EFFECT}.RfxChain`), 'BYPASS 0 0 0\n');
     await compose(page, name => info.outputPath(name), [PARTS[0]]);

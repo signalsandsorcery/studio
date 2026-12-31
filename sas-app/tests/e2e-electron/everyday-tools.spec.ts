@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { userDataDirUnder } from '../../src/main/services/core-render-cache';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
@@ -92,7 +93,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
   test('the drum pack that came with Studio is put aside, not deleted', async ({ page, electronApp }) => {
     await compose(page, name => name, []);
     await allow(electronApp);
-    const root = join(await electronApp.evaluate(() => String(process.env.HOME)), 'Library/Application Support/signals-and-sorcery/sample-packs');
+    const root = join(userDataDirUnder(await electronApp.evaluate(() => String(process.env.HOME))), 'sample-packs');
     const pack = join(root, 'drums');
     expect(existsSync(pack), 'this profile has no pack of its own').toBe(false);
     mkdirSync(pack, { recursive: true });

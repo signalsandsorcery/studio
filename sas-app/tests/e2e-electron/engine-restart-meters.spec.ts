@@ -1,14 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
+import { enginePid, signalEngine } from './engine-call';
 import { isolated } from './isolated-profile';
 import { compose, master, panel, PARTS } from './tones';
 
-/** The engine of this profile, found by the port only it listens on. */
-const enginePid = (): number => {
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
-};
 /** Whether the arrangement's meters tell a level of the track within the time. */
 const metered = (page: Page, track: string, ms: number) => page.evaluate(([id, time]) => new Promise<boolean>((resolve) => {
   const end = (seen: boolean) => { clearTimeout(timer); off(); resolve(seen); };
@@ -38,9 +34,7 @@ test.describe('The audio engine is ended by force', () => {
     await expect(play).toHaveText('Stop');
     expect(await metered(page, track, 10_000), 'the meters before').toBe(true);
 
-    const pid = enginePid();
-    expect(pid).toBeGreaterThan(1);
-    process.kill(pid, 'SIGKILL');
+    const pid = signalEngine('SIGKILL');
     await expect(page.getByText('Press Play to continue.')).toBeVisible({ timeout: 40_000 });
     expect(enginePid()).not.toBe(pid);
     await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');

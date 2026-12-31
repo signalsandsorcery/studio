@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import * as net from 'node:net';
 
@@ -19,7 +20,23 @@ export const engine = (method: string, params: unknown = {}): Promise<any> => ne
   });
 });
 
-/** The engine of this profile, found by the port only it listens on. */
+/** Where lsof is: /usr/sbin on macOS, /usr/bin on most Linux systems. */
+export const LSOF = ['/usr/sbin/lsof', '/usr/bin/lsof'].find(existsSync) ?? 'lsof';
+
+/** The engine of this profile, found by the port only it listens on, or 0 while none listens. */
 export const enginePid = (): number => {
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
+  try {
+    return Number(execFileSync(LSOF, ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim());
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return 0; // lsof's way to say that it found nothing
+    throw error;
+  }
+};
+
+/** Sends a signal to this profile's engine and gives its pid. Never to 0: that would be every process of the test run itself. */
+export const signalEngine = (signal: NodeJS.Signals): number => {
+  const pid = enginePid();
+  if (!(pid > 1)) throw new Error(`no engine to send ${signal} to`);
+  process.kill(pid, signal);
+  return pid;
 };

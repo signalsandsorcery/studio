@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
-import { enginePid } from './engine-call';
+import { signalEngine } from './engine-call';
 import { isolated } from './isolated-profile';
 import { allow, compose, panel, PARTS, pitchOf, readWav, tool, type Studio } from './tones';
 
@@ -90,16 +90,16 @@ test.describe('Exports in a disposable desktop profile', () => {
     await expect(page.getByTestId('export-destination')).toHaveValue(/Signals/);
     const folder = await page.getByTestId('export-destination').inputValue();
     expect(folder, 'inside this disposable profile').toContain((await electronApp.evaluate(() => process.env.HOME!)).replace(/^\/private/, ''));
-    process.kill(enginePid(), 'SIGSTOP'); // the export is still running when the scene is opened
+    signalEngine('SIGSTOP'); // the export is still running when the scene is opened
     try {
       await page.getByTestId('export-start').click();
       await expect(page.getByTestId('export-running')).toBeVisible();
       const opened = tool(page, 'scene_activate', { sceneId: scenes.A });
       await page.waitForTimeout(500);
       await expect(page.getByTestId('export-running')).toBeVisible();
-      process.kill(enginePid(), 'SIGCONT');
+      signalEngine('SIGCONT');
       await opened;
-    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    } finally { signalEngine('SIGCONT'); }
     await expect.poll(async () => (await project(page)).active_scene_id).toBe(scenes.A);
     await expect(page.getByTestId('export-done')).toContainText('Exported 2 files', { timeout: 60_000 });
     const loudness = await page.getByTestId('export-report-lufsI').locator('td').allTextContents();
@@ -121,14 +121,14 @@ test.describe('Exports in a disposable desktop profile', () => {
     mkdirSync(folder, { recursive: true });
     await page.getByTestId('arrangement-export').click();
     await page.getByTestId('export-destination').fill(folder);
-    process.kill(enginePid(), 'SIGSTOP');
+    signalEngine('SIGSTOP');
     let opened;
     try {
       await page.getByTestId('export-start').click();
       await expect(page.getByTestId('export-running')).toBeVisible();
       opened = page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject());
       await page.waitForTimeout(500);
-    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    } finally { signalEngine('SIGCONT'); }
     expect((await opened).success).toBe(true);
     const failed = page.getByTestId('export-failed');
     await expect(failed).toBeVisible({ timeout: 20_000 });

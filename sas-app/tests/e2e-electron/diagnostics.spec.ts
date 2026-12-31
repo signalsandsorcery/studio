@@ -6,13 +6,15 @@ import type { Page } from '@playwright/test';
 import { inAppPreviewLimitations, PREVIEW_SETTINGS_SECTION } from '../../src/shared/preview/preview-limitations';
 import { project, SYNTH } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
+import { userDataDirUnder } from '../../src/main/services/core-render-cache';
+import { diagLogRoot } from '../../src/main/services/diagnostics/diag-common';
 import { isolated } from './isolated-profile';
 import { standIn, standInInput } from './stand-in-input';
 import { compose, panel, PARTS, tool, type Studio } from './tones';
 
 /** Settings, Diagnostics: the bundle a musician hands over holds what the engine did, and none of their names unless they say so. */
 test.describe('Diagnostics in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
 
   const NAMES = ['Zanzibarlied', 'Quittenscene', 'Mirabellenspur', 'Holunderdatei', 'Lindenwort'];
 
@@ -48,7 +50,7 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
 
     // The engine writes no name of its own accord. What a plug-in says goes into the log as it is, so one that names the
     // song and its folder stands in here.
-    const logs = join(process.env.HOME!, 'Library/Logs/Signals & Sorcery/host');
+    const logs = join(diagLogRoot(process.env.HOME!, process.platform, userDataDirUnder(process.env.HOME!)), 'host');
     appendFileSync(join(logs, readdirSync(logs).find(name => name.endsWith('.log'))!),
       `${JSON.stringify({ level: 'warn', area: 'plugin', comp: 'host', msg: 'plugin.stderr', fields: { text: `cannot save ${song}` } })}\n${JSON.stringify({ msg: 'x', fields: { at: path } })}\ntorn ${track}\n`);
 

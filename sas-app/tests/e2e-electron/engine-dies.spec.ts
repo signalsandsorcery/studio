@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
-import { engine, enginePid } from './engine-call';
+import { engine, enginePid, signalEngine } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEngine, tool } from './tones';
@@ -89,7 +89,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await page.getByTestId('arrangement-export').click();
     const files = () => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
     await page.getByTestId('export-destination').fill(folder);
-    process.kill(enginePid(), 'SIGSTOP');
+    signalEngine('SIGSTOP');
     await page.getByTestId('export-start').click();
     await expect(page.getByTestId('export-running')).toBeVisible();
     await page.waitForTimeout(600);
@@ -157,7 +157,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await openPanel(page, 'scenes');
     await listen(page);
     const button = page.locator(`[data-testid$="-export-audio-btn-${sceneId}"]`);
-    process.kill(enginePid(), 'SIGSTOP'); // a render takes less than a moment: this one is asked for and never made
+    signalEngine('SIGSTOP'); // a render takes less than a moment: this one is asked for and never made
     await button.click();
     await page.waitForTimeout(600);
     const took = await endEngine(page);

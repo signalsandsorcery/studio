@@ -35,7 +35,7 @@ async function around(app: ElectronApplication, page: Page, meanwhile: (where: s
 }
 
 test.describe('The window entries of the menu bar while Studio works', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
   test.beforeAll(() => { process.env.SAS_ENGINE_SIMULATED_INPUT = '0'; });
   test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; });

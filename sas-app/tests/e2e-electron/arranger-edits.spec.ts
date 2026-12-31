@@ -43,7 +43,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
       await page.mouse.click(a.x + a.width * 0.3, y);
       const ruler = await box(pane.locator('[data-sas-part="ruler"]'));
       await page.mouse.click(a.x + a.width / 2, ruler.y + ruler.height / 2); // the playhead, where it splits
-      await page.keyboard.press('Meta+e');
+      await page.keyboard.press('ControlOrMeta+e');
     });
     await expectBars(page, song, 'a split alone changes no sound', '1B 2A 3A', { bars: 3 });
     await edited(page, 'deleting the second half', async () => {
@@ -55,7 +55,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
     await edited(page, 'the duplicate', async () => {
       const b = await box(sections(page).first());
       await page.mouse.click(b.x + b.width / 4, b.y + b.height / 2);
-      await page.keyboard.press('Meta+d');
+      await page.keyboard.press('ControlOrMeta+d');
     });
     await expect(sections(page)).toHaveCount(3);
     await expectBars(page, song, 'B twice', '1B 2B 3A 4-', { bars: 4 });
