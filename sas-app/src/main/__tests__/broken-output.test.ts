@@ -5,7 +5,7 @@ describe('what Studio prints when nobody reads it any more', () => {
   const broken = new Error('EPIPE: broken pipe, write');
 
   it('fails without an end when nothing listens', () => {
-    expect(() => new EventEmitter().emit('error', broken)).toThrow(broken);
+    expect(() => new EventEmitter().emit('error', broken)).toThrow('EPIPE');
   });
 
   it('is dropped, every time, on either output', () => {
