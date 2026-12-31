@@ -1,11 +1,11 @@
 /**
  * Playwright configuration for Web Lab E2E tests (dual-target alongside playwright.electron.config.ts).
  *
- * Runs shared UI/workflow specs against WEB_LAB_URL (default http://127.0.0.1:12865/studio/)
+ * Runs shared UI/workflow specs against WEB_LAB_URL (default http://127.0.0.1:12865/lab/)
  * while skipping desktop-only CLI HTTP door, native VST3, and OS filesystem specs via tags.
  *
  * Run with:
- *   WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:12865/studio/ npx playwright test -c playwright.web.config.ts
+ *   WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:12865/lab/ npx playwright test -c playwright.web.config.ts
  * The page needs the Grimoire engine: see tests/e2e-web/require-engine.ts.
  */
 

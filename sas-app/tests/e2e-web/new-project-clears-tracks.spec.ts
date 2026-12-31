@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com/studio/';
+const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com/lab/';
 
 /**
  * Regression test for Steve's bug report:

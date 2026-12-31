@@ -1,5 +1,5 @@
 /**
- * The page is served at /studio and at /studio/, and nothing leads from one to the other. A program the page asks for
+ * The page is served at /lab and at /lab/, and nothing leads from one to the other. A program the page asks for
  * relative to its own address is found only at the second. Here a song is made at the first, with everything that has
  * a program of its own beside the page: effects, a loop, a recording and the tracks made ahead of the sound.
  */
@@ -56,7 +56,7 @@ async function simulateMicrophone(page: Page): Promise<void> {
   });
 }
 
-test('at /studio, without the slash, every program the page asks for is there @web', async ({ page, webLabUrl }) => {
+test('at /lab, without the slash, every program the page asks for is there @web', async ({ page, webLabUrl }) => {
   test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
   test.setTimeout(120_000);
   expect(webLabUrl).toMatch(/[^/]$/);

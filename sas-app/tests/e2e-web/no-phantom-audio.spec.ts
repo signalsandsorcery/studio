@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com/studio/';
+const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com/lab/';
 
 interface EmptyTrackSeed {
   id: string;

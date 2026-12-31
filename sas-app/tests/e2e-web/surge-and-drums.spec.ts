@@ -12,9 +12,9 @@ test.describe('Surge XT WASM switching & expanded Web drum library', () => {
       e2eTestMode: true,
     });
 
-    // 1. Check expanded drum library served at /lab/sampler/packs.json (with /studio fallback)
+    // 1. Check expanded drum library served at /lab/sampler/packs.json
     const drumSummary = await page.evaluate(async () => {
-      const resp = await fetch('/lab/sampler/packs.json').catch(() => fetch('/studio/sampler/packs.json'));
+      const resp = await fetch('/lab/sampler/packs.json');
       if (!resp.ok) throw new Error(`packs.json HTTP ${resp.status}`);
       const packs = (await resp.json()) as Array<{
         packId: string;

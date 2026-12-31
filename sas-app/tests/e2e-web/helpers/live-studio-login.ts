@@ -14,11 +14,11 @@ export async function signIn(page: Page, url: string, checkDialog = false) {
     // Chromium loads AudioWorklet scripts outside page routing. Use the
     // matching local worklet for candidate runs only, never for live verification.
     await page.addInitScript(source => {
-      if (location.origin !== 'https://signalsandsorceryapi.com' || !location.pathname.startsWith('/studio')) return;
+      if (location.origin !== 'https://signalsandsorceryapi.com' || !location.pathname.startsWith('/lab')) return;
       const original = AudioWorklet.prototype.addModule;
       AudioWorklet.prototype.addModule = async function(url, options) {
         const asset = new URL(String(url), location.href);
-        if (asset.origin !== location.origin || asset.pathname !== '/studio/sampler/worklet.js') {
+        if (asset.origin !== location.origin || asset.pathname !== '/lab/sampler/worklet.js') {
           return original.call(this, url, options);
         }
         const blob = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
@@ -29,8 +29,8 @@ export async function signIn(page: Page, url: string, checkDialog = false) {
     // Exercise the built candidate before publishing it. Only static app
     // files are served locally. Clerk, projects and Gemini use real requests.
     await page.route(url => url.origin === 'https://signalsandsorceryapi.com' &&
-      (url.pathname === '/studio' || url.pathname.startsWith('/studio/')), route => {
-      const path = new URL(route.request().url()).pathname.slice('/studio/'.length);
+      (url.pathname === '/lab' || url.pathname.startsWith('/lab/')), route => {
+      const path = new URL(route.request().url()).pathname.slice('/lab/'.length);
       if (path && !/^sampler\/(worklet\.js|grimoire_web_sampler\.wasm|packs\.json)$/.test(path) && !/^assets\/[\w.-]+\.(js|css)$/.test(path)) return route.continue();
       return route.fulfill({path: resolve('dist/browser', path || 'index.html')});
     });

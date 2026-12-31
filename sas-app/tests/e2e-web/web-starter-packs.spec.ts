@@ -44,7 +44,7 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
       format: 'wav',
       byteSize: drumWav.byteLength,
       sha256: sha256(drumWav),
-      baseUrl: '/studio/sampler/',
+      baseUrl: '/lab/sampler/',
       version: '1',
       displayName: 'Starter Drums',
       description: 'Kick and snare starter hits.',
@@ -56,7 +56,7 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
       format: 'wav',
       byteSize: instWav.byteLength,
       sha256: sha256(instWav),
-      baseUrl: '/studio/sampler/',
+      baseUrl: '/lab/sampler/',
       version: '1',
       displayName: 'Starter Keys',
       description: 'Starter keyboard zones.',
@@ -68,7 +68,7 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
       format: 'wav',
       byteSize: loopWav.byteLength,
       sha256: sha256(loopWav),
-      baseUrl: '/studio/sampler/',
+      baseUrl: '/lab/sampler/',
       version: '1',
       displayName: 'Starter Loops',
       description: 'Starter beat loop.',
@@ -82,10 +82,10 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
     'starter-loops-test.wav': loopWav,
   };
 
-  await page.route('**/studio/sampler/packs.json', async (route) => {
+  await page.route('**/lab/sampler/packs.json', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(packsJson) });
   });
-  await page.route('**/studio/sampler/*.wav', async (route) => {
+  await page.route('**/lab/sampler/*.wav', async (route) => {
     const file = route.request().url().split('/').pop() ?? '';
     requestedBundles.push(file);
     const body = bundles[file];

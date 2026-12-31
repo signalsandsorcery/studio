@@ -1,11 +1,11 @@
 /**
  * Automated Web Studio functional smoke test (desktop 1280x800 + mobile 390x844).
- * Targets the built dist/browser app served at WEB_LAB_URL (default http://127.0.0.1:12865/studio/).
+ * Targets the built dist/browser app served at WEB_LAB_URL (default http://127.0.0.1:12865/lab/).
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/studio-harness';
 
-const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
+const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/lab/';
 
 async function attachErrorCollectors(page: import('@playwright/test').Page) {
   const pageErrors: string[] = [];

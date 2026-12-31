@@ -14,7 +14,7 @@ async function studio(page: Page, address: string, onServer: { id: string; title
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/s/_/config.json') return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
     if (url.pathname === '/clerk-fixture.js') {
       return route.fulfill({ contentType: 'application/javascript', body: `

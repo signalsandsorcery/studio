@@ -65,12 +65,12 @@ for (const [rate, meter, steps, pulse, tracks] of [
     const beats = process.env.WEB_STUDIO_LONG_STALL === '1' && meter === '4/4' ? 1230 : 10;
     test.setTimeout(60000 + beats * 500);
     const wav = impulse(rate);
-    await page.route('**/studio/sampler/packs.json', route => route.fulfill({ json: [{
-      category: 'drums', format: 'wav', packId: 'impulse', byteSize: wav.length, baseUrl: '/studio/sampler/',
+    await page.route('**/lab/sampler/packs.json', route => route.fulfill({ json: [{
+      category: 'drums', format: 'wav', packId: 'impulse', byteSize: wav.length, baseUrl: '/lab/sampler/',
       sha256: createHash('sha256').update(wav).digest('hex'),
       slices: { pulse: { offsetBytes: 0, lengthBytes: wav.length, label: 'kick' } },
     }] }));
-    await page.route('**/studio/sampler/impulse.wav', route => route.fulfill({ body: wav, contentType: 'audio/wav' }));
+    await page.route('**/lab/sampler/impulse.wav', route => route.fulfill({ body: wav, contentType: 'audio/wav' }));
     await page.addInitScript(sampleRate => {
       window.AudioContext = class extends AudioContext {
         constructor(options?: AudioContextOptions) {

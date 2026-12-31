@@ -41,7 +41,7 @@ test('sounds-kept: drums heard once play after a reload without the server @web'
   expect(heard).toBeGreaterThan(-40);
 
   const asked: string[] = [];
-  await page.route(/\/studio\/sampler\/.*\.(json|wav)$/, (route) => { asked.push(route.request().url()); return route.abort(); });
+  await page.route(/\/lab\/sampler\/.*\.(json|wav)$/, (route) => { asked.push(route.request().url()); return route.abort(); });
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Partial<Lab>).electronAPI?.pluginHost);
   // A project that opens stops the sound; Play is for the project once it is open.

@@ -1,12 +1,12 @@
 /**
- * Dual-target Playwright fixture for Web Lab (/studio/).
+ * Dual-target Playwright fixture for Web Lab (/lab/).
  *
  * Mirrors tests/e2e-electron/fixtures/electron-fixture.ts exports (test, expect,
  * waitAndClick, waitForText) so shared UI/workflow specs can run unchanged
  * against a deployed or locally served Web Lab build.
  *
  * Environment variables:
- *   WEB_LAB_URL               Target URL (default: http://127.0.0.1:12865/studio/)
+ *   WEB_LAB_URL               Target URL (default: http://127.0.0.1:12865/lab/)
  *   WEB_LAB_CLERK_TEST_TOKEN  Optional bearer token for authenticated cloud runs.
  *                             Never hardcoded and never logged.
  */
@@ -18,7 +18,7 @@ export { expect };
 
 export const preloadedFixturePages = new WeakSet<Page>();
 
-export const DEFAULT_WEB_LAB_URL = 'http://127.0.0.1:12865/studio/';
+export const DEFAULT_WEB_LAB_URL = 'http://127.0.0.1:12865/lab/';
 
 export interface WebLabDiagnostics {
   pageErrors: string[];

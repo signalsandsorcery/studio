@@ -6,7 +6,7 @@ test('Web Clerk can be dismissed and retried, then shows the song again even whe
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/s/_/config.json') {
       return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
     }
@@ -64,7 +64,7 @@ test('Web sign-in falls back to a new tab without claiming the pop-up was blocke
   await webContext.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/sign-in') {
       return route.fulfill({ contentType: 'text/html', body: '<title>Sign in</title><h1>Gateway sign-in</h1>' });
     }
@@ -107,7 +107,7 @@ test('Copy login link puts the sign-in address on the clipboard, and says so whe
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/s/_/config.json') {
       return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
     }
@@ -142,7 +142,7 @@ test('A sign-in service that does not answer leaves words on the page, not a bla
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/s/_/config.json') {
       return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
     }

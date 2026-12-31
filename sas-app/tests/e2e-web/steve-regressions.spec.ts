@@ -4,7 +4,7 @@
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 
-const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
+const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/lab/';
 
 async function dismissProjectModal(page: import('@playwright/test').Page): Promise<void> {
   const modal = page.getByTestId('project-binding-modal');

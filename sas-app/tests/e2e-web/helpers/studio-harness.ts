@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { preloadedFixturePages } from '../../e2e-electron/fixtures/web-fixture';
 
-export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
+export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/lab/';
 export const WEB_LAB_URL = DEFAULT_WEB_LAB_URL;
 
 export async function enableE2ETestMode(page: Page): Promise<void> {

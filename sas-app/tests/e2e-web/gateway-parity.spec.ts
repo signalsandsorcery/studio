@@ -1,7 +1,7 @@
 /**
  * The server in front of the Web app answers as the production gateway does.
  *
- * The gateway serves the built app from one route, GET /studio and GET /studio/<path>:
+ * The gateway serves the built app from one route, GET /lab and GET /lab/<path>:
  *   1. a path that names a file of the app gets that file;
  *   2. every other path gets index.html with status 200 (no slash, a deep link, a missing file of any type, a path
  *      that decodes to outside the app's folder). It never answers 404 there, and it does not look at Accept;
@@ -10,7 +10,7 @@
  *   4. a .wasm file has the type application/wasm.
  *
  * Locally, scripts/studio-gateway-mirror.js makes `vite preview` do the same. Run these cases against the preview
- * (WEB_LAB_URL unset) and against a deployed gateway (WEB_LAB_URL=https://<host>/studio/): both must pass.
+ * (WEB_LAB_URL unset) and against a deployed gateway (WEB_LAB_URL=https://<host>/lab/): both must pass.
  *
  * Differences the preview does NOT mirror, and what each could hide:
  *   - Caching. The gateway sends an ETag and Last-Modified and no Cache-Control, so a browser may reuse a file for
@@ -28,7 +28,7 @@ const ISOLATION: Record<string, string> = {
   'cross-origin-embedder-policy': 'credentialless',
 };
 
-/** The app's base URL with its slash ('http://host/studio/') and without it. */
+/** The app's base URL with its slash ('http://host/lab/') and without it. */
 function baseOf(webLabUrl: string): { withSlash: string; bare: string } {
   const url = new URL(webLabUrl);
   const path = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
@@ -40,7 +40,7 @@ function expectIsolated(headers: Record<string, string>, what: string): void {
 }
 
 test.describe('gateway parity @web', () => {
-  test('the page and /studio without the slash are the same document, status 200, isolated', async ({ request, webLabUrl }) => {
+  test('the page and /lab without the slash are the same document, status 200, isolated', async ({ request, webLabUrl }) => {
     const { withSlash, bare } = baseOf(webLabUrl);
     const page = await request.get(withSlash, { maxRedirects: 0 });
     expect(page.status()).toBe(200);

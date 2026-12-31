@@ -26,7 +26,7 @@ test('missing-sound: the other tracks play, the notice names the silent one, an 
   });
   // The list of sounds comes and the sounds do not.
   let refuse = true;
-  await page.route(/\/studio\/sampler\/.*\.wav$/, (route) => (refuse ? route.abort() : route.continue()));
+  await page.route(/\/lab\/sampler\/.*\.wav$/, (route) => (refuse ? route.abort() : route.continue()));
   await openNewProject(page, 'Missing sound');
   const invoke = <T>(plugin: string, method: string, args: unknown[]) => page.evaluate(([p, m, a]) =>
     (window as unknown as Lab).electronAPI.pluginHost.invoke<T>(p, m, a), [plugin, method, args] as const);

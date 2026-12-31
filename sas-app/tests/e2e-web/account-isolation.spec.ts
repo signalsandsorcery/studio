@@ -6,7 +6,7 @@ test('logout and account changes isolate Web projects, scenes, tracks and cached
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/s/_/config.json') {
       return route.fulfill({ json: { clerk: { scriptUrl: '/fixture.js', publishableKey: 'fixture' } } });
     }

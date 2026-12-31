@@ -8,7 +8,7 @@ test('developer diagnostics report silent Preview automatically and stop on opt-
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/v1/me') {
       return route.fulfill({ json: {
         id: 'fixture-user', clerk_user_id: 'fixture-subject', plan: 'free',
@@ -73,7 +73,7 @@ test('ordinary signed-in accounts cannot enable diagnostics', async ({ webContex
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname.startsWith('/lab')) return route.continue();
     if (url.pathname === '/v1/studio/diagnostics') uploads++;
     if (url.pathname === '/v1/me') {
       return route.fulfill({ json: { id: 'ordinary', plan: 'free' } });
