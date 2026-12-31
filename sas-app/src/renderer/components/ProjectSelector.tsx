@@ -592,10 +592,10 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
           className="sas-btn-secondary project-selector-action-btn"
           onClick={handleOpenFromDisk}
           disabled={isTransitioning}
-          title={isBrowserShimActive(window.electronAPI) ? 'Import a Web Lab project backup (.sasplay) from your device' : 'Open a .sasproject project from your computer'}
+          title={isBrowserShimActive(window.electronAPI) ? 'Open a Web Lab project backup (.sasplay) from your device' : 'Open a .sasproject project from your computer'}
         >
           {isBrowserShimActive(window.electronAPI)
-            ? (isOpeningFromDisk ? 'Importing…' : '📂 Import project backup (.sasplay)…')
+            ? (isOpeningFromDisk ? 'Opening…' : '📂 Open a project backup (.sasplay)…')
             : (isOpeningFromDisk ? 'Opening…' : '📂 Open from Disk…')}
         </button>
 

@@ -8,7 +8,7 @@ const panels = readdirSync(root).filter((name) => /^sas-(\w+-plugin|mix-assets|r
   .map((name) => path.join(root, name, 'index.ts')).filter(existsSync);
 
 describe('the panels on the page', () => {
-  it('has all panels that ask for their drawing', () => expect(panels).toHaveLength(14));
+  it('has all panels that ask for their drawing', () => expect(panels).toHaveLength(15));
 
   it.each(panels.map((file) => [path.basename(path.dirname(file)), file]))('%s draws without asking for a file, which a browser cannot', (_name, file) => {
     const made = webPanelsPlugin().transform(readFileSync(file, 'utf8'), file)!.code;

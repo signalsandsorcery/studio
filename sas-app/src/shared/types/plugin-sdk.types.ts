@@ -772,6 +772,9 @@ export interface PluginHost {
   /** Get info about a specific owned track. */
   getTrackInfo(trackId: string): Promise<PluginTrackInfo>;
 
+  /** Whether a panel says so when a part it has just made is muted. Optional: the page of a newcomer needs it (Web). */
+  readonly tellsMutedPart?: boolean;
+
   /** Set track mute state. Only works on owned tracks. */
   setTrackMute(trackId: string, muted: boolean): Promise<void>;
 
@@ -3200,6 +3203,20 @@ export interface PluginMidiNote {
    * the engine; the flag is not persisted. @since SDK 2.54.0
    */
   slide?: boolean;
+  /**
+   * Conditional trigger probability in `[0, 1]` (default `1`). Evaluated deterministically
+   * per loop pass by `evaluateNotesForPass`. @since SDK 3.25.0
+   */
+  probability?: number;
+  /**
+   * Elektron-style `A:B` cycle rule (`pass` is 1-indexed in `1..=of`). When `invert` is true,
+   * the note plays on every cycle pass EXCEPT `pass`. @since SDK 3.25.0
+   */
+  cycleCondition?: { pass: number; of: number; invert?: boolean };
+  /**
+   * High-level pass trigger mode (`'always'` by default). @since SDK 3.25.0
+   */
+  triggerMode?: 'always' | 'first-pass' | 'on-exit-fill';
 }
 
 export interface MidiWriteResult {
@@ -3994,10 +4011,16 @@ export interface PluginPresetData {
 export interface ShufflePresetOptions {
   /**
    * The user's sound description ("muted trumpet", "warm analog pads").
-   * Enables semantic (vector-proximity) preset retrieval when the local
-   * patch index is available; ignored otherwise.
+   * Enables semantic (vector-proximity) preset retrieval on hosts that ship a
+   * patch index; hosts without one ignore it and pick random-within-category.
    */
   description?: string;
+  /**
+   * Shuffle strategy:
+   * - `'random'` (default): pure uniform random across eligible presets in the category.
+   * - `'similar'`: step through the closest acoustic cousins of the track's pinned anchor preset.
+   */
+  mode?: 'random' | 'similar';
 }
 
 /** Result of shufflePreset() — the new preset that was applied */

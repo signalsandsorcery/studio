@@ -46,6 +46,7 @@ export const WEB_ABSENT_CALLS: readonly string[] = [
   'synthTrack.onSynthTracksLoaded', 'engine.onTrackAssignedToDeck', 'engine.removeAllListeners', 'scanner.removeListeners',
   'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus',
   'fileMenu.onExportSong', // a browser has no menu bar of the app
+  'scene.getGlyphs', // Web's page has the whole song, and makes the pictures from it
 ];
 
 /** Gives `api` a refusal for each missing call. One that it has is never replaced. */
