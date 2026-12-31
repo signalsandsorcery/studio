@@ -128,3 +128,4 @@ Details: skill `transitions`.
   [architecture overview](../../../ARCHITECTURE.md#plugin-boundary). Maintainers handle publication.
 - One jest at a time across the monorepo (shared SQLite constraints).
 - Never open a back door through the host: extend the SDK, report BLOCKED with the surface you need.
+- Follow [docs/UI-STYLE-GUIDE.md](../../../docs/UI-STYLE-GUIDE.md) (skill `ui-style`) for panel and SDK text colors (`text-sas-text` White, `text-sas-muted` Grey, `text-sas-brass`/`text-sas-accent` Brass, `text-sas-jade` Green, `text-sas-danger` Red; dark `text-sas-bg` on solid accent fills; no raw Tailwind `text-white`/`text-gray-*`/`text-green-*`/`text-amber-*`/`text-red-*`).

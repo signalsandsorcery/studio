@@ -11,6 +11,7 @@ plugin SDK, panel plugins and gateway. [README](README.md) explains how to build
 - [Plugin authoring](.claude/skills/plugin-authoring/SKILL.md) for panel and SDK boundaries.
 - [Deck playback](.claude/skills/deck-playback/SKILL.md) and [transitions](.claude/skills/transitions/SKILL.md) for playback and render rules.
 - [Arranger](.claude/skills/arranger/SKILL.md) for the arrangement contract and editor.
+- [UI style guide](.claude/skills/ui-style/SKILL.md) and [text color tokens](docs/UI-STYLE-GUIDE.md) for White, Grey, Brass, and Green (Jade) UI text hierarchy and Tailwind tokens.
 - [App contribution guide](sas-app/CONTRIBUTING.md) for app changes and tool architecture.
 
 ## Source build and tests

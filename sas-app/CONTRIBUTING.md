@@ -40,9 +40,9 @@ Follow the [source compile instructions](../README.md#compile-from-source) to in
 
 ### 3. UI/UX Improvements
 - React components in `src/renderer/`
-- Tailwind CSS styling
+- Tailwind CSS styling following the [UI Style Guide](../docs/UI-STYLE-GUIDE.md) (White, Grey, Brass, and Green/Jade semantic tokens)
 - Accessibility enhancements
-- Dark/light theme improvements
+- Dark theme contrast and polish
 
 ### 4. Documentation
 - User guides and tutorials
