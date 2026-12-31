@@ -21,12 +21,12 @@ type TestableLoopService = {
   pollTransportState: () => Promise<void>;
 };
 
-describe('D-1105 / S-1389 & S-1390: Web Lab 8-bar queued handover progress & Android IEEE-float stem decoding', () => {
+describe('Web Lab 8-bar queued handover progress & Android IEEE-float stem decoding', () => {
   afterEach(() => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI;
   });
 
-  it('S-1389: 8-bar Scene A -> queued Scene B highlights Bars 1..8 accurately (never Bar 1 on Bar 7) and highlights Scene B Bar 1 immediately on handover', async () => {
+  it('8-bar Scene A -> queued Scene B highlights Bars 1..8 accurately (never Bar 1 on Bar 7) and highlights Scene B Bar 1 immediately on handover', async () => {
     let positionBeats = 0;
     const fallbacks = createBrowserShimFallbacks({
       getAuthToken: async () => null,
@@ -96,7 +96,7 @@ describe('D-1105 / S-1389 & S-1390: Web Lab 8-bar queued handover progress & And
     expect(latestProgress()).toBeCloseTo(2 / 8, 6);
   });
 
-  it('S-1390: decodeStemWavBuffer decodes 32-bit IEEE-float WAV stems purely in JS and resamples 48kHz -> 44.1kHz when Android decodeAudioData rejects format tag 3', async () => {
+  it('decodeStemWavBuffer decodes 32-bit IEEE-float WAV stems purely in JS and resamples 48kHz -> 44.1kHz when Android decodeAudioData rejects format tag 3', async () => {
     const srcFrames = 4800; // 100 ms @ 48 kHz
     const ch0 = new Float32Array(srcFrames);
     const ch1 = new Float32Array(srcFrames);
@@ -151,7 +151,7 @@ describe('D-1105 / S-1389 & S-1390: Web Lab 8-bar queued handover progress & And
     expect(peakR).toBeLessThanOrEqual(0.51);
   });
 
-  it('D-1106: chordForService normalizes A:flatmaj7 -> Abmaj7, E:flatmaj7 -> Ebmaj7, and F:sharpmin7 -> F#m7', () => {
+  it('chordForService normalizes A:flatmaj7 -> Abmaj7, E:flatmaj7 -> Ebmaj7, and F:sharpmin7 -> F#m7', () => {
     expect(chordForService('A:flatmaj7')).toBe('Abmaj7');
     expect(chordForService('E:flatmaj7')).toBe('Ebmaj7');
     expect(chordForService('F:sharpmin7')).toBe('F#m7');
@@ -159,14 +159,14 @@ describe('D-1105 / S-1389 & S-1390: Web Lab 8-bar queued handover progress & And
     expect(chordForService('C:min7')).toBe('Cm7');
   });
 
-  it('D-1106: copyArrangement preserves auto-<projectId> and BrowserArrangement self-heals pre-Save-As UUID arrangements after Compose track regeneration & Scene 2 addition', async () => {
+  it('copyArrangement preserves auto-<projectId> and BrowserArrangement self-heals pre-Save-As UUID arrangements after Compose track regeneration & Scene 2 addition', async () => {
     localStorage.clear();
     const oldPid = 'browser-init-1';
     const newPid = '0b9da2ce-be9a-40ea-a7f3-c5004248183a';
     localStorage.setItem(activeProjectKey, newPid);
     const store = getBrowserPluginStateStore();
     store.clearTracksAndSceneData();
-    const session = new BrowserProjectSession(() => newPid);
+    const session = new BrowserProjectSession();
 
     const oldAuto = seedDoc(
       {

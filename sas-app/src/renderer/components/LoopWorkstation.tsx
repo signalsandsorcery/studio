@@ -3445,7 +3445,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // before any async checks or stem preparation run.
     const currentlyPlayingNow = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
     if (!currentlyPlayingNow && isBrowserMode) {
-      void window.electronAPI?.connection?.reconnect?.();
+      void window.electronAPI?.connection?.reconnect?.('api');
     }
 
     // The app can have a scene that this page has not read yet: ask, then press again with it.
