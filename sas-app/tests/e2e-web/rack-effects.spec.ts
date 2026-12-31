@@ -12,7 +12,7 @@ import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { startArrangement, still } from './helpers/studio-harness';
 
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 const RATE = 48000;
 const NOT_HEARD = 'Delay, Chorus, Filter, Drive and Tremolo are not heard';
 type Fx = { index: number; pluginId: string; name: string; enabled: boolean };
@@ -84,7 +84,7 @@ async function start(page: Page): Promise<void> {
 }
 
 const call = (page: Page, method: string, ...args: unknown[]): Promise<unknown> =>
-  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [BASS, method, args] as const);
+  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [SYNTH, method, args] as const);
 const chain = async (page: Page, sceneId: string): Promise<string[]> =>
   ((await call(page, 'getPanelBusState', sceneId)) as { fx: Fx[] }).fx.map((fx) => `${fx.pluginId}${fx.enabled ? '' : ' off'}`);
 /** Every knob of the effect at `index` of the panel's chain, in the effect's order. */
@@ -168,7 +168,7 @@ async function exported(page: Page, sceneId: string) {
 test('rack effects: each of the five is in a scene\'s file from its first frame, in its own way @web', async ({ page }) => {
   test.setTimeout(420_000);
   await start(page);
-  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string; sceneId: string };
 
   // One short note, so that what comes after it in the file is the delay's. A clip is as long as its notes reach and
   // is played again and again, so a second note near the scene's end keeps the first from coming back every bar.
@@ -261,9 +261,10 @@ test('rack effects: each of the five is in a scene\'s file from its first frame,
 
 /** The whole song as the Arranger's Export writes it, without the master and with no tail: the first frame with sound. */
 async function songOnset(page: Page): Promise<number> {
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await expect(page.getByTestId('export-download')).toBeVisible();
   await page.getByTestId('export-master').uncheck();
+  await page.getByTestId('export-song').uncheck();
   await page.getByTestId('export-tail-mode').selectOption('fixed');
   await page.getByTestId('export-tail-seconds').fill('0');
   const saved = page.waitForEvent('download');
@@ -280,11 +281,10 @@ async function songOnset(page: Page): Promise<number> {
 test('rack effects: a song made into a file has its delay from the first frame @web', async ({ page }) => {
   test.setTimeout(180_000);
   await start(page);
-  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string; sceneId: string };
   const short = [0, 15.5].map((startBeat) => ({ pitch: 40, velocity: 110, startBeat, durationBeats: 0.25 }));
   await call(page, 'writeMidiClip', id, { notes: short });
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   const plain = await songOnset(page);
   expect(plain).toBeGreaterThanOrEqual(0);
 
@@ -308,13 +308,13 @@ async function bassPlaying(page: Page, beats: number, every = 1): Promise<{ scen
   return page.evaluate(async ([plugin, length, step]) => {
     const lab = window as unknown as Lab;
     const { invoke } = lab.electronAPI.pluginHost;
-    const track = (await invoke(plugin, 'createTrack', [{ name: 'Low' }])) as { id: string; sceneId: string };
+    const track = (await invoke(plugin, 'createTrack', [{ name: 'Low', meta: { presetId: 'bass-funky-pluck' } }])) as { id: string; sceneId: string };
     const notes = Array.from({ length: 16 / step }, (_, i) => ({ pitch: 28, velocity: 110, startBeat: i * step, durationBeats: length }));
     await invoke(plugin, 'writeMidiClip', [track.id, { notes }]);
     lab.__SAS_BROWSER_AUDIO__.setMuted(false);
     if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw new Error('Play refused');
     return { sceneId: track.sceneId, trackId: track.id };
-  }, [BASS, beats, every] as const);
+  }, [SYNTH, beats, every] as const);
 }
 
 /** What the panel's meter read over 2.2 seconds, once the change before it has settled, in dB from low to high. */
@@ -328,7 +328,7 @@ const readings = (page: Page, sceneId: string): Promise<number[]> => page.evalua
     await new Promise((resolve) => setTimeout(resolve, 37));
   }
   return seen.sort((a, b) => a - b);
-}, [BASS, sceneId] as const);
+}, [SYNTH, sceneId] as const);
 /** The level in the gaps between the notes: all but the lowest tenth of the readings are above it. */
 const quiet = async (page: Page, sceneId: string): Promise<number> => (await readings(page, sceneId))[6];
 const loudest = async (page: Page, sceneId: string): Promise<number> => (await readings(page, sceneId))[59];
@@ -349,7 +349,7 @@ async function turning(page: Page, sceneId: string, index: number, knob: number,
       turn += 1;
       void (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, 'setPanelBusFxParam', [scene, at, which, two[turn % 2]]);
     }, 60);
-  }, [BASS, sceneId, index, knob, values] as const);
+  }, [SYNTH, sceneId, index, knob, values] as const);
   return () => page.evaluate(() => clearInterval((window as unknown as { turningKnob?: ReturnType<typeof setInterval> }).turningKnob));
 }
 
@@ -396,7 +396,7 @@ test('rack effects: a filter is picked in the strip, set by the names of its typ
   const plain = await loudest(page, sceneId);
   expect(plain).toBeGreaterThan(-50);
 
-  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Synths' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   await still(bus.getByTestId('bus-fx-add-button'));
@@ -473,7 +473,7 @@ test('rack effects: an effect of a newer version stays in the song, is named as 
 
   const listed = ((await call(page, 'getPanelBusState', sceneId)) as { fx: Fx[] }).fx;
   expect(listed).toEqual([{ index: 0, pluginId: 'web-shimmer-9', name: 'web-shimmer-9 (not available in this version)', enabled: true }]);
-  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Synths' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   await expect(bus.getByTestId('bus-fx-edit-0')).toHaveAttribute('title', /web-shimmer-9 \(not available in this version\)/);
@@ -585,7 +585,7 @@ test('rack effects: how long the making of a delay takes on the sound\'s own thr
 
 test('rack effects: their program starts when a stopped song has rung out, and not while the first Play of the page sounds @web', async ({ page }) => {
   await start(page);
-  const { id } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string };
+  const { id } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string };
   await call(page, 'writeMidiClip', id, { notes: Array.from({ length: 16 }, (_, startBeat) => ({ pitch: 40, velocity: 110, startBeat, durationBeats: 0.9 })) });
   expect(await rackNodes(page), 'nothing has run yet').toBe(0);
   const press = page.getByTestId('deck-play-button').first();

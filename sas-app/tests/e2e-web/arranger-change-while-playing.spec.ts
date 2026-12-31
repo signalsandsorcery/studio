@@ -45,7 +45,6 @@ async function song(page: Page): Promise<{ low: string; high: string }> {
     return made;
   }, [SYNTH, chord([45, 52]), chord([70]), encodePresetState('keys-warm-ep')] as const);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   return { low: ids[0]!, high: ids[1]! };
 }
 

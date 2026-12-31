@@ -8,6 +8,7 @@ import { pulseLoop } from '../flows/sample-track';
 import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio, startArrangement } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
 
 type Reply = { success: boolean; error?: string };
 type Lab = { electronAPI: {
@@ -353,6 +354,7 @@ test("a panel's raw sound state changes what a track plays, undoes, and is saved
 });
 
 test('a section copied in the Arranger can still be pasted after another song was open @web', async ({ page }) => {
+  onlyOnDesktop('The timeline', 'menus-and-keys.spec.ts');
   await openNewProject(page, 'Other song');
   const other = (await project(page)).id;
   await openNewProject(page, 'Copy a section');

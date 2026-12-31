@@ -1,7 +1,7 @@
 /** A song's tracks are drawn and played: each sound is made once, whatever rate the loudspeaker runs at. */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
-import { startArrangement } from './helpers/studio-harness';
+import { playSong, startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const TRACKS = 5;
@@ -29,23 +29,20 @@ for (const rate of [44_100, 48_000]) {
     }, rate);
     await openNewProject(page, `Once ${rate}`);
     const first = await page.evaluate(async ({ plugin, tracks }) => {
+      (window as unknown as Lab).asked = [];
       const { pluginHost, projectBinding } = (window as unknown as Lab).electronAPI;
       const scene = (await projectBinding.getCurrentProject()).project.activeSceneId;
       let id = '';
       for (let i = 0; i < tracks; i += 1) {
-        ({ id } = await pluginHost.invoke<{ id: string }>(plugin, 'createTrack', [{ name: `S${i}`, role: 'lead' }], scene));
+        ({ id } = await pluginHost.invoke<{ id: string }>(plugin, 'createTrack', [{ name: `S${i}`, role: 'lead', meta: { presetId: 'lead-bright-square' } }], scene));
         await pluginHost.invoke(plugin, 'writeMidiClip', [id, { notes: [{ pitch: 50 + i, velocity: 80, startBeat: 0, durationBeats: 8 }] }], scene);
       }
       return { id, scene };
     }, { plugin: SYNTH, tracks: TRACKS });
     const asked = () => page.evaluate(() => (window as unknown as Lab).asked);
-    await page.evaluate(() => { (window as unknown as Lab).asked = []; });
     await startArrangement(page);
-    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
-    // Drawn, before anything is played.
+    await playSong(page);
     await expect.poll(async () => (await asked()).length, { timeout: 20_000 }).toBe(TRACKS);
-    await page.getByTestId('arrangement-play').click();
-    await expect(page.getByTestId('arrangement-play')).toHaveText('Stop');
     await page.waitForTimeout(1500);
     expect(await asked()).toEqual(Array.from({ length: TRACKS }, () => rate));
     expect(await page.evaluate(() => (window as unknown as Lab).live.sampleRate)).toBe(rate);

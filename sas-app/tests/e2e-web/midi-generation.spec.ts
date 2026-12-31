@@ -44,7 +44,7 @@ test('midi-generation: signed-out gateway calls return clean auth envelopes @web
   await errors.assertClean();
 });
 
-test('midi-generation: generator Create across 6 panels persists tracks & MIDI clips across reload @web', async ({ page }) => {
+test('midi-generation: generator Create in both panels persists tracks & MIDI clips across reload @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
   await mockGeminiContract(page);
 
@@ -58,10 +58,6 @@ test('midi-generation: generator Create across 6 panels persists tracks & MIDI c
   const panels = [
     { testId: 'accordion-section-drums', pluginId: '@signalsandsorcery/drum-generator', prompt: 'punchy kick groove' },
     { testId: 'accordion-section-synths', pluginId: '@signalsandsorcery/synth-generator', prompt: 'analog saw lead' },
-    { testId: 'accordion-section-bass', pluginId: '@signalsandsorcery/bass-generator', prompt: 'sub bassline' },
-    { testId: 'accordion-section-ensemble', pluginId: '@signalsandsorcery/ensemble-generator', prompt: 'warm strings' },
-    { testId: 'accordion-section-arp', pluginId: '@signalsandsorcery/arp-generator', prompt: '16th note pluck arp' },
-    { testId: 'accordion-section-pads', pluginId: '@signalsandsorcery/pad-generator', prompt: 'ambient pad' },
   ];
 
   const readSnapshot = async () =>

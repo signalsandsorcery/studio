@@ -91,5 +91,5 @@ test('desktop-project: the Project menu says it at Open, before the choice @web'
   await openNewProject(page, 'Mine');
   await page.getByTitle('Project options', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open...' })).toBeVisible();
-  await expect(page.getByTestId('opens-what')).toHaveText('Opens .sasplay files. Desktop projects can’t be opened in Studio Web.');
+  await expect(page.getByTestId('opens-what')).toHaveText('Opens Web Lab .sasplay project backups. Desktop .sasproject files require Desktop Lab.');
 });

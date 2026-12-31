@@ -8,6 +8,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { deck, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
+import { onlyOnDesktop } from './helpers/web-surface';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
 const INSTRUMENTS = '@signalsandsorcery/instrument-generator';
@@ -104,6 +105,7 @@ test('own samples: a folder of drums is imported, played by a track, undone, and
 });
 
 test('own samples: an instrument takes its key from the file name and plays; one whose file is gone is named @web', async ({ page }, info) => {
+  onlyOnDesktop('The Instruments panel', 'own-samples.spec.ts');
   test.setTimeout(150_000);
   await openNewProject(page, 'Own instrument');
   const root = await folder(info, 'My Keys', { 'Piano/Tone A3.wav': pulseLoop(60, 1, 220) });
@@ -187,10 +189,10 @@ async function flacTone(file: string): Promise<Buffer> {
   return readFile(file);
 }
 
-test('own samples on a phone: WAV, FLAC and a ZIP instead of a folder, and two of them play @web @mobile', async ({ page }, info) => {
+test('own samples on a tablet: WAV, FLAC and a ZIP instead of a folder, and two of them play @web @mobile', async ({ page }, info) => {
   test.setTimeout(150_000);
-  await page.setViewportSize({ width: 360, height: 800 });
-  // What a page on a phone is told about its pointer.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  // What a page on a tablet or a phone is told about its pointer.
   await page.addInitScript(() => {
     const ask = window.matchMedia.bind(window);
     window.matchMedia = query => (query === '(pointer: coarse)' ? { ...ask(query), matches: true } : ask(query)) as MediaQueryList;
@@ -216,8 +218,8 @@ test('own samples on a phone: WAV, FLAC and a ZIP instead of a folder, and two o
   const start = page.getByRole('button', { name: 'Import 3', exact: true });
   await expect(start).toBeVisible();
   const at = await start.boundingBox();
-  expect(at && at.x >= 0 && at.x + at.width <= 360 && at.y + at.height <= 800, 'the button is on the screen').toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(at && at.x >= 0 && at.x + at.width <= 820 && at.y + at.height <= 1180, 'the button is on the screen').toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(820);
   await start.click();
   await expect(page.getByText(/^Imported .* into/)).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Done' }).click();
@@ -239,6 +241,7 @@ test('own samples on a phone: WAV, FLAC and a ZIP instead of a folder, and two o
 });
 
 test('a ZIP of loops is taken by Loops, and they play @web', async ({ page }) => {
+  onlyOnDesktop('The Loops panel', 'library-tools.spec.ts');
   test.setTimeout(90_000);
   await openNewProject(page, 'Loops in a ZIP');
   const { tempo } = await project(page);

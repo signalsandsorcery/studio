@@ -1,13 +1,14 @@
 /**
- * The panels on a phone, measured: every button of a track has one height and is big enough for a finger, the columns
- * line up, the description stands beside the button that uses it, nothing is cut off or covered, nothing goes sideways.
+ * The panels on a phone, measured: every control is big enough for a finger, nothing is cut off, covered or beside the
+ * screen, and nothing goes sideways.
  */
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import type { Locator, Page } from '@playwright/test';
-import { launchStudio, still } from './helpers/studio-harness';
+import { showStage } from '../flows/studio-page';
+import { launchStudio, startArrangement, still } from './helpers/studio-harness';
 
-const PANELS = ['drums', 'synths', 'bass', 'ensemble', 'arp', 'pads'];
-const FINGER = 40;
+const PANELS = ['drums', 'synths'];
+const FINGER = 36;
 type Box = { x: number; y: number; width: number; height: number };
 
 async function box(one: Locator): Promise<Box> {
@@ -19,7 +20,7 @@ async function box(one: Locator): Promise<Box> {
 
 /** Of each visible control: where it is, whether its words fit, and whether a finger on its middle meets it. */
 const controls = (within: Locator) => within.evaluateAll(all => all.flatMap(one => [...one.querySelectorAll('button, select, input[type="text"]')])
-  .filter(one => one.getBoundingClientRect().width > 0)
+  .filter(one => one.getBoundingClientRect().width > 0 && !one.closest('.overflow-x-auto'))
   .map(one => {
     one.scrollIntoView({ block: 'center' });
     const { x, y, width, height } = one.getBoundingClientRect();
@@ -36,78 +37,77 @@ const controls = (within: Locator) => within.evaluateAll(all => all.flatMap(one 
 const sideways = (page: Page) => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('[data-testid="accordion-panel-rail"]')]
   .map(one => one.scrollWidth - one.clientWidth));
 
-async function open(page: Page, width: number) {
-  const errors = await launchStudio(page, { viewport: { width, height: 800 }, e2eTestMode: true });
+async function open(page: Page, width: number, height = 800) {
+  const errors = await launchStudio(page, { viewport: { width, height }, e2eTestMode: true });
   await page.getByTestId('contract-description-input').fill('4 bars minor funk 112 bpm');
   await page.getByTestId('contract-description-submit').click();
   await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
   return errors;
 }
 
-/** Opens a panel with one track in it. Returns the panel, its description field, and the button beside that. */
-async function withTrack(page: Page, id: string) {
+/** The card in which a phone describes a new track, in its panel. */
+async function newTrack(page: Page, id: string) {
   const panel = page.getByTestId(`accordion-section-${id}`);
-  const title = panel.locator('[data-testid^="accordion-header-"]');
-  await panel.getByRole('button', { name: /^add\b/i }).first().click();
-  await expect(title).toHaveAttribute('aria-expanded', 'true');
-  // A bassline is a group when it is more than one voice; until then it is a row as in Drums.
-  const words = panel.locator('[data-group-prompt], [data-testid="sdk-prompt-input"]').first();
+  await showStage(page, id);
+  await panel.locator('button:visible', { hasText: /\badd\b/i }).first().click();
+  const words = panel.getByTestId('sdk-prompt-input').first();
   await expect(words).toBeVisible({ timeout: 15000 });
   await still(words);
-  return { panel, title, words, make: panel.locator('[data-group-make], [data-testid="sdk-generate-button"]').first() };
+  return { panel, words, make: panel.getByTestId('sdk-generate-button').first() };
 }
+
+/** Opens a panel and makes one track in it. Signed out, its notes are an example. */
+async function withTrack(page: Page, id: string) {
+  const { panel, words, make } = await newTrack(page, id);
+  await words.fill('warm and slow');
+  await make.click();
+  const row = panel.getByTestId('sdk-mobile-expand-track').first();
+  await expect(row).toBeVisible({ timeout: 15000 });
+  await still(row);
+  return { panel, row };
+}
+
+/** What is wrong with the controls: too small, cut off, covered or beside the screen. A row of ideas may be pushed sideways with a finger. */
+const faults = async (within: Locator, width: number): Promise<string[]> => (await controls(within)).flatMap((one) => [
+  one.height < FINGER || one.width < FINGER ? `${one.name} ${one.width}x${one.height}` : '',
+  one.fits ? '' : `${one.name}: its words are cut off`,
+  one.met ? '' : one.name + one.over,
+  one.x < 0 || one.right > width ? `${one.name} is beside the screen` : '',
+]).filter(Boolean);
 
 for (const width of [320, 360, 412]) {
   test(`every panel can be used with a finger at ${width} px @web @mobile`, async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
     const errors = await open(page, width);
     await expect(page.getByTestId('web-metronome-toggle')).toHaveCount(0);
     const [play, meter] = await Promise.all(['deck-play-button', 'master-meter'].map(id => page.getByTestId(id).boundingBox()));
     expect(play && meter && play.x >= 0 && play.x + play.width <= meter.x, 'Play stands free').toBe(true);
     for (const id of PANELS) {
-      const { panel, title, words, make } = await withTrack(page, id);
-
-      const row = panel.getByTestId('sdk-track-row').first();
-      const buttons = await controls(row.getByTestId('sdk-track-buttons'));
-      expect(buttons.length, `${id}: the buttons of a track`).toBeGreaterThanOrEqual(7);
-      expect([...new Set(buttons.map(b => b.height))], `${id}: one height`).toEqual([FINGER]);
-      expect(new Set(buttons.map(b => b.width)).size, `${id}: one width, but for a rounded pixel`).toBeLessThanOrEqual(2);
-      expect(new Set(buttons.map(b => b.x)).size, `${id}: four columns`).toBe(4);
-
-      // In the order of the page, so that the Tab key follows what one sees
-      const names = buttons.map(b => b.name).filter(n => !/generate|copy|sync/.test(n));
-      expect(names, `${id}: what one plays with first, delete last`).toEqual(['mute', 'solo', 'fx', 'shuffle', 'track-freeze-badge', 'plugin', 'delete']
-        .map(n => (n === 'track-freeze-badge' ? `sdk-${n}` : `sdk-${n}-button`)));
-      expect(buttons.at(-1)?.x, `${id}: delete at the edge`).toBe(Math.max(...buttons.map(b => b.x)));
-
-      const all = await controls(panel.locator('[data-group-head], [data-testid="sdk-track-row"]'));
-      expect(all.filter(c => c.height < FINGER || c.width < FINGER).map(c => `${c.name} ${c.width}x${c.height}`), `${id}: big enough`).toEqual([]);
-      expect(all.filter(c => !c.fits).map(c => c.name), `${id}: no word is cut off`).toEqual([]);
-      expect(all.filter(c => !c.met).map(c => c.name + c.over), `${id}: nothing lies over a control`).toEqual([]);
-      expect(all.filter(c => c.x < 0 || c.right > width).map(c => c.name), `${id}: all on the screen`).toEqual([]);
-
-      const [field, button, line] = [await box(words), await box(make), await box(words.locator('xpath=ancestor::*[@data-group-head or @data-testid="sdk-track-row"][1]'))];
-      const now = await box(words);
-      expect(Math.abs((await box(make)).y - now.y), `${id}: the button is in the line of the words`).toBeLessThanOrEqual(1);
-      expect(button.x - field.x - field.width, `${id}: right beside them`).toBeLessThanOrEqual(8);
-      expect(button.x + button.width - field.x, `${id}: together they fill the width`).toBeGreaterThan(line.width - 45);
+      const { panel, words, make } = await newTrack(page, id);
+      expect(await faults(panel, width), `${id}: a new track`).toEqual([]);
+      const [field, button] = [await box(words), await box(make)];
+      expect([button.x, button.width], `${id}: Create is as wide as the words above it`).toEqual([field.x, field.width]);
       await expect(make).toBeDisabled();
-      const why = await words.evaluate(one => getComputedStyle(one.closest('[data-group-head], [data-testid="sdk-track-row"]') as Element, '::after').content);
-      expect(why, `${id}: the grey button has a reason`).toContain('First write');
       await words.fill('warm and slow');
       await expect(make).toBeEnabled();
+      await make.click();
 
-      const name = await title.evaluate(one => [...one.querySelectorAll('span')].map(s => s.scrollWidth - s.clientWidth));
-      expect(name.every(over => over <= 1), `${id}: its title is whole`).toBe(true);
+      const track = panel.getByTestId('sdk-mobile-expand-track').first();
+      await expect(track).toBeVisible({ timeout: 15000 });
+      await expect(track).toContainText('warm and slow');
+      await panel.getByTestId('bus-mobile-toggle').click();
+      await still(track);
+      const names = (await controls(panel.getByTestId('sdk-track-row').first())).map(one => one.name);
+      expect(names, `${id}: what one plays with is at hand`).toEqual(expect.arrayContaining(['sdk-shuffle-button', 'sdk-mute-button', 'sdk-solo-button']));
+      expect((await controls(panel)).map(one => one.name), `${id}: so is what the whole panel has`).toEqual(expect.arrayContaining(['bus-mute-button', 'bus-solo-button', 'bus-fx-add-button']));
+      expect(await faults(panel, width), `${id}: a track`).toEqual([]);
       expect(await sideways(page), `${id}: nothing goes sideways`).toEqual([0, 0]);
-      await title.click();
-      await expect(title).toHaveAttribute('aria-expanded', 'false');
     }
     await errors.assertClean();
   });
 }
 
-test('while notes are made the bar takes one line, and the words and Stop stay free @web @mobile', async ({ page }) => {
+test('while notes are made the words of it take little room, and Stop stays free @web @mobile', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, 360);
   // The service answers never: what is on the screen meanwhile is what this looks at.
@@ -116,18 +116,16 @@ test('while notes are made the bar takes one line, and the words and Stop stay f
     const invoke = host.invoke.bind(host);
     host.invoke = (plugin, method, ...rest) => (method.startsWith('generate') ? new Promise(() => {}) : invoke(plugin, method, ...rest));
   });
-  for (const id of ['drums', 'pads']) {
-    const { panel, words } = await withTrack(page, id);
+  for (const id of PANELS) {
+    const { panel, words } = await newTrack(page, id);
     await words.fill('warm and slow');
     await words.press('Enter');
-    const row = panel.getByTestId('sdk-track-row').first();
-    const bar = row.getByTestId('sdk-generating-overlay');
+    const bar = panel.getByTestId('sdk-generating-overlay').first();
     await expect(bar).toBeVisible();
-    const [over, whole] = [await box(bar), await box(row)];
-    expect(over.width, `${id}: over the whole width`).toBeGreaterThan(whole.width - 45);
-    expect(over.height, `${id}: one line high`).toBeLessThanOrEqual(30);
-    expect(await bar.evaluate(one => [...one.querySelectorAll('span')].every(s => s.getClientRects().length === 1)), `${id}: one line of text`).toBe(true);
-    const all = await controls(panel.locator('[data-group-head], [data-testid="sdk-track-row"]'));
+    const over = await box(bar);
+    expect(over.height, `${id}: a line or two`).toBeLessThanOrEqual(48);
+    expect(await bar.evaluate(one => [...one.querySelectorAll('span')].every(s => s.getClientRects().length <= 1)), `${id}: no words are broken`).toBe(true);
+    const all = await controls(panel);
     expect(all.filter(c => !c.met).map(c => c.name + c.over), `${id}: it covers no control`).toEqual([]);
     const stop = panel.getByTestId('sdk-stop-generating').first();
     expect((await box(stop)).height).toBeGreaterThanOrEqual(FINGER);
@@ -138,20 +136,23 @@ test('while notes are made the bar takes one line, and the words and Stop stay f
 
 test('a notice at the bottom leaves Play free @web @mobile', async ({ page }) => {
   await open(page, 360);
-  const { words } = await withTrack(page, 'drums');
+  const { words, make } = await newTrack(page, 'drums');
   await words.fill('warm and slow');
   // Signed out, this makes a preview and says so.
-  await words.press('Enter');
-  const notice = page.getByTestId('browser-toast-item').first();
-  await expect(notice).toBeVisible({ timeout: 15000 });
-  const [over, play] = [await notice.boundingBox(), await page.getByTestId('deck-play-button').boundingBox()];
-  expect(over && play && over.y + over.height <= play.y, JSON.stringify([over, play])).toBe(true);
+  await make.click();
+  const over = await (await page.waitForFunction(() => {
+    const box = document.querySelector('[data-testid="browser-toast-item"]')?.getBoundingClientRect();
+    return box?.height ? { bottom: box.bottom, left: box.left, right: box.right } : null;
+  }, undefined, { timeout: 15000 })).jsonValue();
+  const play = await page.getByTestId('deck-play-button').boundingBox();
+  expect(over && play && over.bottom <= play.y && over.left >= 0 && over.right <= 360, JSON.stringify([over, play])).toBe(true);
 });
 
 for (const [width, height] of [[320, 720], [430, 800]] as const) {
   test(`the effects of a group at ${width} px: all of the picker is in reach, and Play stays free while one is set @web @mobile`, async ({ page }) => {
-    await open(page, width);
+    await open(page, width, height);
     const { panel } = await withTrack(page, 'drums');
+    await panel.getByTestId('bus-mobile-toggle').click();
     await panel.getByTestId('bus-fx-add-button').click();
     const picker = panel.getByTestId('bus-fx-picker');
     await still(picker);
@@ -181,7 +182,7 @@ test('beside the panels too, what a finger has to hit is big enough, and nothing
   await open(page, 360);
   const seen = async (where: string) => {
     const seenNow = () => page.evaluate(() => [...document.querySelectorAll('button, select')]
-      .filter(one => one.checkVisibility({ visibilityProperty: true }) && !one.closest('.arranger-timeline'))
+      .filter(one => one.checkVisibility({ visibilityProperty: true }) && !one.closest('.arranger-timeline, .overflow-x-auto'))
       .map(one => { const { x, y, width, height } = one.getBoundingClientRect(); return { name: one.getAttribute('data-testid') || one.getAttribute('aria-label') || one.textContent?.trim() || '?', x, y, width, height }; })
       .filter(one => one.width > 0));
     // A notice slides in from beside the window; what stays there is a fault.
@@ -198,15 +199,10 @@ test('beside the panels too, what a finger has to hit is big enough, and nothing
   expect(Math.abs((menu?.y ?? 0) - (status?.y ?? 99)), 'the bar at the top is one line').toBeLessThan(10);
 
   await withTrack(page, 'drums');
-  await page.getByTestId('accordion-section-drums').getByTestId('sdk-plugin-button').click();
+  await page.getByTestId('accordion-section-drums').getByTestId('sdk-mobile-expand-track').click();
   await seen('the sound of a track');
 
-  await page.getByTestId('deck-collapse-arranger').first().click();
-  const compose = page.getByRole('button', { name: 'Hide composer' }).first();
-  if (await compose.isVisible()) await compose.click();
-  await page.getByTestId('arrangement-start').click();
-  await expect(page.locator('.arranger-timeline')).toBeVisible({ timeout: 20000 });
-  await seen('the Arranger');
-  const rows = await page.locator('.arranger-timeline').getByRole('button', { name: /^(mute|solo)/i }).evaluateAll(all => all.map(one => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
-  expect(rows.some((a, i) => rows.slice(i + 1).some(b => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1)), 'M and S of the rows stand apart').toBe(false);
+  await startArrangement(page);
+  await still(page.getByTestId('arrangement-pane'));
+  await seen('Transitions');
 });

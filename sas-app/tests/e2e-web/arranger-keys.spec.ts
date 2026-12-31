@@ -1,6 +1,9 @@
 /** The Arranger with the keyboard alone: sections are chosen, moved, added and removed, and the page says which one it is. */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('The timeline', 'menus-and-keys.spec.ts');
 
 test('Arranger: sections are chosen, moved and removed with the keyboard @web', async ({ page }) => {
   await openNewProject(page, 'Keys');

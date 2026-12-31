@@ -1,6 +1,6 @@
 # Web Studio vs. Electron Desktop — Differences & Test Split
 
-Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorceryapi.com/studio/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
+Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorcery.com/lab/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
 
 [Authoring regression and strict parity runs](../flows/README.md) cover project files, edit history, stem freeze and Arranger behavior. The guide separates shared assertions from Web and native execution requirements.
 
@@ -56,7 +56,7 @@ Every shared UI and music-workflow behavior:
 - Starter `Scene 1` loads with all 4 bars populated (`0` `-` dashes)
 - Contract generation (8-bar `"minor funk"` → all 8 bars filled, persists across reload)
 - 0-track Play stays silent
-- Add track + `Create` across all 7 generator panels (Drums, Instruments, Synths, Bass, Ensemble, Arpeggiator, Pads) — zero `"reading"` errors, zero `ErrorBoundary`
+- Add track + `Create` in every generator panel of the host (on the Web: Drums and Synths) — zero `"reading"` errors, zero `ErrorBoundary`
 - Scene CRUD (`Add`, `Duplicate`, `Rename`, `Delete`, last-scene guard, independent 16-beat chords)
 - Undo / Redo & keyboard shortcuts (`Escape` closes Project menu, Settings dialog, inline rename)
 - Project menu lifecycle (`New` → `Save` → `Save As` → `Open` → `Delete`)
@@ -76,18 +76,46 @@ Every shared UI and music-workflow behavior:
 - `.sasplay` ZIP export/import round-trip & malformed ZIP rejection (`../evil.txt`, bad CRC32, duplicate entries, untrimmed `__proto__`)
 - `opfs://browser-packs` empty-library handling (zero `TypeError`)
 - Browser-mode `AudioContext` unlock (`interrupted` / `closed` recovery) & zero `usePanelBus` retry warnings
-- `web-synth-presets.spec.ts` — Web Poly Synth (6 categories, 18 presets, audition, and bass `RMS > 0` activity)
+- `web-synth-presets.spec.ts` — Web Poly Synth, the plain synth beside Simulacrum (6 categories, 18 presets, audition, and `RMS > 0` activity)
 - `web-preset-reload.spec.ts` — Synth (`lead-bright-square`), Bass (`bass-sub-sine`), and Pad (`pad-shimmer-air`) preset persistence across reload
 - `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
 - `web-sample-pack-badge.spec.ts` — Drums/Instruments `BrowserSamplePackStatusBadge`, BYOS `Load Sample` button, `Clear` hidden when uncached, unclipped at `1440×900` and `390×844`
 - `web-metronome.spec.ts` — Recorder panel `"Enable Click"` toggle (`recorder-click-toggle`, `aria-pressed`, `localStorage` persistence, responsive at `1440×900` and `390×844`)
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
-## Seven-panel playback regression
+## Tests of what only Desktop shows
 
-`track-combinations.spec.ts` creates a new project in an isolated browser, submits a contract and drives the same seven panel components as Electron. It checks every track for valid MIDI and a Web voice before and after reload. Bass can split a line and Ensemble requires at least two voices, so the test counts actual tracks. Each nonempty subset must produce a signal on every selected track and at the master. The all-muted control must stay silent. The check samples the start of playback, up to 4.5 seconds for delayed entrances.
+The Web shows Scenes, Contract, Drums and Synths, with Animate and the Recorder behind a switch in Settings
+(`src/renderer/services/browserPanels.ts`). Its Arranger row makes, plays, publishes and exports the song and its
+transitions, and has no timeline (`ArrangementPane.tsx`). The tests of the rest stay here and are skipped by one switch,
+`WEB_HIDES_PANELS_AND_TIMELINE` in `helpers/web-surface.ts`. Set it to `false` and they run. Each one names the Desktop test
+that covers the same thing (`tests/e2e-electron/`):
 
-Use `playwright.web.config.ts` with `WEB_LAB_URL` pointed at the local Studio build for repeatable offline coverage. The optional signed-in test uses `WEB_STUDIO_LIVE_MIDI=1` and the dedicated E2E credentials. This mode creates a disposable project and consumes real generation quota. Set `WEB_LAB_URL=https://signalsandsorceryapi.com/studio/` and optionally `WEB_STUDIO_LOCAL_BUNDLE=1` to serve the current dist/browser files in that test tab while retaining real authentication and gateway calls. Keep recording and tracing off during sign-in.
+| Skipped on the Web | What it needs | Desktop test |
+|---|---|---|
+| `arranger-finger` (all) | The timeline | `arranger-edits` |
+| `arranger-flow` (the five that click on the timeline; the others run) | The timeline | `arranger-edits`, `playing` |
+| `arranger-keys` (all) | The timeline | `menus-and-keys` |
+| `arranger-takes` (all) | The timeline | `alternatives` |
+| `line-where-heard` (all) | The timeline | `line-with-sound` |
+| `scene-match` (all) | Match on the timeline | `match-levels` |
+| `page-actions`, `web-actions` (one each: copy and paste a section) | The timeline | `menus-and-keys` |
+| `long-song` (the end of one test: the song's own Mute) | The timeline | `arranger-tools` |
+| `sample-track` (all) | The Loops panel | `library-tools`, `by-hand` |
+| `no-dead-buttons` (one: an empty loop library) | The Loops panel | `by-hand` |
+| `own-samples` (two: an instrument, a ZIP of loops) | The Instruments and Loops panels | `own-samples`, `library-tools` |
+| `song-lyrics` (all) | The Lyrics tab | `lyrics-tab` |
+| `transition-crud`, `transition-edge-cases` (all) | The button that makes a transition scene | `by-hand`, `transitions` |
+
+A test that only needs the sound of a song or of a loop is not skipped: it plays the song (`playSong`) and brings the loop in
+(`importLoop`) by the page's own calls. A test that measures loudness gives its track a fixed plain sound
+(`meta: { presetId: 'bass-sub-sine' }`), because the usual sound of a new track may change.
+
+## Playback of every panel
+
+`track-combinations.spec.ts` creates a new project in an isolated browser, submits a contract and drives the panels that the Web shows, Drums and Synths, which are the same components as Electron's. It checks every track for valid MIDI and a Web voice before and after reload. Bass can split a line and Ensemble requires at least two voices, so the test counts actual tracks. Each nonempty subset must produce a signal on every selected track and at the master. The all-muted control must stay silent. The check samples the start of playback, up to 4.5 seconds for delayed entrances.
+
+Use `playwright.web.config.ts` with `WEB_LAB_URL` pointed at the local Studio build for repeatable offline coverage. The optional signed-in test uses `WEB_STUDIO_LIVE_MIDI=1` and the dedicated E2E credentials. This mode creates a disposable project and consumes real generation quota. Set `WEB_LAB_URL=https://signalsandsorcery.com/lab/` and optionally `WEB_STUDIO_LOCAL_BUNDLE=1` to serve the current dist/browser files in that test tab while retaining real authentication and gateway calls. Keep recording and tracing off during sign-in.
 
 Electron's chord timing and tool option helpers supply the Web host's SDK context. The authenticated host uses the gateway. The offline path uses local patterns. Web Instruments maps flute and piano to Web Audio synth voices. The drum panel writes sampler middle C, which the Web player maps to a synthesized hit by role. These checks do not prove native sampler timbre, physical device output, or full-song musical quality.
 

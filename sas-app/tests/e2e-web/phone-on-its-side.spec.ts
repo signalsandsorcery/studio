@@ -59,7 +59,7 @@ test('the strip of a group with ducking, motion and five effects: no control lie
   await page.getByTestId('contract-description-input').fill('4 bars minor funk 112 bpm');
   await page.getByTestId('contract-description-submit').click();
   await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
-  const panel = page.getByTestId('accordion-section-ensemble');
+  const panel = page.getByTestId('accordion-section-synths');
   await panel.getByRole('button', { name: /^add\b/i }).first().click();
   await panel.getByTestId('bus-fx-add-button').click();
   for (const slot of [0, 1, 2, 3, 4]) {

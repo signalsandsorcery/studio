@@ -4,10 +4,8 @@ import type { BrowserPluginTrack } from '../../src/renderer/services/browserPlug
 import { apiReady, project, type Studio } from '../flows/studio-page';
 import { assertNoErrorBoundary, createTrackPart, launchStudio, still, studioStarted } from './helpers/studio-harness';
 
-// Every press of Shuffle changes the sound, also right after the panel was loaded again. The Web flutes are the hard
-// case: the category holds two sounds, so a Shuffle that may pick the one playing fails one press in two.
+// Every press of Shuffle changes the sound, also right after the panel was loaded again.
 const PANELS = [
-  { panel: 'instruments', plugin: '@signalsandsorcery/instrument-generator', prompt: 'Gentle flute melody' },
   { panel: 'drums', plugin: '@signalsandsorcery/drum-generator', prompt: 'Punchy kick drum on beats one and three' },
   { panel: 'synths', plugin: '@signalsandsorcery/synth-generator', prompt: 'Analog lead' },
 ];

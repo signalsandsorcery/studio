@@ -1,17 +1,20 @@
 /** A finger on the piano roll: a swipe scrolls and writes nothing, a tap writes one note, a drag on a note
  * moves it, or stretches a long one at its end, and scrolls nothing. */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { openPanel, tracks } from '../flows/studio-page';
+import { openPanel, project, tracks } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 test('piano roll: a finger scrolls or draws, never both @web', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium can be sent real touches that scroll');
   test.setTimeout(90_000);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 660, height: 900 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   const { plugin } = await openNewProject(page, 'Touch');
   const track = await plugin<{ id: string }>('createTrack', [{ name: 'Lead', role: 'lead' }]);
+  // Bars enough that a page this wide cannot show them all.
+  const scene = (await project(page)).active_scene_id;
+  await page.evaluate((id) => (window as unknown as { electronAPI: { scene: { setBars(scene: string, bars: number): Promise<unknown> } } }).electronAPI.scene.setBars(id, 16), scene);
   await openPanel(page, 'synths');
   const row = page.getByTestId('sdk-track-row-wrapper').first();
   await row.getByRole('button', { name: /^Sound of/ }).click();

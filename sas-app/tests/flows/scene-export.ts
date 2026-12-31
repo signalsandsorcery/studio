@@ -9,6 +9,8 @@ import { project } from './studio-page';
  */
 export interface ExportHost extends Pick<SampleHost, 'answerDialog'> {
   exported(sceneId: string): Promise<Uint8Array>;
+  /** The mixes that this host makes otherwise on purpose, and its numbers for them. */
+  own?: Readonly<Record<string, Omit<Measured, 'bits' | 'seconds'>>>;
 }
 
 // Two panels that are open to every host's scene. No instrument of theirs plays: their tracks hold files.
@@ -123,7 +125,7 @@ export async function exportMixes(page: Page, host: ExportHost): Promise<Record<
   return found;
 }
 
-/** What the files hold. Every host gives these numbers; none is a rule by itself. Levels in dB, the start in milliseconds. */
+/** What the files hold. Every host gives these numbers, but for those it names as its `own`. Levels in dB, the start in milliseconds. */
 const SAME: Readonly<Record<string, Omit<Measured, 'bits' | 'seconds'>>> = {
   'plain': { rmsDb: -11, peakDb: -2.5, low: [-5.9, -5.9], high: [-12, -12], lastLow: [-5.9, -5.9], startMs: 0.2, quietDb: -120 },
   'fader at a half': { rmsDb: -11, peakDb: -2.1, low: [-9.4, -9.4], high: [-6.9, -6.9], lastLow: [-9.4, -9.4], startMs: 0.2, quietDb: -120 },
@@ -146,7 +148,7 @@ export async function exerciseSceneExport(page: Page, host: ExportHost): Promise
     // Under -60 dB nothing is heard: how far under does not matter.
     if (Math.abs(Math.max(is, -60) - Math.max(should, -60)) > by) apart.push(`${what}: ${is} instead of ${should}`);
   };
-  for (const [name, should] of Object.entries(SAME)) {
+  for (const [name, should] of Object.entries({ ...SAME, ...host.own })) {
     const is = found[name]!;
     if (is.bits !== 24) apart.push(`${name}: ${is.bits} bits`);
     compare(`${name}, seconds`, is.seconds, (bars * 240) / tempo, 0.0001);

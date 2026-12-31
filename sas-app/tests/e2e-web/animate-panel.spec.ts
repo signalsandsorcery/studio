@@ -5,7 +5,7 @@ import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { openPanel } from '../flows/studio-page';
 
 const ANIMATE = '@signalsandsorcery/animate';
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 const DRUMS = '@signalsandsorcery/drum-generator';
 type State = { animations: Array<{ spec: { type: string; params: { amount: number } }; targets: Array<{ name: string; missing: boolean }>; onsetCount?: number }> };
 type Lab = {
@@ -32,7 +32,7 @@ const levels = (page: Page, sceneId: string, beats: number): Promise<number[]> =
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
   return seen.map((all) => Math.max(...all));
-}, [BASS, sceneId, beats] as const);
+}, [SYNTH, sceneId, beats] as const);
 
 test('animate panel: turned on in Settings, a duck and a fade made by hand are heard, copied, undone and kept @web', async ({ page }) => {
   test.setTimeout(150_000);
@@ -46,7 +46,7 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
     const lab = window as unknown as Lab;
     const { invoke } = lab.electronAPI.pluginHost;
     const add = async (plugin: string, name: string, role: string, notes: unknown[]) => {
-      const track = (await invoke(plugin, 'createTrack', [{ name, role }])) as { id: string; sceneId: string };
+      const track = (await invoke(plugin, 'createTrack', [{ name, role, ...(role === 'kick' ? {} : { meta: { presetId: 'bass-acid-saw' } }) }])) as { id: string; sceneId: string };
       await invoke(plugin, 'writeMidiClip', [track.id, { notes }]);
       return track.sceneId;
     };
@@ -55,7 +55,7 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
     lab.__SAS_BROWSER_AUDIO__.setMuted(false);
     if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw new Error('Play refused');
     return scene;
-  }, [BASS, DRUMS] as const);
+  }, [SYNTH, DRUMS] as const);
 
   const section = page.getByTestId('accordion-section-animate');
   // A page that starts opens the project's Contract panel, in place of the one that was open.
@@ -98,7 +98,7 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
     const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
     const [track] = (await invoke(plugin, 'getPluginTracks', [])) as { id: string }[];
     return invoke(plugin, m, [track.id], scene);
-  }, [BASS, sceneId, method] as const);
+  }, [SYNTH, sceneId, method] as const);
   expect(await freeze('freezeTrack')).toMatchObject({ frozen: true });
   await play();
   const [frozenOn, frozenOff] = await levels(page, sceneId, 2);
@@ -139,13 +139,13 @@ test('animate panel: two edits made in one moment are both kept @web', async ({ 
   await bootstrapWorkstation(page);
   const counts = await page.evaluate(async ([bass, animate]) => {
     const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
-    const { id, sceneId } = (await invoke(bass, 'createTrack', [{ name: 'Low' }])) as { id: string; sceneId: string };
+    const { id, sceneId } = (await invoke(bass, 'createTrack', [{ name: 'Low', meta: { presetId: 'bass-acid-saw' } }])) as { id: string; sceneId: string };
     const count = async () => ((await invoke(animate, 'getAnimateState', [sceneId])) as { animations: unknown[] }).animations.length;
     const set = (name: string, type: string, params: object) => invoke(animate, 'setAnimation', [sceneId, { id: name, type, enabled: true, targets: [id], params }]);
     await Promise.all([set('a', 'pumper', { amount: 0.5 }), set('b', 'fade-out', { amount: 1, lengthBars: 1 })]);
     const added = await count();
     await Promise.all(['a', 'b'].map((name) => invoke(animate, 'removeAnimation', [sceneId, name])));
     return { added, left: await count() };
-  }, [BASS, ANIMATE] as const);
+  }, [SYNTH, ANIMATE] as const);
   expect(counts).toEqual({ added: 2, left: 0 });
 });

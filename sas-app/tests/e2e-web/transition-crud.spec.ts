@@ -5,8 +5,10 @@
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
 
 test('transition-crud: rendered + Transition control reflects real scene count and host support @web', async ({ page }) => {
+  onlyOnDesktop('The button that makes a transition scene', 'by-hand.spec.ts and transitions.spec.ts');
   const errors = await launchStudio(page, { e2eTestMode: true });
 
   const createBtn = page.getByTestId('create-transition-btn');

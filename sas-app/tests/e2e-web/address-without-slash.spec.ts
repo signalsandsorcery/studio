@@ -7,12 +7,12 @@ import type { Page } from '@playwright/test';
 import { test as base, expect } from '../e2e-electron/fixtures/web-fixture';
 import { deck, listen, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { project, type Studio } from '../flows/studio-page';
-import { answerFileChooser } from './helpers/file-chooser';
+import { importLoop } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio } from './helpers/studio-harness';
 
 const RECORDER = '@signalsandsorcery/recorder';
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 
 const test = base.extend({
   webLabUrl: async ({ webLabUrl }, use) => { await use(webLabUrl.replace(/\/$/, '')); },
@@ -56,7 +56,7 @@ async function simulateMicrophone(page: Page): Promise<void> {
   });
 }
 
-test('at /lab, without the slash, every program the page asks for is there @web', async ({ page, webLabUrl }) => {
+test('at /lab, without the slash, every program the page asks for is there @web', async ({ page, webLabUrl, diagnostics }) => {
   test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
   test.setTimeout(120_000);
   expect(webLabUrl).toMatch(/[^/]$/);
@@ -70,9 +70,9 @@ test('at /lab, without the slash, every program the page asks for is there @web'
     (window as unknown as Studio).electronAPI.pluginHost.invoke(plugin, method, args), { plugin, method, args }) as Promise<T>;
 
   // A part through an effect.
-  const { id, sceneId } = await call<{ id: string; sceneId: string }>(BASS, 'createTrack', { name: 'Low' });
-  await call(BASS, 'writeMidiClip', id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] });
-  expect(await call(BASS, 'loadPanelBusFx', sceneId, 'web-delay')).toMatchObject({ enabled: true });
+  const { id, sceneId } = await call<{ id: string; sceneId: string }>(SYNTH, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } });
+  await call(SYNTH, 'writeMidiClip', id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] });
+  expect(await call(SYNTH, 'loadPanelBusFx', sceneId, 'web-delay')).toMatchObject({ enabled: true });
   await deck(page, 'play');
   await expect.poll(async () => (await listen(page, 'master', 600)).peakDb, { timeout: 20_000 }).toBeGreaterThan(-40);
   await deck(page, 'stop');
@@ -80,9 +80,13 @@ test('at /lab, without the slash, every program the page asks for is there @web'
   expect(await page.evaluate(scene => (window as unknown as { electronAPI: { projectBinding: { freezeScene(id: string): Promise<unknown> } } })
     .electronAPI.projectBinding.freezeScene(scene), sceneId)).toMatchObject({ success: true });
 
+  // A part with the usual sound, which is an instrument of its own.
+  const { id: usual } = await call<{ id: string }>(SYNTH, 'createTrack', { name: 'Usual' });
+  await call(SYNTH, 'writeMidiClip', usual, { notes: [{ pitch: 52, velocity: 100, startBeat: 0, durationBeats: 4 }] });
+
   // A loop of another tempo, which has to be fitted.
   const tempo = (await project(page)).tempo - 20;
-  await answerFileChooser(page)([{ name: `pulse_${tempo}bpm.wav`, bytes: pulseLoop(tempo, 1, 440) }], () => page.getByTestId('import-sample-button').click());
+  await importLoop(page, { name: `pulse_${tempo}bpm.wav`, bytes: pulseLoop(tempo, 1, 440) });
   await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(1);
 
   // A recording of a second.
@@ -93,10 +97,16 @@ test('at /lab, without the slash, every program the page asks for is there @web'
   expect(await call(RECORDER, 'stopTrackRecording')).toMatchObject({ finalChunkPath: expect.stringMatching(/./) });
   await deck(page, 'stop');
 
+  // The tab's icon is asked for beside /lab, where the site's own stands; a server of the page alone has none there.
+  const missing = diagnostics.httpErrors.filter(({ url }) => !/^\/(favicon\.(ico|svg)|apple-touch-icon\.png)$/.test(new URL(url).pathname));
+  expect(missing).toEqual([]);
+  diagnostics.httpErrors.length = 0;
+  diagnostics.consoleErrors.splice(0, diagnostics.consoleErrors.length, ...diagnostics.consoleErrors.filter((said) => !/^Failed to load resource: .* 404 /.test(said)));
+
   const asked = await programs();
   const home = `${webLabUrl}/`;
   expect(asked.map(address => address.split('?')[0]).sort(), 'the programs beside the page, all under its own address').toEqual(expect.arrayContaining([
-    'bus-shape/worklet.js', 'fx-rack/fx_rack.wasm', 'fx-rack/worklet.js', 'load-watch/worklet.js', 'loop-web/loop_web.wasm', 'loop-web/worker.js',
+    'bus-shape/worklet.js', 'fx-rack/fx_rack.wasm', 'fx-rack/worklet.js', 'instruments/worklet.js', 'load-watch/worklet.js', 'loop-web/loop_web.wasm', 'loop-web/worker.js',
     'recorder/worklet.js', 'sampler/grimoire_web_sampler.wasm', 'sampler/worklet.js', 'track-render/render.js',
   ].map(name => home + name)));
   // A missing file is answered with the app's page and status 200, so its type is looked at too.

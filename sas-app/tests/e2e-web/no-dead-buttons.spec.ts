@@ -1,6 +1,7 @@
 /** A button that could only answer "use the desktop app" is not on the Web page. */
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+import { onlyOnDesktop } from './helpers/web-surface';
 
 test('the page offers no Ableton export, which Web cannot do @web', async ({ page }) => {
   await bootstrapWorkstation(page);
@@ -15,6 +16,7 @@ test('the page offers no Ableton export, which Web cannot do @web', async ({ pag
 });
 
 test('an empty loop library offers loop files from disk and no download @web', async ({ page }) => {
+  onlyOnDesktop('The Loops panel', 'by-hand.spec.ts');
   await bootstrapWorkstation(page);
   // Loops can be added once the scene is described.
   await page.evaluate(async () => {

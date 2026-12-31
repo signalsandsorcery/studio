@@ -8,9 +8,12 @@ test('a panel opened by hand while Add Track is working stays open @web', async 
   await page.getByTestId('contract-description-submit').click();
   await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
 
-  const section = page.getByTestId('accordion-section-instruments');
+  const section = page.getByTestId('accordion-section-drums');
   const header = section.locator('[aria-expanded]').first();
   const add = section.getByRole('button', { name: /^add\b/i }).first();
+  // Drums opens by itself once the scene is described.
+  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'false');
   await expect(add).toBeEnabled();
   // Both presses in one go, so the track cannot arrive between them.

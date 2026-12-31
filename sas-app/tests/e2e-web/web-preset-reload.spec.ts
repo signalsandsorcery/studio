@@ -1,92 +1,36 @@
 /**
- * Regression E2E spec: Synth, Bassline, and Pad preset selections persist across page reload.
+ * The sound that a track was given stays with it: the same one plays after a reload, and its row says so.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import type { Page } from '@playwright/test';
-import {
-  assertNoErrorBoundary,
-  launchStudio,
-  mockGeminiContract,
-} from './helpers/studio-harness';
+import { apiReady, openPanel } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
+import { still } from './helpers/studio-harness';
 
-interface PanelPresetCase {
-  sectionTestId: string;
-  addBtnRegex: RegExp;
-  presetId: string;
-}
-
-const PANEL_CASES: readonly PanelPresetCase[] = [
-  {
-    sectionTestId: 'accordion-section-synths',
-    addBtnRegex: /^add (track|synth)$/i,
-    presetId: 'lead-bright-square',
-  },
-  {
-    sectionTestId: 'accordion-section-bass',
-    addBtnRegex: /^add (track|bassline)$/i,
-    presetId: 'bass-sub-sine',
-  },
-  {
-    sectionTestId: 'accordion-section-pads',
-    addBtnRegex: /^add (track|pads?)$/i,
-    presetId: 'pad-shimmer-air',
-  },
-];
-
-async function expandAccordion(page: Page, sectionTestId: string) {
-  const section = page.getByTestId(sectionTestId);
-  await expect(section).toBeVisible();
-  const headerBtn = section
-    .locator('[role="button"][aria-expanded], button[aria-expanded]')
-    .first();
-  if ((await headerBtn.getAttribute('aria-expanded')) === 'false') {
-    await headerBtn.click();
-  }
-  return section;
-}
-
-test('web-preset-reload: Synth, Bassline, and Pad presets persist across reload @web', async ({ page }) => {
-  await mockGeminiContract(page, {
-    genre: 'funk',
-    bpm: 108,
-    bars: 8,
-    key: { tonic: 'E', mode: 'minor' },
+test('web-preset-reload: a sound chosen by Shuffle, and one given by name, persist across reload @web', async ({ page }) => {
+  const { plugin } = await openNewProject(page, 'Sounds that stay');
+  const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Usual' }]);
+  await plugin('writeMidiClip', [id, { notes: [{ pitch: 60, velocity: 100, startBeat: 0, durationBeats: 4 }] }]); // Shuffle waits for notes
+  await plugin('createTrack', [{ name: 'Named', meta: { presetId: 'lead-bright-square' } }]);
+  const sounds = (): Promise<Record<string, string | undefined>> => page.evaluate(async () => {
+    type Api = { projectBinding: { getTracks(): Promise<{ tracks: { name: string; meta?: { presetId?: string } }[] }> } };
+    const { tracks } = await (window as unknown as { electronAPI: Api }).electronAPI.projectBinding.getTracks();
+    return Object.fromEntries(tracks.map((track) => [track.name, track.meta?.presetId]));
   });
-  const errors = await launchStudio(page, { e2eTestMode: true });
 
-  // Seed 8-bar minor funk contract
-  const contractInput = page
-    .locator('textarea, input[placeholder*="Describe"], input[placeholder*="prompt"]')
-    .first();
-  if (await contractInput.isVisible().catch(() => false)) {
-    await contractInput.fill('8 bars minor funk');
-    await contractInput.press('Enter');
-  }
+  await openPanel(page, 'synths');
+  const row = page.getByTestId('sdk-track-row-wrapper').filter({ hasText: 'Usual' });
+  const shuffle = row.getByTestId('sdk-shuffle-button');
+  await still(shuffle);
+  const usual = (await sounds()).Usual;
+  await shuffle.click();
+  await expect.poll(async () => (await sounds()).Usual).not.toBe(usual);
+  await still(shuffle);
+  const chosen = await sounds();
+  expect(chosen).toEqual({ Usual: expect.stringMatching(/./), Named: 'lead-bright-square' });
 
-  for (const c of PANEL_CASES) {
-    const section = await expandAccordion(page, c.sectionTestId);
-    const addBtn = section.getByRole('button', { name: c.addBtnRegex }).first();
-    await expect(addBtn).toBeVisible();
-    await addBtn.click();
-
-    const presetSelect = section.locator(`select:has(option[value="${c.presetId}"])`).first();
-    await expect(presetSelect).toBeVisible();
-    await presetSelect.selectOption(c.presetId);
-    await expect(presetSelect).toHaveValue(c.presetId);
-  }
-
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('body', { state: 'visible' });
-
-  for (const c of PANEL_CASES) {
-    const section = await expandAccordion(page, c.sectionTestId);
-    const presetSelectAfterReload = section
-      .locator(`select:has(option[value="${c.presetId}"])`)
-      .first();
-    await expect(presetSelectAfterReload).toBeVisible();
-    await expect(presetSelectAfterReload).toHaveValue(c.presetId);
-  }
-
-  await assertNoErrorBoundary(page);
-  await errors.assertClean();
+  await page.reload();
+  await apiReady(page);
+  await openPanel(page, 'synths');
+  await still(shuffle);
+  expect(await sounds()).toEqual(chosen);
 });

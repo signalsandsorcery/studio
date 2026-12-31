@@ -32,7 +32,7 @@ async function twoPanels(page: Page): Promise<{ sceneId: string; synth: string; 
   return page.evaluate(async ([synthId, bassId]) => {
     const lab = window as unknown as Lab;
     const add = async (plugin: string, pitch: number) => {
-      const track = (await lab.electronAPI.pluginHost.invoke(plugin, 'createTrack', [{ name: 'Tone' }])) as { id: string; sceneId: string };
+      const track = (await lab.electronAPI.pluginHost.invoke(plugin, 'createTrack', [{ name: 'Tone', meta: { presetId: 'lead-bright-square' } }])) as { id: string; sceneId: string };
       const notes = Array.from({ length: 64 }, (_, i) => ({ pitch, velocity: 100, startBeat: i / 4, durationBeats: 0.25 }));
       await lab.electronAPI.pluginHost.invoke(plugin, 'writeMidiClip', [track.id, { notes }], track.sceneId);
       return track;

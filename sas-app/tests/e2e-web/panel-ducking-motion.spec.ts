@@ -4,7 +4,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { still } from './helpers/studio-harness';
 
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 const DRUMS = '@signalsandsorcery/drum-generator';
 type Lab = {
   electronAPI: {
@@ -17,7 +17,7 @@ type Lab = {
   };
 };
 const call = (page: Page, method: string, ...args: unknown[]): Promise<unknown> =>
-  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [BASS, method, args] as const);
+  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [SYNTH, method, args] as const);
 const step = (page: Page, way: 'undo' | 'redo'): Promise<unknown> =>
   page.evaluate((w) => (window as unknown as Lab).electronAPI.undo[w](), way);
 
@@ -28,7 +28,7 @@ async function playing(page: Page): Promise<{ sceneId: string; kicks: string }> 
     const lab = window as unknown as Lab;
     const { invoke } = lab.electronAPI.pluginHost;
     const add = async (plugin: string, name: string, role: string, notes: unknown[]): Promise<{ id: string; sceneId: string }> => {
-      const track = (await invoke(plugin, 'createTrack', [{ name, role }])) as { id: string; sceneId: string };
+      const track = (await invoke(plugin, 'createTrack', [{ name, role, ...(role === 'kick' ? {} : { meta: { presetId: 'bass-funky-pluck' } }) }])) as { id: string; sceneId: string };
       await invoke(plugin, 'writeMidiClip', [track.id, { notes }]);
       return track;
     };
@@ -39,7 +39,7 @@ async function playing(page: Page): Promise<{ sceneId: string; kicks: string }> 
     lab.__SAS_BROWSER_AUDIO__.setMuted(false);
     if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw new Error('Play refused');
     return { sceneId, kicks: id };
-  }, [BASS, DRUMS] as const);
+  }, [SYNTH, DRUMS] as const);
 }
 
 /** The panel's meter just after beats 0, 2, 4... (`on`) and just after the beats between (`off`), over two bars, in dB. */
@@ -64,7 +64,7 @@ const beats = (page: Page, sceneId: string): Promise<{ on: number; off: number }
   }
   const middle = (all: number[]): number => all.sort((a, b) => a - b)[Math.floor(all.length / 2)];
   return { on: middle(seen.on), off: middle(seen.off) };
-}, [BASS, sceneId] as const);
+}, [SYNTH, sceneId] as const);
 const depth = async (page: Page, sceneId: string): Promise<number> => {
   const { on, off } = await beats(page, sceneId);
   return off - on;
@@ -76,7 +76,7 @@ test('panel ducking: Duck turned up on the page dips the bass on every kick, fol
   expect(await call(page, 'getPanelBusSidechain', sceneId)).toMatchObject({ engaged: false, amount: 0, kickTrackCount: 1, kickOnsetCount: 8 });
   expect(Math.abs(await depth(page, sceneId))).toBeLessThan(2.5);
 
-  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Synths' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const strip = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   const amount = strip.getByTestId('bus-sidechain-amount');
@@ -118,7 +118,7 @@ test('panel Motion: a two-beat gate is heard, changes only what it is given, und
   expect(await call(page, 'getPanelBusMotion', sceneId)).toMatchObject({ ...gate, phase01: 0 });
   expect(await depth(page, sceneId)).toBeLessThan(-8);
   const refused = await page.evaluate(([plugin, scene]) => (window as unknown as Lab).electronAPI.pluginHost
-    .invoke(plugin, 'setPanelBusMotion', [scene, { shape: 'star', amount: 0 }]), [BASS, sceneId] as const);
+    .invoke(plugin, 'setPanelBusMotion', [scene, { shape: 'star', amount: 0 }]), [SYNTH, sceneId] as const);
   expect(JSON.stringify(refused)).toContain('VALIDATION_ERROR');
   expect(await call(page, 'getPanelBusMotion', sceneId)).toMatchObject(gate);
   await page.reload();

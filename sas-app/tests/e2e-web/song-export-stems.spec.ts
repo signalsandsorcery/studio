@@ -75,7 +75,6 @@ async function song(page: Page): Promise<void> {
     await pluginHost.invoke(drums, 'loadPanelBusFx', [first, 'web-reverb'], first);
   }, [BASS, DRUMS]);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
 const saved = async (page: Page): Promise<{ name: string; bytes: Buffer }> => {
@@ -95,8 +94,9 @@ const loudness = ({ channels, rate }: Sound): number => integratedLoudness(kWeig
 test('song-export-stems: the stems add up to the Mix, and the master has its loudness @web', async ({ page }) => {
   test.setTimeout(120_000);
   await song(page);
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await page.getByTestId('export-stems').check();
+  await page.getByTestId('export-song').uncheck();
   await page.getByTestId('export-preset').selectOption('loud');
   await page.getByTestId('export-start').click();
   await expect(page.getByTestId('export-done')).toContainText('Exported 4 files', { timeout: 60_000 });
@@ -133,8 +133,9 @@ test('song-export-stems: a master alone at 44.1 kHz is one WAV, and Cancel while
     };
   });
   await song(page);
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await page.getByTestId('export-mix').uncheck();
+  await page.getByTestId('export-song').uncheck();
   await page.getByTestId('export-samplerate').selectOption('44100');
   await page.getByTestId('export-bitdepth').selectOption('16');
   await page.evaluate(() => Object.assign(window, { hold: true }));

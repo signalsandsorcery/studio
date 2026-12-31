@@ -6,7 +6,10 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
-import { startArrangement } from './helpers/studio-harness';
+import { playSong, startArrangement, stopSong } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('Match on the timeline', 'match-levels.spec.ts');
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -47,7 +50,6 @@ async function song(page: Page): Promise<{ loud: string; soft: string }> {
     return { loud, soft };
   }, BASS);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   return scenes;
 }
 /** How much louder the first scene is than the second in the song, in dB. */
@@ -55,12 +57,10 @@ async function apart(page: Page): Promise<number> {
   const heard: number[] = [];
   for (const second of [0.5, 4.5]) {
     await page.evaluate((at) => (window as unknown as Lab).electronAPI.arrangement.seek(at), second);
-    await page.getByTestId('arrangement-play').click();
-    await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+    await playSong(page);
     await page.waitForTimeout(500);
     heard.push((await loudest(page, 1500))[0]);
-    await page.getByTestId('arrangement-play').click();
-    await expect(page.getByTestId('arrangement-play')).toHaveText('Play');
+    await stopSong(page);
     await page.waitForTimeout(1500);
   }
   return heard[0]! - heard[1]!;
@@ -106,8 +106,7 @@ test('scene-match: the level of one scene is heard and goes back to 0 dB, and no
   await set(null);
   expect(await levels(page, scenes)).toEqual([0, 0]);
   expect(await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.setSceneGain('nowhere', 1))).toMatchObject({ ok: false });
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+  await playSong(page);
   await page.getByTestId('kick-levels-run').click();
   await expect(page.getByTestId('kick-levels')).toContainText('stop playback', { timeout: 5000 });
 });

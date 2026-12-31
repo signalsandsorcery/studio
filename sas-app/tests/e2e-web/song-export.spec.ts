@@ -5,8 +5,10 @@ import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { listen, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { project } from '../flows/studio-page';
+import { importLoop } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
-import { startArrangement } from './helpers/studio-harness';
+import { WEB_HIDES_PANELS_AND_TIMELINE } from './helpers/web-surface';
+import { playSong, startArrangement, stopSong } from './helpers/studio-harness';
 
 const RATE = 48_000;
 const BASS = '@signalsandsorcery/bass-generator';
@@ -28,9 +30,10 @@ const invoke = (page: Page, plugin: string, method: string, args: unknown[], sce
   page.evaluate(([p, m, a, s]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a, s), [plugin, method, args, scene] as const);
 
 async function exportSong(page: Page, tail?: number) {
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await expect(page.getByTestId('export-download')).toBeVisible();
   await page.getByTestId('export-master').uncheck();
+  await page.getByTestId('export-song').uncheck();
   await expect(page.getByTestId('export-name')).toHaveValue('Two scenes Bounce');
   await page.getByTestId('export-tail-mode').selectOption(tail === undefined ? 'auto' : 'fixed');
   if (tail !== undefined) await page.getByTestId('export-tail-seconds').fill(String(tail));
@@ -58,9 +61,7 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   const { tempo } = await project(page);
   const bar = 240 / tempo;
   const first = (await page.evaluate(() => (window as unknown as Lab).electronAPI.projectBinding.getCurrentProject())).project.activeSceneId;
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('import-sample-button').click();
-  await (await chooser).setFiles([{ name: `pulse_${tempo}bpm.wav`, mimeType: 'audio/wav', buffer: pulseLoop(tempo, 4, 440) }]);
+  await importLoop(page, { name: `pulse_${tempo}bpm.wav`, bytes: pulseLoop(tempo, 4, 440) });
   await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(1);
   const loop = (await sampleTracks(page))[0].id;
   const { sceneId: second } = await page.evaluate(() => (window as unknown as Lab).electronAPI.projectBinding.createScene('Second'));
@@ -68,7 +69,6 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   await invoke(page, BASS, 'writeMidiClip', [bass, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
 
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   const drawn = await page.evaluate(async () => {
     const { data } = await (window as unknown as Lab).electronAPI.arrangement.getPeaks();
     return Object.fromEntries(Object.entries(data.tracks).map(([id, { levels }]) => [id, Math.max(...levels[0].max)]));
@@ -77,10 +77,9 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   expect(drawn[loop], 'the loop as it is in its file').toBeCloseTo(0.5, 1);
 
   // Heard: one loop used to stop the whole song from playing.
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop');
+  await playSong(page);
   expect((await listen(page, 'master', 1500)).peakDb).toBeGreaterThan(-30);
-  await page.getByTestId('arrangement-play').click();
+  await stopSong(page);
 
   const plain = await exportSong(page, 0);
   expect(plain.name).toBe('Two scenes Bounce.wav');
@@ -111,9 +110,10 @@ test('song-export: notes and a loop from disk are drawn, played and written to o
   expect(end - 8 * bar).toBeLessThan(10);
   expect(ringing.db(end - 0.05, end)).toBeGreaterThan(-110);
 
+  if (WEB_HIDES_PANELS_AND_TIMELINE) return; // the song's own Mute is a button of the timeline
   // The Arranger's own mute leaves the row out, and the dialog says which.
   await page.getByTestId('arrangement-pane').getByRole('button', { name: /^Mute/ }).first().click();
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await expect(page.getByTestId('export-silenced')).toContainText('pulse');
   await page.getByTestId('arrangement-export').getByRole('button', { name: 'Close' }).click();
   const muted = await exportSong(page, 0);

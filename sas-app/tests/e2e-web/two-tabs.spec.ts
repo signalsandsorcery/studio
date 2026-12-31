@@ -52,8 +52,13 @@ test('a song made in another tab is in the list of songs at once @web', async ({
   await launchStudio(first, { e2eTestMode: true });
   const second = await webContext.newPage();
   await launchStudio(second, { e2eTestMode: true });
+  await second.setViewportSize({ width: 360, height: 800 });
   await projectCommand(second, 'Switch Project...');
   await expect(second.getByText('Made elsewhere')).toHaveCount(0);
   await first.evaluate(() => (window.electronAPI.binding as unknown as { newProject(params: { name: string }): Promise<unknown> }).newProject({ name: 'Made elsewhere' }));
   await expect(second.getByText('Made elsewhere').first()).toBeVisible();
+  // Its name can be read, also on a phone, whatever else the row says.
+  const [name, row] = [second.locator('.project-selector-row .project-name').filter({ hasText: 'Made elsewhere' }), second.locator('.project-selector-row').filter({ hasText: 'Made elsewhere' })];
+  expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth), 'the whole name').toBeLessThanOrEqual(1);
+  await expect(row).not.toContainText('File missing');
 });

@@ -7,6 +7,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { launchStudio } from './helpers/studio-harness';
 import { listen } from '../flows/sample-track';
+import { openPanel } from '../flows/studio-page';
 
 const RECORDER = '@signalsandsorcery/recorder';
 type Lab = {
@@ -39,9 +40,7 @@ async function simulateMicrophone(page: Page): Promise<void> {
 
 const openRecorder = async (page: Page) => {
   const section = page.getByTestId('accordion-section-recorder');
-  await expect(section).toBeVisible();
-  const header = section.locator('[aria-expanded]').first();
-  if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
+  await openPanel(page, 'recorder'); // a page that starts opens a panel of its own in place of this one
   await expect(section.getByTestId('recorder-panel')).toBeVisible();
   return section;
 };

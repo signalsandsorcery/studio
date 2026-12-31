@@ -3,13 +3,14 @@
  * renders 'Synth fallback (0 KB)' without overflow/clipping at 1440x900 and 390x844.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { openPanel } from '../flows/studio-page';
 import {
   assertMobileBounds,
   assertNoErrorBoundary,
   launchStudio,
 } from './helpers/studio-harness';
 
-test('web-sample-pack-badge: Drums pack status badge fits cleanly at 1440x900 and 390x844 @web @mobile', async ({ page }) => {
+test('web-sample-pack-badge: Drums pack status badge fits at 1440x900, and its button at 390x844 @web @mobile', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = await launchStudio(page, { e2eTestMode: true });
 
@@ -45,16 +46,11 @@ test('web-sample-pack-badge: Drums pack status badge fits cleanly at 1440x900 an
   await assertMobileBounds(page, { maxWidth: 1440 });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(badge).toBeVisible();
-  await expect(badge).toContainText('Synth fallback (0 KB)');
+  await openPanel(page, 'drums');
+  await expect(badge, 'a phone has no room for it').toBeHidden();
   await expect(loadSampleBtn).toBeVisible();
   await expect(loadSampleBtn).toContainText('Load Sample');
   await expect(clearSampleBtn).toHaveCount(0);
-
-  const mobileBox = await badge.boundingBox();
-  expect(mobileBox).not.toBeNull();
-  expect(mobileBox!.x).toBeGreaterThanOrEqual(0);
-  expect(mobileBox!.x + mobileBox!.width).toBeLessThanOrEqual(390);
 
   const mobileBtnBox = await loadSampleBtn.boundingBox();
   expect(mobileBtnBox).not.toBeNull();

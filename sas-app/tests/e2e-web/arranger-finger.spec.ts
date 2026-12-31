@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { standsStill } from '../flows/studio-page';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('The timeline', 'arranger-edits.spec.ts (with a mouse)');
 
 type Lab = { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } } };
 

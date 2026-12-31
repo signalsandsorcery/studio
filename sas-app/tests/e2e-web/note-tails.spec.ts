@@ -5,6 +5,7 @@ import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, type Speakers } from './helpers/speakers';
+import { songIs, startArrangement } from './helpers/studio-harness';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
 const RATE = 48_000;
@@ -28,13 +29,12 @@ async function song(page: Page): Promise<void> {
     const first = (await projectBinding.getCurrentProject()).project.activeSceneId;
     const { sceneId: second } = await projectBinding.createScene('Second');
     for (const [scene, start] of [[first, 12], [second, 14]] as const) {
-      const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Pad' }], scene) as { id: string };
+      const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Pad', meta: { presetId: 'lead-bright-square' } }], scene) as { id: string };
       await pluginHost.invoke(synth, 'setTrackPreset', [id, 'pad-shimmer-air'], scene);
       await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ pitch: 60, velocity: 110, startBeat: start, durationBeats: 16 - start }] }], scene);
     }
   }, SYNTH);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-start').click();
+  await startArrangement(page);
 }
 
 /** The file that Export makes, taken where the page hands it to the browser. */
@@ -43,8 +43,9 @@ async function exported(page: Page): Promise<Float64Array> {
     const make = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (blob: Blob) => { Object.assign(window, { made: blob }); return make(blob); };
   });
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await page.getByTestId('export-master').uncheck();
+  await page.getByTestId('export-song').uncheck();
   await page.getByTestId('export-tail-mode').selectOption('auto');
   await page.getByTestId('export-start').click();
   await expect(page.getByTestId('export-done')).toBeVisible({ timeout: 60_000 });
@@ -82,11 +83,10 @@ test('note-tails: a song that plays to its end lets its last notes ring, and Sto
   await page.reload();
   await apiReady(page);
   await song(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   /** Plays the last note, and tells how loud it is 0.3 s after the song's end, or after Stop half a second before it. */
   const after = async (stop: boolean): Promise<{ note: number; tail: number }> => {
     expect(await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.play(14))).toMatchObject({ ok: true });
-    await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+    await songIs(page, true);
     return page.evaluate(async (early) => {
       const { arrangement } = (window as unknown as Lab).electronAPI;
       const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -95,7 +95,7 @@ test('note-tails: a song that plays to its end lets its last notes ring, and Sto
       for (const begun = performance.now(); performance.now() - begun < 6000; await wait(20)) {
         if (!(await arrangement.getPosition()).data.playing) break;
         note = Math.max(note, loud());
-        if (early && note > -40) document.querySelector<HTMLElement>('[data-testid="arrangement-play"]')!.click();
+        if (early && note > -40) await arrangement.stop();
       }
       await wait(300);
       return { note, tail: loud() };
@@ -123,7 +123,7 @@ test('note-tails: a frozen track rings into its next round as it does live @web'
     };
     const { deck, pluginHost } = lab.electronAPI;
     await deck.setGlobalBPM(240);
-    const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Pad' }]) as { id: string };
+    const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Pad', meta: { presetId: 'lead-bright-square' } }]) as { id: string };
     // The last note ends with the scene, which is four seconds long.
     await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ pitch: 60, velocity: 110, startBeat: 12, durationBeats: 4 }] }]);
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

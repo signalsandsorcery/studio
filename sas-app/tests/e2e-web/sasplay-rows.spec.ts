@@ -49,8 +49,10 @@ test('a saved file keeps the order of the rows and a group of voices, also after
     await openPanel(page, 'synths');
     await expect.poll(async () => (await rows(page)).map((row) => row.name).filter((name) => ['One', 'Two', 'Three'].includes(name)), when)
       .toEqual(['Three', 'One', 'Two']);
-    await openPanel(page, 'bass');
-    await expect(page.getByTestId(`bass-group-${low.id}`), `${when}: the voices are one group`).toBeVisible();
+    // The Bass panel is not on the Web, but a song that comes from Desktop keeps what belongs to it.
+    for (const [i, track] of [low, high].entries()) {
+      expect(await bass('getSceneData', scene, `track:${track.id}:bassVoice`), `${when}: the voices are one group`).toMatchObject({ groupId: low.id, voiceIndex: i });
+    }
     if (when === 'opened') await page.reload();
   }
 });

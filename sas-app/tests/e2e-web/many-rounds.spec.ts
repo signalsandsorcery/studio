@@ -56,7 +56,6 @@ test('many-rounds: a short scene over many bars begins at once, and its later ro
     }
   }, { synth: SYNTH, layers: LAYERS });
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   const seen = await page.evaluate(async (bars) => {
     const { counted, heard, electronAPI: { arrangement } } = window as unknown as Lab & Speakers;
     const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });

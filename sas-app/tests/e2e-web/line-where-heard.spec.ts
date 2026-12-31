@@ -4,6 +4,9 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { startArrangement } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('The timeline', 'line-with-sound.spec.ts');
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';

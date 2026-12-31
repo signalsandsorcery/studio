@@ -1,7 +1,7 @@
 /** The scene of ../flows/scene-export.ts as Web exports it. Desktop's file must give the same numbers. */
 import type { Page } from '@playwright/test';
 import { test } from '../e2e-electron/fixtures/web-fixture';
-import { exerciseSceneExport } from '../flows/scene-export';
+import { exerciseSceneExport, type ExportHost } from '../flows/scene-export';
 import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 
@@ -28,5 +28,10 @@ const exported = (page: Page) => async (): Promise<Uint8Array> => {
 test('scene-export: nine mixes of one scene, in numbers @web', async ({ page }) => {
   test.setTimeout(180_000);
   await openNewProject(page, 'Numbers');
-  await exerciseSceneExport(page, { answerDialog: answerFileChooser(page), exported: exported(page) });
+  // Two of the mixes are too loud for -14 dB without going over -0.3 dB. Desktop limits their peaks; Web turns the whole file down, so nothing is cut.
+  const own = {
+    'all left': { rmsDb: -10.8, peakDb: -0.3, low: [-2.2, -120], high: [-14.2, -14.2], lastLow: [-2.2, -120], startMs: 0.2, quietDb: -120 },
+    'fades out': { rmsDb: -12.3, peakDb: -0.3, low: [-4.7, -4.7], high: [-9.8, -9.8], lastLow: [-20.5, -20.5], startMs: 0.2, quietDb: -120 },
+  } satisfies ExportHost['own'];
+  await exerciseSceneExport(page, { answerDialog: answerFileChooser(page), exported: exported(page), own });
 });

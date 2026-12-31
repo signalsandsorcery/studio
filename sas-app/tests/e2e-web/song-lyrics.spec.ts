@@ -4,6 +4,9 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { startArrangement } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('The Lyrics tab', 'lyrics-tab.spec.ts');
 
 const VOICE = '@signalsandsorcery/text2voice-generator';
 type Lab = { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } } };

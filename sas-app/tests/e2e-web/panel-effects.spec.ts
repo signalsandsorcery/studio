@@ -9,7 +9,7 @@ import { panelFxLatency } from '../../src/renderer/services/browserPanelFx';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { still } from './helpers/studio-harness';
 
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 type Fx = { index: number; pluginId: string; name: string; enabled: boolean };
 type Lab = {
   electronAPI: {
@@ -20,7 +20,7 @@ type Lab = {
 };
 
 const call = (page: Page, method: string, ...args: unknown[]): Promise<unknown> =>
-  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [BASS, method, args] as const);
+  page.evaluate(([p, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a), [SYNTH, method, args] as const);
 const step = (page: Page, way: 'undo' | 'redo'): Promise<unknown> =>
   page.evaluate((w) => (window as unknown as Lab).electronAPI.undo[w](), way);
 const chain = async (page: Page, sceneId: string): Promise<string[]> =>
@@ -32,13 +32,13 @@ async function bassPlaying(page: Page, beats: number): Promise<string> {
   return page.evaluate(async ([plugin, length]) => {
     const lab = window as unknown as Lab;
     const { invoke } = lab.electronAPI.pluginHost;
-    const track = (await invoke(plugin, 'createTrack', [{ name: 'Low' }])) as { id: string; sceneId: string };
+    const track = (await invoke(plugin, 'createTrack', [{ name: 'Low', meta: { presetId: 'bass-funky-pluck' } }])) as { id: string; sceneId: string };
     const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 28, velocity: 110, startBeat: i, durationBeats: length }));
     await invoke(plugin, 'writeMidiClip', [track.id, { notes }]);
     lab.__SAS_BROWSER_AUDIO__.setMuted(false);
     if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw new Error('Play refused');
     return track.sceneId;
-  }, [BASS, beats] as const);
+  }, [SYNTH, beats] as const);
 }
 
 /** What the panel's meter read over 1.5 seconds, once the change before it has settled, in dB from low to high. */
@@ -52,7 +52,7 @@ const readings = (page: Page, sceneId: string): Promise<number[]> => page.evalua
     await new Promise((resolve) => setTimeout(resolve, 37));
   }
   return seen.sort((a, b) => a - b);
-}, [BASS, sceneId] as const);
+}, [SYNTH, sceneId] as const);
 const loudest = async (page: Page, sceneId: string): Promise<number> => (await readings(page, sceneId))[39];
 
 test('panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', async ({ page }) => {
@@ -62,7 +62,7 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
   const plain = await loudest(page, sceneId);
   expect(plain).toBeGreaterThan(-50);
 
-  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Synths' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
@@ -161,7 +161,7 @@ test("panel effects: a track's own effects are heard, copied with the track, und
   await mix.press('End');
   await expect(mix).toHaveValue('1');
 
-  const other = (await call(page, 'createTrack', { name: 'Other' })) as { id: string };
+  const other = (await call(page, 'createTrack', { name: 'Other', meta: { presetId: 'bass-funky-pluck' } })) as { id: string };
   expect(await call(page, 'copyTrackFxFrom', other.id, track.dbId)).toEqual({ builtIn: [], externalCopied: 1, externalMissing: [] });
   expect(await call(page, 'copyTrackFxFrom', other.id, 'nobody')).toEqual({ builtIn: [], externalCopied: 0, externalMissing: [] });
   await page.reload();
@@ -188,7 +188,7 @@ test("panel effects: a note heard as it is drawn goes through its track's effect
     await new Promise((resolve) => setTimeout(resolve, 60));
     const later = (await invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
     return Math.max(leftDb, rightDb, later.leftDb, later.rightDb);
-  }, [BASS, sceneId, track.id] as const);
+  }, [SYNTH, sceneId, track.id] as const);
   const plain = await drawn();
   expect(plain).toBeGreaterThan(-50);
   await call(page, 'loadTrackExternalFx', track.id, 'web-eq-3band');
@@ -291,7 +291,7 @@ test('panel effects: one of a newer version is named, not heard, and still in th
   expect(await chain(page, sceneId)).toEqual(['web-of-tomorrow']);
   expect((await settings())[0]).toContain('-24');
 
-  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Bass' });
+  const header = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Synths' });
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const bus = page.locator('[data-testid^="accordion-section-"]', { has: header }).getByTestId('panel-master-strip');
   await expect(bus.getByText('web-of-tomorrow (not available in this version)')).toBeVisible();

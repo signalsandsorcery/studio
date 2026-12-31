@@ -5,7 +5,6 @@ import { openPanel } from '../flows/studio-page';
 import { launchStudio } from './helpers/studio-harness';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
-const BASS = '@signalsandsorcery/bass-generator';
 const SYNTH = '@signalsandsorcery/synth-generator';
 type Note = { pitch: number; velocity: number; startBeat: number; durationBeats: number };
 type Lab = { electronAPI: { pluginHost: { invoke<T>(plugin: string, method: string, args?: unknown[], scene?: string): Promise<T> } } };
@@ -40,12 +39,12 @@ async function kick(page: Page): Promise<{ id: string; sceneId: string }> {
 test('account-create: Create sends the notes of the other parts and keeps the answer @web', async ({ page, webLabUrl }) => {
   const prompts = await signedIn(page, webLabUrl, () => ({ notes: [note(40, 0, 1), note(43, 2.75, 1)] }));
   const { sceneId } = await kick(page);
-  const bass = await invoke<{ id: string }>(page, BASS, 'createTrack', [{ name: 'Low', role: 'bass' }]);
-  await openPanel(page, 'bass');
-  const section = page.getByTestId('accordion-section-bass');
+  const bass = await invoke<{ id: string }>(page, SYNTH, 'createTrack', [{ name: 'Low', role: 'bass' }]);
+  await openPanel(page, 'synths');
+  const section = page.getByTestId('accordion-section-synths');
   await section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first().fill('follow the kick');
   await section.getByTestId('sdk-generate-button').first().click();
-  await expect.poll(async () => (await invoke<{ notes: Note[] }>(page, BASS, 'readMidiNotes', [bass.id], sceneId)).notes.map(({ startBeat }) => startBeat)).toEqual([0, 2.75]);
+  await expect.poll(async () => (await invoke<{ notes: Note[] }>(page, SYNTH, 'readMidiNotes', [bass.id], sceneId)).notes.map(({ startBeat }) => startBeat)).toEqual([0, 2.75]);
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain('User request: "follow the kick"');
   expect(prompts[0]).toContain('RHYTHM ANCHORS');
@@ -102,7 +101,7 @@ test('account-create: three fills answer the groove, differ from one another and
   expect(prompts).toHaveLength(3);
   expect(prompts[0]).toMatch(/"?startBeat"?:\s*2\.75/);
   expect(prompts[2]).toContain('Rush 2');
-  const tracks = await invoke<{ id: string; altGroupId?: string }[]>(page, DRUMS, 'listSceneTracks', [], sceneId);
+  const tracks = await invoke<{ id: string; altGroupId?: string }[]>(page, DRUMS, 'getPluginTracks', [], sceneId);
   const fills = tracks.filter((track) => track.id !== id);
   expect(fills).toHaveLength(3);
   expect(new Set(fills.map(({ altGroupId }) => altGroupId)).size, 'one group, so one plays each time round').toBe(1);
@@ -122,7 +121,7 @@ test('account-create: without an account the built-in fills play over the last b
   await openPanel(page, 'drums');
   await page.getByTestId('drum-fills-cta').click();
   await expect(page.locator('[data-testid^="drum-fill-row-"]')).toHaveCount(3);
-  const fills = (await invoke<{ id: string }[]>(page, DRUMS, 'listSceneTracks', [], sceneId)).filter((track) => track.id !== id);
+  const fills = (await invoke<{ id: string }[]>(page, DRUMS, 'getPluginTracks', [], sceneId)).filter((track) => track.id !== id);
   const starts = await Promise.all(fills.map(async (fill) => (await invoke<{ notes: Note[] }>(page, DRUMS, 'readMidiNotes', [fill.id], sceneId)).notes.map(({ startBeat }) => startBeat)));
   expect(starts.flat().every((at) => at >= 12 && at < 16)).toBe(true);
   expect(new Set(starts.map(String)).size).toBe(3);
@@ -155,7 +154,7 @@ const askModel = (page: Page) => page.evaluate(() => (window as unknown as { ele
 test('account-create: a service that is down keeps nobody out of their songs @web', async ({ page, webLabUrl, diagnostics }) => {
   const asked = await asMusician(page, webLabUrl, () => ({ status: 503, json: {} }));
   await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
-  await expect(page.getByText('SCENES', { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId('accordion-header-scenes').first()).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
   expectRefusals(diagnostics, 503);

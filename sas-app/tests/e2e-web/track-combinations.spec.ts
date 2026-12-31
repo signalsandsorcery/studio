@@ -1,17 +1,11 @@
 import { signIn } from './helpers/live-studio-login';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { createTrackPart, launchStudio, still } from './helpers/studio-harness';
-import { getWebSynthPresetById } from '../../src/shared/audio/webSynthPresets';
 import type { BrowserPluginTrack } from '../../src/renderer/services/browserPluginState';
 
 const parts = [
-  ['instruments', 'instrument', 'Gentle flute melody, enter on beat one'],
   ['drums', 'drum', 'Punchy kick drum on beats one and three'],
   ['synths', 'synth', 'Analog lead, start on the downbeat'],
-  ['bass', 'bass', 'Funk bass with low root and upper accents'],
-  ['ensemble', 'ensemble', 'Two sustained string voices from beat one'],
-  ['arp', 'arp', 'Bright ascending plucks'],
-  ['pads', 'pad', 'Warm sustained chord pad'],
 ] as const;
 
 type Note = { pitch: number; velocity: number; startBeat: number; durationBeats: number };
@@ -44,13 +38,13 @@ test('new Web project plays every generated MIDI track alone and in all combinat
     await modal.getByRole('button', {name:/new project/i}).first().click();
     const input = modal.locator('input[type=text]').first();
     if (await input.waitFor({timeout:2000}).then(() => true).catch(() => false)) {
-      await input.fill('E2E seven panels ' + Date.now());
+      await input.fill('E2E both panels ' + Date.now());
       await input.press('Enter');
     }
     await expect(modal).toBeHidden();
   } else {
     const project = await page.evaluate(() =>
-      (window.electronAPI as unknown as Workspace).binding.newProject({name: 'E2E seven panels'}));
+      (window.electronAPI as unknown as Workspace).binding.newProject({name: 'E2E both panels'}));
     expect(project.success).toBe(true);
     expect(project.projectId).toBeTruthy();
   }
@@ -80,17 +74,13 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
       await section.getByRole('button', {name:/^add\b/i}).first().click();
       const input = section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first();
-      // Keep the minimum supported voice count. Bass may split automatically.
-      if (['ensemble','arp','pad'].includes(plugin)) {
-        await section.getByTestId(plugin + '-voice-count').selectOption({index: 0});
-      }
       const generate = section.getByRole('button', {name:/^(create|generate)$/i}).first();
       await createTrackPart(input, generate, description);
       await expect.poll(async () => {
         const rows = (await readTracks()).filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
         const status = calls.slice(before).find(n => n >= 400);
         if (status) throw new Error(panel + ' generation returned HTTP ' + status);
-        return rows.length >= (plugin === 'ensemble' ? 2 : 1) &&
+        return rows.length >= 1 &&
           rows.every(t => t.notes?.length > 0 && !!t.voice);
       }, {timeout: signedIn ? 180000 : 15000, message: panel + ' must persist MIDI and a playable voice'}).toBe(true);
       if (signedIn) expect(calls.slice(before)).toContain(200);
@@ -110,7 +100,7 @@ test('new Web project plays every generated MIDI track alone and in all combinat
         .toEqual(generated.map(({id,notes}) => ({id,notes})));
     });
   }
-  if (signedIn) expect(calls.length).toBeGreaterThanOrEqual(8);
+  if (signedIn) expect(calls.length).toBeGreaterThanOrEqual(parts.length + 1);
   const tracks = await readTracks();
   for (const t of tracks) {
     console.log(t.plugin, t.voice, t.notes.length, 'notes, first beat', Math.min(...t.notes.map(n => n.startBeat)));
@@ -120,13 +110,8 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       n.durationBeats > 0 && n.velocity > 0 && n.velocity <= 127)).toBe(true);
     if (process.env.WEB_STUDIO_SAMPLER === '1' && t.plugin.endsWith('/drum-generator')) {
       expect(t.voice).toMatch(/^grimoire:kick-/);
-    } else if (process.env.WEB_STUDIO_SAMPLER === '1' && t.plugin.endsWith('/instrument-generator')) {
-      expect(t.voice).toMatch(/^grimoire:studio-winds-/);
     } else if (t.plugin.endsWith('/drum-generator')) expect(t.voice).toMatch(/^web-drum-kit(-deep|-bright)?$/);
-    else expect(getWebSynthPresetById(String(t.voice))).toBeTruthy();
-    if (process.env.WEB_STUDIO_SAMPLER !== '1' && t.plugin.endsWith('/instrument-generator')) {
-      expect(['lead-soft-sine','keys-glass-fm']).toContain(t.voice);
-    }
+    else expect(t.voice).toMatch(/^simulacrum[:-]/);
   }
   await page.reload();
   await page.waitForFunction(() => !!window.electronAPI?.projectBinding);

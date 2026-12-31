@@ -7,6 +7,9 @@ import { apiReady, openPanel, project, type Studio } from '../flows/studio-page'
 import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio } from './helpers/studio-harness';
+import { onlyOnDesktop } from './helpers/web-surface';
+
+onlyOnDesktop('The Loops panel', 'library-tools.spec.ts and by-hand.spec.ts');
 
 const webDialog = (page: Page): SampleHost => ({ listsImports: true, answerDialog: answerFileChooser(page) });
 

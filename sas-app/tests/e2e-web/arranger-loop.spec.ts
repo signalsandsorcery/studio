@@ -5,7 +5,7 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, type Speakers } from './helpers/speakers';
-import { startArrangement } from './helpers/studio-harness';
+import { playSong, songIs, startArrangement } from './helpers/studio-harness';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -40,7 +40,6 @@ async function song(page: Page): Promise<void> {
     }
   }, BASS);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 const loopNow = (page: Page) => page.evaluate(async () => {
   const view = await (window as unknown as Lab).electronAPI.arrangement.getView();
@@ -63,8 +62,7 @@ test('arranger-loop: the marked bars repeat, every pass the same to the sample @
   await song(page);
   // Six beats across the border of the two scenes: 1.5 seconds a pass.
   expect(await setLoop(page, 13, 19)).toMatchObject({ ok: true, data: { loop: { startBeat: 13, endBeat: 19, enabled: true } } });
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+  await playSong(page);
   // It rolls in from the start of the song, then stays in the loop.
   await expect.poll(async () => (await places(page, 40)).at(-1) ?? 0, { timeout: 15_000 }).toBeGreaterThan(13.5);
   const heard = await page.evaluate(async () => {
@@ -91,24 +89,22 @@ test('arranger-loop: the marked bars repeat, every pass the same to the sample @
   expect([2, 3], 'times it went back in 3.2 seconds').toContain(back);
 });
 
-test('arranger-loop: the button on the ruler loops the song, and off again it plays to the end @web', async ({ page }) => {
+test('arranger-loop: the whole song loops, and with the loop off it plays to the end @web', async ({ page }) => {
   test.setTimeout(120_000);
   await song(page);
   expect(await loopNow(page)).toEqual({ startBeat: 0, endBeat: 32, enabled: false });
-  const button = page.locator('[data-sas-part="loop-toggle"]');
-  await button.click();
+  await setLoop(page, 0, 32);
   await expect.poll(() => loopNow(page)).toEqual({ startBeat: 0, endBeat: 32, enabled: true });
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+  await playSong(page);
   await page.waitForTimeout(9500); // the song is eight seconds long
   const second = await places(page, 60);
   expect(second.at(-1), 'it plays the song again').toBeGreaterThan(0);
   expect(second.at(-1)).toBeLessThan(24);
   // While it plays, the loop is taken off: the song goes on from there and ends.
-  await button.click();
+  await setLoop(page, 0, 32, false);
   await expect.poll(() => loopNow(page)).toMatchObject({ enabled: false });
   expect((await places(page, 60)).at(-1), 'it goes on where it was').toBeGreaterThan(second.at(-1)!);
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Play', { timeout: 15_000 });
+  await songIs(page, false);
 });
 
 test('arranger-loop: a loop outside the song is refused, and one behind the playhead waits @web', async ({ page }) => {
@@ -119,7 +115,6 @@ test('arranger-loop: a loop outside the song is refused, and one behind the play
   expect(await loopNow(page)).toEqual({ startBeat: 0, endBeat: 32, enabled: false });
   await setLoop(page, 0, 4);
   await page.evaluate(() => (window as unknown as { electronAPI: { arrangement: { seek(at: number): Promise<unknown> } } }).electronAPI.arrangement.seek(5));
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 15_000 });
+  await playSong(page);
   expect(Math.min(...await places(page, 1000))).toBeGreaterThanOrEqual(20);
 });

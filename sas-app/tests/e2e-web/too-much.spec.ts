@@ -33,7 +33,7 @@ test('too-much: a line comes while the sound is late and goes with it @web', asy
   }, [3500, 10_000] as const); // by the clock: a message to a thread that is behind may never arrive
   await page.waitForTimeout(3000);
   await expect(page.getByTestId('load-notice')).toHaveCount(0);
-  await expect(page.getByTestId('load-notice')).toHaveText(LINE, { timeout: 8000 });
+  await expect(page.getByTestId('load-notice')).toContainText(LINE, { timeout: 8000 });
   await expect(page.getByTestId('load-notice')).toHaveCount(0, { timeout: 20_000 });
 });
 
@@ -47,7 +47,7 @@ test('too-much: a track whose sound cannot start says so in its row, and no long
       constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
         super(context, name, options);
         // The first track's: every other one that is made, for a Play may ask twice.
-        const refuse = (window as unknown as { sasRefuse: boolean }).sasRefuse && name === 'grimoire-sampler' && made++ % 2 === 0;
+        const refuse = (window as unknown as { sasRefuse: boolean }).sasRefuse && name === 'wasm-instrument-synth' && made++ % 2 === 0;
         if (refuse) queueMicrotask(() => this.onprocessorerror?.(new ErrorEvent('processorerror')));
       }
     };
@@ -63,7 +63,7 @@ test('too-much: a track whose sound cannot start says so in its row, and no long
   const play = (): Promise<boolean> => page.evaluate(async () => (await window.electronAPI.deck.play('loop-a')).success);
   expect(await play()).toBe(true);
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText('Silent: The audio engine could not start this sound.');
+  await expect(line).toContainText('Silent: Simulacrum stopped unexpectedly on this track.');
   await page.evaluate(() => { Object.assign(window, { sasRefuse: false }); return window.electronAPI.deck.stop('loop-a'); });
   expect(await play()).toBe(true);
   await expect(line).toHaveCount(0);

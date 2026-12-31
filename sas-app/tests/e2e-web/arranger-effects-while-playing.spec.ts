@@ -60,7 +60,6 @@ async function song(page: Page): Promise<Song> {
     return { first, second, one: ids[0]!, two: ids[1]! };
   }, [SYNTH, encodePresetState('keys-warm-ep'), [DEEP, HIGH, LATER]] as const);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
   return made;
 }
 
@@ -189,8 +188,7 @@ test('arranger-effects: a published song has the value that was heard @web', asy
   });
   await page.reload();
   await apiReady(page);
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await expect(page.getByTestId('arrangement-play')).toBeVisible();
+  await startArrangement(page);
   const turned = await heard(page, first, [[1.2, ...low(one, -18)]], 3.95);
   await page.getByTestId('arrangement-publish').click();
   await page.getByTestId('publish-start').click();

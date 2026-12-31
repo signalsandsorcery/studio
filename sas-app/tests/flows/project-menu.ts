@@ -1,9 +1,14 @@
 import { expect, type Page } from '@playwright/test';
 
+/** On the Web a file is imported, and Open shows the songs of this browser, which Desktop calls Switch Project. */
+const ON_THE_WEB: Record<string, string> = { 'Open...': 'Import .sasplay file...', 'Switch Project...': 'Open...' };
+
 // The renderer is shared. Native file dialogs and browser prompts belong to the calling fixture.
 export async function projectCommand(page: Page, name: 'Save' | 'Save As...' | 'Open...' | 'Switch Project...') {
   await page.getByTitle('Project options', { exact: true }).click();
-  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByTestId('project-menu-new')).toBeVisible();
+  const web = await page.getByTestId('project-menu-import-sasplay').isVisible();
+  await page.getByRole('button', { name: (web && ON_THE_WEB[name]) || name, exact: true }).click();
 }
 
 export async function expectProjectTitle(page: Page, title: string) {

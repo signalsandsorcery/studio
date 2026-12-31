@@ -48,7 +48,7 @@ const heard = (page: Page): Promise<number> => page.evaluate(async () => {
 test("the Arranger plays the track's effects, the panel's effects and level, and the scene's level @web", async ({ page }) => {
   test.setTimeout(120_000);
   await bootstrapWorkstation(page);
-  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low', meta: { presetId: 'bass-funky-pluck' } })) as { id: string; sceneId: string };
   const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 33, velocity: 110, startBeat: i, durationBeats: 0.9 }));
   await call(page, 'writeMidiClip', id, { notes });
   await page.evaluate(async () => {

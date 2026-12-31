@@ -2,7 +2,8 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openNewProject } from './helpers/page-host';
-import { startArrangement } from './helpers/studio-harness';
+import { playSong, startArrangement } from './helpers/studio-harness';
+import { WEB_HIDES_PANELS_AND_TIMELINE } from './helpers/web-surface';
 
 test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
 const BASS = '@signalsandsorcery/bass-generator';
@@ -32,13 +33,11 @@ async function longSong(page: Page, scenes: number, tracks = 1): Promise<void> {
     }
   }, [BASS, scenes, tracks] as const);
   await startArrangement(page);
-  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
 }
 
 /** Plays so many seconds of the song: each of them is heard. `meanwhile` is begun when the song plays. */
 async function heardAllThrough(page: Page, seconds = 36, meanwhile?: () => Promise<void>): Promise<void> {
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play'), 'it does not wait for the whole song').toHaveText('Stop', { timeout: 8000 });
+  await playSong(page);
   await meanwhile?.();
   /** The loudest of each second. */
   const levels = await page.evaluate(async (time) => {
@@ -84,7 +83,7 @@ test('long-song: they follow also while a file is made of the song, on a slow co
   });
   await longSong(page, 8, 8);
   await heardAllThrough(page, 18, async () => {
-    await page.getByRole('button', { name: 'Export…' }).click();
+    await page.locator('button[data-testid="arrangement-export"]').click();
     await page.getByTestId('export-start').click();
     await expect(page.getByTestId('export-progress')).toBeVisible();
   });
@@ -132,8 +131,7 @@ test('long-song: a scene that is not made in time is named as the reason for the
       }
     };
   });
-  await page.getByTestId('arrangement-play').click();
-  await expect(page.getByTestId('arrangement-play')).toHaveText('Stop', { timeout: 20_000 });
+  await playSong(page);
   await expect(page.getByText(/makes the sound of the next scene more slowly than the song plays/)).toBeVisible({ timeout: 10_000 });
 });
 
@@ -148,7 +146,7 @@ test('long-song: the export shows how far it is, and Cancel works at once @web',
       return render.call(this);
     };
   });
-  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('button[data-testid="arrangement-export"]').click();
   await page.evaluate(() => {
     const seen: string[] = [];
     Object.assign(window, { seen });
@@ -181,6 +179,7 @@ test('long-song: Mute reaches the parts that are made later, and Play from the m
   expect(await peak(1000), 'the middle of a scene far into the song').toBeGreaterThan(-40);
   expect((await playFrom(1)).ok, 'a jump back while it plays').toBe(true);
   expect(await peak(500)).toBeGreaterThan(-40);
+  if (WEB_HIDES_PANELS_AND_TIMELINE) return; // the song's own Mute is a button of the timeline
   for (const mute of await page.getByTestId('arrangement-pane').getByRole('button', { name: /^Mute/ }).all()) await mute.click();
   await page.waitForTimeout(24_000);
   expect(await peak(1500), 'parts made after the press').toBeLessThan(-80);

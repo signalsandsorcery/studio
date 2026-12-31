@@ -9,6 +9,7 @@ import { launchStudio, startArrangement } from './helpers/studio-harness';
 import {
   arrangementView, exerciseArrangementEditor, exerciseArrangementPlayback, exerciseArrangerRow,
 } from '../flows/arranger-flow';
+import { onlyOnDesktop } from './helpers/web-surface';
 
 type Studio = Window & {
   electronAPI: {
@@ -39,6 +40,7 @@ type Studio = Window & {
 };
 
 test('Arranger row folds, reopens and transfers transport focus to Compose @web', async ({ webContext }) => {
+    onlyOnDesktop('The timeline', 'arranger-edits.spec.ts and playing.spec.ts');
   const page = await webContext.newPage();
   const errors = await launchStudio(page, { e2eTestMode: true });
   await exerciseArrangerRow(page);
@@ -62,6 +64,7 @@ async function freshProject(page: Page) {
 // The original editor and transport assertions are shared with Electron.
 test.describe('Local Arranger parity @web', () => {
   test('seed scenes, edit, undo, redo and reopen the saved timeline', async ({ webContext }) => {
+    onlyOnDesktop('The timeline', 'arranger-edits.spec.ts and playing.spec.ts');
     const page = await webContext.newPage();
     const { errors, project } = await freshProject(page);
     const chorus = await page.evaluate(() => (window as unknown as Studio).electronAPI.projectBinding.createScene('Chorus'));
@@ -81,6 +84,7 @@ test.describe('Local Arranger parity @web', () => {
   });
 
   test('play a real synth layer, follow its meter and playhead, then stop and leave Arrange', async ({ webContext }) => {
+    onlyOnDesktop('The timeline', 'arranger-edits.spec.ts and playing.spec.ts');
     const page = await webContext.newPage();
     const { errors, project } = await freshProject(page);
     const trackId = await page.evaluate(async scene => {
@@ -103,6 +107,7 @@ test.describe('Local Arranger parity @web', () => {
   });
 
   test('the lanes draw each layer, and draw it again when its notes change in Compose', async ({ webContext }) => {
+    onlyOnDesktop('The timeline', 'arranger-edits.spec.ts and playing.spec.ts');
     const page = await webContext.newPage();
     const { errors, project } = await freshProject(page);
     const trackId = await page.evaluate(async scene => {
@@ -116,7 +121,6 @@ test.describe('Local Arranger parity @web', () => {
     }, project.activeSceneId);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await startArrangement(page);
-    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
     /** The highest peak in each quarter of the layer's loop. */
     const quarters = () => page.evaluate(async id => {
       const reply = await (window as unknown as Studio).electronAPI.arrangement.getPeaks({ trackIds: [id] });
@@ -153,6 +157,7 @@ test.describe('Local Arranger parity @web', () => {
   });
 
   test('a previous project cannot seed or edit the active arrangement', async ({ webContext }) => {
+    onlyOnDesktop('The timeline', 'arranger-edits.spec.ts and playing.spec.ts');
     const page = await webContext.newPage();
     const { errors, project } = await freshProject(page);
     const result = await page.evaluate(async id => {

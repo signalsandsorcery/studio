@@ -30,7 +30,7 @@ const listen = (page: Page, ms: number) => page.evaluate(async ({ plugin, ms }) 
 test('loop-markers: brackets dragged on the bar track loop only those bars, and a double-click clears them @web', async ({ page }) => {
   test.setTimeout(90_000);
   const web = await openNewProject(page, 'Markers');
-  const track = await web.plugin<{ id: string }>('createTrack', [{ name: 'Bar one', role: 'lead' }]);
+  const track = await web.plugin<{ id: string }>('createTrack', [{ name: 'Bar one', role: 'lead', meta: { presetId: 'lead-bright-square' } }]);
   // Four bars at 120 BPM, two seconds each: sound in the first bar only.
   const notes = Array.from({ length: 8 }, (_, i) => ({ pitch: 64, velocity: 100, startBeat: i / 2, durationBeats: 0.5 }));
   await web.plugin('writeMidiClip', [track.id, { startTime: 0, endTime: 8, tempo: 120, notes }]);

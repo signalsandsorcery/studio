@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { deck, pulseLoop, sampleTracks } from '../flows/sample-track';
 import { apiReady, project, type Studio } from '../flows/studio-page';
-import { answerFileChooser } from './helpers/file-chooser';
+import { importLoop } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 
 const LOOPS = '@signalsandsorcery/loops';
@@ -35,8 +35,7 @@ test('loop effects: a filtered copy of a loop fades out of the lows, is undone, 
   test.setTimeout(150_000);
   await openNewProject(page, 'Loop effects');
   const { tempo } = await project(page);
-  await answerFileChooser(page)([{ name: `pulse_${tempo - 20}bpm.wav`, bytes: pulseLoop(tempo - 20, 1, 220) }],
-    () => page.getByTestId('import-sample-button').click());
+  await importLoop(page, { name: `pulse_${tempo - 20}bpm.wav`, bytes: pulseLoop(tempo - 20, 1, 220) });
   await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(1);
   const [plain] = await sampleTracks(page);
   const { sampleId } = await call<{ sampleId: string }>(page, 'getSampleTrackInfo', plain.id);

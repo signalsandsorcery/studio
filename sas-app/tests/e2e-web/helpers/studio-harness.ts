@@ -271,10 +271,33 @@ export async function assertMobileBounds(
   expect(metrics.clippedButtons).toEqual([]);
 }
 
-/** Opens the Arranger and starts an arrangement. Its panel slides open and carries the button along: a click in that time misses it. */
+type SongCalls = Window & { electronAPI: { arrangement: {
+  enterMode(): Promise<{ ok: boolean; error?: string; data?: { doc: object | null } }>;
+  play(fromSeconds?: number): Promise<{ ok: boolean; error?: string }>;
+  stop(rewind?: boolean): Promise<{ ok: boolean; error?: string }>;
+  getPosition(): Promise<{ ok: boolean; data?: { playing: boolean } }>;
+} } };
+
+/**
+ * The page plays the song: its scenes one after the other. Studio on the Web has no timeline and no Play button for the
+ * song, but the song itself is there, in transitions and in every file. So these three go through the page's own calls.
+ */
 export async function startArrangement(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  const start = page.getByTestId('arrangement-start');
-  await still(start);
-  await start.click();
+  const reply = await page.evaluate(() => (window as unknown as SongCalls).electronAPI.arrangement.enterMode());
+  expect(reply, 'the song is there').toMatchObject({ ok: true, data: { doc: expect.anything() } });
+  const open = page.getByRole('button', { name: 'Show arranger' });
+  if (await open.isVisible()) await open.click();
+}
+export async function playSong(page: Page, fromSeconds?: number, timeout = 20_000): Promise<void> {
+  const reply = await page.evaluate((from) => (window as unknown as SongCalls).electronAPI.arrangement.play(from), fromSeconds);
+  expect(reply, 'the song is played').toMatchObject({ ok: true });
+  await songIs(page, true, timeout);
+}
+export async function stopSong(page: Page): Promise<void> {
+  expect(await page.evaluate(() => (window as unknown as SongCalls).electronAPI.arrangement.stop()), 'the song is stopped').toMatchObject({ ok: true });
+  await songIs(page, false);
+}
+export async function songIs(page: Page, playing: boolean, timeout = 20_000): Promise<void> {
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as SongCalls).electronAPI.arrangement.getPosition())).data?.playing ?? false,
+    { message: playing ? 'the song plays' : 'the song has stopped', timeout }).toBe(playing);
 }

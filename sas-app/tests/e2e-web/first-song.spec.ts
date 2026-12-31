@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { decodeSamples, parseWavHeader } from '../../src/shared/audio/loop-wav';
-import { apiReady, SYNTH, tracks } from '../flows/studio-page';
+import { apiReady, showStage, SYNTH, tracks } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
 
@@ -53,21 +53,36 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   await page.keyboard.press('Enter');
 
   const synths = page.getByTestId('accordion-section-synths');
-  // Until the description is saved, Add Track leads back to it; its neighbour is off until then.
-  await expect(synths.getByRole('button', { name: 'Import Track' }), 'the scene is described').toBeEnabled({ timeout: 20_000 });
-  await press(synths.getByRole('button', { name: 'Add Track', exact: true }));
+  await expect(page.getByTestId('chord-display'), 'the scene is described').toBeVisible({ timeout: 20_000 });
+  await showStage(page, 'synths');
+  await press(synths.locator('button:visible', { hasText: /\badd\b/i }).first());
   const row = synths.getByTestId('sdk-track-row-wrapper').first();
+  const phone = await page.getByTestId('mobile-stage-tab-synths').isVisible();
   await expect(row).toBeVisible().catch(async (error: Error) => {
     // Made and not shown, or never made? And what does the page say?
     const said = await page.getByTestId('browser-toast-item').allTextContents().catch(() => []);
     throw new Error(`No row. Tracks in the song: ${(await tracks(page)).length}. On the page: ${said.join(' | ') || 'no message'}.\n${error.message}`);
   });
   await look('track');
-  await press(row.getByRole('button', { name: /^Sound of/ }));
-  await press(await inDrawer(page, row.getByTestId('sdk-drawer-tab-edit')));
-  await look('editor');
-  await draw(await inDrawer(page, row.getByTestId('sdk-pr-grid')));
-  await expect(row.getByTestId('sdk-pr-note-count')).toHaveText('1 note');
+  if (phone) {
+    // A phone asks for the words first, and then shows the part, which opens at a tap.
+    await synths.getByTestId('sdk-prompt-input').first().fill('round and slow');
+    await press(synths.getByTestId('sdk-generate-button').first());
+    await expect(row.getByTestId('sdk-mobile-expand-track')).toBeVisible({ timeout: 20_000 });
+    await look('part');
+    await press(row.getByTestId('sdk-mobile-expand-track'));
+    await expect(row.getByTestId('sdk-plugin-button')).toBeVisible();
+    await look('the sound of a part'); // a phone has no piano roll
+  } else {
+    await press(row.getByRole('button', { name: /^Sound of/ }));
+    await press(await inDrawer(page, row.getByTestId('sdk-drawer-tab-edit')));
+    await look('editor');
+    const count = async (): Promise<number> => parseInt(await row.getByTestId('sdk-pr-note-count').innerText(), 10);
+    const before = await count();
+    expect(before).toBe(0);
+    await draw(await inDrawer(page, row.getByTestId('sdk-pr-grid')));
+    await expect.poll(count).toBe(before + 1);
+  }
   await expect.poll(async () => (await tracks(page)).length).toBe(1);
 
   const play = page.getByTestId('deck-play-button');
@@ -75,8 +90,7 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   await expect.poll(async () => (await loudest(page, 500))[0], { message: 'the note is heard', timeout: 20_000 }).toBeGreaterThan(-50);
   await press(play);
 
-  await press(page.getByRole('button', { name: 'Show arranger' }));
-  await press(page.getByTestId('arrangement-start'));
+  await press(phone ? page.getByTestId('mobile-transitions-btn') : page.getByRole('button', { name: 'Show arranger' }));
   const open = page.locator('button[data-testid="arrangement-export"]');
   await expect(open).toBeEnabled({ timeout: 20_000 });
   await look('arranger');
@@ -91,6 +105,7 @@ async function firstSong(page: Page, press: (control: Locator) => Promise<void>,
   await expect(start).toBeEnabled();
   await look('export');
   await page.getByTestId('export-master').uncheck();
+  await page.getByTestId('export-song').uncheck();
   const saved = page.waitForEvent('download');
   await press(start);
   const wav = new Uint8Array(await readFile(await (await saved).path()));
@@ -107,7 +122,7 @@ for (const [name, width, height] of [['a small phone', 360, 800], ['a phone', 39
     /** Controls that begin or end beside the window, where no finger can reach them. */
     const look = async (step: string): Promise<void> => {
       const beside = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role="slider"]')]
-        .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && !one.closest('[data-testid="arrangement-timeline"]'))
+        .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && !one.closest('[data-testid="arrangement-timeline"], .overflow-x-auto'))
         .map((one) => ({ one, box: one.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && (box.left < -1 || box.right > innerWidth + 1))
         .map(({ one, box }) => `${one.getAttribute('data-testid') ?? one.textContent}: ${Math.round(box.left)} to ${Math.round(box.right)}`));

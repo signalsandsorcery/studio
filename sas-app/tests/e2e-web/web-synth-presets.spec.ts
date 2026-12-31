@@ -27,8 +27,8 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
     if (!audio || !api.pluginHost) return { supported: false };
 
     const synthPid = '@signalsandsorcery/synth-generator';
-    const categories = (await api.pluginHost.invoke(synthPid, 'getPresetCategories', [])) as string[];
-    const presets = (await api.pluginHost.invoke(synthPid, 'getPluginPresets', [])) as Array<{
+    const categories = (await api.pluginHost.invoke(synthPid, 'getPresetCategories', ['web-synth'])) as string[];
+    const presets = (await api.pluginHost.invoke(synthPid, 'getPluginPresets', [null, null, 'web-synth'])) as Array<{
       id: string;
       name: string;
       category: string;
@@ -112,7 +112,7 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
   expect(result.categories).toEqual(['bass', 'lead', 'pad', 'keys', 'arp', 'ensemble']);
   expect(result.presetCount).toBe(18);
   expect(result.distinctPresetIds).toBe(18);
-  expect(result.instruments?.[0]).toMatchObject({
+  expect(result.instruments?.find(({ pluginId }) => pluginId === 'web-synth')).toMatchObject({
     pluginId: 'web-synth',
     name: 'Web Poly Synth',
     presetCount: 18,

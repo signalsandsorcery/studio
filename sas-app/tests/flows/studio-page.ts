@@ -74,11 +74,18 @@ export async function standsStill(control: Locator): Promise<void> {
   }, { message: 'the control stands still', intervals: [100] }).toBe(true);
 }
 
+/** On a phone the Web shows one panel at a time, behind a row of tabs. Anywhere else there are no tabs, and this does nothing. */
+export async function showStage(page: Page, id: string): Promise<void> {
+  const tab = page.getByTestId(`mobile-stage-tab-${id}`);
+  if (await tab.isVisible()) await tab.click();
+}
+
 /**
  * Open one panel and wait until it has stopped sliding. A closed panel keeps its rows in the page, where a test can
  * read them, but a hand cannot reach them; and a row taken hold of while the panel moves is let go beside its target.
  */
 export async function openPanel(page: Page, id: string): Promise<void> {
+  await showStage(page, id);
   const panel = page.getByTestId(`accordion-section-${id}`);
   const header = panel.locator('[aria-expanded]').first();
   // Just after a load the page still moves: a press can go down on the header and come up beside it, and a scene without

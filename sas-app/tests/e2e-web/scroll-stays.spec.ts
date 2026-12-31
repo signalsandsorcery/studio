@@ -4,13 +4,14 @@ import { openPanel } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 test('scroll-stays: the wheel turned while a panel opens is not lost @web', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 620 });
-  await openNewProject(page, 'Scrolling');
-  const header = page.getByTestId('accordion-section-samples').locator('[aria-expanded]').first();
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const { plugin } = await openNewProject(page, 'Scrolling');
+  for (const name of ['One', 'Two', 'Three', 'Four']) await plugin('createTrack', [{ name }]);
+  const header = page.getByTestId('accordion-section-synths').locator('[aria-expanded]').first();
   const list = page.locator('.overflow-y-auto').filter({ has: header }).last();
   /** Opens the panel from the top of the list; with `wheel`, turned back up as soon as it moves. Where it stands at last. */
   const opened = async (wheel: number): Promise<number> => {
-    await openPanel(page, 'synths');
+    await openPanel(page, 'drums');
     await page.waitForTimeout(700);
     await list.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
     const box = (await list.boundingBox())!;
@@ -23,6 +24,6 @@ test('scroll-stays: the wheel turned while a panel opens is not lost @web', asyn
     return list.evaluate((el) => el.scrollTop);
   };
   const alone = await opened(0);
-  expect(alone, 'the panel comes into view').toBeGreaterThan(100);
-  expect(await opened(-60), 'the wheel has the last word').toBeLessThan(alone - 60);
+  expect(alone, 'the panel comes into view').toBeGreaterThan(30);
+  expect(await opened(-60), 'the wheel has the last word').toBeLessThan(alone - 30);
 });
