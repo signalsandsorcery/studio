@@ -12,7 +12,10 @@
 type InstallState = 'checking' | 'installed' | 'not_installed' | 'error';
 
 export interface ReadinessInput {
+  /** The synth of a new track loads: the built-in one, or Surge XT. */
   synthLoadable: boolean;
+  /** Surge XT loads, which the tracks of a saved song may use (absent: as `synthLoadable`). */
+  surgeLoadable?: boolean;
   /** True while the synth is still being looked for or installed. */
   synthPending: boolean;
   presets: { status: InstallState; error?: string };
@@ -194,8 +197,9 @@ export function degradedFor(action: ReadinessAction, input: ReadinessInput): Nee
   return NEED_ORDER.filter(need => needs.degrade.includes(need) && needNotReady(need, input) !== null);
 }
 
-/** After Play: how many tracks are not heard because the synth is missing, and why; null when all are. */
+/** After Play: how many Surge XT tracks are not heard because it is missing, and why; null when all are. */
 export function silentTracksNotice(synthTracks: number, input: ReadinessInput): [title: string, reason: string] | null {
-  const missing = degradedFor('transport.play', input).map((need) => needNotReady(need, input)?.reason).join(' ');
+  const theirs = { ...input, synthLoadable: input.surgeLoadable ?? input.synthLoadable };
+  const missing = degradedFor('transport.play', theirs).map((need) => needNotReady(need, theirs)?.reason).join(' ');
   return missing && synthTracks > 0 ? [`${synthTracks} synth track${synthTracks === 1 ? ' is' : 's are'} silent`, missing] : null;
 }

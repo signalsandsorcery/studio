@@ -4,6 +4,7 @@ import { promisify } from 'util';
 import { surgeManager } from '../surge-manager';
 import { isWebAddress } from '../../shared/web-address';
 import { trackSurgeCheck, trackPresetsInstall } from '../services/analytics';
+import { BUILT_IN_SYNTH_LIBRARY } from '../../shared/constants/built-in-synth';
 
 /**
  * Environment / setup IPC handlers: directory dialog, open-external, the system's
@@ -143,7 +144,7 @@ export function registerSetupSystemHandlers(): void {
       if (isSimulacrumDesktopLibraryInstalled()) {
         return {
           installed: true,
-          version: 'simulacrum-v1',
+          version: BUILT_IN_SYNTH_LIBRARY,
           path: resolveDefaultSimulacrumLibraryPath(),
         };
       }

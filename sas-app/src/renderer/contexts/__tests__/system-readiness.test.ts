@@ -115,6 +115,15 @@ describe('each action asks only for what it needs', () => {
     expect(notReadyFor('preset.audition', engineOnly)).toEqual({ reason: 'The synth could not be loaded.', waiting: false });
   });
 
+  it('with the built-in synth and no Surge XT a track is added, and a saved song still says which tracks are silent', () => {
+    const builtIn: ReadinessInput = { ...ready, synthLoadable: true, surgeLoadable: false };
+    expect(systemsNotReady(builtIn)).toBeNull();
+    expect(notReadyFor('track.addWithSynth', builtIn)).toBeNull();
+    expect(silentTracksNotice(2, builtIn)).toEqual(['2 synth tracks are silent', 'The synth could not be loaded.']);
+    expect(silentTracksNotice(0, builtIn)).toBeNull();
+    expect(silentTracksNotice(2, { ...builtIn, surgeLoadable: true })).toBeNull();
+  });
+
   it('nothing runs without the engine: the project document lives with it', () => {
     const starting: ReadinessInput = { ...ready, engine: { status: 'starting' } };
     for (const action of actions) {

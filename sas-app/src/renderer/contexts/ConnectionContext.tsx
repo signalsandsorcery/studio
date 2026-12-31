@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef, ReactNode } from 'react';
 import { sameEngineStatusFields, useEngineStatusRecheck } from './engine-status-recheck';
+import { BUILT_IN_SYNTH_LIBRARY } from '../../shared/constants/built-in-synth';
 import { SAMPLE_PACK_ID } from '../../shared/constants/sample-pack';
 import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { usePresetsStatus, PresetsStatus } from './presets-status';
@@ -537,8 +538,10 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
   // When auth expires, API calls fail at the call site with proper error toasts.
   // One rule, shared with the status pill and every guarded action (system-readiness.ts).
   const readiness = useMemo((): ReadinessInput => ({
-    synthLoadable: surgeStatus.loadable,
-    synthPending: surgeStatus.checking || surgeStatus.installing,
+    // The built-in synth needs no plug-in; a saved song's Surge XT tracks do (surgeLoadable).
+    synthLoadable: surgeStatus.loadable || presetsStatus.version === BUILT_IN_SYNTH_LIBRARY,
+    surgeLoadable: surgeStatus.loadable,
+    synthPending: surgeStatus.checking || surgeStatus.installing || presetsStatus.status === 'checking',
     presets: presetsStatus,
     audioTool: audioToolStatus,
     engine: audioEngineStatus,
