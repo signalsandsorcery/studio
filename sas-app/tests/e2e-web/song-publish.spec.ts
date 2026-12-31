@@ -1,14 +1,20 @@
-/** Publish… in the Arranger: what is sent to the music site, the Transitions tab, the link, the list of songs, and Take down. Both services are this test's own. */
+/**
+ * Publish to Minstrel on the Web: the scenes play in order without a timeline, a song goes out only with a transition in it,
+ * and what is sent is the song and the Glyphs of its scenes. Then the link, the list of songs, and Take down.
+ * Both services are this test's own. What differs on Desktop stands in WEB_VS_ELECTRON.md.
+ */
 import { writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { Page } from '@playwright/test';
+import type { PublishedSceneGlyphRecipe } from '../../src/shared/glyphs/glyph-compiler';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { readSong, spoiled } from '../e2e-electron/player-file';
 import { asked, transition } from './helpers/pretended-services';
 import { howMuch } from './helpers/song-by-ear';
-import { launchStudio, startArrangement } from './helpers/studio-harness';
+import { launchStudio } from './helpers/studio-harness';
 
-const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
+const DRUMS = '@signalsandsorcery/drum-generator';
 const ID = 'abcdefghij012345';
 type Lab = { electronAPI: {
   pluginHost: { invoke(plugin: string, method: string, args: unknown[], scene?: string): Promise<unknown> };
@@ -42,32 +48,97 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
   return seen;
 }
 
-/** Two scenes with a bass, arranged one after the other, and the dialog open. With `voice` someone sings that note in the second. */
-async function open(page: Page, url: string, signedIn = true, voice?: number): Promise<void> {
+/** The service that makes transitions: each one is a tone between the scenes. */
+const transitionService = (page: Page): Promise<void> => page.route(/\/v1\/lyria\/transitions$/, (route) =>
+  route.fulfill({ json: transition(route.request().postDataBuffer()!).answer }));
+
+const publishButton = (page: Page) => page.getByTestId('arrangement-publish');
+const wayToDrop = (page: Page) => page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
+
+/**
+ * Two scenes with drums and a synth, and the Transitions row open. With `plain` the synth has a fixed sound, for tests that
+ * measure it; otherwise the usual one of a new track. With `voice` someone sings that note in the second scene.
+ */
+async function compose(page: Page, url: string, { signedIn = true, plain = false, voice }: { signedIn?: boolean; plain?: boolean; voice?: number } = {}): Promise<{ synths: string[] }> {
   if (signedIn) await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await launchStudio(page, { url, e2eTestMode: true });
-  await page.evaluate(async ([bass, voice]) => {
+  const synths = await page.evaluate(async ([synth, drums, plain, voice]) => {
     const { pluginHost, projectBinding } = (window as unknown as Lab).electronAPI;
+    const sound = plain ? { meta: { presetId: 'bass-sub-sine' } } : {};
     const first = (await projectBinding.getCurrentProject()).project.activeSceneId;
     const { sceneId: second } = await projectBinding.createScene('Drop');
+    const made: string[] = [];
     for (const [scene, pitch] of [[first, 40], [second, 45]] as const) {
-      const { id } = await pluginHost.invoke(bass, 'createTrack', [{ name: 'Low' }], scene) as { id: string };
-      await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch, velocity: 110, startBeat, durationBeats: 2 })) }], scene);
+      const low = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Low', ...sound }], scene) as { id: string };
+      await pluginHost.invoke(synth, 'writeMidiClip', [low.id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch, velocity: 110, startBeat, durationBeats: 2 })) }], scene);
+      const beat = await pluginHost.invoke(drums, 'createTrack', [{ name: 'Beat' }], scene) as { id: string };
+      await pluginHost.invoke(drums, 'writeMidiClip', [beat.id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch: 36, velocity: 100, startBeat, durationBeats: 0.5 })) }], scene);
+      made.push(low.id);
     }
-    if (!voice) return;
-    const { id } = await pluginHost.invoke(bass, 'createTrack', [{ name: 'Ann', role: 'vocals' }], second) as { id: string };
-    await pluginHost.invoke(bass, 'writeMidiClip', [id, { notes: [{ pitch: voice, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
-  }, [BASS, voice] as const);
-  await startArrangement(page);
-  await page.getByTestId('arrangement-publish').click();
+    if (voice) {
+      const { id } = await pluginHost.invoke(synth, 'createTrack', [{ name: 'Ann', role: 'vocals', ...sound }], second) as { id: string };
+      await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ pitch: voice, velocity: 110, startBeat: 0, durationBeats: 16 }] }], second);
+    }
+    return made;
+  }, [SYNTH, DRUMS, plain, voice] as const);
+  await showTransitions(page);
+  return { synths };
 }
+
+async function showTransitions(page: Page): Promise<void> {
+  const open = page.getByRole('button', { name: 'Show arranger' });
+  await expect(open.or(page.getByTestId('arrangement-pane')).first()).toBeVisible();
+  if (await open.isVisible()) await open.click();
+  await expect(page.getByTestId('transition-pair')).toHaveCount(2, { timeout: 15_000 });
+}
+
+/** A transition into Drop, made and chosen, and the Publish dialog open. */
+async function open(page: Page, url: string): Promise<void> {
+  await transitionService(page);
+  await compose(page, url);
+  await wayToDrop(page).getByTestId('transition-make').click();
+  await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
+  await publishButton(page).click();
+}
+
+/** The Glyphs that a song was sent with are those of the scenes' cards, one for each scene, with its drums and its synth. */
+async function expectGlyphs(page: Page, header: string | undefined): Promise<void> {
+  const sent = JSON.parse(decodeURIComponent(header ?? '[]')) as PublishedSceneGlyphRecipe[];
+  const cards = page.locator('[data-glyph-kind="scene"][data-testid*="-glyph-badge-"]');
+  await expect(cards).toHaveCount(sent.length);
+  expect(sent.map(({ name }) => name)).toEqual(['Scene 1', 'Drop']);
+  for (const { id, camelotKey, timeSig, tracks } of sent) {
+    await expect(page.locator(`[data-testid$="-glyph-badge-${id}"]`)).toHaveAttribute('title', `Scene Glyph • Camelot ${camelotKey} • ${timeSig} • ${tracks.length} layers`);
+    expect(tracks).toHaveLength(2);
+    for (const { density } of tracks) expect(density).toBeGreaterThan(0);
+  }
+}
+
+test('song-publish: without a transition there is nothing to publish yet, and the page says why @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(180_000);
+  await site(page);
+  await transitionService(page);
+  const { synths } = await compose(page, webLabUrl);
+  // That the usual synth is Simulacrum stands in simulacrum-synth-panel.spec.ts; a build without its files has another.
+  const invoke = <T>(method: string, args: unknown[]): Promise<T> => page.evaluate(([synth, method, args]) =>
+    (window as unknown as Lab).electronAPI.pluginHost.invoke(synth, method, args) as Promise<T>, [SYNTH, method, args] as const);
+  const usual = (await invoke<Array<{ id: string; isDefault: boolean }>>('getAvailableInstruments', [])).find(({ isDefault }) => isDefault)!.id;
+  for (const id of synths) expect(await invoke('getTrackSound', [id])).toMatchObject({ instrumentId: usual });
+  await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 0 with a transition');
+  await expect(publishButton(page)).toBeDisabled();
+  await expect(publishButton(page)).toHaveAttribute('title', 'Generate and select at least 1 transition to publish to Minstrel');
+  await wayToDrop(page).getByTestId('transition-make').click();
+  await expect(publishButton(page)).toBeEnabled({ timeout: 60_000 });
+  await page.getByTestId('transition-none').check();
+  await expect(publishButton(page)).toBeDisabled();
+});
 
 test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);
   await open(page, webLabUrl);
   await expect(page.getByTestId('publish-link-only')).toBeChecked();
-  await expect(page.getByTestId('publish-size')).toContainText(/The song is 0:1\d long: about \d MB\./);
+  await expect(page.getByTestId('publish-size')).toContainText(/The song is 0:20 long: about \d MB\./);
   await page.getByTestId('publish-title').fill('Night Drive');
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-link')).toHaveValue(new RegExp(`^https?://[^/]+/s/${ID}$`), { timeout: 120_000 });
@@ -79,6 +150,7 @@ test('song-publish: the song goes to the music site for people with the link, an
   // To be played in the player afterwards, sample for sample.
   if (process.env.SAS_KEEP_SONG) writeFileSync(path.join(process.env.SAS_KEEP_SONG, 'web.sasplay'), seen.songs[0].bytes);
   const { manifest, files } = readSong(seen.songs[0].bytes);
+  await expectGlyphs(page, seen.songs[0].headers['x-song-glyphs']);
   const scenes = Object.values(manifest.song.scenes);
   expect(scenes.length).toBeGreaterThanOrEqual(3);
   expect(scenes.map(({ displayName }) => displayName)).toContain('Drop');
@@ -86,9 +158,17 @@ test('song-publish: the song goes to the music site for people with the link, an
   // A scene without sound would be a few hundred bytes.
   for (const { asset } of scenes) expect(files.get(manifest.assets[asset].path)!.length).toBeGreaterThan(20_000);
 
+  const [bridge, ...more] = Object.values(manifest.assets).filter((asset) => asset.provenance);
+  expect(more).toEqual([]);
+  // Made to fit the scenes: only softer, by 24 dB at most, or nothing is said of it.
+  const { approveGainDb = -1 } = bridge.provenance as { approveGainDb?: number };
+  expect(approveGainDb).toBeGreaterThanOrEqual(-24);
+  expect(approveGainDb).toBeLessThan(0);
+
   // The list is there after a reload, and Take down asks first.
-  await page.getByTestId('publish-done').getByRole('button', { name: 'Close' }).click();
-  await page.getByTestId('arrangement-publish').click();
+  await page.reload();
+  await showTransitions(page);
+  await publishButton(page).click();
   await expect(page.getByTestId('publish-songs')).toContainText('Night Drive');
   await page.getByTestId('publish-take-down').click();
   expect(seen.takenDown).toBe(0);
@@ -126,22 +206,12 @@ test('song-publish: a cancelled song is not sent, and a full account is told so 
   asked(diagnostics, '/v1/songs', 409);
 });
 
-test('song-publish: without an account the dialog says what to do @web', async ({ page, webLabUrl }) => {
-  await open(page, webLabUrl, false);
-  await expect(page.getByTestId('publish-sign-in')).toHaveText('Sign in to publish a song.');
-  await expect(page.getByTestId('publish-start')).toBeDisabled();
+test('song-publish: without an account the page says what to do @web', async ({ page, webLabUrl }) => {
+  await compose(page, webLabUrl, { signedIn: false });
+  await expect(page.getByTestId('transitions-sign-in')).toHaveText('Sign in to make transitions.');
+  await expect(wayToDrop(page).getByTestId('transition-make')).toBeDisabled();
+  await expect(publishButton(page)).toBeDisabled();
 });
-
-/** From the Publish dialog to the Transitions tab, and back. */
-async function transitionsTab(page: Page): Promise<void> {
-  await page.getByTestId('song-publish').getByRole('button', { name: 'Close' }).click();
-  await page.getByTestId('arrangement-tab-transitions').click();
-  await expect(page.getByTestId('transitions-tab')).toBeVisible();
-}
-async function publishDialog(page: Page): Promise<void> {
-  await page.getByTestId('arrangement-tab-arrangement').click();
-  await page.getByTestId('arrangement-publish').click();
-}
 
 test('song-publish: a transition is made from the music on both sides, heard, chosen, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(240_000);
@@ -153,15 +223,11 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
     wishes.push(transition(route.request().postDataBuffer()!, wishes.length ? 40 * 48 : undefined));
     return route.fulfill({ json: wishes[wishes.length - 1].answer });
   });
-  await open(page, webLabUrl);
-  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
-  await transitionsTab(page);
+  await compose(page, webLabUrl, { plain: true });
   await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
-  await expect(page.getByTestId('transition-pair')).toHaveCount(2);
-  const place = page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
-  // Two scenes with one bass each: neither a rise nor a fall.
-  await expect(place.getByTestId('transition-kind')).toHaveValue('filter-sweep');
-  await place.getByTestId('transition-kind').selectOption('drum-fill');
+  const place = wayToDrop(page);
+  // Both scenes have drums.
+  await expect(place.getByTestId('transition-kind')).toHaveValue('drum-fill');
 
   // One that fails leaves the song as it is arranged.
   await place.getByTestId('transition-make').click();
@@ -187,13 +253,9 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   await expect(page.getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
   await expect(page.getByTestId('transition-made').nth(1).getByRole('radio')).toBeChecked();
 
-  // Without it the song is as before, and with it again.
-  await page.getByTestId('transition-none').check();
-  await publishDialog(page);
-  await expect(page.getByTestId('publish-size')).toContainText('The song is 0:16 long');
-  await transitionsTab(page);
+  // The other one is taken instead, and only that one is in the song.
   await page.getByTestId('transition-made').first().getByRole('radio').check();
-  await publishDialog(page);
+  await publishButton(page).click();
   await expect(page.getByTestId('publish-transitions')).toContainText('One transition goes with the song');
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
   await page.getByTestId('publish-start').click();
@@ -218,12 +280,11 @@ test('song-publish: every way between the scenes gets its transition by command,
     made += 1;
     return route.fulfill({ json: transition(route.request().postDataBuffer()!, made * 5).answer });
   });
-  await open(page, webLabUrl);
-  await page.getByTestId('song-publish').getByRole('button', { name: 'Close' }).click();
+  await compose(page, webLabUrl);
   const run = (name: string, params: object) => page.evaluate(async ([plugin, tool, given]) => {
     const { pluginHost } = (window as unknown as Lab).electronAPI;
     return await pluginHost.invoke(plugin as string, 'executeAppTool', [tool, given]) as { success: boolean; error?: string; data: { missing: number; pairs: { id: string; chosen: string | null }[] } };
-  }, [BASS, name, params] as const);
+  }, [SYNTH, name, params] as const);
   expect(await run('list_transition_pairs', {})).toMatchObject({ success: true, data: { missing: 2 } });
   expect(await run('generate_transition_options', { missing: true })).toMatchObject({ success: false, error: 'count_needed' });
   expect(made).toBe(0);
@@ -231,11 +292,9 @@ test('song-publish: every way between the scenes gets its transition by command,
   expect(made).toBe(2);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Show arranger' }).click();
-  await page.getByTestId('arrangement-mode').click();
-  await page.getByTestId('arrangement-tab-transitions').click();
+  await showTransitions(page);
   await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 2 with a transition');
-  await publishDialog(page);
+  await publishButton(page).click();
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
   const song = readSong(seen.songs[0].bytes);
@@ -257,9 +316,8 @@ test('song-publish: singing is not in what a transition is made from, and is in 
     if (refuse) return route.fulfill({ status: 422, json: { detail: 'Lyria declined this prompt (content filter)' } });
     return route.fulfill({ json: transition(bodies.at(-1)!).answer });
   });
-  await open(page, webLabUrl, true, VOICE);
-  await transitionsTab(page);
-  const place = page.getByTestId('transition-pair').filter({ hasText: /→ Drop/ });
+  await compose(page, webLabUrl, { plain: true, voice: VOICE });
+  const place = wayToDrop(page);
   await place.getByTestId('transition-make').click();
   // The page's way through a refusal of what was heard.
   await expect(page.getByTestId('transition-problem')).toContainText('It does not take singing', { timeout: 60_000 });
@@ -274,7 +332,7 @@ test('song-publish: singing is not in what a transition is made from, and is in 
   expect(howMuch(heard, low, 48_000)).toBeGreaterThan(0.01);
 
   // The musician listens to it with the voice around it, and the song has it.
-  await publishDialog(page);
+  await publishButton(page).click();
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
   const { manifest, files } = readSong(seen.songs[0].bytes);

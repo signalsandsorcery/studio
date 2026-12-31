@@ -83,6 +83,27 @@ Every shared UI and music-workflow behavior:
 - `web-metronome.spec.ts` — Recorder panel `"Enable Click"` toggle (`recorder-click-toggle`, `aria-pressed`, `localStorage` persistence, responsive at `1440×900` and `390×844`)
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
+## Publishing a song: the same song, by two ways
+
+Both make the `.sasplay` and send it with the same code (`src/shared/sasplay/`: `song-publisher.ts`, `song-bridge.ts`,
+`transition-book.ts`). They differ in what comes before the button. Tests: `tests/e2e-web/song-publish.spec.ts` and
+`tests/e2e-electron/song-publish.spec.ts`.
+
+| | Desktop | Web |
+|---|---|---|
+| Order of the scenes | The Arranger's timeline | The scenes as they stand in Compose (`auto-<projectId>`, `browserArrangement.ts`); no timeline. A project that came with an arrangement of its own keeps that order |
+| A song without a transition | Can be published | Cannot: the button is off and its title says why, and the publisher itself refuses with `TRANSITIONS_REQUIRED` (unit test: `browserSongPublish.test.ts`) |
+| Fewest scenes | One | Two, since a transition stands between two |
+
+Equal on both, and tested on both:
+
+- `POST /v1/songs` carries the song, its title and its visibility, `unlisted` unless one asks for more. (Only the Web test reads the content type, `application/vnd.sasplay`.)
+- `X-Song-Glyphs` holds one Glyph for each scene in the song: the Glyph of its card. Desktop's
+  test compares the whole recipe (`scene.getGlyphs`). The Web has no such call, so its test compares what the card shows: key,
+  meter and layers.
+- A transition's `approveGainDb` is at least -24 and below 0, or is not there. A transition is only ever made softer.
+- The list of published songs is there after a reload. Take down asks first.
+
 ## Tests of what only Desktop shows
 
 The Web shows Scenes, Contract, Drums and Synths, with Animate and the Recorder behind a switch in Settings
