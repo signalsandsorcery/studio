@@ -124,6 +124,12 @@ const fill = (disk: string): void => {
   const { bavail, bsize } = statfsSync(disk);
   writeFileSync(path.join(disk, 'filler'), Buffer.alloc(bavail * bsize, 1));
 };
+/** The folder takes no new file and gives none away, or it does again. Windows has rights in the place of modes. */
+const setClosed = (folder: string, closed: boolean): void => {
+  if (process.platform !== 'win32') return chmodSync(folder, closed ? 0o555 : 0o755);
+  const everyone = '*S-1-1-0';
+  execFileSync('icacls', [folder, ...(closed ? ['/deny', `${everyone}:(WD,AD,DC)`] : ['/remove:d', everyone])], { stdio: ['ignore', 'ignore', 'inherit'] });
+};
 const makeRoom = (disk: string): void => rmSync(path.join(disk, 'filler'));
 
 const FULL = /The disk is full\. Your last change is still here, but not saved\./;
@@ -397,7 +403,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
   });
 
   test('a project folder that takes no file for a moment: the song stays open with its change, and nothing is lost', async ({ page, electronApp }, info) => {
-    test.skip(process.platform === 'win32' || process.getuid?.() === 0, 'Here a folder can not be closed to its owner');
+    test.skip(process.getuid?.() === 0, 'A folder can not be closed to root');
     const { sceneId, ids, project } = await newSong(page);
     const id = ids[0]!;
     const other = info.outputPath(`Other${EXT}`);
@@ -406,7 +412,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
     await expect.poll(() => projectId(page)).toBe(`core:${other}`);
     const folder = project.replace(/^core:/, '');
     await open(page, project);
-    chmodSync(folder, 0o555);
+    setClosed(folder, true);
     try {
       await invoke(page, sceneId, 'writeMidiClip', id, part(3));
       await expect(page.getByText(/The project's folder can't be written\. Your last (change is|\d+ changes are) still here, but not saved\./).first()).toBeVisible({ timeout: 20_000 });
@@ -417,8 +423,11 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
       await press(electronApp, 'Cancel');
       expect(await askToOpen(page, `core:${other}`)).toMatchObject({ success: false, cancelled: true });
       expect((await asked(electronApp))![0]).toMatch(/because the project's folder can't be written\.\n\nSave As… keeps (it|them): choose a folder that can be written\. \| Save As… \/ Open without the last .* \/ Cancel$/);
-      expect(await projectId(page)).toBe(project);
-    } finally { chmodSync(folder, 0o755); }
+      const refused = await sas('quit');
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('sas quit --discard-unsaved');
+      expect([await projectId(page), await takeOf(page, sceneId, id)], 'Studio goes on with the change').toEqual([project, 3]);
+    } finally { setClosed(folder, false); }
     await press(electronApp, 'Save As…');
     await pick(electronApp, info.outputPath(`Kept${EXT}`));
     expect(await askToOpen(page, `core:${other}`)).toMatchObject({ success: true });
