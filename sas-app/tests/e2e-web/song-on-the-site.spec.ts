@@ -1,7 +1,7 @@
 /** A song made in Studio is published to a music site that checks it with its own rules, and is then listened to on its page: every scene, and the transition between two of them. */
 import type { Browser, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { asked, transition } from './helpers/pretended-services';
+import { asked, makeTransition, songSent } from './helpers/pretended-services';
 import { longestHole, partsHeard } from './helpers/song-by-ear';
 import { noSongSite, startSongSite } from './helpers/song-site';
 import { listenAtSpeakers, type Speakers } from './helpers/speakers';
@@ -79,9 +79,9 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
       const request = route.request();
       const { pathname } = new URL(request.url());
       if (pathname === '/v1/me') return route.fulfill({ json: { id: 'maker', plan: 'free' } });
-      if (pathname === '/v1/lyria/transitions') return route.fulfill({ json: transition(request.postDataBuffer()!).answer });
+      if (pathname === '/v1/lyria/transitions') return void await makeTransition(route);
       if (!pathname.startsWith('/v1/songs')) return route.fulfill({ json: {} });
-      if (request.method() === 'POST') sent = request.postDataBuffer()!;
+      if (request.method() === 'POST') sent = (await songSent(route)).bytes;
       return route.fulfill({ response: await route.fetch({ url: site.url + pathname }) });
     });
     await arrange(page, webLabUrl);
