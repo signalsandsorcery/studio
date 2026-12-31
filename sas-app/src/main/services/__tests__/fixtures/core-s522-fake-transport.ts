@@ -86,6 +86,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   /** The next scene.renderOnly of this track answers `{success: false}`. */
   failRenderOf: string | null = null;
   /** How many more state reads say that the layers' files are still being loaded. */
+/** A hit that plays only where it is placed: no track of the plan as long as the engine still loads. */
+  placedAlone: string | null = null;
   loadingReads = 0;
   /** How long the last layer rings on after the last section: the engine's own length goes on to its end. */
   ringFrames = 0;
@@ -220,6 +222,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
     const missing: Json[] = [];
     for (const l of this.layers()) {
       const trackKey = `${l.sceneId}|${l.trackId}`;
+      if (this.loadingReads > 0 && l.trackId === this.placedAlone) continue;
       if (this.stems.has(trackKey)) {
         tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, muted: this.mutedRows.has(l.trackId), clips: 1, missingStem: this.causeOf.has(l.trackId), stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, clipGainDb: 0 });
         if (this.causeOf.has(l.trackId)) missing.push({ trackKey, stemPath: 'stems/x.wav', role: 'loop', cause: this.causeOf.get(l.trackId) });
