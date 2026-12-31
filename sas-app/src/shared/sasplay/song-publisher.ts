@@ -64,7 +64,7 @@ export interface SongToPublish {
   /** How long it plays with its transitions, and how many ways have one. */
   length(): Promise<{ seconds: number; transitions: number }>;
   /** The player's file. `changed`: the music around a transition is not what it was made from. */
-  make(progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }>;
+  make(progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs?: readonly unknown[] }>;
 }
 
 export interface SongPublisherHost {
@@ -145,12 +145,12 @@ export class SongPublisher implements SongPublishing {
       const title = request.title === undefined ? undefined : short(request.title);
       const { seconds: plannedSeconds } = await read.data.length();
       if (plannedSeconds > MOST_SONG_SECONDS) return fail(WORDS.tooLong(plannedSeconds), 'TOO_LONG');
-      const { bytes, seconds, changed } = await read.data.make(progress, signal);
+      const { bytes, seconds, changed, sceneGlyphs } = await read.data.make(progress, signal);
       signal.throwIfAborted();
       if (seconds > MOST_SONG_SECONDS) return fail(WORDS.tooLong(seconds), 'TOO_LONG');
       if (bytes.length > MOST_SONG_BYTES) return fail(WORDS.tooLarge(bytes.length, seconds), 'TOO_LARGE');
       progress(95, 'Sending the song');
-      const sent = await this.send(read.data.projectId, bytes, { title, listed: request.listed }, short(read.data.name), signal);
+      const sent = await this.send(read.data.projectId, bytes, { title, listed: request.listed }, short(read.data.name), signal, sceneGlyphs);
       return sent.ok ? { ...sent, ...together(sent.userMessage, changed && WORDS.aroundChanged) } : sent;
     } catch (error) {
       if (signal.aborted) return fail('Publishing was cancelled.', 'CANCELLED');
@@ -216,16 +216,23 @@ export class SongPublisher implements SongPublishing {
     return mine;
   }
 
-  private async send(projectId: string, bytes: Uint8Array<ArrayBuffer>, wish: SongPublishRequest, name: string, signal: AbortSignal): ReturnType<SongPublishing['publish']> {
+  private async send(projectId: string, bytes: Uint8Array<ArrayBuffer>, wish: SongPublishRequest, name: string, signal: AbortSignal, sceneGlyphs?: readonly unknown[]): ReturnType<SongPublishing['publish']> {
     if (!this.host.online()) return fail(WORDS.offline, 'OFFLINE');
     // A header holds western letters only. Any other title is written right after.
     const title = wish.title ?? name;
     const plainTitle = /^[\x20-\x7e]*$/.test(title);
+    const glyphText = Array.isArray(sceneGlyphs) && sceneGlyphs.length > 0 ? encodeURIComponent(JSON.stringify(sceneGlyphs)) : '';
+    const hasGlyphHeader = Boolean(glyphText && glyphText.length <= 14_000);
     let response: Response;
     try {
       response = await this.host.request('/v1/songs', {
         method: 'POST', signal, body: bytes,
-        headers: { 'Content-Type': 'application/vnd.sasplay', 'X-Song-Visibility': wish.listed && plainTitle ? 'public' : 'unlisted', ...(plainTitle ? { 'X-Song-Title': title } : {}) },
+        headers: {
+          'Content-Type': 'application/vnd.sasplay',
+          'X-Song-Visibility': wish.listed && plainTitle ? 'public' : 'unlisted',
+          ...(plainTitle ? { 'X-Song-Title': title } : {}),
+          ...(hasGlyphHeader ? { 'X-Song-Glyphs': glyphText } : {}),
+        },
       });
     } catch (error) {
       if (signal.aborted) throw error;

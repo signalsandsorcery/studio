@@ -1,0 +1,80 @@
+/**
+ * Studio / Web Lab Bridge to the Shared Three.js 3D Glyph Engine
+ *
+ * Lazily loads `./vendor/minstrel-glyph-engine` (bundled from the exact Three.js WebGPU / WebGL2 / TSL
+ * prototype engine running on Minstrel) ONLY in real browser runtimes, keeping Jest `jsdom` tests
+ * synchronous and preserving Tier-0 DAW Audio Priority (`0` persistent WebGL contexts during playback,
+ * recording, freezing, or bouncing).
+ */
+
+import type { CompiledLabGlyph } from './glyph-compiler';
+import type { LabInspector3DHandle, LabInspector3DMotion } from './vendor/minstrel-glyph-engine';
+
+export type { LabInspector3DHandle, LabInspector3DMotion };
+
+interface MinstrelGlyphEngineModule {
+  bakeLabGlyph3DDataUrl(
+    labGlyph: CompiledLabGlyph,
+    options?: { size?: number }
+  ): Promise<string>;
+  mountLabGlyphInspector3D(
+    canvas: HTMLCanvasElement,
+    initialLabGlyph: CompiledLabGlyph
+  ): Promise<LabInspector3DHandle | null>;
+}
+
+const threeDataUrlCache = new Map<string, string>();
+const MAX_CACHE_ENTRIES = 160;
+let enginePromise: Promise<MinstrelGlyphEngineModule | null> | null = null;
+
+export function canUseThreeGlyphEngine(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+  if (/jsdom|happy-dom/i.test(ua)) return false;
+  return true;
+}
+
+function loadEngine(): Promise<MinstrelGlyphEngineModule | null> {
+  if (!canUseThreeGlyphEngine()) return Promise.resolve(null);
+  if (!enginePromise) {
+    enginePromise = import('./vendor/minstrel-glyph-engine')
+      .then((mod) => mod as unknown as MinstrelGlyphEngineModule)
+      .catch(() => null);
+  }
+  return enginePromise;
+}
+
+function makeCacheKey(glyph: CompiledLabGlyph, size: number): string {
+  return `${size}|${glyph.digest}`;
+}
+
+export function getThreeGlyphDataUrlCached(glyph: CompiledLabGlyph, size = 128): string | null {
+  return threeDataUrlCache.get(makeCacheKey(glyph, size)) ?? null;
+}
+
+export async function requestThreeGlyphDataUrl(glyph: CompiledLabGlyph, size = 128): Promise<string> {
+  const key = makeCacheKey(glyph, size);
+  const hit = threeDataUrlCache.get(key);
+  if (hit) return hit;
+
+  const engine = await loadEngine();
+  if (!engine) return '';
+  const url = await engine.bakeLabGlyph3DDataUrl(glyph, { size });
+  if (url) {
+    if (threeDataUrlCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = threeDataUrlCache.keys().next().value;
+      if (oldest !== undefined) threeDataUrlCache.delete(oldest);
+    }
+    threeDataUrlCache.set(key, url);
+  }
+  return url;
+}
+
+export async function mountThreeGlyphInspector(
+  canvas: HTMLCanvasElement,
+  glyph: CompiledLabGlyph
+): Promise<LabInspector3DHandle | null> {
+  const engine = await loadEngine();
+  if (!engine) return null;
+  return engine.mountLabGlyphInspector3D(canvas, glyph);
+}

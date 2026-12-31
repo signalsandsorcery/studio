@@ -1,20 +1,26 @@
 /**
- * SceneCardGlyphBadge — 32x32 Zero-WebGL Static/Cached Glyph Medallion for Scene Cards
+ * SceneCardGlyphBadge — 32x32 Zero-Persistent-WebGL 3D PBR Glyph Medallion for Scene Cards
  *
  * Mounted on the LEFT side of every Scene Card (and Transition Card) in `VerticalSceneNavigator`
  * so the 5 right-side action buttons (Freeze, WAV Export, Ableton Export, Duplicate, Delete)
  * keep their exact hit targets.
  *
- * Performance guarantee:
- * - Uses `getCachedGlyphBadgeDataUrl` (LRU cached by `glyph.digest`), costing `0.00 ms` per frame
- *   during audio playback and `0` WebGL contexts.
- * - Falls back cleanly to a lightweight deterministic SVG medallion in environments without Canvas2D
- *   (e.g., headless jsdom tests).
+ * Visual & Performance Guarantee:
+ * - In real browsers, bakes the exact Three.js 3D PBR Arcane Puzzle Lock + Fresnel Sphere +
+ *   Golden Focus Halo via `requestThreeGlyphDataUrl` (shared offscreen WebGL2 baker that
+ *   auto-disposes after 400ms idle -> `0` persistent WebGL contexts and `0.00 ms` per frame
+ *   during DAW playback), identical 1:1 to Minstrel's Song Card and 3D Cluster Stage Glyphs!
+ * - In headless `jsdom` unit tests, falls back cleanly to `getCachedGlyphBadgeDataUrl` / SVG.
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { CompiledLabGlyph } from './glyph-compiler';
 import { getCachedGlyphBadgeDataUrl } from './glyph-renderer';
+import {
+  canUseThreeGlyphEngine,
+  getThreeGlyphDataUrlCached,
+  requestThreeGlyphDataUrl,
+} from './three-glyph-bridge';
 
 export interface SceneCardGlyphBadgeProps {
   glyph: CompiledLabGlyph;
@@ -29,11 +35,37 @@ export const SceneCardGlyphBadge: React.FC<SceneCardGlyphBadgeProps> = React.mem
   isActive = false,
   testId,
 }) => {
-  const cachedDataUrl = useMemo(
-    () => getCachedGlyphBadgeDataUrl(glyph, size * 2),
-    [glyph, size]
+  const useThree = canUseThreeGlyphEngine();
+  const bakePx = Math.max(128, size * 3);
+
+  const [threeUrl, setThreeUrl] = useState<string | null>(() =>
+    useThree ? getThreeGlyphDataUrlCached(glyph, bakePx) : null
   );
 
+  useEffect(() => {
+    if (!useThree) return undefined;
+    const immediate = getThreeGlyphDataUrlCached(glyph, bakePx);
+    if (immediate) {
+      setThreeUrl(immediate);
+      return undefined;
+    }
+    let cancelled = false;
+    void requestThreeGlyphDataUrl(glyph, bakePx).then((url) => {
+      if (!cancelled && url) {
+        setThreeUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useThree, glyph, bakePx]);
+
+  const fallback2DDataUrl = useMemo(
+    () => (threeUrl ? '' : getCachedGlyphBadgeDataUrl(glyph, size * 2)),
+    [threeUrl, glyph, size]
+  );
+
+  const displayDataUrl = threeUrl || fallback2DDataUrl;
   const leyColor = `hsl(${glyph.hueDeg}, 88%, 62%)`;
   const secondaryColor = `hsl(${glyph.secondaryHueDeg}, 88%, 62%)`;
   const tooltip = glyph.kind === 'transition'
@@ -46,19 +78,20 @@ export const SceneCardGlyphBadge: React.FC<SceneCardGlyphBadgeProps> = React.mem
       data-glyph-kind={glyph.kind}
       data-glyph-camelot={glyph.camelotCode}
       data-glyph-digest={glyph.digest}
+      data-glyph-renderer={threeUrl ? 'three-3d' : 'fallback-2d'}
       title={tooltip}
       aria-hidden="true"
-      className={`w-8 h-8 mr-2.5 flex-shrink-0 rounded-full flex items-center justify-center select-none transition-transform ${
+      className={`w-8 h-8 mr-2.5 flex-shrink-0 rounded-full flex items-center justify-center overflow-hidden select-none transition-transform ${
         isActive ? 'ring-1 ring-sas-accent/60 scale-[1.03]' : 'opacity-90'
       }`}
     >
-      {cachedDataUrl ? (
+      {displayDataUrl ? (
         <img
-          src={cachedDataUrl}
+          src={displayDataUrl}
           alt=""
           width={size}
           height={size}
-          className="w-8 h-8 block pointer-events-none"
+          className="w-8 h-8 block pointer-events-none object-cover rounded-full"
           draggable={false}
         />
       ) : (

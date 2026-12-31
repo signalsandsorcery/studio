@@ -14,6 +14,13 @@ import { songCuts, TransitionBook, type TransitionSong, type TransitionStore } f
 import type { ArrangementIpcReply } from '../../shared/types/arrangement-editor.types';
 import { barsToQn, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { PRESET_VALUES } from '../components/arranger/arrangement-export-form';
+import {
+  compileBrowserSceneRecordGlyph,
+  serializePublishedSceneGlyphRecipe,
+  type BrowserGlyphTrackInput,
+  type PublishedSceneGlyphRecipe,
+} from '../glyphs/glyph-compiler';
+import { getBrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { browserStorageKey } from './browserClerkLoader';
 import { browserTransitionStore } from './browserTransitionStore';
@@ -75,6 +82,51 @@ export function transitionSong(plan: SongPlan, { scenes, tracks }: SceneCatalog)
       };
     }),
   };
+}
+
+/** Compiles the exact authored 3D Glyph recipe for each unique played scene in the song's arrangement. */
+export function buildPublishedSceneGlyphs(plan: Pick<SongPlan, 'project' | 'lowered' | 'layers'>): PublishedSceneGlyphRecipe[] {
+  const pluginStore = getBrowserPluginStateStore();
+  const storeTracks = pluginStore.listAllTracks();
+  const sourceTracks = storeTracks.length > 0 ? storeTracks : (plan.layers ?? []).map((l) => l.track);
+  const browserTracks: BrowserGlyphTrackInput[] = sourceTracks.map((bt) => {
+    const clip = pluginStore.get(bt.pluginId, `track:${bt.id}:midi`, bt.sceneId) as { notes?: unknown[] } | null;
+    const noteCount = Array.isArray(clip?.notes) ? clip.notes.length : undefined;
+    const presetHint = typeof bt.meta?.presetName === 'string' && bt.meta.presetName
+      ? bt.meta.presetName
+      : typeof bt.meta?.presetId === 'string'
+        ? bt.meta.presetId
+        : undefined;
+    return {
+      id: bt.id,
+      sceneId: bt.sceneId,
+      pluginId: bt.pluginId,
+      name: bt.name,
+      role: bt.role,
+      presetHint,
+      noteCount,
+    };
+  });
+
+  const seen = new Set<string>();
+  const out: PublishedSceneGlyphRecipe[] = [];
+  for (const marker of plan.lowered.markers) {
+    if (seen.has(marker.sceneId)) continue;
+    seen.add(marker.sceneId);
+    const rec = plan.project.scenes?.[marker.sceneId];
+    const displayName = pieceName(marker.label, rec?.name ?? '');
+    const glyph = compileBrowserSceneRecordGlyph(
+      marker.sceneId,
+      {
+        ...rec,
+        name: displayName || rec?.name || marker.sceneId,
+        timeSignature: rec?.timeSignature || marker.meter || '4/4',
+      },
+      browserTracks,
+    );
+    out.push(serializePublishedSceneGlyphRecipe(glyph));
+  }
+  return out;
 }
 
 export class BrowserSongPublish extends SongPublisher {
@@ -161,9 +213,9 @@ export class BrowserSongPublish extends SongPublisher {
     };
   }
 
-  private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }> {
+  private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs: PublishedSceneGlyphRecipe[] }> {
     const made = await this.makeSongBytes(plan, catalog, progress, signal);
-    return { bytes: made.bytes, changed: made.changed, seconds: made.seconds };
+    return { bytes: made.bytes, changed: made.changed, seconds: made.seconds, sceneGlyphs: buildPublishedSceneGlyphs(plan) };
   }
 
   /** Render the planned song and chosen transitions into a playable Minstrel `.sasplay` archive. */

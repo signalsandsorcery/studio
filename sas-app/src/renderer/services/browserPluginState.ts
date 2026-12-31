@@ -361,6 +361,7 @@ export class BrowserPluginStateStore {
       throw new Error(storageErrorWords(err));
     } finally {
       this.onStored?.();
+      emitBrowserEvent('sas:browser-plugin-state-changed', {});
     }
   }
 

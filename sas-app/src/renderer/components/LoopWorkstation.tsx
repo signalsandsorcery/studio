@@ -61,7 +61,12 @@ import { reportTrackLoadResult } from '../utils/audio-track-load-report';
 import { ChordProgressionBar } from './ChordProgressionBar';
 import { SorceryProgressBar } from './SorceryProgressBar';
 import { SceneTab } from './SceneTab';
-import { compileLabSceneGlyph, type CompiledLabGlyph } from '../glyphs/glyph-compiler';
+import {
+  compileLabSceneGlyph,
+  type BrowserGlyphTrackInput,
+  type CompiledLabGlyph,
+} from '../glyphs/glyph-compiler';
+import { getBrowserPluginStateStore } from '../services/browserPluginState';
 import { ImportSamplesButton } from './ImportSamplesButton';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
 import type { DbSample, DbSampleTrack } from '../../shared/types/sample-library.types';
@@ -1371,6 +1376,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   }, [effectiveSceneId, project?.tempo, isBulkGeneratingForCurrentScene, project?.scenes, project?.currentLoop?.tracks, bulkAddTracksByScene]);
   liveHasContractRef.current = Boolean(synthSceneContext?.hasContract);
 
+  // Track Web Lab plugin-store changes (Drums & Synths tracks/presets/MIDI) so Scene Glyphs stay live 1:1
+  const [browserPluginGlyphRev, setBrowserPluginGlyphRev] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isBrowserShimActive(window.electronAPI)) return undefined;
+    const onChanged = (): void => setBrowserPluginGlyphRev((r) => r + 1);
+    window.addEventListener('sas:browser-plugin-state-changed', onChanged);
+    return () => window.removeEventListener('sas:browser-plugin-state-changed', onChanged);
+  }, []);
+
   // Compile deterministic Runepact Glyphs for every scene & transition (pure O(tracks + chords), 0 WebGL)
   const sceneGlyphsById = useMemo((): Record<string, CompiledLabGlyph> => {
     const scenes = project?.scenes ?? [];
@@ -1380,12 +1394,39 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       sceneId: track.sceneId ?? undefined,
       label: `${sample.category ?? ''} ${track.displayName || sample.filename}`,
     }));
+    let browserTracks: BrowserGlyphTrackInput[] = [];
+    if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
+      try {
+        const pluginStore = getBrowserPluginStateStore();
+        browserTracks = pluginStore.listAllTracks().map((bt) => {
+          const clip = pluginStore.get(bt.pluginId, `track:${bt.id}:midi`, bt.sceneId) as { notes?: unknown[] } | null;
+          const noteCount = Array.isArray(clip?.notes) ? clip.notes.length : undefined;
+          const presetHint = typeof bt.meta?.presetName === 'string' && bt.meta.presetName
+            ? bt.meta.presetName
+            : typeof bt.meta?.presetId === 'string'
+              ? bt.meta.presetId
+              : undefined;
+          return {
+            id: bt.id,
+            sceneId: bt.sceneId,
+            pluginId: bt.pluginId,
+            name: bt.name,
+            role: bt.role,
+            presetHint,
+            noteCount,
+          };
+        });
+      } catch {
+        browserTracks = [];
+      }
+    }
     const out: Record<string, CompiledLabGlyph> = {};
     for (const sc of scenes) {
-      out[sc.id] = compileLabSceneGlyph(sc, allMidiTracks, audioTracks, scenes, sampleHints);
+      out[sc.id] = compileLabSceneGlyph(sc, allMidiTracks, audioTracks, scenes, sampleHints, browserTracks);
     }
     return out;
-  }, [project?.scenes, project?.currentLoop?.tracks, audioTracks, sampleTracks]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.scenes, project?.currentLoop?.tracks, audioTracks, sampleTracks, browserPluginGlyphRev]);
 
   // ============================================
   // Sample Track Handlers

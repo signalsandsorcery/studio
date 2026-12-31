@@ -1,23 +1,21 @@
 /**
- * LabSceneGlyphDock — Always-Visible Audio-Priority Active-Scene Glyph Dock + 3D Inspector
+ * LabSceneGlyphDock — Always-Visible Audio-Priority Active-Scene Glyph Dock + Authentic 3D Inspector
  *
  * Placement (approved desktop + mobile layout):
  * - Docked on the empty RIGHT side (`ml-auto`) of `SceneTab` ("SELECTED SCENE:" bar right above
  *   the Transport Footer), adding `0px` vertical height and remaining visible even when `Scenes`
  *   is collapsed while composing in Drums / Synths / Bass / Loops.
- * - Desktop (`>= 640px`): `52x52` live 0-WebGL Arcane Puzzle Lock medallion.
- * - Mobile (`< 640px`): `34x34` compact 0-WebGL live medallion on `SceneTab` (leaving the packed
- *   48px mobile transport row untouched).
- * - Click / tap opens a floating `240x240` (`220x220` mobile) drag-to-orbit 3D Inspector popover.
+ * - Desktop (`>= 640px`): `52x52` (`34x34` mobile) 0-persistent-WebGL Three.js 3D PBR medallion
+ *   snapshot matching Minstrel 1:1.
+ * - Click / tap opens a floating `240x240` (`220x220` mobile) drag-to-orbit Three.js `GlyphThreeViewport`
+ *   3D Inspector popover (immediately disposed when closed or when `audioPriorityBlocked` triggers).
  *
  * Hard Audio-Priority Guarantee:
  * - Zero FFT / AnalyserNode / WebAudio graph nodes. Reads transport `playbackProgress` + passive
  *   off-React-state `MasterLevelsSource`.
- * - Instant `0 FPS` yield whenever `audioPriorityBlocked` (recording, track/scene freeze, WAV bounce,
- *   render lock, contract/bulk generation), `document.hidden`, or transport stopped (unless orbiting
- *   the open 3D inspector).
- * - `AudioPriorityGlyphGovernor` enforces 24 FPS docked / 30 FPS inspector cap and auto-sheds to
- *   8 FPS -> 0 FPS static if frame render > 2.8ms or main-thread lag > 95ms.
+ * - `0` persistent WebGL contexts during normal DAW playback, recording, freezing, or bouncing.
+ * - Instant `0 FPS` yield whenever `audioPriorityBlocked`, `document.hidden`, or transport stopped
+ *   (unless actively inspecting the open 3D Inspector).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,6 +28,13 @@ import {
   renderLabGlyphCanvas,
   type GlyphOrbitAngles,
 } from './glyph-renderer';
+import {
+  canUseThreeGlyphEngine,
+  getThreeGlyphDataUrlCached,
+  mountThreeGlyphInspector,
+  requestThreeGlyphDataUrl,
+  type LabInspector3DHandle,
+} from './three-glyph-bridge';
 
 export interface LabSceneGlyphDockProps {
   glyph: CompiledLabGlyph;
@@ -58,6 +63,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
   audioPriorityBlocked = false,
   testIdPrefix = 'scene-tab',
 }) => {
+  const useThree = canUseThreeGlyphEngine();
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [docHidden, setDocHidden] = useState<boolean>(
     typeof document !== 'undefined' ? Boolean(document.hidden) : false
@@ -77,8 +83,33 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     return () => window.clearTimeout(timer);
   }, [glyph, isPlaying, displayedGlyph.digest]);
 
+  // Cached Three.js 3D PBR medallion snapshot for the 0-WebGL docked button (and audio-priority-blocked inspector)
+  const [threeDockUrl, setThreeDockUrl] = useState<string | null>(() =>
+    useThree ? getThreeGlyphDataUrlCached(displayedGlyph, 144) : null
+  );
+  const dockImageRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    if (!useThree) return undefined;
+    const immediate = getThreeGlyphDataUrlCached(displayedGlyph, 144);
+    if (immediate) {
+      setThreeDockUrl(immediate);
+      return undefined;
+    }
+    let cancelled = false;
+    void requestThreeGlyphDataUrl(displayedGlyph, 144).then((url) => {
+      if (!cancelled && url) {
+        setThreeDockUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useThree, displayedGlyph]);
+
   const dockCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inspectorCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const inspector3DRef = useRef<LabInspector3DHandle | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const governor = useMemo(() => new AudioPriorityGlyphGovernor(), []);
 
@@ -89,7 +120,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
   progressRef.current = playbackProgress;
   barIndexRef.current = livePlaybackBarIndex;
 
-  // Drag-to-orbit angles for the 3D Inspector
+  // Drag-to-orbit angles for the 2D fallback / jsdom inspector test path
   const orbitRef = useRef<GlyphOrbitAngles>({ pitch: -0.34, yaw: 0.38 });
   const dragStateRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -141,20 +172,113 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     };
   }, [inspectorOpen]);
 
-  const paintStaticSnapshot = useCallback((): void => {
-    const motion = {
-      isPlaying: isPlaying && !audioPriorityBlocked,
-      progress: progressRef.current,
-      barIndex: barIndexRef.current,
-      audioPulse: pulseRef.current,
-    };
-    renderLabGlyphCanvas(dockCanvasRef.current, displayedGlyph, motion);
-    if (inspectorOpen) {
-      renderLabGlyph3DInspector(inspectorCanvasRef.current, displayedGlyph, orbitRef.current, motion);
-    }
-  }, [displayedGlyph, isPlaying, audioPriorityBlocked, inspectorOpen]);
+  // Paint the docked 0-WebGL canvas (draws the Three.js 3D PBR image when ready + subtle live beat halo)
+  const paintDockCanvas = useCallback(
+    (audioPulse = 0): void => {
+      const canvas = dockCanvasRef.current;
+      if (!canvas) return;
+      if (useThree && dockImageRef.current && dockImageRef.current.complete && dockImageRef.current.naturalWidth > 0) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const w = canvas.width || 104;
+          const h = canvas.height || 104;
+          ctx.clearRect(0, 0, w, h);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(w * 0.5, h * 0.5, Math.min(w, h) * 0.49, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(dockImageRef.current, 0, 0, w, h);
+          if (isPlaying && !audioPriorityBlocked && audioPulse > 0.04) {
+            ctx.beginPath();
+            ctx.arc(w * 0.5, h * 0.5, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+            ctx.strokeStyle = `hsla(${displayedGlyph.hueDeg}, 92%, 68%, ${Math.min(0.85, audioPulse * 0.72).toFixed(3)})`;
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+          }
+          ctx.restore();
+          return;
+        }
+      }
+      renderLabGlyphCanvas(canvas, displayedGlyph, {
+        isPlaying: isPlaying && !audioPriorityBlocked,
+        progress: progressRef.current,
+        barIndex: barIndexRef.current,
+        audioPulse,
+      });
+    },
+    [useThree, displayedGlyph, isPlaying, audioPriorityBlocked]
+  );
 
-  // Paint one crisp frame whenever the compiled scene recipe changes or inspector opens
+  // Decode Three.js 3D PBR data URL into an Image element and repaint docked canvas
+  useEffect(() => {
+    if (!useThree || !threeDockUrl) return undefined;
+    const img = new Image();
+    img.onload = () => {
+      dockImageRef.current = img;
+      paintDockCanvas(pulseRef.current);
+    };
+    img.src = threeDockUrl;
+    return undefined;
+  }, [useThree, threeDockUrl, paintDockCanvas]);
+
+  // Mount live Three.js 3D Inspector Viewport ONLY while popover is open & unblocked (instant dispose on close/block!)
+  useEffect(() => {
+    if (!useThree || !inspectorOpen || audioPriorityBlocked) {
+      if (inspector3DRef.current) {
+        inspector3DRef.current.dispose();
+        inspector3DRef.current = null;
+      }
+      return undefined;
+    }
+    const canvas = inspectorCanvasRef.current;
+    if (!canvas) return undefined;
+
+    let cancelled = false;
+    void mountThreeGlyphInspector(canvas, displayedGlyph).then((handle) => {
+      if (cancelled || !handle) {
+        handle?.dispose();
+        return;
+      }
+      inspector3DRef.current = handle;
+      handle.renderFrame({
+        isPlaying,
+        progress: progressRef.current,
+        barIndex: barIndexRef.current,
+        audioPulse: pulseRef.current,
+        timeSec: (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001,
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      if (inspector3DRef.current) {
+        inspector3DRef.current.dispose();
+        inspector3DRef.current = null;
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useThree, inspectorOpen, audioPriorityBlocked]);
+
+  // Hot-swap glyph inside an already-open 3D Inspector without recreating the WebGL2 context
+  useEffect(() => {
+    if (inspector3DRef.current) {
+      inspector3DRef.current.setGlyph(displayedGlyph);
+    }
+  }, [displayedGlyph]);
+
+  const paintStaticSnapshot = useCallback((): void => {
+    paintDockCanvas(pulseRef.current);
+    if (inspectorOpen && !useThree) {
+      renderLabGlyph3DInspector(inspectorCanvasRef.current, displayedGlyph, orbitRef.current, {
+        isPlaying: isPlaying && !audioPriorityBlocked,
+        progress: progressRef.current,
+        barIndex: barIndexRef.current,
+        audioPulse: pulseRef.current,
+      });
+    }
+  }, [paintDockCanvas, inspectorOpen, useThree, displayedGlyph, isPlaying, audioPriorityBlocked]);
+
   useEffect(() => {
     paintStaticSnapshot();
   }, [paintStaticSnapshot]);
@@ -186,14 +310,6 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       if (lastFrameAt === 0 || delta >= intervalMs) {
         const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
-        if (inspectorOpen && !dragStateRef.current.active && !audioPriorityBlocked) {
-          // Gentle 3D gimbal breathing when inspecting
-          orbitRef.current = {
-            pitch: -0.32 + Math.sin(now * 0.0009) * 0.10,
-            yaw: orbitRef.current.yaw + 0.011,
-          };
-        }
-
         const motion = {
           isPlaying,
           progress: progressRef.current,
@@ -201,15 +317,27 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
           audioPulse: pulseRef.current,
           timeSec: now * 0.001,
         };
-        renderLabGlyphCanvas(dockCanvasRef.current, displayedGlyph, motion);
-        if (inspectorOpen) {
-          renderLabGlyph3DInspector(inspectorCanvasRef.current, displayedGlyph, orbitRef.current, motion);
+
+        paintDockCanvas(motion.audioPulse);
+
+        if (inspectorOpen && !audioPriorityBlocked) {
+          if (useThree) {
+            inspector3DRef.current?.renderFrame(motion);
+          } else {
+            if (!dragStateRef.current.active) {
+              orbitRef.current = {
+                pitch: -0.32 + Math.sin(now * 0.0009) * 0.10,
+                yaw: orbitRef.current.yaw + 0.011,
+              };
+            }
+            renderLabGlyph3DInspector(inspectorCanvasRef.current, displayedGlyph, orbitRef.current, motion);
+          }
         }
 
         const cost = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
         const nextTier = governor.recordFrameSample(cost, lastFrameAt > 0 ? delta : intervalMs, intervalMs);
         lastFrameAt = now;
-        if (nextTier === 'static') return; // Auto-shed to 0 FPS under sustained CPU pressure
+        if (nextTier === 'static') return;
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -219,7 +347,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [shouldYield, governor, priorityFlags, displayedGlyph, isPlaying, inspectorOpen, audioPriorityBlocked]);
+  }, [shouldYield, governor, priorityFlags, displayedGlyph, isPlaying, inspectorOpen, audioPriorityBlocked, useThree, paintDockCanvas]);
 
   const activeChordSymbol = useMemo((): string => {
     const count = displayedGlyph.chords.length;
@@ -240,6 +368,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       data-testid={`${testIdPrefix}-glyph-dock`}
       data-audio-yielded={shouldYield ? 'true' : 'false'}
       data-glyph-kind={displayedGlyph.kind}
+      data-glyph-renderer={useThree && threeDockUrl ? 'three-3d' : 'fallback-2d'}
       className="ml-auto pl-2 flex items-center flex-shrink-0 relative"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
@@ -254,7 +383,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
           e.stopPropagation();
           setInspectorOpen((open) => !open);
         }}
-        className={`w-9 h-9 sm:w-[52px] sm:h-[52px] rounded-full flex items-center justify-center bg-sas-bg/70 border transition-colors focus:outline-none focus:ring-1 focus:ring-sas-accent ${
+        className={`w-9 h-9 sm:w-[52px] sm:h-[52px] rounded-full flex items-center justify-center overflow-hidden bg-sas-bg/80 border transition-colors focus:outline-none focus:ring-1 focus:ring-sas-accent ${
           inspectorOpen
             ? 'border-sas-accent shadow-sm'
             : 'border-sas-border/80 hover:border-sas-accent/70'
@@ -265,7 +394,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
           width={104}
           height={104}
           data-testid={`${testIdPrefix}-glyph-dock-canvas`}
-          className="w-8 h-8 sm:w-[48px] sm:h-[48px] block pointer-events-none"
+          className="w-8 h-8 sm:w-[48px] sm:h-[48px] block rounded-full pointer-events-none"
         />
       </button>
 
@@ -300,40 +429,67 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-center rounded bg-sas-bg/90 border border-sas-border/60 overflow-hidden">
-            <canvas
-              ref={inspectorCanvasRef}
-              width={240}
-              height={240}
-              data-testid={`${testIdPrefix}-glyph-inspector-canvas`}
-              className="w-[220px] h-[220px] sm:w-[240px] sm:h-[240px] cursor-grab active:cursor-grabbing touch-none"
-              onPointerDown={(e) => {
-                dragStateRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // Ignore in synthetic test events
+          <div className="flex items-center justify-center rounded bg-[#070a10] border border-sas-border/60 overflow-hidden">
+            {useThree && audioPriorityBlocked && threeDockUrl ? (
+              <img
+                src={threeDockUrl}
+                alt=""
+                width={240}
+                height={240}
+                data-testid={`${testIdPrefix}-glyph-inspector-canvas`}
+                className="w-[220px] h-[220px] sm:w-[240px] sm:h-[240px] object-contain pointer-events-none"
+              />
+            ) : (
+              <canvas
+                ref={inspectorCanvasRef}
+                width={240}
+                height={240}
+                data-testid={`${testIdPrefix}-glyph-inspector-canvas`}
+                className="w-[220px] h-[220px] sm:w-[240px] sm:h-[240px] cursor-grab active:cursor-grabbing touch-none"
+                onPointerDown={
+                  useThree
+                    ? undefined
+                    : (e) => {
+                        dragStateRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+                        try {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore in synthetic test events
+                        }
+                      }
                 }
-              }}
-              onPointerMove={(e) => {
-                if (!dragStateRef.current.active) return;
-                const dx = e.clientX - dragStateRef.current.lastX;
-                const dy = e.clientY - dragStateRef.current.lastY;
-                dragStateRef.current.lastX = e.clientX;
-                dragStateRef.current.lastY = e.clientY;
-                orbitRef.current = {
-                  yaw: orbitRef.current.yaw + dx * 0.012,
-                  pitch: Math.max(-1.25, Math.min(1.25, orbitRef.current.pitch + dy * 0.012)),
-                };
-                paintStaticSnapshot();
-              }}
-              onPointerUp={() => {
-                dragStateRef.current.active = false;
-              }}
-              onPointerCancel={() => {
-                dragStateRef.current.active = false;
-              }}
-            />
+                onPointerMove={
+                  useThree
+                    ? undefined
+                    : (e) => {
+                        if (!dragStateRef.current.active) return;
+                        const dx = e.clientX - dragStateRef.current.lastX;
+                        const dy = e.clientY - dragStateRef.current.lastY;
+                        dragStateRef.current.lastX = e.clientX;
+                        dragStateRef.current.lastY = e.clientY;
+                        orbitRef.current = {
+                          yaw: orbitRef.current.yaw + dx * 0.012,
+                          pitch: Math.max(-1.25, Math.min(1.25, orbitRef.current.pitch + dy * 0.012)),
+                        };
+                        paintStaticSnapshot();
+                      }
+                }
+                onPointerUp={
+                  useThree
+                    ? undefined
+                    : () => {
+                        dragStateRef.current.active = false;
+                      }
+                }
+                onPointerCancel={
+                  useThree
+                    ? undefined
+                    : () => {
+                        dragStateRef.current.active = false;
+                      }
+                }
+              />
+            )}
           </div>
 
           {/* Semantic Glyph Decode Strip */}

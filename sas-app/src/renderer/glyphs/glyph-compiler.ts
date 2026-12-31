@@ -52,41 +52,100 @@ export interface CompiledLabGlyph {
   transitionKind: 'bridge' | 'crossfade' | 'cut';
 }
 
+export type GrooveCollarType = 'circular_4_4' | 'trilobe_compound' | 'hex_syncopated';
+
+export interface BrowserGlyphTrackInput {
+  id: string;
+  sceneId: string;
+  pluginId: string;
+  name: string;
+  role?: string | null;
+  presetHint?: string;
+  noteCount?: number;
+  bars?: number;
+}
+
+export interface PublishedSceneGlyphRecipe {
+  id: string;
+  name: string;
+  camelotKey: string;
+  timeSig: string;
+  collar: GrooveCollarType;
+  energy: number;
+  sparseness: number;
+  intensity: number;
+  chords: CompiledChordSector[];
+  tracks: Array<{
+    role: GlyphRole;
+    patchWave: PatchWave;
+    patchHashNum: number;
+    density: number;
+  }>;
+}
+
+const CAMELOT_HUE_BY_CODE: Record<string, { hue: number; major: boolean }> = {
+  '1A': { hue: 102, major: false },
+  '2A': { hue: 136, major: false },
+  '3A': { hue: 168, major: false },
+  '4A': { hue: 192, major: false },
+  '5A': { hue: 214, major: false },
+  '6A': { hue: 242, major: false },
+  '7A': { hue: 274, major: false },
+  '8A': { hue: 308, major: false },
+  '9A': { hue: 342, major: false },
+  '10A': { hue: 18, major: false },
+  '11A': { hue: 46, major: false },
+  '12A': { hue: 74, major: false },
+  '1B': { hue: 108, major: true },
+  '2B': { hue: 142, major: true },
+  '3B': { hue: 174, major: true },
+  '4B': { hue: 198, major: true },
+  '5B': { hue: 220, major: true },
+  '6B': { hue: 248, major: true },
+  '7B': { hue: 280, major: true },
+  '8B': { hue: 314, major: true },
+  '9B': { hue: 348, major: true },
+  '10B': { hue: 24, major: true },
+  '11B': { hue: 52, major: true },
+  '12B': { hue: 80, major: true },
+};
+
 const CAMELOT_MAP: Record<string, { code: string; hue: number; major: boolean }> = {
-  'Ab:minor': { code: '1A', hue: 175, major: false },
-  'G#:minor': { code: '1A', hue: 175, major: false },
-  'B:major':  { code: '1B', hue: 175, major: true },
-  'Eb:minor': { code: '2A', hue: 148, major: false },
-  'D#:minor': { code: '2A', hue: 148, major: false },
-  'F#:major': { code: '2B', hue: 148, major: true },
-  'Gb:major': { code: '2B', hue: 148, major: true },
-  'Bb:minor': { code: '3A', hue: 120, major: false },
-  'A#:minor': { code: '3A', hue: 120, major: false },
-  'Db:major': { code: '3B', hue: 120, major: true },
-  'C#:major': { code: '3B', hue: 120, major: true },
+  'Ab:minor': { code: '1A', hue: 102, major: false },
+  'G#:minor': { code: '1A', hue: 102, major: false },
+  'B:major':  { code: '1B', hue: 108, major: true },
+  'Cb:major': { code: '1B', hue: 108, major: true },
+  'Eb:minor': { code: '2A', hue: 136, major: false },
+  'D#:minor': { code: '2A', hue: 136, major: false },
+  'F#:major': { code: '2B', hue: 142, major: true },
+  'Gb:major': { code: '2B', hue: 142, major: true },
+  'Bb:minor': { code: '3A', hue: 168, major: false },
+  'A#:minor': { code: '3A', hue: 168, major: false },
+  'Db:major': { code: '3B', hue: 174, major: true },
+  'C#:major': { code: '3B', hue: 174, major: true },
   'F:minor':  { code: '4A', hue: 192, major: false },
-  'Ab:major': { code: '4B', hue: 192, major: true },
-  'G#:major': { code: '4B', hue: 192, major: true },
-  'C:minor':  { code: '5A', hue: 212, major: false },
-  'Eb:major': { code: '5B', hue: 212, major: true },
-  'D#:major': { code: '5B', hue: 212, major: true },
-  'G:minor':  { code: '6A', hue: 238, major: false },
-  'Bb:major': { code: '6B', hue: 238, major: true },
-  'A#:major': { code: '6B', hue: 238, major: true },
-  'D:minor':  { code: '7A', hue: 268, major: false },
-  'F:major':  { code: '7B', hue: 268, major: true },
-  'A:minor':  { code: '8A', hue: 296, major: false },
-  'C:major':  { code: '8B', hue: 296, major: true },
-  'E:minor':  { code: '9A', hue: 326, major: false },
-  'G:major':  { code: '9B', hue: 326, major: true },
-  'B:minor':  { code: '10A', hue: 354, major: false },
-  'D:major':  { code: '10B', hue: 354, major: true },
-  'F#:minor': { code: '11A', hue: 26, major: false },
-  'Gb:minor': { code: '11A', hue: 26, major: false },
-  'A:major':  { code: '11B', hue: 26, major: true },
-  'Db:minor': { code: '12A', hue: 52, major: false },
-  'C#:minor': { code: '12A', hue: 52, major: false },
-  'E:major':  { code: '12B', hue: 52, major: true },
+  'Ab:major': { code: '4B', hue: 198, major: true },
+  'G#:major': { code: '4B', hue: 198, major: true },
+  'C:minor':  { code: '5A', hue: 214, major: false },
+  'Eb:major': { code: '5B', hue: 220, major: true },
+  'D#:major': { code: '5B', hue: 220, major: true },
+  'G:minor':  { code: '6A', hue: 242, major: false },
+  'Bb:major': { code: '6B', hue: 248, major: true },
+  'A#:major': { code: '6B', hue: 248, major: true },
+  'D:minor':  { code: '7A', hue: 274, major: false },
+  'F:major':  { code: '7B', hue: 280, major: true },
+  'A:minor':  { code: '8A', hue: 308, major: false },
+  'C:major':  { code: '8B', hue: 314, major: true },
+  'E:minor':  { code: '9A', hue: 342, major: false },
+  'G:major':  { code: '9B', hue: 348, major: true },
+  'B:minor':  { code: '10A', hue: 18, major: false },
+  'D:major':  { code: '10B', hue: 24, major: true },
+  'F#:minor': { code: '11A', hue: 46, major: false },
+  'Gb:minor': { code: '11A', hue: 46, major: false },
+  'A:major':  { code: '11B', hue: 52, major: true },
+  'Db:minor': { code: '12A', hue: 74, major: false },
+  'C#:minor': { code: '12A', hue: 74, major: false },
+  'E:major':  { code: '12B', hue: 80, major: true },
 };
 
 export function fnv1aHash(input: string): number {
@@ -112,7 +171,9 @@ export function resolveCamelotFromKey(tonic?: string | null, mode?: string | nul
   const h = fnv1aHash(fallbackSeed);
   const num = (h % 12) + 1;
   const major = (h & 1) === 1;
-  return { code: `${num}${major ? 'B' : 'A'}`, hue: (num * 30) % 360, major };
+  const code = `${num}${major ? 'B' : 'A'}`;
+  const info = CAMELOT_HUE_BY_CODE[code] ?? { hue: 192, major };
+  return { code, hue: info.hue, major: info.major };
 }
 
 export function parseMeterPillars(timeSignature?: string | null): {
@@ -141,10 +202,10 @@ function scoreChordTension(symbol: string): number {
 
 function inferGlyphRoleFromTrack(hint: string): GlyphRole {
   const s = hint.toLowerCase();
-  if (s.includes('kick') || s.includes('808') || s.includes('drum') || s.includes('kit')) return 'kick_core';
-  if (s.includes('hat') || s.includes('perc') || s.includes('snare') || s.includes('clap') || s.includes('shaker') || s.includes('cymbal') || s.includes('break')) return 'perc_orbit';
+  if (s.includes('hat') || s.includes('perc') || s.includes('snare') || s.includes('clap') || s.includes('shaker') || s.includes('cymbal') || s.includes('break') || s.includes('tom') || s.includes('rim')) return 'perc_orbit';
+  if (s.includes('kick') || s.includes('808') || s.includes('drum') || s.includes('kit') || s.includes('sampler')) return 'kick_core';
   if (s.includes('bass') || s.includes('sub') || s.includes('303')) return 'bass_coil';
-  if (s.includes('lead') || s.includes('arp') || s.includes('pluck') || s.includes('solo') || s.includes('bell')) return 'lead_crown';
+  if (s.includes('lead') || s.includes('arp') || s.includes('pluck') || s.includes('solo') || s.includes('bell') || s.includes('keys')) return 'lead_crown';
   return 'pad_halo';
 }
 
@@ -170,7 +231,8 @@ export function compileLabSceneGlyph(
   midiTracks: LoopTrack[] = [],
   audioTracks: AudioTrack[] = [],
   allScenes: Scene[] = [],
-  sampleHints: GlyphSampleHint[] = []
+  sampleHints: GlyphSampleHint[] = [],
+  browserTracks: BrowserGlyphTrackInput[] = []
 ): CompiledLabGlyph {
   const isTransition = scene.sceneType === 'transition';
   const tonic = scene.chordProgression?.key?.tonic ?? null;
@@ -206,6 +268,7 @@ export function compileLabSceneGlyph(
   const sceneMidi = midiTracks.filter((t) => t.sceneId === scene.id || (!t.sceneId && !t.transitionId));
   const sceneAudio = audioTracks.filter((a) => a.sceneId === scene.id);
   const sceneSamples = sampleHints.filter((s) => !s.sceneId || s.sceneId === scene.id);
+  const sceneBrowserTracks = browserTracks.filter((bt) => bt.sceneId === scene.id);
 
   const buckets = new Map<GlyphRole, { hints: string[]; densities: number[]; velocities: number[] }>();
 
@@ -246,6 +309,26 @@ export function compileLabSceneGlyph(
     buckets.set(role, b);
   }
 
+  for (const bt of sceneBrowserTracks) {
+    const combinedHint = `${bt.pluginId} ${bt.role ?? ''} ${bt.name} ${bt.presetHint ?? ''}`;
+    let role = inferGlyphRoleFromTrack(combinedHint);
+    if (role === 'kick_core' && buckets.has('kick_core') && !buckets.has('perc_orbit')) {
+      role = 'perc_orbit';
+    } else if (role === 'pad_halo' && buckets.has('pad_halo') && !buckets.has('lead_crown')) {
+      role = 'lead_crown';
+    } else if (role === 'lead_crown' && buckets.has('lead_crown') && !buckets.has('bass_coil')) {
+      role = 'bass_coil';
+    }
+    const noteDensity = typeof bt.noteCount === 'number'
+      ? Math.max(0.25, Math.min(0.95, 0.28 + Math.min(1, bt.noteCount / (Math.max(1, bt.bars || scene.bars || 4) * 8)) * 0.65))
+      : 0.58;
+    const b = buckets.get(role) ?? { hints: [], densities: [], velocities: [] };
+    b.hints.push(bt.presetHint || bt.role || bt.name || bt.pluginId || 'synth');
+    b.densities.push(noteDensity);
+    b.velocities.push(0.68);
+    buckets.set(role, b);
+  }
+
   const parts: CompiledGlyphPart[] = [];
   let sumDensity = 0;
   let sumVelocity = 0;
@@ -272,7 +355,7 @@ export function compileLabSceneGlyph(
     });
   }
 
-  const totalTracks = sceneMidi.length + sceneAudio.length + sceneSamples.length;
+  const totalTracks = sceneMidi.length + sceneAudio.length + sceneSamples.length + sceneBrowserTracks.length;
   const meanDensity = parts.length > 0 ? sumDensity / parts.length : 0.25;
   const meanVel = parts.length > 0 ? sumVelocity / parts.length : 0.35;
   const avgTension = chords.reduce((acc, c) => acc + c.tension, 0) / Math.max(1, chords.length);
@@ -317,4 +400,90 @@ export function compileLabSceneGlyph(
     energy,
     transitionKind,
   };
+}
+
+function normalizePublishedTimeSig(raw: string): string {
+  const s = (raw || '4/4').trim();
+  if (s === '4/4' || s === '3/4' || s === '6/8' || s === '5/4' || s === '7/8') return s;
+  if (s === '9/8' || s === '12/8' || s === '6/4') return '6/8';
+  if (s === '3/8' || s === '3/2') return '3/4';
+  if (s === '5/8') return '5/4';
+  if (s === '7/4') return '7/8';
+  return '4/4';
+}
+
+function inferPublishedCollar(timeSig: string, label: string): GrooveCollarType {
+  if (timeSig === '3/4' || timeSig === '6/8') return 'trilobe_compound';
+  if (/\b(funk|raggae|reggae|dub|syncop|break|broken|twist|shuffle)\b/i.test(label || '')) {
+    return 'hex_syncopated';
+  }
+  return 'circular_4_4';
+}
+
+/**
+ * Serializes a `CompiledLabGlyph` into the compact canonical recipe attached on `POST /v1/songs`
+ * (`X-Song-Glyphs`) so Minstrel renders the exact same 3D Glyph the artist composed in Lab.
+ */
+export function serializePublishedSceneGlyphRecipe(glyph: CompiledLabGlyph): PublishedSceneGlyphRecipe {
+  const timeSig = normalizePublishedTimeSig(glyph.timeSignature);
+  return {
+    id: glyph.sceneId,
+    name: glyph.label,
+    camelotKey: glyph.camelotCode,
+    timeSig,
+    collar: inferPublishedCollar(timeSig, glyph.label),
+    energy: Number(glyph.energy.toFixed(3)),
+    sparseness: Number(glyph.sparseness.toFixed(3)),
+    intensity: Number(glyph.intensity.toFixed(3)),
+    chords: glyph.chords.slice(0, 8).map((c) => ({
+      symbol: c.symbol,
+      tension: Number(c.tension.toFixed(2)),
+    })),
+    tracks: glyph.parts.slice(0, 5).map((p) => ({
+      role: p.role,
+      patchWave: p.patchWave,
+      patchHashNum: p.patchHash & 0xffff,
+      density: Number(p.density.toFixed(3)),
+    })),
+  };
+}
+
+/**
+ * Compiles a Web Lab `BrowserSceneRecord` + `BrowserGlyphTrackInput[]` using the exact same
+ * `compileLabSceneGlyph` rules as the live Web Lab UI.
+ */
+export function compileBrowserSceneRecordGlyph(
+  sceneId: string,
+  record: {
+    name?: string;
+    key?: { tonic: string; mode: string } | null;
+    chords?: readonly string[];
+    timeSignature?: string;
+    bars?: number;
+  } | undefined,
+  browserTracks: BrowserGlyphTrackInput[] = []
+): CompiledLabGlyph {
+  const sceneShape: Scene = {
+    id: sceneId,
+    name: record?.name || sceneId,
+    displayName: record?.name || sceneId,
+    position: 0,
+    color: '#3B82F6',
+    chordProgression: {
+      key: {
+        tonic: record?.key?.tonic || 'C',
+        mode: (record?.key?.mode as Scene['chordProgression']['key']['mode']) || 'major',
+      },
+      chords: [...(record?.chords ?? [])],
+      barsPerChord: 1,
+      locked: false,
+    },
+    bars: record?.bars || 4,
+    startBar: 0,
+    engineFolderId: null,
+    collapsed: false,
+    timeSignature: record?.timeSignature || '4/4',
+    createdAt: new Date(0),
+  };
+  return compileLabSceneGlyph(sceneShape, [], [], [sceneShape], [], browserTracks);
 }

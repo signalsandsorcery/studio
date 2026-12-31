@@ -5,7 +5,12 @@ import { createMasterLevelsStore } from '../../hooks/master-levels-store';
 import { SceneTab } from '../../components/SceneTab';
 import { VerticalSceneNavigator } from '../../components/VerticalSceneNavigator';
 import { AudioPriorityGlyphGovernor } from '../AudioPriorityScheduler';
-import { compileLabSceneGlyph } from '../glyph-compiler';
+import {
+  compileBrowserSceneRecordGlyph,
+  compileLabSceneGlyph,
+  resolveCamelotFromKey,
+  serializePublishedSceneGlyphRecipe,
+} from '../glyph-compiler';
 import {
   getCachedGlyphBadgeDataUrl,
   renderLabGlyph3DInspector,
@@ -152,6 +157,40 @@ describe('Studio Lab Composing Glyph System', () => {
       expect(trGlyph.kind).toBe('transition');
       expect(trGlyph.transitionKind).toBe('bridge');
       expect(trGlyph.hueDeg).not.toBe(trGlyph.secondaryHueDeg);
+    });
+
+    it('matches Minstrel Camelot hue wheel 1:1 and serializes Web Lab plugin tracks into publishable recipes', () => {
+      expect(resolveCamelotFromKey('Ab', 'minor').hue).toBe(102);
+      expect(resolveCamelotFromKey('Bb', 'minor').hue).toBe(168);
+      expect(resolveCamelotFromKey('F', 'minor').hue).toBe(192);
+      expect(resolveCamelotFromKey('D', 'minor').hue).toBe(274);
+      expect(resolveCamelotFromKey('B', 'minor').hue).toBe(18);
+      expect(resolveCamelotFromKey('F#', 'minor').hue).toBe(46);
+      expect(resolveCamelotFromKey('E', 'major').hue).toBe(80);
+
+      const glyph = compileBrowserSceneRecordGlyph(
+        'web-sc-1',
+        {
+          name: 'Simulacrum Pulse',
+          key: { tonic: 'D', mode: 'minor' },
+          chords: ['D:min7', 'D:min7', 'D:min7', 'D:min7', 'A:7alt', 'A:7alt', 'A:7alt', 'A:7alt'],
+          timeSignature: '4/4',
+          bars: 2,
+        },
+        [
+          { id: 'bt-1', sceneId: 'web-sc-1', pluginId: 'drum-kit', name: '808 Kit', role: 'drums', presetHint: '808 Sub Kit', noteCount: 16, bars: 2 },
+          { id: 'bt-2', sceneId: 'web-sc-1', pluginId: 'simulacrum', name: 'Acid Bass', role: 'bass', presetHint: '303 Acid Saw', noteCount: 12, bars: 2 },
+          { id: 'bt-3', sceneId: 'web-sc-1', pluginId: 'simulacrum', name: 'Glass Arp', role: 'lead', presetHint: 'FM Crystal Bell', noteCount: 20, bars: 2 },
+        ],
+      );
+
+      const recipe = serializePublishedSceneGlyphRecipe(glyph);
+      expect(recipe.camelotKey).toBe('7A');
+      expect(recipe.timeSig).toBe('4/4');
+      expect(recipe.chords.map((c) => c.symbol)).toEqual(['D:min7', 'A:7alt']);
+      expect(recipe.tracks.map((t) => t.role)).toEqual(['kick_core', 'bass_coil', 'lead_crown']);
+      expect(recipe.tracks.find((t) => t.role === 'bass_coil')?.patchWave).toBe('saw');
+      expect(recipe.tracks.find((t) => t.role === 'lead_crown')?.patchWave).toBe('fm');
     });
   });
 
