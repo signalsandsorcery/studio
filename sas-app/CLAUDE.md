@@ -121,6 +121,16 @@ Explicit parameter and return types on every function; no `any` (use `unknown` +
 domain types live next to their users (shared ones under `src/shared/types`). Fix any errors in the type and
 lint checks for your change.
 
+## UI text colors and tokens
+
+Follow [../docs/UI-STYLE-GUIDE.md](../docs/UI-STYLE-GUIDE.md) (skill `ui-style`) for every renderer, SDK, and panel component:
+**White** (`text-sas-text`) for titles, user-authored content, prompts, and technical/numeric values; **Grey** (`text-sas-muted`)
+for field labels, helper subtext, inactive tabs, and placeholders; **Brass** (`text-sas-brass` / `text-sas-accent`) for uppercase
+section kickers (`✦`), interactive actions, active selection, and warnings; **Green / Arcane Jade** (`text-sas-jade`) strictly for
+live, connected, currently-playing, and success states; **Danger Red** (`text-sas-danger`) for errors and destructive actions.
+Invert solid Brass/Jade button fills to dark ink (`text-sas-bg`), and never introduce raw Tailwind `text-white`, `text-gray-*`,
+`text-green-*`, `text-emerald-*`, `text-amber-*`, or `text-red-*` classes.
+
 ## Logs and native modules
 
 Main process logs live at `<userData>/logs/main.log` (`output.log` only if you redirect
