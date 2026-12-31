@@ -146,7 +146,7 @@ export function analyzeBassVoices(
   bars: number,
   timeSignature?: string,
 ): BassVoiceBucket[] {
-  const buckets = splitBassLine(notes);
+  const buckets = splitBassLine(notes, timeSignature);
   return extractVarietyVoice(buckets, notes, bars, timeSignature);
 }
 

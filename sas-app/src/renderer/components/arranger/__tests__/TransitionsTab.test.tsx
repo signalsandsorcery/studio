@@ -107,4 +107,144 @@ describe('the Transitions tab', () => {
     await open('other');
     expect(screen.queryByTestId('transition-pair')).toBeNull();
   });
+
+  it('blocks nested Publish to Minstrel until at least one transition is selected, while keeping Export enabled', async () => {
+    const onPublish = jest.fn();
+    const onExport = jest.fn();
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: null })] };
+    render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport onPublish={onPublish} onExport={onExport} />);
+    await act(async () => undefined);
+
+    expect(screen.getByTestId('publish-blocked-reason').textContent).toContain('select at least 1 transition');
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-export').disabled).toBe(false);
+    await click(screen.getByTestId('arrangement-export'));
+    expect(onExport).toHaveBeenCalledTimes(1);
+
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: 't1' })] };
+    await act(async () => changed());
+    expect(screen.queryByTestId('publish-blocked-reason')).toBeNull();
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(false);
+    await click(screen.getByTestId('arrangement-publish'));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles preview/stop without refetching and allows only one active preview at a time', async () => {
+    const playingSet = new WeakSet<HTMLMediaElement>();
+    const originalPaused = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'paused');
+    Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
+      configurable: true,
+      get(this: HTMLMediaElement) { return !playingSet.has(this); },
+    });
+    const playSpy = jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      playingSet.add(this);
+      return Promise.resolve();
+    });
+    const pauseSpy = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+      playingSet.delete(this);
+    });
+    let fakeNow = 10_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    try {
+      await open();
+      const [firstBtn, secondBtn] = within(row('B to A')).getAllByTestId('transition-listen');
+      await click(firstBtn);
+      expect(api.sound).toHaveBeenCalledTimes(1);
+      expect(api.sound).toHaveBeenCalledWith('t1');
+      expect(firstBtn.textContent).toContain('Stop');
+      expect(playSpy).toHaveBeenCalledTimes(1);
+
+      // Immediate duplicate tap (Android Chrome ghost click) must NOT stop playback.
+      fakeNow += 50;
+      await click(firstBtn);
+      expect(pauseSpy).toHaveBeenCalledTimes(0);
+      expect(firstBtn.textContent).toContain('Stop');
+
+      // Intentional stop after the debounce window pauses cleanly.
+      fakeNow += 400;
+      await click(firstBtn);
+      expect(pauseSpy).toHaveBeenCalledTimes(1);
+      expect(firstBtn.textContent).toContain('Preview');
+      expect(api.sound).toHaveBeenCalledTimes(1);
+
+      await click(firstBtn);
+      expect(api.sound).toHaveBeenCalledTimes(1);
+      expect(playSpy).toHaveBeenCalledTimes(2);
+      expect(firstBtn.textContent).toContain('Stop');
+
+      const pauseCountBeforeSecond = pauseSpy.mock.calls.length;
+      await click(secondBtn);
+      expect(api.sound).toHaveBeenCalledWith('t2');
+      expect(pauseSpy.mock.calls.length).toBeGreaterThan(pauseCountBeforeSecond);
+      expect(firstBtn.textContent).toContain('Preview');
+      expect(secondBtn.textContent).toContain('Stop');
+    } finally {
+      nowSpy.mockRestore();
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+      if (originalPaused) Object.defineProperty(HTMLMediaElement.prototype, 'paused', originalPaused);
+    }
+  });
+
+  it('regenerates a specific take with its type and valid bars and hints to preview the new take', async () => {
+    list = {
+      ...list,
+      pairs: [pair('b>a', {
+        inSong: 0,
+        bars: [1, 2],
+        made: [
+          { id: 't1', type: 'riser', bars: 1 },
+          { id: 't2', type: 'breakdown', bars: 4 },
+        ],
+        chosen: 't1',
+      })],
+    };
+    api.make.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        list: {
+          ...list,
+          pairs: [pair('b>a', {
+            inSong: 0,
+            bars: [1, 2],
+            made: [
+              { id: 't1', type: 'riser', bars: 1 },
+              { id: 't2', type: 'breakdown', bars: 4 },
+              { id: 't3', type: 'riser', bars: 1 },
+            ],
+            chosen: 't3',
+          })],
+        },
+        made: [{ pair: 'b>a', option: 't3' }],
+      },
+    });
+    api.list.mockResolvedValueOnce({ ok: true, data: list }).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...list,
+        pairs: [pair('b>a', {
+          inSong: 0,
+          bars: [1, 2],
+          made: [
+            { id: 't1', type: 'riser', bars: 1 },
+            { id: 't2', type: 'breakdown', bars: 4 },
+            { id: 't3', type: 'riser', bars: 1 },
+          ],
+          chosen: 't3',
+        })],
+      },
+    });
+
+    await open();
+    const regenButtons = within(row('B to A')).getAllByTestId('transition-regenerate');
+    await click(regenButtons[0]);
+    expect(api.make).toHaveBeenCalledWith([{ pair: 'b>a', type: 'riser', bars: 1 }]);
+    expect(within(row('B to A')).getByTestId('transition-fresh-hint').textContent).toContain('Preview');
+    expect(within(row('B to A')).getAllByTestId('transition-selected-badge')).toHaveLength(1);
+
+    // 4 bars no longer fits [1, 2], so bars is omitted on regenerate.
+    api.make.mockResolvedValueOnce({ ok: true, data: { list, made: [] } });
+    await click(within(row('B to A')).getAllByTestId('transition-regenerate')[1]);
+    expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown' }]);
+  });
 });

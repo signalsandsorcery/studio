@@ -101,9 +101,10 @@ describe('DEFAULT_SYSTEM_PROMPT — S&S domain vocabulary', () => {
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/dsl_sound_history/);
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/dsl_sound_restore/);
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/scene_set_bars/);
-    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/recording_start/);
+    expect(DEFAULT_SYSTEM_PROMPT).not.toMatch(/recording_start/);
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/sas_split_stems/);
-    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/ableton_export_scene/);
+    expect(DEFAULT_SYSTEM_PROMPT).not.toMatch(/ableton_export_scene/);
+    expect(DEFAULT_SYSTEM_PROMPT).not.toMatch(/user_sample_import/);
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/compose_contract/);
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/add_instrument/);
   });

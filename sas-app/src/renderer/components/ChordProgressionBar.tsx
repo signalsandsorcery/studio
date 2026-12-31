@@ -87,6 +87,8 @@ export interface ChordProgressionBarProps {
   onChordChange?: (barIndex: number, newChord: string, beatRange?: [number, number]) => void;
   /** Scene length in bars — controls how many rows the grid renders. Defaults to 4. */
   bars?: 2 | 4 | 8 | 16;
+  /** When true, omit the read-only `Bars:` readout in the header (e.g. when an editable selector sits directly above). */
+  hideBarsReadout?: boolean;
   /**
    * The scene's time signature (Migration 078). Sets the cells-per-bar of the
    * grid (= the numerator: 3 cells for 3/4, 6 for 6/8) and the preview
@@ -120,6 +122,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   isGenerating = false,
   onChordChange,
   bars = 4,
+  hideBarsReadout = false,
   timeSignature = DEFAULT_TIME_SIGNATURE,
   livePlaybackBarIndex = null,
 }) => {
@@ -415,6 +418,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Remove all tracks to unlock' : 'Generate new key and chords')}
+                aria-label={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Key locked — remove all tracks to unlock' : 'Generate new key and chords')}
               >
                 <RefreshIcon className="w-3 h-3" />
               </button>
@@ -434,6 +438,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Remove all tracks to unlock' : 'Generate new chords (keep key)')}
+                aria-label={isGenerating ? 'Wait for generation to complete' : (progression.locked ? 'Chords locked — remove all tracks to unlock' : 'Generate new chords (keep key)')}
               >
                 <RefreshIcon className="w-3 h-3" />
               </button>
@@ -489,7 +494,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
               length. The editable control is the Bars selector in
               LoopWorkstation; this just reflects the real value so the contract
               panel never disagrees with it (previously a hardcoded "4" stub). */}
-          {tempo !== undefined && (
+          {!hideBarsReadout && tempo !== undefined && (
             <div className="flex items-center gap-1">
               <span className="text-sas-muted text-xs uppercase tracking-wide">Bars:</span>
               <span className="text-xs text-sas-text" data-testid="contract-bars-display">{bars}</span>

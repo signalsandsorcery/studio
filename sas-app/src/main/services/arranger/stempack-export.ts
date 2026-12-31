@@ -85,6 +85,7 @@ export const STEMPACK_ROLE_OF_PANEL: Readonly<Record<string, StempackRole>> = {
   '@signalsandsorcery/ensemble-generator': 'harmony',
   '@signalsandsorcery/instrument-generator': 'harmony',
   '@signalsandsorcery/loops': 'x-loops',
+  '@signalsandsorcery/prompt2audio': 'x-prompt2audio',
   '@signalsandsorcery/stems': 'x-stems',
   '@signalsandsorcery/mix-assets': 'fx',
   '@signalsandsorcery/recorder': 'x-recording',

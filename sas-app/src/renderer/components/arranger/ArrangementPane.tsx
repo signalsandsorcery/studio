@@ -18,6 +18,7 @@ import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, type Op
 import { ArrangerTimeline, saveToLibraryOps, type ArrangerEditState, type ArrangerTheme, type ArrangerTimelineHandle } from '@signalsandsorcery/arranger-ui';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { useDeck } from '../../contexts/DeckContext';
 import { ArrangementExportDialog } from './ArrangementExportDialog';
 import { SongPublishDialog } from './SongPublishDialog';
@@ -44,6 +45,8 @@ import { ArcaneSpinner } from '../ArcaneSpinner';
 
 export interface ArrangementPaneProps {
   boundProjectId: string | null;
+  /** True while BindingContext is still hydrating the initial project on reload. */
+  projectLoading?: boolean;
   /** The optional cloud arranger (S-065 replaces it); rendered under the Cloud tab. */
   cloudPanel?: React.ReactNode;
   /** Arrange mode on/off (the page sizes its rows from it). */
@@ -53,6 +56,8 @@ export interface ArrangementPaneProps {
   /** S-095: the arranger row is needed (arrangement playback started): reopen it when folded. */
   onShowArranger?(): void;
   expandButton?: React.ReactNode;
+  /** External request (e.g. mobile top bar) to switch the active arranger tab. */
+  tabRequest?: { tab: 'arrangement' | 'transitions'; seq: number } | null;
 }
 
 /** The app palette (tailwind sas-* tokens) over the editor's default theme. */
@@ -105,7 +110,8 @@ function newId(): string {
 
 type Editing = { kind: 'library'; value: string; instanceId?: string } | null;
 
-export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton }) => {
+export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId, projectLoading = false, cloudPanel, onModeChange, onShowComposer, onShowArranger, expandButton, tabRequest }) => {
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const editor = useArrangementEditor(boundProjectId);
   // S-255 (Steve, D-104): a freeze operation blocks Play from its first track to its last.
   const freezeOperation = useFreezeOperationState();
@@ -128,6 +134,18 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const deck = useDeck();
   const { view } = editor;
   const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics' | 'transitions'>('arrangement');
+  useEffect(() => {
+    if (tabRequest) setTab(tabRequest.tab);
+  }, [tabRequest?.seq]);
+  const stopScenePlayback = useCallback((): void => {
+    void Promise.resolve(deck.stopAllDecks?.())
+      .then(() => window.electronAPI?.deck?.stopAll?.())
+      .then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+  }, [deck]);
+  // Stop Scene playback whenever switching to the Transitions view so previews & generation run cleanly.
+  useEffect(() => {
+    if (tab === 'transitions') stopScenePlayback();
+  }, [tab, stopScenePlayback]);
   const [selection, setSelection] = useState<string[]>([]);
   // S-390: ui_view_state reads the arranger selection (presence) through the command layer.
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });
@@ -139,7 +157,8 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const songPublishing = usePublishing();
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
   const closePublishing = useCallback((): void => setPublishingSong(null), []);
-  const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number } | null>(null);
+  const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number; song?: boolean } | null>(null);
+  const [transitionsSummary, setTransitionsSummary] = useState<{ pairs: number; chosen: number; busy: boolean }>({ pairs: 0, chosen: 0, busy: false });
 
   const arrangeMode = !!view?.arrangeMode;
   useEffect(() => onModeChange?.(arrangeMode), [arrangeMode, onModeChange]);
@@ -250,7 +269,164 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const stems = view?.stemCounts;
   const total = doc ? orderedInstances(doc).length : 0;
 
+  // The menu's "Export Song for the Player…", from any view: the same dialog, with the song ticked.
+  const exportSong = (): void => {
+    if (exporting) return;
+    const missing = boundProjectId === null ? 'Open a project first.'
+      : !view ? 'The song is still being opened. Try again in a moment.'
+        : !doc || total === 0 ? 'The arrangement is empty. Add a scene to it in the Arranger, then export the song.' : null;
+    if (boundProjectId !== null) onShowArranger?.();
+    if (missing) window.showToast?.({ type: 'info', title: 'There is no song to export yet', message: missing, duration: 8000 });
+    else setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0, song: true });
+  };
+  const onExportSong = useRef(exportSong);
+  onExportSong.current = exportSong;
+  useEffect(() => window.electronAPI?.fileMenu?.onExportSong?.(() => onExportSong.current()), []);
+
   const btn = 'px-2 py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 disabled:hover:border-sas-border';
+
+  if (isBrowserMode) {
+    const canOut = Boolean(doc && total > 0);
+    const canPublish = Boolean(canOut && !transitionsSummary.busy && transitionsSummary.pairs > 0 && transitionsSummary.chosen > 0);
+    return (
+      <div
+        className="flex flex-col h-full min-h-0 bg-sas-bg border-t border-sas-border outline-none"
+        data-testid="arrangement-pane"
+        data-own-shortcuts="arrangement"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div
+          className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0"
+          data-testid="arrangement-header"
+        >
+          {onShowComposer && (
+            <button
+              type="button"
+              data-testid="transitions-back-compose"
+              onClick={onShowComposer}
+              className="sm:hidden min-h-[36px] px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent whitespace-nowrap"
+            >
+              ← Compose
+            </button>
+          )}
+          <span className="text-[11px] font-mono uppercase tracking-wider text-sas-accent px-1 whitespace-nowrap">
+            {narrow ? 'Transitions' : 'Transitions & Minstrel'}
+          </span>
+          <span className="hidden md:inline text-[11px] text-sas-muted truncate">
+            Scenes play in order · Full timeline Arranger in Desktop Lab
+          </span>
+          <div className="ml-auto flex items-center gap-1.5 flex-shrink-0">
+            {!narrow && songPublishing && (
+              <button
+                type="button"
+                className="min-h-[36px] sm:min-h-0 px-2.5 py-1 sm:py-0.5 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                data-testid="arrangement-publish"
+                disabled={!canPublish}
+                title={
+                  !canOut
+                    ? 'Create scenes with tracks above first, then publish to Minstrel'
+                    : transitionsSummary.pairs === 0
+                      ? 'Add at least 2 scenes before generating transitions and publishing'
+                      : transitionsSummary.chosen === 0
+                        ? 'Generate and select at least 1 transition to publish to Minstrel'
+                        : 'Publish interactive .sasplay song to Minstrel and get its share link'
+                }
+                onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
+              >
+                Publish to Minstrel…
+              </button>
+            )}
+            {!narrow && (
+              <button
+                type="button"
+                className="min-h-[36px] sm:min-h-0 px-2 py-1 sm:py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap"
+                data-testid="arrangement-export"
+                disabled={!canOut || transitionsSummary.busy}
+                title={
+                  !canOut
+                    ? 'Create scenes with tracks above first, then export .sasplay for Minstrel'
+                    : 'Export a playable .sasplay song (or WAVs) for Minstrel'
+                }
+                onClick={(): void =>
+                  setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+                }
+              >
+                Export .sasplay…
+              </button>
+            )}
+            {expandButton && (
+              <span className={onShowComposer ? 'hidden sm:inline-flex' : 'inline-flex'}>
+                {expandButton}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {exporting && (
+          <ArrangementExportDialog
+            arrangementId={exporting.id}
+            arrangementName={exporting.name}
+            staleStems={0}
+            withSong={exporting.song}
+            projectClosed={exporting.projectId !== boundProjectId}
+            onClose={(): void => setExporting(null)}
+          />
+        )}
+        {publishingSong && songPublishing && (
+          <SongPublishDialog
+            publishing={songPublishing}
+            arrangementName={publishingSong.name}
+            projectClosed={publishingSong.projectId !== boundProjectId}
+            onClose={closePublishing}
+          />
+        )}
+
+        <div className="flex-1 min-h-0 flex flex-col">
+          {!boundProjectId ? (
+            projectLoading
+              ? <Empty text="Loading project…" />
+              : <Empty text="Open a project to generate transitions and publish to Minstrel." />
+          ) : !view ? (
+            editor.unavailable ? (
+              <Empty text="Transitions are unavailable right now.">
+                <button className="px-3 py-1 rounded bg-sas-accent text-sas-bg text-[12px]" data-testid="arrangement-retry" onClick={(): void => editor.retry()}>
+                  Retry
+                </button>
+              </Empty>
+            ) : (
+              <Empty text="Loading…" />
+            )
+          ) : !doc || total === 0 ? (
+            <Empty text="Create scenes with tracks above, then generate transitions and publish to Minstrel." />
+          ) : sceneTransitions ? (
+            <TransitionsTab
+              transitions={sceneTransitions}
+              boundProjectId={boundProjectId}
+              arrangement={doc}
+              onSummaryChange={setTransitionsSummary}
+              onStopScenePlayback={stopScenePlayback}
+              onShowComposer={onShowComposer}
+              canExport={narrow ? canOut : undefined}
+              onPublish={
+                narrow && songPublishing
+                  ? (): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })
+                  : undefined
+              }
+              onExport={
+                narrow
+                  ? (): void =>
+                      setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: 0, song: true })
+                  : undefined
+              }
+            />
+          ) : (
+            <Empty text="Generate transitions in Web Lab, then publish or export .sasplay for Minstrel." />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const matchLevels = <KickLevelsControl disabled={!doc} onApplied={(): void => void editor.reload()} />;
   const songOut = (
@@ -266,12 +442,16 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           Export…
         </button>
       )}
-      {arrangeMode && songPublishing && (
+      {songPublishing && (
         <button
           className={btn}
           data-testid="arrangement-publish"
           disabled={!doc || total === 0}
-          title="Put the song on the music site and get its link"
+          title={
+            !doc || total === 0
+              ? 'Add scenes to the Arrangement timeline first, then publish to Minstrel'
+              : 'Publish interactive .sasplay song to Minstrel and get its share link'
+          }
           onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
         >
           Publish…
@@ -288,14 +468,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
-      <div className="flex items-center gap-2 h-9 px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
         <div className="flex rounded overflow-hidden border border-sas-border flex-shrink-0">
           {(['arrangement', ...(sceneTransitions ? ['transitions' as const] : []), 'cloud', 'lyrics'] as const).map((t) => (
             <button
               key={t}
               data-testid={`arrangement-tab-${t}`}
               onClick={(): void => setTab(t)}
-              className={`px-2 py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
+              className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
             >
               {{ arrangement: 'Arrangement', transitions: 'Transitions', cloud: 'Cloud', lyrics: 'Lyrics' }[t]}
             </button>
@@ -465,7 +645,12 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             </div>
           </>
         )}
-        {tab !== 'arrangement' && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
+        {tab !== 'arrangement' && (
+          <div className="ml-auto flex items-center gap-1 flex-shrink-0">
+            {tab === 'transitions' && songOut}
+            {expandButton}
+          </div>
+        )}
       </div>
 
       {editor.saving && (
@@ -524,6 +709,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           arrangementId={exporting.id}
           arrangementName={exporting.name}
           staleStems={exporting.stale}
+          withSong={exporting.song}
           projectClosed={exporting.projectId !== boundProjectId}
           onClose={(): void => setExporting(null)}
         />
@@ -623,7 +809,13 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           {finger && <FingerTools edit={edit} run={(action): void => timeline.current?.run(action)} onAdd={(): void => setAdding(true)} />}
           </div>
         )}
-        {view && doc && total === 0 && <div className="px-3 py-1 text-[11px] text-sas-muted">{finger ? 'Press Add to put a scene on the timeline.' : 'Drag a scene from the palette onto the timeline.'}</div>}
+        {view && doc && total === 0 && (
+          <div className="px-3 py-1 text-[11px] text-sas-muted">
+            {finger
+              ? 'Press Add to add scenes to your arrangement, optionally generate Transitions, then Publish or Export for Minstrel.'
+              : 'Drag a scene from the palette onto the timeline, optionally generate Transitions, then Publish or Export for Minstrel.'}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -44,7 +44,7 @@ test('Settings and Switch Project offer no plug-in install, sample backup or pac
   await page.getByRole('button', { name: 'Close', exact: true }).first().click();
 
   await page.getByTitle('Project options').click();
-  await page.getByRole('button', { name: 'Switch Project...' }).click();
+  await page.getByTestId('project-menu-open').click();
   await expect(page.getByText('Select a different project to open.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Install sample packs/ })).toHaveCount(0);
 });

@@ -165,7 +165,9 @@ export async function getWavFrameCount(filePath: string): Promise<number> {
 // Connection pool for audio generation requests
 const httpAgent = new Agent({
   connections: 10,
-  pipelining: 1
+  pipelining: 1,
+  headersTimeout: 360_000,
+  bodyTimeout: 360_000,
 });
 
 /**
@@ -192,8 +194,9 @@ export async function generateAudioTexture(
     description: request.description,
   });
 
+  const timeoutMs = request.generation === 'song' ? 340_000 : 120_000;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2 * 60 * 1000); // 2 min timeout
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const stopped = generationSignal();
 
   const startTime = Date.now();
@@ -663,6 +666,22 @@ export async function generateAndSaveAudioTexture(
     );
 
     console.log('[AudioTexture] Raw audio saved:', rawFilePath);
+
+    // Lyria 4 songs return full authored tracks (45s–5min); skip 30s chunk splicing.
+    if (request.generation === 'song') {
+      return {
+        success: true,
+        rawFilePath,
+        processedFilePath: rawFilePath,
+        fileName: path.basename(rawFilePath),
+        audio_usage_info: response.audio_usage_info,
+        generation: 'song',
+        model: response.model ?? null,
+        songPlan: response.song_plan ?? null,
+        promptUsed: response.prompt_used,
+        durationSeconds: response.measured_seconds ?? response.requested_seconds ?? response.duration_seconds,
+      };
+    }
 
     // Determine processed output path
     let processedDir: string;

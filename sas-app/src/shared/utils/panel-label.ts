@@ -17,6 +17,7 @@ const KNOWN_PANELS: Record<string, string> = {
   '@signalsandsorcery/ensemble-generator': 'Ensemble',
   '@signalsandsorcery/instrument-generator': 'Instruments',
   '@signalsandsorcery/loops': 'Loops',
+  '@signalsandsorcery/prompt2audio': 'Prompt to Audio',
   '@signalsandsorcery/stems': 'Stems',
   '@signalsandsorcery/mix-assets': 'Mix Assets',
   '@signalsandsorcery/recorder': 'Recordings',

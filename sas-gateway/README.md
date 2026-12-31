@@ -13,6 +13,8 @@ FastAPI backend behind the Signals & Sorcery desktop app and its hosted arranger
 
 It runs on Fly.io as two process groups (`app`, `worker`) from one image, with Postgres and a Tigris bucket, and is the same instance the desktop app points at by default.
 
+> **Hosted vs. self-hosted routes:** Cloud interactive-music endpoints such as `POST /v1/lyria/transitions` and `POST /v1/songs` are served by the hosted Signals & Sorcery gateway (`sas-platform`) and are not included in this repository's self-hosted route set.
+
 > **First time here?** Skip to **[Local quick start](#local-quick-start)** — five commands, five minutes.
 
 ---

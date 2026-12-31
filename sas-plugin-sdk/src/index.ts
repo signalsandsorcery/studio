@@ -155,6 +155,7 @@ export type {
   // Per-file importSamples outcome (since SDK 3.18.0)
   PluginImportedSample,
   PluginSampleTrackInfo,
+  PluginAudioUsageInfo,
   PluginAudioTextureRequest,
   PluginAudioTextureResult,
   PluginCuePoints,
@@ -534,3 +535,40 @@ export {
   type ParsedTimeSignature,
   type MeterFamily,
 } from './utils/time-signature';
+
+// Conditional & probabilistic performance primitives. Since 3.25.0.
+export {
+  shouldTriggerNote,
+  evaluateNotesForPass,
+  type NoteTriggerMode,
+  type PerformanceCycleCondition,
+  type PassEvaluationContext,
+} from './utils/performance-conditions';
+
+// Vertical intensity layering helpers. Since 3.25.0.
+export {
+  INTENSITY_BANDS,
+  intensityBandGain,
+  type IntensityBand,
+  type IntensityBandName,
+} from './utils/intensity-band';
+
+// Non-rectangular clip boundary helpers. Since 3.25.0.
+export {
+  splitClipBoundaries,
+  clampNotesWithBoundary,
+  type ClipBoundaryRole,
+  type ClipBoundaryWindow,
+  type PartitionedClipNotes,
+} from './utils/clip-boundaries';
+
+// Pure per-bar chord/scale harmonic validation helpers. Since 3.25.0.
+export {
+  parseChordPitchClasses,
+  parseKeyScalePitchClasses,
+  validateNotesAgainstHarmony,
+  snapOutOfScaleNotes,
+  type HarmonicValidationOptions,
+  type HarmonicNoteViolation,
+  type HarmonicValidationReport,
+} from './utils/harmonic-validation';

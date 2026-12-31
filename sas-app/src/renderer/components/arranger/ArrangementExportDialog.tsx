@@ -3,7 +3,7 @@
  *
  *   form     Mix · Master (Streaming / Loud / Custom target + ceiling, bit
  *            depth, delivery rate) · panel stems · editable pre-bus stems ·
- *            destination folder
+ *            the song for the player (.sasplay) · destination folder
  *   running  the job's progress + Cancel
  *   done     the loudness report (in / out LUFS-I, LRA, true peak, PLR, gain
  *            reduction), warnings in plain words, the stems null test, the
@@ -71,13 +71,15 @@ export interface ArrangementExportDialogProps {
   arrangementName: string;
   /** Layer stems that are out of date (they render first). */
   staleStems: number;
+  /** Asked for the song for the player: its box is ticked. */
+  withSong?: boolean;
   /** Another project is open now: a running export is still followed and its end told, but no other one starts here. */
   projectClosed?: boolean;
   onClose(): void;
 }
 
-export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, projectClosed = false, onClose }) => {
-  const [form, setForm] = useState<ExportForm>(() => ({ ...DEFAULT_FORM, ...loadSavedForm() }));
+export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, withSong = false, projectClosed = false, onClose }) => {
+  const [form, setForm] = useState<ExportForm>(() => ({ ...DEFAULT_FORM, ...loadSavedForm(), ...(withSong ? { song: true } : {}) }));
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -252,6 +254,10 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
               </label>}
+              <label className={check} title="One file with the whole song, its sections and its chosen transitions, playable in Minstrel">
+                <input type="checkbox" data-testid="export-song" checked={form.song} onChange={(e): void => set('song', e.target.checked)} />
+                Song for the player (.sasplay)
+              </label>
             </div>
 
             {form.master && (

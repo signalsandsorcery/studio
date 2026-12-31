@@ -1,6 +1,6 @@
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 
-test('Web Clerk can be dismissed and retried, then opens projects even when a sign-in event is missed', async ({ webContext, webLabUrl }) => {
+test('Web Clerk can be dismissed and retried, then shows the song again even when a sign-in event is missed', async ({ webContext, webLabUrl }) => {
   const page = await webContext.newPage();
   const origin = new URL(webLabUrl).origin;
   await page.route('**/*', route => {
@@ -41,14 +41,17 @@ test('Web Clerk can be dismissed and retried, then opens projects even when a si
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto(webLabUrl + '#/workstation');
-  const signIn = page.getByTestId('signup-gate-primary');
+  const signIn = page.getByRole('button', { name: 'Sign up / Sign in' });
   await signIn.click({ timeout: 8000 });
   await page.getByText('Dismiss Clerk').click();
   await expect(page.getByText('Waiting for browser login...')).toHaveCount(0, { timeout: 2000 });
   await signIn.click();
   await expect(page.locator('dialog')).toHaveCSS('background-color', 'rgb(12, 16, 22)');
+  const loaded = page.waitForEvent('load');
   await page.getByText('Finish Clerk').click();
-  await expect(page.getByTestId('project-binding-modal')).toBeVisible({ timeout: 7000 });
+  await loaded;
+  await expect(page.getByTestId('contract-description-input')).toBeVisible({ timeout: 7000 });
+  await expect(page.getByTestId('project-binding-modal')).toHaveCount(0);
   await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
   await expect(page).toHaveURL(/#\/workstation$/);
 });
@@ -69,7 +72,7 @@ test('Web sign-in falls back to a new tab without claiming the pop-up was blocke
   });
   const page = await webContext.newPage();
   await page.goto(webLabUrl + '#/workstation');
-  const signIn = page.getByTestId('signup-gate-primary');
+  const signIn = page.getByRole('button', { name: 'Sign up / Sign in' });
   await expect(signIn).toBeVisible({ timeout: 8000 });
 
   const opened = webContext.waitForEvent('page');
@@ -113,7 +116,7 @@ test('Copy login link puts the sign-in address on the clipboard, and says so whe
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto(webLabUrl + '#/workstation');
-  const signIn = page.getByTestId('signup-gate-primary');
+  const signIn = page.getByRole('button', { name: 'Sign up / Sign in' });
   await expect(signIn).toBeVisible({ timeout: 8000 });
   stalled = true;
   await signIn.click();
@@ -156,8 +159,8 @@ test('A sign-in service that does not answer leaves words on the page, not a bla
   await expect(slow).toContainText('waiting for the sign-in service');
   await expect(slow.getByRole('button', { name: 'Reload' })).toBeVisible();
   // No project is opened before Studio knows whose it is.
-  await expect(page.getByTestId('signup-gate-primary')).toHaveCount(0);
+  await expect(page.getByTestId('contract-description-input')).toHaveCount(0);
   answer();
-  await expect(page.getByTestId('signup-gate-primary')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByTestId('contract-description-input')).toBeVisible({ timeout: 8000 });
   await expect(slow).toHaveCount(0);
 });

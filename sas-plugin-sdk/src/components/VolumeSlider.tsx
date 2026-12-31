@@ -75,6 +75,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
   // Local state for immediate visual feedback
   const [localValue, setLocalValue] = useState(value);
   const [isDragging, setIsDragging] = useState(false);
+  const changedDuringDragRef = useRef(false);
 
   // Sync local value with prop when not dragging
   useEffect(() => {
@@ -88,6 +89,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      changedDuringDragRef.current = true;
       const newValue = parseFloat(e.target.value);
       setLocalValue(newValue);
       debouncedOnChange(newValue);
@@ -96,13 +98,18 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
   );
 
   const handleMouseDown = useCallback(() => {
+    changedDuringDragRef.current = false;
     setIsDragging(true);
   }, []);
 
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
-    // Send final value immediately on release
-    onChange(localValue);
+    // Only commit on release when the slider value actually changed (avoids
+    // spurious updates when a touch scroll brushes past the control).
+    if (changedDuringDragRef.current) {
+      changedDuringDragRef.current = false;
+      onChange(localValue);
+    }
   }, [localValue, onChange]);
 
   const pct = Math.round(Math.max(0, Math.min(1, localValue)) * 100);
@@ -112,7 +119,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
       // h-3 must match the thumb size below: the 12px thumb overhangs the 6px
       // track, and without this height it paints under siblings stacked
       // beneath the slider (e.g. the bus meters in PanelMasterStrip).
-      className={`h-3 flex items-center ${className}`}
+      className={`h-3 flex items-center touch-pan-y ${className}`}
       title={`Volume: ${formatDb(localValue)}`}
     >
       <input

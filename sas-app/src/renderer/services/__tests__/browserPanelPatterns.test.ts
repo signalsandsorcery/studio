@@ -43,4 +43,59 @@ describe('browser generator contracts', () => {
     const result = browserToolPattern({tools}, scene);
     expect(result.candidates[0].content.parts[0].functionCall.name).toBe(name);
   });
+
+  it('regenerates distinct MIDI notes when pressing Create repeatedly with the same bass or synth prompt', () => {
+    for (const prompt of ['techno bass', 'acid 303 bass', 'dark techno lead', 'warm lush pad', 'plucky arp']) {
+      const takes = new Set<string>();
+      for (let i = 0; i < 4; i++) {
+        const res = browserPattern('synth-generator', `User request: "${prompt}"`, scene);
+        expect(res.notes.length).toBeGreaterThan(2);
+        takes.add(res.notes.map(n => `${n.pitch}@${n.startBeat}:${n.durationBeats}`).join(','));
+      }
+      expect(takes.size).toBe(4);
+    }
+  });
+
+  it('regenerates genuinely distinct MIDI rhythms for high hats, snares, and kicks on repeated Create presses', () => {
+    const fourFourScene = {
+      id: 'scene-1',
+      updatedAt: 'fixture',
+      bars: 4,
+      timeSignature: '4/4',
+      chords: ['C:min', 'Ab:maj', 'F:min', 'G:min'],
+    };
+    const webRoles = ['808', 'clap', 'cymbal-crash', 'cymbal-ride', 'foley-perc', 'hat', 'hat-open', 'kick', 'shaker', 'snare', 'snare-rim', 'tom-hi', 'tom-low', 'tom-mid'];
+
+    for (const [prompt, expectedRole] of [
+      ['high hats', 'hat'],
+      ['crispy hi-hat groove', 'hat'],
+      ['hihat 16ths', 'hat'],
+      ['open hats', 'hat-open'],
+      ['punchy snare', 'snare'],
+      ['tight clap', 'clap'],
+      ['techno kick', 'kick'],
+      ['booming 808', '808'],
+    ] as const) {
+      const onsetTakes = new Set<string>();
+      let prevNotes: Array<{ pitch: number; startBeat: number; durationBeats: number }> = [];
+      for (let i = 0; i < 5; i++) {
+        const res = browserPattern(
+          'drum-generator',
+          `User request: "${prompt}"\n\nYou are generating the "${expectedRole}" layer of this kit.`,
+          fourFourScene,
+          { availableRoles: webRoles, previousNotes: prevNotes },
+        );
+        expect(res.role).toBe(expectedRole);
+        expect(res.notes.length).toBeGreaterThan(0);
+        const onsetSig = res.notes.map((n) => `${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+        if (prevNotes.length > 0) {
+          const prevSig = prevNotes.map((n) => `${n.startBeat.toFixed(3)}:${n.durationBeats.toFixed(2)}`).join(',');
+          expect(onsetSig).not.toBe(prevSig);
+        }
+        onsetTakes.add(onsetSig);
+        prevNotes = res.notes;
+      }
+      expect(onsetTakes.size).toBe(5);
+    }
+  });
 });

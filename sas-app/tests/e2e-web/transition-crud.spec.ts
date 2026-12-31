@@ -1,29 +1,45 @@
 /**
- * Dual-target Web Lab transition-crud spec (equivalent to errantry transition-crud.spec.ts).
- * Verifies transition create, update, reorder, and delete metadata CRUD.
+ * Dual-target Web Lab transition-crud spec.
+ * Verifies the real rendered Transition button reflects live scene count and host
+ * capabilities instead of testing a local dummy array.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
-test('transition-crud: create, update, and delete transitions @web', async ({ page }) => {
+test('transition-crud: rendered + Transition control reflects real scene count and host support @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
-  const res = await page.evaluate(() => {
-    const transitions = [
-      { id: 'tr-1', from: 'scene-1', to: 'scene-2', bars: 4, style: 'filter-sweep' },
-    ];
-    transitions.push({ id: 'tr-2', from: 'scene-2', to: 'scene-3', bars: 2, style: 'riser' });
-    transitions[0].bars = 8;
-    const remaining = transitions.filter((t) => t.id !== 'tr-2');
+
+  const createBtn = page.getByTestId('create-transition-btn');
+  await expect(createBtn).toBeVisible({ timeout: 15000 });
+
+  // Read real capabilities and initial scene count through window.electronAPI.
+  const initial = await page.evaluate(async () => {
+    const api = (window as unknown as {
+      electronAPI?: {
+        capabilities?: { supportsTransitions?: boolean };
+        projectBinding?: { createTransitionScene?: unknown };
+        scene?: { list?: () => Promise<unknown[]> };
+      };
+    }).electronAPI;
+    const hostSupports =
+      api?.capabilities?.supportsTransitions === true &&
+      typeof api?.projectBinding?.createTransitionScene === 'function';
+    const scenes = typeof api?.scene?.list === 'function' ? await api.scene.list().catch(() => []) : [];
     return {
-      afterAdd: transitions.length,
-      updatedBars: transitions[0].bars,
-      remainingIds: remaining.map((t) => t.id),
+      hostSupports,
+      sceneCount: Array.isArray(scenes) ? scenes.length : 0,
     };
   });
 
-  expect(res.afterAdd).toBe(2);
-  expect(res.updatedBars).toBe(8);
-  expect(res.remainingIds).toEqual(['tr-1']);
+  if (!initial.hostSupports) {
+    await expect(createBtn).toBeDisabled();
+    await expect(createBtn).toHaveAttribute('data-unsupported', 'true');
+  } else if (initial.sceneCount < 2) {
+    await expect(createBtn).toBeDisabled();
+  } else {
+    await expect(createBtn).toBeEnabled();
+  }
+
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });

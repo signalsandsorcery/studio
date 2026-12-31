@@ -169,6 +169,14 @@ describe('shouldShowSignupGate', () => {
   ])('%s', (_desc, overrides, isE2E, expected) => {
     expect(shouldShowSignupGate({ ...base, ...overrides }, isE2E)).toBe(expected);
   });
+
+  it('where visitors may try first, only an expired session gates', () => {
+    const shown = (profileCheckFailure: AuthState['profileCheckFailure']): boolean =>
+      shouldShowSignupGate({ ...base, profileCheckFailure }, false, true);
+    expect([shown(null), shown('no_token'), shown('unreachable'), shown('auth')]).toEqual([false, false, false, true]);
+    expect(shouldShowSignupGate({ ...base, isAuthenticating: true }, false, true)).toBe(true);
+    expect(shouldShowSignupGate({ ...base, loginError: 'You are offline.' }, false, true)).toBe(true);
+  });
 });
 
 // S-610 (D-872): a sign-in that did not finish says why, with Try again; a superseded attempt is silent.

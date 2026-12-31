@@ -38,14 +38,16 @@ async function getInstrument(host: PluginHost, trackId: string): Promise<SynthIn
       if (instruments.length !== 1 || !instrument.instrumentId) return null;
       return {
         index: instrument.index,
-        isRaw: instrument.type !== 'Internal',
+        isRaw: instrument.type !== 'Internal' || instrument.instrumentId === 'internal:simulacrum',
         instrumentId: instrument.instrumentId,
       };
     }
     const instrument = plugins.find(
       (plugin) => !plugin.name.includes('Volume') && !plugin.name.includes('Pan') && !plugin.name.includes('Level'),
     );
-    return instrument ? { index: instrument.index, isRaw: !instrument.name.includes('Surge') } : null;
+    return instrument
+      ? { index: instrument.index, isRaw: !instrument.name.includes('Surge') || instrument.name.includes('Simulacrum') }
+      : null;
   } catch {
     return null;
   }

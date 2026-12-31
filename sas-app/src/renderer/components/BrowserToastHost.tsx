@@ -76,7 +76,9 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             timers.delete(dup.id);
           }
         }
-        const evicted = withoutDup.slice(0, Math.max(0, withoutDup.length - 3));
+        const isPhone = typeof window !== 'undefined' && window.innerWidth < 640;
+        const maxKeep = isPhone ? 0 : 3;
+        const evicted = withoutDup.slice(0, Math.max(0, withoutDup.length - maxKeep));
         for (const item of evicted) {
           const oldTimer = timers.get(item.id);
           if (oldTimer !== undefined) {
@@ -84,12 +86,14 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             timers.delete(item.id);
           }
         }
-        return [...withoutDup.slice(-3), { ...payload, id }];
+        return [...(maxKeep > 0 ? withoutDup.slice(-maxKeep) : []), { ...payload, id }];
       });
+      const isPhoneNow = typeof window !== 'undefined' && window.innerWidth < 640;
+      const baseDuration = isPhoneNow ? Math.min(autoDismissMs, 1700) : autoDismissMs;
       const timer = setTimeout(() => {
         timers.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, payload.type === 'error' || payload.type === 'warning' ? autoDismissMs * FAILURE_STAYS : autoDismissMs);
+      }, payload.type === 'error' || payload.type === 'warning' ? baseDuration * FAILURE_STAYS : baseDuration);
       timers.set(id, timer);
     });
 
@@ -123,17 +127,17 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
           </span>
           <div className="flex-1 min-w-0">
             {toast.title && (
-              <div className="text-xs font-semibold truncate">{toast.title}</div>
+              <div className="text-[11px] sm:text-xs font-semibold truncate">{toast.title}</div>
             )}
             {toast.message && toast.message !== toast.title && (
-              <div className="text-xs text-sas-muted break-words">{toast.message}</div>
+              <div className="text-[11px] sm:text-xs text-sas-muted truncate sm:whitespace-normal sm:break-words max-w-[240px] sm:max-w-none">{toast.message}</div>
             )}
           </div>
           <button
             type="button"
             aria-label="Dismiss notification"
             onClick={() => dismiss(toast.id)}
-            className="shrink-0 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs text-sas-muted hover:text-sas-text rounded"
+            className="shrink-0 min-h-[28px] min-w-[28px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-2 py-0.5 sm:py-1 text-xs text-sas-muted hover:text-sas-text rounded-full sm:rounded"
           >
             ×
           </button>

@@ -16,8 +16,12 @@ export interface AudioTextureRequest {
   description: string;
   bar_count?: number;
   time_sig?: string;
-  /** @deprecated Lyria 3 does not natively support negative prompts; gateway may ignore this field */
+  /** @deprecated Lyria 3 ignores negative prompts; forwarded for Lyria 4 / compatibility. */
   negative_prompt?: string;
+  generation?: 'clip' | 'song';
+  instrumental?: boolean;
+  chord_timeline?: Array<{ symbol: string; start_qn: number; end_qn: number }>;
+  sections?: Array<{ label: string; bars: number }>;
 }
 
 /**
@@ -32,10 +36,12 @@ export interface AudioUsageInfo {
   monthly_used: number;
   monthly_limit: number;
   monthly_remaining: number;
+  daily_songs_used?: number | null;
+  daily_song_limit?: number | null;
 }
 
 /**
- * Response from Lyria 3 audio generation endpoint
+ * Response from Lyria 3 / Lyria 4 audio generation endpoint
  */
 export interface AudioTextureResponse {
   audio_content: string;       // base64-encoded WAV
@@ -44,6 +50,11 @@ export interface AudioTextureResponse {
   sample_rate: number;
   prompt_used: string;
   audio_usage_info: AudioUsageInfo;
+  generation?: 'clip' | 'song';
+  model?: string | null;
+  song_plan?: string | null;
+  measured_seconds?: number | null;
+  requested_seconds?: number | null;
 }
 
 /**
@@ -58,6 +69,11 @@ export interface AudioTextureResult {
   /** Why the AI service refused, when it did; `error` holds the words. */
   refused?: AiRefusal;
   audio_usage_info?: AudioUsageInfo;
+  generation?: 'clip' | 'song';
+  model?: string | null;
+  songPlan?: string | null;
+  promptUsed?: string | null;
+  durationSeconds?: number;
   /**
    * Cue points sidecar from the audio tool `trim` command. Beats are
    * sample positions inside the **processed** WAV (the file at

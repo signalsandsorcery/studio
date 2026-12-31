@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * S-387 through the real HTTP door: tokens verify WHO is calling without changing the gating, compat vs strict
+ *  through the real HTTP door: tokens verify WHO is calling without changing the gating, compat vs strict
  * mode, the intent id on /execute, /whoami, /intents, SSE frame ids + replay, and the manifest's new fields.
  * The registry is real (a test tool is registered); the engine and project binding are mocked.
  */
@@ -75,7 +75,7 @@ function readSse(port: number, path: string, headers: Record<string, string>, co
   });
 }
 
-describe('the S-387 door over HTTP', () => {
+describe('the  door over HTTP', () => {
   let server: SASApiServer;
   let port = 0;
   let token = '';
@@ -102,6 +102,7 @@ describe('the S-387 door over HTTP', () => {
       const free = (probe.address() as AddressInfo).port;
       probe.close(() => {
         process.env.SAS_API_PORT = String(free);
+        process.env.SAS_API_AUTH = 'compat';
         server = new SASApiServer();
         server.start();
         setTimeout(() => { port = server.getPort(); done(); }, 200);
@@ -160,6 +161,9 @@ describe('the S-387 door over HTTP', () => {
     const cli = await request(port, 'POST', '/api/v1/execute', { action: 'door_touch' }, { Authorization: `Bearer ${token}`, 'X-Provenance': 'cli' });
     expect(JSON.parse(cli.body).data.events[0]).toMatchObject({ provenance: 'cli', actor: { participantId: 'local:cli-door', verified: true, surface: 'cli' } });
     expect(plain.headers['x-sas-auth-warning']).toBeUndefined();
+    // Unauthenticated callers cannot spoof X-Provenance
+    const spoof = await request(port, 'POST', '/api/v1/execute', { action: 'door_touch' }, { 'X-Provenance': 'cli' });
+    expect(JSON.parse(spoof.body).data.events[0]).toMatchObject({ provenance: 'agent', actor: { verified: false } });
   });
 
   it('compat: an unknown token is served unverified with a warning header, never 401', async () => {

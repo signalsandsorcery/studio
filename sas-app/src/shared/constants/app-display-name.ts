@@ -11,4 +11,4 @@
  * moves userData and the keychain service, and users would lose their data and sign-in tokens
  * (guard: src/main/__tests__/app-identity-guard.test.ts).
  */
-export const APP_DISPLAY_NAME = 'Signals & Sorcery Studio';
+export const APP_DISPLAY_NAME = 'Signals & Sorcery Lab';

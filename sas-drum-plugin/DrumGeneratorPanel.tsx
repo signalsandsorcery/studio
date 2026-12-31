@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -975,7 +975,7 @@ export function DrumGeneratorPanel({
       // silent — which is fine; the user has to type a prompt + click
       // Generate anyway.
       const handle = await host.createTrack({
-        name: `drum-${Date.now()}`,
+        name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)),
       });
       const newTrack: DrumTrackState = {
         handle,
@@ -1035,7 +1035,7 @@ export function DrumGeneratorPanel({
       if (!host.readImportableTrackMidi) return;
       let handle: PluginTrackHandle | null = null;
       try {
-        handle = await host.createTrack({ name: `drum-${Date.now()}` });
+        handle = await host.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
         if (notes.length > 0) {
@@ -1412,6 +1412,15 @@ export function DrumGeneratorPanel({
 
     onHeaderContent(
       <div className="flex gap-1 items-center">
+        {tracks.length > 0 && (
+          <span
+            data-testid="drums-track-count-badge"
+            title={`${tracks.length} drum ${tracks.length === 1 ? 'track' : 'tracks'}`}
+            className="px-1.5 py-0.5 text-[10px] font-semibold leading-none rounded-full bg-sas-accent/20 text-sas-accent border border-sas-accent/40"
+          >
+            {tracks.length}
+          </span>
+        )}
         {(!canCrossfade || !designerView) && host.openSampleImportWizard && (
           <button
             data-testid="import-own-samples-drums-button"
@@ -1907,18 +1916,22 @@ export function DrumGeneratorPanel({
         }
       }
 
-      // Pick a sample and load the drum sampler. Don't overwrite an explicit
-      // user-chosen instrument (e.g. user picked a custom sampler manually).
-      // Phase 0.8: kitResolver.pick takes (role, excludePaths) where role IS
-      // the folder. Excluding the current samplePath gives an actual swap
-      // on regenerate; not strictly required since the random pick has a
-      // 1/N chance of being the same anyway, but cleaner.
+      // Pick a sample and load the drum sampler on initial generation (when the
+      // track has no MIDI or no sample yet) or when a prompt edit changed the
+      // track's drum role. When pressing Create -> Regenerate on a track that
+      // already has MIDI, a loaded sample, and the same role, preserve the
+      // existing drum sample so Create regenerates MIDI without swapping the
+      // user's chosen sound (use Shuffle to change the sample while keeping MIDI).
+      const preserveExistingSound =
+        Boolean(track.hasMidi) &&
+        Boolean(track.samplePath) &&
+        (!newRole || !track.role || newRole === track.role);
       let newSamplePath = track.samplePath;
       let soundProblem: string | null = null;
       const currentExclude: ReadonlySet<string> = track.samplePath
         ? new Set<string>([track.samplePath])
         : new Set<string>();
-      if (!track.instrumentPluginId && newRole) {
+      if (!track.instrumentPluginId && newRole && !preserveExistingSound) {
         const picked = await kitResolver.pick(newRole, currentExclude);
         if (picked) {
           try {
@@ -1978,9 +1991,11 @@ export function DrumGeneratorPanel({
         if (mineTom) displayNotes = mineTom.notes;
       }
 
-      // Generate begins a fresh shuffle cycle — seed the history with the
-      // sample we just picked so the next shuffle won't return the same one.
-      const freshHistory = newSamplePath ? new Set<string>([newSamplePath]) : new Set<string>();
+      // Fresh generation or role change begins a fresh shuffle cycle; same-role
+      // MIDI regeneration preserves the existing sample and shuffle history.
+      const freshHistory = preserveExistingSound
+        ? track.shuffleHistory
+        : (newSamplePath ? new Set<string>([newSamplePath]) : new Set<string>());
 
       setTracks(prev => prev.map(t =>
         t.handle.id === trackId
@@ -1997,10 +2012,12 @@ export function DrumGeneratorPanel({
           : t
       ));
       editLoadStartedRef.current.add(trackId);
-      // Generation is a fresh baseline — start sound-history over at this sample.
-      soundHistory.clear(trackId);
-      if (newSamplePath) {
-        soundHistory.record(trackId, newSamplePath, sampleNameForDisplay(newSamplePath));
+      if (!preserveExistingSound) {
+        // Initial generation or role change sets a fresh sound-history baseline.
+        soundHistory.clear(trackId);
+        if (newSamplePath) {
+          soundHistory.record(trackId, newSamplePath, sampleNameForDisplay(newSamplePath));
+        }
       }
       if (soundProblem) host.showToast('warning', 'The pattern has no new sound', soundProblem);
       else host.showToast('success', 'Drum pattern generated');
@@ -2066,6 +2083,10 @@ export function DrumGeneratorPanel({
       const onSound = t.drawerOpen && t.drawerTab !== 'fx';
       return { ...t, drawerOpen: !onSound, drawerTab: 'history', editorStage: false };
     }));
+  }, []);
+
+  const closeDrawer = useCallback((trackId: string): void => {
+    setTracks(prev => prev.map(t => (t.handle.id === trackId ? { ...t, drawerOpen: false, editorStage: false } : t)));
   }, []);
 
   // --- Shuffle: cycle through every sample in the role before repeating ---
@@ -2311,17 +2332,19 @@ export function DrumGeneratorPanel({
       return;
     }
 
-    setTracks(prev => prev.map((t: DrumTrackState) =>
-      t.handle.id === trackId ? { ...t, drawerTab: 'pick', editorStage: true } : t
-    ));
-
     try {
       await host.setTrackInstrument(trackId, pluginId);
       const descriptor = await host.getTrackInstrument(trackId);
+      const hasNativeEditor = Boolean(
+        descriptor && descriptor.format !== 'wasm' && descriptor.format !== 'web-audio',
+      );
       setTracks(prev => prev.map((t: DrumTrackState) =>
         t.handle.id === trackId
           ? {
               ...t,
+              drawerOpen: hasNativeEditor ? t.drawerOpen : false,
+              drawerTab: hasNativeEditor ? 'pick' : t.drawerTab,
+              editorStage: hasNativeEditor,
               instrumentPluginId: descriptor?.pluginId ?? null,
               instrumentName: descriptor?.name ?? null,
               instrumentMissing: descriptor?.missing ?? false,
@@ -2703,9 +2726,9 @@ export function DrumGeneratorPanel({
                     onOpenContract?.();
                     return;
                   }
-                  void handleAddTrack();
+                  handleAddTrack();
                 }}
-                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(224,169,88,0.18)] active:scale-[0.99] transition-all disabled:opacity-50"
+                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(125,227,180,0.16)] active:scale-[0.99] transition-all disabled:opacity-50"
               >
                 + Add Drum Layer
               </button>
@@ -2715,11 +2738,30 @@ export function DrumGeneratorPanel({
             crossfadeMemberDbIds.has(track.handle.dbId) || fadeMemberDbIds.has(track.handle.dbId)
               ? null
               : renderTrackRow(track, reorder.dragPropsFor(index)))}
+          {tracks.length > 0 && tracks.length + fillMemberCountRef.current < MAX_TRACKS && !tracks.some(t => !t.hasMidi || t.isGenerating) && (
+            <div className="sm:hidden pt-1">
+              <button
+                type="button"
+                data-testid="mobile-inline-add-drum-button"
+                disabled={isAddingTrack}
+                onClick={() => {
+                  if (needsContract) {
+                    onOpenContract?.();
+                    return;
+                  }
+                  handleAddTrack();
+                }}
+                className="w-full h-11 rounded-lg border border-dashed border-sas-accent/40 bg-sas-accent/5 text-sas-accent text-xs font-semibold tracking-wide active:bg-sas-accent/15 transition-colors disabled:opacity-40"
+              >
+                + Add Another Drum Layer
+              </button>
+            </div>
+          )}
         </>
       ))}
 
       {/* ── FILLS — below all drum tracks, behind a visual divider ── */}
-      {!designerView && !isLoadingTracks && !isTransitionScene && fillsSupported && tracks.length > 0 && (
+      {!designerView && !isLoadingTracks && !isTransitionScene && fillsSupported && (tracks.some(t => t.hasMidi) || fills.length > 0) && (
         <div className="mt-3 pt-2 border-t border-sas-border/70" data-testid="drum-fills-zone">
           <div className="flex items-center justify-between mb-1.5">
             <span
@@ -2840,6 +2882,7 @@ export function DrumGeneratorPanel({
             }}
             disabled={fill.busy}
             className="px-1 text-[11px] text-sas-muted hover:text-sas-accent disabled:opacity-40 shrink-0"
+            aria-label="Regenerate fill"
             title="Regenerate this whole fill (optionally describe it)"
           >
             {fill.busy ? '…' : '⟳'}
@@ -2849,6 +2892,7 @@ export function DrumGeneratorPanel({
             onClick={() => { void handleDeleteFill(fill); }}
             disabled={fill.busy}
             className="px-1 text-[11px] text-sas-muted hover:text-red-400 disabled:opacity-40 shrink-0"
+            aria-label="Delete fill"
             title="Delete this fill"
           >
             ✕
@@ -2922,6 +2966,7 @@ export function DrumGeneratorPanel({
         onPanChange={(pan: number) => handlePanChange(track.handle.id, pan)}
         externalFxHost={host}
         onToggleFxDrawer={() => toggleFxDrawer(track.handle.id)}
+        onCloseDrawer={() => closeDrawer(track.handle.id)}
         onProgressChange={(pct: number) => handleProgressChange(track.handle.id, pct)}
         accentColor={DRUM_ACCENT_COLOR}
         instrumentName={track.instrumentName ?? (track.samplePath ? sampleNameForDisplay(track.samplePath) : null)}

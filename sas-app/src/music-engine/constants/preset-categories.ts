@@ -136,6 +136,13 @@ function singularize(word: string): string {
 }
 
 /**
+ * Strip any legacy `-Hi` / `-Low` register suffix from a preset category name.
+ */
+export function stripPresetCategoryRegisterSuffix(category: string): string {
+  return category.trim().replace(/-(hi|low)$/i, '');
+}
+
+/**
  * Fuzzy match a category string to a list of categories
  * Works with ANY list - not hardcoded to official categories
  *
@@ -146,7 +153,9 @@ function singularize(word: string): string {
 export function fuzzyMatchCategory(input: string, categories: readonly string[]): string | null {
   if (!input) return null;
 
-  const normalized = input.toLowerCase().trim();
+  const cleanedInput = stripPresetCategoryRegisterSuffix(input);
+  if (!cleanedInput) return null;
+  const normalized = cleanedInput.toLowerCase();
 
   // 1. Try exact match first (case-insensitive)
   const exactMatch = categories.find(
@@ -157,8 +166,8 @@ export function fuzzyMatchCategory(input: string, categories: readonly string[])
   }
 
   // 2. Try singular/plural variations
-  const singular = singularize(input);
-  const plural = pluralize(input);
+  const singular = singularize(cleanedInput);
+  const plural = pluralize(cleanedInput);
 
   for (const category of categories) {
     const catLower = category.toLowerCase();

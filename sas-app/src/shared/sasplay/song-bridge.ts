@@ -5,6 +5,7 @@
  */
 import { kWeightedPower } from '../audio/loudness';
 import { buildWav, parseWavHeader } from '../audio/loop-wav';
+import { blendTransitionEntryPcm16, softLimitStereo, type StereoFloat } from '../audio/transition-entry-blend';
 
 const RATE = 48_000;
 type Stereo = readonly [Int16Array, Int16Array];
@@ -23,6 +24,18 @@ export interface BridgeProvenance {
   approveGainDb?: number;
 }
 export interface SongBridge { channels: Stereo; provenance: BridgeProvenance }
+
+/** Ensure published v3 provenance only includes approveGainDb when it is negative attenuation in [-24, 0) to 2 decimals. */
+export function sanitizeBridgeProvenance(provenance: BridgeProvenance): BridgeProvenance {
+  if (!Object.hasOwn(provenance, 'approveGainDb') || provenance.approveGainDb === undefined) return provenance;
+  const raw = provenance.approveGainDb;
+  const rounded = typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw * 100) / 100 : NaN;
+  if (Number.isFinite(rounded) && rounded >= -24 && rounded < 0) {
+    return rounded === raw ? provenance : { ...provenance, approveGainDb: rounded };
+  }
+  const { approveGainDb: _dropped, ...clean } = provenance;
+  return clean;
+}
 
 /** The service's limits, and the player's for one join. */
 const MOST_SIDE_BARS = 4;
@@ -171,8 +184,19 @@ function loudness(channels: Stereo, from: number, to: number): number | null {
   return level > -70 ? level : null;
 }
 
-/** A transition louder than both its neighbours is lowered to them. One that rises or falls keeps its way, and nothing is made louder. */
-function levelled(context: BridgeContext, bridge: Stereo): { channels: Stereo; gainDb: number; quiet: boolean } {
+/**
+ * Match a transition bridge's loudness to its neighbouring scenes:
+ * - Bridges louder than both neighbours (> +1 LU) are attenuated down to the neighbour mean (down to -24 dB).
+ * - Per the .sasplay v3 provenance specification (`-24 <= approveGainDb < 0`), positive makeup gain is
+ *   disabled by default so Lab never writes a positive `approveGainDb`. Quiet bridges (< -6 LU vs neighbours) are
+ *   left unboosted and flagged `quiet: true`.
+ */
+function levelled(
+  context: BridgeContext,
+  bridge: Stereo,
+  kind?: string,
+  allowPositiveMakeupGain = false,
+): { channels: Stereo; gainDb: number; quiet: boolean } {
   const frames = bridge[0].length;
   const total = context.channels[0].length;
   const size = Math.min(WINDOW, frames, context.gap[0], total - context.gap[1]);
@@ -183,10 +207,42 @@ function levelled(context: BridgeContext, bridge: Stereo): { channels: Stereo; g
   if (levels.some((level) => level === null)) return { channels: bridge, gainDb: 0, quiet: false };
   const [first, before, last, after] = levels as number[];
   const [a, b] = [first - before, last - after];
-  if (Math.min(a, b) <= 1) return { channels: bridge, gainDb: 0, quiet: a < 0 && b < 0 && (a + b) / 2 < -6 };
-  const gainDb = Math.max(-24, Math.round(-50 * (a + b)) / 100);
+
+  let gainDb = 0;
+  if (Math.min(a, b) > 1) {
+    gainDb = Math.max(-24, Math.round(-50 * (a + b)) / 100);
+  } else if (allowPositiveMakeupGain && a < 0 && b < 0 && (a + b) / 2 < -6.4) {
+    const half = Math.max(1, frames >> 1);
+    const climax = loudness(bridge, frames - half, frames) ?? last;
+    const bridgeRef = Math.max(climax, (first + last) / 2);
+    const neighborMean = (before + after) / 2;
+    const targetOffset = kind === 'breakdown' ? -3.5 : -0.5;
+    gainDb = Math.min(14, Math.max(0, Math.round(100 * (neighborMean + targetOffset - bridgeRef)) / 100));
+  }
+
+  const avgDiff = (a + b) / 2;
+  if (Math.abs(gainDb) < 0.05) {
+    return { channels: bridge, gainDb: 0, quiet: avgDiff < -6 };
+  }
+
   const gain = 10 ** (gainDb / 20);
-  return { channels: bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array], gainDb, quiet: false };
+  let scaled: Stereo;
+  if (gainDb > 0) {
+    const floatPair: StereoFloat = [
+      Float32Array.from(bridge[0], (v) => (v / 32768) * gain),
+      Float32Array.from(bridge[1], (v) => (v / 32768) * gain),
+    ];
+    softLimitStereo(floatPair, -1.0);
+    scaled = [
+      Int16Array.from(floatPair[0], (v) => clip(v * 32767)),
+      Int16Array.from(floatPair[1], (v) => clip(v * 32767)),
+    ];
+  } else {
+    scaled = bridge.map((side) => side.map((value) => clip(value * gain))) as [Int16Array, Int16Array];
+  }
+
+  const residualDiff = avgDiff + gainDb;
+  return { channels: scaled, gainDb, quiet: residualDiff < -6 };
 }
 
 /** Hits are found in steps of 5 ms: where the sound's movement jumps to three times what it was. */
@@ -223,9 +279,15 @@ export function offBeatMs(sound: Stereo, lines: readonly number[], beat: number)
 
 const UNREADABLE = 'The transition that came back cannot be used. Make another one.';
 
-/** Take the transition out of the service's answer, which has a bar of each side around it. */
-export async function readBridge(answer: Record<string, unknown>, context: BridgeContext, beat: number, now: Date): Promise<{ bridge: SongBridge; quiet: boolean; offMs: number | null }> {
-  const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source } = answer;
+/** Take the transition out of the service's answer, level-match it bidirectionally, and blend Scene A's groove/reverb hangover across the entry seam. */
+export async function readBridge(
+  answer: Record<string, unknown>,
+  context: BridgeContext,
+  beat: number,
+  now: Date,
+  kind?: TransitionType,
+): Promise<{ bridge: SongBridge; quiet: boolean; offMs: number | null }> {
+  const { audio_content: audio, clip_frames: place, model, prompt_used: prompt, result_sha256: source, type: answerType } = answer;
   if (typeof audio !== 'string' || !Array.isArray(place) || !place.every(Number.isInteger) || typeof model !== 'string' || typeof prompt !== 'string' || !/^[0-9a-f]{64}$/.test(String(source))) throw Error(UNREADABLE);
   let all: [Int16Array, Int16Array];
   try {
@@ -238,7 +300,19 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
   if (from < 0 || from + frames > all[0].length) throw Error(UNREADABLE);
   const cut = all.map((side) => side.slice(from, from + frames)) as [Int16Array, Int16Array];
   const lines = Array.from({ length: context.bars.gap + 1 }, (_, bar) => from + Math.round((bar * frames) / context.bars.gap));
-  const { channels, gainDb, quiet } = levelled(context, cut);
+  const resolvedKind = kind ?? (typeof answerType === 'string' ? (answerType as TransitionType) : undefined);
+  const { channels: levelledChannels, gainDb, quiet } = levelled(context, cut, resolvedKind);
+  const beforeTail: Stereo = [
+    context.channels[0].subarray(0, context.gap[0]),
+    context.channels[1].subarray(0, context.gap[0]),
+  ];
+  const channels = blendTransitionEntryPcm16({
+    beforeTail,
+    bridge: levelledChannels,
+    barFrames: frames / Math.max(context.bars.gap, 1),
+    kind: resolvedKind,
+    sampleRate: RATE,
+  });
   return {
     quiet,
     offMs: offBeatMs(all, lines, beat),
@@ -246,7 +320,8 @@ export async function readBridge(answer: Record<string, unknown>, context: Bridg
       channels,
       provenance: {
         model: model.slice(0, 64) || 'unknown', prompt: prompt.slice(0, 4096) || 'unknown', generatedAt: `${now.toISOString().slice(0, 19)}Z`,
-        sourceOptionSha256: String(source), approvedBridgeSha256: await sha256Hex(stereoWav(channels)), ...(gainDb < 0 ? { approveGainDb: gainDb } : {}),
+        sourceOptionSha256: String(source), approvedBridgeSha256: await sha256Hex(stereoWav(channels)),
+        ...(gainDb < -0.05 ? { approveGainDb: gainDb } : {}),
       },
     },
   };

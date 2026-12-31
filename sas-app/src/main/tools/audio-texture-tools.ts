@@ -49,7 +49,7 @@ export const audio_texture_generate: ToolDefinition = {
       'sas run audio_texture_generate -p description="airy choir swell" -p bar_count=8',
     ],
   },
-  description: `Generate an audio texture with Lyria (cloud AI audio) and save it as two WAV files: the raw take in raw_audio/ and the downbeat-detected, bar-trimmed take in processed_audio/. On a Tracktion (legacy) project the files go into the project folder. On a project made with the new engine they go into the app's machine-level audio folder and are NOT part of the song yet: bring one in with import_samples, then add_sample_track (the completion's next steps name the file). BPM, key, and length default from the ACTIVE scene's musical context — only describe the SOUND you want.
+  description: `Generate an audio texture with Lyria (cloud AI audio) and save it as two WAV files: the raw take in raw_audio/ and the downbeat-detected, bar-trimmed take in processed_audio/. On a project made with the current engine they go into the app's machine-level audio folder and are NOT part of the song yet: bring one in with import_samples, then add_sample_track (the completion's next steps name the file). BPM, key, and length default from the ACTIVE scene's musical context — only describe the SOUND you want.
 
 ASYNC: returns a jobId immediately (cloud generation + trim typically 15-90s). Poll get_job_status or block on wait_for_job.
 WHEN TO USE: "make me a vinyl-crackle texture", "generate an airy pad bed", "I need a riser sound" — free-form audio material that samples/synths don't cover.

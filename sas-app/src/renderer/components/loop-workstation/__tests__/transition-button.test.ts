@@ -17,10 +17,10 @@ describe('the + Transition button', () => {
     expect(hostSupportsTransitions({ capabilities: { supportsTransitions: false } })).toBe(false);
   });
 
-  it('the Web adapter states that it cannot', () => {
+  it('the Web adapter states that it can', () => {
     const api = loadBrowserShim<{ capabilities: Record<string, unknown> }>();
-    expect(api.capabilities.supportsTransitions).toBe(false);
-    expect(hostSupportsTransitions(api)).toBe(false);
+    expect(api.capabilities.supportsTransitions).toBe(true);
+    expect(hostSupportsTransitions(api)).toBe(true);
   });
 
   it('where the host can: disabled under two scenes, enabled from two, each with its line', () => {

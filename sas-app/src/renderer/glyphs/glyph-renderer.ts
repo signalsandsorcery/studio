@@ -16,7 +16,7 @@ export interface GlyphLiveMotionState {
   isPlaying: boolean;
   progress: number; // 0..1 within scene loop
   barIndex?: number | null;
-  audioPulse?: number; // 0..1 from S-296 lock-free meter store (0 FFT!)
+  audioPulse?: number; // 0..1 from passive lock-free meter store (0 FFT!)
   timeSec?: number;
 }
 

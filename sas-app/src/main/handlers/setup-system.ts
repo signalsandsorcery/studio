@@ -1,7 +1,8 @@
 import { ipcMain, dialog, shell } from 'electron';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { surgeManager } from '../surge-manager';
+import { isWebAddress } from '../../shared/web-address';
 import { trackSurgeCheck, trackPresetsInstall } from '../services/analytics';
 
 /**
@@ -34,9 +35,12 @@ export function registerSetupSystemHandlers(): void {
       // For macOS System Preferences/Settings URLs, use the open command directly
       // as Electron's shell.openExternal may have issues with custom URL schemes
       if (url.startsWith('x-apple.systempreferences:')) {
-        const execAsync = promisify(exec);
-        await execAsync(`open "${url}"`);
+        if (!/^x-apple\.systempreferences:com\.apple\.[A-Za-z0-9._?-]+$/.test(url)) {
+          throw new Error('Only allowed System Settings panes can be opened.');
+        }
+        await promisify(execFile)('/usr/bin/open', [url]);
       } else {
+        if (!isWebAddress(url)) throw new Error('Only a web address can be opened.');
         await shell.openExternal(url);
       }
     } catch (err) {
@@ -61,6 +65,8 @@ export function registerSetupSystemHandlers(): void {
   });
 
   ipcMain.handle('setup:check-surge-xt', async () => {
+    const { isSimulacrumDesktopLibraryInstalled } = await import('../../music-engine/services/simulacrum-preset-service');
+    const builtInDefault = isSimulacrumDesktopLibraryInstalled();
     try {
       // Use SurgeManager which properly checks for VST3 binary (not just folder)
       const surgeStatus = await surgeManager.checkInstallation();
@@ -71,6 +77,7 @@ export function registerSetupSystemHandlers(): void {
         const vst3Install = surgeStatus.installations?.find(i => i.type === 'vst3');
         return {
           installed: true,
+          ...(builtInDefault ? { builtInDefault: true } : {}),
           ...(process.platform === 'linux' ? { loadable: surgeStatus.loadable === true } : {}),
           installing: surgeStatus.installing,
           path: vst3Install?.path,
@@ -82,6 +89,7 @@ export function registerSetupSystemHandlers(): void {
         const otherFormats = surgeStatus.installations?.map(i => i.type).join(', ');
         return {
           installed: false,
+          ...(builtInDefault ? { builtInDefault: true } : {}),
           ...(process.platform === 'linux' ? { loadable: false } : {}),
           installing: surgeStatus.installing,
           otherFormatsFound: otherFormats || undefined
@@ -89,7 +97,12 @@ export function registerSetupSystemHandlers(): void {
       }
     } catch (error) {
       trackSurgeCheck(false);
-      return { installed: false, installing: false, error: error instanceof Error ? error.message : String(error) };
+      return {
+        installed: false,
+        ...(builtInDefault ? { builtInDefault: true } : {}),
+        installing: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   });
 
@@ -123,9 +136,17 @@ export function registerSetupSystemHandlers(): void {
     }
   });
 
-  // Check the legacy engine Presets installation status
+  // Check built-in Simulacrum (or legacy engine) Presets installation status
   ipcMain.handle('setup:check-presets', async () => {
     try {
+      const { isSimulacrumDesktopLibraryInstalled, resolveDefaultSimulacrumLibraryPath } = await import('../../music-engine/services/simulacrum-preset-service');
+      if (isSimulacrumDesktopLibraryInstalled()) {
+        return {
+          installed: true,
+          version: 'simulacrum-v1',
+          path: resolveDefaultSimulacrumLibraryPath(),
+        };
+      }
       const { EnginePresetInstallerService } = await import('../services/engine-preset-installer');
       const status = EnginePresetInstallerService.getInstallationStatus();
       return {

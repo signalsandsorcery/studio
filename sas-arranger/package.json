@@ -2,7 +2,7 @@
   "name": "sas-arranger",
   "private": true,
   "version": "0.1.0",
-  "description": "Signals & Sorcery Arranger — cloud arrangement listening app (blueprint Phase 2)",
+  "description": "Signals & Sorcery Arranger \u2014 cloud arrangement listening app (blueprint Phase 2)",
   "workspaces": [
     "packages/*"
   ],
@@ -11,5 +11,6 @@
     "build": "npm run build --workspaces --if-present",
     "dev": "npm run dev -w @signalsandsorcery/arranger-web",
     "typecheck": "npm run typecheck --workspaces --if-present"
-  }
+  },
+  "license": "GPL-3.0-only"
 }

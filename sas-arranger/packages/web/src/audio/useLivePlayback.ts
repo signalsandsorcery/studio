@@ -42,6 +42,7 @@ export interface LivePlaybackInput {
   mix?: Pick<ArrangementContract['mix'], 'stem_gain_db' | 'stem_pan'> | null;
   /** The presigned stems (useStemUrls), or a test's own. */
   sources: StemSources | null;
+  /** Legacy bundles carried composer-side silences; ignored for parity with desktop and cloud renders. */
   composerSilenced?: Iterable<TrackId>;
   /** The ruler loop in beats (only an enabled one loops). */
   loop: { startBeat: number; endBeat: number; enabled: boolean } | null;
@@ -137,15 +138,14 @@ export function useLivePlayback(input: LivePlaybackInput): LivePlayback {
   }, [input.sources, engine]);
 
   // The plan: this device's doc, now (an edit replans; M / S just moves gains).
-  const composerKey = [...(input.composerSilenced ?? [])].sort().join(',');
   const plan = useMemo(() => {
     if (!input.enabled || !input.doc) return null;
     try {
-      return livePlan(input.doc, input.catalog, { bpm: input.bpm, sampleRate, stemRefs: input.stemRefs, mix: input.mix, composerSilenced: input.composerSilenced });
+      return livePlan(input.doc, input.catalog, { bpm: input.bpm, sampleRate, stemRefs: input.stemRefs, mix: input.mix });
     } catch {
       return null;
     }
-  }, [input.enabled, input.doc, input.catalog, input.bpm, sampleRate, input.stemRefs, input.mix, composerKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [input.enabled, input.doc, input.catalog, input.bpm, sampleRate, input.stemRefs, input.mix]);
   const planRef = useRef(plan);
   planRef.current = plan;
   useEffect(() => {

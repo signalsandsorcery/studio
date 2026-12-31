@@ -427,6 +427,13 @@ function createEnsembleGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter
         });
         return { appliedName: result.presetName };
       },
+      shuffleSimilar: async (track, excludeNames) => {
+        const result = await host.shufflePreset(track.handle.id, excludeNames, {
+          description: track.prompt,
+          mode: 'similar',
+        });
+        return { appliedName: result.presetName };
+      },
       isExhaustedError: (err) =>
         /no presets available/i.test(err instanceof Error ? err.message : String(err)),
     },

@@ -149,14 +149,19 @@ export async function selectPresetCategoryWithLLM(
   }
 
   try {
-    const rawCategories = await enginePresetService.getCategories();
+    let rawCategories: string[] = [];
+    try {
+      rawCategories = await enginePresetService.getCategories();
+    } catch {
+      const { OFFICIAL_SIMULACRUM_CATEGORIES } = await import('../../music-engine/services/simulacrum-preset-service');
+      rawCategories = [...OFFICIAL_SIMULACRUM_CATEGORIES];
+    }
 
     if (rawCategories.length === 0) {
       throw new Error('[Preset Selection] No preset categories available');
     }
 
-    // Strip -Hi/-Low register suffixes so the LLM only sees base instrument types.
-    // The register suffix is appended later by buildPresetCategory() based on MIDI note analysis.
+    // Normalize any legacy -Hi/-Low register suffixes on un-migrated manifests so the LLM sees the 24 unified categories.
     const availableCategories = [
       ...new Set(
         rawCategories.map((cat: string) =>
@@ -261,10 +266,8 @@ interface PresetResult {
  * Select and apply a synth preset to a track.
  *
  * Pipeline (matches the UI path in loop-project-service):
- *   1. selectPresetCategoryWithLLM() → instrument genre (e.g. "Kicks", "Basses")
- *   2. buildPresetCategory(genre, midiNotes) → full category with -Hi/-Low suffix
- *      (inspects actual MIDI note pitches to decide register; non-split roles
- *       like kicks/snares/hats skip the suffix)
+ *   1. selectPresetCategoryWithLLM() → unified instrument category (e.g. "Kicks", "Basses")
+ *   2. buildPresetCategory(genre) → normalized preset category key
  *   3. enginePresetService.getRandomPreset(category) → base64 plugin state
  *   4. engine.setPluginState() → apply to Surge XT on the track
  *
@@ -277,16 +280,13 @@ async function selectAndApplyPreset(
   midiNotes: number[]
 ): Promise<PresetResult | null> {
   try {
-    // 1. Use LLM to classify the instrument genre (e.g. "Kicks", "Basses", "Synths")
+    // 1. Use LLM to classify the unified instrument category (e.g. "Kicks", "Basses", "Synths")
     // Throws on failure — caller should catch and return error to user
     const instrumentGenre = await selectPresetCategoryWithLLM(description, role);
 
-    // 2. Use note-range analysis to determine -Hi/-Low suffix
-    //    buildPresetCategory maps the genre to a role (e.g. "Basses" → "basses")
-    //    then inspects MIDI pitches to pick "basses-low" vs "basses-hi".
-    //    Non-split roles like "kicks" stay as-is.
-    const fullCategory = buildPresetCategory(instrumentGenre, midiNotes);
-    console.error(`[Preset Apply] Genre "${instrumentGenre}" + ${midiNotes.length} notes → category "${fullCategory}"`);
+    // 2. Resolve unified preset category (no register splitting)
+    const fullCategory = buildPresetCategory(instrumentGenre);
+    console.error(`[Preset Apply] Genre "${instrumentGenre}" (${midiNotes.length} notes) → category "${fullCategory}"`);
 
     // 3. Get a random preset with base64 state from EnginePresetService.
     // Throw with the SPECIFIC reason instead of returning null so the caller

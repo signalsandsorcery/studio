@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "tag": "wasm-v0.1.0",
+  "surgeBaseline": {
+    "id": "surge-xt-wasm",
+    "kind": "surge",
+    "folder": "surge",
+    "repo": "signalsandsorcery/surge-wasm-headless",
+    "tag": "wasm-v0.1.0",
+    "commit": "d850f5b7c139c3e1bee56f9a9cf96096472caae3",
+    "license": "GPL-3.0-or-later",
+    "archive": "surge-web-0.1.0.tar.gz",
+    "url": "https://github.com/signalsandsorcery/surge-wasm-headless/releases/download/wasm-v0.1.0/surge-web-0.1.0.tar.gz",
+    "sha256": "c5e49a7e50f84f6bd3965fd0ba0a0ca68a45326db03c4ae45703139f743c5c8d"
+  },
+  "engines": [
+    {
+      "id": "plaits-wasm",
+      "kind": "instrument",
+      "folder": "plaits",
+      "repo": "signalsandsorcery/eurorack-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "48e497164c2a81cdce3589c53781e3d77e3c5b58",
+      "license": "MIT",
+      "archive": "plaits-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/eurorack-wasm-headless/releases/download/wasm-v0.1.0/plaits-web-0.1.0.tar.gz",
+      "sha256": "fff323bcf94ea2a2c66455fdacb48c64e67dc67faf22a6b3fe0004d0150955b2"
+    },
+    {
+      "id": "open303-wasm",
+      "kind": "instrument",
+      "folder": "open303",
+      "repo": "signalsandsorcery/open303-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "925220f1e30988e9403fff49bf3a9cade3efdd99",
+      "license": "MIT",
+      "archive": "open303-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/open303-wasm-headless/releases/download/wasm-v0.1.0/open303-web-0.1.0.tar.gz",
+      "sha256": "c0b2bc00c53e212a05507fd204c66fafca628314b2b764eb776afa70ea862cf8"
+    },
+    {
+      "id": "msfa-dx7-wasm",
+      "kind": "instrument",
+      "folder": "msfa",
+      "repo": "signalsandsorcery/msfa-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "988c65aff4c74cf5221d80ac606f2fbee6c24cd5",
+      "license": "Apache-2.0",
+      "archive": "msfa-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/msfa-wasm-headless/releases/download/wasm-v0.1.0/msfa-web-0.1.0.tar.gz",
+      "sha256": "41b555bb2680454b0b6ce24582b70cb77ef2e72e9fcc724f6a860dc64ab2bbf9"
+    },
+    {
+      "id": "obxf-wasm",
+      "kind": "instrument",
+      "folder": "obxf",
+      "repo": "signalsandsorcery/obxf-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "f4b61e143e28ae5f5ec2957670e3f337d9724863",
+      "license": "GPL-3.0-or-later",
+      "archive": "obxf-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/obxf-wasm-headless/releases/download/wasm-v0.1.0/obxf-web-0.1.0.tar.gz",
+      "sha256": "ce34995cb5591989e8cf8e05a1ab271709559d39681832cf72fec245a1f0a8b8"
+    },
+    {
+      "id": "sfizz-wasm",
+      "kind": "instrument",
+      "folder": "sfizz",
+      "repo": "signalsandsorcery/sfizz-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "3cf38ada38da98d66fe3125efe5b36d110d952b2",
+      "license": "BSD-2-Clause",
+      "archive": "sfizz-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/sfizz-wasm-headless/releases/download/wasm-v0.1.0/sfizz-web-0.1.0.tar.gz",
+      "sha256": "f0fc3c5a4d678697c14650fb59b41fe3f56f18579400a54d6c58c4c64b9c8122"
+    },
+    {
+      "id": "signalsmith-stretch-wasm",
+      "kind": "effect",
+      "folder": "signalsmith-stretch",
+      "repo": "signalsandsorcery/signalsmith-stretch-wasm",
+      "tag": "wasm-v0.1.0",
+      "commit": "914f301f85e9a0681e2494d7ffd21e094580c55b",
+      "license": "MIT",
+      "archive": "signalsmith-stretch-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/signalsmith-stretch-wasm/releases/download/wasm-v0.1.0/signalsmith-stretch-web-0.1.0.tar.gz",
+      "sha256": "5d0fc6864fa534e56f085b08fb214fb87d76eaf4115529551bef5f367aa362b4"
+    },
+    {
+      "id": "cloudseed-wasm",
+      "kind": "effect",
+      "folder": "cloudseed",
+      "repo": "signalsandsorcery/cloudseed-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "ffb134aedf01a96838ad7a25d125a84733bc49bc",
+      "license": "MIT",
+      "archive": "cloudseed-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/cloudseed-wasm-headless/releases/download/wasm-v0.1.0/cloudseed-web-0.1.0.tar.gz",
+      "sha256": "d916d734d364d6f76013a499d6aa01c1bf8c39f68a49aedbd7bc6283462e4778"
+    },
+    {
+      "id": "airwindows-wasm",
+      "kind": "effect",
+      "folder": "airwindows",
+      "repo": "signalsandsorcery/airwindows-wasm-headless",
+      "tag": "wasm-v0.1.0",
+      "commit": "fac6a155b9ee653e91aed2ffd5d1e3b1fd012c61",
+      "license": "MIT",
+      "archive": "airwindows-web-0.1.0.tar.gz",
+      "url": "https://github.com/signalsandsorcery/airwindows-wasm-headless/releases/download/wasm-v0.1.0/airwindows-web-0.1.0.tar.gz",
+      "sha256": "73a718beeacfa6d57a7e1ca1db11c1f5e123a7328e120795bf26ba51b4026f7a"
+    }
+  ]
+}

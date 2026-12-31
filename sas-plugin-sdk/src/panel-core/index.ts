@@ -18,7 +18,13 @@ export {
   type ResolvedFade,
   type ResolvedGroupFade,
 } from './useTransitionOps';
-export { type GeneratorTrackState, newTrackState, carryTrackViewState } from './track-state';
+export {
+  type GeneratorTrackState,
+  newTrackState,
+  carryTrackViewState,
+  friendlyTrackLabel,
+  nextFriendlyTrackName,
+} from './track-state';
 export { type PromptDrafts, createPromptDrafts, usePromptDrafts } from './prompt-drafts';
 export { type SoundEdits, createSoundEdits, useSoundEdits } from './sound-edits';
 export { changeSceneData, inTurn, keepChangedSince, useSceneRecord } from './scene-record';

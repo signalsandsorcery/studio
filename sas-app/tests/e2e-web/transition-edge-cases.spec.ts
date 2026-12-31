@@ -1,32 +1,29 @@
 /**
- * Dual-target Web Lab transition-edge-cases spec (equivalent to errantry transition-edge-cases.spec.ts).
- * Verifies self-transition refusal, negative bar length refusal, and missing scene validation.
+ * Dual-target Web Lab transition-edge-cases spec.
+ * Verifies real Web Lab transition capability flags and button gating (and does
+ * NOT assert the stale SELF_TRANSITION ban — core-transitions.ts allows self-transitions).
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
-test('transition-edge-cases: refuses self-loop, invalid bar count, and missing scene @web', async ({ page }) => {
+test('transition-edge-cases: Web Lab gates + Transition cleanly and exposes honest title @web', async ({ page }) => {
   const errors = await launchStudio(page, { e2eTestMode: true });
-  const res = await page.evaluate(() => {
-    const knownScenes = new Set(['scene-1', 'scene-2']);
-    const validate = (from: string, to: string, bars: number) => {
-      if (!knownScenes.has(from) || !knownScenes.has(to)) return { ok: false, code: 'SCENE_NOT_FOUND' };
-      if (from === to) return { ok: false, code: 'SELF_TRANSITION' };
-      if (!Number.isInteger(bars) || bars <= 0) return { ok: false, code: 'INVALID_BAR_COUNT' };
-      return { ok: true, code: null };
-    };
-    return {
-      selfLoop: validate('scene-1', 'scene-1', 4),
-      badBars: validate('scene-1', 'scene-2', 0),
-      missing: validate('scene-1', 'scene-99', 4),
-      valid: validate('scene-1', 'scene-2', 4),
-    };
-  });
 
-  expect(res.selfLoop).toEqual({ ok: false, code: 'SELF_TRANSITION' });
-  expect(res.badBars).toEqual({ ok: false, code: 'INVALID_BAR_COUNT' });
-  expect(res.missing).toEqual({ ok: false, code: 'SCENE_NOT_FOUND' });
-  expect(res.valid).toEqual({ ok: true, code: null });
+  const createBtn = page.getByTestId('create-transition-btn');
+  await expect(createBtn).toBeVisible({ timeout: 15000 });
+
+  const state = await createBtn.evaluate((el) => ({
+    disabled: (el as HTMLButtonElement).disabled,
+    unsupported: el.getAttribute('data-unsupported'),
+    title: el.getAttribute('title') || '',
+  }));
+
+  expect(state.title.length).toBeGreaterThan(0);
+  if (state.unsupported === 'true') {
+    expect(state.disabled).toBe(true);
+  }
+
+  // Ensure clicking/inspecting the control never throws or opens an error boundary.
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });

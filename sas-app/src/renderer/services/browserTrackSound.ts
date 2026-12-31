@@ -10,13 +10,32 @@
  * returned refusal would read as success.
  */
 
-import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { getWebSynthPresetById, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
+import {
+  getSurgePresetById,
+  isSurgeAvailable,
+  isSurgePresetId,
+  resolveDefaultSurgePreset,
+  SURGE_INSTRUMENT_ID,
+} from './browserSurgePresets';
+import {
+  formatSimulacrumPresetBadge,
+  getAnySynthPresetById,
+  getWasmInstrumentSpec,
+  instrumentIdFromPresetId,
+  isWasmInstrumentLoaded,
+  normalizeInstrumentAlias,
+  resolveDefaultBrowserSynthInstrumentId,
+  resolveDefaultPresetForInstrument,
+  SIMULACRUM_INSTRUMENT_ID,
+} from './browserWasmInstruments';
 import { PluginError, type InstrumentZone, type PluginSynthInfo, type TrackSoundSnapshot } from '../../shared/types/plugin-sdk.types';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
 import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb';
 
-/** The instrument's id: the one `getAvailableInstruments` lists. */
+/** The instrument's id: the built-in Web Audio fallback synth. */
 export const WEB_SYNTH_ID = 'web-synth';
+export const OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT = 'sas:open-web-synth-preset-browser';
 const STATE_FORMAT = 'sas-web-synth';
 
 /** Which kind of sound a panel's tracks have, as on Desktop (main/tools/lib/track-sound-context.ts). */
@@ -32,10 +51,48 @@ const SOUND_FAMILY: Readonly<Record<string, 'synth' | 'drum' | 'instrument'>> = 
 export const soundFamily = (pluginId: string): 'synth' | 'drum' | 'instrument' | null =>
   Object.prototype.hasOwnProperty.call(SOUND_FAMILY, pluginId) ? SOUND_FAMILY[pluginId] : null;
 
-/** The preset a synth track plays: the one saved on it, else the panel's default. */
-function presetOf(track: BrowserPluginTrack): WebSynthPreset {
+function isInstrumentAvailableOnWeb(instrumentId: string): boolean {
+  if (instrumentId === WEB_SYNTH_ID) return true;
+  if (instrumentId === SURGE_INSTRUMENT_ID) return isSurgeAvailable();
+  return isWasmInstrumentLoaded(instrumentId);
+}
+
+/** Resolves which synth engine a track currently plays; defaults to Simulacrum when loaded (else Surge XT / Web Poly Synth). */
+export function resolveTrackSynthInstrumentId(track?: BrowserPluginTrack | null): string {
+  const savedPresetId = typeof track?.meta?.presetId === 'string' ? track.meta.presetId : null;
+  const fromPreset = instrumentIdFromPresetId(savedPresetId);
+  if (fromPreset && isInstrumentAvailableOnWeb(fromPreset)) {
+    return fromPreset;
+  }
+  const explicitInst = normalizeInstrumentAlias(
+    typeof track?.meta?.instrumentId === 'string' ? track.meta.instrumentId : null,
+  );
+  if (explicitInst && isInstrumentAvailableOnWeb(explicitInst)) {
+    return explicitInst;
+  }
+  return resolveDefaultBrowserSynthInstrumentId();
+}
+
+function presetOf(track: BrowserPluginTrack): { id: string; name: string } {
   const saved = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
-  return getWebSynthPresetById(saved) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+  const activeInst = resolveTrackSynthInstrumentId(track);
+  if (saved) {
+    const anyHit = getAnySynthPresetById(saved);
+    if (anyHit && anyHit.instrumentId === activeInst && isInstrumentAvailableOnWeb(anyHit.instrumentId)) {
+      return { id: anyHit.id, name: anyHit.name };
+    }
+  }
+  const resolvedDefault = resolveDefaultPresetForInstrument(activeInst, track.pluginId, track.role);
+  if (resolvedDefault) {
+    return { id: resolvedDefault.id, name: resolvedDefault.name };
+  }
+  if (isSurgeAvailable()) {
+    const surge = (isSurgePresetId(saved) ? getSurgePresetById(saved) : null)
+      ?? resolveDefaultSurgePreset(track.pluginId, track.role);
+    if (surge) return { id: surge.id, name: surge.name };
+  }
+  const web = getWebSynthPresetById(saved) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+  return { id: web.id, name: web.name };
 }
 
 export function encodePresetState(presetId: string): string {
@@ -43,11 +100,20 @@ export function encodePresetState(presetId: string): string {
 }
 
 /** The preset a state names, or null for a state this synth cannot read (another plugin's, or damaged). */
-export function decodePresetState(state: string): WebSynthPreset | null {
+export function decodePresetState(state: string): { id: string; name: string } | null {
   try {
     const read = JSON.parse(atob(state)) as { format?: unknown; version?: unknown; presetId?: unknown } | null;
     if (read?.format !== STATE_FORMAT || read.version !== 1 || typeof read.presetId !== 'string') return null;
-    return getWebSynthPresetById(read.presetId);
+    const hit = getAnySynthPresetById(read.presetId);
+    if (hit && isInstrumentAvailableOnWeb(hit.instrumentId)) {
+      return { id: hit.id, name: hit.name };
+    }
+    if (isSurgePresetId(read.presetId)) {
+      const surge = getSurgePresetById(read.presetId);
+      return surge ? { id: surge.id, name: surge.name } : null;
+    }
+    const web = getWebSynthPresetById(read.presetId);
+    return web ? { id: web.id, name: web.name } : null;
   } catch {
     return null;
   }
@@ -79,6 +145,7 @@ interface TrackSoundHost {
 
 const METHODS = new Set([
   'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
+  'getTrackInstrument', 'showInstrumentEditor', 'hideInstrumentEditor',
   'loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'setTrackInstrument',
 ]);
 
@@ -100,6 +167,14 @@ function zonesOf(value: unknown): InstrumentZone[] {
   return zones;
 }
 
+function resolveAllowedInstrumentId(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const norm = normalizeInstrumentAlias(raw);
+  if (!norm) return null;
+  if (norm === WEB_SYNTH_ID || norm === DEFAULT_INSTRUMENT_ID || norm === SURGE_INSTRUMENT_ID) return norm;
+  return isWasmInstrumentLoaded(norm) ? norm : null;
+}
+
 export class BrowserTrackSound {
   constructor(private readonly host: TrackSoundHost) {}
 
@@ -109,6 +184,33 @@ export class BrowserTrackSound {
     switch (method) {
       case 'getTrackPlugins': return this.plugins(args[0]);
       case 'getTrackSound': return this.sound(pluginId, args[0]);
+      case 'getTrackInstrument': {
+        const track = this.track(args[0]);
+        if (!track || soundFamily(track.pluginId) !== 'synth') return null;
+        const instId = resolveTrackSynthInstrumentId(track);
+        const defaultInstId = resolveDefaultBrowserSynthInstrumentId();
+        if (instId === defaultInstId) return null;
+        const wasmSpec = getWasmInstrumentSpec(instId);
+        return {
+          id: instId,
+          pluginId: instId,
+          name: instId === SURGE_INSTRUMENT_ID ? 'Surge XT' : wasmSpec ? wasmSpec.name : 'Web Poly Synth',
+          manufacturer: instId === SURGE_INSTRUMENT_ID ? 'Surge Synth Team' : wasmSpec ? wasmSpec.manufacturer : 'Signals & Sorcery',
+          type: 'internal',
+          category: 'Synth',
+          format: instId === WEB_SYNTH_ID ? 'web-audio' : 'wasm',
+          isDefault: false,
+          missing: false,
+        };
+      }
+      case 'showInstrumentEditor':
+      case 'hideInstrumentEditor': {
+        const track = this.ownedTrack(pluginId, args[0]);
+        if (soundFamily(track.pluginId) !== 'synth') return unavailable('Plug-in windows');
+        const open = method === 'showInstrumentEditor';
+        this.emitOpenPresetBrowser(pluginId, track.id, open, 'editor');
+        return undefined;
+      }
       case 'getPluginState':
       case 'getRawPluginState': return encodePresetState(presetOf(this.synthTrack(pluginId, args[0], args[1])).id);
       case 'setPluginState':
@@ -116,14 +218,17 @@ export class BrowserTrackSound {
       case 'loadSynthPlugin': {
         const track = this.ownedTrack(pluginId, args[0]);
         if (typeof args[1] !== 'string' || !args[1]) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');
-        // The synth every synth track has answers its index, as the same instrument does on Desktop.
-        return args[1] === WEB_SYNTH_ID && soundFamily(track.pluginId) === 'synth' ? 0 : unavailable('Loading a plugin');
+        const target = resolveAllowedInstrumentId(args[1]);
+        if (!target || soundFamily(track.pluginId) !== 'synth') return unavailable('Loading a plugin');
+        await this.switchInstrument(pluginId, method, track.id, target);
+        return 0;
       }
       case 'setTrackInstrument': {
         const track = this.ownedTrack(pluginId, args[0]);
-        // Panels name the instrument a track has anyway by Desktop's name for it.
-        const own = args[1] === WEB_SYNTH_ID || args[1] === DEFAULT_INSTRUMENT_ID;
-        return own && soundFamily(track.pluginId) === 'synth' ? undefined : unavailable('Loading a plugin');
+        const target = resolveAllowedInstrumentId(args[1]);
+        if (!target || soundFamily(track.pluginId) !== 'synth') return unavailable('Loading a plugin');
+        await this.switchInstrument(pluginId, method, track.id, target);
+        return undefined;
       }
       case 'removePlugin':
         this.synthTrack(pluginId, args[0], args[1]);
@@ -131,10 +236,55 @@ export class BrowserTrackSound {
       default: {
         this.ownedTrack(pluginId, args[0]);
         const names = Object.keys(isRecord(args[1]) ? args[1] : {});
-        // Nothing asked, or unknown names may be skipped: the Web synth has no parameter by any name.
         if (names.length === 0 || (isRecord(args[3]) && args[3].skipUnknown === true)) return undefined;
         return unavailable('Setting a synth parameter by name');
       }
+    }
+  }
+
+  private async switchInstrument(
+    pluginId: string,
+    method: string,
+    trackId: string,
+    targetInstrumentId: string,
+  ): Promise<void> {
+    // Switching to Surge XT when Surge catalog isn't loaded in unit tests stays a clean no-op, as before.
+    if (targetInstrumentId === SURGE_INSTRUMENT_ID && !isSurgeAvailable()) {
+      return;
+    }
+    const step = await this.host.write((): SoundStep | null => {
+      const track = this.ownedTrack(pluginId, trackId);
+      const currentInst = resolveTrackSynthInstrumentId(track);
+      const currentPreset = presetOf(track);
+      if (currentInst === targetInstrumentId && typeof track.meta?.presetId === 'string') {
+        return null;
+      }
+      const nextPreset = resolveDefaultPresetForInstrument(targetInstrumentId, track.pluginId, track.role);
+      if (!nextPreset || nextPreset.id === currentPreset.id) {
+        return null;
+      }
+      const before = typeof track.meta?.presetId === 'string' ? track.meta.presetId : undefined;
+      const made: SoundStep = { pluginId, sceneId: track.sceneId, trackId: track.id, before, after: nextPreset.id };
+      this.host.store.setTrackPreset(track.id, track.sceneId, nextPreset.id);
+      this.host.record(made);
+      return made;
+    });
+    if (step) this.host.changed(method, step);
+    this.emitOpenPresetBrowser(pluginId, trackId, true, 'switch');
+  }
+
+  private emitOpenPresetBrowser(
+    pluginId: string,
+    trackId: string,
+    open: boolean,
+    source: 'editor' | 'switch',
+  ): void {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_WEB_SYNTH_PRESET_BROWSER_EVENT, {
+          detail: { pluginId, trackId, open, source },
+        }),
+      );
     }
   }
 
@@ -174,9 +324,21 @@ export class BrowserTrackSound {
       const id = typeof trackId === 'string' ? trackId : '';
       throw new PluginError('TRACK_NOT_FOUND', `Track not found: ${id}`, { trackId: id });
     }
-    // Drums and sampled instruments keep their sound as sample paths: there is no plug-in state to list for them.
     if (soundFamily(track.pluginId) !== 'synth') return [];
-    return [{ index: 0, name: 'Web Poly Synth', type: 'Internal', enabled: true, role: 'instrument', instrumentId: WEB_SYNTH_ID }];
+    const instrumentId = resolveTrackSynthInstrumentId(track);
+    const wasmSpec = getWasmInstrumentSpec(instrumentId);
+    return [{
+      index: 0,
+      name: instrumentId === SURGE_INSTRUMENT_ID
+        ? 'Surge XT'
+        : wasmSpec
+          ? wasmSpec.name
+          : 'Web Poly Synth',
+      type: instrumentId === WEB_SYNTH_ID ? 'Internal' : 'WASM',
+      enabled: true,
+      role: 'instrument',
+      instrumentId,
+    }];
   }
 
   private ownedTrack(pluginId: string, trackId: unknown): BrowserPluginTrack {
@@ -211,7 +373,6 @@ export class BrowserTrackSound {
     }
     const step = await this.host.write((): SoundStep | null => {
       const track = this.synthTrack(pluginId, trackId, pluginIndex);
-      // The sound that is already playing is no edit.
       if (presetOf(track).id === preset.id) return null;
       const before = typeof track.meta?.presetId === 'string' ? track.meta.presetId : undefined;
       const made: SoundStep = { pluginId, sceneId: track.sceneId, trackId: track.id, before, after: preset.id };
@@ -230,7 +391,19 @@ export class BrowserTrackSound {
     if (family === 'synth') {
       if (soundFamily(track.pluginId) !== 'synth') return null;
       const preset = presetOf(track);
-      return { kind: 'preset', state: encodePresetState(preset.id), label: preset.name, stateType: 'raw', instrumentId: WEB_SYNTH_ID };
+      const instrumentId = resolveTrackSynthInstrumentId(track);
+      const hit = getAnySynthPresetById(preset.id);
+      const savedCategory =
+        typeof track.meta?.presetCategory === 'string'
+          ? track.meta.presetCategory
+          : typeof track.meta?.desktopBucket === 'string'
+            ? track.meta.desktopBucket
+            : null;
+      const label =
+        instrumentId === SIMULACRUM_INSTRUMENT_ID
+          ? formatSimulacrumPresetBadge(preset.name, savedCategory ?? hit?.category, hit?.category)
+          : preset.name;
+      return { kind: 'preset', state: encodePresetState(preset.id), label, stateType: 'raw', instrumentId };
     }
     const saved = (key: string): unknown => this.host.store.get(pluginId, `track:${String(dbId)}:${key}`, track.sceneId);
     if (family === 'drum') {

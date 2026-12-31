@@ -2,7 +2,7 @@
  * S-157 — the ❄ freeze toggle (scene tabs and the project "Freeze ALL"), one rule for both.
  *
  * Steve (D-067): "if the number of tracks is less then the total, clicking the freeze, freeze the
- * remainging tracks. If all tracks are frozen ex. 10/10 then clicking the freeze icon unfreezes all".
+ * remaining tracks. If all tracks are frozen ex. 10/10 then clicking the freeze icon unfreezes all".
  *   - n < m: freeze the remaining tracks;
  *   - m / m: unfreeze all;
  *   - a batch that is running: the button says what it is doing ("Freezing 3/10…") and a click
@@ -102,9 +102,10 @@ export function resetFreezeToggleForTests(): void {
 
 /** What a click does now: unfreeze all when everything is frozen (or a freeze pass is stuck); else freeze the rest. Null = no control. */
 export function freezeToggleIntent(counts: FreezeCounts | undefined, scope: string): FreezeDirection | null {
-  if (!counts || counts.freezable <= 0) return null;
-  if (counts.frozen >= counts.freezable) return 'unfreeze';
-  if (isFreezeStuck(scope, counts) && counts.frozen > 0) return 'unfreeze';
+  if (!counts || !Number.isFinite(counts.freezable) || counts.freezable <= 0) return null;
+  const frozen = Number.isFinite(counts.frozen) ? counts.frozen : 0;
+  if (frozen >= counts.freezable) return 'unfreeze';
+  if (isFreezeStuck(scope, { frozen, freezable: counts.freezable }) && frozen > 0) return 'unfreeze';
   return 'freeze';
 }
 
@@ -129,7 +130,10 @@ export function freezeToggleView(
   name: string,
   busy: { here: boolean; elsewhere: boolean }
 ): FreezeToggleView {
-  const tally = `${counts.frozen}/${counts.freezable}`;
+  const safeFrozen = Number.isFinite(counts?.frozen) ? counts.frozen : 0;
+  const safeFreezable = Number.isFinite(counts?.freezable) ? counts.freezable : 0;
+  const safeCounts: FreezeCounts = { frozen: safeFrozen, freezable: safeFreezable };
+  const tally = `${safeFrozen}/${safeFreezable}`;
   if (busy.here) {
     const verb = freezeBatchDirection(scope) === 'unfreeze' ? 'Unfreezing' : 'Freezing';
     const label = `${verb} ${tally}…`;
@@ -138,8 +142,8 @@ export function freezeToggleView(
   if (busy.elsewhere) {
     return { intent: null, disabled: true, busyLabel: null, stuckLabel: null, title: `Another freeze is running — ${name}: ${tally} frozen` };
   }
-  const intent = freezeToggleIntent(counts, scope);
-  const stuckLabel = intent === 'unfreeze' && counts.frozen < counts.freezable ? stuckUnfreezeLabel(freezeStuckCount(scope)) : null;
+  const intent = freezeToggleIntent(safeCounts, scope);
+  const stuckLabel = intent === 'unfreeze' && safeFrozen < safeFreezable ? stuckUnfreezeLabel(freezeStuckCount(scope)) : null;
   const title =
     intent === 'unfreeze'
       ? stuckLabel

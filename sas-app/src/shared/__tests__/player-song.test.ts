@@ -188,6 +188,17 @@ describe('the song in the player', () => {
     const { assetId, assetSha256, label } = song.manifest.edits.artistStay;
     expect(assetSha256).toBe(song.manifest.assets[assetId].sha256);
     expect(label).toMatch(/^Stay on (Intro|Verse|Outro)$/);
+    expect(song.manifest.edits.artistStay.maxAdditionalPasses).toBe(1);
+  });
+
+  it('supports optional stayPasses while rejecting invalid values', async () => {
+    const pieces = inBars(['Intro', 'Verse', 'Outro']);
+    const channels = sound(pieces[pieces.length - 1].end, (i) => [Math.round(5000 * Math.sin(i / 20)), Math.round(5000 * Math.sin(i / 20))]);
+    const frames = channels[0].length;
+    const custom = await writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 4 });
+    expect(custom.scenes).toBe(3);
+    await expect(writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 0 })).rejects.toThrow('stayPasses must be a positive integer.');
+    await expect(writePlayerSong({ channels, pieces, frames, bpm: 120, stayPasses: 1.5 })).rejects.toThrow('stayPasses must be a positive integer.');
   });
 
   it('offers to stay on its first scene, though a later one has a quieter seam: a player reads up to there before it starts', async () => {
@@ -214,6 +225,21 @@ describe('the song in the player', () => {
       if (from.sceneId) expect(sourceTrim).toEqual([manifest.assets[manifest.song.scenes[from.sceneId].asset].frames - join, manifest.assets[manifest.song.scenes[from.sceneId].asset].frames]);
       expect(destinationTrim).toEqual([0, to.sceneId ? join : 0]);
     }
+  });
+
+  it('no way between two loud scenes is louder than the louder of them; the song’s own ways are as they were', async () => {
+    const { manifest, pcm, channels } = await written(scenes(['Intro', 'Verse', 'Outro']), 120, 5000, (all) => {
+      for (const side of all) for (let i = 0; i < side.length; i += 1) side[i] = Math.round(30_000 * Math.sin(i / 60));
+    });
+    const peak = (sides: Stereo): number => sides.reduce((most, side) => side.reduce((m, value) => Math.max(m, Math.abs(value)), most), 0);
+    let jumps = 0;
+    for (const { from, to, overlapAsset } of manifest.edits.treatments) {
+      if (!from.sceneId || !to.sceneId) continue;
+      expect(peak(pcm(overlapAsset))).toBeLessThanOrEqual(30_000);
+      if (Number(to.sceneId.slice(6)) !== Number(from.sceneId.slice(6)) + 1) jumps += 1;
+      else expect(pcm(overlapAsset)[0]).toEqual([...channels[0].subarray(Number(from.sceneId.slice(6)) * BAR, Number(from.sceneId.slice(6)) * BAR + pcm(overlapAsset)[0].length)]);
+    }
+    expect(jumps).toBe(4);
   });
 
   it.each([3, 4])('of %i scenes with a transition: it stands between its two sections, which stay as they are', async (count) => {
@@ -268,6 +294,27 @@ describe('the song in the player', () => {
       expect(at).toBe(files.get(path)!.length);
       expect(chunks).toHaveLength(Math.ceil(frames / (128 * 4096)));
     }
+  });
+
+  it('marks a 3-section repeated-scene (A -> B -> A) deduplicated song as large-archive-v1', async () => {
+    const pieces = scenes(['A', 'B', 'A'], 1);
+    const abBridge = {
+      channels: [new Float32Array(BAR).fill(0.2), new Float32Array(BAR).fill(-0.2)] as [Float32Array, Float32Array],
+      provenance: {
+        fromSceneId: 'A',
+        toSceneId: 'B',
+        approvedBridgeSha256: 'deadbeef',
+        sourceHash: 'src',
+        jobId: 'job',
+        model: 'test',
+        modelVersion: '1',
+        durationBars: 1,
+      },
+    };
+    const { manifest } = await written(pieces, 120, 5000, undefined, new Map([['A>B', abBridge as never]]));
+    // Repeated scene A deduplicates bridge A->B, producing 14 audio files (< 15) so large-archive-v1 must be set.
+    expect(Object.keys(manifest.assets).length).toBeLessThan(15);
+    expect(manifest.requiredFeatures).toContain('large-archive-v1');
   });
 });
 

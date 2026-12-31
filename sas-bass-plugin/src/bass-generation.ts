@@ -172,20 +172,12 @@ export async function generateBassline(
       loopStep('create-tracks', 'CREATING VOICE TRACKS', ++createDone, createTotal, 60, 10);
     }
 
-    // Clips FIRST (preset range analysis reads real pitches), then role+mute.
+    // Clips FIRST (preset range analysis reads real pitches), then role.
     loopStep('write-clips', 'WRITING MIDI', 0, buckets.length, 70, 5);
     for (let i = 0; i < buckets.length; i++) {
       const member = memberByBucket.get(i)!;
       await host.writeMidiClip(member.engineId, clipFor(buckets[i].notes));
       await host.setTrackRole(member.engineId, 'bass').catch(() => {});
-      // Fresh generations mute by default (same contract as the synth panel).
-      await host.setTrackMute(member.engineId, true).catch(() => {});
-      if (!member.isNew) {
-        services.updateTrack(member.engineId, (t) => ({
-          ...t,
-          runtimeState: { ...t.runtimeState, muted: true },
-        }));
-      }
       loopStep('write-clips', 'WRITING MIDI', i + 1, buckets.length, 70, 5);
     }
 

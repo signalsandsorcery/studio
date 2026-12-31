@@ -90,7 +90,8 @@
     "live:electron:busy": "node scripts/live-electron/busy.mjs",
     "update-downloads": "node ./scripts/update-download-links.js",
     "build:deps": "node scripts/build-file-deps.js",
-    "build:contract": "node scripts/build-contract-dist.js"
+    "build:contract": "node scripts/build-contract-dist.js",
+    "stage:simulacrum:desktop": "node ./scripts/stage-simulacrum-desktop.mjs"
   },
   "keywords": [
     "electron",
@@ -186,6 +187,7 @@
     "@signalsandsorcery/pad-generator": "file:../sas-pad-plugin",
     "@signalsandsorcery/plugin-sdk": "file:../sas-plugin-sdk",
     "@signalsandsorcery/recorder": "file:../sas-recorder",
+    "@signalsandsorcery/prompt2audio": "file:../sas-prompt2audio-plugin",
     "@signalsandsorcery/stems": "file:../sas-stems-plugin",
     "@signalsandsorcery/synth-generator": "file:../sas-synth-plugin",
     "@signalsandsorcery/text2voice-generator": "file:../sas-text2voice-plugin",
@@ -249,6 +251,13 @@
       {
         "from": "resources/synth-presets/",
         "to": "synth-presets/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/presets/Simulacrum/",
+        "to": "presets/Simulacrum/",
         "filter": [
           "**/*"
         ]
@@ -416,8 +425,8 @@
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh",
-      "shortcutName": "Signals & Sorcery Studio",
-      "uninstallDisplayName": "Signals & Sorcery Studio"
+      "shortcutName": "Signals & Sorcery Lab",
+      "uninstallDisplayName": "Signals & Sorcery Lab"
     },
     "linux": {
       "target": [

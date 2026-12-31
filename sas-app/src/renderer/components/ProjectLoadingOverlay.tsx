@@ -18,9 +18,11 @@ import { ArcaneSpinner } from './ArcaneSpinner';
 
 interface ProjectLoadingOverlayProps {
   visible: boolean;
+  /** It waits for a Save As. */
+  saving?: boolean;
 }
 
-export function ProjectLoadingOverlay({ visible }: ProjectLoadingOverlayProps): React.ReactElement | null {
+export function ProjectLoadingOverlay({ visible, saving = false }: ProjectLoadingOverlayProps): React.ReactElement | null {
   if (!visible) {
     return null;
   }
@@ -32,7 +34,9 @@ export function ProjectLoadingOverlay({ visible }: ProjectLoadingOverlayProps): 
     >
       <div className="sas-modal-frame rounded-xl sm:rounded-lg px-8 py-6 max-w-md text-center">
         <ArcaneSpinner size="lg" className="mx-auto mb-4" />
-        <p className="text-sas-text font-mono text-xs sm:text-sm leading-relaxed">Loading project...</p>
+        <p className="text-sas-text font-mono text-xs sm:text-sm leading-relaxed">
+          {saving ? 'Saving the project in its new place. With many sounds or a slow drive this can take some minutes.' : 'Loading project...'}
+        </p>
       </div>
     </div>
   );

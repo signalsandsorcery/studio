@@ -183,6 +183,8 @@ export interface CoreNoticeSlot {
   owner: string | null;
   /** It makes the track's sound: without it the track is silent, while an effect lets the sound through. */
   instrument?: boolean;
+  /** Plugin format for external slots (e.g. `au`, `vst3`). */
+  format?: string;
 }
 
 /** Names from the held document. */
@@ -211,14 +213,27 @@ export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot
       for (const t of scene.tracks) {
         tracks.set(t.id, t.name);
         for (const s of t.chain) {
-          slots.set(s.id, { plugin: slotName(s), type: s.type, owner: quoted(t.name), ...(isInstrument?.(s) ? { instrument: true } : {}) });
+          const format = typeof s.fields.format === 'string' && s.fields.format !== '' ? s.fields.format : undefined;
+          slots.set(s.id, {
+            plugin: slotName(s),
+            type: s.type,
+            owner: quoted(t.name),
+            ...(isInstrument?.(s) ? { instrument: true } : {}),
+            ...(format ? { format } : {}),
+          });
           enabled.set(s.id, s.enabled);
         }
       }
       for (const b of scene.buses) {
         const what = busPhrase(scene, b);
         for (const s of b.chain) {
-          slots.set(s.id, { plugin: slotName(s), type: s.type, owner: `${what} in ${quoted(scene.name)}` });
+          const format = typeof s.fields.format === 'string' && s.fields.format !== '' ? s.fields.format : undefined;
+          slots.set(s.id, {
+            plugin: slotName(s),
+            type: s.type,
+            owner: `${what} in ${quoted(scene.name)}`,
+            ...(format ? { format } : {}),
+          });
           enabled.set(s.id, s.enabled);
         }
       }
@@ -260,10 +275,23 @@ function slotPhrase(slotId: string | null, ownerId: string | null, names: CoreNo
 }
 
 /** Why the core could not find the plugin (the scan-record codes), as the middle of a sentence. */
-function unresolvedWhy(code: string | null, reason: string | null): { why: string; cure?: string } {
+function unresolvedWhy(
+  code: string | null,
+  reason: string | null,
+  format?: string,
+  platform: NodeJS.Platform = process.platform,
+): { why: string; cure?: string } {
   switch (code) {
-    case 'notInScanRecord':
+    case 'notInScanRecord': {
+      const f = format?.toLowerCase();
+      if ((f === 'au' || f === 'audiounit') && platform !== 'darwin') {
+        return {
+          why: `is a macOS Audio Unit and cannot run on ${SYSTEM_WORDS.thisComputer}`,
+          cure: 'Its settings are kept intact in the project; open it on a Mac to hear it again',
+        };
+      }
       return { why: `wasn't found on ${SYSTEM_WORDS.thisComputer}`, cure: 'Install it and start Studio again' };
+    }
     case 'scanRecordAbsent':
       return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, cure: 'Start Studio again' };
     case 'scanRecordInvalid':
@@ -280,21 +308,27 @@ const isInstrument = (slotId: string | null, names: CoreNoticeNames | null): boo
 /** What the track's own row says about a plug-in of its chain that could not be found or loaded. */
 function pluginNotResolvedRow(n: CoreProjectNotice, names: CoreNoticeNames | null): { title: string; message: string } {
   const slotId = str(n.slotId);
-  const name = slotId ? names?.slot(slotId)?.plugin : undefined;
+  const slot = slotId ? names?.slot(slotId) : null;
+  const name = slot?.plugin;
   return {
     title: pluginNotResolvedBanner(n, names).title,
-    message: `${name ? quoted(name) : 'A plugin'} ${unresolvedWhy(str(n.code), str(n.reason)).why}: ${isInstrument(slotId, names) ? 'this track is silent' : 'this track is heard without it'}.`,
+    message: `${name ? quoted(name) : 'A plugin'} ${unresolvedWhy(str(n.code), str(n.reason), slot?.format).why}: ${isInstrument(slotId, names) ? 'this track is silent' : 'this track is heard without it'}.`,
   };
 }
 
 function pluginNotResolvedBanner(n: CoreProjectNotice, names: CoreNoticeNames | null): CoreProjectBanner {
-  const what = capital(slotPhrase(str(n.slotId), str(n.ownerId), names));
-  const { why, cure } = unresolvedWhy(str(n.code), str(n.reason));
-  const instrument = isInstrument(str(n.slotId), names);
+  const slotId = str(n.slotId);
+  const slot = slotId ? names?.slot(slotId) : null;
+  const what = capital(slotPhrase(slotId, str(n.ownerId), names));
+  const { why, cure } = unresolvedWhy(str(n.code), str(n.reason), slot?.format);
+  const instrument = isInstrument(slotId, names);
+  const f = slot?.format?.toLowerCase();
+  const isAuOffMac = str(n.code) === 'notInScanRecord' && (f === 'au' || f === 'audiounit') && process.platform !== 'darwin';
+  const tail = isAuOffMac && cure ? ` ${cure}.` : cure ? ` ${cure} to bring it back.` : '';
   return {
     severity: 'warning',
     title: str(n.code) === 'notInScanRecord' ? 'Plugin missing' : instrument ? 'Plugin silent' : 'Plugin bypassed',
-    message: `${what} ${why}, so ${instrument ? 'its track is silent' : 'it is bypassed: the sound passes through without it'}, live and in renders.${cure ? ` ${cure} to bring it back.` : ''}`,
+    message: `${what} ${why}, so ${instrument ? 'its track is silent' : 'it is bypassed: the sound passes through without it'}, live and in renders.${tail}`,
     sticky: false,
   };
 }

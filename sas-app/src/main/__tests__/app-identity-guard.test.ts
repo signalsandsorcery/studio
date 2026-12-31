@@ -54,8 +54,8 @@ describe('app identity (D-769 phase 1: the display name moves, the identity does
     expect(pkg.build?.appId).toBe('com.stevehiehn.signals-and-sorcery');
   });
 
-  it('the display name is "Signals & Sorcery Studio", and the Windows shortcut and uninstall entry use it', () => {
-    expect(APP_DISPLAY_NAME).toBe('Signals & Sorcery Studio');
+  it('the display name is "Signals & Sorcery Lab", and the Windows shortcut and uninstall entry use it', () => {
+    expect(APP_DISPLAY_NAME).toBe('Signals & Sorcery Lab');
     expect(pkg.build?.nsis?.shortcutName).toBe(APP_DISPLAY_NAME);
     expect(pkg.build?.nsis?.uninstallDisplayName).toBe(APP_DISPLAY_NAME);
   });

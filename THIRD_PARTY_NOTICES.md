@@ -16,6 +16,7 @@ sources where noted.
 | [minimp3](https://github.com/lieff/minimp3) | sas-stem-splitter | CC0 | [Vendored minimp3 headers](sas-stem-splitter/third_party/minimp3/) |
 | [stb_vorbis](https://github.com/nothings/stb) | sas-stem-splitter | Public domain / MIT dual | [Vendored source](sas-stem-splitter/third_party/stb/stb_vorbis.c) |
 | [nlohmann/json](https://github.com/nlohmann/json) | sas-stem-splitter | MIT | Fetched at `v3.11.3` by [CMakeLists.txt](sas-stem-splitter/CMakeLists.txt) |
+| [simulacrum-synth (`simulacrum-core`)](https://github.com/signalsandsorcery/simulacrum-synth) | sas-core (built-in desktop default synthesizer) | MIT | First-party pure Rust polyphonic/monophonic wavetable, PolyBLEP VA, and 4-operator FM synthesizer compiled directly into `sas-core` |
 
 The Rust audio tool comes from [sas-native-tools](sas-native-tools/), under the [MIT licence](sas-native-tools/LICENSE). Its
 dependency versions are recorded in [the workspace lockfile](sas-native-tools/Cargo.lock). It reads FLAC with
@@ -33,12 +34,37 @@ Engine components retain the licence and notices in their respective source repo
 FFmpeg's corresponding source is the FFmpeg release named above (https://ffmpeg.org/download.html) plus each builder's
 public build scripts; the app runs the unmodified binary as a separate process.
 
+**GPL-3.0 §6 corresponding-source notice (macOS arm64 static build):**
+The macOS arm64 package bundles an unmodified static build of FFmpeg 9.1 compiled with `--enable-gpl --enable-version3`
+(release `1795207104_9.1` from https://ffmpeg.martin-riedl.de/, built via https://git.martin-riedl.de/ffmpeg/build-script).
+Complete corresponding source, configure flags, and builder scripts are available from those upstream archives and from
+the project maintainers on written request (per GPL-3.0 §6(b), valid for at least three years following distribution).
+Exact binary SHA-256 pins are recorded in [`sas-app/scripts/ffmpeg-pins.json`](sas-app/scripts/ffmpeg-pins.json).
+
 ## Models and data
 
 | Asset | Used by | License / status |
 |---|---|---|
 | `htdemucs_ft` and `htdemucs` model weights (GGML conversions) | Stem separation requires separately supplied weights. This source snapshot omits the four fine-tuned conversions. | [Demucs source code](https://github.com/facebookresearch/demucs) is MIT-licensed. The [upstream maintainer states](https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611) that the pre-trained weights fall outside that license and are provided for scientific purposes only. GGML conversion leaves those upstream terms in place. |
-| Surge XT preset files | This source snapshot omits the preset data. | Preset data targeting the GPL-3.0 [Surge XT](https://surge-synthesizer.github.io) synthesizer; Surge XT itself is **not** bundled — users install it separately. **Before publicly releasing a package with presets, record each preset’s provenance (factory content vs in-house) and attribute it accordingly.** |
+| Simulacrum 3,369-preset multi-synth `PatchSpec` catalog | `sas-app` Desktop (`resources/presets/Simulacrum/`) and Web (`/lab/instruments/simulacrum/patches/`) | First-party obfuscated `PatchSpec` JSON preset catalog (`preset-manifest.json` + `patches/sim_*.json`) packaged from [`signalsandsorcery/simulacrum-synth`](https://github.com/signalsandsorcery/simulacrum-synth) under **MIT** across 24 unified Signals & Sorcery instrument categories. |
+| Surge XT factory presets and wavetables (Web build) | `sas-app` Web runtime (`/lab/surge/patches/`) | First-party factory patches (`patches_factory`) and first-party factory wavetables packaged from [`signalsandsorcery/surge-wasm-headless`](https://github.com/signalsandsorcery/surge-wasm-headless) release `wasm-v0.1.0` under **GPL-3.0-or-later** (third-party contributor patch banks are excluded). Desktop installs do not bundle Surge XT; desktop users opening legacy projects that reference `Surge XT.vst3` install official Surge XT separately from [surge-synthesizer.github.io](https://surge-synthesizer.github.io). |
+
+## Headless WebAssembly synthesizers and audio DSP modules (Web build)
+
+In browser mode, Web Lab dynamically loads standalone headless WebAssembly instrument and effect modules over a synth-agnostic C ABI (`WEB_INSTRUMENT_ABI_V1` / `WEB_FX_ABI_V1`), each in its own WebAssembly instance and linear memory with its own corresponding-source archive:
+
+| Module | License | Upstream copyright & project | Corresponding source & build scripts |
+|---|---|---|---|
+| **Simulacrum (`simulacrum-abi` Headless WebAssembly Synth)** | **MIT** | Copyright © Signals & Sorcery ([signalsandsorcery/simulacrum-synth](https://github.com/signalsandsorcery/simulacrum-synth)). Built-in default synthesizer shared across Web Lab (`simulacrum_headless.wasm`) and Desktop Local Lab (`simulacrum-core`). | [signalsandsorcery/simulacrum-synth](https://github.com/signalsandsorcery/simulacrum-synth) |
+| **Surge XT (Unofficial Headless WebAssembly Port)** | **GPL-3.0-or-later** | Copyright © 2005–2018 Claes Johanson (Vember Audio); © 2018–2026 Surge Synth Team and contributors ([surge-synthesizer/surge](https://github.com/surge-synthesizer/surge)). Independent headless WebAssembly adaptation; not affiliated with or endorsed by the Surge Synth Team. | [signalsandsorcery/surge-wasm-headless](https://github.com/signalsandsorcery/surge-wasm-headless) (`wasm-v0.1.0`, `SOURCE.md` & `LICENSE` served alongside `/lab/surge/`) |
+| **OB-Xf (Unofficial Headless WebAssembly Port)** | **GPL-3.0-or-later** | Copyright © Vadim Filatov, discoDSP, Surge Synth Team and contributors ([surge-synthesizer/OB-Xf](https://github.com/surge-synthesizer/OB-Xf)). Not affiliated with or endorsed by the Surge Synth Team or Oberheim. | [signalsandsorcery/obxf-wasm-headless](https://github.com/signalsandsorcery/obxf-wasm-headless) |
+| **Eurorack Macro Synth & Texture DSP (`Plaits`, `Rings`, `Elements`, `Clouds`)** | **MIT** | Copyright © Émilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorack)). Not affiliated with or endorsed by Mutable Instruments. | [signalsandsorcery/eurorack-wasm-headless](https://github.com/signalsandsorcery/eurorack-wasm-headless) |
+| **MSFA 6-Operator FM Synthesizer** | **Apache-2.0** | Copyright © Google Inc. / Raph Levien ([google/music-synthesizer-for-android](https://github.com/google/music-synthesizer-for-android)). Not affiliated with or endorsed by Google or Yamaha. | [signalsandsorcery/msfa-wasm-headless](https://github.com/signalsandsorcery/msfa-wasm-headless) |
+| **Open303 Bassline Synthesizer** | **MIT** | Copyright © Robin Schmidt ([RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303)). | [signalsandsorcery/open303-wasm-headless](https://github.com/signalsandsorcery/open303-wasm-headless) |
+| **sfizz Headless SFZ Engine (`libsfizz`)** | **BSD-2-Clause** | Copyright © Paul Ferrand and SFZTools contributors ([sfztools/sfizz](https://github.com/sfztools/sfizz)), compiled without JACK, UI, or `libsndfile`. | [signalsandsorcery/sfizz-wasm-headless](https://github.com/signalsandsorcery/sfizz-wasm-headless) |
+| **Airwindows Studio FX Registry** | **MIT** | Copyright © Chris Johnson and `airwin-registry` contributors ([chrisjohnson/airwindows](https://github.com/chrisjohnson/airwindows), MIT `airwin-registry` core). | [signalsandsorcery/airwindows-wasm-headless](https://github.com/signalsandsorcery/airwindows-wasm-headless) |
+| **CloudSeed Algorithmic Reverb** | **MIT** | Copyright © Valdemar Erlingsson ([ValdemarOrn/CloudSeed](https://github.com/ValdemarOrn/CloudSeed)). | [signalsandsorcery/cloudseed-wasm-headless](https://github.com/signalsandsorcery/cloudseed-wasm-headless) |
+| **Signalsmith Stretch** | **MIT** | Copyright © Signalsmith Audio Ltd. ([Signalsmith-Audio/signalsmith-stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)). | [signalsandsorcery/signalsmith-stretch-wasm](https://github.com/signalsandsorcery/signalsmith-stretch-wasm) |
 
 ## Fonts
 

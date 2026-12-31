@@ -563,23 +563,40 @@ describe('ProjectSelector', () => {
       await waitFor(() => {
         fireEvent.click(screen.getByText('+ New Project'));
       });
+      fireEvent.change(screen.getByTestId('project-selector-new-name-input'), { target: { value: 'My New Song' } });
+      fireEvent.click(screen.getByTestId('project-selector-create-confirm'));
       await waitFor(() => {
         expect(screen.getByText('The new project could not be opened.')).toBeTruthy();
       });
       expect(mockSaveProjectAs).not.toHaveBeenCalled();
     });
 
-    it('a core New is opened by the core: the binding refreshes and the selector closes', async () => {
+    it('a core New prompts for a name and is opened by the core: the binding refreshes and the selector closes', async () => {
       const onProjectBound = jest.fn();
-      mockNewProject.mockResolvedValue({ success: true, kind: 'core', projectId: 'core:/p/Untitled.sasproject' });
+      mockNewProject.mockResolvedValue({ success: true, kind: 'core', projectId: 'core:/p/Midnight Acid.sasproject' });
       render(<ProjectSelector onProjectBound={onProjectBound} />);
       await waitFor(() => {
         fireEvent.click(screen.getByText('+ New Project'));
       });
+      fireEvent.change(screen.getByTestId('project-selector-new-name-input'), { target: { value: 'Midnight Acid' } });
+      fireEvent.click(screen.getByTestId('project-selector-create-confirm'));
       await waitFor(() => {
         expect(onProjectBound).toHaveBeenCalled();
       });
+      expect(mockNewProject).toHaveBeenCalledWith({ name: 'Midnight Acid' });
       expect(mockSaveProjectAs).not.toHaveBeenCalled();
+    });
+
+    it('backing out of the New Project name prompt never creates an Untitled project', async () => {
+      render(<ProjectSelector />);
+      await waitFor(() => {
+        fireEvent.click(screen.getByText('+ New Project'));
+      });
+      const confirmBtn = screen.getByTestId('project-selector-create-confirm') as HTMLButtonElement;
+      expect(confirmBtn.disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('project-selector-new-back'));
+      expect(mockNewProject).not.toHaveBeenCalled();
+      expect(screen.getByText('+ New Project')).toBeTruthy();
     });
   });
 

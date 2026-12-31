@@ -165,7 +165,7 @@ describe('publishing the open song', () => {
   it('a song larger than the site takes is not sent', async () => {
     const read = fs.promises.readFile;
     jest.spyOn(fs.promises, 'readFile').mockImplementation((async (...args: Parameters<typeof read>) => (String(args[0]).endsWith('song') ? Buffer.alloc(MOST_SONG_BYTES + 1) : read(...args))) as typeof read);
-    expect(await publish()).toMatchObject({ ok: false, errorCode: 'TOO_LARGE', error: expect.stringMatching(/16\.0 MB.*Take away about 1 seconds/) });
+    expect(await publish()).toMatchObject({ ok: false, errorCode: 'TOO_LARGE', error: expect.stringMatching(/64\.0 MB.*Take away about 1 seconds/) });
     expect(asked).toEqual([]);
   });
 

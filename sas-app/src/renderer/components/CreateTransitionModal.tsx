@@ -176,7 +176,7 @@ export function CreateTransitionModal({
               aria-pressed={barLength === b}
               data-testid={`${testIdPrefix}-bars-option-${b}`}
               aria-label={`${b} bars`}
-              className={`px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
+              className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
                 barLength === b
                   ? 'bg-sas-accent border-sas-accent text-sas-bg'
                   : 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'

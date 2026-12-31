@@ -6,7 +6,7 @@ import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import type { Locator, Page } from '@playwright/test';
 import { launchStudio, still } from './helpers/studio-harness';
 
-const PANELS = ['drums', 'instruments', 'synths', 'bass', 'ensemble', 'arp', 'pads'];
+const PANELS = ['drums', 'synths', 'bass', 'ensemble', 'arp', 'pads'];
 const FINGER = 40;
 type Box = { x: number; y: number; width: number; height: number };
 

@@ -154,7 +154,12 @@ describe('browserElectronApiShim transport / deck / engine IPC parity', () => {
     expect(typeof stateRes.deck.bpm).toBe('number');
 
     const queueRes = await api.deck.getSceneQueue();
-    expect(queueRes).toEqual({ playingSceneId: 'scene-1', queuedSceneId: null });
+    expect(queueRes).toEqual({
+      playing: false,
+      activeSceneId: 'scene-1',
+      playingSceneId: 'scene-1',
+      queuedSceneId: null,
+    });
 
     const addRes = await api.deck.addTrack('trk-1', 'loop-a');
     expect(addRes).toEqual({ success: true, trackId: 'trk-1', deckId: 'loop-a' });

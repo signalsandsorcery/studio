@@ -6,6 +6,7 @@ import KeyboardShortcuts from '../components/KeyboardShortcuts';
 import Settings from '../components/Settings';
 import { ProjectBindingModal } from '../components/ProjectBindingModal';
 import { ProjectSelector } from '../components/ProjectSelector';
+import { ProjectNameModal } from '../components/ProjectNameModal';
 import { AbletonExportProgressBanner } from '../components/AbletonExportProgressBanner';
 import { ProjectSaveProgressModal } from '../components/ProjectSaveProgressModal';
 import { UserSampleImportWizard } from '../components/UserSampleImportWizard';
@@ -34,6 +35,24 @@ import { isComposingKey } from '../services/edit-command-router';
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
+const MOBILE_VIEW_STORAGE_KEY = 'sas-mobile-lab-view';
+
+function isMobileLabViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 639px)').matches;
+  }
+  return window.innerWidth < 640;
+}
+
+function readInitialMobileTransitions(isBrowserMode: boolean): boolean {
+  if (!isBrowserMode || !isMobileLabViewport()) return false;
+  try {
+    return window.localStorage.getItem(MOBILE_VIEW_STORAGE_KEY) === 'transitions';
+  } catch {
+    return false;
+  }
+}
 
 const WorkstationPage: React.FC = () => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -42,31 +61,69 @@ const WorkstationPage: React.FC = () => {
   const [showProjectMenu, setShowProjectMenu] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
   const [projectSelectorMode, setProjectSelectorMode] = useState<'switch' | 'bind'>('switch');
+  const [projectNameModalMode, setProjectNameModalMode] = useState<'create' | 'rename' | null>(null);
+  const [projectNameSubmitting, setProjectNameSubmitting] = useState(false);
+  const [projectNameError, setProjectNameError] = useState<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
   // reflect availability here and re-query whenever it changes.
   // The nav buttons follow the history whichever door made the edit (#683 row 83).
   const { canUndo, canRedo, olderGone } = useUndoAvailability();
   const { getBackgroundStyle } = useArcaneBackgrounds();
-  const { canOperate, state, boundProject, refreshState } = useBinding();
+  const { canOperate, state, boundProject, refreshState, isLoading: bindingIsLoading } = useBinding();
   const isDocumentDirty = useDocumentDirty();
-  const rows = useDeckColumnResize();
-  const { applyMode, openRow } = rows;
-  // S-216 (D-091): an arranger track focus waits while Compose is folded away (never unfolding it)
+  const [initialMobileTransitions] = useState(() => readInitialMobileTransitions(isBrowserMode));
+  const rows = useDeckColumnResize(initialMobileTransitions ? { initialCollapsed: 'top' } : {});
+  const { applyMode, openRow, collapseRow } = rows;
+  const [arrangerTabRequest, setArrangerTabRequest] = useState<{ tab: 'arrangement' | 'transitions'; seq: number } | null>(
+    () => (initialMobileTransitions ? { tab: 'transitions', seq: 1 } : null),
+  );
+  const openMobileTransitions = useCallback((): void => {
+    const narrow = isMobileLabViewport();
+    if (rows.collapsed === 'top') {
+      if (narrow) collapseRow('bottom');
+      else openRow('top');
+      return;
+    }
+    void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+    setArrangerTabRequest((prev) => ({ tab: 'transitions', seq: (prev?.seq ?? 0) + 1 }));
+    if (narrow) collapseRow('top');
+    else openRow('bottom');
+  }, [rows.collapsed, collapseRow, openRow]);
+  // an arranger track focus waits while Compose is folded away (never unfolding it)
   // and runs when it's shown again.
   const composeFolded = rows.collapsed === 'top';
   useEffect(() => composeReveal().setVisible(!composeFolded), [composeFolded]);
-  // S-236 (D-099): the track in focus in Compose stays marked — touching another Compose row moves the
+  // Stop Scene playback whenever the user enters Transitions view (compose folded on mobile).
+  useEffect(() => {
+    if (composeFolded) {
+      void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+    }
+  }, [composeFolded]);
+  // Persist mobile Lab view (Compose vs Transitions) across page refreshes.
+  useEffect(() => {
+    if (!isBrowserMode || !isMobileLabViewport()) return;
+    try {
+      if (rows.collapsed === 'top') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'transitions');
+      else if (rows.collapsed === 'bottom') window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose');
+    } catch {
+      /* ignore storage refusal */
+    }
+  }, [isBrowserMode, rows.collapsed]);
+  // the track in focus in Compose stays marked — touching another Compose row moves the
   // mark there; another project starts with none.
   useEffect(() => trackFocus().attachInteraction(), []);
   const focusProjectId = boundProject?.projectId ?? null;
   useEffect(() => {
     trackFocus().clear();
   }, [focusProjectId]);
-  // compose ⇄ arrange (S-061): the rows follow the mode. Arrange reopens a
-  // folded arranger (S-095); otherwise a fold survives mode switches.
+  // compose ⇄ arrange: the rows follow the mode. Arrange reopens a
+  // folded arranger; otherwise a fold survives mode switches.
   const onArrangeModeChange = useCallback((arrangeMode: boolean): void => applyMode(arrangeMode), [applyMode]);
-  const showComposer = useCallback((): void => openRow('top'), [openRow]);
+  const showComposer = useCallback((): void => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) collapseRow('bottom');
+    else openRow('top');
+  }, [collapseRow, openRow]);
   const showArranger = useCallback((): void => openRow('bottom'), [openRow]);
 
   // Auth state for unified login modal
@@ -80,17 +137,28 @@ const WorkstationPage: React.FC = () => {
   // NOT gate on 'unreachable' profile failures — an offline launch must not
   // lock a registered user out — and ignores the transient isLoading so
   // window-focus refetches don't unmount/remount the overlay.
-  const showSignupGate = shouldShowSignupGate(
-    { clerkUser, isProfileChecked, profileCheckFailure },
-    isE2ETestMode
+  const [signupGateDismissed, setSignupGateDismissed] = useState(false);
+  useEffect(() => {
+    if (clerkUser) setSignupGateDismissed(false);
+  }, [clerkUser]);
+  const rawShowSignupGate = shouldShowSignupGate(
+    { clerkUser, isProfileChecked, profileCheckFailure, isAuthenticating, loginError },
+    isE2ETestMode,
+    isBrowserMode
   );
+  const showSignupGate = rawShowSignupGate && !(isBrowserMode && signupGateDismissed);
   // Re-auth: this person HAD a session (expired token / auth-expired event).
   // Show "sign back in" copy instead of "create your free account".
   const isReauth = profileCheckFailure === 'auth' || needsLoginAttention;
+  const dismissSignupGate = useCallback((): void => {
+    setSignupGateDismissed(true);
+    dispatch(cancelLogin());
+  }, [dispatch]);
   // Shared sign-in entry point. The arranger cover needs its own: when the
   // profile check failed as 'unreachable' the signup gate deliberately stays
   // down, so the cover's button is the only sign-in affordance on screen.
   const startClerkLogin = useCallback(async (): Promise<void> => {
+    setSignupGateDismissed(false);
     try {
       await dispatch(loginWithClerk()).unwrap();
     } catch (error) {
@@ -99,7 +167,7 @@ const WorkstationPage: React.FC = () => {
       }
     }
   }, [dispatch]);
-  // S-610 (D-872): a browser came back for an expired / replaced / cancelled sign-in. Its page already
+  // a browser came back for an expired / replaced / cancelled sign-in. Its page already
   // said so; here the gate shows the notice with "Try again". When the gate is down (signed in, or an
   // offline launch) a signed-out user still gets a toast with the same action.
   const showSignupGateRef = useRef(false);
@@ -141,6 +209,8 @@ const WorkstationPage: React.FC = () => {
       setSettingsInitialSection(undefined);
       setShowProjectMenu(false);
       setShowProjectSelector(false);
+      setProjectNameModalMode(null);
+      setProjectNameError(null);
     };
     const handleEscapeKey = (event: KeyboardEvent): void => {
       if (isComposingKey(event)) return;
@@ -227,25 +297,45 @@ const WorkstationPage: React.FC = () => {
     setShowProjectSelector(true);
   };
 
-  // Handler for creating new project - bind to the new project
-  const handleNewProject = async (): Promise<void> => {
+  // Handler for creating new project — prompt for a project name first instead of creating "Untitled"
+  const handleNewProject = (): void => {
     setShowProjectMenu(false);
-    // S-880 P10b: every New is a core package (binding:newProject takes no engine argument).
-    const result = await window.electronAPI.binding.newProject();
-    // S-483 (red team S9): a core project is created and opened in one step; there is nothing to bind.
-    if (result.success && result.kind === 'core') {
-      await refreshState();
-      return;
-    }
-    if (result.success) {
-      // Show ProjectSelector in bind mode - user will save & bind the new project
-      setProjectSelectorMode('bind');
-      setShowProjectSelector(true);
-      return;
-    }
-    // S-880 P10b LOW-3: a failed New says so (a cancelled save prompt is the user's own choice: no toast).
-    if (!result.cancelled) {
-      (window as ToastApi).toast?.error('New Project Failed', result.error || 'The project could not be created.');
+    setProjectNameError(null);
+    setProjectNameModalMode('create');
+  };
+
+  const handleCreateProjectWithName = async (projectName: string): Promise<void> => {
+    setProjectNameSubmitting(true);
+    setProjectNameError(null);
+    try {
+      // every New is a core package (binding:newProject accepts { name }).
+      const result = await window.electronAPI.binding.newProject({ name: projectName });
+      // a core project is created and opened in one step; there is nothing to bind.
+      if (result.success && result.kind === 'core') {
+        setProjectNameModalMode(null);
+        if (isBrowserMode && typeof window !== 'undefined' && window.innerWidth < 640) {
+          try { window.localStorage.setItem(MOBILE_VIEW_STORAGE_KEY, 'compose'); } catch { /* ignore */ }
+          collapseRow('bottom');
+        }
+        await refreshState();
+        (window as ToastApi).toast?.success('Project Created', result.projectName || projectName);
+        return;
+      }
+      if (result.success) {
+        setProjectNameModalMode(null);
+        setProjectSelectorMode('bind');
+        setShowProjectSelector(true);
+        return;
+      }
+      if (result.cancelled) {
+        setProjectNameModalMode(null);
+        return;
+      }
+      const message = result.error || 'The project could not be created.';
+      setProjectNameError(message);
+      (window as ToastApi).toast?.error('New Project Failed', message);
+    } finally {
+      setProjectNameSubmitting(false);
     }
   };
 
@@ -287,7 +377,7 @@ const WorkstationPage: React.FC = () => {
       if (!showsBinding(projectId, bindingRevision)) return;
       if (result.success) {
         (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
-        // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
+        // the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
       } else if (result.error && result.error !== 'Save cancelled') {
         (window as ToastApi).toast?.error('Save Failed', result.error);
@@ -299,6 +389,50 @@ const WorkstationPage: React.FC = () => {
 
   // Handler for Save As… — choose a new .sasproj location and bind the project
   // to it (so subsequent Save needs no dialog).
+  const handleRenameProject = (): void => {
+    setShowProjectMenu(false);
+    if (!boundProject?.projectId || !window.electronAPI.binding.renameProject) return;
+    setProjectNameError(null);
+    setProjectNameModalMode('rename');
+  };
+
+  const handleRenameProjectWithName = async (nextName: string): Promise<void> => {
+    if (!boundProject?.projectId || !window.electronAPI.binding.renameProject) {
+      setProjectNameModalMode(null);
+      return;
+    }
+    if (!nextName || nextName === boundProject.projectName) {
+      setProjectNameModalMode(null);
+      return;
+    }
+    setProjectNameSubmitting(true);
+    setProjectNameError(null);
+    try {
+      const result = await window.electronAPI.binding.renameProject(boundProject.projectId, nextName);
+      if (result.success) {
+        setProjectNameModalMode(null);
+        await refreshState();
+        (window as ToastApi).toast?.success('Project Renamed', nextName);
+      } else if (result.error) {
+        setProjectNameError(result.error);
+        (window as ToastApi).toast?.error('Rename Failed', result.error);
+      }
+    } finally {
+      setProjectNameSubmitting(false);
+    }
+  };
+
+  const handleExportSasplayFile = async (): Promise<void> => {
+    setShowProjectMenu(false);
+    if (!boundProject?.projectId || !window.electronAPI.binding.exportSasplayFile) return;
+    const result = await window.electronAPI.binding.exportSasplayFile();
+    if (result.success) {
+      (window as ToastApi).toast?.success('Exported', result.filePath || 'Downloaded .sasplay file');
+    } else if (result.error) {
+      (window as ToastApi).toast?.error('Export Failed', result.error);
+    }
+  };
+
   const handleSaveProjectAs = async (): Promise<void> => {
     setShowProjectMenu(false);
     if (saveGestureInFlightRef.current) return;
@@ -323,7 +457,7 @@ const WorkstationPage: React.FC = () => {
         (window as ToastApi).toast?.success('Project Saved', result.replaced
           ? `Saved to ${result.filePath}, replacing the project that was there`
           : `Saved to ${result.filePath}`);
-        // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
+        // the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
       } else if (result.error && result.error !== 'Save cancelled') {
         (window as ToastApi).toast?.error('Save Failed', result.error);
@@ -333,7 +467,7 @@ const WorkstationPage: React.FC = () => {
     }
   };
 
-  // S-527 (D-400): a core project's "Empty set-aside edits…": main asks the confirm (naming files and bytes) and
+  // a core project's "Empty set-aside edits…": main asks the confirm (naming files and bytes) and
   // empties the trash only on a yes; every refusal comes back in words.
   const handleEmptyCoreTrash = async (): Promise<void> => {
     setShowProjectMenu(false);
@@ -345,7 +479,7 @@ const WorkstationPage: React.FC = () => {
     await refreshState();
   };
 
-  // S-533: the plugin host line's Restart (never forced): the outcome in the usual toasts, then the line re-read.
+  // the plugin host line's Restart (never forced): the outcome in the usual toasts, then the line re-read.
   const handleRestartPluginHost = async (): Promise<void> => {
     const result = await window.electronAPI.binding.restartCorePluginHost();
     if (result.success) (window as ToastApi).toast?.success('Plugins', result.userMessage);
@@ -415,7 +549,10 @@ const WorkstationPage: React.FC = () => {
   useEffect(() => {
     const onSave = (): void => { void handleSaveProject(); };
     const onSaveAs = (): void => { void handleSaveProjectAs(); };
-    const onOpen = (): void => { void handleOpenProject(); };
+    const onOpen = (): void => {
+      if (isBrowserMode) handleSwitchProject();
+      else void handleOpenProject();
+    };
     window.addEventListener('project:save-shortcut', onSave);
     window.addEventListener('project:save-as-shortcut', onSaveAs);
     window.addEventListener('project:open-shortcut', onOpen);
@@ -427,7 +564,7 @@ const WorkstationPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boundProject?.projectId, boundProject?.bindingRevision]);
 
-  // Show binding modal when binding action is required. S-609: sign-in comes first — while the signup
+  // Show binding modal when binding action is required. sign-in comes first — while the signup
   // gate is up the Project Selector waits behind it (it used to sit on top, so a first run went
   // "Continue to sign in" → "Select a Project" and the account flow only after "Create a new project").
   const showBindingModal = !canOperate && state !== 'BOUND_CONNECTED' && !showSignupGate;
@@ -471,10 +608,37 @@ const WorkstationPage: React.FC = () => {
           </div>
         </div>
       )}
+      <ProjectNameModal
+        isOpen={projectNameModalMode !== null}
+        mode={projectNameModalMode ?? 'create'}
+        initialName={projectNameModalMode === 'rename' ? (boundProject?.projectName ?? '') : ''}
+        isSubmitting={projectNameSubmitting}
+        error={projectNameError}
+        onCancel={() => {
+          if (!projectNameSubmitting) {
+            setProjectNameModalMode(null);
+            setProjectNameError(null);
+          }
+        }}
+        onSubmit={(enteredName) =>
+          projectNameModalMode === 'rename'
+            ? handleRenameProjectWithName(enteredName)
+            : handleCreateProjectWithName(enteredName)
+        }
+      />
       <KeyboardShortcuts />
 
       {/* Main layout */}
-      <div className="flex flex-col h-full overflow-hidden">
+      <div
+        className="flex flex-col h-full overflow-hidden"
+        aria-hidden={showSignupGate || undefined}
+        // Prevent pointer/keyboard leaks into background workstation while modal is open.
+        ref={(el) => {
+          if (!el) return;
+          if (showSignupGate) el.setAttribute('inert', '');
+          else el.removeAttribute('inert');
+        }}
+      >
         {/* Shared Status bar */}
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 bg-sas-panel px-2 sm:px-4 py-1.5 sm:py-1.5 border-b border-sas-border flex-shrink-0 min-w-0">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
@@ -517,7 +681,29 @@ const WorkstationPage: React.FC = () => {
                         <span className="text-sas-muted ml-1">— Edited</span>
                       )}
                     </div>
-                    {/* S-483 (doc 12 §2.2 Notices): a core project's read-only / unsaved-edits banner. */}
+                    {boundProject?.projectId && (
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span
+                          data-testid="project-origin-badge"
+                          className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm border font-mono ${
+                            isBrowserMode && boundProject.origin === 'cloud'
+                              ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                              : 'text-sas-muted border-sas-border bg-sas-panel-alt'
+                          }`}
+                        >
+                          {isBrowserMode && boundProject.origin === 'cloud' ? 'Cloud' : 'Local'}
+                        </span>
+                        {typeof boundProject.formatVersion === 'number' && (
+                          <span
+                            data-testid="project-format-badge"
+                            className="text-[9px] px-1 py-0.5 rounded-sm border border-sas-border text-sas-muted font-mono"
+                          >
+                            v{boundProject.formatVersion}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {/*  (doc 12 §2.2 Notices): a core project's read-only / unsaved-edits banner. */}
                     {boundProject?.kind === 'core' && boundProject.banner && (
                       <div
                         className={`text-[10px] mt-1 ${boundProject.banner.severity === 'error' ? 'text-red-400' : 'text-amber-400'}`}
@@ -526,13 +712,13 @@ const WorkstationPage: React.FC = () => {
                         {boundProject.banner.title}
                       </div>
                     )}
-                    {/* S-533: what plays differently from the document now (a plugin bypassed or silent, samples silent live). */}
+                    {/* what plays differently from the document now (a plugin bypassed or silent, samples silent live). */}
                     {boundProject?.kind === 'core' && boundProject.playback && (
                       <div className="text-[10px] mt-1 text-amber-400" title={boundProject.playback.message} data-testid="core-playback-notice">
                         {boundProject.playback.title}
                       </div>
                     )}
-                    {/* S-533: the engine core's plugin host is down or restarting; Restart when a restart can help. */}
+                    {/* the engine core's plugin host is down or restarting; Restart when a restart can help. */}
                     {boundProject?.kind === 'core' && boundProject.pluginHost && (
                       <div
                         className={`text-[10px] mt-1 ${boundProject.pluginHost.severity === 'error' ? 'text-red-400' : 'text-amber-400'}`}
@@ -573,15 +759,54 @@ const WorkstationPage: React.FC = () => {
                   >
                     Save As...
                   </button>
-                  <button
-                    onClick={handleOpenProject}
-                    className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
-                    title={`Open… (${MOD}O)`}
-                  >
-                    Open...
-                  </button>
-                  {isBrowserMode && <OpensWhat className="px-3 pb-2" />}
-                  {/* S-527: core projects only, and only when something is set aside or the trash is large. */}
+                  {isBrowserMode ? (
+                    <>
+                      <button
+                        onClick={() => void handleRenameProject()}
+                        disabled={!boundProject?.projectId}
+                        data-testid="project-menu-rename"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                        title="Rename this project"
+                      >
+                        Rename...
+                      </button>
+                      <button
+                        onClick={handleSwitchProject}
+                        data-testid="project-menu-open"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                        title={`Open saved project (${MOD}O)`}
+                      >
+                        Open...
+                      </button>
+                      <button
+                        onClick={() => void handleExportSasplayFile()}
+                        disabled={!boundProject?.projectId}
+                        data-testid="project-menu-export-sasplay"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                        title="Download a portable .sasplay backup"
+                      >
+                        Export .sasplay file...
+                      </button>
+                      <button
+                        onClick={handleOpenProject}
+                        data-testid="project-menu-import-sasplay"
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                        title="Import a .sasplay file from your device"
+                      >
+                        Import .sasplay file...
+                      </button>
+                      <OpensWhat className="px-3 pb-2" />
+                    </>
+                  ) : (
+                    <button
+                      onClick={handleOpenProject}
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                      title={`Open… (${MOD}O)`}
+                    >
+                      Open...
+                    </button>
+                  )}
+                  {/* core projects only, and only when something is set aside or the trash is large. */}
                   {boundProject?.kind === 'core' && boundProject.emptyTrash && (
                     <button
                       onClick={(): void => void handleEmptyCoreTrash()}
@@ -607,14 +832,17 @@ const WorkstationPage: React.FC = () => {
                     </>
                   )}
                   <div className="border-t border-sas-border" />
+                  {!isBrowserMode && (
+                    <button
+                      onClick={handleSwitchProject}
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                    >
+                      Switch Project...
+                    </button>
+                  )}
                   <button
-                    onClick={handleSwitchProject}
-                    className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
-                  >
-                    Switch Project...
-                  </button>
-                  <button
-                    onClick={(): void => void handleNewProject()}
+                    onClick={(): void => handleNewProject()}
+                    data-testid="project-menu-new"
                     className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
                   >
                     New Project...
@@ -655,28 +883,47 @@ const WorkstationPage: React.FC = () => {
             >
               ↷<span className="hidden sm:inline"> Redo</span>
             </button>
+            <button
+              type="button"
+              data-testid="mobile-transitions-btn"
+              onClick={openMobileTransitions}
+              aria-pressed={rows.collapsed === 'top'}
+              aria-label={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
+              title={rows.collapsed === 'top' ? 'Back to Compose' : (isBrowserMode ? 'Transitions & Publish' : 'Transitions')}
+              className={`sm:hidden px-1.5 py-1 text-sm rounded border transition-colors flex items-center justify-center ${
+                rows.collapsed === 'top'
+                  ? 'text-sas-accent bg-sas-accent/10 border-sas-accent/50'
+                  : 'text-sas-muted border-transparent hover:text-sas-text hover:bg-sas-panel-alt'
+              }`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+            </button>
           </div>
           <div className="flex items-center flex-shrink-0 ml-auto">
             <ConnectionStatus onOpenAgentWorkflows={() => { setSettingsInitialSection('AI Agent Workflows'); setShowSettings(true); }} />
           </div>
         </div>
 
-        {/* Two rows (D10, S-061): the composition on top, the local
+        {/* Two rows (D10, ): the composition on top, the local
             arrangement editor at the bottom. Arrange mode gives the editor the
             larger share; the composition stays fully usable above it. */}
         <DeckProvider playbackOwner={boundProject?.playbackOwner} documentOwner={boundProject ? JSON.stringify([boundProject.projectId, boundProject.documentId]) : null}>
           <UIOrchestratorProvider>
           <DeckRows
             layout={rows}
-            top={(toggle) => <LoopWorkstation deckId="left" expandButton={toggle} visible={rows.collapsed !== 'top'} />}
+            top={(toggle) => <LoopWorkstation deckId="left" expandButton={toggle} visible={rows.collapsed !== 'top'} onOpenTransitions={openMobileTransitions} />}
             bottom={(toggle) => (
               /* The local arrangement editor; the cloud Arranger is its Cloud tab. */
               <ArrangementPane
                 boundProjectId={boundProject?.projectId ?? null}
+                projectLoading={bindingIsLoading}
                 onModeChange={onArrangeModeChange}
                 onShowComposer={showComposer}
                 onShowArranger={showArranger}
                 expandButton={toggle}
+                tabRequest={arrangerTabRequest}
                 cloudPanel={
                   <ArrangerPanel
                     hostSignedIn={!!clerkUser}
@@ -703,14 +950,32 @@ const WorkstationPage: React.FC = () => {
       {showSignupGate && (
         <div
           className="fixed inset-0 sas-modal-backdrop flex items-center justify-center z-50 p-4"
-          // S-609: readable by ui_view_state (`modals` lists it) — the onboarding step a tool can see.
+          // readable by ui_view_state (`modals` lists it) — the onboarding step a tool can see.
           data-testid="signup-gate-modal"
           data-variant={isReauth ? 'reauth' : 'signup'}
           role="dialog"
           aria-modal="true"
           aria-label={isReauth ? 'Sign back in' : 'Create your free account'}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (isBrowserMode && e.key === 'Escape') {
+              e.preventDefault();
+              dismissSignupGate();
+            }
+          }}
         >
           <div className="relative sas-modal-frame rounded-xl sm:rounded-lg p-7 sm:p-8 max-w-md w-full mx-2 text-center">
+            {isBrowserMode && (
+              <button
+                type="button"
+                onClick={dismissSignupGate}
+                aria-label="Close sign-in dialog"
+                data-testid="signup-gate-close"
+                className="absolute top-3.5 right-3.5 w-8 h-8 flex items-center justify-center text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt rounded transition-colors"
+              >
+                ×
+              </button>
+            )}
             <div className="mx-auto mb-3 w-12 h-12 rounded-full bg-sas-bg/80 border border-sas-border flex items-center justify-center shadow-[0_0_20px_rgba(224,169,88,0.16)]">
               <ArcaneCrest size={28} />
             </div>
@@ -769,7 +1034,7 @@ const WorkstationPage: React.FC = () => {
                 <div className="flex flex-col items-center gap-2">
                   <button
                     onClick={async () => {
-                      // S-610: a new Sign in SUPERSEDES the pending one in main (the listener stays up; the
+                      // a new Sign in SUPERSEDES the pending one in main (the listener stays up; the
                       // old tab, if it comes back, gets a "replaced" page). No cancel first: the old
                       // attempt resolves AUTH_SUPERSEDED, which the auth state ignores.
                       try {
@@ -828,6 +1093,16 @@ const WorkstationPage: React.FC = () => {
                     className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
                   >
                     Already have an account? Sign in
+                  </button>
+                )}
+                {isBrowserMode && (
+                  <button
+                    type="button"
+                    onClick={dismissSignupGate}
+                    data-testid="signup-gate-continue-guest"
+                    className="sas-btn-secondary py-2 px-4 text-sm"
+                  >
+                    Continue without an account
                   </button>
                 )}
               </div>

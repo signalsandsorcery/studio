@@ -200,16 +200,41 @@ export class EnginePresetService {
   }
 
   /**
-   * Get a random preset from a category
+   * Get a random preset from a category.
+   * When `category` is an unsplit base category (e.g. `'basses'` or `'Basses'`) and the on-disk
+   * manifest still uses legacy `-Hi` / `-Low` bucket files, pools all matching register buckets
+   * uniformly and returns the preset under the clean merged category name.
    */
   async getRandomPreset(
     category: string,
     excludeNames?: string | string[]
   ): Promise<EnginePresetInfo | null> {
     try {
-      const presets = await this.getPresetsForCategory(category);
+      const exactNames = await this.getPresetsForCategory(category);
+      let entries: Array<{ bucket: string; name: string; returnCategory: string }> = exactNames.map(
+        (name) => ({ bucket: category, name, returnCategory: category })
+      );
 
-      if (presets.length === 0) {
+      if (entries.length === 0) {
+        const asked = category.trim().toLowerCase().replace(/-(hi|low?|mid)$/i, '');
+        if (asked) {
+          const manifest = await this.loadManifest();
+          const mergedCategory =
+            asked === 'fx'
+              ? 'FX'
+              : asked.charAt(0).toUpperCase() + asked.slice(1);
+          entries = manifest.presets
+            .filter((p) => {
+              const lower = p.category.toLowerCase();
+              if (lower === asked) return true;
+              const m = /^(.+)-(hi|low?|mid)$/i.exec(p.category);
+              return m ? m[1].toLowerCase() === asked : false;
+            })
+            .map((p) => ({ bucket: p.category, name: p.name, returnCategory: mergedCategory }));
+        }
+      }
+
+      if (entries.length === 0) {
         console.warn(`[EnginePresetService] No presets found in category: ${category}`);
         return null;
       }
@@ -218,27 +243,25 @@ export class EnginePresetService {
       const excludeSet = excludeNames
         ? new Set(Array.isArray(excludeNames) ? excludeNames : [excludeNames])
         : null;
-      const availablePresets = excludeSet
-        ? presets.filter((p: string) => !excludeSet.has(p))
-        : presets;
+      const availableEntries = excludeSet
+        ? entries.filter((e) => !excludeSet.has(e.name))
+        : entries;
 
-      if (availablePresets.length === 0) {
-        // If all presets were excluded, use the original list
+      const pool = availableEntries.length > 0 ? availableEntries : entries;
+      if (availableEntries.length === 0) {
         console.warn(
           `[EnginePresetService] All presets excluded, using original list`
         );
-        const randomIndex = Math.floor(Math.random() * presets.length);
-        return this.getPreset(category, presets[randomIndex]);
       }
 
-      const randomIndex = Math.floor(Math.random() * availablePresets.length);
-      const selectedName = availablePresets[randomIndex];
+      const selected = pool[Math.floor(Math.random() * pool.length)];
 
       console.log(
-        `[EnginePresetService] Selected random preset: ${selectedName} from ${category}`
+        `[EnginePresetService] Selected random preset: ${selected.name} from ${selected.returnCategory}`
       );
 
-      return this.getPreset(category, selectedName);
+      const loaded = await this.getPreset(selected.bucket, selected.name);
+      return loaded ? { ...loaded, category: selected.returnCategory } : null;
     } catch (error) {
       console.error(`[EnginePresetService] Error getting random preset:`, error);
       return null;

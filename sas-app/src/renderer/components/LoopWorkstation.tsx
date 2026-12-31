@@ -1,4 +1,5 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
+import { cutText } from '../../shared/cut-text';
 import { writeContractWhole } from './loop-workstation/contract-write';
 import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { recordDiagnostic } from '../services/browserDiagnostics';
@@ -40,6 +41,7 @@ import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
 import { ContractWords } from './loop-workstation/contract-input-restore';
+import { describedWords } from './loop-workstation/contract-notice';
 import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
@@ -72,6 +74,7 @@ import type { GeneratorPlugin, PluginManifest, PluginSceneContext } from '../../
 // process imports in src/plugins/index.ts) — the renderer needs each
 // `supportedTimeSignatures` declaration for the panel meter gate.
 import { StemsPlugin, stemsManifest } from '@signalsandsorcery/stems';
+import { Prompt2AudioPlugin, prompt2AudioManifest } from '@signalsandsorcery/prompt2audio';
 import { SynthGeneratorPlugin, synthManifest } from '@signalsandsorcery/synth-generator';
 import { BassGeneratorPlugin, bassManifest } from '@signalsandsorcery/bass-generator';
 import { EnsembleGeneratorPlugin, ensembleManifest } from '@signalsandsorcery/ensemble-generator';
@@ -126,6 +129,8 @@ interface LoopWorkstationProps {
   expandButton?: React.ReactNode;
   /** S-228: false while this row is collapsed (kept mounted, hidden): the master meter rests. Default true. */
   visible?: boolean;
+  /** Open the Transitions & Publish view (shown at bottom of Scenes when > 1 scene exists). */
+  onOpenTransitions?: () => void;
 }
 
 // Debug flags to control verbose logging
@@ -171,6 +176,7 @@ const DEFAULT_BUILTIN_PANEL_ORDER: readonly string[] = [
   '@signalsandsorcery/animate',
   '@signalsandsorcery/mix-assets',
   '@signalsandsorcery/loops',
+  '@signalsandsorcery/prompt2audio',
   '@signalsandsorcery/stems',
   '@signalsandsorcery/recorder',
   '@signalsandsorcery/chat-panel',
@@ -190,7 +196,7 @@ function getLoopService(): LoopProjectService {
   return loopService;
 }
 
-export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expandButton, visible = true }) => {
+export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expandButton, visible = true, onOpenTransitions }) => {
   DEBUG_LOOP_WORKSTATION_LIFECYCLE && console.log('[LoopWorkstation] Component mounting/rendering, deckId:', deckId);
   const {
     isAllSystemsConnected,
@@ -451,6 +457,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   }, []);
   const { expandedSections, toggleSection, openSection, expandSectionsTogether, isExpanded, setExpanded } = useAccordionState({
     mutuallyExclusiveGroups,
+    isSectionVisible,
   });
 
   // UIOrchestrator bridge: react to `orchestrator:expand-section` window
@@ -469,7 +476,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (deckId !== 'left') return;
     const applySection = (section: string): void => {
       const resolved = LEGACY_SECTION_ALIASES[section] ?? section;
-      setExpanded(resolved as AccordionSectionId, true);
+      openSection(resolved as AccordionSectionId);
     };
     const onExpand = (e: Event): void => {
       const detail = (e as CustomEvent<{ section: string }>).detail;
@@ -506,7 +513,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       },
       openPanel: (panelId: string): boolean => {
         if (revealExpandedRef.current(panelId)) return false;
-        setExpanded(panelId, true);
+        openSection(panelId);
         return true;
       },
     });
@@ -523,7 +530,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           selectScene: (sceneId: string): Promise<void> => handleSceneSwitch(sceneId),
           createScene: (): Promise<void> => handleSceneCreate(),
           isPanelOpen: (panelId: string): boolean => isExpanded(LEGACY_SECTION_ALIASES[panelId] ?? panelId),
-          openPanel: (panelId: string): void => setExpanded((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId, true),
+          openPanel: (panelId: string): void => openSection((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId),
           closePanel: (panelId: string): void => setExpanded((LEGACY_SECTION_ALIASES[panelId] ?? panelId) as AccordionSectionId, false),
           expandedSections: (): string[] => Object.keys(expandedSections).filter((id: string): boolean => expandedSections[id] === true),
         }
@@ -552,6 +559,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // SDK-based built-in plugins
   const stemsPlugin = useMemo(() => new StemsPlugin(), []);
   const stemsHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/stems'), []);
+  const prompt2AudioPlugin = useMemo(() => new Prompt2AudioPlugin(), []);
+  const prompt2AudioHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/prompt2audio'), []);
   const synthGeneratorPlugin = useMemo(() => new SynthGeneratorPlugin(), []);
   const synthGeneratorHost = useMemo(() => new RendererPluginHost('@signalsandsorcery/synth-generator'), []);
   const bassGeneratorPlugin = useMemo(() => new BassGeneratorPlugin(), []);
@@ -690,6 +699,14 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         supportedTimeSignatures: (loopsManifest as PluginManifest).supportedTimeSignatures,
       },
       {
+        id: '@signalsandsorcery/prompt2audio',
+        testId: 'accordion-section-prompt2audio',
+        plugin: prompt2AudioPlugin,
+        host: prompt2AudioHost,
+        subtitle: contractGated('Lyria 4 · prompt to audio'),
+        supportedTimeSignatures: (prompt2AudioManifest as PluginManifest).supportedTimeSignatures,
+      },
+      {
         id: '@signalsandsorcery/stems',
         testId: 'accordion-section-audio',
         plugin: stemsPlugin,
@@ -746,6 +763,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     arpGeneratorPlugin, arpGeneratorHost,
     padGeneratorPlugin, padGeneratorHost,
     loopsPlugin, loopsHost,
+    prompt2AudioPlugin, prompt2AudioHost,
     stemsPlugin, stemsHost,
     recorderPlugin, recorderHost,
     chatPanelPlugin, chatPanelHost,
@@ -774,7 +792,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // plugin:list answered, and every one of its pluginHost:* calls hit a registration with no host ("No active
     // PluginHost for plugin @signalsandsorcery/mix-assets").
     '@signalsandsorcery/mix-assets': false,
-    '@signalsandsorcery/loops': !isBrowserMode, // ships enabled on Desktop (2026-09-20); hidden on Web Lab
+    '@signalsandsorcery/loops': !isBrowserMode, // ships enabled on Desktop (2026-09-20); hidden on Web Lab pending manual test
+    '@signalsandsorcery/prompt2audio': false,
     '@signalsandsorcery/stems': false,
     '@signalsandsorcery/recorder': false,
     '@signalsandsorcery/chat-panel': false,
@@ -826,6 +845,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const off = subscribePluginPanelRefresh(windowDomainEvents(), () => { void refresh(); });
     return () => { cancelled = true; off(); };
   }, []);
+
+  visibleSectionIdsRef.current = new Set([
+    'scenes',
+    'chords',
+    ...builtinOrder.filter(
+      (id) => !(isBrowserMode && id === '@signalsandsorcery/instrument-generator') && builtinEnabled[id],
+    ),
+    ...externalPlugins.map((ep) => ep.info.id),
+  ]);
 
   const { getBackgroundStyle } = useArcaneBackgrounds();
 
@@ -929,14 +957,218 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     reload: async () => { await getLoopService()?.reloadTracks({ withChords: true }); },
   });
   const contractOpenedForProject = useRef<string | undefined>(undefined);
+  const userSelectedMobileStageForProject = useRef<string | undefined>(undefined);
+  const liveHasContractRef = useRef<boolean>(false);
+  const [isNarrowMobileViewport, setIsNarrowMobileViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(max-width: 639px)').matches;
+    }
+    return window.innerWidth < 640;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)') : null;
+    const update = (): void => {
+      setIsNarrowMobileViewport(mq ? mq.matches : window.innerWidth < 640);
+    };
+    update();
+    if (mq && typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  const isMobileStageMode = isBrowserMode && deckId === 'left' && isNarrowMobileViewport;
   const openedProjectId = project?.id;
+  const [mobileScenesFocused, setMobileScenesFocused] = useState(false);
+  const openContractForScene = useCallback((): void => {
+    if (isMobileStageMode) {
+      setMobileScenesFocused(false);
+      openSection('chords' as AccordionSectionId);
+      return;
+    }
+    // Desktop layout: keep Scenes open alongside Contract when Scenes is currently expanded
+    // so new projects and '+ Add Scene' leave multiple scenes visible above Contract while
+    // closing unrelated plugin panels.
+    if (revealExpandedRef.current('scenes')) {
+      expandSectionsTogether(['scenes', 'chords']);
+    } else {
+      openSection('chords' as AccordionSectionId);
+    }
+  }, [isMobileStageMode, openSection, expandSectionsTogether]);
+  const accordionActionsRef = useRef({ openSection, setExpanded, openContractForScene });
+  accordionActionsRef.current = { openSection, setExpanded, openContractForScene };
+  const [mobilePanelCounts, setMobilePanelCounts] = useState<{ drums: number; synths: number }>({
+    drums: 0,
+    synths: 0,
+  });
+
+  // Live per-panel track counts for the mobile single-operation stage pills
+  useEffect(() => {
+    if (!isBrowserMode || deckId !== 'left' || !effectiveSceneId || !window.electronAPI?.projectBinding?.getTracks) {
+      setMobilePanelCounts({ drums: 0, synths: 0 });
+      return undefined;
+    }
+    let cancelled = false;
+    const refreshCounts = (): void => {
+      void window.electronAPI.projectBinding
+        .getTracks()
+        .then((res) => {
+          if (cancelled) return;
+          const allTracks = (res?.tracks ?? []) as Array<{ sceneId?: string; pluginId?: string; name?: string }>;
+          const sceneTracks = allTracks.filter(
+            (t) => t.sceneId === effectiveSceneId && !(t.name ?? '').startsWith('Fill '),
+          );
+          setMobilePanelCounts({
+            drums: sceneTracks.filter((t) => t.pluginId === '@signalsandsorcery/drum-generator').length,
+            synths: sceneTracks.filter((t) => t.pluginId === '@signalsandsorcery/synth-generator').length,
+          });
+        })
+        .catch(() => {});
+    };
+    refreshCounts();
+    const offDoc = subscribeCoreDocumentReload(windowDomainEvents(), () => refreshCounts());
+    return () => {
+      cancelled = true;
+      offDoc();
+    };
+  }, [isBrowserMode, deckId, effectiveSceneId, openedProjectId]);
+
+  const selectMobileStage = useCallback(
+    (stage: 'scenes' | 'chords' | 'drums' | 'synths' | 'recorder' | 'animate'): void => {
+      if (openedProjectId) {
+        userSelectedMobileStageForProject.current = openedProjectId;
+        contractOpenedForProject.current = openedProjectId;
+      }
+      if (stage === 'scenes') {
+        setMobileScenesFocused(true);
+        accordionActionsRef.current.openSection('scenes' as AccordionSectionId);
+        return;
+      }
+      setMobileScenesFocused(false);
+      const sectionId =
+        stage === 'drums'
+          ? ('@signalsandsorcery/drum-generator' as AccordionSectionId)
+          : stage === 'synths'
+            ? ('@signalsandsorcery/synth-generator' as AccordionSectionId)
+            : stage === 'recorder'
+              ? ('@signalsandsorcery/recorder' as AccordionSectionId)
+              : stage === 'animate'
+                ? ('@signalsandsorcery/animate' as AccordionSectionId)
+                : ('chords' as AccordionSectionId);
+      accordionActionsRef.current.openSection(sectionId);
+    },
+    [openedProjectId],
+  );
+
+  useEffect(() => {
+    if (!isExpanded('scenes') && mobileScenesFocused) {
+      setMobileScenesFocused(false);
+    }
+  }, [isExpanded, mobileScenesFocused]);
+
+  const onlyScenesExpanded =
+    isExpanded('scenes') &&
+    !isExpanded('chords') &&
+    !isExpanded('@signalsandsorcery/drum-generator') &&
+    !isExpanded('@signalsandsorcery/synth-generator') &&
+    !(builtinEnabled['@signalsandsorcery/recorder'] && isExpanded('@signalsandsorcery/recorder')) &&
+    !(builtinEnabled['@signalsandsorcery/animate'] && isExpanded('@signalsandsorcery/animate'));
+
+  const activeMobileStage: 'scenes' | 'chords' | 'drums' | 'synths' | 'recorder' | 'animate' =
+    (mobileScenesFocused && isExpanded('scenes')) || onlyScenesExpanded
+      ? 'scenes'
+      : builtinEnabled['@signalsandsorcery/recorder'] && isExpanded('@signalsandsorcery/recorder')
+        ? 'recorder'
+        : builtinEnabled['@signalsandsorcery/animate'] && isExpanded('@signalsandsorcery/animate')
+          ? 'animate'
+          : isExpanded('@signalsandsorcery/drum-generator')
+            ? 'drums'
+            : isExpanded('@signalsandsorcery/synth-generator')
+              ? 'synths'
+              : 'chords';
+
+  // Ensure single-stage mobile mode (<640px) is never left blank when every visible section is collapsed.
+  // Never runs in desktop layout (>=640px), where accordion panels expand/collapse freely.
+  useEffect(() => {
+    if (!isMobileStageMode || activeMobileStage === 'scenes') return;
+    const visibleIds = visibleSectionIdsRef.current;
+    const hasAnyVisibleExpanded = visibleIds
+      ? [...visibleIds].some((id) => isExpanded(id))
+      : Object.values(expandedSections).some(Boolean);
+    if (!hasAnyVisibleExpanded) {
+      accordionActionsRef.current.openSection('chords' as AccordionSectionId);
+    }
+  }, [isMobileStageMode, activeMobileStage, isExpanded, expandedSections]);
+
   useEffect(() => {
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
-    if (contractOpenedForProject.current === openedProjectId) return;
+    if (
+      contractOpenedForProject.current === openedProjectId ||
+      userSelectedMobileStageForProject.current === openedProjectId
+    ) {
+      return;
+    }
+    const isNarrowMobile =
+      typeof window !== 'undefined' &&
+      (typeof window.matchMedia === 'function'
+        ? window.matchMedia('(max-width: 639px)').matches
+        : window.innerWidth < 640);
+    if (isNarrowMobile && isBrowserMode && window.electronAPI?.projectBinding?.getTracks) {
+      let cancelled = false;
+      void window.electronAPI.projectBinding
+        .getTracks()
+        .then((res) => {
+          if (
+            cancelled ||
+            contractOpenedForProject.current === openedProjectId ||
+            userSelectedMobileStageForProject.current === openedProjectId
+          ) {
+            return;
+          }
+          contractOpenedForProject.current = openedProjectId;
+          const allTracks = (res?.tracks ?? []) as Array<{ sceneId?: string; pluginId?: string }>;
+          const sceneTracks = allTracks.filter((t) => t.sceneId === effectiveSceneId);
+          setMobileScenesFocused(false);
+          accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
+          if (sceneTracks.length > 0) {
+            const preferredPanel =
+              (sceneTracks.some((t) => t.pluginId === '@signalsandsorcery/synth-generator')
+                ? '@signalsandsorcery/synth-generator'
+                : null) ??
+              (sceneTracks.some((t) => t.pluginId === '@signalsandsorcery/drum-generator')
+                ? '@signalsandsorcery/drum-generator'
+                : null);
+            if (preferredPanel) {
+              accordionActionsRef.current.openSection(preferredPanel as AccordionSectionId);
+              return;
+            }
+          }
+          accordionActionsRef.current.openSection('chords' as AccordionSectionId);
+        })
+        .catch(() => {
+          if (
+            cancelled ||
+            contractOpenedForProject.current === openedProjectId ||
+            userSelectedMobileStageForProject.current === openedProjectId
+          ) {
+            return;
+          }
+          contractOpenedForProject.current = openedProjectId;
+          setMobileScenesFocused(false);
+          accordionActionsRef.current.setExpanded('scenes' as AccordionSectionId, false);
+          accordionActionsRef.current.openSection('chords' as AccordionSectionId);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     contractOpenedForProject.current = openedProjectId;
-    setExpanded('chords' as AccordionSectionId, true);
+    accordionActionsRef.current.openContractForScene();
     offerCursor(() => contractInputRef.current, 350);
-  }, [deckId, visible, openedProjectId, effectiveSceneId, setExpanded]);
+  }, [deckId, visible, openedProjectId, effectiveSceneId, isBrowserMode]);
 
   // S-921: the queue state is loop-a's (this workstation's deck when it is the composition deck).
   const queueOnThisDeck = !deckId || uiDeckIdToEngineId(deckId) === 'loop-a';
@@ -946,6 +1178,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   useEffect(() => {
     serviceRef.current?.setPlayingSceneId?.(queuePlayingSceneId);
   }, [queuePlayingSceneId]);
+  useEffect(() => {
+    if (sceneQueue && !sceneQueue.queuedSceneId) setPendingSceneId(null);
+  }, [sceneQueue?.playingSceneId, sceneQueue?.queuedSceneId]);
 
   // Get the selected scene name for the SceneTab display
   // Prefer displayName, fall back to position-based label (e.g. "Scene 1")
@@ -972,7 +1207,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const livePlaybackBarIndex = useDeckBarIndex({
     deckId: deckId ? uiDeckIdToEngineId(deckId) : 'loop-a',
     barCount: getActiveScene()?.bars ?? 4,
-    enabled: deckId === 'left' && isPlaying && isExpanded('chords'),
+    enabled: deckId === 'left' && isPlaying && isExpanded('chords') && (!queuePlayingSceneId || queuePlayingSceneId === effectiveSceneId),
   });
 
   // Helper: Get tracks for active scene (Migration 005)
@@ -1134,6 +1369,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSceneId, project?.tempo, isBulkGeneratingForCurrentScene, project?.scenes, project?.currentLoop?.tracks, bulkAddTracksByScene]);
+  liveHasContractRef.current = Boolean(synthSceneContext?.hasContract);
 
   // Compile deterministic Runepact Glyphs for every scene & transition (pure O(tracks + chords), 0 WebGL)
   const sceneGlyphsById = useMemo((): Record<string, CompiledLabGlyph> => {
@@ -2037,8 +2273,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
 
     window.addEventListener('projectSwitched', handleProjectSwitched);
+    window.addEventListener('sas:project-switched', handleProjectSwitched);
     return () => {
       window.removeEventListener('projectSwitched', handleProjectSwitched);
+      window.removeEventListener('sas:project-switched', handleProjectSwitched);
     };
   }, []);
 
@@ -2164,9 +2402,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const cp = scene.chord_progression;
         const sceneHasContract = !!(scene.genre || scene.contract_prompt) && !!(cp?.chords?.length);
         if (!sceneHasContract) {
-          // Extra delay for new-project event — state needs to settle before accordion renders
+          const targetPid = projectId || serviceRef.current?.currentProject?.id;
+          // Extra delay for new-project event — re-check when timer fires so we never yank the user
+          // out of Drums/Synths after they already generated chords or manually chose a stage tab.
           setTimeout(() => {
-            setExpanded('chords' as AccordionSectionId, true);
+            if (liveHasContractRef.current) return;
+            if (targetPid && userSelectedMobileStageForProject.current === targetPid) return;
+            accordionActionsRef.current.openContractForScene();
             offerCursor(() => contractInputRef.current, 400);
           }, 500);
         }
@@ -2363,6 +2605,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         bars,
         sceneId: contractSceneId,
         barsAuthority: 'caller',
+        shuffle: true,
+        rerollKey,
       });
 
       if ((!result.success && !result.usedDefaults) || !result.parameters || !result.chords) {
@@ -2682,11 +2926,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // DEFERRED LOADING: During active playback, track creation and plugin loading
         // overwhelms the engine's audio thread. Defer heavy loading until playback stops.
         // activateScene() (called by setActiveContent) handles instant mute/unmute switching.
-        if (isPlaying) {
+        if (isPlaying && !isBrowserShimActive(window.electronAPI)) {
           console.log('[LoopWorkstation] Deferring track loading during playback — will load when stopped:', sceneId);
           setPendingTrackLoadSceneId(sceneId);
           showToast({ type: 'info', title: 'Scene tracks will load when playback stops', duration: 3000 });
-        } else {
+        } else if (!isPlaying) {
           console.log('[LoopWorkstation] Loading scene tracks into the legacy engine:', sceneId);
 
           // Load synth tracks
@@ -2744,7 +2988,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           const cp = switchedScene?.chordProgression;
           const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
-            setExpanded('chords' as AccordionSectionId, true);
+            openContractForScene();
             offerCursor(() => contractInputRef.current, 400);
           }
         }
@@ -3573,7 +3817,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (window.toast) {
       if (engineUpdateFailed) {
         window.toast.success('Tempo Saved', `BPM set to ${newBpm} (will sync to engine on reconnect)`);
-      } else {
+      } else if (undoStep === undefined) {
+        // A description says its tempo in the one notice at its end.
         window.toast.success('Tempo Updated', `BPM set to ${newBpm}`);
       }
     }
@@ -3669,11 +3914,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         return;
       }
 
-      // Warn user when LLM extraction failed and random defaults were used
-      if (result.usedDefaults && window.toast) {
-        window.toast.info('Using Defaults', 'Could not extract from prompt — using random key/chords');
-      }
-
       const { parameters, chords } = result;
       console.log('[LoopWorkstation] Generated contract:', parameters);
       if (fillMode !== 'free') {
@@ -3722,9 +3962,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ),
           };
         });
-        if (window.toast) {
-          window.toast.info('Bars Updated', `Updated to ${effectiveBars} bars (from prompt)`);
-        }
       }
 
       // Meter twin of the bars block above (Migration 078): when the prompt
@@ -3772,9 +4009,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ),
           };
         });
-        if (window.toast) {
-          window.toast.info('Time Signature Updated', `Updated to ${effectiveMeter} (from prompt)`);
-        }
       }
 
       // BPM conformance: detect if another concurrent contract already changed BPM
@@ -3913,7 +4147,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (targetSceneId) {
         const targetScene = project?.scenes.find((s: Scene): boolean => s.id === targetSceneId);
         if (targetScene && !targetScene.displayName) {
-          const autoName: string = prompt.trim().substring(0, 8).trimEnd();
+          const autoName: string = cutText(prompt.trim(), 8).trimEnd();
           if (autoName.length > 0) {
             await handleSceneDisplayNameChange(targetSceneId, autoName, current, undoStep);
             if (!current()) return;
@@ -3936,11 +4170,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // Show success toast with generated parameters
       if (window.toast) {
         const displayBpm = bpmIsLocked ? (project?.tempo ?? parameters.bpm) : parameters.bpm;
-        const displayStyle = parameters.genre ?? parameters.style;
-        window.toast.success(
-          'Contract Generated',
-          `${parameters.key.tonic} ${parameters.key.mode} at ${displayBpm} BPM (${displayStyle})`
-        );
+        window.toast.success('Contract Generated', describedWords({ parameters, usedDefaults: result.usedDefaults }, {
+          bpm: displayBpm,
+          ...(effectiveBars !== sceneBars ? { bars: effectiveBars } : {}),
+          ...(effectiveMeter !== sceneMeter ? { meter: effectiveMeter } : {}),
+        }));
       }
 
       // Desktop UX flow: once a scene contract is generated, immediately reveal Drums & Synths
@@ -3992,7 +4226,82 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   };
 
   return (
-    <div data-testid="loop-workstation" className="bg-sas-panel border-t border-sas-border p-3 flex flex-col h-full overflow-hidden relative font-mono">
+    <div
+      data-testid="loop-workstation"
+      data-mobile-stage={isMobileStageMode ? activeMobileStage : undefined}
+      className="bg-sas-panel border-t border-sas-border p-3 flex flex-col h-full overflow-hidden relative font-mono"
+    >
+      {/* Mobile Single-Operation Stage Switcher (<640px Web Lab): replaces the desktop accordion pile */}
+      {isBrowserMode && deckId === 'left' && (
+        <div
+          data-testid="mobile-stage-tabs"
+          role="tablist"
+          aria-label="Mobile studio workspace"
+          className="sm:hidden grid grid-flow-col auto-cols-fr gap-1 p-1 mb-2 rounded-xl bg-sas-bg border border-sas-border flex-shrink-0"
+        >
+          {(
+            [
+              {
+                id: 'scenes' as const,
+                label: 'Scenes',
+                count: (project?.scenes?.length ?? 0) > 1 ? project!.scenes!.length : 0,
+              },
+              {
+                id: 'chords' as const,
+                label: 'Chords',
+                count: 0,
+              },
+              {
+                id: 'drums' as const,
+                label: 'Drums',
+                count: mobilePanelCounts.drums,
+              },
+              {
+                id: 'synths' as const,
+                label: 'Synths',
+                count: mobilePanelCounts.synths,
+              },
+              ...(builtinEnabled['@signalsandsorcery/recorder']
+                ? [{ id: 'recorder' as const, label: 'Record', count: 0 }]
+                : []),
+              ...(builtinEnabled['@signalsandsorcery/animate']
+                ? [{ id: 'animate' as const, label: 'Animate', count: 0 }]
+                : []),
+            ]
+          ).map((tab) => {
+            const active = activeMobileStage === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`mobile-stage-tab-${tab.id}`}
+                onClick={() => selectMobileStage(tab.id)}
+                className={`min-h-[38px] px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-all ${
+                  active
+                    ? 'bg-sas-accent text-sas-bg shadow-sm'
+                    : 'text-sas-muted hover:text-sas-text'
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                {tab.count > 0 && (
+                  <span
+                    data-testid={`mobile-stage-count-${tab.id}`}
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold ${
+                      active
+                        ? 'bg-sas-bg/25 text-sas-bg'
+                        : 'bg-sas-accent/20 text-sas-accent'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {/* Missing-plugin banner — shown when this project references plugins
           that aren't installed on this machine. Baked content keeps playing;
           runtime-required tracks are auto-muted. */}
@@ -4043,6 +4352,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   setIsAnchorMixOpen(true);
                 }}
                 className="px-1.5 py-0.5 text-xs rounded-sm transition-colors flex items-center text-sas-muted hover:text-sas-accent hover:bg-sas-accent/10 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-sas-muted"
+                aria-label="Anchor Mix"
                 title={
                   effectiveSceneId
                     ? 'Anchor Mix — set a reference track to a target peak and move every fader with it'
@@ -4094,6 +4404,24 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneMeters={sceneMeters}
                 sceneGlyphs={sceneGlyphsById}
               />
+          )}
+          {onOpenTransitions && project.scenes && project.scenes.length > 1 && (
+            <div className="sm:hidden px-2 pb-2 pt-1 border-t border-sas-border/60">
+              <button
+                type="button"
+                data-testid="scenes-open-transitions"
+                onClick={onOpenTransitions}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-sm border border-sas-accent/40 bg-sas-accent/10 hover:bg-sas-accent/20 hover:border-sas-accent text-sas-accent text-xs font-mono flex items-center justify-between transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                  </svg>
+                  <span>{isBrowserShimActive(window.electronAPI) ? 'Transitions & Publish' : 'Transitions'}</span>
+                </span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
           )}
         </AccordionSection>
 
@@ -4155,13 +4483,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           isLoading={isGeneratingContractForCurrentScene}
           backgroundStyle={getBackgroundStyle('chords')}
           subtitle={
-            !effectiveSceneId
-              ? 'select a scene first'
-              : !synthSceneContext?.hasContract
-                ? 'start here: describe your scene'
-                : synthSceneContext.key
-                  ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
-                  : undefined
+            !project
+              ? undefined
+              : !effectiveSceneId
+                ? 'select a scene first'
+                : !synthSceneContext?.hasContract
+                  ? 'start here: describe your scene'
+                  : synthSceneContext.key
+                    ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
+                    : undefined
           }
         >
           {!getActiveScene() ? (
@@ -4299,8 +4629,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                       );
                     })}
                   </div>
-                  {/* Create Transition — enabled with 2+ scenes (Migration 073), on a host that can make one */}
-                  {(() => {
+                  {/* Create Transition — Desktop only (Web/Mobile Lab uses audio-generated Transitions & Minstrel) */}
+                  {!isBrowserShimActive(window.electronAPI) && (() => {
                     const transitionButton = getTransitionButtonState({
                       sceneCount: project?.scenes?.length ?? 0,
                       hostSupports: hostSupportsTransitions(window.electronAPI),
@@ -4339,6 +4669,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             {(project.scenes?.length ?? 0) > 0 && (
             <ChordProgressionBar
               bars={(getActiveScene()?.bars ?? 4) as 2 | 4 | 8 | 16}
+              hideBarsReadout
               timeSignature={getActiveScene()?.timeSignature ?? '4/4'}
               progression={{
                 ...(getActiveScene()?.chordProgression || project.currentLoop?.chordProgression),
@@ -4359,6 +4690,26 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               livePlaybackBarIndex={livePlaybackBarIndex}
             />
             )}
+            {isBrowserMode && synthSceneContext?.hasContract && (
+              <div className="sm:hidden grid grid-cols-2 gap-2 pt-2">
+                <button
+                  type="button"
+                  data-testid="mobile-chords-goto-drums"
+                  onClick={() => selectMobileStage('drums')}
+                  className="h-11 rounded-xl border border-amber-400/40 bg-amber-500/10 text-amber-300 text-xs font-semibold active:bg-amber-500/20 transition-colors"
+                >
+                  Drums {mobilePanelCounts.drums > 0 ? `(${mobilePanelCounts.drums})` : '→'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mobile-chords-goto-synths"
+                  onClick={() => selectMobileStage('synths')}
+                  className="h-11 rounded-xl border border-purple-400/40 bg-purple-500/10 text-purple-200 text-xs font-semibold active:bg-purple-500/20 transition-colors"
+                >
+                  Synths {mobilePanelCounts.synths > 0 ? `(${mobilePanelCounts.synths})` : '→'}
+                </button>
+              </div>
+            )}
           </div>
           )}
         </AccordionSection>
@@ -4369,6 +4720,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             src/plugins/index.ts). Panel identity (plugin, host, testId,
             subtitle) lives in the builtinPanelById table above. */}
         {builtinOrder.map((panelId: string) => {
+          if (isBrowserMode && panelId === '@signalsandsorcery/instrument-generator') return null;
           const panel = builtinPanelById.get(panelId);
           if (!panel || !builtinEnabled[panelId]) return null;
           return (
@@ -4468,19 +4820,38 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         </div>{/* /non-Scenes wrapper (solo-mode overlay anchor) */}
       </div>{/* /accordion-container */}
 
+      <div
+        data-testid="workstation-floating-footer"
+        className="fixed bottom-0 inset-x-0 z-30 bg-sas-panel/95 backdrop-blur-sm shadow-[0_-4px_16px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)] sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none sm:shadow-none sm:pb-0 flex-shrink-0"
+      >
       {/* Scene Tab - shows selected scene + audio-priority live Glyph dock above transport bar */}
       {deckId && (
         <SceneTab
           variant={deckId === 'left' ? 'source' : 'target'}
           sourceSceneName={deckId === 'left' ? selectedSceneName : undefined}
           testIdPrefix={`${deckId}-deck-scene-tab`}
-          onSelectScene={deckId === 'left' ? (): void => setExpanded('scenes', true) : undefined}
+          onSelectScene={deckId === 'left' ? (): void => {
+            if (isMobileStageMode) {
+              selectMobileStage('scenes');
+            } else {
+              openSection('scenes');
+            }
+          } : undefined}
           hasContract={synthSceneContext?.hasContract ?? false}
           onGenerateContract={deckId === 'left' ? openContractWithFocus : undefined}
           contractSummary={synthSceneContext?.hasContract && synthSceneContext.key
             ? `${synthSceneContext.key.tonic} ${synthSceneContext.key.mode} · ${synthSceneContext.bpm} BPM`
             : undefined}
           contractPrompt={synthSceneContext?.contractPrompt ?? undefined}
+          queuedBadgeText={
+            deckId === 'left' && isPlaying && queueOnThisDeck && sceneQueue?.queuedSceneId && sceneQueue.queuedSceneId === effectiveSceneId
+              ? (() => {
+                  const playingScene = project?.scenes?.find((s) => s.id === sceneQueue.playingSceneId);
+                  const playingName = playingScene ? (playingScene.displayName || `Scene ${playingScene.position + 1}`) : null;
+                  return playingName ? `Queued · Playing ${playingName}` : 'Queued next loop';
+                })()
+              : null
+          }
           sceneGlyph={deckId === 'left' && effectiveSceneId ? (sceneGlyphsById[effectiveSceneId] ?? null) : null}
           isPlaying={deckId ? (deckState?.isPlaying ?? false) : isPlaying}
           playbackProgress={playbackProgress}
@@ -4559,6 +4930,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   isVisuallyDisabled ? disabledReason :
                   isDeckPlaying ? 'Stop' : 'Play'
                 }
+                aria-label={
+                  isDeckLoading ? 'Loading tracks' :
+                  freezeBlocksPlay ? `${describeFreezeOperation(freezeOperation)} Play disabled` :
+                  renderLockState.blocksPlayback ? 'Render in progress' :
+                  isVisuallyDisabled ? disabledReason :
+                  isDeckPlaying ? 'Stop playback' : 'Play'
+                }
               >
                 {isDeckLoading ? (
                   <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -4594,6 +4972,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             onToggleDrawer={handleToggleMasterFxDrawer}
           />
         )}
+      </div>
       </div>
 
     </div>

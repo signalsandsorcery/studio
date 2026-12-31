@@ -61,6 +61,7 @@ export class BrowserProjectSession {
   private revision = localStorage.getItem(revisionKey);
   private bound = activeProjectId();
   private generation = 0;
+  private openingId = crypto.randomUUID();
 
   /** Runs under the fence before every edit but a drag's own steps: stores what such steps left waiting. */
   beforeEdit?: () => void;
@@ -75,6 +76,19 @@ export class BrowserProjectSession {
   makeRoom?: () => boolean;
 
   id = (): string => this.bound;
+  getOpeningId = (): string => this.openingId;
+
+  prepareOpeningFence(): { projectId: string; openingId: string } {
+    this.assertCurrent();
+    return { projectId: this.bound, openingId: this.openingId };
+  }
+
+  assertOpening(fence: { projectId: string; openingId: string }): void {
+    this.assertCurrent();
+    if (fence.projectId !== this.bound || fence.openingId !== this.openingId) {
+      throw Error('STALE_OPENING: Another song was opened in the meantime, so this was not done.');
+    }
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-this-alias -- the page has one session, and others ask for it
   constructor() { opened = this; }
@@ -99,6 +113,7 @@ export class BrowserProjectSession {
   // Call only after a successful binding transaction, before notifying listeners.
   adopt(id: string): void {
     ++this.generation;
+    this.openingId = crypto.randomUUID();
     this.bound = id;
   }
 

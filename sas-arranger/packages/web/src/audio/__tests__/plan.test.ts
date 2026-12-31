@@ -80,11 +80,11 @@ describe('scene levels (S-270)', () => {
 });
 
 describe('what is silent, and what is near the playhead', () => {
-  it("the arrangement's M / S and the composer's silences", () => {
+  it("the arrangement's M / S silences rows; legacy composerSilenced is ignored for parity", () => {
     const base = applyOps(null, read<Op[]>('paint/ops.json')).doc!;
     const doc = applyOps(base, [{ op: 'set_track_mute', trackId: T('t_a_kick'), muted: true }], { catalog: CATALOG }).doc!;
     const plan = livePlan(doc, CATALOG, { bpm: 120, sampleRate: 48000, stemRefs: read<ArrangementContract>('paint/contract.json').stem_refs, composerSilenced: [T('t_b_lead')] });
-    expect([...plan.silent].sort()).toEqual(['t_a_kick', 't_b_lead']);
+    expect([...plan.silent].sort()).toEqual(['t_a_kick']);
   });
 
   it("the synced mix's push gain rides on the stem's voices; its pan goes to the row", () => {

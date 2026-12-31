@@ -640,8 +640,9 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       // #527 follow-up: the machine's scan, effects (the FX pickers' list); nothing of the project
       'list_effects',
       'CheckSurgeXTLoadable',
-      // S-639 B3: the machine's Surge XT preset library (names and categories), nothing of the project
+      // Built-in Simulacrum preset library and cross-project user preset preferences, nothing of the project
       'dsl_list_presets',
+      'dsl_preset_prefs',
       // J1 (S-871): a file path in, sas-audio-tool out (features, or a processed WAV); no project, engine or DB is read
       // or written (tools/audio-analysis-tools.ts, tools/audio-bridge-tools.ts), so they run on core projects as they are
       'sas_analyze_audio',

@@ -253,7 +253,7 @@ export async function requireConsent(req: ConsentRequest): Promise<ConsentResult
         const choices = req.choices;
         const buttons = choices ? [choices.allowAlways, choices.allowOnce, choices.deny] : ['Cancel', 'Allow'];
         const cancelId = choices ? 2 : 0;
-        const defaultId = choices ? 2 : isDestructive ? 0 : 1;
+        const defaultId = cancelId;
         const choiceOf = (response: number): ConsentChoice =>
           choices ? (response === 0 ? 'allow-always' : response === 1 ? 'allow-once' : 'deny') : response === 1 ? 'allow-once' : 'deny';
 

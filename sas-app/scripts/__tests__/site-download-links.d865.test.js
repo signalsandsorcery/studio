@@ -44,3 +44,18 @@ test('the retained Intel entry is not a Mac key the site must link', () => {
   assert.ok(manifest.platforms.mac.x64);
   assert.doesNotThrow(() => assertDownloadsPage(pages.downloads, manifest, ['mac']));
 });
+
+test('a declared sourceUrl must be linked on the downloads page', () => {
+  const sourceUrl = 'https://github.com/signalsandsorcery/studio/tree/v6.0.1';
+  const next = structuredClone(manifest);
+  next.platforms.mac.arm64.sourceUrl = sourceUrl;
+  assert.throws(
+    () => assertDownloadsPage(pages.downloads, next, ['mac']),
+    /does not link source for mac\.arm64/,
+  );
+  const withLink = pages.downloads.replace(
+    '</body>',
+    `<a href="${sourceUrl}">Source of this version</a></body>`,
+  );
+  assert.doesNotThrow(() => assertDownloadsPage(withLink, next, ['mac']));
+});

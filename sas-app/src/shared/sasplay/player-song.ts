@@ -6,14 +6,14 @@
 import { crc32 } from '../utils/crc32';
 import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
-import { sha256Hex, withEdges, type SongBridge } from './song-bridge';
+import { joinOver, peakOf } from './scene-join';
+import { sanitizeBridgeProvenance, sha256Hex, withEdges, type SongBridge } from './song-bridge';
 
 const RATE = 48_000;
 /** Frames in one tick at 1 beat a minute. */
 const TICK = 3000;
 /** The shortest join: 10 ms. */
 const JOIN = 480;
-const FADE_IN = 48;
 /** The player's own limits. A song past the smaller ones is written as a large song. */
 const SMALL_SCENE = 1_536_000;
 const SMALL_ROUTE = 5_000_000;
@@ -58,6 +58,8 @@ export interface FinishedSong {
   bpm: number;
   /** A transition for each way that has one: it is heard wherever the first scene goes over into the second, in the song and when a listener jumps. */
   bridges?: SongBridges;
+  /** Optional positive integer for `edits.artistStay.maxAdditionalPasses` (defaults to 1). */
+  stayPasses?: number;
 }
 
 /** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
@@ -118,6 +120,7 @@ interface Scene {
   id: string;
   name: string;
   sound: Stereo;
+  peak: number;
   /** Frames that go on into the next piece. */
   over: number;
   ticks: number;
@@ -138,25 +141,8 @@ function makeScene(song: FinishedSong, piece: SongPiece, index: number, tempo: n
   // The player wants every scene as long as a whole number of ticks.
   const ticks = Math.ceil(((length + JOIN) * tempo) / TICK);
   const frames = Math.round((ticks * TICK) / tempo);
-  return {
-    id: `scene-${index + 1}`, name: piece.name, bar: piece.bar,
-    sound: cut(song.channels, piece.start, piece.start + frames), over: frames - length, ticks,
-  };
-}
-
-/** From any scene to any other: the first fades out over the join, and the start of the second is as it is. */
-function jump(from: Scene | null, to: Scene | null, frames: number): Stereo {
-  const out = stereo(frames);
-  out.forEach((side, c) => {
-    const tail = from?.sound[c].subarray(from.sound[c].length - frames);
-    const head = to?.sound[c];
-    for (let i = 0; i < frames; i += 1) {
-      const left = tail ? tail[i] * (1 - (i + 1) / frames) : 0;
-      const right = head ? head[i] * Math.min(1, (i + 1) / FADE_IN) : 0;
-      side[i] = Math.max(-32768, Math.min(32767, Math.round(left + right)));
-    }
-  });
-  return out;
+  const sound = cut(song.channels, piece.start, piece.start + frames);
+  return { id: `scene-${index + 1}`, name: piece.name, bar: piece.bar, sound, peak: peakOf(sound), over: frames - length, ticks };
 }
 
 interface Stay { scene: number; start: number; end: number; loudness: number }
@@ -225,8 +211,16 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   // The player knows whole tempos only. It counts no bars with it, so a tempo between two is told as the nearest.
   const tempo = Math.max(1, Math.min(999, Math.round(song.bpm)));
   const { bridges = NO_BRIDGES } = song;
+  const stayPasses = song.stayPasses ?? 1;
+  if (!Number.isInteger(stayPasses) || stayPasses < 1) {
+    throw Error('stayPasses must be a positive integer.');
+  }
   const pieces = fitPieces(song.pieces, bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
+
+  /** From any scene to any other, or from and to silence. */
+  const jump = (from: Scene | undefined, to: Scene | undefined, frames: number): Stereo => joinOver(
+    from ? from.sound.map((side) => side.subarray(side.length - frames)) as Stereo : null, to?.sound ?? null, frames, Math.max(from?.peak ?? 0, to?.peak ?? 0));
 
   /** A join is as long as what the scene before it has over; the way in from silence is the shortest. */
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
@@ -251,21 +245,24 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       }
       joins.push({
         from, to, bridge, asset,
-        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from] ?? null, scenes[to] ?? null, frames),
+        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from], scenes[to], frames),
       });
     }
   }
   quietSeam(scenes[stay.scene], stay);
 
-  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
-  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
   const clip = (index: number): string => `clip-${scenes[index].id}`;
   const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ asset, sound }) => [asset, sound] as const)]);
+  // A plain (non-large) archive must contain all 15 audio members (16 ZIP members with manifest.json).
+  // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15 — mark those large.
+  const expectedPlainSounds = FEWEST_SCENES * (FEWEST_SCENES + 2);
+  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds;
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][]; provenance?: SongBridge['provenance'] }> = {};
-  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, bridge.provenance]] : [])));
+  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, sanitizeBridgeProvenance(bridge.provenance)]] : [])));
   for (const [id, [left, right]] of sounds) {
     let blocks = 0;
     const flac = await encodeFlac(left, right, () => {
@@ -306,7 +303,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
         };
       }),
       repeatRegions: [{ ...place, sceneId: scenes[stay.scene].id, preparedSeams: region }],
-      artistStay: { ...place, label: `Stay on ${scenes[stay.scene].name}`, maxAdditionalPasses: 1 },
+      artistStay: { ...place, label: `Stay on ${scenes[stay.scene].name}`, maxAdditionalPasses: stayPasses },
     },
   };
 

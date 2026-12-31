@@ -47,7 +47,6 @@ async function inDrawer(page: Page, part: Locator): Promise<Locator> {
 /** The steps of a first song. `press` is how this musician uses a control. */
 async function firstSong(page: Page, press: (control: Locator) => Promise<void>, draw: (grid: Locator) => Promise<void>, look: (step: string) => Promise<void>): Promise<void> {
   await look('start');
-  await press(page.getByRole('button', { name: '+ New Project' }));
   const description = page.locator('[data-testid="contract-description-input"], [placeholder^="Describe your scene"]').first();
   await press(description);
   await page.keyboard.type('Warm lofi');

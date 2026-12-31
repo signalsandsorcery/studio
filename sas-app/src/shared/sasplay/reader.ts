@@ -36,6 +36,10 @@ export interface BrowserSceneRecord {
   levelDb?: number;
   /** What Animate does to the scene's tracks. In this browser only: a saved song file does not hold it. */
   animations?: AnimationSpec[];
+  /** Transition-as-scene metadata. Present when `sceneType === 'transition'`. */
+  sceneType?: 'scene' | 'transition';
+  transitionFromSceneId?: string | null;
+  transitionToSceneId?: string | null;
   updatedAt: string;
 }
 
@@ -180,6 +184,15 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
     out.timeSignature = raw.timeSignature.trim();
   }
   if (typeof raw.frozen === 'boolean') out.frozen = raw.frozen;
+  if (
+    raw.sceneType === 'transition' &&
+    isSafeKey(raw.transitionFromSceneId) &&
+    isSafeKey(raw.transitionToSceneId)
+  ) {
+    out.sceneType = 'transition';
+    out.transitionFromSceneId = raw.transitionFromSceneId.trim();
+    out.transitionToSceneId = raw.transitionToSceneId.trim();
+  }
   if (isPlainObject(raw.extractionAudit)) out.extractionAudit = raw.extractionAudit;
   if (isPlainObject(raw.anchorMix)) out.anchorMix = raw.anchorMix;
   if (typeof raw.levelDb === 'number') out.levelDb = toSceneLevelDb(raw.levelDb);
@@ -364,6 +377,19 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     if (sceneIds.has(clean.id)) return damaged('duplicate scene');
     sceneIds.add(clean.id);
     scenes.push(clean);
+  }
+  for (const scene of scenes) {
+    if (scene.sceneType !== 'transition') continue;
+    if (
+      !scene.transitionFromSceneId ||
+      !scene.transitionToSceneId ||
+      !sceneIds.has(scene.transitionFromSceneId) ||
+      !sceneIds.has(scene.transitionToSceneId)
+    ) {
+      delete scene.sceneType;
+      delete scene.transitionFromSceneId;
+      delete scene.transitionToSceneId;
+    }
   }
 
   const requested = isSafeKey(parsedProject.activeSceneId) ? parsedProject.activeSceneId.trim() : null;

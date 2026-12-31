@@ -352,13 +352,28 @@ describe('useAccordionState', () => {
       expect(result.current.isExpanded('synths')).toBe(true);
     });
 
-    it('a section beside another open one closes itself, and not the other', () => {
+    it('enforces single open section when setExpanded opens a grouped section', () => {
       const { result } = renderHook(() =>
         useAccordionState({ persistToStorage: false, mutuallyExclusiveGroups: [['scenes', 'chords', 'drums']] })
       );
-      act(() => result.current.setExpanded('chords', true)); // a new song opens its Contract beside the scenes
-      act(() => result.current.toggleSection('scenes'));
+      act(() => result.current.setExpanded('chords', true));
       expect(['scenes', 'chords', 'drums'].map(result.current.isExpanded)).toEqual([false, true, false]);
+    });
+
+    it('skips hidden sections when wrapping away from the sole open section', () => {
+      const { result } = renderHook(() =>
+        useAccordionState({
+          persistToStorage: false,
+          mutuallyExclusiveGroups: [['scenes', 'chords', 'drums', 'bass', 'synths']],
+          isSectionVisible: (id) => id !== 'bass',
+        })
+      );
+      act(() => result.current.openSection('drums'));
+      expect(result.current.isExpanded('drums')).toBe(true);
+      act(() => result.current.toggleSection('drums'));
+      expect(result.current.isExpanded('drums')).toBe(false);
+      expect(result.current.isExpanded('bass')).toBe(false);
+      expect(result.current.isExpanded('synths')).toBe(true);
     });
 
     it('clicking the sole expanded section opens the next one below', () => {

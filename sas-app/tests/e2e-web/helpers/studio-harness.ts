@@ -2,6 +2,7 @@
  * Shared Playwright harness for unified Web & Electron Studio E2E specs.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
+import { preloadedFixturePages } from '../../e2e-electron/fixtures/web-fixture';
 
 export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
 export const WEB_LAB_URL = DEFAULT_WEB_LAB_URL;
@@ -10,6 +11,21 @@ export async function enableE2ETestMode(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
   });
+}
+
+/** A browser somebody has used before, whose list of songs is empty: no song opens by itself, as one does on a first visit. */
+export async function usedBefore(page: Page): Promise<void> {
+  const dropPreload = preloadedFixturePages.delete(page);
+  await page.addInitScript((reset: boolean) => {
+    const songs = 'studio:v2:guest:sas-browser-projects';
+    if (reset && !sessionStorage.getItem('__sas_preload_cleared')) {
+      sessionStorage.setItem('__sas_preload_cleared', '1');
+      localStorage.clear();
+      localStorage.setItem(songs, '[]');
+    } else if (localStorage.getItem(songs) === null) {
+      localStorage.setItem(songs, '[]');
+    }
+  }, dropPreload);
 }
 
 export async function bootstrapWorkstation(page: Page): Promise<void> {
@@ -86,6 +102,7 @@ export async function launchStudio(
   page: Page,
   opts: StudioLaunchOptions = {},
 ): Promise<StudioErrorCollector> {
+  await usedBefore(page);
   const viewport = opts.viewport ?? { width: 1280, height: 800 };
   await page.setViewportSize(viewport);
 

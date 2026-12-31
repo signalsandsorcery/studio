@@ -108,7 +108,6 @@ const NEVER_SENT: Readonly<Record<string, string>> = {
   onLateCallback: 'The sign-in ends in the page itself, not in a second program.',
   onProjectReset: 'A new song is told by "sas:project-switched", which the same listeners hear.',
   onSceneActivated: 'Which scene is active changes nothing about the open song.',
-  onSceneQueueChanged: 'The page itself keeps which scene comes next.',
   onPresetsStatusChanged: 'The page brings its presets; nothing is unpacked after the start.',
   onInstallProgress: 'Nothing is installed in a browser.',
   onAudioDevicesChanged: 'The browser chooses the output.',

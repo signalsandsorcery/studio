@@ -282,15 +282,36 @@ export class FakeHostingCore extends FakeHostCore implements CoreHostingEngine {
       chain[0].zones = [{ samplePath, rootKey: 60, minKey: 0, maxKey: 127, openEnded }];
       return { scope, result: { success: true, trackId: p.trackId, pluginIndex, samplePath, openEnded } };
     }
-    const hasInstrument = () => chain.some(slot => slot.type === 'sampler' ||
-      [...this.scanIndex.values()].some(entry => entry.instrument && entry.classId === slot.identifier));
+    const isSimulacrumId = (raw: unknown): boolean =>
+      typeof raw === 'string' &&
+      ['simulacrum', 'sas.simulacrum', 'simulacrum-wasm', 'internal:simulacrum'].includes(raw.toLowerCase());
+    const hasInstrument = () =>
+      chain.some(
+        slot =>
+          slot.type === 'sampler' ||
+          slot.identifier === 'sas.simulacrum' ||
+          [...this.scanIndex.values()].some(entry => entry.instrument && entry.classId === slot.identifier),
+      );
     if (method === 'plugin.loadBuiltIn') {
+      if (p.builtInName === 'simulacrum') {
+        if (hasInstrument() || (p.index !== undefined && p.index !== 0)) return invalid;
+        const id = '56200004-0000-4000-8000-' + String(++this.slotSerial).padStart(12, '0');
+        chain.unshift({ id, type: 'external', enabled: true, format: 'vst3', identifier: 'sas.simulacrum', stateRef: null });
+        return { scope, result: { success: true, trackId: p.trackId, builtInName: 'simulacrum', index: 0 } };
+      }
       if (p.builtInName !== 'sampler' || p.index !== 0 || hasInstrument()) return invalid;
       const id = '56200004-0000-4000-8000-' + String(++this.slotSerial).padStart(12, '0');
       chain.unshift({ id, type: 'sampler', enabled: true, zones: [] });
       return { scope, result: { success: true, trackId: p.trackId, builtInName: 'sampler', index: 0 } };
     }
     if (method === 'plugin.load') {
+      if (isSimulacrumId(p.pluginId)) {
+        const index = p.index === undefined ? chain.length : p.index;
+        if (index !== 0 || hasInstrument()) return invalid;
+        const slotId = '56200004-0000-4000-8000-' + String(++this.slotSerial).padStart(12, '0');
+        chain.splice(0, 0, { id: slotId, type: 'external', enabled: true, format: 'vst3', identifier: 'sas.simulacrum', stateRef: null });
+        return { scope, result: { index: 0 } };
+      }
       const fx = typeof p.pluginId === 'string' && this.scanIndex.get(p.pluginId);
       if (!fx) return missing;
       if (fx.instrument && (p.index !== 0 || hasInstrument())) return invalid;
@@ -302,6 +323,11 @@ export class FakeHostingCore extends FakeHostCore implements CoreHostingEngine {
     }
     const index = method === 'plugin.move' ? p.fromIndex : p.pluginIndex;
     if (!valid(index) || chain[index].type !== 'external') return missing;
+    if (method === 'plugin.setRawState') {
+      if (typeof p.state !== 'string' || !p.state) return invalid;
+      chain[index].syntheticRawState = p.state;
+      return { scope, result: { success: true } };
+    }
     if (method === 'plugin.setParameter') {
       const value = p.value;
       if (p.paramIndex !== 0 || typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1 ||
@@ -339,17 +365,28 @@ export class FakeHostingCore extends FakeHostCore implements CoreHostingEngine {
       if (!slot || typeof slot.syntheticMix !== 'number') return { ok: false, errorCode: 'NOT_FOUND', error: method };
       return { ok: true, data: [{ index: 0, name: 'Generated Mix', value: slot.syntheticMix }] };
     }
+    if (method === 'plugin.getRawState') {
+      const owner = typeof params.trackId === 'string' && this.track(params.trackId);
+      const i = params.pluginIndex;
+      const slot = owner && typeof i === 'number' && Number.isInteger(i) && (owner.track.chain as Json[])[i];
+      if (!slot || typeof slot.syntheticRawState !== 'string') return { ok: false, errorCode: 'NOT_FOUND', error: method };
+      return { ok: true, data: { state: slot.syntheticRawState } };
+    }
     if (method === 'plugin.list' || method === 'panelBus.listFx') {
       const id = method === 'plugin.list' ? params.trackId : params.panelBusId;
       const owner = typeof id === 'string' && ((method === 'plugin.list' ? this.track(id)?.track : undefined) ?? this.bus(id)?.bus);
       if (!owner) return { ok: false, errorCode: 'NOT_FOUND', error: method };
       return { ok: true, data: (owner.chain as Json[]).map((slot, index) => {
+        if (slot.identifier === 'sas.simulacrum') {
+          return { index, pluginId: slot.id, enabled: slot.enabled, classId: 'sas.simulacrum',
+            name: 'Simulacrum', type: 'internal', identifier: 'sas.simulacrum', pluginKey: 'internal:simulacrum' };
+        }
         const fx = [...this.scanIndex].find(([, entry]) => entry.classId === slot.identifier);
         return { index, pluginId: slot.id, enabled: slot.enabled, classId: slot.identifier,
           name: fx?.[1].name ?? slot.identifier, identifier: fx?.[0] ?? slot.identifier };
       }) };
     }
-    if (['track.copyToScene', 'plugin.loadBuiltIn', 'sampler.setSingleSound', 'plugin.load', 'plugin.setParameter', 'plugin.remove', 'plugin.setEnabled', 'plugin.move', 'panelBus.create',
+    if (['track.copyToScene', 'plugin.loadBuiltIn', 'sampler.setSingleSound', 'plugin.load', 'plugin.setRawState', 'plugin.setParameter', 'plugin.remove', 'plugin.setEnabled', 'plugin.move', 'panelBus.create',
       'panelBus.routeTrack', 'panelBus.destroy', 'panelBus.setMute', 'panelBus.setSolo', 'panelBus.setVolume',
       'panelBus.setMotion', 'panelBus.setSidechain', 'panelBus.loadFx', 'panelBus.setFxEnabled', 'panelBus.removeFx'].includes(method)) {
       const r = await this.coreIntentSubmit({ command: 'synthetic.' + method, params, actor: params.actor,
@@ -359,7 +396,7 @@ export class FakeHostingCore extends FakeHostCore implements CoreHostingEngine {
         this.failNext = this.failAfterCopy;
         this.failAfterCopy = null;
       }
-      if (['track.copyToScene', 'panelBus.setMotion', 'panelBus.setSidechain', 'panelBus.loadFx', 'plugin.loadBuiltIn', 'sampler.setSingleSound'].includes(method)) return { ok: true, data: (r.data as { result: Json }).result };
+      if (['track.copyToScene', 'panelBus.setMotion', 'panelBus.setSidechain', 'panelBus.loadFx', 'plugin.loadBuiltIn', 'sampler.setSingleSound', 'plugin.setRawState'].includes(method)) return { ok: true, data: (r.data as { result: Json }).result };
       if (method === 'plugin.remove') return { ok: true, data: { success: true } };
       return { ok: true, data: method === 'plugin.load' ? (r.data as { result: Json }).result.index : true };
     }

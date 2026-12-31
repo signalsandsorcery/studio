@@ -1,0 +1,14 @@
+{
+  "id": "@signalsandsorcery/prompt2audio",
+  "displayName": "Prompt to Audio",
+  "version": "1.0.0",
+  "description": "Generate full songs or 30s audio textures from a text prompt with Lyria 4, aligned to your scene's tempo, key, and chords.",
+  "generatorType": "audio",
+  "main": "index.js",
+  "author": "Signals & Sorcery",
+  "minHostVersion": "3.0.0",
+  "builtIn": true,
+  "capabilities": {
+    "requiresLLM": false
+  }
+}

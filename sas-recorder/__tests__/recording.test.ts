@@ -419,3 +419,38 @@ describe('Enable Click inside the Recorder panel', () => {
     expect(click.title).toContain('no metronome');
   });
 });
+
+describe('Enable Click inside the Recorder panel', () => {
+  it('starts off, toggles the host metronome on and off, and follows external metronome changes', async () => {
+    const click = (): HTMLButtonElement => studio.at('recorder-click-toggle') as HTMLButtonElement;
+    expect(click().textContent).toContain('Enable Click');
+    expect([click().getAttribute('aria-pressed'), click().getAttribute('data-supported'), click().disabled]).toEqual(['false', 'true', false]);
+
+    await studio.press(click());
+    await studio.settle();
+    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([true, 'true']);
+
+    await studio.press(click());
+    await studio.settle();
+    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([false, 'false']);
+
+    studio.metronome = { enabled: true, supported: true };
+    studio.tell('metronome', {});
+    await studio.settle();
+    expect(click().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('is disabled and explains why when the audio engine has no metronome', async () => {
+    await studio.close();
+    studio.metronome = {
+      enabled: false,
+      supported: false,
+      reason: 'This version of the audio engine has no metronome yet.',
+    };
+    await studio.open(Panel);
+    await studio.settle();
+    const click = studio.at('recorder-click-toggle') as HTMLButtonElement;
+    expect([click.disabled, click.getAttribute('aria-pressed'), click.getAttribute('data-supported')]).toEqual([true, 'false', 'false']);
+    expect(click.title).toContain('no metronome');
+  });
+});

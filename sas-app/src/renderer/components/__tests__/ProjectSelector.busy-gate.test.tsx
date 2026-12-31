@@ -80,6 +80,13 @@ function newProjectButton(): HTMLButtonElement {
   return screen.getByText(/New Project|Creating\.\.\./).closest('button') as HTMLButtonElement;
 }
 
+function submitNewProject(name = 'Midnight Acid'): void {
+  fireEvent.click(newProjectButton());
+  const input = screen.getByTestId('project-selector-new-name-input');
+  fireEvent.change(input, { target: { value: name } });
+  fireEvent.click(screen.getByTestId('project-selector-create-confirm'));
+}
+
 function cancelButton(): HTMLButtonElement {
   return screen.getByText('Cancel').closest('button') as HTMLButtonElement;
 }
@@ -165,8 +172,12 @@ describe('ProjectSelector — busy gate', () => {
       <ProjectSelector mode="bind" onCancel={jest.fn()} onProjectBound={bound} onProjectSwitched={switched} />
     );
     await screen.findByText('My Song');
-    const control = route === 'new' ? newProjectButton() : route === 'disk' ? openFromDiskButton() : rowButton('My Song');
-    fireEvent.click(control);
+    if (route === 'new') {
+      submitNewProject('Fresh Beat');
+    } else {
+      const control = route === 'disk' ? openFromDiskButton() : rowButton('My Song');
+      fireEvent.click(control);
+    }
     await waitFor(() => expect(refreshState).toHaveBeenCalledWith({ quiet: true }));
     expect(root(container).getAttribute('aria-busy')).toBe('true');
     await act(async () => { read.reject(new Error('secondary read failure')); });
@@ -183,7 +194,8 @@ describe('ProjectSelector — busy gate', () => {
     const refreshState = jest.fn();
     mockUseBinding.mockReturnValue({ boundProject: null, refreshState });
     const { container } = await renderReady();
-    await act(async () => { fireEvent.click(newProjectButton()); });
+    submitNewProject('Cancelled Beat');
+    await waitFor(() => expect(mockNewProject).toHaveBeenCalledWith({ name: 'Cancelled Beat' }));
     expectAllTransitionControls(container, false);
     expect(refreshState).not.toHaveBeenCalled();
     expect(screen.queryByText('New project cancelled')).toBeNull();
@@ -271,7 +283,7 @@ describe('ProjectSelector — busy gate', () => {
     mockNewProject.mockReturnValue(gate.promise);
     const { container } = await renderReady();
 
-    fireEvent.click(newProjectButton());
+    submitNewProject('Busy Beat');
 
     await waitFor(() => expect(rowButton('My Song').disabled).toBe(true));
     expectAllTransitionControls(container, true);
@@ -301,6 +313,7 @@ describe('ProjectSelector — busy gate', () => {
     expect(screen.getByText('Opening…')).toBeTruthy();
 
     fireEvent.click(newProjectButton());
+    expect(screen.queryByTestId('project-selector-new-name-input')).toBeNull();
     expect(mockNewProject).not.toHaveBeenCalled();
 
     await act(async () => {

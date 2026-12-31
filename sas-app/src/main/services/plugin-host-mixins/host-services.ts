@@ -29,7 +29,12 @@ import { presetCategoryOf } from '../../../shared/utils/preset-category';
 import { tryParseTimeSignature } from '../../../shared/utils/time-signature';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { canAnythingSound, noteObservedLevels, takeQuietProbe } from '../../../audio-engine/sound-activity';
-import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
+const APP_TOOL_BRIDGE_ALLOWED_PLUGINS = new Set<string>([
+  '@signalsandsorcery/chat-panel',
+  'sas-chat',
+]);
+
+// Remove unused import warning check: keep LegacyDatabaseRetiredError only if referenced elsewhere.
 import { panelErrorOf } from '../ai-refusal';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -106,7 +111,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
    * tracks. Returns [] when the engine is unavailable or has no answer yet.
    */
   async getTrackLevels(): Promise<PluginTrackLevel[]> {
-    // S-238 item 4(i): nothing can sound (no deck, arrangement, preview, input monitoring / recording,
+    //  item 4(i): nothing can sound (no deck, arrangement, preview, input monitoring / recording,
     // open instrument window — see sound-activity.ts) → no engine call, except one shared safety-net
     // read a second. 10-04: ~85% of the slow meter reads came at project load, before the first Play.
     if (!canAnythingSound() && !takeQuietProbe()) return [];
@@ -190,18 +195,8 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
           contextLines.push(`- Scene Contract: ${ctx.contractPrompt.trim()}`);
         }
 
-        // Band-groove digest (bias-only): shared accents/rests derived fresh
-        // from the scene's current tracks so every generation can land stabs
-        // together. Own try/catch — a digest failure must degrade to "no
-        // digest", never take the whole Musical Context prefix down with it.
-        if (this.projectId && this.activeSceneId) {
-          try {
-            // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-            throw new LegacyDatabaseRetiredError('host-services: the music DB rows');
-          } catch {
-            // optional context — never block generation
-          }
-        }
+        // Band-groove digest (bias-only): legacy music DB rows were retired;
+        // skip cleanly instead of throwing and swallowing LegacyDatabaseRetiredError.
         contextLines.push(``);
 
         userPrompt = contextLines.join('\n') + userPrompt;
@@ -257,7 +252,23 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     return LLMService.getInstance().isAvailable();
   }
 
+  private isAppToolBridgeAllowed(): boolean {
+    return APP_TOOL_BRIDGE_ALLOWED_PLUGINS.has(this.pluginId);
+  }
+
+  private assertAppToolBridgeAllowed(): void {
+    if (!this.isAppToolBridgeAllowed()) {
+      throw new PluginError(
+        'PERMISSION_DENIED',
+        `Plugin "${this.pluginId}" is not authorized to access the app tool bridge`,
+      );
+    }
+  }
+
   getCliPaths(): { appExe: string; cliEntry: string } | null {
+    if (!this.isAppToolBridgeAllowed()) {
+      return null;
+    }
     // Lazy-import electron + node:path to keep this file decoupled from a
     // top-level electron import (it already imports electron via other paths,
     // but this method may run early during plugin activation in tests where
@@ -484,6 +495,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     scope?: 'scene' | 'project';
     includeDeferred?: boolean;
   }): Promise<PluginAppTool[]> {
+    this.assertAppToolBridgeAllowed();
     // Dynamic import avoids a top-level dep chain (tool-registry →
     // project-binding-service → electron-store) that breaks Jest's module
     // loader for unrelated plugin-host-impl tests.
@@ -514,6 +526,15 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     params: Record<string, unknown>,
     // `runId` names the agent turn this call belongs to: on a core project the turn's intents undo as ONE step
     // (`plan:<runId>`), called by `request`, the musician's words. The chat passes both with every call of a turn.
+    opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
+  ): Promise<PluginAppToolResult> {
+    this.assertAppToolBridgeAllowed();
+    return this.executeAppToolUnchecked(name, params, opts);
+  }
+
+  private async executeAppToolUnchecked(
+    name: string,
+    params: Record<string, unknown>,
     opts?: { provenance?: 'agent' | 'user'; runId?: string; request?: string; askedAt?: number }
   ): Promise<PluginAppToolResult> {
     const entryGuard = getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(name)
@@ -552,7 +573,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     // Thread provenance into the registry so domain events emitted by this
     // call carry the right actor ('agent' from the chat plugin's loop).
     // Undefined keeps today's behavior — registry inherits/defaults 'system'.
-    // S-387: the plugin is the participant (`plugin:<id>`, surface 'plugin'); its kind follows the provenance it
+    // the plugin is the participant (`plugin:<id>`, surface 'plugin'); its kind follows the provenance it
     // passed, so legacy provenance is unchanged ('agent' / 'user', and 'system' when it passed none). A call with no
     // provenance made INSIDE another execute (a plugin skill handler) still inherits that call's actor and intent.
     const runId = coreRunId(opts?.runId);
@@ -617,7 +638,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
    * @since SDK 2.13.0
    */
   async importTrack(opts: { sourceSceneId: string; sourceTrackId: string }): Promise<PluginTrackHandle> {
-    const res = await this.executeAppTool('import_track_from_scene', {
+    const res = await this.executeAppToolUnchecked('import_track_from_scene', {
       sourceSceneId: opts.sourceSceneId,
       trackId: opts.sourceTrackId,
       destSceneId: this.activeSceneId ?? undefined,
@@ -656,7 +677,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
   }
 
   /**
-   * S-522 (SDK 3.26.0): the host capability snapshot (host-capabilities.ts), the renderer host's first pull; later
+   *  (SDK 3.26.0): the host capability snapshot (host-capabilities.ts), the renderer host's first pull; later
    * snapshots arrive through the `hostCapabilitiesChanged` subscription. `isSupported` and
    * `onHostCapabilitiesChanged` are the renderer host's own (synchronous, over its cached snapshot).
    */
@@ -722,7 +743,7 @@ function requestWords(request: unknown): string {
   return words.length > 60 ? `${words.slice(0, 59).join('').trimEnd()}…` : words.join('');
 }
 
-/** S-487 (re-read N7): `opts.runId` from a plugin, when a core project is open and it is a valid run id. */
+/**  (re-read N7): `opts.runId` from a plugin, when a core project is open and it is a valid run id. */
 function coreRunId(runId: unknown): string | undefined {
   if (typeof runId !== 'string' || runId === '') return undefined;
   // eslint-disable-next-line @typescript-eslint/no-require-imports

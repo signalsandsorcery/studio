@@ -7,7 +7,7 @@ import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
 import type { SceneTransitions, TransitionOption, TransitionPair, TransitionPairList, TransitionProgress, TransitionsMade, TransitionWish } from '../types/song-transitions.types';
 import { toErrorMessage } from '../utils/error-message';
 import { fits, proposeTransitions, scenePairs, type ScenePair, type TransitionScene, type TransitionSection } from './scene-pairs';
-import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
+import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sanitizeBridgeProvenance, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
 
 const RATE = 48_000;
 /** Hits farther from the beat than this are heard as late or early. */
@@ -81,6 +81,35 @@ function leftToday(answer: unknown): number | null {
   if (!isObject(usage)) return null;
   const left = Number(usage.daily_transition_limit) - Number(usage.daily_transitions_used);
   return Number.isFinite(left) ? Math.max(0, left) : null;
+}
+
+const homeChord = (key: string): string =>
+  key.replace(/^(\S+)\s*(min)?.*$/i, (_, tonic: string, minor?: string) => tonic + (minor ? 'm' : ''));
+
+/**
+ * Pick the chord symbol for each bar of a transition bridge.
+ * When both scenes share a key (or `bars < 2`), loop `from.chords` with `from`'s tonic as fallback.
+ * Across key modulations with `bars >= 2`, play `from.chords` for the first half and `to.chords` for the second half.
+ */
+export function bridgeChordsForPair(
+  from: Pick<TransitionScene, 'key' | 'chords'>,
+  to: Pick<TransitionScene, 'key' | 'chords'>,
+  bars: number,
+): string[] {
+  const fromHome = homeChord(from.key);
+  const toHome = homeChord(to.key);
+  const sameKey = from.key.trim().toLowerCase() === to.key.trim().toLowerCase();
+  if (sameKey || bars < 2) {
+    return Array.from({ length: bars }, (_, bar) => (from.chords.length ? chordForService(from.chords[bar % from.chords.length]) : null) ?? fromHome);
+  }
+  const split = Math.ceil(bars / 2);
+  return Array.from({ length: bars }, (_, bar) => {
+    if (bar < split) {
+      return (from.chords.length ? chordForService(from.chords[bar % from.chords.length]) : null) ?? fromHome;
+    }
+    const toIndex = bar - split;
+    return (to.chords.length ? chordForService(to.chords[toIndex % to.chords.length]) : null) ?? toHome;
+  });
 }
 
 /** What an answer without a transition means. */
@@ -244,7 +273,7 @@ export class TransitionBook implements SceneTransitions {
         return null;
       });
       if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`${which} cannot be read any more. Make another one, or choose none.`);
-      const bridge = { channels: readStereoWav(wav), provenance };
+      const bridge = { channels: readStereoWav(wav), provenance: sanitizeBridgeProvenance(provenance) };
       bridges.set(pair.id, bridge);
       if (pair.inSong) inSong.push({ from: pair.from.id, to: pair.to.id, frames: bridge.channels[0].length, times: pair.inSong });
       if (chosen.around !== await around(song, pair)) changed = true;
@@ -317,12 +346,9 @@ export class TransitionBook implements SceneTransitions {
     const heard = sung ? bridgeContext(await mixes.heard(), way.place, bars) : context;
     const empty = way.from.singing && isSilent(context, 'before') ? way.from : way.to.singing && isSilent(context, 'after') ? way.to : null;
     if (empty) return fail(`${WORDS.onlySinging(empty.name)} Nothing was sent.`, 'ONLY_SINGING');
-    const home = way.from.key.replace(/^(\S+)\s*(min)?.*$/i, (_, tonic: string, minor?: string) => tonic + (minor ? 'm' : ''));
-    const { chords } = way.from;
     const { contentType, body } = await bridgeRequest(context, {
       type, bpm: song.bpm, meter: way.place.meter, keys: { from: way.from.key, to: way.to.key },
-      // The first scene's chords go on through the transition.
-      chords: Array.from({ length: bars }, (_, bar) => (chords.length ? chordForService(chords[bar % chords.length]) : null) ?? home),
+      chords: bridgeChordsForPair(way.from, way.to, bars),
     });
     say('Waiting for the transition');
     signal.throwIfAborted();
@@ -346,7 +372,7 @@ export class TransitionBook implements SceneTransitions {
       return fail(transitionRefusal(response.ok ? 502 : response.status, answer), response.status === 429 ? 'DAILY_LIMIT' : undefined);
     }
     this.left = leftToday(answer) ?? this.left;
-    const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date());
+    const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date(), type);
     const notes = [
       ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
       ...(quiet ? ['Much quieter than its scenes.'] : []),

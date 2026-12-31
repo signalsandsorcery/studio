@@ -132,7 +132,7 @@ describe('requireConsent', () => {
         defaultId: number;
       };
       expect(opts.type).toBe('question');
-      expect(opts.defaultId).toBe(1); // Allow
+      expect(opts.defaultId).toBe(0); // Cancel/Deny by default for all consent prompts
     });
   });
 
@@ -277,8 +277,8 @@ describe('requireConsent', () => {
   });
 });
 
-/** S-645: the approval gate aborts a consent request when the app window goes away mid-prompt. */
-describe('requireConsent abort signal (S-645)', () => {
+/** the approval gate aborts a consent request when the app window goes away mid-prompt. */
+describe('requireConsent abort signal', () => {
   beforeEach(() => {
     _resetConsentAuditLogForTests();
     mockShowMessageBox.mockReset();

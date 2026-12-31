@@ -236,6 +236,8 @@ export interface InstrumentDescriptor {
   missing?: boolean;
   /** What a track plays when no instrument is chosen for it. When no instrument says so, that is Surge XT. */
   isDefault?: boolean;
+  /** Runtime execution format on Web hosts (`'wasm'` | `'web-audio'`); external desktop plugins omit or use native formats. */
+  format?: string;
 }
 
 /**
@@ -896,6 +898,9 @@ export interface PluginHost {
 
   /** Get info about a specific owned track. */
   getTrackInfo(trackId: string): Promise<PluginTrackInfo>;
+
+  /** Whether a panel says so when a part it has just made is muted. Optional: the page of a newcomer needs it (Web). */
+  readonly tellsMutedPart?: boolean;
 
   /** Set track mute state. Only works on owned tracks. */
   setTrackMute(trackId: string, muted: boolean): Promise<void>;
@@ -3401,6 +3406,20 @@ export interface PluginMidiNote {
    * the engine; the flag is not persisted. @since SDK 2.54.0
    */
   slide?: boolean;
+  /**
+   * Conditional trigger probability in `[0, 1]` (default `1`). Evaluated deterministically
+   * per loop pass by `evaluateNotesForPass`. @since SDK 3.25.0
+   */
+  probability?: number;
+  /**
+   * Elektron-style `A:B` cycle rule (`pass` is 1-indexed in `1..=of`). When `invert` is true,
+   * the note plays on every cycle pass EXCEPT `pass`. @since SDK 3.25.0
+   */
+  cycleCondition?: { pass: number; of: number; invert?: boolean };
+  /**
+   * High-level pass trigger mode (`'always'` by default). @since SDK 3.25.0
+   */
+  triggerMode?: 'always' | 'first-pass' | 'on-exit-fill';
 }
 
 export interface MidiWriteResult {
@@ -4201,6 +4220,12 @@ export interface ShufflePresetOptions {
    * patch index; hosts without one ignore it and pick random-within-category.
    */
   description?: string;
+  /**
+   * Shuffle strategy:
+   * - `'random'` (default): pure uniform random across eligible presets in the category.
+   * - `'similar'`: step through the closest acoustic cousins of the track's pinned anchor preset.
+   */
+  mode?: 'random' | 'similar';
 }
 
 /** Result of shufflePreset() — the new preset that was applied */
@@ -4278,6 +4303,7 @@ export type PluginErrorCode =
   | 'CANCELLED'              // User cancelled the operation
   | 'INCOMPATIBLE'           // Plugin requires newer SDK version
   | 'CAPABILITY_DENIED'      // Plugin lacks required capability
+  | 'PERMISSION_DENIED'      // Plugin is not authorized to access a restricted host bridge
   | 'SECRET_NOT_FOUND'       // Secret key doesn't exist
   | 'NO_PROJECT'             // No project is open
   | 'VALIDATION_ERROR'       // Inputs failed schema/format validation
@@ -4430,6 +4456,19 @@ export interface RecordingTargetInfo {
   recordingCompatibilityReason?: string;
 }
 
+
+/**
+ * Engine metronome / click-track state exposed to recording plugins.
+ * @since SDK 3.26.0
+ */
+export interface PluginMetronomeState {
+  /** Whether the click track is currently enabled in the audio engine. False whenever `supported` is false. */
+  enabled: boolean;
+  /** Whether the active audio engine supports a metronome click. */
+  supported: boolean;
+  /** Human-readable explanation when `supported` is false. */
+  reason?: string;
+}
 
 /**
  * Engine metronome / click-track state exposed to recording plugins.
@@ -4911,6 +4950,17 @@ export interface PluginSampleTrackInfo {
 // Phase 2: Audio Generation Types
 // ============================================================================
 
+export interface PluginAudioUsageInfo {
+  dailyUsed: number;
+  dailyLimit: number;
+  dailyRemaining: number;
+  monthlyUsed: number;
+  monthlyLimit: number;
+  monthlyRemaining: number;
+  dailySongsUsed?: number | null;
+  dailySongLimit?: number | null;
+}
+
 export interface PluginAudioTextureRequest {
   /** Text prompt describing the audio texture */
   prompt: string;
@@ -4918,6 +4968,20 @@ export interface PluginAudioTextureRequest {
   durationSeconds?: number;
   /** Target BPM (default: project BPM) */
   bpm?: number;
+  /** 'clip' (Lyria 3, 30s) or 'song' (Lyria 4, 45s-5min). Defaults to 'clip' for legacy callers. */
+  generation?: 'clip' | 'song';
+  /** Optional negative prompt (what to avoid) */
+  negativePrompt?: string;
+  /** Song mode only: request instrumental output without vocals (default true) */
+  instrumental?: boolean;
+  /** Song mode only: optional explicit chord timeline in quarter notes */
+  chordTimeline?: Array<{ symbol: string; start_qn: number; end_qn: number }>;
+  /** Song mode only: optional labeled sections in bars */
+  sections?: Array<{ label: string; bars: number }>;
+  /** Optional explicit bar count override */
+  barCount?: number;
+  /** Web clip mode: when true on 4/4 scenes with 2/4/8/16 bars, fit returned WAV to exact scene tempo & bars. */
+  fitToScene?: boolean;
 }
 
 export interface PluginAudioTextureResult {
@@ -4925,6 +4989,20 @@ export interface PluginAudioTextureResult {
   filePath: string;
   /** Duration of the generated audio in seconds */
   durationSeconds: number;
+  /** Generation mode returned by the gateway */
+  generation?: 'clip' | 'song';
+  /** Model identifier used by the gateway */
+  model?: string | null;
+  /** Lyria 4 text song plan (sections/arrangement) when returned */
+  songPlan?: string | null;
+  /** Prompt text sent to Lyria */
+  promptUsed?: string | null;
+  /** Quota / usage snapshot returned by the gateway, when available */
+  audioUsageInfo?: PluginAudioUsageInfo | null;
+  /** Whether a clip was fitted to exact scene bars and tempo */
+  fittedToScene?: boolean;
+  /** Warning when scene fitting was skipped or tempo could not be confirmed */
+  fitWarning?: string | null;
   /**
    * Beat positions inside the generated audio file plus the detected BPM.
    * Sample positions are relative to the file at `filePath`. Null when the

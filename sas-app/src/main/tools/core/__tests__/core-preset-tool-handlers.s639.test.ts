@@ -56,21 +56,75 @@ jest.mock('../../rack-operations', () => ({
   getRandomPresetFromCategory: async (c: string): Promise<string | null> => mockPreset.byCategory[c] ?? null,
 }));
 
-/** The machine's Surge XT preset library (engine-preset-service.ts). */
+/** The machine's built-in Simulacrum preset library (simulacrum-preset-service.ts). */
 const mockLibrary: Record<string, Record<string, string>> = {};
-jest.mock('../../../../music-engine/services/engine-preset-service', () => ({
-  EnginePresetService: jest.fn().mockImplementation(() => ({
+jest.mock('../../../../music-engine/services/simulacrum-preset-service', () => {
+  const resolvePresetSelection = async (presetQuery: string, categoryInput?: string) => {
+    const categories = Object.keys(mockLibrary);
+    const trimmed = presetQuery.trim();
+    if (categoryInput) {
+      const canonical = categories.find((c) => c.toLowerCase() === categoryInput.toLowerCase()) ?? categoryInput;
+      const names = Object.keys(mockLibrary[canonical] ?? {});
+      const exact = names.find((n) => n === trimmed);
+      if (exact) {
+        return {
+          status: 'resolved' as const,
+          preset: { id: `simulacrum:sim_${canonical}_${exact}`, manifestId: exact, name: exact, badgeName: exact, category: canonical, role: 'lead', patchPath: '', sha256: '', shuffleEligible: true, isUserPreset: false, isFavorite: false, isHidden: false, sourcePresetId: exact },
+        };
+      }
+      return { status: 'not_found' as const, categories };
+    }
+    const all: Array<{ name: string; category: string }> = [];
+    for (const cat of categories) {
+      for (const n of Object.keys(mockLibrary[cat] ?? {})) all.push({ name: n, category: cat });
+    }
+    const lower = trimmed.toLowerCase();
+    const ciExact = all.filter((p) => p.name.toLowerCase() === lower);
+    if (ciExact.length === 1) {
+      const hit = ciExact[0]!;
+      return {
+        status: 'resolved' as const,
+        preset: { id: `simulacrum:sim_${hit.category}_${hit.name}`, manifestId: hit.name, name: hit.name, badgeName: hit.name, category: hit.category, role: 'lead', patchPath: '', sha256: '', shuffleEligible: true, isUserPreset: false, isFavorite: false, isHidden: false, sourcePresetId: hit.name },
+      };
+    }
+    if (ciExact.length > 1) return { status: 'ambiguous' as const, matches: ciExact.map((m) => ({ name: m.name, badgeName: `${m.name} (${m.category})`, category: m.category })) };
+    const substr = all.filter((p) => p.name.toLowerCase().includes(lower));
+    if (substr.length === 1) {
+      const hit = substr[0]!;
+      return {
+        status: 'resolved' as const,
+        preset: { id: `simulacrum:sim_${hit.category}_${hit.name}`, manifestId: hit.name, name: hit.name, badgeName: hit.name, category: hit.category, role: 'lead', patchPath: '', sha256: '', shuffleEligible: true, isUserPreset: false, isFavorite: false, isHidden: false, sourcePresetId: hit.name },
+      };
+    }
+    if (substr.length > 1) return { status: 'ambiguous' as const, matches: substr.map((m) => ({ name: m.name, badgeName: `${m.name} (${m.category})`, category: m.category })) };
+    return { status: 'not_found' as const, categories };
+  };
+  const service = {
     getCategories: async (): Promise<string[]> => Object.keys(mockLibrary),
     getPresetsForCategory: async (c: string): Promise<string[]> => Object.keys(mockLibrary[c] ?? {}),
-    getPreset: async (c: string, n: string): Promise<{ name: string; category: string; state: string } | null> =>
-      mockLibrary[c]?.[n] !== undefined ? { name: n, category: c, state: mockLibrary[c][n] } : null,
-  })),
-}));
+    getPreset: async (c: string, n: string) =>
+      mockLibrary[c]?.[n] !== undefined
+        ? { name: n, badgeName: n, category: c, state: mockLibrary[c][n], stateBase64: mockLibrary[c][n] }
+        : null,
+    loadPresetById: async (id: string) => {
+      for (const [c, map] of Object.entries(mockLibrary)) {
+        for (const [n, st] of Object.entries(map)) {
+          if (id === `simulacrum:sim_${c}_${n}`) {
+            return { name: n, badgeName: n, category: c, state: st, stateBase64: st };
+          }
+        }
+      }
+      return null;
+    },
+    resolvePresetSelection,
+  };
+  return { simulacrumPresetService: service, SimulacrumPresetService: jest.fn(() => service) };
+});
 /** What each track's instrument is (core-plugin-hosting.ts coreTrackInstrumentKind; its own suite tests the read). */
-const mockInstrument: Record<string, { kind: 'surge' } | { kind: 'none' } | { kind: 'other'; name: string }> = {};
+const mockInstrument: Record<string, { kind: 'simulacrum' } | { kind: 'none' } | { kind: 'other'; name: string }> = {};
 jest.mock('../../../services/core-plugin-hosting', () => ({
   ...(jest.requireActual('../../../services/core-plugin-hosting') as Record<string, unknown>),
-  coreTrackInstrumentKind: async (id: string): Promise<unknown> => mockInstrument[id] ?? { kind: 'surge' },
+  coreTrackInstrumentKind: async (id: string): Promise<unknown> => mockInstrument[id] ?? { kind: 'simulacrum' },
 }));
 
 import type { OperationResult, ToolDefinition } from '../../../../shared/types/tool-registry.types';
@@ -189,7 +243,7 @@ describe('dsl_shuffle_preset', () => {
 });
 
 describe('dsl_set_preset', () => {
-  it('applies the named preset with setPluginState, keeps its name in the panel data, all in ONE plan group', async () => {
+  it('applies the named preset with setRawPluginState, keeps its name in the panel data, all in ONE plan group', async () => {
     mockHost.answer = (m) => (m === 'getSceneData' ? null : undefined);
     const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'glass' }));
     expect(r).toMatchObject({
@@ -200,7 +254,7 @@ describe('dsl_set_preset', () => {
     });
     expect(mockHost.calls.map((c) => [c.method, ...c.args])).toEqual([
       ['getSceneData', IDS.verse, `track:${IDS.lead}:presetName`],
-      ['setPluginState', IDS.lead, 0, 'STATE-GLASS'],
+      ['setRawPluginState', IDS.lead, 0, 'STATE-GLASS'],
       ['setSceneData', IDS.verse, `track:${IDS.lead}:presetName`, 'Glass'],
       ['setSceneData', IDS.verse, `track:${IDS.lead}:presetCategory`, 'Keys'],
     ]);
@@ -208,15 +262,15 @@ describe('dsl_set_preset', () => {
     expect(new Set(mockHost.groups).size).toBe(1);
   });
 
-  it('loads Surge XT first on a track with no instrument; refuses another instrument and changes nothing', async () => {
+  it('loads Simulacrum first on a track with no instrument; refuses another instrument and changes nothing', async () => {
     mockInstrument[IDS.lead] = { kind: 'none' };
     const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Warm Lead' }));
     expect(r.success).toBe(true);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setPluginState', 'setSceneData', 'setSceneData']);
-    expect(mockHost.calls[1].args).toEqual([IDS.lead, 'Surge XT']);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
+    expect(mockHost.calls[1].args).toEqual([IDS.lead, 'Simulacrum']);
     // the four host writes (load, state, name, category) are ONE plan group: one undo step (red team B3 NIT)
     const writes = mockHost.calls.map((c, i) => [c.method, mockHost.groups[i]] as const).filter(([m]) => m !== 'getSceneData');
-    expect(writes.map(([m]) => m)).toEqual(['loadSynthPlugin', 'setPluginState', 'setSceneData', 'setSceneData']);
+    expect(writes.map(([m]) => m)).toEqual(['loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
     expect(writes[0][1]).toMatch(/^plan:/);
     expect(new Set(writes.map(([, g]) => g)).size).toBe(1);
     mockHost.calls = [];
@@ -228,12 +282,12 @@ describe('dsl_set_preset', () => {
     expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData']);
   });
 
-  it('Surge XT loaded but its state refused: the reply says the load happened (red team B3 NIT)', async () => {
+  it('Simulacrum loaded but its state refused: the reply says the load happened (red team B3 NIT)', async () => {
     mockInstrument[IDS.lead] = { kind: 'none' };
-    mockHost.answer = (m) => (m === 'setPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state.') : null);
+    mockHost.answer = (m) => (m === 'setRawPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state.') : null);
     const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
-    expect(String(r.message)).toMatch(/Surge XT was loaded on "Synth Lead"; its preset was not applied: .*could not read this state\.$/);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setPluginState']);
+    expect(String(r.message)).toMatch(/Simulacrum was loaded on "Synth Lead"; its preset was not applied: .*could not read this state\.$/);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState']);
   });
 
   it("the legacy selection replies: not found (with the list pointer), ambiguous (the options), an engine refusal", async () => {
@@ -243,11 +297,11 @@ describe('dsl_set_preset', () => {
     expect(amb).toMatchObject({ success: false, error: 'Clarification required', changes: { candidates: [{ name: 'Warm Keys', category: 'Leads-Mid' }, { name: 'Warm Keys', category: 'Keys' }] } });
     const cat = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Warm Keys', category: 'keys' }));
     expect(cat).toMatchObject({ success: true, changes: { presetName: 'Warm Keys', presetCategory: 'Keys' } });
-    expect(mockHost.calls.find((c) => c.method === 'setPluginState')?.args).toEqual([IDS.lead, 0, 'STATE-WARM-K']);
+    expect(mockHost.calls.find((c) => c.method === 'setRawPluginState')?.args).toEqual([IDS.lead, 0, 'STATE-WARM-K']);
     mockHost.calls = [];
-    mockHost.answer = (m) => (m === 'setPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state') : null);
+    mockHost.answer = (m) => (m === 'setRawPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state') : null);
     const bad = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
-    expect(String(bad.message)).toMatch(/Surge XT rejected the preset state for "Synth Lead": .*could not read/);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'setPluginState']);
+    expect(String(bad.message)).toMatch(/Simulacrum rejected the preset state for "Synth Lead": .*could not read/);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'setRawPluginState']);
   });
 });

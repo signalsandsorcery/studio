@@ -25,6 +25,8 @@ interface SceneTabProps {
   contractSummary?: string;
   /** Original generation prompt (e.g., "Funky Break Beats in Emin") shown under the scene name */
   contractPrompt?: string | null;
+  /** Shown while this scene is queued to switch in at the next loop boundary (e.g., "Queued · Playing Scene 1"). */
+  queuedBadgeText?: string | null;
   /** Compiled Runepact Glyph for the active scene (docked on the right edge) */
   sceneGlyph?: CompiledLabGlyph | null;
   /** Transport playback state for audio-priority Glyph motion */
@@ -33,7 +35,7 @@ interface SceneTabProps {
   playbackProgress?: number;
   /** Live bar index within scene loop */
   livePlaybackBarIndex?: number | null;
-  /** Passive S-296 master meter source (zero React re-renders, zero FFT) */
+  /** Passive master meter source (zero React re-renders, zero FFT) */
   levelSource?: MasterLevelsSource;
   /** True during recording, freezing, bouncing, render-lock, or track generation (instant 0 FPS yield) */
   audioPriorityBlocked?: boolean;
@@ -56,6 +58,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
   onGenerateContract,
   contractSummary,
   contractPrompt,
+  queuedBadgeText,
   sceneGlyph,
   isPlaying = false,
   playbackProgress = 0,
@@ -125,7 +128,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
 
     return (
       <div
-        className={`flex items-center min-h-[2rem] py-1 px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0${onSelectScene ? ' cursor-pointer group hover:bg-sas-panel' : ''}`}
+        className={`flex items-center min-h-[1.75rem] sm:min-h-[2rem] py-0.5 sm:py-1 px-3 sm:px-4 bg-sas-panel-alt border-t border-sas-border flex-shrink-0${onSelectScene ? ' cursor-pointer group hover:bg-sas-panel' : ''}`}
         data-testid={`${testIdPrefix}-source`}
         onClick={onSelectScene}
         role={onSelectScene ? 'button' : undefined}
@@ -137,16 +140,24 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           }
         } : undefined}
       >
-        <span className="text-[10px] text-sas-muted uppercase tracking-wider mr-2 flex-shrink-0">
+        <span className="hidden sm:inline text-[10px] text-sas-muted uppercase tracking-wider mr-2 flex-shrink-0">
           SELECTED SCENE:
         </span>
         <div className="flex flex-col min-w-0">
           <div className="flex items-center min-w-0">
-            <span className="text-xs text-sas-text font-medium truncate">
+            <span className="text-[11px] sm:text-xs text-sas-text font-medium truncate">
               {sourceSceneName}
             </span>
+            {queuedBadgeText && (
+              <span
+                data-testid={`${testIdPrefix}-queued-pill`}
+                className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide border border-dashed border-sas-accent text-sas-accent bg-sas-accent/10 animate-pulse flex-shrink-0"
+              >
+                {queuedBadgeText}
+              </span>
+            )}
             {contractSummary && (
-              <span data-testid={`${testIdPrefix}-contract-summary`} className="text-[10px] text-sas-muted/60 ml-2 flex-shrink-0">
+              <span data-testid={`${testIdPrefix}-contract-summary`} className="text-[10px] text-sas-muted/70 ml-2 flex-shrink-0">
                 {contractSummary}
               </span>
             )}
@@ -154,7 +165,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           {contractPrompt?.trim() && (
             <span
               data-testid={`${testIdPrefix}-contract-prompt`}
-              className="text-[10px] text-sas-muted/60 italic truncate"
+              className="hidden sm:inline text-[10px] text-sas-muted/60 italic truncate"
               title={contractPrompt ?? undefined}
             >
               “{contractPrompt}”

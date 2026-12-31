@@ -155,6 +155,59 @@ describe('Unified track drawer — tab switching (controlled)', () => {
     );
     expect(screen.queryByTestId('sdk-track-drawer')).toBeNull();
   });
+
+  it('renders close button on FX and Synth tabs and closes via button or Escape', () => {
+    const onCloseDrawer = jest.fn();
+    const { rerender } = render(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'fx',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+          onInstrumentSelect: jest.fn(),
+          availableInstruments: [],
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'pick',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+          onInstrumentSelect: jest.fn(),
+          availableInstruments: [],
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(screen.getByTestId('sdk-track-drawer'), { key: 'Escape' });
+    expect(onCloseDrawer).toHaveBeenCalledTimes(3);
+  });
+
+  it('renders close button on single-tab (FX-only) drawers too', () => {
+    const onCloseDrawer = jest.fn();
+    render(
+      <TrackRow
+        {...baseProps({
+          drawerOpen: true,
+          drawerTab: 'fx',
+          onCloseDrawer,
+          externalFxHost: fxHost(),
+        })}
+      />,
+    );
+    expect(screen.getByTestId('sdk-drawer-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('sdk-drawer-close'));
+    expect(onCloseDrawer).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Unified track drawer — the default instrument', () => {
@@ -165,16 +218,16 @@ describe('Unified track drawer — the default instrument', () => {
     return onInstrumentSelect;
   };
 
-  it('is Surge XT when no instrument says that it is the default', () => {
+  it('is Simulacrum when no instrument says that it is the default', () => {
     pick([synth]);
-    expect(screen.getByTitle('Surge XT — Default instrument')).toBeTruthy();
+    expect(screen.getByTitle('Simulacrum — Default instrument')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Web Poly Synth/ })).toBeTruthy();
   });
 
   it('has the name of the one that says so, stands there once, and is chosen as the default', () => {
     const chosen = pick([{ ...synth, isDefault: true }]);
-    expect(screen.queryByText(/Surge XT/)).toBeNull();
+    expect(screen.queryByText(/Simulacrum/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Web Poly Synth/ }));
-    expect(chosen).toHaveBeenCalledWith('Surge XT');
+    expect(chosen).toHaveBeenCalledWith('web-synth');
   });
 });

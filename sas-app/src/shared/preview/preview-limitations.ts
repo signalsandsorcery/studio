@@ -348,13 +348,7 @@ export const WEB_LIMITATIONS: readonly WebLimitation[] = [
     id: 'web-factory-samples',
     kind: 'not-yet',
     title: 'Factory samples',
-    text: 'The drum, instrument and loop packs that the desktop app downloads cannot be downloaded here. You can import your own samples.',
-  },
-  {
-    id: 'web-transitions',
-    kind: 'not-yet',
-    title: 'Transition scenes',
-    text: "The + Transition button between scenes does not work here yet. Drum fills, risers, sweeps and breakdowns between two sections can be made in the Arranger's Transitions tab.",
+    text: 'The full drum, instrument and loop libraries of the desktop app cannot be downloaded here. You can download starter packs in Settings or import your own samples.',
   },
   {
     id: 'web-agents',

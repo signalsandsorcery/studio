@@ -154,6 +154,7 @@ export function TrackExternalFxSection({
                 onClick={() => onToggleFxEnabled(entry.index, !entry.enabled)}
                 disabled={disabled}
                 className="hover:opacity-70 disabled:opacity-50"
+                aria-label={entry.enabled ? `Bypass ${entry.name}` : `Enable ${entry.name}`}
                 title={entry.enabled ? `Bypass ${entry.name}` : `Enable ${entry.name}`}
               >
                 {entry.enabled ? '●' : '○'}

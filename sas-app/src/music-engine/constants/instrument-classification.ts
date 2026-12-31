@@ -412,87 +412,43 @@ export const PLUGIN_ID_TO_PROVENANCE: Readonly<Record<string, ProvenanceFamily>>
 // ============================================================================
 
 /**
- * Map Surge XT preset categories to instrument types
- * Used to help classify based on selected preset
- *
- * IMPORTANT: These are the actual directory names from the SAS_Preset_Map
- * Categories now use compound {instrument}-{range} format (e.g., 'Basses-hi', 'Leads-low')
+ * Map preset categories to canonical instrument types (`OFFICIAL_PRESET_CATEGORIES`).
+ * Legacy `-hi` / `-low` suffixed names are still recognized by `getInstrumentTypeFromPresetCategory`
+ * when reading older saved projects.
  */
 export const PRESET_CATEGORY_TO_INSTRUMENT: Record<string, InstrumentType> = {
-  // Compound categories with hi/low ranges (44 total)
-  'Atmospheres-hi': 'atmospheres',
-  'Atmospheres-low': 'atmospheres',
-  'Basses-hi': 'bass',
-  'Basses-low': 'bass',
-  'Bells-hi': 'bells',
-  'Bells-low': 'bells',
-  'Brass-hi': 'brass',
-  'Brass-low': 'brass',
-  'Drones-hi': 'pads',
-  'Drones-low': 'pads',
-  'FX-hi': 'fx',
-  'FX-low': 'fx',
-  'Guitars-hi': 'plucked',
-  'Guitars-low': 'plucked',
-  'Keys-hi': 'keys',
-  'Keys-low': 'keys',
-  'Mallets-hi': 'bells',
-  'Mallets-low': 'bells',
-  'Organs-hi': 'keys',
-  'Organs-low': 'keys',
-  'Pads-hi': 'pads',
-  'Pads-low': 'pads',
-  'Pianos-hi': 'keys',
-  'Pianos-low': 'keys',
-  'Percussion-hi': 'perc',
-  'Percussion-low': 'perc',
-  'Plucks-hi': 'plucked',
-  'Plucks-low': 'plucked',
-  'Rhythms-hi': 'perc',
-  'Rhythms-low': 'perc',
-  'Soundscapes-hi': 'atmospheres',
-  'Soundscapes-low': 'atmospheres',
-  'Strings-hi': 'strings',
-  'Strings-low': 'strings',
-  'Synths-hi': 'lead',
-  'Synths-low': 'lead',
-  'Vocals-hi': 'vocals',
-  'Vocals-low': 'vocals',
-  'Winds-hi': 'winds',
-  'Winds-low': 'winds',
-
-  // Non-split percussion categories (4)
+  // Official unsplit preset categories (24)
   '808s': '808s',
-  'Kicks': 'kicks',
-  'Snares': 'snares',
-  'Hats': 'hats',
-
-  // Legacy mappings for backwards compatibility (without range suffix)
+  'Atmospheres': 'atmospheres',
   'Basses': 'bass',
   'Bells': 'bells',
   'Brass': 'brass',
-  'Chords': 'chords',
+  'Drones': 'pads',
+  'FX': 'fx',
   'Guitars': 'plucked',
+  'Hats': 'hats',
   'Keys': 'keys',
+  'Kicks': 'kicks',
   'Mallets': 'bells',
   'Organs': 'keys',
-  'Piano': 'keys',
+  'Pads': 'pads',
+  'Percussion': 'perc',
   'Pianos': 'keys',
-  'Plucked': 'plucked',
   'Plucks': 'plucked',
+  'Rhythms': 'perc',
+  'Snares': 'snares',
+  'Soundscapes': 'atmospheres',
   'Strings': 'strings',
   'Synths': 'lead',
   'Vocals': 'vocals',
   'Winds': 'winds',
+
+  // Additional unsplit aliases
+  'Chords': 'chords',
   'Cymbals': 'cymbals',
   'Drums': 'drums',
-  'Percussion': 'perc',
-  'Rhythms': 'perc',
-  'Atmospheres': 'atmospheres',
-  'Drones': 'pads',
-  'FX': 'fx',
-  'Pads': 'pads',
-  'Soundscapes': 'atmospheres',
+  'Piano': 'keys',
+  'Plucked': 'plucked',
 };
 
 /**

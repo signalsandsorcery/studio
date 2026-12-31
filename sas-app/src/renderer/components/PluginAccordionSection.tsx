@@ -11,8 +11,8 @@
 import React, { Component, useState, useEffect, useCallback, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { AccordionSection } from './AccordionSection';
 import { recordingOffSubtitle, RecordingPreviewNotice } from './RecordingPreviewNotice';
-import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
+import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import type {
   GeneratorPlugin,
   PluginHost,
@@ -299,7 +299,7 @@ export function PluginAccordionSection({
         backgroundStyle={backgroundStyle}
         subtitle={recordingOffSubtitle()}
       >
-        <RecordingPreviewNotice />
+        <RecordingPreviewNotice host={host} />
       </AccordionSection>
     );
   }
@@ -350,11 +350,6 @@ export function PluginAccordionSection({
           })()
         )}
       </PluginErrorBoundary>
-      <BrowserWebSynthPresetPicker
-        pluginId={plugin.id}
-        activeSceneId={activeSceneId}
-        isExpanded={isExpanded}
-      />
       {isExpanded &&
         (plugin.id === '@signalsandsorcery/drum-generator' ||
           plugin.id === '@signalsandsorcery/instrument-generator') && (
@@ -367,6 +362,12 @@ export function PluginAccordionSection({
             className="mx-2 mb-2"
           />
         )}
+      <BrowserWebSynthPresetPicker
+        pluginId={plugin.id}
+        activeSceneId={activeSceneId}
+        isExpanded={isExpanded}
+        modalOnly={true}
+      />
       {footer}
     </AccordionSection>
   );

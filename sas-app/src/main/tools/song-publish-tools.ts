@@ -24,7 +24,7 @@ OUTPUTS: { changes: { songs: [{ id, title, link, publishedAt, listed, state: liv
     description: `Publish the arrangement to the Signals & Sorcery music site, as it sounds, with the chosen transitions. The user is asked first. A job: wait_for_job, cancel_job.
 INPUTS: title (default: the project's name), everybody (true: shown to everybody on the music site; false: only people with the link, as a new song is without it). A song that was published before keeps what you do not name.
 OUTPUTS: { changes: { song: { id, title, link, publishedAt, listed }, again (the same song was published before and keeps its link) } }.
-The site takes 16 MB, about two minutes of full music. Nothing is sent before the song is whole.`,
+The site takes 64 MB and at most 30 minutes. Nothing is sent before the song is whole.`,
     inputSchema: { type: 'object', properties: {
       title: { type: 'string', description: "The song's title on the site" },
       everybody: { type: 'boolean', description: 'true: show it to everybody on the music site; false: only people with the link. Name it only when the user said so' },

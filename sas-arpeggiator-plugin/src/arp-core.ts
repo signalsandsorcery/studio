@@ -304,7 +304,7 @@ export function chordToneOffsets(rootPc: number, pcs: Set<number> | null, scaleP
       .map((pc) => (pc - rootPc + 12) % 12)
       .filter((iv) => iv > 0)
       .sort((a, b) => a - b);
-    const third = ivs.find((iv) => iv >= 2 && iv <= 5) ?? 4;
+    const third = ivs.find((iv) => iv === 3 || iv === 4) ?? ivs.find((iv) => iv === 2 || iv === 5) ?? 4;
     const fifth = ivs.find((iv) => iv >= 6 && iv <= 8) ?? 7;
     const seventh = ivs.find((iv) => iv >= 9 && iv <= 11) ?? 12;
     return [0, third, fifth, seventh];

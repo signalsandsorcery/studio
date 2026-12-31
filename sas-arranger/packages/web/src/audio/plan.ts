@@ -67,6 +67,7 @@ export function livePlan(
     stemRefs?: ArrangementContract['stem_refs'] | null;
     /** The synced head's mix: the artist's push gain and pan per stem (as the cloud preview applies them). */
     mix?: Pick<ArrangementContract['mix'], 'stem_gain_db' | 'stem_pan'> | null;
+    /** Legacy bundles carried composer-side silences; ignored for parity with desktop and cloud renders. */
     composerSilenced?: Iterable<TrackId>;
   }
 ): LivePlan {
@@ -81,7 +82,7 @@ export function livePlan(
     const ref = refs[stemRef] ?? Object.values(refs).find((r) => r.track_id === at.trackId && (!at.sceneId || r.scene_id === at.sceneId));
     if (ref?.content_hash) hashOf[stemRef] = ref.content_hash;
   }
-  const silent = new Set<TrackId>(opts.composerSilenced ?? []);
+  const silent = new Set<TrackId>();
   for (const ref of lowered.silentStems ?? []) {
     const trackId = lowered.stems[ref]?.trackId;
     if (trackId) silent.add(trackId);

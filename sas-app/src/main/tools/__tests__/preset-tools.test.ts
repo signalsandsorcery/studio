@@ -43,6 +43,95 @@ jest.mock('../../../music-engine/services/engine-preset-service', () => ({
   })),
 }));
 
+jest.mock('../../../music-engine/services/simulacrum-preset-service', () => {
+  const buildAll = async (categoryFilter?: string | null, searchFilter?: string | null) => {
+    const categories = (await mockGetCategories()) as string[];
+    const strippedCat = categoryFilter ? categoryFilter.trim().replace(/-(Low|Hi|Mid)$/i, '').toLowerCase() : null;
+    const items: Array<{
+      id: string;
+      manifestId: string;
+      name: string;
+      badgeName: string;
+      category: string;
+      role: string;
+      patchPath: string;
+      sha256: string;
+      shuffleEligible: boolean;
+      isUserPreset: boolean;
+      isFavorite: boolean;
+      isHidden: boolean;
+      sourcePresetId: string;
+    }> = [];
+    for (const cat of categories) {
+      const catStripped = cat.replace(/-(Low|Hi|Mid)$/i, '').toLowerCase();
+      if (strippedCat && cat.toLowerCase() !== categoryFilter!.trim().toLowerCase() && catStripped !== strippedCat) {
+        continue;
+      }
+      const names = (await mockGetPresetsForCategory(cat)) as string[];
+      for (const name of names) {
+        if (searchFilter && !name.toLowerCase().includes(searchFilter.trim().toLowerCase())) continue;
+        items.push({
+          id: `simulacrum:sim_${cat}_${name}`,
+          manifestId: `sim_${cat}_${name}`,
+          name,
+          badgeName: `${name} (${cat})`,
+          category: cat,
+          role: 'lead',
+          patchPath: '',
+          sha256: '',
+          shuffleEligible: true,
+          isUserPreset: false,
+          isFavorite: false,
+          isHidden: false,
+          sourcePresetId: `simulacrum:sim_${cat}_${name}`,
+        });
+      }
+    }
+    return items;
+  };
+  const service = {
+    getCategories: () => mockGetCategories(),
+    getPresetsForCategory: (c: string) => mockGetPresetsForCategory(c),
+    getPreset: (c: string, n: string) => mockGetPreset(c, n),
+    getRandomPreset: (c: string, ex?: unknown) => mockGetRandomPreset(c, ex),
+    listPresets: (opts?: { category?: string | null; search?: string | null }) =>
+      buildAll(opts?.category ?? null, opts?.search ?? null),
+    resolvePresetSelection: async (presetName: string, category?: string) => {
+      let categories: string[];
+      try {
+        categories = (await mockGetCategories()) as string[];
+      } catch (err: unknown) {
+        return { status: 'unavailable' as const, error: err instanceof Error ? err.message : String(err) };
+      }
+      if (category) {
+        const canonical = categories.find((c) => c.toLowerCase() === category.toLowerCase()) ?? category;
+        const names = ((await mockGetPresetsForCategory(canonical).catch(() => [])) as string[]) ?? [];
+        const exact = names.find((n) => n === presetName);
+        if (exact) {
+          return {
+            status: 'resolved' as const,
+            preset: { id: `simulacrum:sim_${canonical}_${exact}`, name: exact, badgeName: `${exact} (${canonical})`, category: canonical },
+          };
+        }
+        return { status: 'not_found' as const, categories };
+      }
+      const all = await buildAll(null, null);
+      const lowered = presetName.toLowerCase();
+      const ciExact = all.filter((p) => p.name.toLowerCase() === lowered);
+      if (ciExact.length === 1) return { status: 'resolved' as const, preset: ciExact[0]! };
+      if (ciExact.length > 1) return { status: 'ambiguous' as const, matches: ciExact };
+      const substr = all.filter((p) => p.name.toLowerCase().includes(lowered));
+      if (substr.length === 1) return { status: 'resolved' as const, preset: substr[0]! };
+      if (substr.length > 1) return { status: 'ambiguous' as const, matches: substr };
+      return { status: 'not_found' as const, categories };
+    },
+  };
+  return {
+    simulacrumPresetService: service,
+    SimulacrumPresetService: jest.fn(() => service),
+  };
+});
+
 const mockGetPluginIndexSafe = jest.fn();
 
 jest.mock('../../../audio-engine/plugin-utils', () => ({
@@ -421,8 +510,8 @@ describe('dsl_list_presets', () => {
     });
     expect((result.changes as { presets: unknown[] }).presets).toEqual(
       expect.arrayContaining([
-        { name: 'Deep Sub', category: 'Basses-Low' },
-        { name: 'Warm Keys', category: 'Keys' },
+        expect.objectContaining({ name: 'Deep Sub', category: 'Basses-Low' }),
+        expect.objectContaining({ name: 'Warm Keys', category: 'Keys' }),
       ]),
     );
     expect((result.changes as Record<string, unknown>).truncated).toBeUndefined();

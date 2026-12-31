@@ -50,8 +50,14 @@ export interface ApiDiscoveryFile {
   startedAt: string;
 }
 
-export function apiAuthMode(env: NodeJS.ProcessEnv = process.env): ApiAuthMode {
-  return String(env.SAS_API_AUTH ?? '').toLowerCase() === 'strict' ? 'strict' : 'compat';
+export function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+}
+
+export function apiAuthMode(env: NodeJS.ProcessEnv = process.env, bindHost?: string): ApiAuthMode {
+  if (bindHost && !isLoopbackHost(bindHost)) return 'strict';
+  return String(env.SAS_API_AUTH ?? '').toLowerCase() === 'compat' ? 'compat' : 'strict';
 }
 
 export function defaultDiscoveryFilePath(env: NodeJS.ProcessEnv = process.env): string {

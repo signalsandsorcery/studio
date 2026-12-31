@@ -5,7 +5,7 @@
  * agent fired onAfterAgentMutation → loadTracks, which rebuilt every row with
  * drawerOpen:false while the user had the Edit-tab piano roll open.
  */
-import { newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows, type GeneratorTrackState } from '../track-state';
+import { newTrackState, carryTrackViewState, friendlyTrackLabel, nextFriendlyTrackName, keepNewerEdits, keepNewerRows, type GeneratorTrackState } from '../track-state';
 import type { PluginTrackHandle, PluginMidiNote } from '../../types/plugin-sdk.types';
 
 function handle(dbId: string, id = `eng-${dbId}`): PluginTrackHandle {
@@ -125,6 +125,26 @@ describe('keepNewerRows', () => {
     expect(merged(['a', 'gone'], ['a', 'gone'], ['a'])).toEqual(['a']);
     expect(merged(['old'], ['old'], ['b', 'c'])).toEqual(['b', 'c']);
     expect(merged([], ['new'], ['new'])).toEqual(['new']);
+  });
+});
+
+describe('friendlyTrackLabel & nextFriendlyTrackName', () => {
+  it('maps generator prefixes to friendly labels', () => {
+    expect(friendlyTrackLabel('drum')).toBe('Drums');
+    expect(friendlyTrackLabel('synth')).toBe('Synth');
+    expect(friendlyTrackLabel('bass')).toBe('Bass');
+    expect(friendlyTrackLabel('arp')).toBe('Arp');
+    expect(friendlyTrackLabel('ensemble')).toBe('Ensemble');
+    expect(friendlyTrackLabel('pad')).toBe('Pad');
+    expect(friendlyTrackLabel('instrument')).toBe('Instrument');
+    expect(friendlyTrackLabel('custom')).toBe('Custom');
+  });
+
+  it('numbers tracks sequentially, matches case-insensitively, and reuses gaps', () => {
+    expect(nextFriendlyTrackName('Drums', [])).toBe('Drums 1');
+    expect(nextFriendlyTrackName('Drums', ['Drums 1'])).toBe('Drums 2');
+    expect(nextFriendlyTrackName('Synth', ['synth 1', 'My Lead', 'Synth 3'])).toBe('Synth 2');
+    expect(nextFriendlyTrackName('Synth', ['Synth 1', 'Synth 2', 'Synth 3'])).toBe('Synth 4');
   });
 });
 

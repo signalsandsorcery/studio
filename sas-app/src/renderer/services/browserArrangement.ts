@@ -160,11 +160,22 @@ class BrowserArrangement {
         return ok({ project: read.data, catalog: catalogOf(read.data), bpm: safeEngineBpm(read.data.bpm, engine.getState().bpm), name: host.songName() ?? 'Song' });
       },
     });
-    // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
+    // Notes or a sound changed in Compose: refresh auto-arrangement so Web/Mobile Transitions & Minstrel stay live.
     session.afterEdit = () => {
+      const projectId = this.activeProject();
+      const read = this.read(projectId);
       this.emit('arrangement:stems-status', {
-        projectId: this.activeProject(), layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
+        projectId, layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
       });
+      if (read.ok) {
+        const docId = read.data.arrangement?.id ?? `auto-${projectId}`;
+        this.emit('arrangement:playback-event', {
+          type: 'built',
+          projectId,
+          arrangementId: docId,
+          planId: docId,
+        });
+      }
       this.changed();
     };
     session.afterStep = () => this.setLevels();
@@ -209,7 +220,44 @@ class BrowserArrangement {
     if (state.arrangement && (state.arrangement.projectId !== id || validateDoc(state.arrangement).length)) {
       return fail('The saved arrangement is invalid for this project.', 'INVALID_ARRANGEMENT');
     }
-    return ok(state);
+    return this.ensureAutoArrangement(state);
+  }
+
+  /**
+   * On Web/Mobile Lab the full timeline Arranger lives on Desktop, so projects without a custom saved arrangement
+   * automatically track their Compose scenes in order (`auto-<projectId>`). That lets users go straight from
+   * Scenes -> Transitions -> Publish / Export .sasplay for Minstrel without manually managing a timeline.
+   */
+  private ensureAutoArrangement(state: BrowserProjectState): Reply<BrowserProjectState> {
+    const catalog = catalogOf(state);
+    const autoId = `auto-${state.projectId}`;
+    const existing = state.arrangement;
+    if (existing && (existing.id !== autoId || state.arrangementEdited === true || this.past.length > 0)) {
+      return ok(state);
+    }
+    if (catalog.scenes.length === 0) {
+      if (!existing) return ok(state);
+      const next: BrowserProjectState = { ...state, arrangement: undefined, arrangementEdited: undefined };
+      const saved = saveProjectState(next);
+      if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+      return ok(next);
+    }
+    try {
+      const wanted = seedDoc(catalog, null, {
+        projectId: state.projectId,
+        arrangementId: asArrangementId(autoId),
+        name: this.host.songName() || 'Song',
+      });
+      if (existing && JSON.stringify(existing) === JSON.stringify(wanted)) {
+        return ok(state);
+      }
+      const next: BrowserProjectState = { ...state, arrangement: wanted };
+      const saved = saveProjectState(next);
+      if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+      return ok(next);
+    } catch (error) {
+      return fail(toErrorMessage(error));
+    }
   }
 
   private history(): ArrangementUndoState {
@@ -340,7 +388,7 @@ class BrowserArrangement {
       doc = kind === 'undo' ? entry.before : entry.after;
       label = entry.label;
     }
-    const saved = saveProjectState({ ...state, arrangement: doc });
+    const saved = saveProjectState({ ...state, arrangement: doc, arrangementEdited: true });
     if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
     if (kind === 'edit') {
       this.past.push({ before: current, after: structuredClone(doc), label });
@@ -672,7 +720,15 @@ class BrowserArrangement {
   }
 
   // The Mix as a file. The dialog asks how far it is through the two job tools, as on Desktop.
-  readonly songExport = new BrowserSongExport();
+  readonly songExport = new BrowserSongExport(
+    undefined,
+    undefined,
+    undefined,
+    async (plan, signal, progress) => {
+      const made = await this.publishing.makeSongBytes(plan, catalogOf(plan.project), progress, signal);
+      return { bytes: made.bytes, scenes: made.scenes, frames: made.frames, transitions: made.transitions };
+    },
+  );
 
   private bounceName(): string { return `${this.host.songName() ?? 'Song'} Bounce`; }
 

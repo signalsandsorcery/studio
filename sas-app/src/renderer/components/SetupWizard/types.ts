@@ -12,6 +12,7 @@ export interface DependencyStatus {
   };
   surge: {
     installed: boolean;
+    builtInDefault?: boolean;
     pluginsDisabled?: boolean;
     loadable: boolean;
     checking: boolean;

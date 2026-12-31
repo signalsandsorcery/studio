@@ -7,9 +7,9 @@
  * rhythmic pattern, voicing (full / partial), and rests — persisted in
  * scene-data under the anchor (`track:<anchorDbId>:padConfig`).
  *
- * Per-patch sound choice stays mechanical: each patch's 'pads' role + its
- * actual register drive shufflePreset's category pick (Pads-Hi / Pads-Low /
- * Drones), exactly like every other generator.
+ * Per-patch sound choice stays mechanical: each patch's 'pads' role drives
+ * shufflePreset's category pick (Pads / Drones), exactly like every other
+ * generator.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -408,6 +408,13 @@ function createPadGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<PadV
       shuffle: async (track, excludeNames) => {
         const result = await host.shufflePreset(track.handle.id, excludeNames, {
           description: track.prompt,
+        });
+        return { appliedName: result.presetName };
+      },
+      shuffleSimilar: async (track, excludeNames) => {
+        const result = await host.shufflePreset(track.handle.id, excludeNames, {
+          description: track.prompt,
+          mode: 'similar',
         });
         return { appliedName: result.presetName };
       },

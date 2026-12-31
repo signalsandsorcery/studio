@@ -111,7 +111,11 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
             </div>
             <div className="flex items-center gap-2 flex-1">
               <span className="text-sm text-sas-text">
-                {dependencyStatus.surge.pluginsDisabled ? 'Plugins disabled for this launch' : 'Sound Engine (Surge XT)'}
+                {dependencyStatus.surge.pluginsDisabled
+                  ? 'Plugins disabled for this launch'
+                  : dependencyStatus.surge.builtInDefault
+                    ? 'Sound Engine (Simulacrum)'
+                    : 'Sound Engine (Surge XT)'}
               </span>
               <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
             </div>

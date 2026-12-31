@@ -4,7 +4,7 @@
  */
 import { createHash } from 'crypto';
 import { describe, expect, it } from '@jest/globals';
-import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, offBeatMs, readBridge, stereoWav, withEdges } from '../sasplay/song-bridge';
+import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, offBeatMs, readBridge, sanitizeBridgeProvenance, stereoWav, withEdges } from '../sasplay/song-bridge';
 
 const RATE = 48_000;
 const BAR = 2 * RATE;
@@ -75,14 +75,84 @@ describe('the answer', () => {
       approvedBridgeSha256: createHash('sha256').update(stereoWav(bridge.channels)).digest('hex'),
     });
   });
-  it('is lowered when it is louder than both sides, never raised, and a quiet one is named', async () => {
+  it('attenuates loud bridges and never applies positive makeup gain (v3 provenance)', async () => {
     const loud = await readBridge(answer(tone(4 * BAR, 12_000), 3 * BAR), context, RATE / 2, now);
     expect(loud.bridge.provenance.approveGainDb).toBeCloseTo(-6.02, 1);
+    expect(loud.quiet).toBe(false);
     expect(loudest(loud.bridge.channels[0])).toBeCloseTo(6000, -2);
+
+    // -12 dB quieter bridge (1500 vs 6000) is NOT boosted; positive approveGainDb is omitted and quiet=true is flagged
     const soft = await readBridge(answer(tone(4 * BAR, 1500), 3 * BAR), context, RATE / 2, now);
-    expect(soft).toMatchObject({ quiet: true });
+    expect(soft.quiet).toBe(true);
     expect(soft.bridge.provenance.approveGainDb).toBeUndefined();
-    expect(loudest(soft.bridge.channels[0])).toBe(1500);
+    expect(loudest(soft.bridge.channels[0])).toBeCloseTo(1500, -2);
+
+    // Near-silent bridge (-26 dB: 300 vs 6000) also remains unboosted and flags quiet=true
+    const nearSilent = await readBridge(answer(tone(4 * BAR, 300), 3 * BAR), context, RATE / 2, now);
+    expect(nearSilent.bridge.provenance.approveGainDb).toBeUndefined();
+    expect(nearSilent.quiet).toBe(true);
+    expect(loudest(nearSilent.bridge.channels[0])).toBeCloseTo(300, -2);
+  });
+
+  it('supports 3/4 waltz meter alongside 4/4 in bridge context and requests', async () => {
+    const bar34 = (3 * 60 * RATE) / 120;
+    const waltzSong = tone(20 * bar34, 6000);
+    const waltzPlace = { start: 0, at: 8 * bar34, next: 8 * bar34, end: 16 * bar34, bar: bar34 };
+    const ctx34 = bridgeContext(waltzSong, waltzPlace, 2);
+    expect(ctx34.bars).toEqual({ before: 4, gap: 2, after: 4 });
+    expect(ctx34.gap).toEqual([4 * bar34, 6 * bar34]);
+    const req34 = await bridgeRequest(ctx34, {
+      type: 'drum-fill',
+      bpm: 120,
+      meter: '3/4',
+      keys: { from: 'D minor', to: 'F major' },
+      chords: ['Dm', 'F'],
+    });
+    expect(Buffer.from(req34.body).toString('latin1')).toContain('"meter":"3/4"');
+  });
+
+  it('carries Scene A drum transients and harmonic wash across the entry seam on multi-harmonic musical audio without positive boost', async () => {
+    // Build a multi-harmonic + drum-transient musical song (kick+hat hits every beat + 3-note chord)
+    const makeMusical = (frames: number): [Int16Array, Int16Array] => {
+      const l = new Int16Array(frames);
+      const r = new Int16Array(frames);
+      const beat = RATE / 2;
+      for (let i = 0; i < frames; i += 1) {
+        const chord =
+          2800 * Math.sin((2 * Math.PI * 220 * i) / RATE) +
+          2200 * Math.sin((2 * Math.PI * 261.63 * i) / RATE) +
+          1800 * Math.sin((2 * Math.PI * 329.63 * i) / RATE);
+        const inBeat = i % beat;
+        const kick = inBeat < 3600 ? 9500 * Math.sin((2 * Math.PI * 62 * inBeat) / RATE) * Math.exp(-inBeat / 900) : 0;
+        const hat = inBeat < 1200 ? ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 4500 * Math.exp(-inBeat / 350) : 0;
+        const sample = Math.max(-32768, Math.min(32767, Math.round(chord + kick + hat)));
+        l[i] = sample;
+        r[i] = sample;
+      }
+      return [l, r];
+    };
+    const musicalSong = makeMusical(20 * BAR);
+    const musicalCtx = bridgeContext(musicalSong, place, 2);
+    // Simulate a raw Lyria return that dropped the drums in bar 1 and returned ~12 dB quieter pad chords
+    const quietPadClip = ((): [Int16Array, Int16Array] => {
+      const frames = 4 * BAR;
+      const side = Int16Array.from({ length: frames }, (_, i) =>
+        Math.round(
+          700 * Math.sin((2 * Math.PI * 261.63 * i) / RATE) +
+            550 * Math.sin((2 * Math.PI * 392.0 * i) / RATE) +
+            450 * Math.sin((2 * Math.PI * 523.25 * i) / RATE),
+        ),
+      );
+      return [side, side.slice()];
+    })();
+
+    const { bridge, quiet } = await readBridge(answer(quietPadClip, 3 * BAR), musicalCtx, RATE / 2, now, 'filter-sweep');
+    expect(bridge.channels[0]).toHaveLength(2 * BAR);
+    expect(bridge.provenance.approveGainDb).toBeUndefined();
+    expect(quiet).toBe(true);
+    // Entry seam blend carries Scene A's tail across the first 250 ms smoothly without clipping.
+    expect(loudest(bridge.channels[0])).toBeLessThan(32768);
+    expect(loudest(bridge.channels[0])).toBeGreaterThan(0);
   });
   it.each<[string, Record<string, unknown>]>([
     ['no sound', { audio_content: 'bm8=' }],
@@ -131,5 +201,20 @@ describe('where a transition meets the sections', () => {
     const context = bridgeContext(song, place, 2);
     const { bridge } = await readBridge(answer(tone(4 * BAR, 6000), 3 * BAR), context, RATE / 2, now);
     expect(bridgeAudition(context, bridge, BAR)).toHaveLength(44 + 6 * BAR * 4);
+  });
+  it('sanitizes stored provenance so positive or zero approveGainDb is omitted while valid negative attenuation is kept to 2 decimals', () => {
+    const base = {
+      model: 'm',
+      prompt: 'p',
+      generatedAt: '2026-12-30T18:00:00Z',
+      sourceOptionSha256: 'a'.repeat(64),
+      approvedBridgeSha256: 'b'.repeat(64),
+    };
+    expect(Object.hasOwn(sanitizeBridgeProvenance({ ...base, approveGainDb: 5.42 }), 'approveGainDb')).toBe(false);
+    expect(Object.hasOwn(sanitizeBridgeProvenance({ ...base, approveGainDb: 0 }), 'approveGainDb')).toBe(false);
+    expect(Object.hasOwn(sanitizeBridgeProvenance({ ...base, approveGainDb: -0.001 }), 'approveGainDb')).toBe(false);
+    expect(sanitizeBridgeProvenance({ ...base, approveGainDb: -4.256 }).approveGainDb).toBe(-4.26);
+    expect(sanitizeBridgeProvenance({ ...base, approveGainDb: -24 }).approveGainDb).toBe(-24);
+    expect(Object.hasOwn(sanitizeBridgeProvenance({ ...base, approveGainDb: -24.5 }), 'approveGainDb')).toBe(false);
   });
 });

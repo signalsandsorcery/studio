@@ -33,7 +33,7 @@ import { useTrackLevels, type TrackLevelsHandle } from '../hooks/useTrackLevels'
 import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
-import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows } from './track-state';
+import { type GeneratorTrackState, newTrackState, carryTrackViewState, friendlyTrackLabel, nextFriendlyTrackName, keepNewerEdits, keepNewerRows } from './track-state';
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
 import { useGenerationStops } from '../hooks/useGenerationStops';
@@ -191,6 +191,7 @@ export interface GeneratorPanelCore {
   handlers: CoreTrackHandlers;
   handleGenerate(trackId: string): Promise<void>;
   handleShuffle(trackId: string): Promise<void>;
+  handleShuffleSimilar(trackId: string): Promise<void>;
   /**
    * History-tab restore + linked-group broadcast (@since SDK 2.48.0) — the
    * shell wires this as every row's onRestoreSound. Identical to
@@ -216,6 +217,7 @@ export interface GeneratorPanelCore {
   handleTabChange(trackId: string, tab: DrawerTab): void;
   handleToggleDrawer(trackId: string): void;
   toggleFxDrawer(trackId: string): void;
+  closeDrawer(trackId: string): void;
   handleNotesChange(trackId: string, notes: PluginMidiNote[]): void;
   handleProgressChange(trackId: string, pct: number): void;
   handleCopy(trackId: string): Promise<void>;
@@ -416,6 +418,7 @@ export function useGeneratorPanelCore({
         engineToDbIdRef.current = idMap;
 
         const trackStates: GeneratorTrackState[] = [];
+        const hasNativeEditorByDbId = new Map<string, boolean>();
         for (const handle of handles) {
           // Get runtime state
           let runtimeState: PluginTrackRuntimeState = {
@@ -453,21 +456,40 @@ export function useGeneratorPanelCore({
             host.setSceneData(sceneAtStart, promptKey, prompt).catch(() => {});
           }
 
-          // Detect missing instrument plugins (only for custom instruments)
+          // Detect missing or non-default instrument plugins (Desktop VST3/AU + Web Wasm synths)
           let instrumentMissing = false;
-          if (handle.instrumentPluginId) {
-            try {
-              const instrDescriptor = await host.getTrackInstrument(handle.id);
-              if (instrDescriptor?.missing) {
+          let hydratedInstrumentPluginId: string | null = handle.instrumentPluginId ?? null;
+          let hydratedInstrumentName: string | null = handle.instrumentName ?? null;
+          let hasNativeEditorOnHydrate = Boolean(handle.instrumentPluginId);
+          try {
+            const instrDescriptor = await host.getTrackInstrument(handle.id);
+            if (instrDescriptor) {
+              hydratedInstrumentPluginId = instrDescriptor.pluginId ?? hydratedInstrumentPluginId;
+              hydratedInstrumentName = instrDescriptor.name ?? hydratedInstrumentName;
+              if (instrDescriptor.missing) {
                 instrumentMissing = true;
               }
-            } catch {
-              // Non-fatal — assume available
+              hasNativeEditorOnHydrate = instrDescriptor.format !== 'wasm' && instrDescriptor.format !== 'web-audio';
+            } else if (!handle.instrumentPluginId) {
+              hasNativeEditorOnHydrate = false;
             }
+          } catch {
+            // Non-fatal — assume available
           }
 
+          const hydratedHandle =
+            hydratedInstrumentPluginId !== (handle.instrumentPluginId ?? null) ||
+            hydratedInstrumentName !== (handle.instrumentName ?? null)
+              ? {
+                  ...handle,
+                  instrumentPluginId: hydratedInstrumentPluginId,
+                  instrumentName: hydratedInstrumentName,
+                }
+              : handle;
+
+          hasNativeEditorByDbId.set(handle.dbId, hasNativeEditorOnHydrate);
           trackStates.push(
-            newTrackState(handle, {
+            newTrackState(hydratedHandle, {
               prompt,
               role: handle.role ?? '',
               runtimeState,
@@ -481,7 +503,19 @@ export function useGeneratorPanelCore({
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
         for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
-        setTracks((prev) => keepNewerEdits(prev, keepNewerRows(prev, carryTrackViewState([...left, ...prev], trackStates), shownBefore), mixChanged, orderChanged('rows')));
+        setTracks((prev) =>
+          keepNewerEdits(
+            prev,
+            keepNewerRows(prev, carryTrackViewState([...left, ...prev], trackStates), shownBefore).map((t) => {
+              if (hasNativeEditorByDbId.get(t.handle.dbId) === false && t.editorStage) {
+                return { ...t, editorStage: false };
+              }
+              return t;
+            }),
+            mixChanged,
+            orderChanged('rows'),
+          ),
+        );
         leftRowsRef.current = null;
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
@@ -670,7 +704,7 @@ export function useGeneratorPanelCore({
     const before = document.activeElement;
     try {
       const handle = await host.createTrack({
-        name: `${identity.trackNamePrefix}-${Date.now()}`,
+        name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
         ...adapter.createTrackOptions(),
       });
       // A load that ran meanwhile may have read it already.
@@ -737,7 +771,7 @@ export function useGeneratorPanelCore({
       let handle: PluginTrackHandle | null = null;
       try {
         handle = await host.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}`,
+          name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
           ...adapter.createTrackOptions(),
         });
         if (sel.role) {
@@ -903,6 +937,15 @@ export function useGeneratorPanelCore({
 
     onHeaderContent(
       <div className="flex gap-1 items-center">
+        {tracks.length > 0 && (
+          <span
+            data-testid={`${identity.familyKey}-track-count-badge`}
+            title={`${tracks.length} ${identity.familyLabel.toLowerCase()} ${tracks.length === 1 ? 'track' : 'tracks'}`}
+            className="px-1.5 py-0.5 text-[10px] font-semibold leading-none rounded-full bg-sas-accent/20 text-sas-accent border border-sas-accent/40"
+          >
+            {tracks.length}
+          </span>
+        )}
         {features.importTracks && (!canCrossfade || !designerView) && host.listImportableTracks && (
           <button
             data-testid={`import-from-scene-${identity.familyKey}-button`}
@@ -1485,6 +1528,9 @@ export function useGeneratorPanelCore({
             ),
           run: (reportStep) => adapter.generation.generate(track, { ...makeServices(run.host), reportStep }),
         });
+        if (host.tellsMutedPart && (await host.getTrackInfo(trackId).catch(() => null))?.muted) {
+          host.showToast('success', 'Made. Tap M to hear it.');
+        }
       } catch (error: unknown) {
         if (run.wasStopped(error)) return; // the row clears below; the track keeps what it had
         const msg = error instanceof Error ? error.message : 'Generation failed';
@@ -1576,10 +1622,14 @@ export function useGeneratorPanelCore({
   // --- Shuffle sound (keep MIDI, new sound) -------------------------------
   // Cycle pattern: exclude everything already tried; on exhaustion (adapter
   // classifies the error) wipe the deck and retry once with no exclusions.
-  const handleShuffle = useCallback(
-    async (trackId: string): Promise<void> => {
+  const runShuffleFlow = useCallback(
+    async (trackId: string, mode: 'random' | 'similar'): Promise<void> => {
       const track = tracks.find((t) => t.handle.id === trackId);
       if (!track) return;
+      const shuffleFn =
+        mode === 'similar' && adapter.shuffle.shuffleSimilar
+          ? adapter.shuffle.shuffleSimilar.bind(adapter.shuffle)
+          : adapter.shuffle.shuffle.bind(adapter.shuffle);
       // Lazy-seed: capture the pre-shuffle sound on the first shuffle so undo
       // can return to it.
       if (soundHistory.list(trackId).entries.length === 0) {
@@ -1594,14 +1644,12 @@ export function useGeneratorPanelCore({
         let result: { appliedName: string };
         let nextHistory: Set<string>;
         try {
-          result = await adapter.shuffle.shuffle(track, Array.from(track.shuffleHistory));
+          result = await shuffleFn(track, Array.from(track.shuffleHistory));
           nextHistory = new Set(track.shuffleHistory);
         } catch (firstErr: unknown) {
-          // Distinguish "exhausted" (expected, retry with fresh deck) from
-          // other failures (surface to user).
           if (adapter.shuffle.isExhaustedError(firstErr)) {
             nextHistory = new Set<string>();
-            result = await adapter.shuffle.shuffle(track, []);
+            result = await shuffleFn(track, []);
           } else {
             throw firstErr;
           }
@@ -1610,24 +1658,32 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === trackId ? { ...t, shuffleHistory: nextHistory } : t)),
         );
-        // Record the new sound so the History tab can return to it.
         try {
           const cap = await adapter.sound.captureSoundDescriptor(trackId);
           if (cap) {
             soundHistory.record(trackId, cap.descriptor, result.appliedName);
-            // Linked groups: land the exact same sound on every sibling.
             await broadcastSoundFromTrack(trackId, cap.descriptor, result.appliedName);
           }
         } catch {
           // Non-fatal.
         }
-        console.log(`[${logTag}] Sound shuffled: ${result.appliedName} (history ${nextHistory.size})`);
+        console.log(`[${logTag}] Sound shuffled (${mode}): ${result.appliedName} (history ${nextHistory.size})`);
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : 'Shuffle failed';
         host.showToast('error', 'Shuffle failed', msg);
       }
     },
     [host, adapter, tracks, soundHistory, logTag, broadcastSoundFromTrack],
+  );
+
+  const handleShuffle = useCallback(
+    async (trackId: string): Promise<void> => runShuffleFlow(trackId, 'random'),
+    [runShuffleFlow],
+  );
+
+  const handleShuffleSimilar = useCallback(
+    async (trackId: string): Promise<void> => runShuffleFlow(trackId, 'similar'),
+    [runShuffleFlow],
   );
 
   // --- Duplicate track (copy MIDI, new sound) -----------------------------
@@ -1808,9 +1864,22 @@ export function useGeneratorPanelCore({
     );
   }, []);
 
+  const closeDrawer = useCallback((trackId: string): void => {
+    setTracks((prev) =>
+      prev.map((t: GeneratorTrackState) => (t.handle.id === trackId ? { ...t, drawerOpen: false, editorStage: false } : t)),
+    );
+  }, []);
+
   const handleInstrumentSelect = useCallback(
     async (trackId: string, pluginId: string): Promise<void> => {
-      const isDefaultInstrument = pluginId === (identity.defaultInstrumentPluginId ?? 'Surge XT');
+      const configuredDefault =
+        identity.defaultInstrumentPluginId ??
+        availableInstruments.find((i) => i.isDefault)?.pluginId ??
+        'Simulacrum';
+      const isDefaultInstrument =
+        pluginId === configuredDefault ||
+        pluginId === 'Simulacrum' ||
+        pluginId === 'simulacrum-wasm';
 
       if (isDefaultInstrument) {
         // Revert to default — close drawer
@@ -1841,19 +1910,22 @@ export function useGeneratorPanelCore({
         return;
       }
 
-      // Custom instrument — load it, then transition to the editor stage
-      setTracks((prev) =>
-        prev.map((t: GeneratorTrackState) => (t.handle.id === trackId ? { ...t, drawerTab: 'pick', editorStage: true } : t)),
-      );
-
+      // Custom instrument — load it, then transition to the native editor stage only if the host reports
+      // an external desktop plugin descriptor (VST3/AU; never for built-in/Wasm Web synths).
       try {
         await host.setTrackInstrument(trackId, pluginId);
         const descriptor = await host.getTrackInstrument(trackId);
+        const hasNativeEditor = Boolean(
+          descriptor && descriptor.format !== 'wasm' && descriptor.format !== 'web-audio',
+        );
         setTracks((prev) =>
           prev.map((t: GeneratorTrackState) =>
             t.handle.id === trackId
               ? {
                   ...t,
+                  drawerOpen: hasNativeEditor ? t.drawerOpen : false,
+                  drawerTab: hasNativeEditor ? 'pick' : t.drawerTab,
+                  editorStage: hasNativeEditor,
                   instrumentPluginId: descriptor?.pluginId ?? null,
                   instrumentName: descriptor?.name ?? null,
                   instrumentMissing: descriptor?.missing ?? false,
@@ -1874,7 +1946,7 @@ export function useGeneratorPanelCore({
         );
       }
     },
-    [host, identity.defaultInstrumentPluginId, logTag, broadcastInstrumentFromTrack],
+    [host, identity.defaultInstrumentPluginId, availableInstruments, logTag, broadcastInstrumentFromTrack],
   );
 
   const handleShowEditor = useCallback(
@@ -2030,6 +2102,13 @@ export function useGeneratorPanelCore({
       shuffle: (trackId: string) => {
         void handleShuffle(trackId);
       },
+      ...(adapter.shuffle.shuffleSimilar
+        ? {
+            shuffleSimilar: (trackId: string) => {
+              void handleShuffleSimilar(trackId);
+            },
+          }
+        : {}),
       syncSoundToGroup: (trackId: string) => {
         void handleSyncSoundToGroup(trackId);
       },
@@ -2046,13 +2125,16 @@ export function useGeneratorPanelCore({
       tabChange: handleTabChange,
       toggleDrawer: handleToggleDrawer,
       toggleFxDrawer,
+      closeDrawer,
       notesChange: handleNotesChange,
       progressChange: handleProgressChange,
     }),
     [
+      adapter.shuffle.shuffleSimilar,
       handlePromptChange,
       handleGenerate,
       handleShuffle,
+      handleShuffleSimilar,
       handleSyncSoundToGroup,
       handleCopy,
       handleDeleteTrack,
@@ -2063,6 +2145,7 @@ export function useGeneratorPanelCore({
       handleTabChange,
       handleToggleDrawer,
       toggleFxDrawer,
+      closeDrawer,
       handleNotesChange,
       handleProgressChange,
     ],
@@ -2120,6 +2203,7 @@ export function useGeneratorPanelCore({
     handlers,
     handleGenerate,
     handleShuffle,
+    handleShuffleSimilar,
     handleRestoreSound,
     applySavedSound,
     handleSyncSoundToGroup,
@@ -2134,6 +2218,7 @@ export function useGeneratorPanelCore({
     handleTabChange,
     handleToggleDrawer,
     toggleFxDrawer,
+    closeDrawer,
     handleNotesChange,
     handleProgressChange,
     handleCopy,

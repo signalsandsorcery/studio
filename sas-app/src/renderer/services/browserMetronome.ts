@@ -30,7 +30,114 @@ export const METRONOME_BEAT_HZ = 800;
 export const METRONOME_CLICK_DURATION_SEC = 0.025;
 export const METRONOME_DOWNBEAT_GAIN = 0.35;
 export const METRONOME_BEAT_GAIN = 0.22;
+export const METRONOME_CLICK_FLOOR_GAIN = 0.0001;
+export const METRONOME_DOWNBEAT_NOTE = 86;
+export const METRONOME_BEAT_NOTE = 79;
 export const METRONOME_STORAGE_KEY = 'sas-studio-metronome-enabled';
+
+export interface MetronomeClickWavOptions {
+  /** Sample rate in Hz (clamped to [8000, 192000], integer, default 48000). */
+  sampleRate: number;
+  /** Tone frequency in Hz (clamped to [200, 4000]). */
+  freqHz: number;
+  /** Peak linear gain (clamped to [0, 1]). */
+  peakGain: number;
+  /** Click envelope duration in seconds (clamped to [0.005, 0.25], default 0.025). */
+  durationSec?: number;
+}
+
+export interface MetronomeClickZone {
+  low: number;
+  high: number;
+  root: number;
+  bytes: ArrayBuffer;
+}
+
+function writeAscii(view: DataView, offset: number, text: string): void {
+  for (let i = 0; i < text.length; i++) {
+    view.setUint8(offset + i, text.charCodeAt(i));
+  }
+}
+
+/**
+ * Synthesize a mono 16-bit PCM RIFF/WAVE click matching scheduleMetronomeClick:
+ * exact sine frequency with exponential decay from peakGain to 0.0001 over durationSec.
+ */
+export function buildMetronomeClickWav(options: MetronomeClickWavOptions): ArrayBuffer {
+  const sr = Math.round(clampFinite(options.sampleRate, 8000, 192000, 48000));
+  const freqHz = clampFinite(options.freqHz, 200, 4000, METRONOME_BEAT_HZ);
+  const peakGain = clampFinite(options.peakGain, 0, 1, METRONOME_BEAT_GAIN);
+  const durationSec = clampFinite(options.durationSec, 0.005, 0.25, METRONOME_CLICK_DURATION_SEC);
+  const numFrames = Math.max(1, Math.round(sr * durationSec));
+  const dataSize = numFrames * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  writeAscii(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(view, 8, 'WAVE');
+  writeAscii(view, 12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeAscii(view, 36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  const hasEnvelope = peakGain > METRONOME_CLICK_FLOOR_GAIN;
+  const decayRate = hasEnvelope
+    ? Math.log(peakGain / METRONOME_CLICK_FLOOR_GAIN) / durationSec
+    : 0;
+  const twoPiFreq = 2 * Math.PI * freqHz;
+
+  for (let i = 0; i < numFrames; i++) {
+    if (!hasEnvelope || i === numFrames - 1) {
+      view.setInt16(44 + i * 2, 0, true);
+      continue;
+    }
+    const t = i / sr;
+    const env = peakGain * Math.exp(-t * decayRate);
+    const sample = Math.sin(twoPiFreq * t) * env;
+    const pcm = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
+    view.setInt16(44 + i * 2, pcm, true);
+  }
+
+  return buffer;
+}
+
+/**
+ * Build two non-overlapping drum-sampler zones for exact 1200 Hz (downbeat)
+ * and 800 Hz (beat) metronome clicks played at native sample rate.
+ */
+export function buildMetronomeClickZones(sampleRate: number): MetronomeClickZone[] {
+  return [
+    {
+      low: METRONOME_DOWNBEAT_NOTE,
+      high: METRONOME_DOWNBEAT_NOTE,
+      root: METRONOME_DOWNBEAT_NOTE,
+      bytes: buildMetronomeClickWav({
+        sampleRate,
+        freqHz: METRONOME_DOWNBEAT_HZ,
+        peakGain: METRONOME_DOWNBEAT_GAIN,
+        durationSec: METRONOME_CLICK_DURATION_SEC,
+      }),
+    },
+    {
+      low: METRONOME_BEAT_NOTE,
+      high: METRONOME_BEAT_NOTE,
+      root: METRONOME_BEAT_NOTE,
+      bytes: buildMetronomeClickWav({
+        sampleRate,
+        freqHz: METRONOME_BEAT_HZ,
+        peakGain: METRONOME_BEAT_GAIN,
+        durationSec: METRONOME_CLICK_DURATION_SEC,
+      }),
+    },
+  ];
+}
 
 function resolveStorage(
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null,

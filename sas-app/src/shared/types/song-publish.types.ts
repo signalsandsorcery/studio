@@ -12,7 +12,8 @@ export interface PublishedSong {
 }
 
 /** What the music site takes. */
-export const MOST_SONG_BYTES = 16 * 1024 ** 2;
+export const MOST_SONG_BYTES = 64 * 1024 ** 2;
+export const MOST_SONG_SECONDS = 30 * 60;
 /** What a second of a full mix takes, more or less. Quiet and sparse music takes less. */
 export const USUAL_BYTES_PER_SECOND = 125_000;
 

@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * S-387: the door's credentials — tokens (hash-only in memory), bearer resolution, and the discovery file
+ * the door's credentials — tokens (hash-only in memory), bearer resolution, and the discovery file
  * (0600, atomic, removed only by the process that wrote it). Always a temp path: never the real api.json.
  */
 import * as fs from 'fs';
@@ -13,7 +13,7 @@ import { getRuntimeDir, runtimeDirUnder } from '../../../shared/paths';
 /** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
 const mode = (unix: number): number => (process.platform === 'win32' ? 0o666 : unix);
 
-describe('ApiDoor (S-387)', () => {
+describe('ApiDoor', () => {
   let dir: string;
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-door-'));
@@ -59,7 +59,7 @@ describe('ApiDoor (S-387)', () => {
     const file = path.join(dir, 'nested', 'api.json');
     door.writeDiscoveryFile({ host: '127.0.0.1', port: 7657, filePath: file, env: {} });
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    expect(data).toMatchObject({ version: 1, url: 'http://127.0.0.1:7657', port: 7657, auth: 'compat', pid: process.pid, participantId: 'local:cli-door' });
+    expect(data).toMatchObject({ version: 1, url: 'http://127.0.0.1:7657', port: 7657, auth: 'strict', pid: process.pid, participantId: 'local:cli-door' });
     expect(door.resolveBearer(`Bearer ${String(data.token)}`).status).toBe('valid');
     expect(fs.statSync(file).mode & 0o777).toBe(mode(0o600));
     expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(mode(0o700));
@@ -98,9 +98,11 @@ describe('ApiDoor (S-387)', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it('auth mode: compat unless SAS_API_AUTH=strict', () => {
-    expect(apiAuthMode({})).toBe('compat');
+  it('auth mode: strict by default and on non-loopback binds; compat only via explicit opt-in on loopback', () => {
+    expect(apiAuthMode({})).toBe('strict');
     expect(apiAuthMode({ SAS_API_AUTH: 'STRICT' })).toBe('strict');
-    expect(apiAuthMode({ SAS_API_AUTH: 'off' })).toBe('compat');
+    expect(apiAuthMode({ SAS_API_AUTH: 'off' })).toBe('strict');
+    expect(apiAuthMode({ SAS_API_AUTH: 'compat' }, '127.0.0.1')).toBe('compat');
+    expect(apiAuthMode({ SAS_API_AUTH: 'compat' }, '0.0.0.0')).toBe('strict');
   });
 });

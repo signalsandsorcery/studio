@@ -4,35 +4,210 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { changedWishes } from '../../../shared/sasplay/changed-transitions';
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
 const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
-const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
-const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text';
+const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
+const BUTTON_ACTIVE = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent text-sas-accent bg-sas-accent/10 hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
+const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text touch-manipulation';
 const bars = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
 const isMissing = ({ blocked, made }: TransitionPair): boolean => !blocked && made.length === 0;
 
-/** Plays the sound with the browser's own player. It is fetched when it is asked for. */
-const Listen: React.FC<{ transitions: SceneTransitions; option: string; label: string; onProblem(error: string): void }> = ({ transitions, option, label, onProblem }) => {
+interface ListenProps {
+  transitions: SceneTransitions;
+  option: string;
+  label: string;
+  auditionSummary: string;
+  active: boolean;
+  onActiveChange(active: boolean): void;
+  onStopScenePlayback(): void;
+  onProblem(error: string): void;
+}
+
+/** Previews the transition with 2 bars before and 2 bars after using a single active player. */
+const Listen: React.FC<ListenProps> = ({
+  transitions,
+  option,
+  label,
+  auditionSummary,
+  active,
+  onActiveChange,
+  onStopScenePlayback,
+  onProblem,
+}) => {
   const [url, setUrl] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [needsTap, setNeedsTap] = useState(false);
   const mounted = useRef(true);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingPlayRef = useRef(false);
+  const startedAtRef = useRef(0);
+  const urlRef = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = undefined;
+      }
+    };
   }, []);
-  useEffect(() => (url ? (): void => URL.revokeObjectURL(url) : undefined), [url]);
-  const load = async (): Promise<void> => {
+
+  const stopScenePlayback = useCallback((): void => {
+    onStopScenePlayback();
+  }, [onStopScenePlayback]);
+
+  const playAudio = useCallback((): void => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    stopScenePlayback();
+    startedAtRef.current = Date.now();
+    try {
+      const result = audio.play?.();
+      if (result && typeof result.then === 'function') {
+        result.then(
+          () => {
+            if (!mounted.current) return;
+            setPlaying(true);
+            setNeedsTap(false);
+          },
+          () => {
+            if (!mounted.current) return;
+            setPlaying(false);
+            setNeedsTap(true);
+          },
+        );
+      } else {
+        setPlaying(true);
+        setNeedsTap(false);
+      }
+    } catch {
+      setPlaying(false);
+      setNeedsTap(true);
+    }
+  }, [stopScenePlayback]);
+
+  useEffect(() => {
+    if (!active) {
+      pendingPlayRef.current = false;
+      const audio = audioRef.current;
+      if (audio && !audio.paused) audio.pause?.();
+      setPlaying(false);
+      setNeedsTap(false);
+    }
+  }, [active]);
+
+  useEffect(() => {
+    if (url && active && pendingPlayRef.current) {
+      pendingPlayRef.current = false;
+      playAudio();
+    }
+  }, [url, active, playAudio]);
+
+  const toggle = async (): Promise<void> => {
+    if (playing) {
+      // Ignore Android Chrome duplicate/ghost clicks immediately after playback starts.
+      if (Date.now() - startedAtRef.current < 350) return;
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause?.();
+        try { audio.currentTime = 0; } catch { /* ignore unseekable mock */ }
+      }
+      setPlaying(false);
+      setNeedsTap(false);
+      onActiveChange(false);
+      return;
+    }
+    stopScenePlayback();
+    if (url) {
+      onActiveChange(true);
+      const audio = audioRef.current;
+      if (audio) {
+        try { audio.currentTime = 0; } catch { /* ignore unseekable mock */ }
+      }
+      playAudio();
+      return;
+    }
+    setLoading(true);
+    setNeedsTap(false);
+    pendingPlayRef.current = true;
+    onActiveChange(true);
     const reply = await transitions.sound(option);
     if (!mounted.current) return;
-    if (reply.ok) setUrl(URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' })));
-    else onProblem(plainError(reply.error, 'This transition cannot be played. Make another one.'));
+    setLoading(false);
+    if (reply.ok) {
+      const nextUrl = URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' }));
+      if (urlRef.current && urlRef.current !== nextUrl) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = nextUrl;
+      setUrl(nextUrl);
+    } else {
+      pendingPlayRef.current = false;
+      onActiveChange(false);
+      onProblem(plainError(reply.error, 'This transition cannot be played. Make another one.'));
+    }
   };
-  return url
-    ? <audio controls autoPlay src={url} aria-label={label} className="h-8 flex-1 min-w-[12rem]" />
-    : <button type="button" className={BUTTON} data-testid="transition-listen" aria-label={label} onClick={(): void => void load()}>Listen</button>;
+
+  return (
+    <>
+      <button
+        type="button"
+        className={playing ? BUTTON_ACTIVE : BUTTON}
+        data-testid="transition-listen"
+        aria-label={label}
+        aria-pressed={playing}
+        disabled={loading}
+        onClick={(): void => void toggle()}
+      >
+        {loading ? 'Loading…' : playing ? '■ Stop' : '▶ Preview'}
+      </button>
+      {needsTap && (
+        <span className="basis-full text-[11px] text-amber-300" data-testid="transition-preview-hint">
+          Tap ▶ on the player below to start playback.
+        </span>
+      )}
+      {url && (
+        <div className="order-last basis-full w-full mt-1.5 pt-1.5 border-t border-sas-border/40" data-testid="transition-preview-player">
+          {(active || playing) && (
+            <p className="text-[10px] font-mono text-sas-accent/90 mb-1" data-testid="transition-audition-context">
+              {auditionSummary}
+            </p>
+          )}
+          <audio
+            ref={audioRef}
+            controls
+            playsInline
+            preload="auto"
+            src={url}
+            aria-label={label}
+            className="h-9 sm:h-8 w-full"
+            onPlay={(): void => {
+              setPlaying(true);
+              setNeedsTap(false);
+              if (!active) onActiveChange(true);
+            }}
+            onPause={(): void => {
+              // Scrubbing the native seek bar emits a transient pause event on Android Chrome.
+              if (audioRef.current?.seeking) return;
+              setPlaying(false);
+              if (active) onActiveChange(false);
+            }}
+            onEnded={(): void => {
+              setPlaying(false);
+              onActiveChange(false);
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
 };
 
 export interface TransitionsTabProps {
@@ -56,15 +231,29 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   transitions,
   boundProjectId,
   arrangement,
+  canExport = false,
+  onPublish,
+  onExport,
   onSummaryChange,
+  onStopScenePlayback,
   onShowComposer,
 }) => {
+  const stopScenePlayback = useCallback((): void => {
+    if (onStopScenePlayback) {
+      onStopScenePlayback();
+      return;
+    }
+    void Promise.resolve(window.electronAPI?.deck?.stopAll?.()).then(() => window.electronAPI?.deck?.releaseAudioFocus?.());
+  }, [onStopScenePlayback]);
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<TransitionProgress | null>(null);
-  const [asking, setAsking] = useState(false);
+  /** What was pressed and waits for a yes, as it uses up the day. */
+  const [asking, setAsking] = useState<'missing' | 'changed' | null>(null);
   const [problem, setProblem] = useState<{ pair: string | null; error: string } | null>(null);
+  const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
+  const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(true);
   /** Counts the questions, so that the answer to an older one does not undo a newer one. */
   const asked = useRef(0);
@@ -82,23 +271,38 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // Decouple list refreshes from preview resets: trailing arrangement doc updates must never stop an active preview.
   useEffect(() => {
     setProblem(null);
     void read();
   }, [read, boundProjectId, arrangement]);
+  useEffect(() => {
+    setActivePreviewId(null);
+    setFreshIds(new Set());
+  }, [boundProjectId]);
   useEffect(() => transitions.onChanged(() => void read()), [transitions, read]);
   useEffect(() => transitions.onProgress((now) => { if (mounted.current) setProgress(now); }), [transitions]);
 
   const make = async (all: TransitionWish[]): Promise<void> => {
     setProblem(null);
-    setAsking(false);
+    setAsking(null);
     setProgress(null);
+    setActivePreviewId(null);
+    stopScenePlayback();
     setBusy(true);
     const reply = await transitions.make(all);
     if (!mounted.current) return;
     setBusy(false);
     setProgress(null);
-    if (!reply.ok) setProblem({ pair: all.length === 1 ? all[0].pair : null, error: plainError(reply.error, 'The transition could not be made. Try again.') });
+    if (!reply.ok) {
+      setProblem({ pair: all.length === 1 ? all[0].pair : null, error: plainError(reply.error, 'The transition could not be made. Try again.') });
+    } else if (reply.data.made.length > 0) {
+      setFreshIds((prev) => {
+        const next = new Set(prev);
+        for (const created of reply.data.made) next.add(created.option);
+        return next;
+      });
+    }
     await read();
   };
 
@@ -179,26 +383,34 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     );
   }
   const missing = list.pairs.filter(isMissing);
+  const changed = changedWishes(list.pairs);
+  const wanted: TransitionWish[] = asking === 'changed' ? changed : missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] }));
   const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
   const { left } = list;
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3" data-testid="transitions-tab">
+    <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-8 sm:pb-3" data-testid="transitions-tab">
       <p className="text-[11px] text-sas-muted mb-2" data-testid="transitions-cost">
-        A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.
+        {isBrowserMode
+          ? 'A transition is made from your music and connects two scenes in your Minstrel song (published or exported .sasplay). The end of one scene and the start of the next are sent to make it.'
+          : 'A transition is made from your music and stands between two scenes in the song file and in the published song: the Arranger does not play it. The end of one scene and the start of the next are sent to make it.'}
         {' '}Each one that is made uses up one of your account&apos;s transitions for the day, also when you do not take it{left === null ? '' : `: ${left} left today`}.
       </p>
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="text-[11px] text-sas-text" data-testid="transitions-count">{list.pairs.length} ways between {list.pairs.length === 1 ? 'scenes' : 'the scenes'}, {chosen} with a transition</span>
         {busy ? (
           <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>Stop</button>
-        ) : asking ? (
+        ) : asking && wanted.length > 0 ? (
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask">
-            Make {missing.length}? They use {missing.length} of your account&apos;s transitions for the day.
-            <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] })))}>Make them</button>
-            <button type="button" className={BUTTON} onClick={(): void => setAsking(false)}>Not now</button>
+            Make {wanted.length}{asking === 'changed' ? ' again' : ''}? They use {wanted.length} of your account&apos;s transitions for the day.{asking === 'changed' ? ' The older ones stay in the list.' : ''}
+            <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
+            <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
           </span>
-        ) : missing.length > 0 && (
-          <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking(true)}>Make the {missing.length} missing…</button>
+        ) : (
+          <>
+            {missing.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('missing')}>Make the {missing.length} missing…</button>}
+            {changed.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-changed" title="Their scenes have changed since they were made" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('changed')}>Make the {changed.length} changed again…</button>}
+          </>
         )}
         {busy && progress && progress.of > 1 && <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">{progress.done + 1} of {progress.of}</span>}
       </div>
@@ -212,7 +424,9 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
           <div className="flex items-start gap-2.5">
             <span aria-hidden="true" className="text-sas-accent mt-0.5 leading-none">✦</span>
             <p className="text-xs text-sas-muted leading-relaxed">
-              A transition needs two scenes in the arrangement.
+              {isBrowserMode
+                ? 'Add at least two scenes in Compose to generate transitions.'
+                : 'A transition needs two scenes in the arrangement.'}
             </p>
           </div>
           {onShowComposer && (
@@ -253,7 +467,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                     <select className={SELECT} aria-label={`Length of the transition, ${way}`} value={length} disabled={busy} onChange={(e): void => wish({ bars: Number(e.target.value) })}>
                       {usable.map((one) => <option key={one} value={one}>{bars(one)}</option>)}
                     </select>
-                    <button type="button" className={BUTTON} data-testid="transition-make" aria-label={`Make a transition, ${way}`} disabled={!list.signedIn || busy || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>{pair.made.length ? 'Make another' : 'Make one'}</button>
+                    <button type="button" className={BUTTON} data-testid="transition-make" aria-label={pair.made.length ? `Regenerate transition, ${way}` : `Make a transition, ${way}`} disabled={!list.signedIn || busy || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>{pair.made.length ? 'Regenerate' : 'Generate'}</button>
                   </>
                 )}
               </div>
@@ -269,14 +483,77 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   </label>
                   {pair.made.map((made, index) => {
                     const name = `${index + 1}. ${KINDS[made.type]}, ${bars(made.bars)}`;
+                    const isSelected = pair.chosen === made.id;
+                    const validBars = pair.bars.filter((count) => made.type !== 'breakdown' || count > 1);
+                    const regenBars = validBars.includes(made.bars) ? made.bars : undefined;
+                    const regenDisabled = !list.signedIn || busy || left === 0 || Boolean(pair.blocked) || !validBars.length;
                     return (
-                      <div key={made.id} className="flex flex-wrap items-center gap-2 py-1" data-testid="transition-made">
+                      <div
+                        key={made.id}
+                        className={`flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 mt-1.5 ${isSelected ? 'border-sas-accent/60 bg-sas-panel-alt/60' : 'border-sas-border/70 bg-sas-panel-alt/20'}`}
+                        data-testid="transition-made"
+                      >
                         <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap">
-                          <input type="radio" name={`transition-${pair.id}`} checked={pair.chosen === made.id} onChange={(): void => choose(pair, made.id)} />
+                          <input type="radio" name={`transition-${pair.id}`} checked={isSelected} onChange={(): void => choose(pair, made.id)} />
                           {name}
+                          {isSelected && (
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-sas-accent/20 text-sas-accent"
+                              data-testid="transition-selected-badge"
+                            >
+                              Selected
+                            </span>
+                          )}
                         </label>
-                        <Listen transitions={transitions} option={made.id} label={`Listen: ${name}, ${way}`} onProblem={(error): void => setProblem({ pair: pair.id, error })} />
-                        <button type="button" className={BUTTON} data-testid="transition-remove" aria-label={`Delete: ${name}, ${way}`} onClick={(): void => void show(transitions.remove(made.id), pair.id, 'It could not be deleted. Try again.')}>Delete</button>
+                        <Listen
+                          transitions={transitions}
+                          option={made.id}
+                          label={`Preview: ${name}, ${way}`}
+                          auditionSummary={`Auditioning: 2 bars of ${pair.from} → ${KINDS[made.type]} (${bars(made.bars)}) → 2 bars of ${pair.to}`}
+                          active={activePreviewId === made.id}
+                          onStopScenePlayback={stopScenePlayback}
+                          onActiveChange={(nextActive): void => {
+                            if (nextActive) {
+                              setActivePreviewId(made.id);
+                              setFreshIds((prev) => {
+                                if (!prev.has(made.id)) return prev;
+                                const next = new Set(prev);
+                                next.delete(made.id);
+                                return next;
+                              });
+                            } else {
+                              setActivePreviewId((cur) => (cur === made.id ? null : cur));
+                            }
+                          }}
+                          onProblem={(error): void => setProblem({ pair: pair.id, error })}
+                        />
+                        <button
+                          type="button"
+                          className={BUTTON}
+                          data-testid="transition-regenerate"
+                          aria-label={`Regenerate: ${name}, ${way}`}
+                          disabled={regenDisabled}
+                          onClick={(): void => void make([{ pair: pair.id, type: made.type, ...(regenBars !== undefined ? { bars: regenBars } : {}) }])}
+                        >
+                          ↻ Regenerate
+                        </button>
+                        <button
+                          type="button"
+                          className={BUTTON}
+                          data-testid="transition-remove"
+                          aria-label={`Delete: ${name}, ${way}`}
+                          onClick={(): void => {
+                            setActivePreviewId((cur) => (cur === made.id ? null : cur));
+                            void show(transitions.remove(made.id), pair.id, 'It could not be deleted. Try again.');
+                          }}
+                        >
+                          Delete
+                        </button>
+                        {freshIds.has(made.id) && (
+                          <p className="basis-full text-[11px] text-sas-accent/90" data-testid="transition-fresh-hint">
+                            Ready — tap Preview to hear 2 bars before, the transition, and 2 bars after.
+                          </p>
+                        )}
                         {made.note && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-note">{made.note}</p>}
                         {made.changed && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-changed">Its scenes have changed since it was made. Listen before you use it.</p>}
                       </div>
@@ -289,6 +566,50 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         })}
       </ul>
       {list.notInSong.length > 0 && <p className="text-[11px] text-sas-muted mt-2" data-testid="transitions-not-in-song">Not in the arrangement, so not in the song file: {list.notInSong.join(', ')}.</p>}
+      {(onPublish || onExport) && (
+        <div className="mt-4 pt-3 border-t border-sas-border" data-testid="transitions-publish-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-[11px] font-mono uppercase tracking-wider text-sas-text">Publish to Minstrel</h3>
+              {onPublish && (list.pairs.length === 0 || chosen === 0) ? (
+                <p className="text-[11px] text-amber-300 mt-0.5" data-testid="publish-blocked-reason">
+                  {list.pairs.length === 0
+                    ? 'Add at least 2 scenes in Compose before generating transitions and publishing.'
+                    : 'Generate and select at least 1 transition above to enable publishing.'}
+                </p>
+              ) : (
+                <p className="text-[11px] text-sas-muted mt-0.5">
+                  {chosen} {chosen === 1 ? 'transition' : 'transitions'} selected — preview or regenerate any take above before publishing.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onExport && (
+                <button
+                  type="button"
+                  className={BUTTON}
+                  data-testid="arrangement-export"
+                  disabled={!canExport || busy}
+                  onClick={onExport}
+                >
+                  Export .sasplay…
+                </button>
+              )}
+              {onPublish && (
+                <button
+                  type="button"
+                  className="min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  data-testid="arrangement-publish"
+                  disabled={!canExport || busy || list.pairs.length === 0 || chosen === 0}
+                  onClick={onPublish}
+                >
+                  Publish to Minstrel…
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -25,9 +25,9 @@ export function ToastContainer(): JSX.Element {
   const phone = useFingerPage();
 
   return (
-    <div className="fixed top-2 right-2 left-2 sm:top-4 sm:right-4 sm:left-auto z-[9999] flex flex-col items-end pointer-events-none">
+    <div className="fixed top-1.5 right-2 left-2 sm:top-4 sm:right-4 sm:left-auto z-[9999] flex flex-col items-center sm:items-end pointer-events-none">
       {/* On a phone a notice lies over what one works with: a tap goes through it, but for its own buttons */}
-      <div className="sm:pointer-events-auto">
+      <div className="sm:pointer-events-auto max-w-full flex flex-col items-center sm:items-end">
         {(phone ? oneOf(toasts) : toasts).map((toast) => (
           <Toast
             key={toast.id}

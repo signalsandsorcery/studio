@@ -59,6 +59,29 @@ describe('what the musician is told', () => {
     expect(render).not.toHaveBeenCalled();
   });
 
+  it('without chosen transitions publishing is blocked before rendering or uploading', async () => {
+    const render = jest.fn<() => Promise<never>>();
+    const request = jest.fn<PublishHost['request']>();
+    const twoScenes = new BrowserSongPublish({
+      read: async () => ({
+        ok: true,
+        data: {
+          project: { projectId: 'p', scenes: { a: { name: 'Verse' }, b: { name: 'Drop' } } } as never,
+          catalog: { scenes: [], tracks: [] },
+          bpm: 120,
+          name: 'Song',
+        },
+      }),
+      signedIn: async () => true,
+      request,
+      origin: () => 'https://songs.test',
+    }, render as never, () => ({ ...plan([marker('a', 'Verse 1', 0), marker('b', 'Drop 1', 8)]), layers: [] } as unknown as SongPlan));
+    const reply = await twoScenes.publish({ title: 'x', listed: false }, () => undefined, new AbortController().signal);
+    expect(reply).toMatchObject({ ok: false, errorCode: 'TRANSITIONS_REQUIRED' });
+    expect(render).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('a song the site no longer has leaves the list as one that was taken down does', async () => {
     const kept = { id: 'abcdefghij012345', title: 'x', link: 'https://songs.test/s/abcdefghij012345', publishedAt: '2026-01-01T00:00:00Z', listed: false };
     localStorage.setItem('sas-published-songs:p', JSON.stringify([kept, { id: 'broken' }]));

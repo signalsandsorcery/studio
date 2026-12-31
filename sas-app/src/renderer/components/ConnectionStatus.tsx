@@ -496,6 +496,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         onOpenAgentWorkflows();
                       }}
                       className="text-sas-muted hover:text-sas-accent transition-colors"
+                      aria-label="Open AI Agent Workflows settings"
                       title="Open AI Agent Workflows settings"
                     >
                       <Info className="h-3 w-3" />
@@ -550,6 +551,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                               setTimeout(() => setCopiedPrompt(false), 2000);
                             }}
                             className="absolute top-1.5 right-1.5 p-1 text-sas-muted hover:text-sas-text rounded"
+                            aria-label="Copy command"
                             title="Copy command"
                           >
                             {copiedPrompt ? <Check className="h-3 w-3 text-sas-accent" /> : <Copy className="h-3 w-3" />}

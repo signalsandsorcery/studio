@@ -94,7 +94,7 @@ describe('the words, naming the track and the plugin from the held document', ()
   });
 
   it('names a track slot, a bus slot and a sampler from the document', () => {
-    expect(names.slot(IDS.slotBassSynth)).toEqual({ plugin: 'TAL-BassLine-101', type: 'external', owner: '"Bass"' });
+    expect(names.slot(IDS.slotBassSynth)).toEqual({ plugin: 'TAL-BassLine-101', type: 'external', owner: '"Bass"', format: 'vst3' });
     expect(names.slot(IDS.slotSampler)).toEqual({ plugin: 'Sampler', type: 'sampler', owner: '"Drums"' });
     expect(names.slot(IDS.slotReverb)?.plugin).toBe('Reverb');
     expect(names.track(IDS.lead)).toBe('Synth Lead');

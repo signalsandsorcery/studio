@@ -121,15 +121,6 @@ async function generateSynthTrack(
   };
   await host.writeMidiClip(trackId, clipData);
 
-  // Mute newly generated tracks by default — fresh generations must not blast
-  // out while the user is still setting up the next track. Optimistic local
-  // update so the UI doesn't wait for the trackStateChanged round-trip.
-  await host.setTrackMute(trackId, true).catch(() => {});
-  services.updateTrack(trackId, (t) => ({
-    ...t,
-    runtimeState: { ...t.runtimeState, muted: true },
-  }));
-
   // Store role in scene data for shuffle/duplicate to use (stable DB UUID key)
   const genDbId = services.engineToDbId(trackId);
   const newRole = parsed.role ?? track.role;
@@ -151,13 +142,19 @@ async function generateSynthTrack(
     }
   }
 
-  // Apply a matching preset based on the role + MIDI notes. Without this, the
-  // track keeps the default Surge XT init patch. Skip for custom instruments —
-  // the user chose their sound, don't overwrite it.
-  if (!track.instrumentPluginId) {
+  // Apply a matching preset on initial generation (when the track still has the
+  // default init patch) or when a prompt edit changed the track's musical role.
+  // When pressing Create again on a track that already has MIDI and the same
+  // role, preserve the track's existing sound so Create regenerates MIDI
+  // without clobbering the sound (use 🎲 Shuffle to change the sound).
+  const preserveExistingSound =
+    Boolean(track.hasMidi) && (!newRole || !track.role || newRole === track.role);
+  let pickedPresetLabel: string | null = null;
+  if (!track.instrumentPluginId && !preserveExistingSound) {
     try {
-      // Live prompt from panel state → semantic (vector-proximity) retrieval.
-      await host.shufflePreset(trackId, undefined, { description: track.prompt });
+      // Live prompt from panel state → semantic / S&S category+register retrieval.
+      const shuffled = await host.shufflePreset(trackId, undefined, { description: track.prompt });
+      pickedPresetLabel = shuffled?.presetName ?? null;
     } catch {
       // Non-fatal — track still has MIDI, just default preset
     }
@@ -179,8 +176,24 @@ async function generateSynthTrack(
     editBeatsPerBar: panelQuarterNotesPerBar(musicalContext),
   }));
   services.markEditLoaded(trackId);
-  // Fresh baseline — clear history; the next shuffle lazy-seeds this preset.
-  services.soundHistory.clear(trackId);
+  if (!preserveExistingSound) {
+    // Seed baseline sound history so the active preset & category badge displays immediately.
+    services.soundHistory.clear(trackId);
+    if (pickedPresetLabel && typeof host.getTrackSound === 'function') {
+      try {
+        const snap = await host.getTrackSound(genDbId);
+        if (snap && snap.kind === 'preset') {
+          services.soundHistory.record(
+            trackId,
+            { state: snap.state, stateType: snap.stateType, instrumentId: snap.instrumentId },
+            pickedPresetLabel,
+          );
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
   host.showToast('success', 'MIDI generated');
 }
 
@@ -236,6 +249,13 @@ function createSynthGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter {
       shuffle: async (track: GeneratorTrackState, excludeNames: string[]) => {
         const result = await host.shufflePreset(track.handle.id, excludeNames, {
           description: track.prompt,
+        });
+        return { appliedName: result.presetName };
+      },
+      shuffleSimilar: async (track: GeneratorTrackState, excludeNames: string[]) => {
+        const result = await host.shufflePreset(track.handle.id, excludeNames, {
+          description: track.prompt,
+          mode: 'similar',
         });
         return { appliedName: result.presetName };
       },

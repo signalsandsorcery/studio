@@ -746,6 +746,7 @@ export function VerticalSceneNavigator({
                         e.stopPropagation();
                         onExportSceneAudio(scene.id);
                       }}
+                      aria-label={busy ? 'Exporting scene as WAV' : `Export "${sceneLabel(scene)}" as WAV`}
                       title={busy ? 'Exporting…' : `Export "${sceneLabel(scene)}" as WAV`}
                     >
                       {busy ? (
@@ -769,6 +770,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       onExportSceneToAbleton(scene.id);
                     }}
+                    aria-label={`Export "${sceneLabel(scene)}" to Ableton`}
                     title={`Export "${sceneLabel(scene)}" to Ableton`}
                   >
                     <Boxes className="w-4 h-4" />
@@ -841,7 +843,7 @@ export function VerticalSceneNavigator({
                 {isQueued && (
                   <span
                     data-testid={`${testIdPrefix}-queued-label`}
-                    className="ml-1 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide rounded-sm border border-dashed border-sas-accent text-sas-accent"
+                    className="ml-1 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide rounded-sm border border-dashed border-sas-accent text-sas-accent animate-pulse"
                   >
                     Queued
                   </span>
@@ -938,6 +940,7 @@ export function VerticalSceneNavigator({
             data-testid={`${testIdPrefix}-add-btn`}
             className="scene-picker-add-btn min-h-[36px] sm:min-h-0"
             onClick={onSceneCreate}
+            aria-label="Create new scene"
             title="Create new scene"
           >
             <svg

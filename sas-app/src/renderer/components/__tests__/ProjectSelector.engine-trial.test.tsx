@@ -51,8 +51,11 @@ describe('ProjectSelector: New and the engine chips', () => {
     expect(screen.queryByTestId('project-new-engine-chip')).toBeNull();
     expect(document.querySelector('.project-engine-chip')).toBeNull();
     fireEvent.click(screen.getByText('+ New Project'));
+    expect(mockNewProject).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('project-selector-new-name-input'), { target: { value: 'Neon Sketch' } });
+    fireEvent.click(screen.getByTestId('project-selector-create-confirm'));
     await waitFor(() => expect(mockNewProject).toHaveBeenCalledTimes(1));
-    expect(mockNewProject.mock.calls[0]).toEqual([]);
+    expect(mockNewProject.mock.calls[0]).toEqual([{ name: 'Neon Sketch' }]);
   });
 
   it('S-906: core rows carry no "new" chip (even from a stale main that still sends one); refused legacy rows keep theirs; one New button', async () => {
@@ -74,7 +77,9 @@ describe('ProjectSelector: New and the engine chips', () => {
     expect(screen.queryByTestId('project-selector-new-engine')).toBeNull();
     expect(screen.queryByText('+ New Project (new engine)')).toBeNull();
     fireEvent.click(screen.getByText('+ New Project'));
+    fireEvent.change(screen.getByTestId('project-selector-new-name-input'), { target: { value: 'Second Sketch' } });
+    fireEvent.click(screen.getByTestId('project-selector-create-confirm'));
     await waitFor(() => expect(mockNewProject).toHaveBeenCalledTimes(1));
-    expect(mockNewProject.mock.calls[0]).toEqual([]);
+    expect(mockNewProject.mock.calls[0]).toEqual([{ name: 'Second Sketch' }]);
   });
 });

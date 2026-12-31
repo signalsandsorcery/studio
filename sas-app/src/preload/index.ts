@@ -1092,6 +1092,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       barsAuthority?: 'prompt' | 'caller';
       meterAuthority?: 'prompt' | 'caller';
       timeSignature?: string;
+      shuffle?: boolean;
+      rerollKey?: boolean;
     }) =>
       ipcRenderer.invoke('contract-prompt:generate', params) as Promise<{
         success: boolean;
@@ -2721,6 +2723,8 @@ export interface ElectronAPI {
       barsAuthority?: 'prompt' | 'caller';
       meterAuthority?: 'prompt' | 'caller';
       timeSignature?: string;
+      shuffle?: boolean;
+      rerollKey?: boolean;
     }) => Promise<{
       success: boolean;
       error?: string;
@@ -3145,6 +3149,8 @@ export interface ElectronAPI {
     onLibraryChanged?: (callback: () => void) => () => void;
     openProject: (projectId: string) => Promise<any>;
     removeProject: (projectId: string) => Promise<any>;
+    renameProject?: (projectId: string, newName: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>;
+    exportSasplayFile?: () => Promise<{ success: boolean; filePath?: string; error?: string }>;
     // S-483: a core (.sasproject) project is created and opened in one step (kind 'core').
     newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
     // Export to Ableton (scene/project → WAV + MIDI + scene.json bundle folder)
@@ -3180,6 +3186,7 @@ export interface ElectronAPI {
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) => Promise<{ success: boolean; error?: string }>;
     stop: (deckId: string) => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
     stopAll: () => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
+    releaseAudioFocus?: () => Promise<{ success: boolean }>;
     setLoopBars: (deckId: string, bars: number) => Promise<{ success: boolean; error?: string }>;
     getPhase: (deckId: string) => Promise<{ success: boolean; data?: { phase: number; currentBar: number; currentBeat: number; loopCount: number }; error?: string }>;
     /** S-921 (D-726): loop-a's playing scene and its queued scene. */

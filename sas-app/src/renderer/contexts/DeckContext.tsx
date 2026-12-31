@@ -600,7 +600,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
         stopNotice.current++;
         cancelResume();
         console.log('[DeckContext] All decks stopped - syncing UI state');
-        setLeftDeck(prev => ({ ...prev, isPlaying: false }));
+        setLeftDeck(prev => ({ ...prev, isPlaying: false, isPlayLoading: false }));
       });
       cleanups.push(cleanup);
     }

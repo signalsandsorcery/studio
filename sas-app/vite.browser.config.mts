@@ -14,7 +14,7 @@ const { fxRackPlugin, fxRackSha256 } = createRequire(import.meta.url)('./scripts
 const { webPanelsPlugin } = createRequire(import.meta.url)('./scripts/web-panels.js');
 
 /** Where the server keeps the page. */
-const HOME = process.env.STUDIO_BASE || '/studio/';
+const HOME = process.env.STUDIO_BASE || '/lab/';
 
 export default defineConfig({
   plugins: [webPanelsPlugin(), react(), studioGatewayMirrorPlugin(), loopEnginePlugin(), fxRackPlugin(), {
@@ -73,6 +73,7 @@ export default defineConfig({
       '@signalsandsorcery/loops': resolve(__dirname, '../sas-loops-plugin/index.ts'),
       '@signalsandsorcery/mix-assets': resolve(__dirname, '../sas-mix-assets/index.ts'),
       '@signalsandsorcery/pad-generator': resolve(__dirname, '../sas-pad-plugin/index.ts'),
+      '@signalsandsorcery/prompt2audio': resolve(__dirname, '../sas-prompt2audio-plugin/index.ts'),
       '@signalsandsorcery/recorder': resolve(__dirname, '../sas-recorder/index.ts'),
       '@signalsandsorcery/stems': resolve(__dirname, '../sas-stems-plugin/index.ts'),
       '@signalsandsorcery/synth-generator': resolve(__dirname, '../sas-synth-plugin/index.ts'),

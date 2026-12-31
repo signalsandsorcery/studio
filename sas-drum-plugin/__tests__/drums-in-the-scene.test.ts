@@ -158,11 +158,25 @@ describe('a pattern', () => {
     expect(studio.kits[id]).toContain('/drums/snare/');
   });
 
+  it('keeps its chosen sound when regenerating MIDI for the same drum role', async () => {
+    const id = studio.part('kick');
+    await studio.open(Panel);
+    studio.kits = {};
+    studio.answers = [{ role: 'kick', notes: [hit(1), hit(2.5)] }];
+    await generate();
+    expect(studio.tracks[0]).toMatchObject({
+      role: 'kick',
+      notes: [{ pitch: 60, startBeat: 1 }, { pitch: 60, startBeat: 2.5 }],
+    });
+    expect(studio.kits[id]).toBeUndefined();
+    expect(studio.data['track:db-1:samplePath']).toBe('/drums/kick/a.wav');
+  });
+
   it('says so when its sound cannot be loaded, and does not name a sound that does not play', async () => {
     studio.part('kick');
     await studio.open(Panel);
     studio.refuse.add('setTrackDrumKit');
-    studio.answers = [{ role: 'kick', notes: [hit(1)] }];
+    studio.answers = [{ role: 'snare', notes: [hit(1)] }];
     await generate();
     expect(studio.toasts.join()).toContain('setTrackDrumKit refused');
     expect(studio.data['track:db-1:samplePath']).toBe('/drums/kick/a.wav');

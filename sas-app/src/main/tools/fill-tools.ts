@@ -347,8 +347,8 @@ OUTPUTS: success → { changes: { track, trackId, fillFamily, bars } } and emits
 
       // (4) Pick a drum preset BEFORE creating the track so a missing preset
       // library fails cleanly (no orphan track). buildPresetCategory maps the
-      // role to a Surge XT category (kicks/snares are non-split → stay as-is).
-      const presetCategory = buildPresetCategory(role, fill.notes.map((n) => n.pitch));
+      // role to an unsplit Surge XT category.
+      const presetCategory = buildPresetCategory(role);
       const preset = await enginePresetService.getRandomPreset(presetCategory);
       if (!preset) {
         const remediation = mkRemediation('unsupported_value', {

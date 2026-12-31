@@ -1,6 +1,10 @@
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { isSurgeAvailable, shuffleSurgePreset } from './browserSurgePresets';
+import { resolveTrackSynthInstrumentId } from './browserTrackSound';
+import { shufflePresetForInstrument } from './browserWasmInstruments';
 import { browserStorageKey } from './browserClerkLoader';
+import { trackNameFor } from './browserTrackNames';
 import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
 import { ownDrumPreset, ownPitchedPreset, ownSoundDigest } from '../../shared/audio/own-sounds';
 import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
@@ -409,7 +413,7 @@ export class BrowserPluginStateStore {
       altGroupOrder: null,
       pluginId,
       sceneId,
-      name: typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : 'Track',
+      name: typeof opts.name === 'string' && opts.name.trim() ? trackNameFor(opts.name.trim(), this.tracks.map((t) => t.name)) : 'Track',
       role: typeof opts.role === 'string' ? opts.role : null,
       contentType,
       volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? Math.max(0, Math.min(1, opts.volume)) : SLIDER_UNITY,
@@ -732,7 +736,7 @@ export class BrowserPluginStateStore {
   setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined, sample?: { path: string | undefined }): boolean {
     const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
     if (at === -1) return false;
-    const { presetId: _old, ...meta } = this.tracks[at].meta ?? {};
+    const { presetId: _old, similarAnchorPresetId: _oldAnchor, ...meta } = this.tracks[at].meta ?? {};
     if (sample) {
       const { id, dbId, pluginId } = this.tracks[at];
       const key = this.kvKey(pluginId, sceneId, `track:${dbId ?? id}:samplePath`);
@@ -1075,17 +1079,52 @@ export class BrowserPluginStateStore {
       case 'shufflePreset': {
         const track = this.getTrackInfo(pluginId, String(args[0]), activeSceneId);
         if (!track) throw new Error('This track is not in the scene any more.');
-        const fallback = resolveDefaultWebSynthPreset(pluginId, track.role);
-        const current = getWebSynthPresetById(String(track.meta?.presetId ?? '')) ?? fallback;
-        // The shared SDK owns the history and retries on category exhaustion.
-        const excluded = new Set(Array.isArray(args[1]) ? args[1] : []);
-        const others = getWebSynthPresets(fallback.category).filter(p => p.id !== current.id);
-        if (!others.length) throw new Error('There is no other sound of this kind to change to.');
-        const choices = others.filter(p => !excluded.has(p.name));
-        // The panels know these words (`isExhaustedError`): every sound was tried, so they ask again from the start.
-        if (!choices.length) throw new Error('No presets available: every sound of this kind was tried.');
-        const next = choices[Math.floor(Math.random() * choices.length)];
-        this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
+        const excluded = Array.isArray(args[1]) ? args[1].filter((n): n is string => typeof n === 'string') : [];
+        const opts = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as {
+          category?: unknown;
+          description?: unknown;
+          mode?: unknown;
+        };
+        const shuffleMode: 'random' | 'similar' = opts.mode === 'similar' ? 'similar' : 'random';
+        const activeInst = resolveTrackSynthInstrumentId(track);
+        const currentPresetId = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
+        const pinnedAnchorId =
+          shuffleMode === 'similar'
+            ? (typeof track.meta?.similarAnchorPresetId === 'string' && track.meta.similarAnchorPresetId
+                ? track.meta.similarAnchorPresetId
+                : currentPresetId)
+            : null;
+        const savedCategory =
+          typeof track.meta?.presetCategory === 'string'
+            ? track.meta.presetCategory
+            : typeof track.meta?.desktopBucket === 'string'
+              ? track.meta.desktopBucket
+              : null;
+        const next = shufflePresetForInstrument({
+          instrumentId: activeInst,
+          pluginId,
+          role: track.role,
+          currentId: currentPresetId,
+          anchorId: pinnedAnchorId,
+          mode: shuffleMode,
+          excludeNames: excluded,
+          category: typeof opts.category === 'string' ? opts.category : null,
+          description: typeof opts.description === 'string' ? opts.description : null,
+          currentCategory: savedCategory,
+        });
+        this.updateTrack(
+          pluginId,
+          track.id,
+          {
+            meta: {
+              presetId: next.id,
+              similarAnchorPresetId: shuffleMode === 'similar' ? (pinnedAnchorId ?? next.id) : undefined,
+              presetCategory: next.category,
+              desktopBucket: undefined,
+            },
+          },
+          activeSceneId,
+        );
         return { handled: true, result: { presetName: next.name, presetCategory: next.category } };
       }
       case 'setTrackDrumKit': {

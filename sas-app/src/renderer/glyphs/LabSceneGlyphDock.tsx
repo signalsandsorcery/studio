@@ -12,7 +12,7 @@
  *
  * Hard Audio-Priority Guarantee:
  * - Zero FFT / AnalyserNode / WebAudio graph nodes. Reads transport `playbackProgress` + passive
- *   `S-296` off-React-state `MasterLevelsSource`.
+ *   off-React-state `MasterLevelsSource`.
  * - Instant `0 FPS` yield whenever `audioPriorityBlocked` (recording, track/scene freeze, WAV bounce,
  *   render lock, contract/bulk generation), `document.hidden`, or transport stopped (unless orbiting
  *   the open 3D inspector).
@@ -97,7 +97,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     lastY: 0,
   });
 
-  // Subscribe passively to S-296 lock-free levelSource (zero React re-renders!)
+  // Subscribe passively to lock-free levelSource (zero React re-renders!)
   useEffect(() => {
     if (!levelSource) {
       pulseRef.current = 0;

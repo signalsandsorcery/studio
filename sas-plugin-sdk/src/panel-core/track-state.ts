@@ -176,3 +176,40 @@ export function carryTrackViewState(
       : ts;
   });
 }
+
+const FRIENDLY_FAMILY_LABELS: Readonly<Record<string, string>> = {
+  drum: 'Drums',
+  drums: 'Drums',
+  synth: 'Synth',
+  bass: 'Bass',
+  arp: 'Arp',
+  ensemble: 'Ensemble',
+  pad: 'Pad',
+  pads: 'Pad',
+  instrument: 'Instrument',
+};
+
+/**
+ * Returns the friendly display label for a generator track prefix
+ * (e.g. `'drum'` -> `'Drums'`, `'synth'` -> `'Synth'`).
+ */
+export function friendlyTrackLabel(prefix: string): string {
+  const key = prefix.trim().toLowerCase();
+  if (!key) return 'Track';
+  return FRIENDLY_FAMILY_LABELS[key] ?? `${key[0].toUpperCase()}${key.slice(1)}`;
+}
+
+/**
+ * Picks the next sequential friendly track name (`"Drums 1"`, `"Drums 2"`, `"Synth 1"`, ...),
+ * matching case-insensitively and reusing gaps when an earlier numbered track was deleted.
+ * Leaves existing saved track names untouched.
+ */
+export function nextFriendlyTrackName(baseLabel: string, existingNames: readonly string[]): string {
+  const label = baseLabel.trim() || 'Track';
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`${label} ${n}`.toLowerCase())) {
+    n += 1;
+  }
+  return `${label} ${n}`;
+}

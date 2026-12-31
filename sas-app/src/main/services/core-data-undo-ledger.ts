@@ -1,5 +1,5 @@
 /**
- * S-496 (red team B2, re-read NB1; ADR 0006 D27 *The undo class*; mgmt's ruling per D-314: "undo covers the music,
+ *  (red team B2, re-read NB1; ADR 0006 D27 *The undo class*; mgmt's ruling per "undo covers the music,
  * not the panel's own bookkeeping"): the undo class of EVERY panel-data key on a project of the engine core, as an
  * explicit table. The class is stored with the key's entry in the package and a write of the other class is refused
  * `INVALID_PARAMS /undo`, so a wrong entry is permanent per package (the writer recovers from a drift once: NS1).
@@ -35,10 +35,10 @@ export const CORE_DATA_UNDO_LEDGER: readonly UndoLedgerEntry[] = [
   BOOK('transitionDesigner:draft', 'a draft'),
   BOOK('collapsed', 'view state'),
   BOOK('ui', 'view state'),
-  // S-649 (sas-engine-core ADR 0006 D34(d), Q3): a panel's row order, never undone (v1 never undid a row drag)
+  //  (sas-engine-core ADR 0006 D34(d), Q3): a panel's row order, never undone (v1 never undid a row drag)
   BOOK('panelTrackOrder', "view state: the panel's own track row order"),
   BOOK('draft', 'a draft'),
-  // animate (S-592: the host stores them as the Animate panel's scene data, plugin-host-mixins/animate.ts, core-animate.ts)
+  // animate (the host stores them as the Animate panel's scene data, plugin-host-mixins/animate.ts, core-animate.ts)
   MUSIC('animate', "the animations the user set (the panel's specs)"),
   BOOK('animatePushState', 'which slots each animation last pushed (a derived record; a refresh regenerates it)'),
   // arpeggiator, bass, ensemble, pad
@@ -66,7 +66,7 @@ export const CORE_DATA_UNDO_LEDGER: readonly UndoLedgerEntry[] = [
   MUSIC('livecode:doc', 'the live-code document'),
   MUSIC('livecodeLayer', 'a live-code layer'),
   MUSIC('mixAsset', 'the mix asset a track uses'),
-  // S-637: the host's own audio-clip edit keys on a track (core-audio-clip-edit.ts): the raw file (a package blob it
+  // the host's own audio-clip edit keys on a track (core-audio-clip-edit.ts): the raw file (a package blob it
   // pins), its cue points and the trim window are the music; an undo of a trim restores them with the clip
   MUSIC('raw_audio', 'the untrimmed source a trim cuts from (the package blob)'),
   MUSIC('raw_audio_file_path', 'the untrimmed source path a migrated project kept'),
@@ -106,11 +106,13 @@ export const CORE_DATA_UNDO_LEDGER: readonly UndoLedgerEntry[] = [
   BOOK('text2voice.previewCache', 'a cache'),
   BOOK('text2voiceForceMelody', 'a one-shot generation flag'),
   BOOK('text2voiceForceWords', 'a one-shot generation flag'),
-  // S-639 B3: the host's record of a synth track's Surge XT preset (core-plugin-hosting.ts shufflePreset /
+  // the host's record of a synth track's preset (core-plugin-hosting.ts shufflePreset /
   // applySurgeFxpPreset / persistTrackPresetState, dsl_set_preset): undone with the state it labels
-  MUSIC('presetName', "the name of the Surge XT preset the track plays"),
-  MUSIC('presetCategory', "the category of the Surge XT preset the track plays"),
-  // S-871 P3a: the host's index of files imported into the project (core-project-samples.ts, `sas-app/projectSamples`):
+  MUSIC('presetId', "the stable Simulacrum preset id the track plays"),
+  MUSIC('similarAnchorPresetId', "the pinned anchor preset id for Similar shuffle on the track"),
+  MUSIC('presetName', "the name of the synth preset the track plays"),
+  MUSIC('presetCategory', "the category of the synth preset the track plays"),
+  //  P3a: the host's index of files imported into the project (core-project-samples.ts, `sas-app/projectSamples`):
   // it pins the imported blobs (the core's 24 h import lease), so an undo never drops an import
   BOOK('projectSamples', "the project's imported-sample index (bookkeeping: it keeps the imported files)"),
 ];
