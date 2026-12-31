@@ -63,6 +63,7 @@ async function litColumns(page: Page, side: 'left' | 'right'): Promise<number> {
 test('desktop-window: a description in flats, then the length and the meter by their buttons, are the scene\'s, also after a reload @web', async ({ page, webLabUrl }) => {
   test.setTimeout(120_000);
   await signedIn(page);
+  await cloudProjects(page);
   await model(page);
   const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
   for (const [width, height] of SIZES) {
@@ -268,6 +269,7 @@ test('desktop-window: in a song that was saved under another name, with a part m
 test('desktop-window: with the mouse a musician takes other chords, another octave, a favourite sound and each length of a delay, and they stay @web', async ({ page, webLabUrl }) => {
   test.setTimeout(200_000);
   await signedIn(page);
+  await cloudProjects(page);
   await model(page);
   const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
   await describe(page);
