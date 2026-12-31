@@ -55,7 +55,6 @@ OPTIONS
   --settle-ms <n>      how long the event capture waits for in-flight frames (default 300)
   --claude-bin <path>  claude-code: the claude executable (default: claude on PATH)
   --sas-bin <path>     claude-code: the real sas the agent's shim wraps (default: sas on PATH)
-  --sas-flavor <f>     claude-code: in-tree (default) | sas-cli — how the shim pins sas to the recording proxy
   --model <id>         claude-code: --model for the child
   --list               list the goals and exit
   --validate           validate every goal and trace (no door) and exit
@@ -79,7 +78,6 @@ export interface CliOptions {
   settleMs: number;
   claudeBin: string | null;
   sasBin: string | null;
-  sasFlavor: 'sas-cli' | 'in-tree';
   model: string | null;
   list: boolean;
   validate: boolean;
@@ -90,7 +88,7 @@ export interface CliOptions {
 
 export class UsageError extends Error {}
 
-const VALUE_FLAGS = new Set(['--driver', '--trace', '--door', '--api', '--token', '--bridge', '--out', '--tag', '--settle-ms', '--claude-bin', '--sas-bin', '--sas-flavor', '--model', '--goals-dir']);
+const VALUE_FLAGS = new Set(['--driver', '--trace', '--door', '--api', '--token', '--bridge', '--out', '--tag', '--settle-ms', '--claude-bin', '--sas-bin', '--model', '--goals-dir']);
 
 export function parseArgs(argv: readonly string[]): CliOptions {
   const o: CliOptions = {
@@ -107,7 +105,6 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     settleMs: 300,
     claudeBin: null,
     sasBin: null,
-    sasFlavor: 'in-tree',
     model: null,
     list: false,
     validate: false,
@@ -172,10 +169,6 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--sas-bin':
         o.sasBin = value;
         break;
-      case '--sas-flavor':
-        if (value !== 'sas-cli' && value !== 'in-tree') throw new UsageError('--sas-flavor must be sas-cli | in-tree');
-        o.sasFlavor = value;
-        break;
       case '--model':
         o.model = value;
         break;
@@ -213,7 +206,6 @@ export function driverFor(o: CliOptions, goal: LoadedGoal): Driver {
     return new ClaudeCodeDriver({
       ...(o.claudeBin ? { claudeBin: o.claudeBin } : {}),
       ...(o.sasBin ? { sasBin: o.sasBin } : {}),
-      sasFlavor: o.sasFlavor,
       ...(o.model ? { model: o.model } : {}),
     });
   }

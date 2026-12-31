@@ -299,6 +299,21 @@ describe('by command', () => {
     }
   });
 
+  it('on a dead line it asks after four songs, not after twenty, and says so', async () => {
+    const list = Array.from({ length: 20 }, (_, n) => ({ id: `song${String(n).padStart(12, '0')}`, title: `Song ${n}`, link: `https://music.test/s/song${String(n).padStart(12, '0')}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: false }));
+    const read = jest.spyOn(coreSongPublishHost.list, 'read').mockResolvedValue(JSON.stringify(list));
+    let questions = 0;
+    global.fetch = (async () => { questions += 1; throw Error('no line'); }) as typeof fetch;
+    try {
+      const { success, message, changes } = await H.list_published_songs({});
+      const found = (changes as { songs: { title: string; state: string | null }[] }).songs;
+      expect(found.map(({ title, state }) => [title, state])).toEqual(list.map(({ title }) => [title, null]));
+      expect([success, questions, message]).toEqual([true, 4, expect.stringMatching(/^20 songs were .* does not answer, .* then list them again\.$/)]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('starts nothing when nobody is signed in', async () => {
     mockToken.now = null;
     expect(await H.publish_song({})).toMatchObject({ success: false, error: 'SIGNED_OUT' });

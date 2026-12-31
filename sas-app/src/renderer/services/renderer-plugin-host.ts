@@ -103,6 +103,7 @@ import type {
   PluginAppToolResult,
   AudioInputDevice,
   PluginMetronomeState,
+  RecordingInputReady,
   RecordingTargetInfo,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
@@ -1475,6 +1476,10 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<RecordingTargetInfo>('getRecordingTargetInfo');
   }
 
+  async prepareTrackRecording(deviceId?: string): Promise<RecordingInputReady> {
+    return this.invoke<RecordingInputReady>('prepareTrackRecording', deviceId);
+  }
+
   async startTrackRecording(deviceId?: string): Promise<void> {
     await this.invoke<void>('startTrackRecording', deviceId);
   }
@@ -1554,7 +1559,10 @@ export class RendererPluginHost implements PluginHost {
         console.error('[renderer-plugin-host] onMetronomeChange listener threw:', err);
       }
     };
-    const offDomain = window.electronAPI?.events?.onDomainEvent?.('settings:changed', (event: { payload?: Record<string, unknown> }) => {
+    const { events } = (window.electronAPI ?? {}) as {
+      events?: { onDomainEvent?: (type: string, cb: (event: { payload?: Record<string, unknown> }) => void) => () => void };
+    };
+    const offDomain = events?.onDomainEvent?.('settings:changed', (event: { payload?: Record<string, unknown> }) => {
       if (event?.payload?.key === 'transport.metronomeEnabled') safeCall();
     });
     const onBrowserChange = (): void => safeCall();

@@ -150,7 +150,7 @@ export class FakeCore implements CoreIntentEngine {
     return null;
   }
 
-  protected track(id: string): { track: Json; scene: Json } | null {
+  track(id: string): { track: Json; scene: Json } | null {
     for (const d of this.decks()) for (const s of d.scenes) for (const t of s.tracks as Json[]) if (t.id === id) return { track: t, scene: s };
     return null;
   }

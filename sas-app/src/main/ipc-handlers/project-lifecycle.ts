@@ -1,5 +1,6 @@
 import { ipcMain, dialog, type BrowserWindow } from 'electron';
 import * as fs from 'fs';
+import { saveWithoutQuestion, type LostFile } from '../services/lost-files';
 import { resolveSaveAsTarget, replaceQuestion, SAVE_AS_DIALOG_PROPERTIES } from '../services/save-as-target';
 import * as path from 'path';
 // One project transition at a time: open / open-file / new / bind. Every
@@ -28,11 +29,12 @@ import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
  */
 
 /**
- * Broadcast project loading state to the renderer for spinner overlay.
+ * Broadcast project loading state to the renderer for spinner overlay. `saving`: it waits for a Save As, which can
+ * take minutes, and says so.
  */
-function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolean): void {
+function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolean, saving = false): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('project:loadingState', { loading });
+    mainWindow.webContents.send('project:loadingState', { loading, ...(saving ? { saving: true } : {}) });
   }
 }
 
@@ -81,13 +83,37 @@ async function pickCoreSaveAsTarget(
   return { ok: true, target: choice.target, replace: choice.replace };
 }
 
+/**
+ * The copy at the chosen place. Files that the song needs and that are gone are named in a question: a yes saves
+ * without them, at the same place. The question stands outside `copy`, so it holds no write.
+ */
+async function copyAsking<T extends object>(
+  mainWindow: BrowserWindow, copy: (leaveOut: boolean) => Promise<T>
+): Promise<T | { success: false; cancelled: true; error: string }> {
+  const saved = await copy(false);
+  const missing = (saved as { missing?: LostFile[] }).missing;
+  if (!missing || missing.length === 0) return saved;
+  const { response } = await dialog.showMessageBox(mainWindow, saveWithoutQuestion(missing));
+  return response === 0 ? copy(true) : { success: false, cancelled: true, error: 'Save As cancelled' };
+}
+
+const saveAsOptions = (replace: boolean, leaveOut: boolean): [{ replace?: true; leaveOut?: true }?] =>
+  (replace || leaveOut ? [{ ...(replace ? { replace } : {}), ...(leaveOut ? { leaveOut } : {}) }] : []);
+
 /** Save As from the question about unsaved changes: the same file window and the same copy. The caller holds the door. */
 export async function saveOpenProjectAs(mainWindow: BrowserWindow): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
   const uuid = getCurrentCoreProject()?.uuid;
   const picked = await pickCoreSaveAsTarget(mainWindow, () => uuid !== undefined && getCurrentCoreProject()?.uuid === uuid);
   if (!picked.ok) return picked.result;
   const { saveCoreProjectAs } = await import('../services/core-project-session');
-  return picked.replace ? saveCoreProjectAs(picked.target, { replace: true }) : saveCoreProjectAs(picked.target);
+  return copyAsking(mainWindow, async (leaveOut) => {
+    broadcastProjectLoadingState(mainWindow, true, true);
+    try {
+      return await saveCoreProjectAs(picked.target, ...saveAsOptions(picked.replace, leaveOut));
+    } finally {
+      broadcastProjectLoadingState(mainWindow, false);
+    }
+  });
 }
 
 /**
@@ -348,23 +374,23 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
             console.log(`[IPC] project:saveAs (new engine): ${picked.result.cancelled ? 'cancelled at the dialog' : `refused: ${picked.result.error}`}`);
             return picked.result;
           }
-          return await runExclusiveProjectTransition('save-as', projectId, async () => {
+          return await copyAsking(mainWindow, (leaveOut) => runExclusiveProjectTransition('save-as', projectId, async () => {
             if (!stillCurrent()) return saveAsProjectChanged;
-            switchHooks.broadcastLoadingState?.(true);
+            broadcastProjectLoadingState(mainWindow, true, true);
             try {
               const { saveCoreProjectAs } = await import('../services/core-project-session');
               if (!stillCurrent()) return saveAsProjectChanged;
-              const saved = picked.replace ? await saveCoreProjectAs(picked.target, { replace: true }) : await saveCoreProjectAs(picked.target);
+              const saved = await saveCoreProjectAs(picked.target, ...saveAsOptions(picked.replace, leaveOut));
               console.log(`[IPC] project:saveAs (new engine${picked.replace ? ', replace confirmed' : ''}) → ${saved.success ? `saved ${saved.filePath ?? picked.target}${saved.replaced ? ' (replaced the project there)' : ''}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
               return saved.success
                 ? { success: true, filePath: saved.filePath, documentPath: saved.filePath,
                     ...(saved.replaced ? { replaced: true } : {}),
                     ...(saved.bindingRevision && saved.projectId ? { projectId: saved.projectId, bindingRevision: saved.bindingRevision } : {}) }
-                : { success: false, error: saved.error };
+                : { success: false, error: saved.error, ...(saved.missing && !leaveOut ? { missing: saved.missing } : {}) };
             } finally {
-              switchHooks.broadcastLoadingState?.(false);
+              broadcastProjectLoadingState(mainWindow, false);
             }
-          });
+          }));
         } finally {
           saveAsPending = false;
           offMove();

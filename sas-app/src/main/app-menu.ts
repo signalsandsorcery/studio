@@ -163,11 +163,32 @@ function windowMenuWithoutCloseKey(): MenuItemConstructorOptions {
   };
 }
 
-/** The whole menu bar: the standard menus (as Electron's default), the app menu and the Edit menu ours. */
+/** `app:export-song`: the page opens the Arranger's Export with the song for the player ticked, or says why there is none. */
+function askForSongExport(window: BrowserWindow | null): void {
+  if (window && !window.isDestroyed()) window.webContents.send('app:export-song');
+  else void dialog.showMessageBox({ type: 'info', buttons: ['OK'], message: 'No song is open.', detail: `Open ${APP_DISPLAY_NAME}'s window and a project, then export its song.` });
+}
+
+/** The File menu: Electron's own, with the export before it. Never greyed out: chosen without a song, it says what is missing. */
+export function fileMenuTemplate(platform: NodeJS.Platform): MenuItemConstructorOptions {
+  return {
+    label: 'File',
+    submenu: [
+      {
+        label: 'Export Song for the Player…',
+        click: (_menuItem, window): void => askForSongExport(window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null),
+      },
+      { type: 'separator' },
+      platform === 'darwin' ? { role: 'close' } : { role: 'quit' },
+    ],
+  };
+}
+
+/** The whole menu bar: the standard menus (as Electron's default), the app menu, the File and the Edit menu ours. */
 export function appMenuTemplate(platform: NodeJS.Platform, send: Send, packaged = false): MenuItemConstructorOptions[] {
   return [
     ...(platform === 'darwin' ? [macAppMenuTemplate()] : []),
-    { role: 'fileMenu' },
+    fileMenuTemplate(platform),
     editMenuTemplate(send, platform),
     packaged ? viewMenuWithoutReloadKeys() : { role: 'viewMenu' },
     platform === 'darwin' ? { role: 'windowMenu' } : windowMenuWithoutCloseKey(),

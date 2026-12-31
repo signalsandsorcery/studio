@@ -2,6 +2,8 @@
  * One recording as the page holds it: 16-bit microphone blocks on the audio context's clock, cut into takes where the
  * loop wrapped. A cut names a frame, not a moment, so a late event or a slow page cannot move it.
  */
+import type { RecordingGap } from '../../shared/recording-gap';
+
 export interface MicrophoneBlock { frame: number; samples: Int16Array; peak: number }
 
 export interface Take {
@@ -15,6 +17,8 @@ export interface Take {
 }
 
 export class BrowserTakes {
+  /** Sound of the microphone that never arrived. What the loop played before the microphone was open is none. */
+  gap: RecordingGap | null = null;
   private blocks: Int16Array[] = [];
   private held = 0;
   private first: number | null = null;
@@ -30,13 +34,20 @@ export class BrowserTakes {
 
   add(block: MicrophoneBlock): void {
     // The first take begins where the loop did, though the microphone opened later: a take that Stop ends is placed there.
+    const opens = this.first === null;
     if (this.first === null) this.first = this.from = this.opening() ?? block.frame;
     const early = this.from + this.held - block.frame;
     if (early >= block.samples.length) return;
     if (early > 0) block = { ...block, frame: block.frame + early, samples: block.samples.subarray(early) };
     const gap = block.frame - (this.from + this.held);
     // Frames that never came are silence, so that everything after them keeps its place.
-    if (gap > 0) this.keep(new Int16Array(gap));
+    if (gap > 0) {
+      if (!opens) {
+        this.gap = this.gap ? { ...this.gap, lostFrames: this.gap.lostFrames + gap, lostCount: (this.gap.lostCount ?? 1) + 1 }
+          : { lostFrames: gap, lostAtFrame: this.from + this.held - this.first };
+      }
+      this.keep(new Int16Array(gap));
+    }
     this.keep(block.samples);
     this.flush();
   }

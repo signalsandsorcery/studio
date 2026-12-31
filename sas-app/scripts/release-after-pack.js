@@ -11,6 +11,14 @@ function assertPackagedNotices(resources) {
   }
 }
 
+/**
+ * Setting Electron's switches (package.json, electronFuses) changes a signed file, and macOS on Apple silicon ends a program
+ * whose signature does not fit. A release is signed after that; an app that nobody signs is signed locally by the builder.
+ */
+function signLocallyAfterFuses(packager) {
+  packager.config.electronFuses = { ...packager.config.electronFuses, resetAdHocDarwinSignature: true };
+}
+
 module.exports = async function (context) {
   await require('./fix-python-framework').default(context);
   if (context.electronPlatformName === 'linux') {
@@ -35,7 +43,9 @@ module.exports = async function (context) {
     return;
   }
   if (context.electronPlatformName !== 'darwin' || context.arch !== 3) throw new Error('Rust package requires macOS arm64');
-  if (!privateReleaseStep('rust-release-contract')) {
+  const publicSource = !privateReleaseStep('rust-release-contract');
+  if (publicSource || context.packager?.platformSpecificBuildOptions?.identity === null) signLocallyAfterFuses(context.packager);
+  if (publicSource) {
     assertPackagedNotices(path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources'));
     return; // public source: release-before-pack.js said that signing is skipped
   }

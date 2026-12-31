@@ -89,6 +89,37 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect(section).toContainText('No recorded takes are waiting.');
   });
 
+  test('the input stays open after a take while the panel is seen, and during a take in a hidden window; then it is closed, once', async ({ page, electronApp }, info) => {
+    await studio(page, electronApp, info.outputPath('store'));
+    const closed = async () => (await standIn(electronApp)).closed;
+    const record = async () => {
+      const before = await calls(electronApp, 'start');
+      await recorder(page).getByTestId('recorder-record-button').click();
+      await expect.poll(() => calls(electronApp, 'start')).toBe(before + 1);
+    };
+    await record();
+    await page.waitForTimeout(500);
+    await recorder(page).getByTestId('recorder-stop-button').click();
+    await expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+    await page.waitForTimeout(4_000);
+    expect(await closed(), 'the panel is seen').toBe(0);
+    await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, false), RECORDER);
+    await expect(recorder(page)).toHaveCount(0);
+    await expect.poll(closed, { timeout: 5_000 }).toBe(1);
+
+    await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER);
+    await openPanel(page, 'recorder');
+    await record();
+    const windows = (shown: boolean) => electronApp.evaluate(({ BrowserWindow }, on) => { for (const w of BrowserWindow.getAllWindows()) if (on) w.showInactive(); else w.hide(); }, shown);
+    await windows(false);
+    await expect.poll(() => page.evaluate(() => document.hidden)).toBe(true);
+    await page.waitForTimeout(4_000);
+    expect(await closed(), 'the take runs').toBe(1);
+    await tool(page, 'recording_stop', {});
+    await expect.poll(closed, { timeout: 6_000 }).toBe(2);
+    await windows(true);
+  });
+
   test('the second song of a session is recorded like the first', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     await reopen(page, sceneId); // in the same window: the panel stays as it was

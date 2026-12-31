@@ -84,7 +84,7 @@ export interface UseMasterMonitorOptions {
 }
 
 /** S-228: the window is visible (a hidden window polls nothing). */
-function useDocumentVisible(): boolean {
+export function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState<boolean>(typeof document === 'undefined' || !document.hidden);
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;

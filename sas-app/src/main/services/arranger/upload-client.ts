@@ -7,6 +7,7 @@
  * idempotent by manifest hash, so resume-after-network-loss is just calling
  * `beginPush` again with the same manifest.
  */
+import { jsonToSend } from '../../../shared/cut-text';
 import { clientAttributionHeaders } from './sync/client-attribution';
 import { parseArrangerLimit, type ArrangerLimitDetail } from './arranger-limit';
 import * as fs from 'fs/promises';
@@ -92,7 +93,7 @@ async function gatewayJson<T>(
     method,
     // S-199: the gateway calls say who calls (never the presigned blob PUTs: extra headers can break their signature).
     headers: { ...headers, ...clientAttributionHeaders(), 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : jsonToSend(body),
     signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
   });
   if (response.status === 401) {

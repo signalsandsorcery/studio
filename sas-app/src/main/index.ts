@@ -41,6 +41,7 @@ import { requestSingleInstanceLockAfterPathOverrides } from './startup-single-in
 import { userDataDisagreement } from './user-data-agreement';
 import { isServerMode, serverModeRequested } from './server-mode';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
+import { stayOnPage } from './stay-on-page';
 
 // S-242 (10-04): installed before ANY handler registers — a project-writing IPC handler waits out an in-flight
 // project open / create / bind (bounded), so no write lands in a half-switched state.
@@ -791,11 +792,8 @@ async function createWindow() {
     });
   }
 
-  // Open external links in the default browser
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  // Its own page stays; a web address opens in the browser.
+  stayOnPage(mainWindow.webContents, (address) => shell.openExternal(address));
 
   // On macOS, closing the window must NOT destroy the window or stop the audio
   // engine — the app stays resident in the dock (see 'window-all-closed'). The

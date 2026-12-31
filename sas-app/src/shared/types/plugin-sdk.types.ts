@@ -2672,6 +2672,20 @@ export interface PluginHost {
   getRecordingTargetInfo(): Promise<RecordingTargetInfo>;
 
   /**
+   * Opens the input for a recording that is about to start, and answers when it runs. Ask it first, start the scene when
+   * the answer is `active`, then call `startTrackRecording`: an input that opens after the scene misses its first moment.
+   * Not open within a second, or refused: `active` is false, `reason` says why in words for the musician, and nothing
+   * is left open.
+   *
+   * The input is the recording's from here on. If the recording will not start after all, call `stopTrackRecording`,
+   * which gives it back; a host also takes it back by itself after some seconds.
+   *
+   * Absent on an older host: start the scene, then `startTrackRecording`, as before.
+   * @since SDK 3.25.0
+   */
+  prepareTrackRecording?(deviceId?: string): Promise<RecordingInputReady>;
+
+  /**
    * Begin a recording session. Engine writes integer-PCM WAV chunks to
    * disk; one chunk per call to `markRecordingChunkBoundary`. Each
    * finalized chunk fires a `RecordingChunkFinalizedEvent` to
@@ -4131,7 +4145,6 @@ export interface RecordingTargetInfo {
   recordingCompatibilityReason?: string;
 }
 
-
 /**
  * Engine metronome / click-track state exposed to recording plugins.
  * @since SDK 3.26.0
@@ -4145,18 +4158,8 @@ export interface PluginMetronomeState {
   reason?: string;
 }
 
-/**
- * Engine metronome / click-track state exposed to recording plugins.
- * @since SDK 3.26.0
- */
-export interface PluginMetronomeState {
-  /** Whether the click track is currently enabled in the audio engine. False whenever `supported` is false. */
-  enabled: boolean;
-  /** Whether the active audio engine supports a metronome click. */
-  supported: boolean;
-  /** Human-readable explanation when `supported` is false. */
-  reason?: string;
-}
+/** The answer of `prepareTrackRecording`: the input runs, or why not, in words for the musician. @since SDK 3.25.0 */
+export type RecordingInputReady = { active: true } | { active: false; reason: string };
 
 /** A recording that ended by itself: `empty` when it left no file at all. `reason` is open: new ones may come. */
 export interface RecordingEndedEvent {

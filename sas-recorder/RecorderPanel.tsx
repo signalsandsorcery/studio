@@ -36,6 +36,7 @@ import {
   synthesizeCuePoints,
 } from '@signalsandsorcery/plugin-sdk';
 import { recordingStatusText, useElapsed } from './recordingStatus';
+import { useShown } from './useShown';
 
 interface Take {
   /** Engine track ID (PluginTrackHandle.id). */
@@ -228,20 +229,22 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     return () => { last = -1; stop(); };
   }, [host, activeSceneId]);
 
-  // Phase 8.10 — poll the engine input level at ~30Hz to drive the
-  // panel-local meter + scrolling waveform. We can't share the
-  // AudioRoutingContext loop from a plugin (plugin-scoped, no
-  // renderer-context dependency), so the recorder polls separately.
-  // The cost is one extra IPC call per ~33ms — cheap.
+  // The engine's input level, for the meter and the scrolling waveform: asked for only while the meter is on the screen,
+  // about 30 times a second while the input is open and twice a second otherwise. The panel cannot share the app's own
+  // loop for it (a plugin sees its host only). The engine keeps a clip until it is cleared, so none is missed meanwhile.
+  const meter = useShown();
   useEffect(() => {
+    if (!meter.shown) return undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const tick = async (): Promise<void> => {
       if (stopped) return;
+      let active = false;
       try {
         const level = await host.getRecordingInputLevel();
         if (!stopped) {
+          active = level.active;
           setMeterActive(level.active);
           setMeterLevelDb(level.active ? level.peakDb : -120);
           if (level.clipped) setMeterClipped(true);
@@ -250,7 +253,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         // Engine may not be up yet; just retry next tick.
       }
       if (!stopped) {
-        timer = setTimeout(tick, 33);
+        timer = setTimeout(tick, active ? 33 : 500);
       }
     };
     tick();
@@ -259,7 +262,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [host]);
+  }, [host, meter.shown]);
 
   const handleClearClip = useCallback(async (): Promise<void> => {
     try {
@@ -513,28 +516,63 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   }), [host, endPreview]);
   useEffect(() => () => void endPreview(), [activeSceneId, endPreview]);
 
+  // Record was pressed, and the input is not open yet.
+  const [opening, setOpening] = useState(false);
+  const pressed = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
+
   /**
-   * Record click. Starts loop-a scene playback first (so the rapper has
-   * a backing loop AND the recorder gets onDeckBoundary events for
-   * sample-aligned chunk slicing), then arms recording. Always
-   * restarts loop-a from sample 0 — that's what makes chunk 0 line up
-   * with loop position 0, which the offset math in
-   * handleSessionFinalized depends on. The bottom transport's play
-   * button updates automatically via the deck-state engine event.
+   * Record: the input first, then the scene from where it stands, then the take. An input that opened after the scene
+   * would miss still more of it: the take begins a moment after the scene as it is. Without an input the scene does not start, and without the scene there is no take. An older
+   * host cannot open the input alone: there the scene starts, and the take after it.
    */
-  const handleRecordClick = useCallback(async (): Promise<void> => {
-    if (!activeSceneId) return;
+  const record = useCallback(async (sceneId: string): Promise<void> => {
     setError(null);
-    recorded.current = { projectId: projectOf(host), sceneId: activeSceneId, target: targetInfo };
+    recorded.current = { projectId: projectOf(host), sceneId, target: targetInfo };
     // The input would record the take that is being listened to.
     await endPreview();
-    try {
-      await host.deckPlay('loop-a', activeSceneId, 'scene');
-    } catch (err) {
+    const prepared = host.prepareTrackRecording !== undefined;
+    const giveBack = (): Promise<unknown> => host.stopTrackRecording().catch((err) => console.warn('[RecorderPanel] the input was not given back:', err));
+    if (host.prepareTrackRecording) {
+      setOpening(true);
+      const ready = await host.prepareTrackRecording()
+        .catch((err: unknown) => ({ active: false as const, reason: err instanceof Error ? err.message : String(err) }));
+      setOpening(false);
+      if (!ready.active) {
+        setError(`Recording did not work: ${ready.reason}`);
+        return;
+      }
+      // Meanwhile the panel was closed, or another scene opened: nobody waits for this take.
+      if (gone.current || host.getActiveSceneId() !== sceneId) {
+        await giveBack();
+        return;
+      }
+    }
+    const played = await host.deckPlay('loop-a', sceneId, 'scene').catch((err: unknown) => {
       console.warn('[RecorderPanel] failed to start scene playback:', err);
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    });
+    if (prepared && played?.success === false) {
+      await giveBack();
+      setError(`Recording did not work: the scene did not start. ${played.error ?? ''}`.trim());
+      return;
     }
     await recorder.start('');
-  }, [activeSceneId, targetInfo, recorder, host, endPreview]);
+  }, [targetInfo, recorder, host, endPreview]);
+
+  const handleRecordClick = useCallback(async (): Promise<void> => {
+    if (!activeSceneId || pressed.current) return;
+    pressed.current = true;
+    try {
+      await record(activeSceneId);
+    } finally {
+      pressed.current = false;
+    }
+  }, [activeSceneId, record]);
 
   /**
    * Stop click. Stops loop-a IMMEDIATELY (fire-and-forget) so audio
@@ -780,6 +818,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             recordingStatusText(elapsedMs)
           ) : recorder.state === 'stopping' ? (
             'Finalizing takes…'
+          ) : opening ? (
+            'Opening the input…'
           ) : (
             'Ready to record'
           )}
@@ -836,16 +876,17 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         </div>
       )}
 
-      {/* Phase 8.10 — live level meter (always visible while panel is
-          mounted, animates whenever the engine has the device open). */}
+      {/* Live level meter: moves whenever the engine has the input open. */}
       {!noPlatformInput && (
-        <LevelMeter
-          peakDb={meterLevelDb}
-          active={meterActive}
-          clipped={meterClipped}
-          onClearClip={handleClearClip}
-          data-testid="recorder-live-meter"
-        />
+        <div ref={meter.ref}>
+          <LevelMeter
+            peakDb={meterLevelDb}
+            active={meterActive}
+            clipped={meterClipped}
+            onClearClip={handleClearClip}
+            data-testid="recorder-live-meter"
+          />
+        </div>
       )}
 
       {/* Phase 8.10 — scrolling waveform during recording. The wave
@@ -951,9 +992,9 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         </div>
       )}
 
-      {(recorder.error ?? error) && (
+      {(error ?? recorder.error) && (
         <div className="text-[10px] text-sas-danger" data-testid="recorder-error">
-          {recorder.error ? `Recording did not work: ${recorder.error}` : error}
+          {error ?? `Recording did not work: ${recorder.error}`}
         </div>
       )}
     </div>

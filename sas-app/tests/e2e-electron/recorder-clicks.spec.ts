@@ -12,7 +12,7 @@ import { allow, compose, panel, readWav, recordTheEngine, tool, type Studio } fr
  */
 
 const RECORDER = '@signalsandsorcery/recorder', SYNTH = '@signalsandsorcery/synth-generator', RATE = 48_000, LATE = 4_800;
-type Api = Studio & { electronAPI: { audioDevice: { setRecordingLatencyOffset(frames: number): Promise<unknown> } } };
+type Api = Studio & { electronAPI: { audioDevice: { setRecordingLatencyOffset(frames: number): Promise<unknown>; stopInputMonitoring(): Promise<unknown> } } };
 interface Click { ms: number; peak: number }
 
 /** One bar of 4/4 at 120: a click on every beat, the first three times as loud as the others. */
@@ -52,6 +52,117 @@ async function clicks(page: Page, track: string, output: string): Promise<Click[
  */
 const NEAR = 512 / 48;
 
+/** A scene whose one track plays a click on every beat. Answers the scene and that track. */
+async function clicking(page: Page, fileFor: (name: string) => string, bars = 1): Promise<{ sceneId: string; id: string }> {
+  await recordTheEngine(page);
+  const { sceneId } = await compose(page, fileFor, []);
+  await tool(page, 'scene_set_bars', { sceneId, barLength: bars });
+  const file = fileFor('clicks.wav');
+  writeFileSync(file, bar());
+  const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'clicks', role: 'lead' }) as { id: string };
+  await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name: 'clicks', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+  // Play from the middle of a held note starts its sample again, so in a longer scene each beat has a short note of its own.
+  const notes = bars === 1 ? [{ pitch: 60, startBeat: 0, durationBeats: 4, velocity: 127 }]
+    : Array.from({ length: bars * 4 }, (_, beat) => ({ pitch: 60, startBeat: beat, durationBeats: 0.02, velocity: 127 }));
+  await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes });
+  return { sceneId, id };
+}
+
+/**
+ * The input hears the engine without any delay here, so a take that begins some frames after the scene lacks just those.
+ * The take's offset is where it begins; that this is true is seen by its clicks, which lie on the song's own.
+ *
+ * Measured on 25 December 2026: 7,168 frames (149 ms), nearly all of it from the call that starts the take. The scene is
+ * started first, because a take that begins before it is not told its place. So a sound on the very first beat is lost.
+ */
+const LOST_AT_MOST = RATE / 5;
+test.describe('The first beat of a take', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(170_000);
+  test.beforeAll(() => { process.env.SAS_ENGINE_SIMULATED_INPUT = '0'; });
+  test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; });
+  const isOpen = async (page: Page, sceneId: string) => (await panel(page, RECORDER, sceneId, 'getRecordingInputLevel') as { active: boolean }).active;
+  const close = async (page: Page, sceneId: string) => {
+    await page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.stopInputMonitoring());
+    await expect.poll(() => isOpen(page, sceneId)).toBe(false);
+  };
+  const middle = (all: number[]) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)]!;
+
+  /** Records for a second and a bit, from where the scene stands. Answers the new track, and how many frames after the scene it begins. */
+  async function take(page: Page, sceneId: string): Promise<{ id: string; missing: number }> {
+    const recorder = page.getByTestId('recorder-panel');
+    const tracks = async () => (await panel(page, RECORDER, sceneId, 'getPluginTracks') as { id: string }[]).map(track => track.id);
+    const before = await tracks();
+    // Stop leaves the scene where it is, and Record goes on from there.
+    const { position } = await panel(page, RECORDER, sceneId, 'getTransportState') as { position: number };
+    await recorder.getByTestId('recorder-record-button').click();
+    await expect(recorder.getByTestId('recorder-status')).toContainText('Recording');
+    await page.waitForTimeout(1_200);
+    await recorder.getByTestId('recorder-stop-button').click();
+    await expect(recorder.getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+    await expect.poll(async () => (await tracks()).length).toBe(before.length + 1);
+    const id = (await tracks()).find(one => !before.includes(one))!;
+    await tool(page, 'dsl_track_mute', { trackId: id, mute: false });
+    return { id, missing: Number(await panel(page, RECORDER, sceneId, 'getAudioOffsetSamples', id)) - Math.round(position * RATE) };
+  }
+
+  test('how much of it is missing, from a closed and from an open input', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
+    // Long enough that no take comes to the loop's end.
+    const { sceneId, id } = await clicking(page, name => info.outputPath(name), 16);
+    await openPanel(page, 'recorder');
+    const song = await clicks(page, id, info.outputPath('song.wav'));
+    expect(song).toHaveLength(64);
+    const missing: Record<string, number[]> = { closed: [], open: [] };
+    for (let round = 0; round < 5; round++) {
+      for (const input of ['closed', 'open']) {
+        // The panel is seen, so the take before has left the input open.
+        if (input === 'closed') await close(page, sceneId);
+        else expect(await isOpen(page, sceneId)).toBe(true);
+        const made = await take(page, sceneId);
+        const heard = await clicks(page, made.id, info.outputPath(`${input}-${round}.wav`));
+        const off = heard.map(({ ms }) => Math.min(...song.map(own => Math.abs(own.ms - ms))));
+        console.log(`MEASURED ${input} input: ${made.missing} frames are missing, ${heard.length} clicks lie ${off.map(ms => ms.toFixed(3)).join(', ')} ms off`);
+        expect(heard.length, 'clicks on the take').toBeGreaterThanOrEqual(2);
+        expect(Math.max(...off), 'what is there lies at its place, in ms').toBeLessThanOrEqual(NEAR);
+        missing[input]!.push(made.missing);
+      }
+    }
+    for (const [input, all] of Object.entries(missing)) console.log(`MEASURED ${input} input, frames missing: ${all.join(', ')}; middle ${middle(all)} (${(middle(all) / 48).toFixed(1)} ms)`);
+    expect(Math.max(...Object.values(missing).flat()), 'no worse than it is known to be').toBeLessThan(LOST_AT_MOST);
+  });
+
+  test('a sound on the first beat is on the take', async ({ page, electronApp }, info) => {
+    test.fail(true, 'Known: a take begins up to a fifth of a second after its scene. When this passes, take this line away.');
+    await allow(electronApp);
+    const { sceneId } = await clicking(page, name => info.outputPath(name), 2);
+    await openPanel(page, 'recorder');
+    const { id, missing } = await take(page, sceneId);
+    const heard = await clicks(page, id, info.outputPath('take.wav'));
+    console.log(`MEASURED first take: ${missing} frames are missing, its first click is at ${heard[0]?.ms.toFixed(1)} ms`);
+    expect(heard[0]!.ms).toBeLessThan(NEAR);
+  });
+
+  test('how long the input takes to open', async ({ page }, info) => {
+    const { sceneId } = await clicking(page, name => info.outputPath(name));
+    await openPanel(page, 'recorder');
+    const took: Record<string, number[]> = { closed: [], open: [] };
+    for (let round = 0; round < 10; round++) {
+      for (const input of ['closed', 'open']) {
+        const { answer, ms } = await page.evaluate(async ([plugin, scene]) => {
+          const { invoke } = (window as unknown as Studio).electronAPI.pluginHost, from = performance.now();
+          return { answer: await invoke(plugin!, 'prepareTrackRecording', [], scene!), ms: performance.now() - from };
+        }, [RECORDER, sceneId]);
+        expect(answer).toEqual({ active: true });
+        took[input]!.push(ms);
+      }
+      await close(page, sceneId);
+    }
+    for (const [input, all] of Object.entries(took)) console.log(`MEASURED ${input} input, ms until it is open: ${all.map(ms => ms.toFixed(0)).join(', ')}; middle ${middle(all).toFixed(0)}`);
+    expect(Math.max(...Object.values(took).flat())).toBeLessThan(1000);
+  });
+});
+
 for (const rate of [48_000, 44_100]) {
   test.describe(`Takes of a click, from an input at ${rate} Hz`, () => {
     test.skip(!isolated, 'Dedicated isolated native runner required');
@@ -63,14 +174,7 @@ for (const rate of [48_000, 44_100]) {
 
     test('every take of a recording lies on the song it was played to', async ({ page, electronApp }, info) => {
       await allow(electronApp);
-      await recordTheEngine(page);
-      const { sceneId } = await compose(page, name => info.outputPath(name), []);
-      await tool(page, 'scene_set_bars', { sceneId, barLength: 1 });
-      const file = info.outputPath('clicks.wav');
-      writeFileSync(file, bar());
-      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'clicks', role: 'lead' }) as { id: string };
-      await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name: 'clicks', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
-      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 4, velocity: 127 }] });
+      const { sceneId, id } = await clicking(page, name => info.outputPath(name));
       await page.evaluate(frames => (window as unknown as Api).electronAPI.audioDevice.setRecordingLatencyOffset(frames), LATE * rate / RATE); // counted in the input's own frames
 
       await openPanel(page, 'recorder');

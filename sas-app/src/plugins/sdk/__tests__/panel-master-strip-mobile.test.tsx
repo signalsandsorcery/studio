@@ -53,7 +53,7 @@ describe('PanelMasterStrip mobile collapse/expand', () => {
         }}
         levels={{ leftDb: -6, rightDb: -9, clipped: false }}
         sidechain={{ engaged: true, amount: 0.4, presetId: 'classic', source: 'kicks', length: 'preset', kickTrackCount: 1, kickOnsetCount: 4 }}
-        motion={{ engaged: true, amount: 0.25, rateQn: 0.5, shape: 'sine', target: 'filter', patternQn: [] }}
+        motion={{ engaged: true, amount: 0.25, rateQn: 0.5, shape: 'sine', target: 'filter', mode: 'lfo', filter: 'lp', patternQn: [], phase01: 0, baseHz: 18000, depthOct: 5, resonance01: 0, sweepFromHz: 200, sweepToHz: 18000, sweepCurve: 'exp' }}
         onSidechainAmountChange={jest.fn()}
         onSidechainPresetChange={jest.fn()}
         onMotionAmountChange={jest.fn()}

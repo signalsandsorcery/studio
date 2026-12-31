@@ -285,6 +285,7 @@ describe('PendingTakesPanel', () => {
       fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
     });
     expect(screen.getByTestId('pending-takes-refusal').textContent).toContain(message);
+    expect(screen.getByTestId('pending-takes-save-as').textContent).toBe('Save As…');
     if (!retryable) {
       expect(screen.queryByTestId('pending-takes-add-again')).toBeNull();
       return;
@@ -295,6 +296,38 @@ describe('PendingTakesPanel', () => {
     });
     const same = ['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }];
     expect(calls().filter(([name]) => name === 'recording_attach')).toEqual([same, same]);
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+  });
+
+  it('a project that takes no more changes: Save As… is the button, and not Try again', async () => {
+    answers.recording_attach = () => ({ success: false, message: 'It is kept.', error: 'READ_ONLY', remediation: { retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Save As…');
+    const asked = jest.fn();
+    window.addEventListener('project:save-as-shortcut', asked, { once: true });
+    fireEvent.click(screen.getByTestId('pending-takes-save-as'));
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('a take of another project is added here too when the musician says so, and not before', async () => {
+    answers.recording_attach = (p) => (p.crossProject ? ok({ clipId: 'c-9' }) : { success: false, message: 'Recorded in another project.', error: 'ATTACH_OTHER_PROJECT', remediation: { retryable: false } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('Recorded in another project.Add it here too');
+    const { trackId } = calls().find(([name]) => name === 'recording_attach')![1] as { trackId: string };
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-takes-add-again'));
+    });
+    expect(calls().filter(([name]) => name === 'recording_attach').map(([, params]) => params)).toEqual([
+      { sessionId: SID, chunkIndex: 2, trackId }, { sessionId: SID, chunkIndex: 2, trackId, crossProject: true },
+    ]);
     expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
   });
 
@@ -325,19 +358,29 @@ describe('PendingTakesPanel', () => {
     // Not even a list that can not be read just now hides them.
     answers.recording_sessions = () => ({ success: false, message: 'busy', error: 'X' });
     await changed();
-    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try again');
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('It is kept.Try againSave As…');
     answers.recording_sessions = (p) => (p.sessionId ? ok({ sid: SID, state: 'stopped', chunks: [{ chunkIndex: 2, attached: true, trackName: 'Pad' }] }) : real(p));
     await changed();
     expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
     delete w.electronAPI.events;
   });
 
-  it('a project that can only be read says so without its path', async () => {
+  it('a project that Studio itself knows takes no more changes: the same words and Save As…, without its path', async () => {
     answers.recording_attach = () => ({ success: false, message: "'recording_attach' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
     await mounted();
     fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
     await act(async () => {
       fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toBe('The take could not be added, because this project takes no more changes. It is kept under "Recorded takes". Save As… keeps everything in a copy, and the take can be added there.Save As…');
+  });
+
+  it('a take that is not thrown away because the project can only be read says so without its path', async () => {
+    answers.recording_session_retire = () => ({ success: false, message: "'recording_session_retire' refused by the project: The project is read-only: a write failed: rename /a/b.part -> /a/c", error: 'read_only_project' });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
     });
     expect(screen.getByTestId('pending-takes-refusal').textContent).toMatch(/^This project can only be read just now, so nothing was changed\. [^/]+$/);
   });

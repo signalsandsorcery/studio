@@ -1,7 +1,7 @@
 # The Signals & Sorcery headless server, as a systemd user unit (installed disabled).
 #   systemctl --user enable --now signals-and-sorcery    # start it, and at each login
 #   loginctl enable-linger "$USER"                        # keep it running without a login session
-# Agents on this machine reach it with this user's token (sas-cli reads it from the API door); from another machine,
+# Agents on this machine reach it with this user's token (sas reads it from the API door); from another machine,
 # through an SSH tunnel to its loopback port. Consent stays the app's policy (SAS_HEADLESS_CONSENT, set below if wanted).
 [Unit]
 Description=Signals & Sorcery headless server

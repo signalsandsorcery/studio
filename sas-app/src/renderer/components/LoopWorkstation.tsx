@@ -2443,7 +2443,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const cp = scene.chord_progression;
         const sceneHasContract = !!(scene.genre || scene.contract_prompt) && !!(cp?.chords?.length);
         if (!sceneHasContract) {
-          const targetPid = projectId || serviceRef.current?.currentProject?.id;
+          const targetPid = projectId || serviceRef.current?.getProject()?.id;
           // Extra delay for new-project event — re-check when timer fires so we never yank the user
           // out of Drums/Synths after they already generated chords or manually chose a stage tab.
           setTimeout(() => {

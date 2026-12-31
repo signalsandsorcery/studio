@@ -93,16 +93,15 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
     // S-563: the core's engine notices (an audio output refused, memory, recording recovery, ...) may arrive before the
     // core project session listens: held for it (it tells each once).
     const noticeKind: unknown = event.params?.kind;
-    if ((event.eventName === 'recording.chunkFinalized' && event.params?.interrupted) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
-      void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper')])
-        .then(([r, t]) => {
-          const notice = r.recordingCutNotice(event);
-          if (notice) t.showToast(notice);
+    if ((event.eventName === 'recording.chunkFinalized' && (event.params?.interrupted || event.params?.lostFrames)) || (event.eventName === 'projectNotice' && noticeKind === 'takeEndedEmpty')) {
+      void Promise.all([import('./services/recording-cut-notice'), import('./toast-helper'), import('./services/core-recording-store')])
+        .then(([r, t, s]) => {
+          for (const notice of [r.recordingCutNotice(event), r.recordingGapNotice(event, s.passesOf)]) if (notice) t.showToast(notice);
         })
         .catch(() => undefined);
     }
     if (event.eventName === 'projectNotice' && noticeKind === 'deviceLost') {
-      void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onLost()).catch(() => undefined);
+      void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onLost(event.params?.reason)).catch(() => undefined);
     }
     if (event.eventName === 'projectNotice' && event.params && typeof noticeKind === 'string') {
       const notice = { ...event.params, kind: noticeKind };
@@ -132,6 +131,13 @@ function setupEngineEventForwarding(mainWindow: BrowserWindow): void {
       // S-374: likewise the scene cards' meter stream — scene-level-stream relays it as `scene:levels`
       // with DB scene ids; the raw engine ids would be spam the renderer can't use.
       if (event.eventName === 'sceneLevels') {
+        return;
+      }
+
+      // The window follows the system's default output. After a device was taken away in the middle of a song it must not.
+      if (event.eventName === 'systemDefaultDeviceChanged') {
+        const follow = (): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, event.params); };
+        void import('./services/output-loss-follow').then((m) => m.outputLossFollow().onDefaultChanged(follow)).catch(follow);
         return;
       }
 

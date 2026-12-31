@@ -375,6 +375,7 @@ describe('S-563: every core notice kind has words or a reason', () => {
     expect(engineNoticeBanner({ ...FAKE.deviceRefused, device: 'MOTU M2', reason: 'hogged' })?.message).toMatch(/^The new engine can't use the audio output "MOTU M2" \(another app has exclusive use of it\)/);
     expect(engineNoticeBanner(FAKE.deviceLost)?.message).toMatch(/^The audio output "BuiltInSpeakerDevice" was changed by another app/);
     expect(engineNoticeBanner({ ...FAKE.deviceLost, reason: 'notAlive' })?.message).toMatch(/stopped working or was disconnected/);
+    expect(engineNoticeBanner({ ...FAKE.deviceLost, reason: 'headphonesUnplugged' })).toMatchObject({ severity: 'warning', title: 'Headphones unplugged' });
   });
 
   it('recording recovery names the file and the length', () => {

@@ -31,7 +31,7 @@ describe('missing Audio Unit notices across platforms', () => {
         [],
         { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'notInScanRecord' },
         names('au', false),
-      ),
+      )!,
     );
     expect(issue.banner.title).toBe('Plugin missing');
     expect(issue.banner.message).toContain('is a macOS Audio Unit and cannot run on');
@@ -48,7 +48,7 @@ describe('missing Audio Unit notices across platforms', () => {
         [],
         { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'notInScanRecord' },
         names('au', true),
-      ),
+      )!,
     );
     expect(issue.banner.message).toContain('its track is silent');
     expect(issue.row?.message).toContain('this track is silent');
@@ -61,7 +61,7 @@ describe('missing Audio Unit notices across platforms', () => {
         [],
         { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'notInScanRecord' },
         names('au', false),
-      ),
+      )!,
     );
     expect(auMac.banner.message).toContain('Install it and start Studio again to bring it back.');
 
@@ -70,7 +70,7 @@ describe('missing Audio Unit notices across platforms', () => {
         [],
         { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'notInScanRecord' },
         names('vst3', false),
-      ),
+      )!,
     );
     expect(vstWin.banner.message).toContain('Install it and start Studio again to bring it back.');
   });

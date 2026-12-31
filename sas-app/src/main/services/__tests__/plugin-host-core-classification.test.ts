@@ -216,7 +216,7 @@ describe('recording READ slice host classifications', () => {
     }
     expect(classifyHostMethodForCore('clearRecordingInputClipIndicator').core).toBe('route');
     // S-903 (review MED-1): the input level meter is refused in the preview too
-    for (const method of ['startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
+    for (const method of ['prepareTrackRecording', 'startTrackRecording', 'stopTrackRecording', 'markRecordingChunkBoundary', 'getRecordingInputLevel']) {
       expect(classifyHostMethodForCore(method).core).toBe('unsupported');
     }
   });

@@ -5,9 +5,10 @@ import { ConnectionManager } from '../connection-manager';
 
 type EngineEvent = { eventName: string; params?: Record<string, unknown> };
 const mockListeners: Array<(event: EngineEvent) => void> = [];
-const mockOnLost = jest.fn(async () => true);
+const mockOnLost = jest.fn(async (_reason?: unknown) => true);
+const mockOnDefaultChanged = jest.fn(async (_follow: () => void) => undefined);
 
-jest.mock('../services/output-loss-follow', () => ({ outputLossFollow: () => ({ onLost: mockOnLost }) }));
+jest.mock('../services/output-loss-follow', () => ({ outputLossFollow: () => ({ onLost: mockOnLost, onDefaultChanged: mockOnDefaultChanged }) }));
 jest.mock('../services/analytics', () => new Proxy({}, { get: () => jest.fn() }));
 jest.mock('electron', () => ({
   ipcMain: { handle: jest.fn(), on: jest.fn(), removeHandler: jest.fn() },
@@ -42,5 +43,13 @@ it('a lost output starts one try to go on; no other word from the engine does', 
 
   tell({ eventName: 'projectNotice', params: { kind: 'deviceLost', device: 'Speakers', reason: 'died' } });
   await settle();
-  expect(mockOnLost).toHaveBeenCalledTimes(1);
+  expect(mockOnLost.mock.calls).toEqual([['died']]);
+
+  // The window hears of a moved default only through the same place.
+  const channel = 'engine:systemDefaultDeviceChanged';
+  tell({ eventName: 'systemDefaultDeviceChanged', params: { deviceName: 'Speakers', isCurrent: false } });
+  await settle();
+  expect(send).not.toHaveBeenCalledWith(channel, expect.anything());
+  mockOnDefaultChanged.mock.calls[0][0]();
+  expect(send).toHaveBeenCalledWith(channel, { deviceName: 'Speakers', isCurrent: false });
 });

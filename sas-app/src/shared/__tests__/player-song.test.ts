@@ -102,7 +102,7 @@ interface Manifest {
   song: { scenes: Record<string, { asset: string; bpm: number; lengthTicks: number; displayName: string }>; arrangement: { instance: string; scene: string }[] };
   edits: {
     treatments: { from: End; to: End; overlapAsset: string; sourceTrim: [number, number]; destinationTrim: [number, number] }[];
-    artistStay: { localFrames: [number, number]; assetId: string; assetSha256: string; label: string };
+    artistStay: { localFrames: [number, number]; assetId: string; assetSha256: string; label: string; maxAdditionalPasses: number };
   };
 }
 

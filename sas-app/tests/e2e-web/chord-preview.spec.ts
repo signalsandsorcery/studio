@@ -19,15 +19,18 @@ for (const trailingSlash of [false, true]) {
     await page.addInitScript(() => {
       const taps: AnalyserNode[] = [];
       const connect = AudioNode.prototype.connect;
-      AudioNode.prototype.connect = function (destination: AudioNode | AudioParam, ...args: number[]) {
+      AudioNode.prototype.connect = function (this: AudioNode, destination: AudioNode | AudioParam, ...args: number[]) {
         if (destination instanceof AudioDestinationNode) {
           const tap = (this.context as AudioContext).createAnalyser();
-          connect.call(this, tap);
+          Reflect.apply(connect, this, [tap]);
           taps.push(tap);
         }
         return Reflect.apply(connect, this, [destination, ...args]);
       } as typeof connect;
-      Object.assign(window, { previewPeak: () => Math.max(0, ...taps.map(tap => {
+      const drawn = { count: 0 };
+      const oscillator = BaseAudioContext.prototype.createOscillator;
+      BaseAudioContext.prototype.createOscillator = function () { drawn.count += 1; return oscillator.call(this); };
+      Object.assign(window, { drawn, previewPeak: () => Math.max(0, ...taps.map(tap => {
         const samples = new Float32Array(tap.fftSize);
         tap.getFloatTimeDomainData(samples);
         return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
@@ -67,6 +70,7 @@ for (const trailingSlash of [false, true]) {
       await expect(preview).toHaveAccessibleName('Play chord preview');
       await expect.poll(peak).toBeLessThan(0.0001);
     }
+    expect(await page.evaluate(() => (window as unknown as { drawn: { count: number } }).drawn.count), 'the engine plays it, no oscillator of the browser').toBe(0);
     await errors.assertClean();
     await page.close();
   });

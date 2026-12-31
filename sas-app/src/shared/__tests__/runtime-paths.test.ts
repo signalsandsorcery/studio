@@ -1,10 +1,9 @@
 /**
  * @jest-environment node
  *
- * The app writes its discovery files (api.json, mcp.json) where every reader looks: `data/runtime-paths.json` is held
- * byte for byte by sas-cli (`src/__tests__/data/runtime-paths.json`, checked there against its `runtimeDirsUnder`);
- * this suite compares the two copies byte for byte (so CI, which runs sas-app's jest, enforces the pair) and checks the
- * app's three implementations (shared/paths, the bundled `sas` CLI, the goal runner) against every case. Also the
+ * The app writes its discovery files (api.json, mcp.json) where every reader looks: this suite checks the
+ * app's three implementations (shared/paths, the bundled `sas` CLI, the goal runner) against every case of
+ * `data/runtime-paths.json`. Also the
  * Linux logs folder and the app's XDG folders.
  */
 import * as crypto from 'crypto';
@@ -14,8 +13,6 @@ import { describe, expect, it } from '@jest/globals';
 import { logsDirUnder, runtimeDirUnder, runtimeDirsUnder } from '../paths';
 import { runtimeDirsUnder as cliRuntimeDirsUnder } from '../../../cli/door';
 import { runtimeDirsUnder as runnerRuntimeDirsUnder } from '../../../errantry-tests-pi/goal-runner/door';
-// sas-cli's own copy, so sas-app CI (which runs this suite, not sas-cli's) checks it too.
-import { runtimeDirsUnder as sasCliRuntimeDirsUnder } from '../../../../sas-cli/src/config';
 import { appDirsUnder, isInsideSasFolder, userDataDirUnder } from '../../main/services/core-render-cache';
 import { diagLogRoot } from '../../main/services/diagnostics/diag-common';
 
@@ -25,20 +22,15 @@ const slash = (p: string): string => p.replace(/\\/g, '/');
 interface Case { os: NodeJS.Platform; home: string; env: Record<string, string>; runtimeDirs: string[] }
 
 const FILE = path.join(__dirname, 'data', 'runtime-paths.json');
-const PINNED_SHA256 = '45edeeb841bfd8ae5836a2c07395b681689b53dcf5a410e4f45dccfa42a4f85b';
-const CLI_COPY = path.join(__dirname, '..', '..', '..', '..', 'sas-cli', 'src', '__tests__', 'data', 'runtime-paths.json');
+const PINNED_SHA256 = '47b9fef54ebefd1d6c3303a9c4f5131b0516d42c63b6db39f02144db5af09825';
 
 describe('the discovery folder, as the CLI reads it', () => {
   const bytes = fs.readFileSync(FILE);
   const doc = JSON.parse(bytes.toString('utf8')) as { schema: string; cases: Case[] };
 
-  it('holds the vectors the CLI holds (pinned on both sides)', () => {
+  it('holds the vectors the CLI holds (pinned)', () => {
     expect(crypto.createHash('sha256').update(bytes).digest('hex')).toBe(PINNED_SHA256);
     expect(doc.schema).toBe('sas-runtime-paths/2');
-  });
-
-  it('is byte for byte the copy sas-cli tests against', () => {
-    expect(fs.readFileSync(CLI_COPY).equals(bytes)).toBe(true);
   });
 
   it.each(doc.cases.map(c => [`${c.os} ${JSON.stringify(c.env)}`, c] as const))('%s', (_name: string, c: Case) => {
@@ -46,7 +38,6 @@ describe('the discovery folder, as the CLI reads it', () => {
     expect(runtimeDirUnder(c.home, c.os, c.env)).toBe(c.runtimeDirs[0]);
     expect(cliRuntimeDirsUnder(c.home, c.os, c.env)).toEqual(c.runtimeDirs);
     expect(runnerRuntimeDirsUnder(c.home, c.os, c.env)).toEqual(c.runtimeDirs);
-    expect(sasCliRuntimeDirsUnder(c.home, c.os, c.env)).toEqual(c.runtimeDirs);
   });
 });
 

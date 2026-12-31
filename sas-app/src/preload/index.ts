@@ -309,6 +309,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     native: (command: string): Promise<boolean> => ipcRenderer.invoke('app:edit-native', command),
   },
 
+  // The File menu's export of the song for the player.
+  fileMenu: {
+    onExportSong: (callback: () => void): (() => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on('app:export-song', listener);
+      return (): void => {
+        ipcRenderer.removeListener('app:export-song', listener);
+      };
+    },
+  },
+
   // S-390: the visible command layer — the renderer's catalogue and its answers to main's CommandGateway.
   uiCommands: {
     postCatalogue: (post: UiCataloguePost): Promise<unknown> => ipcRenderer.invoke('ui:catalogue', post),
@@ -1640,8 +1651,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('engine:graphReady', handler);
     },
     /** Subscribe to project loading state changes (for spinner overlay) */
-    onProjectLoadingState: (callback: (data: { loading: boolean }) => void) => {
-      const handler = (_: unknown, data: { loading: boolean }) => callback(data);
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => {
+      const handler = (_: unknown, data: { loading: boolean; saving?: true }) => callback(data);
       ipcRenderer.on('project:loadingState', handler);
       return () => ipcRenderer.removeListener('project:loadingState', handler);
     }
@@ -2338,6 +2349,8 @@ export interface ElectronAPI {
     maximize: () => Promise<void>;
     close: () => Promise<void>;
   };
+  /** The File menu asks for the export of the song for the player. */
+  fileMenu: { onExportSong: (callback: () => void) => () => void };
   /** The Edit menu (S-099): its commands, and the standard editing fallback. */
   editMenu: {
     onCommand: (callback: (command: string) => void) => () => void;
@@ -3046,7 +3059,7 @@ export interface ElectronAPI {
     onPlaybackStalled: (callback: (data: { deckId: string; reason: string }) => void) => () => void;
     onProjectLoaded: (callback: (state: import('../main/services/engine-state-manager').EngineState) => void) => () => void;
     onGraphReady: (callback: (data: { graphReady: boolean }) => void) => () => void;
-    onProjectLoadingState: (callback: (data: { loading: boolean }) => void) => () => void;
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true }) => void) => () => void;
   };
   setup: {
     linuxSurgeSetup?: boolean;

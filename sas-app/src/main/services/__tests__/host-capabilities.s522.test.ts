@@ -66,7 +66,7 @@ describe('the snapshot', () => {
     // S-903 (LOW-2): the preview's recording methods are refused in every state, so listed in every kind
     const recording = previewRefusedHostMethods();
     // The stock folder packs' install and the import wizard for the user's own packs run in every state: files only
-    expect(recording).toEqual(['getRecordingInputLevel', 'markRecordingChunkBoundary', 'startTrackRecording', 'stopTrackRecording']);
+    expect(recording).toEqual(['getRecordingInputLevel', 'markRecordingChunkBoundary', 'prepareTrackRecording', 'startTrackRecording', 'stopTrackRecording']);
     const reasons = Object.fromEntries(recording.map((m) => [m, RECORDING_PREVIEW_MESSAGE]));
     expect(currentHostCapabilities()).toEqual({ projectKind: 'none', unsupported: recording, reasons, revision: 1 });
     bound = true;

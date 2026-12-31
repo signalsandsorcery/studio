@@ -21,12 +21,14 @@ import * as http from 'http';
 import * as url from 'url';
 import * as crypto from 'crypto';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isWebAddress } from '../../shared/web-address';
 
 // Electron is require()d inline (scoped-data.ts convention): this module is
 // reached from plugin-host-impl's import graph, and several host suites mock
 // `fs` without mocking `electron` — a top-level electron import explodes in
 // their environment before any test runs.
 function openExternal(targetUrl: string): Promise<void> {
+  if (!isWebAddress(targetUrl)) return Promise.reject(new Error('Only a web address can be opened.'));
   const { shell } = require('electron') as typeof import('electron');
   return shell.openExternal(targetUrl);
 }

@@ -71,6 +71,18 @@ beforeEach(() => {
 const book = (kept: ReturnType<typeof disk>, { request }: ReturnType<typeof service>, signedIn = true) => new TransitionBook({
   store: kept.store, request, signedIn: async () => signedIn, song: async () => ({ ok: true, data: { ...song, sound } }),
 });
+
+it('a project that comes back to a place it had is read anew: elsewhere it may have got more', async () => {
+  const kept = disk();
+  const index = jest.fn(kept.store.index);
+  const one = book({ ...kept, store: { ...kept.store, index } }, service());
+  for (const place of ['E', 'E', 'F', 'E']) {
+    song = { ...song, place };
+    await one.list();
+  }
+  expect(index.mock.calls.map(([place]) => place)).toEqual(['E', 'F', 'E']);
+});
+
 const pairsOf = (changes: unknown): TransitionPair[] => (changes as { pairs: TransitionPair[] }).pairs;
 
 describe('the ways between the scenes', () => {
@@ -175,6 +187,24 @@ describe('by command', () => {
     expect(kept.files.size).toBe(2);
     expect(heard).toHaveBeenCalledTimes(2);
   });
+
+  it('those whose scenes have changed are made again in their own kind and length, only when their number is said, and the older ones stay', async () => {
+    const answers = service();
+    const calls = book(disk(), answers);
+    const run = (params: Record<string, unknown>) => runTransitionCall(calls, 'generate_transition_options', params);
+    await run({ pair: 'v>d', type: 'riser', bars: 1 });
+    await run({ pair: 'd>b' });
+    expect(await run({ changed: true, count: 1 })).toMatchObject({ success: true, message: expect.stringContaining('Nothing was made.'), changes: { made: [] } });
+    song.scenes = song.scenes.map((scene) => (scene.id === 'v' ? { ...scene, content: `${JSON.stringify(scene.content)} louder` } : scene));
+    expect(await run({ changed: true })).toMatchObject({ success: false, error: 'count_needed', message: expect.stringContaining('1 would be made again: Verse to Drop.'), changes: { wouldMake: 1 } });
+    expect(await run({ changed: true, count: 1, bars: 4 })).toMatchObject({ success: false, error: 'validation_failed' });
+    expect(await run({ changed: true, missing: true, count: 1 })).toMatchObject({ success: false, error: 'validation_failed' });
+    expect(answers.asked).toHaveLength(2);
+    const [pair] = pairsOf((await run({ changed: true, count: 1 })).changes);
+    expect(answers.asked.slice(2).map(({ type, bars }) => [type, bars.gap])).toEqual([['riser', 1]]);
+    expect(pair).toMatchObject({ chosen: pair.made[1].id, made: [{ changed: true }, { type: 'riser', bars: 1 }] });
+    expect(await run({ changed: true, count: 1 })).toMatchObject({ success: true, changes: { made: [] } });
+  }, 60_000);
 
   it('the third one fails: the first two stay, and the answer says so', async () => {
     const calls = book(disk(), service([undefined, undefined, 429]));

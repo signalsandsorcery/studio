@@ -1,5 +1,6 @@
 /** A scene as a file on Web: which tracks it holds, and its level. The sound itself is tests/e2e-web/scene-export.spec.ts. */
 import { decodeSamples, parseWavHeader } from '../../../shared/audio/loop-wav';
+import levels from '../../../shared/__tests__/data/scene-level-cases.json';
 import { exportedTracks, exportSceneFile, sceneWav } from '../browserSceneExport';
 
 const track = (id: string, altGroupId?: string, altGroupOrder?: number, muted = false) => ({ id, altGroupId, altGroupOrder, muted });
@@ -34,6 +35,21 @@ describe('the level of the file', () => {
     const click = new Float32Array(48000);
     click[100] = 0.5;
     expect(read(sceneWav(click, click, 0)).peak).toBeCloseTo(10 ** (-0.3 / 20), 4);
+  });
+  it.each(levels.cases)('is as loud as its own peak allows, and nothing is cut: $name', ({ notes, gainDb, peakDb }) => {
+    const sound = new Float32Array(levels.frames);
+    for (const note of notes) {
+      for (let i = 0; i < note.frames; i += 1) sound[note.start + i] += note.amplitude * Math.sin((2 * Math.PI * (i + 0.5)) / 48);
+    }
+    const wav = sceneWav(sound, sound, 0);
+    expect(Math.abs(20 * Math.log10(read(wav).peak) - peakDb)).toBeLessThan(levels.toleranceDb);
+    // Every sample is lifted by the same amount: a top that is cut off would be lower than the rest says.
+    const fmt = parseWavHeader(wav);
+    const samples = decodeSamples(wav.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize), fmt);
+    const gain = 10 ** (gainDb / 20);
+    let apart = 0;
+    for (let i = 0; i < sound.length; i += 1) apart = Math.max(apart, Math.abs(samples[i * 2] - sound[i] * gain));
+    expect(apart).toBeLessThan(0.006);
   });
   it('refuses a sound that is no number', () => {
     expect(() => sceneWav(Float32Array.of(NaN), Float32Array.of(0), 0)).toThrow('could not be worked out');

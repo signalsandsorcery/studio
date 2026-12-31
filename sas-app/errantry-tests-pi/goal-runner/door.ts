@@ -122,7 +122,7 @@ export interface Door {
 export const RUNNER_USER_AGENT = 'sas-goal-runner/1';
 
 // ---------------------------------------------------------------------------
-// Token discovery (same precedence as sas-app/cli/door.ts and sas-cli/src/config.ts)
+// Token discovery (same precedence as sas-app/cli/door.ts)
 // ---------------------------------------------------------------------------
 
 type DiscoveryEnv = Readonly<Record<string, string | undefined>>;

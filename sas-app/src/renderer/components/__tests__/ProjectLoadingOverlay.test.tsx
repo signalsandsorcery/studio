@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { ProjectLoadingOverlay } from '../ProjectLoadingOverlay';
 
 describe('ProjectLoadingOverlay', () => {
@@ -8,6 +8,9 @@ describe('ProjectLoadingOverlay', () => {
 
     expect(screen.getByTestId('project-loading-overlay')).toBeTruthy();
     expect(screen.getByText('Loading project...')).toBeTruthy();
+    cleanup();
+    render(<ProjectLoadingOverlay visible={true} saving />);
+    expect(screen.getByText(/^Saving the project in its new place\./)).toBeTruthy();
   });
 
   it('does not render when visible is false', () => {

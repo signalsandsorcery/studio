@@ -8,6 +8,7 @@ import {
   readAudioRoutingConfig,
 } from '../services/audio-routing-service';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
+import { outputLossFollow } from '../services/output-loss-follow';
 import { followBlockedByPick, forgetPickedOutputDevice, readPickedOutputDevice } from '../services/output-device-choice';
 
 /**
@@ -97,6 +98,7 @@ export function registerAudioRoutingHandlers(): void {
         return { success: false, error };
       }
 
+      outputLossFollow().chosen(result.data.deviceName);
       // D-825: following the default: any picked device is forgotten (its launch flag with it).
       if ((await readPickedOutputDevice()) !== null) await forgetPickedOutputDevice();
       if (result.data.switched) {

@@ -262,6 +262,23 @@ describe('#233 item 10: save warnings reach API and MCP callers unchanged (D-499
     expect(JSON.stringify(again)).not.toContain('pass replace=true');
   });
 
+  it('project_save_as with files gone: named in changes, saved without them only on leaveOut=true, and said', async () => {
+    const missing = [{ file: 'audio/a.wav', scene: 'Verse', track: 'Keys', clip: 'c1' }];
+    mockSaveAs.mockReset();
+    mockSaveAs.mockResolvedValueOnce({ success: false, errorCode: 'SAVE_AS_SOUNDS_MISSING', error: 'Nothing was saved: 1 file …', missing });
+    const refused = await run('project_save_as', { outputPath: '/m/Song' });
+    expect(refused).toMatchObject({ success: false, error: 'SAVE_AS_SOUNDS_MISSING', changes: { missing } });
+    expect(JSON.stringify(refused)).toContain('leaveOut=true');
+    expect(await run('project_save_as', { outputPath: '/m/Song', leaveOut: 'yes' })).toMatchObject({ success: false, error: 'invalid_leave_out' });
+    expect(mockSaveAs).toHaveBeenCalledTimes(1);
+    mockSaveAs.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', filePath: '/m/Song.sasproject', fromSession: true, leftOut: missing });
+    const saved = await run('project_save_as', { outputPath: '/m/Song', leaveOut: true });
+    expect(mockSaveAs.mock.calls[1]).toEqual([path.resolve('/m/Song.sasproject'), { leaveOut: true }]);
+    expect(saved).toMatchObject({ success: true, changes: { fromSession: true, leftOut: missing }, message: expect.stringContaining('Left out, because the files are gone: an audio clip on "Keys"') });
+    mockSaveAs.mockResolvedValueOnce({ success: false, errorCode: 'FILE_HELD', error: 'Nothing was saved: another program …', retryable: true });
+    expect(await run('project_save_as', { outputPath: '/m/Song' })).toMatchObject({ remediation: { retryable: true } });
+  });
+
   it('project_save and project_save_as carry the warnings in changes and say them in the message', async () => {
     mockSave.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/A.sasproject', warnings: [PENDING] });
     const s = await run('project_save');

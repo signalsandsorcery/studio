@@ -23,6 +23,9 @@ import { recordingOffMessage, storeRecordingLabInRenderer } from './RecordingPre
 import { runTool } from '../utils/run-tool';
 import { plainError } from '../../shared/plain-error';
 
+/** The page opens the input for its meter; whoever sees the system's microphone light finds the reason here. */
+export const INPUT_OPEN_FOR_LEVEL = 'Your input is open while its level is shown here. Nothing is recorded.';
+
 export function AudioRoutingPanel(): JSX.Element {
   const {
     config,
@@ -363,6 +366,9 @@ export function AudioRoutingPanel(): JSX.Element {
               </span>
             )}
           </div>
+          {config.inputDeviceId && (
+            <span className="buffer-hint" data-testid="audio-routing-input-open">{INPUT_OPEN_FOR_LEVEL}</span>
+          )}
         </div>
       </div>
 

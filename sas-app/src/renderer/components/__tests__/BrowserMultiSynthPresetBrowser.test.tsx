@@ -211,7 +211,6 @@ describe('BrowserWebSynthPresetPicker multi-synth & CRUD browser + OpenSourceNot
   it('does not let installDesktopPresetPrefsBridge overwrite browser __sasPresetPrefs when __isBrowserShim is true', () => {
     useWasmInstrumentManifestForTests(SIMULACRUM_INSTRUMENT_ID, {
       schemaVersion: 1,
-      instrument: SIMULACRUM_INSTRUMENT_ID,
       presets: [
         { id: 'sim_fav1', name: 'Warm Sub', category: 'Basses', role: 'bass' },
       ],

@@ -178,6 +178,7 @@ export type {
   AudioInputDevice,
   RecordingTargetInfo,
   PluginMetronomeState,
+  RecordingInputReady,
   RecordingChunkFinalizedEvent,
   RecordingEndedEvent,
   // Drum sampler (since SDK 1.2.0)

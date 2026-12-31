@@ -1,6 +1,6 @@
 {
   "schema": "sas-runtime-paths/2",
-  "about": "Where the app writes its discovery files (api.json, mcp.json: runtimeDirs[0]) and where readers look, in order (runtimeDirs), per OS. sas-app (shared/paths, cli/door.ts, errantry-tests-pi/goal-runner/door.ts) and sas-cli (config.ts) must produce every case; sas-app and sas-cli hold this file byte for byte.",
+  "about": "Where the app writes its discovery files (api.json, mcp.json: runtimeDirs[0]) and where readers look, in order (runtimeDirs), per OS. sas-app (shared/paths, cli/door.ts, errantry-tests-pi/goal-runner/door.ts) must produce every case.",
   "cases": [
     { "os": "darwin", "home": "/Users/u", "env": {}, "runtimeDirs": ["/Users/u/.signals-and-sorcery"] },
     { "os": "darwin", "home": "/Users/u", "env": { "XDG_RUNTIME_DIR": "/run/user/501" }, "runtimeDirs": ["/Users/u/.signals-and-sorcery"] },

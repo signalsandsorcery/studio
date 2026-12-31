@@ -1,4 +1,6 @@
 /** Publish… in the Arranger: what is sent to the music site, the Transitions tab, the link, the list of songs, and Take down. Both services are this test's own. */
+import { writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { readSong, spoiled } from '../e2e-electron/player-file';
@@ -74,6 +76,8 @@ test('song-publish: the song goes to the music site for people with the link, an
 
   expect(seen.songs).toHaveLength(1);
   expect(seen.songs[0].headers).toMatchObject({ 'content-type': 'application/vnd.sasplay', 'x-song-title': 'Night Drive', 'x-song-visibility': 'unlisted' });
+  // To be played in the player afterwards, sample for sample.
+  if (process.env.SAS_KEEP_SONG) writeFileSync(path.join(process.env.SAS_KEEP_SONG, 'web.sasplay'), seen.songs[0].bytes);
   const { manifest, files } = readSong(seen.songs[0].bytes);
   const scenes = Object.values(manifest.song.scenes);
   expect(scenes.length).toBeGreaterThanOrEqual(3);

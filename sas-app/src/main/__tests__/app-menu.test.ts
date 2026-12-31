@@ -24,6 +24,7 @@ const setAbout = jest.fn();
 jest.mock('electron', () => {
   class BrowserWindow {
     static getFocusedWindow = (): unknown => focused;
+    static getAllWindows = (): unknown[] => [];
     destroyed = false;
     webContents = { send: jest.fn() };
     isDestroyed(): boolean {
@@ -166,8 +167,8 @@ describe('the macOS app menu (D-769: the display name, never app.name)', () => {
 describe('the menu bar', () => {
   it("keeps Electron's standard menus around ours (the app menu on macOS only)", () => {
     const roles = (t: MenuItemConstructorOptions[]): string[] => t.map((m) => String(m.role ?? m.label));
-    expect(roles(appMenuTemplate('darwin', jest.fn()))).toEqual(['Signals & Sorcery Studio', 'fileMenu', 'Edit', 'viewMenu', 'windowMenu']);
-    expect(roles(appMenuTemplate('win32', jest.fn()))).toEqual(['fileMenu', 'Edit', 'viewMenu', 'Window']);
+    expect(roles(appMenuTemplate('darwin', jest.fn()))).toEqual(['Signals & Sorcery Studio', 'File', 'Edit', 'viewMenu', 'windowMenu']);
+    expect(roles(appMenuTemplate('win32', jest.fn()))).toEqual(['File', 'Edit', 'viewMenu', 'Window']);
   });
 
   it('the shipped app reloads its page from the menu only, and off the Mac no key closes the window (which quits)', () => {
@@ -194,6 +195,22 @@ describe('the menu bar', () => {
     expect(page.reload).toHaveBeenCalledTimes(3);
     expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(3);
     expect(window.close).toHaveBeenCalledTimes(2);
+  });
+
+  it("File keeps Electron's own item, and exports the song for the player from the window it was chosen in", () => {
+    for (const [platform, role] of [['darwin', 'close'], ['win32', 'quit'], ['linux', 'quit']] as const) {
+      const [song, , own] = items(appMenuTemplate(platform, jest.fn()).find((m) => m.label === 'File')!);
+      expect(own).toEqual({ role });
+      expect(song).toMatchObject({ label: 'Export Song for the Player…' });
+      expect(song).not.toHaveProperty('enabled');
+      const choose = (window: unknown): void => (song.click as (a: unknown, b: unknown) => void)(null, window);
+      const window = newWindow();
+      choose(window);
+      expect(window.webContents.send).toHaveBeenCalledWith('app:export-song');
+      prompt.mockClear();
+      choose(undefined);
+      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ message: 'No song is open.' }));
+    }
   });
 
   it('installAppMenu sets the About panel options and the application menu', () => {

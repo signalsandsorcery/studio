@@ -477,7 +477,7 @@ export function duplicateScene(
   if (newSceneId && Object.hasOwn(state.scenes, base)) return { success: false, error: 'Scene already exists' };
   let copyId = base;
   while (Object.hasOwn(state.scenes, copyId)) copyId = newBrowserEntityId();
-  const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
+  const dupName = src?.name ? cutText(`${src.name} (Copy)`, 80) : undefined;
   const bars = src?.bars ?? 4;
   const timeSignature = src?.timeSignature ?? '4/4';
   state.scenes[copyId] = {

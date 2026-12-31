@@ -37,7 +37,7 @@ const eventCallbacks: {
     deck: EngineDeckState;
   }> | null;
   projectLoaded: EventCallback<EngineState> | null;
-  projectLoadingState: EventCallback<{ loading: boolean }> | null;
+  projectLoadingState: EventCallback<{ loading: boolean; saving?: true }> | null;
 } = {
   stateChanged: null,
   trackStateChanged: null,
@@ -101,7 +101,7 @@ const mockElectronAPI = {
       eventCallbacks.projectLoaded = callback;
       return jest.fn();
     }),
-    onProjectLoadingState: jest.fn((callback: EventCallback<{ loading: boolean }>) => {
+    onProjectLoadingState: jest.fn((callback: EventCallback<{ loading: boolean; saving?: true }>) => {
       eventCallbacks.projectLoadingState = callback;
       return jest.fn();
     }),
@@ -858,6 +858,19 @@ describe('EngineContext', () => {
       });
 
       expect(result.current.projectLoading).toBe(false);
+
+      // A Save As from a slow drive takes minutes, and nothing can be changed meanwhile: it stays until the end is said.
+      act(() => {
+        eventCallbacks.projectLoadingState!({ loading: true, saving: true });
+      });
+      act(() => {
+        jest.advanceTimersByTime(10 * 60_000);
+      });
+      expect([result.current.projectLoading, result.current.projectSaving]).toEqual([true, true]);
+      act(() => {
+        eventCallbacks.projectLoadingState!({ loading: false });
+      });
+      expect([result.current.projectLoading, result.current.projectSaving]).toEqual([false, false]);
 
       jest.useRealTimers();
     });

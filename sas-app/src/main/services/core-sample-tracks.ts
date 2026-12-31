@@ -22,6 +22,7 @@
  * never run on a core project (plugin-host-core-classification.ts routes these methods here).
  */
 
+import { cutText } from '../../shared/cut-text';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
@@ -566,10 +567,10 @@ const createSampleTrack: CoreHostingHandler = async (call, args): Promise<Plugin
   const record: CoreSampleRecord = fit
     ? {
         sampleId: fit.sourceId,
-        filename: sample.filename.slice(0, FILENAME_MAX),
+        filename: cutText(sample.filename, FILENAME_MAX),
         ...(fit.bars !== undefined && fit.bpm !== undefined ? { fit: { bars: fit.bars, bpm: fit.bpm } } : {}),
       }
-    : { sampleId: sample.id, filename: sample.filename.slice(0, FILENAME_MAX) };
+    : { sampleId: sample.id, filename: cutText(sample.filename, FILENAME_MAX) };
   const release = kit.reserveCreate(call, scene);
   try {
     return await kit.hostingWrite(call, 'createSampleTrack', args, async (): Promise<PluginTrackHandle> => {
@@ -594,7 +595,7 @@ const createSampleTrack: CoreHostingHandler = async (call, args): Promise<Plugin
               soloed: false,
               chain: [],
               audioClips: [],
-              meta: { [OWNER_KEY]: call.pluginId, [SAMPLE_KEY]: { ...record, filename: record.filename || name.slice(0, FILENAME_MAX) } },
+              meta: { [OWNER_KEY]: call.pluginId, [SAMPLE_KEY]: { ...record, filename: record.filename || cutText(name, FILENAME_MAX) } },
             },
             clip: { notes: [] },
           },

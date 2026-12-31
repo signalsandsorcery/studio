@@ -339,7 +339,7 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
     });
   });
 
-  test('the drive with the song is pulled out: the window asks before another project opens or Studio quits, `sas quit` refuses, and Save As keeps the change', async ({ page, electronApp }, info) => {
+  test('the drive with the song is pulled out: the window asks before another project opens or Studio quits, `sas quit` refuses, and with the drive back the change is saved by itself', async ({ page, electronApp }, info) => {
     const { sceneId, ids: [id], project } = await newSong(page);
     await onSmallDisk(info, async (disk, { pull, plug }) => {
       const song = path.join(disk, `Song${EXT}`);
@@ -371,13 +371,11 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
       expect((await asked(electronApp))![1]).toBe('Save As did not work | Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again. | OK');
       expect(existsSync(kept)).toBe(false);
       plug();
-      await press(electronApp, 'Save As…');
-      expect(await askToOpen(page, project)).toMatchObject({ success: true });
+      await expect(page.getByText(/Your last change is still here, but not saved\./), 'nobody pressed Save').toHaveCount(0, { timeout: 30_000 });
       await press(electronApp);
-      await open(page, `core:${kept}`);
-      expect(await takeOf(page, sceneId, id!), 'the copy has the change').toBe(1);
+      await open(page, project);
       await open(page, `core:${song}`);
-      expect(await takeOf(page, sceneId, id!), 'the drive has all that was saved before').toBe(0);
+      expect(await takeOf(page, sceneId, id!), 'the change is on the drive').toBe(1);
       expect(await asked(electronApp), 'nothing is asked when all is saved').toEqual([]);
       await open(page, project); // let go of the disk
     });

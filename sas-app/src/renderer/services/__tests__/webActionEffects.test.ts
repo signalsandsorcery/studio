@@ -80,6 +80,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['recorder-panel', 'recorder panel: turned on in Settings it records takes that are heard, and are listed after a reload @web', [
     'pluginHost:deckPlay', 'pluginHost:deckStop', 'pluginManager.setEnabled',
   ]],
+  ['recorder-panel', 'recorder panel: the scene waits for the microphone, and does not start without one @web', [
+    'pluginHost:prepareTrackRecording',
+  ]],
   ['volume-curve', 'volume curve: a fade is heard in every loop, one bad point changes nothing, it undoes and is saved @web', [
     'pluginHost:setTrackVolumeAutomation',
   ]],

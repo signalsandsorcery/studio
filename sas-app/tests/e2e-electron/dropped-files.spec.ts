@@ -6,12 +6,30 @@ import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { compose, PARTS, tone, tool } from './tones';
 
-/** Real files let go over Studio, as Finder does it. */
+type Heard = { heard: string[] };
+
+/** Real files let go over Studio, as Finder does it. The page writes down, in milliseconds, what it heard of it and when the notice came and went. */
 async function letGo(page: Page, files: string[], at: { x: number; y: number }): Promise<void> {
+  await page.evaluate(() => {
+    const start = performance.now(), heard: string[] = (window as unknown as Heard).heard = [];
+    const note = (what: string): void => { heard.push(`${what} ${Math.round(performance.now() - start)}`); };
+    for (const what of ['dragenter', 'dragover', 'dragleave', 'drop']) window.addEventListener(what, () => note(what), { capture: true, once: true });
+    let shown = false;
+    const watch = new MutationObserver(() => {
+      const now = document.body.textContent!.includes('Files cannot be dropped here');
+      if (now === shown) return;
+      shown = now;
+      note(now ? 'notice shown' : 'notice gone');
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => watch.disconnect(), 70_000);
+    Object.assign(window, { letGoReturned: () => note('test goes on') });
+  });
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files, dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
   await cdp.detach();
+  await page.evaluate(() => (window as unknown as { letGoReturned(): void }).letGoReturned());
 }
 
 test.describe('Files dropped on Studio in a disposable desktop profile', () => {
@@ -32,7 +50,9 @@ test.describe('Files dropped on Studio in a disposable desktop profile', () => {
     const over = async (what: string, files: string[], target: ReturnType<Page['locator']>) => {
       const { x, y, width, height } = await box(target);
       await letGo(page, files, { x: x + width / 2, y: y + Math.min(height / 2, 60) });
-      await expect(words.first(), what).toBeVisible();
+      await expect(words.first(), what).toBeVisible().catch(async (error: Error) => {
+        throw new Error(`${error.message}\nThe page heard: ${await page.evaluate(() => (window as unknown as Heard).heard.join(', '))}`);
+      });
       await expect(words.first()).toContainText('"From disk" in the Loops panel');
       await words.first().locator('..').getByRole('button', { name: 'Close' }).click();
       await expect(words, `${what}: told once`).toHaveCount(0);

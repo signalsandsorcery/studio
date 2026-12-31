@@ -14,7 +14,7 @@ const mockEngine: { sent: Array<{ method: string; params: Record<string, unknown
   answer: () => ({ ok: true, data: {} }),
 };
 const mockStore = { attach: [] as unknown[][], live: null as string | null };
-let mockStop: { sessionId?: string; count?: number; durationMs: number; confirmedChunk?: { projectId: string; index: number } };
+let mockStop: { sessionId?: string; count?: number; durationMs: number; confirmedChunk?: { projectId: string; index: number }; more?: object };
 jest.mock('../../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
     getEngineSampleRate: async () => ({ ok: true, data: { sampleRate: 48_000 } }),
@@ -30,8 +30,9 @@ jest.mock('../../../services/core-recording-store', () => ({
   liveStoreSession: () => mockStore.live,
   storeTakeTiming: () => null,
   startStoreTake: async () => ({ ok: true, data: { sessionId: 'a'.repeat(32) } }),
+  passesOf: (id: string) => (id === mockStop.sessionId ? [1, 2].map((number) => ({ number, start: (number - 1) * 480_000, end: number * 480_000 })) : []),
   stopStoreTake: async () => ({ ok: true, sessionId: mockStop.sessionId, confirmedChunk: mockStop.confirmedChunk,
-    data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: mockStop.count, durationMs: mockStop.durationMs } }),
+    data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: mockStop.count, durationMs: mockStop.durationMs, ...mockStop.more } }),
   attachStoreChunk: async (...a: unknown[]) => {
     mockStore.attach.push(a);
     return { ok: true, clipId: 'c-1' };
@@ -147,6 +148,18 @@ describe('the handlers', () => {
     expect(Date.now() - began).toBeLessThan(2000);
     expect(r).toMatchObject({ success: true, changes: { sessionId: SID, chunks: 3, durationMs: 3000, finished: true } });
     expect(r.nextSteps?.[1]?.mcp).toEqual({ tool: 'recording_attach', args: { sessionId: SID, chunkIndex: 3 } });
+  });
+
+  it('recording_stop says what is missing in the take, with the numbers; nothing when nothing is', async () => {
+    setCurrentCoreProject(coreState());
+    mockEngine.answer = () => taken('stopped', { lastChunkIndex: 1, timing: { frames: 960_000 } });
+    mockStop = { sessionId: SID, count: 1, durationMs: 20_000, more: { sampleRate: 48_000 } };
+    const whole = await H.recording_stop!({});
+    expect([whole.message.includes('missing'), Object.keys(whole.changes ?? {}).filter(key => key.startsWith('lost'))]).toEqual([false, []]);
+    mockStop.more = { sampleRate: 48_000, lostFrames: 14_400, lostAtFrame: 599_000, lostCount: 2 };
+    const r = await H.recording_stop!({});
+    expect(r).toMatchObject({ success: true, changes: { lostFrames: 14_400, lostAtFrame: 599_000, lostCount: 2 } });
+    expect(r.message).toContain('0.3 s of this recording are missing in 2 places, the first in its take 2 at 0:02. There is silence in their place.');
   });
 
   it('recording_stop says so when the take is not written in time, and how to ask again', async () => {

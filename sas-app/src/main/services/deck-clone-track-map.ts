@@ -9,6 +9,7 @@
  * bound another project's row. Ambiguous names (two source tracks with one name) are left unmapped, never
  * first-match-wins.
  */
+import { cutText } from '../../shared/cut-text';
 import type Database from 'better-sqlite3';
 
 /** Engine track list names are reported at most this long (bridge-interface `name`). */
@@ -38,7 +39,7 @@ export interface EngineTrackRef {
 }
 
 function nameKey(name: string): string {
-  return name.slice(0, ENGINE_NAME_MAX);
+  return cutText(name, ENGINE_NAME_MAX);
 }
 
 /**

@@ -2,8 +2,8 @@
  * Run tools (chat-to-DAW M0, S-392): open, close and read RUNS — spans of the intent log bound to one goal.
  *
  * One registry path for every door: `/api/v1/runs` (HTTP) executes these tools, `sas runs start|end|get|list`
- * (sas-cli, generated from `cli.command`) and `sas run_start …` (the in-tree CLI) reach them through `/execute`. An
- * agent binds its later calls to a run with the `X-SAS-Run-Id` header (`SAS_RUN_ID` in both CLIs); the recorder
+ * (by its words, from `cli.command`) and `sas run_start …` (by its name) reach them through `/execute`. An
+ * agent binds its later calls to a run with the `X-SAS-Run-Id` header (`SAS_RUN_ID` for the `sas` command); the recorder
  * marks those intents and events `attributed` in the run's timeline. All four are deferred (reachable through
  * `tool_search`), so the default agent surfaces are unchanged.
  */

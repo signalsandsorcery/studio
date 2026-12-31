@@ -34,6 +34,10 @@ export async function exerciseTrackOrder(page: Page, host: OrderHost) {
 
   await openPanel(page, 'synths');
   const row = page.getByTestId('sdk-track-row-wrapper');
+  // Playwright scrolls to each end of a drag by itself, to the second one with the button already down: the grip is then no
+  // longer where the press was, and Chrome begins no drag. So both rows are in view before the press.
+  await row.nth(2).scrollIntoViewIfNeeded();
+  await row.nth(0).scrollIntoViewIfNeeded();
   const seen = await watchDrag(page);
   await row.nth(2).getByTestId('sdk-drag-handle').dragTo(row.nth(0));
   await expect.poll(shown, `the dragged row is first; the page saw: ${await seen()}`).toEqual(['Three', 'One', 'Two']);

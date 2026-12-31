@@ -10,6 +10,7 @@
  * (no encryption, or on Linux Electron's `basic_text` backend, a fixed key used when no keyring answers), the user is
  * told once, after the first such store, how to enable a keyring; every such store is also logged.
  */
+import { LatestOnly } from './latest-only';
 import { appSettings, readPluginMap, type SettingsHandle } from './plugin-settings-handle';
 
 export const PLUGIN_SECRETS_KEY = 'pluginSecrets';
@@ -22,32 +23,33 @@ interface StoredSecret {
 }
 
 export interface SecretCrypto {
-  available(): boolean;
+  available(): Promise<boolean>;
   /** Whether what `encrypt` produces is protected by the OS (a keychain / keyring), not a fixed key. */
-  protectedByOs(): boolean;
-  encrypt(plain: string): Buffer;
-  decrypt(cipher: Buffer): string;
+  protectedByOs(): Promise<boolean>;
+  encrypt(plain: string): Promise<Buffer>;
+  /** `shouldReEncrypt`: the keychain has a newer key for it. */
+  decrypt(cipher: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 function electronCrypto(): SecretCrypto {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { safeStorage } = require('electron') as typeof import('electron');
-    const available = (): boolean => safeStorage.isEncryptionAvailable();
+    const available = (): Promise<boolean> => safeStorage.isAsyncEncryptionAvailable();
     return {
       available,
-      protectedByOs: (): boolean => {
-        if (!available()) return false;
+      protectedByOs: async (): Promise<boolean> => {
+        if (!(await available())) return false;
         if (process.platform !== 'linux') return true;
         // Linux: with no keyring answering, Electron encrypts with a fixed password ('basic_text').
         const backend = safeStorage.getSelectedStorageBackend();
         return backend !== 'basic_text' && backend !== 'unknown';
       },
-      encrypt: (plain: string): Buffer => safeStorage.encryptString(plain),
-      decrypt: (cipher: Buffer): string => safeStorage.decryptString(cipher),
+      encrypt: (plain: string): Promise<Buffer> => safeStorage.encryptStringAsync(plain),
+      decrypt: (cipher: Buffer) => safeStorage.decryptStringAsync(cipher),
     };
   } catch {
-    return { available: (): boolean => false, protectedByOs: (): boolean => false, encrypt: (): Buffer => Buffer.alloc(0), decrypt: (): string => '' };
+    return { available: async () => false, protectedByOs: async () => false, encrypt: async () => Buffer.alloc(0), decrypt: async () => ({ result: '', shouldReEncrypt: false }) };
   }
 }
 
@@ -63,6 +65,9 @@ function write(settings: SettingsHandle, pluginId: string, secrets: Record<strin
   else all[pluginId] = secrets;
   settings.set(PLUGIN_SECRETS_KEY, all);
 }
+
+const latest = new LatestOnly();
+const turnOf = (pluginId: string, key: string): string => JSON.stringify([pluginId, key]);
 
 export type UnprotectedNotice = (title: string, message: string) => void;
 
@@ -107,46 +112,57 @@ function tellUnprotectedOnce(settings: SettingsHandle, tell: UnprotectedNotice):
  * Keep `value` under `key` for `pluginId` (throws if the settings store cannot be written). Where the OS does not
  * protect it, the user is told once (D-872).
  */
-export function storePluginSecret(
+export async function storePluginSecret(
   pluginId: string,
   key: string,
   value: string,
   settings: SettingsHandle = appSettings(),
   crypto: SecretCrypto = electronCrypto(),
   tell: UnprotectedNotice = toastUnprotected
-): void {
+): Promise<void> {
+  const isLatest = latest.take(turnOf(pluginId, key));
   let stored: StoredSecret;
   try {
-    stored = crypto.available()
-      ? { value: crypto.encrypt(value).toString('base64'), method: 'safeStorage' }
+    stored = (await crypto.available())
+      ? { value: (await crypto.encrypt(value)).toString('base64'), method: 'safeStorage' }
       : { value: Buffer.from(value).toString('base64'), method: 'base64' };
   } catch {
     stored = { value: Buffer.from(value).toString('base64'), method: 'base64' };
   }
+  if (!isLatest()) return; // stored anew or deleted before the keychain was through
   write(settings, pluginId, { ...pluginSecrets(settings, pluginId), [key]: stored });
   let protectedByOs = false;
   try {
-    protectedByOs = stored.method === 'safeStorage' && crypto.protectedByOs();
+    protectedByOs = stored.method === 'safeStorage' && (await crypto.protectedByOs());
   } catch {
     protectedByOs = false;
   }
   if (!protectedByOs) tellUnprotectedOnce(settings, tell);
 }
 
-/** The value under `key` for `pluginId`, or null when none is kept. */
-export function getPluginSecret(
+/** The value under `key` for `pluginId`, or null when none is kept or the keychain does not give it. */
+export async function getPluginSecret(
   pluginId: string,
   key: string,
   settings: SettingsHandle = appSettings(),
   crypto: SecretCrypto = electronCrypto()
-): string | null {
+): Promise<string | null> {
   const stored = pluginSecrets(settings, pluginId)[key];
   if (!stored || typeof stored.value !== 'string') return null;
   if (stored.method === 'safeStorage') {
     try {
-      return crypto.decrypt(Buffer.from(stored.value, 'base64'));
-    } catch {
-      // as before: fall through to the base64 reading
+      const { result, shouldReEncrypt } = await crypto.decrypt(Buffer.from(stored.value, 'base64'));
+      if (shouldReEncrypt) {
+        const again = await crypto.encrypt(result).catch(() => null);
+        // A value that was stored meanwhile stays.
+        if (again && pluginSecrets(settings, pluginId)[key]?.value === stored.value) {
+          write(settings, pluginId, { ...pluginSecrets(settings, pluginId), [key]: { value: again.toString('base64'), method: 'safeStorage' } });
+        }
+      }
+      return result;
+    } catch (error) {
+      console.warn(`[PluginSecrets] The keychain did not give a value of ${pluginId}:`, error);
+      return null;
     }
   }
   return Buffer.from(stored.value, 'base64').toString('utf-8');
@@ -154,6 +170,7 @@ export function getPluginSecret(
 
 /** Forget `key` for `pluginId` (a key it never kept is fine). */
 export function deletePluginSecret(pluginId: string, key: string, settings: SettingsHandle = appSettings()): void {
+  latest.take(turnOf(pluginId, key));
   const secrets = { ...pluginSecrets(settings, pluginId) };
   if (!(key in secrets)) return;
   delete secrets[key];

@@ -21,6 +21,7 @@ import type { EngineEvent, EngineEventListener, RpcLatencyStats } from './engine
 import { AUTO_RETRIED_ENGINE_METHODS } from './engine-busy';
 import { rpcTimeoutFor } from './arrangement-doc-rpc';
 import { markPluginInstancesChanged, quietScopeOf } from './plugin-quiet-period';
+import { noteInputCall } from './input-use';
 import { noteSoundCallAnswered, noteSoundCallSent, noteSoundCallUnserved, noteSoundEngineEvent } from './sound-activity';
 import { REPLY_SHAPE, checkReply } from './reply-schemas';
 import { FEATURE_ABSENT_CODES, isEngineFeatureAbsent } from './engine-feature-absent';
@@ -867,7 +868,9 @@ export class EngineClientCore {
     // S-238 item 4(i): what can sound right now (the meters skip the engine when nothing can) —
     // a start counts when sent, a stop when answered without an error. Same one path as S-154.
     noteSoundCallSent(method, params);
+    const inputCallAnswered = noteInputCall(method);
     const response = await this.sendRequestQuietMarked(method, params, timeoutMs);
+    inputCallAnswered(!response.error);
     noteSoundCallAnswered(method, params, !response.error);
     // S-468 H9: a stop or start this engine does not serve can never be answered ok: settle it now.
     if (response.error) {

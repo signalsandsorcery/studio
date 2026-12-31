@@ -148,7 +148,8 @@ describe('the pack hooks dispatch on the platform', () => {
     const fs = jest.requireActual('fs') as typeof import('fs');
     const p = jest.requireActual('path') as typeof import('path');
     const out = fs.mkdtempSync(p.join((jest.requireActual('os') as typeof import('os')).tmpdir(), 'mac-pack-'));
-    const context = { electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: out };
+    const packager = { config: { electronFuses: { runAsNode: true } } };
+    const context = { electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: out, packager };
     const notices = p.join(out, 'Signals & Sorcery.app/Contents/Resources/notices');
     try {
       await beforePack(context);
@@ -160,6 +161,7 @@ describe('the pack hooks dispatch on the platform', () => {
       fs.mkdirSync(notices, { recursive: true });
       for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) fs.copyFileSync(p.resolve(__dirname, '../../..', name), p.join(notices, name));
       await afterPack(context);
+      expect(packager.config.electronFuses).toEqual({ runAsNode: true, resetAdHocDarwinSignature: true });
       await afterSign(context);
       expect(signing.signNativeResources).not.toHaveBeenCalled();
       expect(signing.verifyPackaged).not.toHaveBeenCalled();
@@ -168,6 +170,13 @@ describe('the pack hooks dispatch on the platform', () => {
       fs.rmSync(out, { recursive: true, force: true });
     }
   });
+
+  it.each([[null, { runAsNode: true, resetAdHocDarwinSignature: true }], ['Somebody', { runAsNode: true }]])(
+    'macOS, signed by %s: only an app that nobody signs is signed locally after its switches are set', async (identity, electronFuses) => {
+      const packager = { config: { electronFuses: { runAsNode: true } }, platformSpecificBuildOptions: { identity } };
+      await afterPack({ electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: '/out/mac-arm64', packager });
+      expect(packager.config.electronFuses).toEqual(electronFuses);
+    });
 
   it('before-pack, Windows: the base-commit gate and the Windows stage, never the macOS stage', async () => {
     await beforePack({ electronPlatformName: 'win32' });

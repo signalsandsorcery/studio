@@ -1,3 +1,4 @@
+import type { RecordingGap } from '../../shared/recording-gap';
 import type { BridgeResult } from '../bridge-interface';
 import type { EngineClientCore } from '../engine-client-core';
 
@@ -411,7 +412,7 @@ export function AudioMethods<TBase extends GConstructor<EngineClientCore>>(Base:
       recorderSampleStart?: number;
       recorderSampleEnd?: number;
       boundaryHostTimeNs?: number;
-    }>
+    } & Partial<RecordingGap>>
   > {
     return this.callMethod<{
       finalChunkPath: string;
@@ -422,7 +423,7 @@ export function AudioMethods<TBase extends GConstructor<EngineClientCore>>(Base:
       recorderSampleStart?: number;
       recorderSampleEnd?: number;
       boundaryHostTimeNs?: number;
-    }>('audio.stopRecording');
+    } & Partial<RecordingGap>>('audio.stopRecording');
   }
 
   /**

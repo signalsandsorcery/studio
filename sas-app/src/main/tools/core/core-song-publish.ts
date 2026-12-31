@@ -159,18 +159,23 @@ const list: Handler = async () => {
   if (context.data.songsUnread) return refused(action, 'list_unreadable', 'The list of the songs that were published from this project cannot be read just now. The songs are still on the music site.');
   const { songs, signedIn, seconds, transitions } = context.data;
   const states: Record<string, unknown>[] = [];
-  const left = [...songs.entries()];
-  const ask = async (): Promise<void> => {
-    for (let next = left.shift(); next; next = left.shift()) {
-      const [at, song] = next;
-      const state = await coreSongPublisher.state(song.id);
-      states[at] = { ...song, ...(state.ok ? { state: state.data.state } : { state: null, problem: state.error }) };
-    }
+  // So many in a row without an answer: the line is dead, and nobody waits for the rest.
+  let silent = 0;
+  const ask = async ([at, song]: [number, PublishedSong]): Promise<void> => {
+    const state = silent < ASKED_AT_ONCE ? await coreSongPublisher.state(song.id) : { ok: false as const, error: 'The music site does not answer, so it was not asked about this song.', errorCode: 'CONNECTION' };
+    silent = !state.ok && state.errorCode === 'CONNECTION' ? silent + 1 : 0;
+    states[at] = { ...song, ...(state.ok ? { state: state.data.state } : { state: null, problem: state.error }) };
   };
-  await Promise.all(Array.from({ length: ASKED_AT_ONCE }, ask));
+  const left = [...songs.entries()];
+  // The first ones alone: when none of them is answered, no other question has begun.
+  await Promise.all(left.splice(0, ASKED_AT_ONCE).map(ask));
+  await Promise.all(Array.from({ length: ASKED_AT_ONCE }, async () => {
+    for (let next = left.shift(); next; next = left.shift()) await ask(next);
+  }));
   const unasked = states.filter(({ state }) => state === null).length;
+  const dead = unasked > 0 && silent >= Math.min(ASKED_AT_ONCE, songs.length);
   const count = songs.length ? `${songs.length === 1 ? 'One song was' : `${songs.length} songs were`} published from this project on this computer.` : 'No song was published from this project on this computer.';
-  return { success: true, action, message: unasked ? `${count} The music site could not be asked about ${unasked === songs.length ? (unasked === 1 ? 'it' : 'them') : `${unasked} of them`} just now.` : count, changes: { songs: states, signedIn, now: { seconds, transitions } } };
+  return { success: true, action, message: dead ? `${count} The music site does not answer, so it is not known whether ${songs.length === 1 ? 'it plays' : 'all of them play'}. Check your connection, then list them again.` : unasked ? `${count} The music site could not be asked about ${unasked === songs.length ? (unasked === 1 ? 'it' : 'them') : `${unasked} of them`} just now.` : count, changes: { songs: states, signedIn, now: { seconds, transitions } } };
 };
 
 const takeDown: Handler = async (params) => {

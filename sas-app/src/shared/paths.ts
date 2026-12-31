@@ -72,15 +72,15 @@ export function getLogsPath(): string {
 /**
  * Where the app writes its discovery files (`api.json`: the API door's port and this boot's CLI token; `mcp.json`)
  * and the `sas` CLI reads them: `~/.signals-and-sorcery` on macOS and Windows; on Linux the per-session runtime
- * folder `$XDG_RUNTIME_DIR/<app>` (an absolute value only), else `$XDG_STATE_HOME/<app>/run`. sas-cli computes the
- * same folder (`config.ts`); `__tests__/data/runtime-paths.json`, held byte for byte by both, has the cases.
+ * folder `$XDG_RUNTIME_DIR/<app>` (an absolute value only), else `$XDG_STATE_HOME/<app>/run`. The command computes
+ * the same folder (`cli/door.ts`); `__tests__/data/runtime-paths.json` has the cases for both.
  */
 export function runtimeDirUnder(homeDir: string, platform: NodeJS.Platform = process.platform, env: Env = process.env): string {
   return runtimeDirsUnder(homeDir, platform, env)[0];
 }
 
 /**
- * Where a reader (the `sas` CLIs, the goal runner) looks for a discovery file, in order: [runtimeDirUnder] first; on
+ * Where a reader (the `sas` command, the goal runner) looks for a discovery file, in order: [runtimeDirUnder] first; on
  * Linux then the ruled fallback `$XDG_STATE_HOME/<app>/run`, for a reader whose `XDG_RUNTIME_DIR` differs from the app's
  * (a container, cron, `su`, a service). The app writes to the first only.
  */

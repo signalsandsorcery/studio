@@ -4,6 +4,7 @@
  * (`browserContractPrompt.ts`).
  */
 
+import { cutText } from '../../shared/cut-text';
 import type {
   ContractStyle,
   KeyMode,
@@ -129,7 +130,7 @@ export function validateGenre(genre: unknown): string | null {
   if (lowerTrimmed === '' || lowerTrimmed === 'null' || lowerTrimmed === 'none') {
     return null;
   }
-  return trimmed.length > 125 ? trimmed.substring(0, 125) : trimmed;
+  return cutText(trimmed, 125);
 }
 
 /**

@@ -3,7 +3,8 @@
  * (`audio.startRecording{store:true}`, core-recording-store.ts), its chunk boundaries and its stop. The chunks become
  * clips through `writeAudioClip` (core-sample-tracks.ts), which attaches a store chunk through `recStore.attach`.
  */
-import { PluginError, type AudioInputDevice, type RecordingTargetInfo } from '../../shared/types/plugin-sdk.types';
+import { captureDenied } from './consent-ledger';
+import { PluginError, type AudioInputDevice, type RecordingInputReady, type RecordingTargetInfo } from '../../shared/types/plugin-sdk.types';
 import type { CoreHostCall, CoreHostHandler } from './core-host-methods';
 import { activeCoreDocument } from './core-document-runtime';
 import { findCoreScene } from './core-document';
@@ -12,6 +13,7 @@ import { isTransitionRenderInProgress } from './transition-render-lock';
 import { recordingReader, recordingReadError, readInputDevices, readCurrentInput, readInputLevel, type RecordingReader } from './core-recording-reads';
 import { reserveStoreStart, startStoreTake, stopTakeForPanel, waitedForSong } from './core-recording-store';
 import { getSharedEngine } from '../../audio-engine/engine-client';
+import { giveBackInput, look, openInputForTake } from '../../audio-engine/input-use';
 
 async function readerFor(call: CoreHostCall, capture = false): Promise<RecordingReader> {
   if (getCurrentCoreProject()?.id !== call.projectRef) throw new PluginError('NO_PROJECT', 'The recording read belongs to another project.');
@@ -40,7 +42,7 @@ const getRecordingLatencyOffsetSamples: CoreHostHandler = async (call): Promise<
 };
 /** S-866 A1: the input meter (the recorder's level display), behind the same audioCapture check as the take. */
 const getRecordingInputLevel: CoreHostHandler = async (call) => {
-  return readInputLevel(await readerFor(call, true));
+  return look(async () => readInputLevel(await readerFor(call, true)));
 };
 const getRecordingTargetInfo: CoreHostHandler = async (call): Promise<RecordingTargetInfo> => {
   const reader = await readerFor(call, true);
@@ -75,8 +77,21 @@ function refused(code: 'AUDIO_CAPTURE_DENIED' | 'ENGINE_ERROR', what: string, r:
   });
 }
 
-/** S-866 A1: the recorder's take, into the core's recording store (the legacy host's checks, then `store:true`). */
+/** The input opens before the scene starts. What stands against it is an answer: the panel shows it and plays nothing. */
+const prepareTrackRecording: CoreHostHandler = async (call, [deviceId]): Promise<RecordingInputReady> => {
+  const noInput = captureDenied();
+  if (noInput !== null) return { active: false, reason: noInput };
+  const reader = await readerFor(call, true);
+  if (deviceId !== undefined && deviceId !== null && typeof deviceId !== 'string') {
+    throw new PluginError('VALIDATION_ERROR', 'prepareTrackRecording: deviceId must be a string', { reason: 'INVALID_PARAMS' });
+  }
+  return openInputForTake(typeof deviceId === 'string' ? deviceId : '', async () => (await readInputLevel(reader)).active);
+};
+
+/** The recorder's take, into the core's recording store (the legacy host's checks, then `store:true`). */
 const startTrackRecording: CoreHostHandler = async (call, [deviceId]) => {
+  const noInput = captureDenied();
+  if (noInput !== null) throw new PluginError('AUDIO_CAPTURE_DENIED', noInput, { reason: 'consent_denied', retryable: false });
   const admission = reserveStoreStart(call.projectRef);
   const denied = () => new PluginError('ENGINE_ERROR', 'Recording start unavailable or superseded.');
   if (!admission) throw denied();
@@ -101,6 +116,9 @@ const startTrackRecording: CoreHostHandler = async (call, [deviceId]) => {
     if (!admission.current()) throw denied();
     const r = await startStoreTake(call.projectRef, typeof deviceId === 'string' ? deviceId : '', { channels: 1, bitDepth: 16, sampleRate }, admission, call.pluginId);
     if (!r.ok) throw refused('AUDIO_CAPTURE_DENIED', 'Engine refused startRecording', r);
+  } catch (err) {
+    giveBackInput();
+    throw err;
   } finally {
     admission.release();
   }
@@ -121,6 +139,8 @@ const markRecordingChunkBoundary: CoreHostHandler = async (call, [boundaryHostTi
 const stopTrackRecording: CoreHostHandler = async (call) => {
   if (!call.assertAudioCapture) throw new PluginError('CAPABILITY_DENIED', 'audioCapture capability check is required.');
   call.assertAudioCapture();
+  // Prepared, and its scene did not start: there is no take to stop, only an input to give back.
+  if (giveBackInput()) return { finalChunkPath: '', durationMs: 0 };
   if (await waitedForSong()) return { finalChunkPath: '', durationMs: 0 }; // nothing is left to stop
   const r = await stopTakeForPanel(call.pluginId);
   if (!r.ok || !r.data) throw refused('ENGINE_ERROR', 'Engine refused stopRecording', r);
@@ -133,5 +153,5 @@ export const CORE_RECORDING_HOST_HANDLERS: Readonly<Record<string, CoreHostHandl
 
 /** S-866 A1+A2: served only under the lab switch (store-recording-lab.ts STORE_RECORDING_HOST_METHODS). */
 export const CORE_STORE_RECORDING_HOST_HANDLERS: Readonly<Record<string, CoreHostHandler>> = {
-  getRecordingInputLevel, startTrackRecording, markRecordingChunkBoundary, stopTrackRecording,
+  getRecordingInputLevel, prepareTrackRecording, startTrackRecording, markRecordingChunkBoundary, stopTrackRecording,
 };

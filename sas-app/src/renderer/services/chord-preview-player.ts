@@ -3,12 +3,13 @@
  *
  * Lightweight in-renderer chord preview. Plays a progression once, one
  * chord per bar as a full-bar hold at scene BPM, using the Web Audio API
- * with the desktop piano sample or the built-in Web Audio electric piano.
+ * with the desktop piano sample or, on Web, the engine's own electric piano.
  *
  * Design notes:
  * - Runs in its own `AudioContext`, independent of the engine output —
  *   safe to play simultaneously with main-deck playback.
- * - Web uses the existing Warm Electric Piano preset without a sample fetch.
+ * - Web plays the Warm Electric Piano preset with a voice of the engine, as a track with that preset would.
+ *   A page built without the engine plays it with the browser's own oscillators.
  * - Desktop loads the sample lazily on first `play()` and caches the decoded
  *   `AudioBuffer` for the instance's lifetime.
  * - If the desktop sample asset is absent (dev environment, missing resource),
@@ -39,8 +40,25 @@ const DEFAULT_SAMPLE_URL = './chord-preview/piano-c4.mp3';
 const SAMPLE_REFERENCE_MIDI = 60; // C4 — must match the bundled sample's pitch
 const DEFAULT_VOICING_OCTAVE = 4;
 const MASTER_GAIN_DB = -9;
+const WEB_PRESET = 'keys-warm-ep';
+const WEB_VELOCITY = 0.85;
+/** The engine's voice through this is as loud as the preview has always been. */
+const ENGINE_GAIN_DB = -4;
 const VOICE_ATTACK_SEC = 0.005;
 const VOICE_RELEASE_SEC = 0.4;
+
+interface EngineVoice {
+  node: AudioWorkletNode;
+  fader: { output: AudioNode };
+  close(): void;
+}
+
+/** A voice of the engine beside the scene's. Null: this page is built without the engine. */
+async function openEngineVoice(context: AudioContext): Promise<EngineVoice | null> {
+  // Loaded when needed: Desktop's window has no use for it.
+  const { usesGrimoire } = await import('./browserGrimoireControl');
+  return usesGrimoire() ? (await import('./browserGrimoireSampler')).openTrackVoice(context, WEB_PRESET) : null;
+}
 
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
@@ -144,6 +162,7 @@ export class ChordPreviewPlayer {
   private sampleBufferPromise: Promise<AudioBuffer | null> | null = null;
   private activeSources: Pick<WebSynthActiveSource, 'stop' | 'disconnect'>[] = [];
   private masterGain: GainNode | null = null;
+  private voice: EngineVoice | null = null;
   private detachProbe?: () => void;
   private generation = 0;
   private advanceTimers: ReturnType<typeof setTimeout>[] = [];
@@ -213,9 +232,13 @@ export class ChordPreviewPlayer {
     }
 
     const preset = isBrowserShimActive(window.electronAPI)
-      ? getWebSynthPresetById('keys-warm-ep') : undefined;
+      ? getWebSynthPresetById(WEB_PRESET) : undefined;
     const buffer = preset ? null : await this.loadSample(context);
-    if (generation !== this.generation) return;
+    const voice = preset ? await openEngineVoice(context) : null;
+    if (generation !== this.generation) {
+      voice?.close();
+      return;
+    }
     if (!preset && !buffer) {
       this.emit({ type: 'error', message: `Chord preview sample not available at ${this.sampleUrl}` });
       return;
@@ -232,9 +255,13 @@ export class ChordPreviewPlayer {
 
     // Master bus: one GainNode for the whole preview so stop() can duck everything.
     const masterGain = context.createGain();
-    masterGain.gain.value = dbToLinear(MASTER_GAIN_DB);
+    masterGain.gain.value = dbToLinear(voice ? ENGINE_GAIN_DB : MASTER_GAIN_DB);
     masterGain.connect(context.destination);
     this.masterGain = masterGain;
+    this.voice = voice;
+    voice?.fader.output.connect(masterGain);
+    const notes: { id: number; key: number; velocity: number; frame: number; end: number }[] = [];
+    const frameAt = (seconds: number): number => Math.round(seconds * context.sampleRate);
     if (preset) {
       recordDiagnostic('preview_start', bpm);
       this.detachProbe = observePreview(masterGain);
@@ -246,7 +273,11 @@ export class ChordPreviewPlayer {
       const sliceDurationSec = (slice.endQn - slice.startQn) * beatDurationSec;
       const midiNotes = chordSymbolToMidi(slice.symbol, voicingOctave);
 
-      if (preset) {
+      if (voice) {
+        for (const key of midiNotes) {
+          notes.push({ id: notes.length + 1, key, velocity: WEB_VELOCITY, frame: frameAt(sliceStartSec), end: frameAt(sliceStartSec + sliceDurationSec) });
+        }
+      } else if (preset) {
         playWebSynthChord({
           ctx: context, out: masterGain, preset, midiNotes,
           when: sliceStartSec, durationSec: sliceDurationSec,
@@ -291,6 +322,8 @@ export class ChordPreviewPlayer {
       }
     }
 
+    voice?.node.port.postMessage({ type: 'notes', notes });
+
     // Schedule end-of-progression stop emit.
     const lastEndQn = slices[slices.length - 1].endQn;
     const totalMs = (startTime - context.currentTime + lastEndQn * beatDurationSec + VOICE_RELEASE_SEC) * 1000;
@@ -323,6 +356,8 @@ export class ChordPreviewPlayer {
     }
     this.masterGain?.disconnect();
     this.masterGain = null;
+    this.voice?.close();
+    this.voice = null;
     if (this.playing) {
       this.playing = false;
       this.emit({ type: 'stop' });

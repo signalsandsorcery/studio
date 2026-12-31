@@ -190,6 +190,9 @@ export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
   await description.fill('a slow dark waltz, eight bars');
   await description.press('Enter');
   await expect(toast(page, 'Contract Generated'), 'the description is written').toBeVisible();
+  await expect(toast(page, 'Contract Generated').locator('xpath=following-sibling::p'), 'one notice says all that was set')
+    .toContainText(`at ${tempo} BPM, 8 bars in 3/4`);
+  for (const part of ['Tempo Updated', 'Bars Updated', 'Time Signature Updated']) await expect(toast(page, part), 'and no other one').toHaveCount(0);
   expect(await asked(), 'the generator was asked once, about this scene').toEqual([id]);
   const after = await written(page);
   expect(after.tempo, 'the tempo').toBe(tempo);

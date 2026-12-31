@@ -128,9 +128,8 @@ export type ToolScope = 'scene' | 'project';
  */
 export interface ToolUxMetadata {
   /**
-   * CLI surface for this tool. When set, the runtime CLI generator
-   * (`sas-cli/src/generated-commands.ts`) registers a Commander subcommand
-   * matching `cli.command`. When unset, the tool is reachable only through
+   * CLI surface for this tool. When set, the `sas` command
+   * (`cli/sas.ts`) takes the tool also by the words of `cli.command`. When unset, the tool is reachable only through
    * the generic `sas run <name>` fallback.
    */
   cli?: {
@@ -246,6 +245,11 @@ export interface ToolDefinition extends ToolUxMetadata {
    * the latter. Absent: every call of an irreversible tool is gated.
    */
   irreversibleWhen?: (params: Record<string, unknown>) => boolean;
+  /**
+   * The call opens an audio input (a function: only calls with such params do). `SAS_HEADLESS_CONSENT=deny:capture`
+   * refuses it before anybody is asked. It can only forbid: nothing lets such a call through that is asked about.
+   */
+  opensInput?: true | ((params: Record<string, unknown>) => boolean);
   /**
    * When `true`, the tool performs NO local state mutation — pure
    * inspection (DB reads, engine `get*`/`list*` RPCs, outbound status

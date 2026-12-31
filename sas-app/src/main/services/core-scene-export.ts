@@ -5,6 +5,7 @@ import {
 import * as path from 'path';
 import { retryOnBusy } from '../../shared/retry-fs';
 import { pathToFileUrl } from '../../shared/file-url';
+import { insideStudioRefusal } from './studio-folder';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
@@ -350,6 +351,8 @@ async function sweepStaleStaging(parent: string): Promise<void> {
  * between it and the rename.
  */
 export async function writeExportBeside<T>(target: string, write: (staged: string) => Promise<T>, beforeCommit?: () => void): Promise<T> {
+  const inside = insideStudioRefusal(target, 'An export');
+  if (inside) throw new Error(inside);
   await sweepStaleStaging(path.dirname(target));
   const dir = await fsp.mkdtemp(path.join(path.dirname(target), STAGING_PREFIX));
   const staged = path.join(dir, `export${path.extname(target)}`);

@@ -45,7 +45,7 @@ function makePacks(installedIds = new Set<string>()): WebStarterPackSummary[] {
 
 describe('WebStarterPacksSection', () => {
   let installed: Set<string>;
-  let invokeMock: jest.Mock<Promise<unknown>, [string, ...unknown[]]>;
+  let invokeMock: jest.Mock<(channel: string, ...args: unknown[]) => Promise<unknown>>;
 
   beforeEach(() => {
     installed = new Set();

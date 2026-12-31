@@ -21,6 +21,9 @@ class RecordingStudio extends GeneratorStudio {
   files: Record<string, string> = {};
   clipped = false;
   metronome: { enabled: boolean; supported: boolean; reason?: string } = { enabled: false, supported: true };
+  /** The engine has the input open, and how often its level was asked for. */
+  inputOpen = true;
+  levelAsked = 0;
   private listeners: Record<string, Set<Listener>> = {};
   private taken = 0;
 
@@ -49,7 +52,7 @@ class RecordingStudio extends GeneratorStudio {
       markRecordingChunkBoundary: async () => { this.take(1000); },
       stopTrackRecording: async () => { this.recording = false; if (this.gives) this.take(-1); },
       getRecordingLatencyOffsetSamples: async () => 480,
-      getRecordingInputLevel: async () => ({ active: true, peakDb: -12, clipped: this.clipped }),
+      getRecordingInputLevel: async () => { this.levelAsked++; return { active: this.inputOpen, peakDb: -12, clipped: this.clipped }; },
       clearRecordingInputClipIndicator: async () => { this.clipped = false; },
       getMetronome: async () => ({ ...this.metronome }),
       setMetronome: async (enabled: boolean) => {
@@ -420,37 +423,142 @@ describe('Enable Click inside the Recorder panel', () => {
   });
 });
 
-describe('Enable Click inside the Recorder panel', () => {
-  it('starts off, toggles the host metronome on and off, and follows external metronome changes', async () => {
-    const click = (): HTMLButtonElement => studio.at('recorder-click-toggle') as HTMLButtonElement;
-    expect(click().textContent).toContain('Enable Click');
-    expect([click().getAttribute('aria-pressed'), click().getAttribute('data-supported'), click().disabled]).toEqual(['false', 'true', false]);
+describe('the input level', () => {
+  /** What the browser says of an element that is drawn, closed away or drawn again. */
+  let onScreen: ((shown: boolean) => void) | null = null;
+  let hidden: jest.SpyInstance;
+  const asked = async (ms = 400): Promise<number> => { const before = studio.levelAsked; await studio.wait(ms); return studio.levelAsked - before; };
+  const show = async (shown: boolean): Promise<void> => { onScreen!(shown); await studio.settle(); };
 
-    await studio.press(click());
-    await studio.settle();
-    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([true, 'true']);
+  beforeEach(async () => {
+    (globalThis as Record<string, unknown>).IntersectionObserver = class {
+      constructor(tell: (entries: { isIntersecting: boolean }[]) => void) { onScreen = (isIntersecting) => tell([{ isIntersecting }]); }
+      observe(): void { onScreen!(true); }
+      disconnect(): void { onScreen = null; }
+    };
+    hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    await studio.open(Panel);
+  });
+  afterEach(() => { delete (globalThis as Record<string, unknown>).IntersectionObserver; });
 
-    await studio.press(click());
-    await studio.settle();
-    expect([studio.metronome.enabled, click().getAttribute('aria-pressed')]).toEqual([false, 'false']);
-
-    studio.metronome = { enabled: true, supported: true };
-    studio.tell('metronome', {});
-    await studio.settle();
-    expect(click().getAttribute('aria-pressed')).toBe('true');
+  it('is asked for while the meter is on the screen, and not in a closed panel', async () => {
+    expect(await asked()).toBeGreaterThan(4);
+    await show(false);
+    expect(await asked()).toBeLessThanOrEqual(1);
+    await show(true);
+    expect(await asked()).toBeGreaterThan(4);
   });
 
-  it('is disabled and explains why when the audio engine has no metronome', async () => {
-    await studio.close();
-    studio.metronome = {
-      enabled: false,
-      supported: false,
-      reason: 'This version of the audio engine has no metronome yet.',
-    };
-    await studio.open(Panel);
+  it('is not asked for while the window is hidden', async () => {
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
     await studio.settle();
-    const click = studio.at('recorder-click-toggle') as HTMLButtonElement;
-    expect([click.disabled, click.getAttribute('aria-pressed'), click.getAttribute('data-supported')]).toEqual([true, 'false', 'false']);
-    expect(click.title).toContain('no metronome');
+    expect(await asked()).toBeLessThanOrEqual(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await studio.settle();
+    expect(await asked()).toBeGreaterThan(4);
+  });
+
+  it('is asked for twice a second while the input is closed', async () => {
+    studio.inputOpen = false;
+    await studio.wait(100);
+    const often = await asked(1100);
+    expect(often).toBeGreaterThanOrEqual(1);
+    expect(often).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('Record on a host that can open the input first', () => {
+  const OPEN = async (): Promise<object> => ({ active: true });
+  /** What the panel asked for, in order. */
+  let did: string[];
+  const noted = async (name: string, word: string): Promise<void> => {
+    const method = (studio.host as Record<string, (...args: never[]) => Promise<unknown>>)[name];
+    studio.instead(name, (...args) => { did.push(word); return method(...args); });
+  };
+  async function host(prepare?: () => Promise<object>): Promise<void> {
+    did = [];
+    await noted('deckPlay', 'scene');
+    await noted('startTrackRecording', 'take');
+    if (prepare) {
+      const { stopTrackRecording } = studio.host as Record<string, () => Promise<unknown>>;
+      studio.instead('stopTrackRecording', async () => {
+        if (studio.recording) return stopTrackRecording();
+        did.push('given back');
+        return { finalChunkPath: '', durationMs: 0 };
+      });
+      studio.instead('prepareTrackRecording', () => { did.push('input'); return prepare(); });
+    }
+    await studio.sceneChanged(Panel);
+  }
+  /** The input opens when the test says so. */
+  function slowly(): { prepare: () => Promise<object>; open: () => Promise<void> } {
+    let go: (answer: object) => void = () => undefined;
+    return { prepare: () => new Promise((done) => { go = done; }), open: async () => { go({ active: true }); await studio.settle(); } };
+  }
+
+  it('the input, then the scene, then the take; an older host has the scene, then the take', async () => {
+    await host(OPEN);
+    await studio.record();
+    expect([did, studio.recording, studio.said()]).toEqual([['input', 'scene', 'take'], true, '']);
+    await studio.stop();
+    expect(studio.takes()).toHaveLength(1);
+
+    await studio.close();
+    studio = new RecordingStudio();
+    await studio.open(Panel);
+    await host();
+    await studio.record();
+    expect([did, studio.recording]).toEqual([['scene', 'take'], true]);
+  });
+
+  it('says that the input opens, plays nothing until it is open, and a second press is none', async () => {
+    const { prepare, open } = slowly();
+    await host(prepare);
+    await studio.press('recorder-record-button');
+    expect([studio.at('recorder-status').textContent, studio.playing]).toEqual(['Opening the input…', false]);
+    await studio.press('recorder-record-button');
+    expect(did).toEqual(['input']);
+    await open();
+    expect([did, studio.recording]).toEqual([['input', 'scene', 'take'], true]);
+  });
+
+  it('an input that does not open: its reason is shown and nothing plays; the next press tries again', async () => {
+    let answer: object = { active: false, reason: 'Another app is using the microphone.' };
+    await host(async () => answer);
+    await studio.record();
+    expect([did, studio.playing, studio.said()]).toEqual([['input'], false, 'Recording did not work: Another app is using the microphone.']);
+    studio.refuse.add('prepareTrackRecording');
+    await studio.record();
+    expect([studio.playing, studio.said()]).toEqual([false, 'Recording did not work: prepareTrackRecording refused']);
+    studio.refuse.clear();
+    answer = { active: true };
+    await studio.record();
+    expect([studio.recording, studio.said()]).toEqual([true, '']);
+  });
+
+  it('a scene that does not start: the input is given back, there is no take, and the panel says why', async () => {
+    await host(OPEN);
+    studio.instead('deckPlay', async () => { did.push('scene'); return { success: false, error: 'The engine is busy.' }; });
+    await studio.sceneChanged(Panel);
+    await studio.record();
+    expect([did, studio.recording, studio.said()]).toEqual([['input', 'scene', 'given back'], false, 'Recording did not work: the scene did not start. The engine is busy.']);
+  });
+
+  it('another scene is opened, or the panel is closed, before the input is open: it is given back and nothing plays', async () => {
+    const { prepare, open } = slowly();
+    await host(prepare);
+    await studio.press('recorder-record-button');
+    studio.scene = 'chorus';
+    await studio.sceneChanged(Panel);
+    await open();
+    expect([did, studio.playing, studio.said()]).toEqual([['input', 'given back'], false, '']);
+
+    did.length = 0;
+    await studio.press('recorder-record-button');
+    await studio.close();
+    await open();
+    expect([did, studio.playing]).toEqual([['input', 'given back'], false]);
   });
 });

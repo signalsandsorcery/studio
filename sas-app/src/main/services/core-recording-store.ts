@@ -24,9 +24,12 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { inputOpenFailure, noInputDeviceMessage, offeredInputDevices } from './input-device-requirements';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
+import { followTakes } from '../../audio-engine/input-use';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
+import type { RecordedPass } from '../../shared/recording-gap';
 import { currentCoreWrite } from './core-write-store';
+import { TAKE_KEPT, TAKE_NO_MORE_CHANGES, TAKE_NOT_WRITTEN } from '../../shared/take-refused';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -36,6 +39,9 @@ export interface StoreChunk {
   sampleRate: number;
   channels: number;
   durationMs: number;
+  /** Its frames in the whole recording, when the engine says them. */
+  start?: number;
+  end?: number;
 }
 
 interface StoreSession {
@@ -86,6 +92,7 @@ function noteChunk(event: EngineEvent): void {
     sampleRate: typeof p.sampleRate === 'number' ? p.sampleRate : 0,
     channels: typeof p.channels === 'number' ? p.channels : 1,
     durationMs: typeof p.durationMs === 'number' ? p.durationMs : 0,
+    ...(typeof p.recorderSampleStart === 'number' && typeof p.recorderSampleEnd === 'number' ? { start: p.recorderSampleStart, end: p.recorderSampleEnd } : {}),
   };
   s.chunks.set(chunkIndex, chunk);
   byPath.set(path.resolve(filePath), chunk);
@@ -361,6 +368,8 @@ export const recordingControl = {
   },
 };
 
+followTakes(recordingControl);
+
 /** A panel is about to be turned off: its recording ends while the panel can still be told of the last chunk. */
 export async function stopTakeOfPanel(panel: string): Promise<void> {
   if ((starting ?? activeStart)?.panel === panel) await stopStoreTake();
@@ -483,6 +492,12 @@ function emitStoreTakeStopped(durationMs: number | null): void {
   }
 }
 
+/** The takes of a recording of this process, as far as their frames are known; for a recording over a loop, one for each pass. */
+export function passesOf(sessionId: string): RecordedPass[] {
+  return [...(sessions.get(sessionId)?.chunks.values() ?? [])].flatMap(({ chunkIndex, start, end }) =>
+    (start !== undefined && end !== undefined ? [{ number: chunkIndex, start, end }] : []));
+}
+
 /** When a take this process recorded started and how long it ran (null: recorded before this process started). */
 export function storeTakeTiming(sid: string): { startedAt: number; durationMs: number | null } | null {
   const s = sessions.get(sid);
@@ -499,23 +514,32 @@ async function call<T>(method: RecStoreMethod, params: Record<string, unknown>, 
   return engine.recStoreCall<T>(method, params, timeoutMs);
 }
 
-const KEPT = 'It is kept under "Recorded takes".';
 /** The attach was sent and the song's drive went away before it was written: the clip may be on its track. */
 const PENDING = 'ATTACH_PENDING';
+
+/** Every change is refused until the project is saved elsewhere or opened again, whatever an engine says of trying again. */
+const NO_CHANGES = 'READ_ONLY';
 
 /** Why a take is not on its track, as the person who sang it reads it. The code goes beside it. */
 function refusedWords(code: string): string {
   switch (code) {
+    case NO_CHANGES:
+      return TAKE_NO_MORE_CHANGES;
+    case 'ATTACH_OTHER_PROJECT':
+      return 'This take was recorded in another project.';
     case NO_SPACE_WHY:
-      return `${diskSpaceMessage('add the take to the project')} ${KEPT}`;
+      return `${diskSpaceMessage('add the take to the project')} ${TAKE_KEPT}`;
     case 'ATTACH_ALREADY_CLAIMED':
       return 'This take is on a track already.';
     case 'IMPORT_FAILED':
-      return `The take could not be written into the project. ${KEPT} Make sure that the project's disk is connected and may be written, then add it from there.`;
+      return TAKE_NOT_WRITTEN;
     default:
-      return `The take could not be added to the track. ${KEPT} Try to add it from there.`;
+      return `The take could not be added to the track. ${TAKE_KEPT} Try to add it from there.`;
   }
 }
+
+/** A folder that may not be written is opened again by a person, so the take can go in then, whatever the engine expects. */
+const mayTryAgain = (retryable: unknown, details: unknown): boolean => retryable === true || record(details)?.cause === 'notAllowed';
 
 /** An attach outcome (`inserted` / `refused` / `abandoned`) as a result. */
 function outcome(o: unknown, clipId: string): StoreAttachResult | null {
@@ -525,7 +549,7 @@ function outcome(o: unknown, clipId: string): StoreAttachResult | null {
   if (r.kind === 'refused') {
     const code = typeof r.code === 'string' ? r.code : 'ATTACH_REFUSED';
     console.warn(`[CoreRecordingStore] attach refused: ${code}${typeof r.reason === 'string' ? ` (${r.reason})` : ''}`);
-    return { ok: false, error: refusedWords(code), errorCode: code, retryable: r.retryable === true, uncertain: false };
+    return { ok: false, error: refusedWords(code), errorCode: code, retryable: code !== NO_CHANGES && mayTryAgain(r.retryable, r.details), uncertain: false };
   }
   if (r.kind === 'abandoned') {
     return { ok: false, error: `the attach was abandoned (${typeof r.why === 'string' ? r.why : 'unknown'})`, errorCode: 'ATTACH_ABANDONED', retryable: true, uncertain: false };
@@ -584,6 +608,9 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
     result = await readBack(operationId, clipId);
   } else if (r.errorCode === PENDING) {
     result = { ok: false, error: "The project's disk went away while the take was being added. Connect it again, then look at the track before you add the take once more.", errorCode: PENDING, retryable: false, uncertain: true };
+  } else if (r.errorCode === NO_CHANGES || r.errorCode === 'ATTACH_OTHER_PROJECT' || r.errorCode === 'IMPORT_FAILED') {
+    console.warn(`[CoreRecordingStore] attach refused: ${r.errorCode} (${r.error})`);
+    result = { ok: false, error: refusedWords(r.errorCode), errorCode: r.errorCode, retryable: r.errorCode === 'IMPORT_FAILED' && mayTryAgain(r.retryable, r.details), uncertain: false };
   } else {
     const why = record(r.details)?.why;
     result = { ok: false, error: r.error ?? 'the attach failed', errorCode: r.errorCode, retryable: r.retryable, uncertain: false, ...(typeof why === 'string' ? { why } : {}) };

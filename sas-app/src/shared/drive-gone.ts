@@ -2,8 +2,8 @@
  * The system refused a read or a write because the drive or the network folder is not there any more: a stick pulled
  * out, a disk that sleeps for good, a server that is gone. The text ends in the system's number, and on Windows the
  * words before it are in the user's language. There 3 is a path that is not there, 21 a drive that is not ready, 53,
- * 55, 59, 64 and 67 a network folder that is gone, 121 one that does not answer, and 433, 1006, 1167 and 1617 a device
- * that was taken away; elsewhere it is ENXIO (6) or ENODEV (19).
+ * 55, 59, 64 and 67 a network folder that is gone, 121 one that does not answer, 1231 and 1232 a network that this computer
+ * has lost, and 433, 1006, 1167 and 1617 a device that was taken away; elsewhere it is ENXIO (6) or ENODEV (19).
  *
  * The engine has the other half of this list: `os_passes` in its package crate names the causes after which it writes
  * again by itself. A number that is added here belongs there too. It also has 4 (too many open files) and 1295 (a quota
@@ -11,7 +11,7 @@
  * project's own folder is there.
  */
 export function isDriveGoneText(text: unknown, platform: NodeJS.Platform): boolean {
-  const codes = platform === 'win32' ? '3|21|53|55|59|64|67|121|433|1006|1167|1617' : '6|19';
+  const codes = platform === 'win32' ? '3|21|53|55|59|64|67|121|433|1006|1167|1231|1232|1617' : '6|19';
   return typeof text === 'string' && new RegExp(`\\b(ENXIO|ENODEV)\\b|\\(os error (${codes})\\)`).test(text);
 }
 

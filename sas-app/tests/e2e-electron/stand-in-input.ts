@@ -10,11 +10,11 @@ import type { ElectronApplication } from '@playwright/test';
  * recording store. A take is a tone, each half as loud as the one before; it is put on its track by the engine's ordinary
  * "add a clip", so the clip does not carry the name of its recording.
  */
-/** `opened`: every call that opens the input, by the engine's name for it (OPENS_INPUT). */
-export interface StandIn { calls: string[]; opened: string[]; sessions: { sid: string; state: string; chunks: number }[] }
+/** `opened`: every call that opens the input, by the engine's name for it (OPENS_INPUT). `closed`: how often it was closed. */
+export interface StandIn { calls: string[]; opened: string[]; closed: number; sessions: { sid: string; state: string; chunks: number }[] }
 
 /**
- * `slow`: how many ms the input takes to open. `clicks`: the input hears a click on every beat at 120, at the moment the
+ * `slow`: how many ms the input takes to open, by whichever call opens it; an open one answers at once. `clicks`: the input hears a click on every beat at 120, at the moment the
  * deck plays it, in place of the tone; `loop` is the part of the scene that goes round then, in seconds. `tellsPlace`: a
  * take says where the deck was at its first frame, as an engine does that knows it.
  */
@@ -29,7 +29,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
   // delay. The others list the devices, read the level, clear the clip light, or close it again. Choosing one opens nothing.
   const OPENS_INPUT = ['audio.startInputMonitoring', 'audio.startRecording', 'audio.probeInputOnset'];
   const calls: string[] = [], opened: string[] = [], sessions = new Map<string, Session>(), attaching = new Map<unknown, { operationId: unknown }>();
-  let live: Session | undefined, made = 0, refusing = false;
+  let live: Session | undefined, made = 0, refusing = false, closed = 0, open = false;
   /** An event of the engine, on the connection that the recording calls came by. */
   let tellApp = (_event: string, _params: unknown): void => {};
   /** The engine ends the take: with a last file, or before the first sound with a notice and no file. */
@@ -40,7 +40,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
     else tellApp('recording.chunkFinalized', { ...cut(live), interrupted: why });
     live.state = 'stopped'; live = undefined;
   };
-  Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, opened, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
+  Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, opened, closed, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
 
   /** The moment at which the deck was at the scene's start (or would have been), and where it is at another, in frames. */
   let began = 0;
@@ -69,9 +69,12 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
       case 'audio.listInputDevices': return { result: { devices: [DEVICE] } };
       case 'audio.getCurrentInputDevice': return { result: { deviceId: DEVICE.deviceId, label: DEVICE.label } };
       case 'audio.canRecordWithRouting': return { result: { canRecord: true, reason: 'same_device_shared_clock' } };
-      case 'audio.getInputLevel': case 'audio.getRecordingInputLevel': return { result: { peakDb: live ? -20 : -120, peakLinear: live ? 0.1 : 0, clipped: false, active: !!live } };
+      case 'audio.getInputLevel': case 'audio.getRecordingInputLevel': return { result: { peakDb: live ? -20 : -120, peakLinear: live ? 0.1 : 0, clipped: false, active: open } };
+      case 'audio.startInputMonitoring': open = true; return { result: { success: true } };
+      case 'audio.stopInputMonitoring': closed++; open = open && !!live; return { result: { success: true } };
       case 'audio.startRecording': {
         calls.push('start');
+        open = true;
         const sid = String(++made).padStart(32, '0');
         fs.mkdirSync(join(dir, 'audio', sid), { recursive: true });
         live = { sid, state: 'recording', from: performance.now(), chunks: new Map() };
@@ -128,7 +131,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
         return false;
       }
       const tell = (event: string, told: unknown) => reply({ jsonrpc: '2.0', method: `event.${event}`, params: told });
-      if (slow && method === 'audio.startRecording') {
+      if (slow && !open && (method === 'audio.startRecording' || method === 'audio.startInputMonitoring')) {
         setTimeout(() => reply({ jsonrpc: '2.0', id, ...answer(method, params, tell) }), slow);
         return false;
       }

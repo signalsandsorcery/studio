@@ -392,6 +392,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
   ...each(['openSampleImportWizard'], UI),
   ...each(
     [
+      'prepareTrackRecording',
       'startTrackRecording',
       'stopTrackRecording',
       'markRecordingChunkBoundary',

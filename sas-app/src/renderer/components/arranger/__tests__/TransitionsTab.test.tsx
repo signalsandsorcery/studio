@@ -70,6 +70,20 @@ describe('the Transitions tab', () => {
     expect(api.list).toHaveBeenCalledTimes(2);
   });
 
+  it('makes again just the chosen ones whose scenes have changed, after it has said how many of the day that uses', async () => {
+    await open();
+    expect(screen.queryByTestId('transitions-make-changed')).toBeNull(); // the changed one is not chosen
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't3', type: 'riser', bars: 4, changed: true }], chosen: 't3', bars: [1, 2] }), pair('b>a', { made, chosen: 't2' }), pair('c>a')] };
+    await act(async () => changed());
+    await click(screen.getByTestId('transitions-make-changed'));
+    expect(screen.getByTestId('transitions-ask').textContent).toMatch(/^Make 2 again\? They use 2 of your account's transitions for the day\. The older ones stay in the list\./);
+    expect(api.make).not.toHaveBeenCalled();
+    await click(screen.getByTestId('transitions-make-yes'));
+    // Four bars do not fit there any more: the length is left to what suits.
+    expect(api.make.mock.calls).toEqual([[[{ pair: 'a>b', type: 'riser' }, { pair: 'b>a', type: 'breakdown', bars: 2 }]]]);
+    await act(async () => finish());
+  });
+
   it('makes one of the wished kind and length, and says at its place why it could not', async () => {
     api.make.mockResolvedValueOnce({ ok: false, error: 'Try again in a minute.' });
     await open();

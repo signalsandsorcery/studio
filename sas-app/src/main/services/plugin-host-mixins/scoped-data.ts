@@ -386,7 +386,7 @@ export function ScopedDataMethods<TBase extends GConstructor<PluginHostImplCore>
   async storeSecret(key: string, value: string): Promise<void> {
     try {
       const { storePluginSecret } = await import('../plugin-secret-store');
-      storePluginSecret(this.pluginId, key, value);
+      await storePluginSecret(this.pluginId, key, value);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new PluginError('ENGINE_ERROR', `Failed to store secret: ${msg}`);
@@ -396,7 +396,7 @@ export function ScopedDataMethods<TBase extends GConstructor<PluginHostImplCore>
   async getSecret(key: string): Promise<string | null> {
     try {
       const { getPluginSecret } = await import('../plugin-secret-store');
-      return getPluginSecret(this.pluginId, key);
+      return await getPluginSecret(this.pluginId, key);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new PluginError('ENGINE_ERROR', `Failed to retrieve secret: ${msg}`);

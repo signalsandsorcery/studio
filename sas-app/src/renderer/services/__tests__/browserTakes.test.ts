@@ -41,6 +41,19 @@ describe('takes cut from one recording', () => {
     expect([...from(null, 1003).samples]).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
+  it('knows what never arrived, and does not count what the loop played before the microphone was open', () => {
+    const heard = (...frames: number[]) => {
+      const takes = new BrowserTakes(RATE, () => undefined, () => 1000);
+      for (const frame of frames) takes.add(block(frame, 4));
+      takes.end();
+      return takes.gap;
+    };
+    expect(heard(1010, 1014, 1018)).toBeNull();
+    expect(heard(1010, 1014, 1012)).toBeNull();
+    expect(heard(1010, 1020)).toEqual({ lostFrames: 6, lostAtFrame: 14 });
+    expect(heard(1010, 1020, 1024, 1030)).toEqual({ lostFrames: 8, lostAtFrame: 14, lostCount: 2 });
+  });
+
   it('names every frame right, although a time in nanoseconds is seldom a whole number', () => {
     const wrong = Array.from({ length: 2000 }, (_, i) => i + 1).filter((length) =>
       record((t) => { t.add(block(1000, 2048)); t.cutAt(ns(1000 + length)); })[0]?.end !== length);

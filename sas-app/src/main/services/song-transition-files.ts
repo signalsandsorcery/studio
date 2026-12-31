@@ -3,8 +3,9 @@
  *
  * A list is filed under the id in the package and says which folder it is for. So a moved project finds it. A copy gets a new id
  * from the engine (Save As, or the first open of a folder copied outside the app) and begins with what its original had.
- * Until it has one, two folders share an id: then the second has a list of its own, by its folder. A sound goes only when no
- * list has it any more.
+ * Until it has one, two folders share an id: then the second has a list of its own, by its folder. Where the engine is sure that
+ * the id is this folder's (it knows a stick again under another letter), that is never asked. A sound goes only when no list has
+ * it any more.
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -14,14 +15,14 @@ import { retryOnBusy } from '../../shared/retry-fs';
 import { TransitionHeld, type TransitionStore } from '../../shared/sasplay/transition-book';
 import { coreProjectId } from '../../shared/types/project-ref';
 
-/** A project as its list knows it: the id in its package, and its folder. */
-export interface ProjectPlace { uuid: string; folder: string }
+/** A project as its list knows it: the id in its package, and its folder. `known`: the engine says that the id is this folder's. */
+export interface ProjectPlace { uuid: string; folder: string; known?: boolean }
 
-/** Both as one text, for the shared code. An id has no space. */
-export const placeKey = ({ uuid, folder }: ProjectPlace): string => `${uuid} ${folder}`;
+/** All as one text, for the shared code. An id has no space. */
+export const placeKey = ({ uuid, folder, known }: ProjectPlace): string => `${uuid} ${known ? 'known' : ''} ${folder}`;
 function placeOf(key: string): ProjectPlace {
-  const at = key.indexOf(' ');
-  return { uuid: key.slice(0, at), folder: key.slice(at + 1) };
+  const [uuid, known] = key.split(' ', 2);
+  return { uuid, folder: key.slice(uuid.length + known.length + 2), known: known !== '' };
 }
 
 const home = (): string => path.join(getConsistentUserDataPath(), 'song-transitions');
@@ -40,7 +41,7 @@ export async function replaceFile(file: string, content: string | Uint8Array): P
   await retryOnBusy(() => fs.promises.rename(fresh, file));
 }
 
-const read = (file: string): Promise<string | null> => fs.promises.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+const read = (file: string): Promise<string | null> => retryOnBusy(() => fs.promises.readFile(file, 'utf8')).catch((error: NodeJS.ErrnoException) => {
   if (error.code === 'ENOENT') return null;
   throw error;
 });
@@ -83,7 +84,7 @@ async function listOf(place: ProjectPlace): Promise<string | null> {
     return before;
   }
   const folder = folderOf(list);
-  if (folder !== null && folder !== place.folder && !(await hasLeft(folder, place.uuid))) await write(byFolder(place), list, place);
+  if (folder !== null && folder !== place.folder && !place.known && !(await hasLeft(folder, place.uuid))) await write(byFolder(place), list, place);
   return list;
 }
 

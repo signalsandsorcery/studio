@@ -4,9 +4,11 @@
  * into nothing. A take that ended before its first sound has no file; the engine says that with a notice of its own.
  */
 import type { EngineEvent } from '../../audio-engine/engine-client';
+import * as path from 'node:path';
+import { RECORDING_GAP_TITLE, recordingGapOf, recordingGapWords, type RecordedPass } from '../../shared/recording-gap';
 
 export interface RecordingCutNotice {
-  type: 'error';
+  type: 'error' | 'warning';
   title: string;
   message: string;
   duration: number;
@@ -57,4 +59,13 @@ export function recordingCutNotice(event: Pick<EngineEvent, 'eventName' | 'param
     message: `${CAUSES[why] ?? 'The audio engine had to end it.'} ${ended.empty ? 'Nothing was recorded.' : 'What you played until then is kept.'}`,
     duration: 0,
   };
+}
+
+/** The words for sound that is missing in a recording, on its last file, or null. `passesOf`: the takes of the recording in this folder. */
+export function recordingGapNotice(event: Pick<EngineEvent, 'eventName' | 'params'>, passesOf: (sessionId: string) => RecordedPass[]): RecordingCutNotice | null {
+  if (event.eventName !== 'recording.chunkFinalized') return null;
+  const gap = recordingGapOf(event.params), rate = event.params?.sampleRate;
+  if (!gap || typeof rate !== 'number' || !(rate > 0)) return null;
+  const passes = passesOf(path.basename(path.dirname(String(event.params?.filePath))));
+  return { type: 'warning', title: RECORDING_GAP_TITLE, message: recordingGapWords(gap, rate, passes), duration: 0 };
 }

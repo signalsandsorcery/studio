@@ -21,7 +21,7 @@ const BINDING = process.env.SAS_JEST_BETTER_SQLITE3_BINDING;
 describe('better-sqlite3 jest shim', () => {
   it('is what `better-sqlite3` resolves to, and the config handed it a real binary', () => {
     expect(require.resolve('better-sqlite3')).toBe(env.SHIM);
-    expect(BINDING).toMatch(/better_sqlite3\.node$|prebuilds[\\/][a-z]+-(x64|arm64)\.node$/);
+    expect(BINDING).toMatch(/better_sqlite3\.node$|prebuilds[\\/][a-z0-9]+-(x64|arm64)\.node$/);
     expect(jest.requireActual<typeof import('fs')>('fs').existsSync(BINDING as string)).toBe(true);
   });
 

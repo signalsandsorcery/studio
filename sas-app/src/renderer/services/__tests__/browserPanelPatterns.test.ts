@@ -24,8 +24,9 @@ describe('browser generator contracts', () => {
       {symbol: 'Cm', startQn: 0, endQn: 3},
       {symbol: 'F', startQn: 3, endQn: 6},
     ]);
-    const {notes, category} = browserPattern('instrument-generator', 'flute', scene);
-    expect(category).toBe('flute');
+    const pattern = browserPattern('instrument-generator', 'flute', scene);
+    const {notes} = pattern;
+    expect(pattern).toMatchObject({category: 'flute'});
     expect(notes[0].pitch).toBe(67);
     expect(notes[6].pitch).toBe(72);
     expect(notes.every(n => n.startBeat + n.durationBeats <= 6)).toBe(true);

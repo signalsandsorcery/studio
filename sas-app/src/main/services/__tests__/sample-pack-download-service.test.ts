@@ -583,7 +583,8 @@ describe('SamplePackDownloadService', () => {
       expect(result.success).toBe(true);
       expect(result.samplesImported).toBe(50);
       expect(mockExecAsync).toHaveBeenCalledWith(
-        expect.stringContaining('Expand-Archive'),
+        'powershell.exe',
+        expect.arrayContaining([expect.stringContaining('Expand-Archive')]),
         expect.anything()
       );
       // Import runs against the extracted temp dir, not a mount point.

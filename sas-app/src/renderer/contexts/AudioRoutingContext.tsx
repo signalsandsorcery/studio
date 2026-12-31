@@ -14,6 +14,7 @@
  * - Changes applied to C++ engine via IPC
  */
 
+import { useDocumentVisible } from '../hooks/useMasterMonitor';
 import React, {
   createContext,
   useContext,
@@ -761,7 +762,10 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   // S-228 (D-095): and only while a meter is on screen (`subscribeInputMeter` — the Settings
   // "Audio In / Out" meter is the one consumer of this level; the recorder panel polls its own).
   // Without one, nothing polls: the old idle 2Hz ran all session long.
-  const inputMeterVisible = inputMeterSubscribers > 0;
+  // A hidden window shows no level either. Asking is what keeps the input open: soon after the last look it is closed, in
+  // the main process on Desktop and by the recorder in a browser, and the next look opens it again.
+  const windowShown = useDocumentVisible();
+  const inputMeterVisible = inputMeterSubscribers > 0 && windowShown;
   useEffect(() => {
     if (!inputMeterVisible) {
       setInputLevelDb(-120);
@@ -801,17 +805,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       if (timer) clearTimeout(timer);
     };
   }, [inputMeterVisible]);
-
-  // Phase 8.9 — release the input device if the provider unmounts (app
-  // shutdown). The engine's stopMonitoring is a no-op while a recording
-  // session is active, so this is safe even mid-record.
-  useEffect(() => {
-    return () => {
-      window.electronAPI.audioDevice.stopInputMonitoring().catch(() => {
-        /* best-effort */
-      });
-    };
-  }, []);
 
   const value = useMemo<AudioRoutingContextValue>(
     () => ({

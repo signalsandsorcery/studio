@@ -218,7 +218,7 @@ describe('cross-account 403 project recovery in browserElectronApiShim', () => {
     });
 
     const origCreateElement = document.createElement.bind(document);
-    jest.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+    jest.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
       const el = origCreateElement(tagName);
       if (tagName.toLowerCase() === 'input') {
         const input = el as HTMLInputElement;
@@ -230,7 +230,7 @@ describe('cross-account 403 project recovery in browserElectronApiShim', () => {
         };
       }
       return el;
-    });
+    }) as typeof document.createElement);
 
     try {
       const api = loadBrowserShim<ShimApi>(() => {

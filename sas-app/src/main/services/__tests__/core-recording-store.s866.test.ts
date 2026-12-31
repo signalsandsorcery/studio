@@ -47,7 +47,7 @@ import {
   recordingControl,
   captureStoreStop,
   attachStoreChunk,
-  liveStoreSession,
+  liveStoreSession, passesOf,
   startStoreTake,
   stopTakeOfPanel,
   stopStoreTake,
@@ -129,6 +129,10 @@ describe('a store take', () => {
     expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1, durationMs: 1000 });
     expect(storeChunkFor(`${BASE}/${'f'.repeat(32)}/chunk-1.wav`)).toBeNull();
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
+    // Where each take of a loop lies in the recording, as far as the engine says it.
+    for (const l of mockEngine.listeners) l({ eventName: 'recording.chunkFinalized', params: { filePath: `${BASE}/${SID}/chunk-2.wav`, chunkIndex: 2, sampleRate: 48_000, recorderSampleStart: 48_000, recorderSampleEnd: 96_000 } });
+    expect(passesOf(SID)).toEqual([{ number: 2, start: 48_000, end: 96_000 }]);
+    expect(passesOf('f'.repeat(32))).toEqual([]);
   });
 
   it.each<[string, string, Record<string, unknown>, string, number]>([
@@ -274,6 +278,36 @@ describe('attach and settle', () => {
     expect(await attachStoreChunk(take, TRACK, 0)).toMatchObject({ ok: true });
   });
 
+  it.each([
+    ['as the outcome', { ok: true, data: { outcome: { kind: 'refused', code: 'READ_ONLY', reason: 'rename x: Permission denied (os error 13)', retryable: true } } }],
+    ['at the door', { ok: false, error: 'the package is read-only: rename x (os error 13)', errorCode: 'READ_ONLY', retryable: true }],
+  ])('a project that takes no more changes, told %s: the way on is Save As, and not the same once more', async (_, answer) => {
+    happyCore({ 'recStore.attach': () => answer });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    expect(await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0)).toEqual({
+      ok: false, errorCode: 'READ_ONLY', retryable: false, uncertain: false,
+      error: 'The take could not be added, because this project takes no more changes. It is kept under "Recorded takes". Save As… keeps everything in a copy, and the take can be added there.',
+    });
+  });
+
+  it.each([
+    ['as the outcome', { ok: true, data: { outcome: { kind: 'refused', code: 'IMPORT_FAILED', reason: 'audio: Permission denied (os error 13)', retryable: false, details: { cause: 'notAllowed' } } } }],
+    ['at the door', { ok: false, error: 'audio: Permission denied (os error 13)', errorCode: 'IMPORT_FAILED', retryable: false, details: { cause: 'notAllowed' } }],
+  ])('a folder that is closed, told %s: the take can be added again once it is open, and Save As is a way on now', async (_, answer) => {
+    let closed = true;
+    happyCore({ 'recStore.attach': (p) => (closed ? answer : { ok: true, data: { operationId: p.operationId, outcome: { kind: 'inserted', clipId: p.clipId } } }) });
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    const take = storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!;
+    expect(await attachStoreChunk(take, TRACK, 0)).toEqual({
+      ok: false, errorCode: 'IMPORT_FAILED', retryable: true, uncertain: false,
+      error: 'The take could not be written into the project. It is kept under "Recorded takes". Make sure that the project\'s disk is connected and may be written, then try again. Or Save As… keeps everything in another place, and the take can be added there.',
+    });
+    closed = false;
+    expect(await attachStoreChunk(take, TRACK, 0)).toMatchObject({ ok: true });
+  });
+
   it('a take whose project went away while it was added may be on its track: the outcome is not known', async () => {
     happyCore({ 'recStore.attach': () => ({ ok: false, error: 'append intents.jsonl: (os error 21); the next open of the project settles it', errorCode: 'ATTACH_PENDING', retryable: false }) });
     await startStoreTake('core:/p', '', {});
@@ -288,7 +322,7 @@ describe('attach and settle', () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 1);
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
-    expect(r).toMatchObject({ ok: false, errorCode: 'ATTACH_OTHER_PROJECT', uncertain: false });
+    expect(r).toEqual({ ok: false, errorCode: 'ATTACH_OTHER_PROJECT', retryable: false, uncertain: false, error: 'This take was recorded in another project.' });
     expect(methods()).not.toContain('recStore.readIntent');
   });
 });
