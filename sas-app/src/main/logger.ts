@@ -15,8 +15,8 @@ import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 const store = new Store();
 
 // Configure log paths - use consistent path for dev/prod
-const logsPath = getLogsPath();
-log.transports.file.resolvePathFn = () => path.join(logsPath, 'main.log');
+// (asked for at the first line, not at import: a test run's own folders are set in between)
+log.transports.file.resolvePathFn = () => path.join(getLogsPath(), 'main.log');
 
 // Configure log format
 log.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] {text}';
@@ -125,7 +125,7 @@ export function getLogPath(): string {
  * Get the path to the logs directory
  */
 export function getLogsDirectory(): string {
-  return logsPath;
+  return getLogsPath();
 }
 
 /**
