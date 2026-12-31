@@ -99,7 +99,7 @@ export function RecordingPreviewNotice({ host }: RecordingPreviewNoticeProps = {
 
   return (
     <div className="p-3 space-y-3" data-testid="recording-preview-notice">
-      <p className="text-sm text-gray-200">{message}</p>
+      <p className="text-sm text-sas-text">{message}</p>
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -107,7 +107,7 @@ export function RecordingPreviewNotice({ host }: RecordingPreviewNoticeProps = {
           aria-disabled="true"
           data-testid="recording-preview-record-button"
           title={message}
-          className="px-3 py-1.5 text-xs rounded-md bg-gray-700 text-gray-400 cursor-not-allowed opacity-60"
+          className="px-3 py-1.5 text-xs rounded-md bg-sas-border text-sas-muted cursor-not-allowed opacity-60"
         >
           Record
         </button>
@@ -128,7 +128,7 @@ export function RecordingPreviewNotice({ host }: RecordingPreviewNoticeProps = {
         type="button"
         onClick={openPreviewLimitations}
         data-testid="recording-preview-link"
-        className="block text-xs text-left text-primary hover:text-primary-dark hover:underline transition-colors"
+        className="block text-xs text-left text-sas-accent hover:text-sas-accent-hover hover:underline transition-colors"
       >
         See what this preview does not do yet
       </button>

@@ -115,7 +115,7 @@ export function Modal({
   return createPortal(
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 sas-modal-backdrop p-4"
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-sas-bg/70 sas-modal-backdrop p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={closeOnBackdrop ? onClose : undefined}
     >

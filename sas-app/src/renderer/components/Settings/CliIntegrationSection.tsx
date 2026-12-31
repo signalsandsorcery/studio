@@ -282,8 +282,8 @@ export const CliIntegrationSection: React.FC = () => {
             message.tone === 'ok'
               ? 'border-sas-accent/40 bg-sas-accent/10 text-sas-accent'
               : message.tone === 'error'
-                ? 'border-sas-danger/40 bg-sas-danger/10 text-red-200'
-                : 'border-sas-brass/40 bg-sas-brass/10 text-amber-200'
+                ? 'border-sas-danger/40 bg-sas-danger/10 text-sas-danger'
+                : 'border-sas-brass/40 bg-sas-brass/10 text-sas-brass'
           }`}
         >
           {message.text}
@@ -308,7 +308,7 @@ const StatusLine: React.FC<{ status: CliStatus | null }> = ({ status }) => {
       return (
         <div className="text-xs text-sas-muted">
           <p>
-            Status: <span className="text-sas-accent font-medium">installed</span>
+            Status: <span className="text-sas-jade font-medium">installed</span>
             {status.version ? <span className="ml-1 text-sas-muted">({status.version})</span> : null}
             <span className="ml-1 text-sas-muted">· {status.location === 'system' ? 'system-wide' : 'user-local'}</span>
           </p>

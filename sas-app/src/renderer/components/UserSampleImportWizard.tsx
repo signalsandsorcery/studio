@@ -230,7 +230,7 @@ export const UserSampleImportWizard: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
+      className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Import your own ${kind}`}
@@ -334,7 +334,7 @@ export const UserSampleImportWizard: React.FC = () => {
                               <span className="ml-1 text-sas-accent">· {g.duplicateCount} dup</span>
                             )}
                             {g.suggestionSource === 'learned' && !unmapped && (
-                              <span className="ml-1 text-green-400">· learned</span>
+                              <span className="ml-1 text-sas-jade">· learned</span>
                             )}
                           </div>
                         </div>
@@ -362,7 +362,7 @@ export const UserSampleImportWizard: React.FC = () => {
               {/* Skip report — nothing dropped silently */}
               {(scan.skipped.nonWavAudio > 0 || scan.skipped.other > 0) && (
                 <div className="flex items-start gap-2 text-[11px] text-sas-muted bg-sas-bg/60 border border-sas-border rounded px-3 py-2">
-                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-yellow-500 flex-shrink-0" />
+                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-sas-brass flex-shrink-0" />
                   <span>
                     {scan.skipped.nonWavAudio > 0 && (
                       <>
@@ -396,8 +396,8 @@ export const UserSampleImportWizard: React.FC = () => {
 
           {step === 'done' && result && (
             <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
-              <div className="w-10 h-10 rounded-full bg-green-500/15 flex items-center justify-center">
-                <Check className="w-5 h-5 text-green-400" />
+              <div className="w-10 h-10 rounded-full bg-sas-jade/15 flex items-center justify-center">
+                <Check className="w-5 h-5 text-sas-jade" />
               </div>
               <div className="text-sm text-sas-text">
                 Imported <strong>{result.importedFiles}</strong> sample
@@ -410,7 +410,7 @@ export const UserSampleImportWizard: React.FC = () => {
               ) : null}
 
               {result.unreadable?.length ? (
-                <div role="alert" className="w-full max-w-sm max-h-32 overflow-y-auto text-left text-[11px] text-yellow-500">
+                <div role="alert" className="w-full max-w-sm max-h-32 overflow-y-auto text-left text-[11px] text-sas-brass">
                   Left out, because they could not be read:
                   <ul className="list-disc pl-4">
                     {result.unreadable.map((why) => <li key={why} className="break-words">{why}</li>)}

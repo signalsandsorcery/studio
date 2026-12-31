@@ -513,7 +513,7 @@ export function VerticalSceneNavigator({
                 ${isCentered ? 'centered' : ''}
                 ${isActive ? 'active' : ''}
                 ${isQueued ? 'queued' : ''}
-                ${isPending && isPlaying && !isQueued && !queuedSceneId ? 'animate-pulse border-yellow-500/60' : ''}
+                ${isPending && isPlaying && !isQueued && !queuedSceneId ? 'animate-pulse border-sas-brass/60' : ''}
               `}
               onClick={() => handleSceneClick(scene.id)}
               onKeyDown={(e) => handleKeyDown(e, scene.id)}
@@ -851,7 +851,7 @@ export function VerticalSceneNavigator({
 
                 {/* Pending indicator (legacy engines without the queue state) */}
                 {isPending && isPlaying && !queuedSceneId && !isQueued && (
-                  <span className="text-[10px] text-yellow-500 font-medium animate-pulse">
+                  <span className="text-[10px] text-sas-brass font-medium animate-pulse">
                     → Next
                   </span>
                 )}

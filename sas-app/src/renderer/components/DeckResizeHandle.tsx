@@ -25,7 +25,7 @@ export function DeckResizeHandle({
       <div
         className={`
           h-px w-full
-          ${isDragging ? 'bg-sas-accent' : 'bg-gray-800 hover:bg-sas-accent'}
+          ${isDragging ? 'bg-sas-accent' : 'bg-sas-border hover:bg-sas-accent'}
           transition-colors duration-150
         `}
       />

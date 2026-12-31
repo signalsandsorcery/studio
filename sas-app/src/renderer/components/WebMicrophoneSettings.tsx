@@ -54,7 +54,7 @@ export function WebMicrophoneSettings(): React.ReactElement {
         {opening ? 'Waiting for the browser to open the microphone…'
           : 'Your browser asks once before it opens a microphone. Wear headphones, so a take does not record the loop.'}
       </p>
-      {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-xs text-sas-danger">{error}</p>}
     </div>
   );
 }

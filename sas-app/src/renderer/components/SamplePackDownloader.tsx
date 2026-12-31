@@ -200,7 +200,7 @@ export const SamplePackDownloader: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="text-sm text-gray-400">
+      <div className="text-sm text-sas-muted">
         Loading sample packs...
       </div>
     );
@@ -208,7 +208,7 @@ export const SamplePackDownloader: React.FC = () => {
 
   if (error) {
     return (
-      <div className="text-sm text-red-400">
+      <div className="text-sm text-sas-danger">
         {error}
       </div>
     );
@@ -216,7 +216,7 @@ export const SamplePackDownloader: React.FC = () => {
 
   if (packs.length === 0) {
     return (
-      <div className="text-sm text-gray-400">
+      <div className="text-sm text-sas-muted">
         No sample packs available.
       </div>
     );
@@ -234,14 +234,14 @@ export const SamplePackDownloader: React.FC = () => {
         return (
           <div
             key={pack.id}
-            className="p-4 bg-dark-bg border border-gray-700 rounded-lg"
+            className="p-4 bg-sas-bg border border-sas-border rounded-lg"
           >
             {/* Pack header */}
             <div className="flex items-start justify-between mb-2">
               <div>
-                <h4 className="text-sm font-medium text-gray-100">{pack.name}</h4>
-                <p className="text-xs text-gray-400 mt-1">{pack.description}</p>
-                <p className="text-xs text-gray-500 mt-1">
+                <h4 className="text-sm font-medium text-sas-text">{pack.name}</h4>
+                <p className="text-xs text-sas-muted mt-1">{pack.description}</p>
+                <p className="text-xs text-sas-muted mt-1">
                   Version {pack.version} - {formatBytes(pack.sizeBytes)}
                 </p>
               </div>
@@ -250,10 +250,10 @@ export const SamplePackDownloader: React.FC = () => {
             {/* Installed state */}
             {isInstalled && state.installInfo && (
               <div className="flex items-center space-x-2 mt-3">
-                <svg className="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-sas-jade" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                <span className="text-xs text-green-500">
+                <span className="text-xs text-sas-jade">
                   Installed on {formatDate(state.installInfo.installedAt)}
                   {' - '}{state.installInfo.samplesImported} samples
                 </span>
@@ -263,10 +263,10 @@ export const SamplePackDownloader: React.FC = () => {
             {/* Complete state (just installed) */}
             {isComplete && (
               <div className="flex items-center space-x-2 mt-3">
-                <svg className="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-sas-jade" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                <span className="text-xs text-green-500">
+                <span className="text-xs text-sas-jade">
                   {state.progress?.message}
                 </span>
               </div>
@@ -276,17 +276,17 @@ export const SamplePackDownloader: React.FC = () => {
             {isInProgress && state.progress && (
               <div className="mt-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-400">{state.progress.message}</span>
+                  <span className="text-xs text-sas-muted">{state.progress.message}</span>
                   <button
                     onClick={handleCancel}
-                    className="text-xs text-red-400 hover:text-red-300"
+                    className="text-xs text-sas-danger hover:text-sas-text"
                   >
                     Cancel
                   </button>
                 </div>
-                <div className="w-full h-2 bg-gray-700 rounded-full overflow-hidden">
+                <div className="w-full h-2 bg-sas-border rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-primary transition-all duration-300 ease-out"
+                    className="h-full bg-sas-accent transition-all duration-300 ease-out"
                     style={{ width: `${state.progress.progress}%` }}
                   />
                 </div>
@@ -297,14 +297,14 @@ export const SamplePackDownloader: React.FC = () => {
             {hasError && state.progress && (
               <div className="mt-3 space-y-2">
                 <div className="flex items-center space-x-2">
-                  <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 text-sas-danger" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                  <span className="text-xs text-red-400">{plainError(state.progress.error, 'The download did not work. Try again.')}</span>
+                  <span className="text-xs text-sas-danger">{plainError(state.progress.error, 'The download did not work. Try again.')}</span>
                 </div>
                 <button
                   onClick={() => handleRetry(pack.id)}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark"
+                  className="px-3 py-1.5 text-xs font-medium text-sas-bg bg-sas-accent border border-transparent rounded hover:bg-sas-accent-hover"
                 >
                   Retry
                 </button>
@@ -315,7 +315,7 @@ export const SamplePackDownloader: React.FC = () => {
             {!isInstalled && !isInProgress && !hasError && !isComplete && (
               <button
                 onClick={() => handleDownload(pack.id)}
-                className="mt-3 px-4 py-2 text-sm font-medium text-white bg-primary border border-transparent rounded-md hover:bg-primary-dark transition-colors"
+                className="mt-3 px-4 py-2 text-sm font-medium text-sas-bg bg-sas-accent border border-transparent rounded-md hover:bg-sas-accent-hover transition-colors"
               >
                 Download
               </button>

@@ -19,12 +19,12 @@ const TYPE_STYLES: Record<BrowserToastPayload['type'], string> = {
   info: 'border-sas-border bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
   success: 'border-sas-accent/65 bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65),0_0_16px_rgba(224,169,88,0.14)]',
   warning: 'border-sas-brass/70 bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
-  error: 'border-sas-danger/75 bg-sas-panel/95 text-red-200 shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
+  error: 'border-sas-danger/75 bg-sas-panel/95 text-sas-text shadow-[0_12px_32px_rgba(0,0,0,0.65)]',
 };
 
 const TYPE_GLYPH: Record<BrowserToastPayload['type'], { symbol: string; color: string }> = {
   info: { symbol: '✦', color: 'text-sas-mist' },
-  success: { symbol: '✦', color: 'text-sas-accent' },
+  success: { symbol: '✦', color: 'text-sas-jade' },
   warning: { symbol: '◆', color: 'text-sas-brass' },
   error: { symbol: '!', color: 'text-sas-danger font-bold' },
 };

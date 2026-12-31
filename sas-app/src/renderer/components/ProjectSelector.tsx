@@ -508,7 +508,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                       data-testid="project-row-origin"
                       className={`text-[9px] uppercase tracking-wider px-1 py-0.5 rounded-sm border font-mono ml-1 ${
                         project.origin === 'cloud'
-                          ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                          ? 'text-sas-jade border-sas-jade/40 bg-sas-jade/10'
                           : 'text-sas-muted border-sas-border'
                       }`}
                       title={typeof project.formatVersion === 'number' ? `${project.origin === 'cloud' ? 'Cloud' : 'Local'} project (format v${project.formatVersion})` : undefined}
@@ -531,7 +531,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                   )}
                   {project.duplicateUuid && (
                     <span
-                      className="project-duplicate-chip text-[10px] text-amber-400 border border-sas-border rounded-sm px-1 ml-1"
+                      className="project-duplicate-chip text-[10px] text-sas-brass border border-sas-border rounded-sm px-1 ml-1"
                       title="Another project folder in this list is a copy of this one (same project id). Changes in one do not reach the other."
                     >
                       Copy

@@ -2728,7 +2728,7 @@ export function DrumGeneratorPanel({
                   }
                   handleAddTrack();
                 }}
-                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(125,227,180,0.16)] active:scale-[0.99] transition-all disabled:opacity-50"
+                className="w-full h-12 rounded-xl bg-sas-accent text-sas-bg font-semibold text-sm shadow-[0_0_18px_rgba(224,169,88,0.16)] active:scale-[0.99] transition-all disabled:opacity-50"
               >
                 + Add Drum Layer
               </button>
@@ -2867,7 +2867,7 @@ export function DrumGeneratorPanel({
             })}
             {fill.orphaned && (
               <span
-                className="px-1 py-0.5 text-[9px] rounded-sm bg-amber-900/40 text-amber-400 shrink-0"
+                className="px-1 py-0.5 text-[9px] rounded-sm bg-sas-brass/10 text-sas-brass shrink-0"
                 title="A source track was deleted — regenerate to rebind the fill to the current kit"
               >
                 ⚠ source missing
@@ -2891,7 +2891,7 @@ export function DrumGeneratorPanel({
             data-testid={`drum-fill-delete-${fill.fillId}`}
             onClick={() => { void handleDeleteFill(fill); }}
             disabled={fill.busy}
-            className="px-1 text-[11px] text-sas-muted hover:text-red-400 disabled:opacity-40 shrink-0"
+            className="px-1 text-[11px] text-sas-muted hover:text-sas-danger disabled:opacity-40 shrink-0"
             aria-label="Delete fill"
             title="Delete this fill"
           >

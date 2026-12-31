@@ -166,7 +166,7 @@ function AltTrackGroup({
                 data-testid={`sdk-alt-active-${member.dbId}`}
                 title={ALT_TURN_TITLES[turns[i]]}
                 className={`mt-2 text-[10px] leading-none ${
-                  turns[i] === 'playing' ? 'text-sas-accent' : 'text-sas-muted/30'
+                  turns[i] === 'playing' ? 'text-sas-jade' : 'text-sas-muted/30'
                 }`}
               >
                 ●
@@ -563,7 +563,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           data-testid={`${identity.familyKey}-group-broadcast-overlay`}
           role="alert"
           aria-busy="true"
-          className="absolute inset-0 z-30 flex items-center justify-center rounded-sm bg-black/65 sas-modal-backdrop"
+          className="absolute inset-0 z-30 flex items-center justify-center rounded-sm bg-sas-bg/65 sas-modal-backdrop"
         >
           <div className="sas-modal-frame w-[min(20rem,90%)] rounded-md border border-sas-border bg-sas-panel p-3.5 shadow-2xl">
             <div className="mb-1 font-mono text-xs text-sas-text">

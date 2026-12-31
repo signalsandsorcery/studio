@@ -46,10 +46,10 @@ export function MissingPluginAccordionSection({
     >
       <div
         data-testid={`missing-plugin-card-${pluginId}`}
-        className="m-2 rounded-md border border-amber-700/60 bg-amber-900/10 p-3 text-sm text-amber-200"
+        className="m-2 rounded-md border border-sas-brass/40 bg-sas-brass/10 p-3 text-sm text-sas-brass"
       >
         <p className="font-medium">Plugin not installed</p>
-        <p className="mt-1 text-xs text-amber-300/80">
+        <p className="mt-1 text-xs text-sas-muted">
           {requiresRuntime
             ? 'This plugin generates audio live. Its tracks have been muted until it is installed.'
             : 'Existing content keeps playing. Regeneration and plugin controls are unavailable until it is installed.'}
@@ -58,7 +58,7 @@ export function MissingPluginAccordionSection({
           {onInstall && (
             <button
               type="button"
-              className="text-xs rounded bg-amber-700/70 px-2 py-1 text-amber-50 hover:bg-amber-600/80"
+              className="text-xs rounded bg-sas-brass/20 px-2 py-1 text-sas-brass hover:bg-sas-brass/30"
               onClick={onInstall}
             >
               Install
@@ -67,7 +67,7 @@ export function MissingPluginAccordionSection({
           {onDismiss && (
             <button
               type="button"
-              className="text-xs rounded border border-amber-700/60 px-2 py-1 text-amber-300 hover:text-amber-100"
+              className="text-xs rounded border border-sas-brass/40 px-2 py-1 text-sas-brass hover:text-sas-accent-hover"
               onClick={onDismiss}
             >
               Dismiss

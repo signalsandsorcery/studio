@@ -287,7 +287,7 @@ export function OffsetScrubber({
       {bpmMismatch && (
         <span
           data-testid="offset-bpm-mismatch"
-          className="text-[9px] px-1 py-0.5 rounded-sm bg-amber-500/15 text-amber-400 border border-amber-500/30 flex-shrink-0"
+          className="text-[9px] px-1 py-0.5 rounded-sm bg-sas-brass/15 text-sas-brass border border-sas-brass/30 flex-shrink-0"
           title={`Detected ${detectedBpm.toFixed(1)} BPM — beats may not align with project ${projectBpm} BPM grid`}
         >
           BPM ≠

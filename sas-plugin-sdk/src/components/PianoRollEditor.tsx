@@ -746,7 +746,7 @@ export function PianoRollEditor({
             {cursor && (
               <div
                 data-testid="sdk-pr-cursor"
-                className="absolute border border-white pointer-events-none"
+                className="absolute border border-sas-text pointer-events-none"
                 style={{ ...cellToPx(cursor.pitch, cursor.beat, hi, pxPerBeat), width: Math.max(3, snapState * pxPerBeat), height: ROW_HEIGHT }}
               />
             )}

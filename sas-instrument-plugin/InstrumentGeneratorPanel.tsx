@@ -1812,7 +1812,7 @@ export function InstrumentGeneratorPanel({
           (SDK 3.1.0). The whole-track import above keeps its modal — it is
           launched from the panel header, not from a row. */}
       {libraryError && (
-        <div className="text-xs text-red-400 px-2 py-1">{libraryError}</div>
+        <div className="text-xs text-sas-danger px-2 py-1">{libraryError}</div>
       )}
 
       {canCrossfade && xfFromId && xfToId && (

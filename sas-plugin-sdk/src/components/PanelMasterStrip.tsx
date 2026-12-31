@@ -349,7 +349,7 @@ export function PanelMasterStrip({
       {sidechainNoKicks && (
         <span
           data-testid="bus-sidechain-no-kicks"
-          className="text-[10px] text-amber-500 select-none"
+          className="text-[10px] text-sas-brass select-none"
         >
           no kicks
         </span>
@@ -629,12 +629,12 @@ export function PanelMasterStrip({
           BUS
         </span>
         {bus.muted && (
-          <span className="px-1 rounded text-[9px] font-bold bg-red-600 text-white shrink-0" data-testid="bus-collapsed-muted">
+          <span className="px-1 rounded text-[9px] font-bold bg-sas-danger text-sas-bg shrink-0" data-testid="bus-collapsed-muted">
             M
           </span>
         )}
         {bus.soloed && (
-          <span className="px-1 rounded text-[9px] font-bold bg-amber-500 text-black shrink-0" data-testid="bus-collapsed-soloed">
+          <span className="px-1 rounded text-[9px] font-bold bg-sas-brass text-sas-bg shrink-0" data-testid="bus-collapsed-soloed">
             S
           </span>
         )}
@@ -740,7 +740,7 @@ export function PanelMasterStrip({
             onClick={onMuteToggle}
             disabled={disabled}
             className={`min-w-[36px] min-h-[36px] px-2 text-xs font-bold rounded touch-manipulation transition-colors ${
-              bus.muted ? 'bg-red-600 text-white' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+              bus.muted ? 'bg-sas-danger text-sas-bg' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             } disabled:opacity-50`}
             title={bus.muted ? 'Unmute panel bus' : 'Mute panel bus (silences the whole panel)'}
             aria-label="Mute panel"
@@ -753,7 +753,7 @@ export function PanelMasterStrip({
             onClick={onSoloToggle}
             disabled={disabled}
             className={`min-w-[36px] min-h-[36px] px-2 text-xs font-bold rounded touch-manipulation transition-colors ${
-              bus.soloed ? 'bg-amber-500 text-black' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+              bus.soloed ? 'bg-sas-brass text-sas-bg' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             } disabled:opacity-50`}
             title={bus.soloed ? 'Unsolo panel bus' : 'Solo this panel (silences other panels/tracks in scope)'}
             aria-label="Solo panel"
@@ -831,7 +831,7 @@ export function PanelMasterStrip({
           onClick={onMuteToggle}
           disabled={disabled}
           className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
-            bus.muted ? 'bg-red-600 text-white' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+            bus.muted ? 'bg-sas-danger text-sas-bg' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
           } disabled:opacity-50`}
           title={bus.muted ? 'Unmute panel bus' : 'Mute panel bus (silences the whole panel)'}
           aria-label="Mute panel"
@@ -844,7 +844,7 @@ export function PanelMasterStrip({
           onClick={onSoloToggle}
           disabled={disabled}
           className={`px-1.5 py-0.5 text-xs font-bold rounded transition-colors ${
-            bus.soloed ? 'bg-amber-500 text-black' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
+            bus.soloed ? 'bg-sas-brass text-sas-bg' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
           } disabled:opacity-50`}
           title={bus.soloed ? 'Unsolo panel bus' : 'Solo this panel (silences other panels/tracks in scope)'}
           aria-label="Solo panel"

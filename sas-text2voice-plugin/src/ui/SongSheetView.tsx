@@ -44,7 +44,7 @@ export function SongSheetView({ rows, reason }: SongSheetViewProps): React.React
               {r.budget ? ` · ${r.budget}` : ''}
             </span>
             {r.current && <span className="text-[9px] text-sas-accent">← this scene</span>}
-            {r.stale && <span className="text-[9px] text-yellow-400" title="Sung before its words changed: press Sing in its scene">stale take</span>}
+            {r.stale && <span className="text-[9px] text-sas-brass" title="Sung before its words changed: press Sing in its scene">stale take</span>}
           </div>
           {r.status === 'repeat' ? (
             <div className="text-[9px] text-sas-muted italic">repeats {r.repeats}</div>

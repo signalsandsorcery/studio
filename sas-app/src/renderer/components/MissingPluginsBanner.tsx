@@ -42,7 +42,7 @@ export function MissingPluginsBanner({
   return (
     <div
       data-testid="missing-plugins-banner"
-      className="m-3 rounded-md border border-amber-700/60 bg-amber-900/20 p-3 text-sm text-amber-200"
+      className="m-3 rounded-md border border-sas-brass/40 bg-sas-brass/10 p-3 text-sm text-sas-brass"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1">
@@ -51,7 +51,7 @@ export function MissingPluginsBanner({
               ? '1 plugin referenced by this project is not installed'
               : `${missing.length} plugins referenced by this project are not installed`}
           </p>
-          <p className="mt-1 text-xs text-amber-300/80">
+          <p className="mt-1 text-xs text-sas-muted">
             {anyMuted
               ? 'Live-generating plugins: affected tracks were muted. Baked content keeps playing read-only.'
               : 'Baked content keeps playing. Regeneration and plugin controls are unavailable.'}
@@ -59,8 +59,8 @@ export function MissingPluginsBanner({
           <ul className="mt-2 space-y-1">
             {missing.map((entry: MissingPluginEntry) => (
               <li key={entry.pluginId} className="flex items-center gap-2 text-xs">
-                <code className="font-mono text-amber-100">{entry.pluginId}</code>
-                <span className="text-amber-300/70">
+                <code className="font-mono text-sas-text">{entry.pluginId}</code>
+                <span className="text-sas-muted">
                   — {affectedTrackCount(entry)} track
                   {affectedTrackCount(entry) === 1 ? '' : 's'}
                   {entry.requiresRuntime ? ' · muted' : ' · read-only'}
@@ -68,7 +68,7 @@ export function MissingPluginsBanner({
                 {onShowAffectedTracks && (
                   <button
                     type="button"
-                    className="ml-2 text-amber-300 underline hover:text-amber-100"
+                    className="ml-2 text-sas-brass underline hover:text-sas-accent-hover"
                     onClick={(): void =>
                       onShowAffectedTracks([...entry.trackIds, ...entry.audioTrackIds])
                     }
@@ -83,7 +83,7 @@ export function MissingPluginsBanner({
         <button
           type="button"
           aria-label="Dismiss"
-          className="text-amber-300 hover:text-amber-100"
+          className="text-sas-brass hover:text-sas-accent-hover"
           onClick={(): void => {
             setDismissed(true);
             onDismiss?.();

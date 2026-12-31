@@ -59,13 +59,13 @@ class PluginErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="p-3 text-sm text-red-400 bg-red-900/20 rounded-md border border-red-800/40">
+        <div className="p-3 text-sm text-sas-danger bg-sas-danger/10 rounded-md border border-sas-danger/40">
           <p className="font-medium">Plugin Error</p>
-          <p className="mt-1 text-red-500 text-xs">
+          <p className="mt-1 text-sas-danger text-xs">
             {this.state.error?.message ?? 'An unexpected error occurred'}
           </p>
           <button
-            className="mt-2 text-xs text-red-400 hover:text-red-300 underline"
+            className="mt-2 text-xs text-sas-danger hover:text-sas-text underline"
             onClick={(): void => this.setState({ hasError: false, error: null })}
           >
             Try Again
@@ -133,9 +133,9 @@ function ExternalPluginWrapper({ pluginId, rendererUrl, pluginUIProps }: Externa
 
   if (loadError || !ExternalComponent) {
     return (
-      <div className="p-3 text-sm text-red-400 bg-red-900/20 rounded-md border border-red-800/40">
+      <div className="p-3 text-sm text-sas-danger bg-sas-danger/10 rounded-md border border-sas-danger/40">
         <p className="font-medium">Plugin Load Error</p>
-        <p className="mt-1 text-red-500 text-xs">
+        <p className="mt-1 text-sas-danger text-xs">
           {loadError ?? 'Component not available'}
         </p>
       </div>

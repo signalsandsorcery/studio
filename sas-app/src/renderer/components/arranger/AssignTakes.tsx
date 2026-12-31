@@ -101,7 +101,7 @@ export function AssignTakesControl({ doc, onUndo, onApplied, songHasWords = fals
         {running ? 'Reordering…' : 'Takes in order'}
       </button>
       {confirming && (
-        <span className="flex items-center gap-1.5 min-w-0 text-[11px] text-yellow-300" data-testid="assign-takes-lyrics-warning">
+        <span className="flex items-center gap-1.5 min-w-0 text-[11px] text-sas-brass" data-testid="assign-takes-lyrics-warning">
           <span className="truncate" title={TAKES_IN_ORDER_LYRICS_WARNING}>
             {TAKES_IN_ORDER_LYRICS_WARNING}
           </span>
@@ -121,7 +121,7 @@ export function AssignTakesControl({ doc, onUndo, onApplied, songHasWords = fals
         </span>
       )}
       {error && (
-        <span className="text-[11px] text-red-400 truncate" data-testid="assign-takes-error">
+        <span className="text-[11px] text-sas-danger truncate" data-testid="assign-takes-error">
           {error}
         </span>
       )}

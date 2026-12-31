@@ -438,7 +438,7 @@ export function Prompt2AudioPanel({
       </div>
 
       {!isAuthenticated && (
-        <p className="text-[11px] text-amber-400 font-mono" data-testid="prompt2audio-auth-hint">
+        <p className="text-[11px] text-sas-brass font-mono" data-testid="prompt2audio-auth-hint">
           Sign in to generate audio with Lyria 4.
         </p>
       )}
@@ -461,7 +461,7 @@ export function Prompt2AudioPanel({
       )}
 
       {error && (
-        <div className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded-sm px-2.5 py-1.5" role="alert">
+        <div className="text-[11px] text-sas-danger bg-sas-danger/10 border border-sas-danger/30 rounded-sm px-2.5 py-1.5" role="alert">
           {error}
         </div>
       )}
@@ -487,7 +487,7 @@ export function Prompt2AudioPanel({
                     {row.meta.fittedToScene && (
                       <span
                         data-testid={`prompt2audio-fitted-${row.handle.dbId}`}
-                        className="text-[9px] font-mono uppercase px-1 py-0.5 rounded-sm border border-emerald-500/40 text-emerald-300 bg-emerald-500/10"
+                        className="text-[9px] font-mono uppercase px-1 py-0.5 rounded-sm border border-sas-jade/40 text-sas-jade bg-sas-jade/10"
                       >
                         Fitted
                       </span>
@@ -504,7 +504,7 @@ export function Prompt2AudioPanel({
                       onClick={() => void handleMute(row)}
                       aria-label={`Mute ${row.handle.name}`}
                       className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
-                        row.runtime.muted ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'border-sas-border text-sas-muted hover:text-sas-text'
+                        row.runtime.muted ? 'bg-sas-brass/20 text-sas-brass border-sas-brass/40' : 'border-sas-border text-sas-muted hover:text-sas-text'
                       }`}
                     >
                       M
@@ -545,7 +545,7 @@ export function Prompt2AudioPanel({
                       onClick={() => void handleDelete(row)}
                       title="Delete track"
                       aria-label={`Delete ${row.handle.name}`}
-                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-red-400"
+                      className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-sas-border text-sas-muted hover:text-sas-danger"
                     >
                       ×
                     </button>
@@ -577,7 +577,7 @@ export function Prompt2AudioPanel({
                 {row.meta.fitWarning && (
                   <p
                     data-testid={`prompt2audio-fit-warning-${row.handle.dbId}`}
-                    className="text-[10px] font-mono text-amber-300"
+                    className="text-[10px] font-mono text-sas-brass"
                   >
                     {row.meta.fitWarning}
                   </p>

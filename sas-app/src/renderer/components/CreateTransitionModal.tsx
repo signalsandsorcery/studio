@@ -93,7 +93,7 @@ export function CreateTransitionModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
+      className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={isCreating ? undefined : onClose}
       role="dialog"
@@ -211,7 +211,7 @@ export function CreateTransitionModal({
           <p
             data-testid={`${testIdPrefix}-compat-hint`}
             className={`text-[11px] mb-3 ${
-              compat.tone === 'good' ? 'text-green-400' : compat.tone === 'ok' ? 'text-yellow-400' : 'text-sas-danger'
+              compat.tone === 'good' ? 'text-sas-jade' : compat.tone === 'ok' ? 'text-sas-brass' : 'text-sas-danger'
             }`}
           >
             {compat.label} · compatibility {compat.score}/100

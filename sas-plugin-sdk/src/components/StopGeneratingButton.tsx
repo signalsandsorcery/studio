@@ -10,7 +10,7 @@ export function StopGeneratingButton({
       data-testid="sdk-stop-generating"
       onClick={onStop}
       title={title}
-      className={`${className} font-medium rounded-sm border transition-colors bg-sas-panel border-sas-border text-sas-text hover:border-red-400 hover:text-red-400`}
+      className={`${className} font-medium rounded-sm border transition-colors bg-sas-panel border-sas-border text-sas-text hover:border-sas-danger hover:text-sas-danger`}
     >
       Stop
     </button>

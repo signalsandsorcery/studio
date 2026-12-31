@@ -1697,7 +1697,7 @@ export function LoopsPanel({
               isFactoryDownloadBusy
                 ? 'text-sas-accent cursor-wait'
                 : factoryDownloadStatus === 'error'
-                  ? 'text-red-400 hover:text-red-300'
+                  ? 'text-sas-danger hover:text-sas-text'
                   : 'text-sas-muted hover:text-sas-accent'
             }`}
             title="Download the Signals & Sorcery factory sample library"

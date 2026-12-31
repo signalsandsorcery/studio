@@ -249,13 +249,13 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
           ↷
         </button>
         {toRender > 0 && (
-          <span className="text-[11px] text-yellow-300" data-testid="lyrics-render-count">
+          <span className="text-[11px] text-sas-brass" data-testid="lyrics-render-count">
             {toRender} scene{toRender === 1 ? '' : 's'} need{toRender === 1 ? 's' : ''} Re-render
           </span>
         )}
       </div>
       {state.error && (
-        <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="lyrics-error">
+        <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-sas-danger bg-sas-danger/10 border-b border-sas-border" data-testid="lyrics-error">
           <span className="whitespace-normal">{state.error}</span>
           <button className="ml-auto text-sas-muted hover:text-sas-text" aria-label="Close" onClick={(): void => dispatch({ type: 'clearError' })}>
             ×

@@ -479,7 +479,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                   title="BPM locked - delete audio tracks to edit"
                 >
                   {tempo}
-                  <span className="text-yellow-500 text-[10px]">🔒</span>
+                  <span className="text-sas-brass text-[10px]">🔒</span>
                 </button>
               )}
               {tempo !== undefined && isExtractedBpmDifferent(extractedBpm, tempo) && (
@@ -502,7 +502,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
           )}
 
           {progression.locked && (
-            <span className="text-yellow-500 text-xs" title="Progression locked">
+            <span className="text-sas-brass text-xs" title="Progression locked">
               🔒
             </span>
           )}
@@ -584,7 +584,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                           canClick ? 'cursor-pointer hover:border-sas-accent' : ''
                         } ${
                           isBarPlaying
-                            ? 'bg-sas-accent text-white border-sas-accent shadow-[0_0_8px_rgba(255,255,255,0.2)]'
+                            ? 'bg-sas-accent text-sas-bg border-sas-accent shadow-[0_0_8px_rgba(255,255,255,0.2)]'
                             : isBeatPickTarget
                               ? 'bg-sas-accent/40 border-sas-accent text-sas-text'
                               : 'bg-sas-panel border-sas-border text-sas-text'
@@ -636,7 +636,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                         onClick={() => handleChordSelect(barIndex, chord)}
                         className={`flex-1 text-center rounded-sm px-1 py-0.5 text-xs transition-colors ${
                           isSameChord(chord, pickTargetStr)
-                            ? 'bg-sas-accent text-white font-semibold'
+                            ? 'bg-sas-accent text-sas-bg font-semibold'
                             : 'bg-sas-panel border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent'
                         }`}
                       >
@@ -674,7 +674,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
             previewDisabled
               ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
               : isPreviewPlaying
-                ? 'bg-sas-accent border-sas-accent text-white'
+                ? 'bg-sas-accent border-sas-accent text-sas-bg'
                 : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
           }`}
           aria-label={isPreviewPlaying ? 'Stop chord preview' : 'Play chord preview'}
@@ -685,7 +685,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
         {previewError && (
           <span
             data-testid="chord-preview-error"
-            className="text-[10px] text-yellow-500 italic"
+            className="text-[10px] text-sas-brass italic"
             title={previewError}
           >
             preview unavailable

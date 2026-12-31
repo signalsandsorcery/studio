@@ -560,9 +560,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               }
               className={`px-2 py-0.5 rounded text-[11px] disabled:opacity-40 ${
                 view.playing
-                  ? 'bg-red-600 text-white hover:bg-red-500'
+                  ? 'bg-sas-danger text-sas-bg hover:bg-sas-danger/80'
                   : editor.playPending
-                    ? 'bg-yellow-600/80 text-white hover:bg-yellow-500 animate-pulse'
+                    ? 'bg-sas-brass/80 text-sas-bg hover:bg-sas-brass animate-pulse'
                     : 'bg-sas-accent text-sas-bg hover:bg-sas-accent-hover'
               }`}
               onClick={(): void => {
@@ -626,7 +626,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                 // S-912 r2: only while the ARRANGEMENT plays. A deck playing (or the core's owner left at
                 // 'composition' after one played) never hides Render: the render stops the decks itself.
                 <span
-                  className="text-[11px] text-yellow-400 flex-shrink-0"
+                  className="text-[11px] text-sas-brass flex-shrink-0"
                   data-testid="arrangement-stems"
                   title="Stems render only while the arrangement is stopped; the changed layers play their previous render until then"
                 >
@@ -712,7 +712,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         </div>
       )}
       {editor.error && (
-        <div className="flex items-start gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="arrangement-error">
+        <div className="flex items-start gap-2 px-3 py-1 text-[11px] text-sas-danger bg-sas-danger/10 border-b border-sas-border" data-testid="arrangement-error">
           {/* S-168: wraps — the notice names the silent layers and what it means; never cut off. */}
           <span className="whitespace-normal leading-snug">{editor.error}</span>
           <button
@@ -729,7 +729,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         </div>
       )}
       {editor.notice && (
-        <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-yellow-300 bg-sas-panel border-b border-sas-border" data-testid="arrangement-notice">
+        <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-sas-brass bg-sas-panel border-b border-sas-border" data-testid="arrangement-notice">
           <span className="truncate" title={editor.notice}>{editor.notice}</span>
           <button
             className="ml-auto shrink-0 text-sas-muted hover:text-sas-text"

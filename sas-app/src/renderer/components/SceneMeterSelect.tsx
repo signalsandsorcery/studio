@@ -64,7 +64,7 @@ export const SceneMeterSelect: React.FC<SceneMeterSelectProps> = ({
         ))}
       </select>
       {locked && (
-        <span className="text-yellow-500 text-[10px]" title="Delete tracks to unlock">
+        <span className="text-sas-brass text-[10px]" title="Delete tracks to unlock">
           🔒
         </span>
       )}

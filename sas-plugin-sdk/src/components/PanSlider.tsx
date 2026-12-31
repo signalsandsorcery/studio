@@ -132,7 +132,7 @@ export const PanSlider: React.FC<PanSliderProps> = ({
         disabled={disabled}
         className={`
           w-full h-1.5 rounded-full appearance-none cursor-pointer
-          bg-gray-700
+          bg-sas-border
           disabled:opacity-50 disabled:cursor-not-allowed
           [&::-webkit-slider-thumb]:appearance-none
           [&::-webkit-slider-thumb]:w-3

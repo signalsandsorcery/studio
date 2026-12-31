@@ -203,7 +203,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   const primary = 'min-h-[36px] sm:min-h-0 px-3.5 py-1.5 rounded text-xs font-semibold bg-sas-accent text-sas-bg hover:bg-sas-accent-hover transition-colors disabled:opacity-40';
 
   return (
-    <div className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
+    <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
       <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 mb-2">
           <div className="min-w-0">
@@ -378,7 +378,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </p>
             )}
 
-            {problem && <p className="text-[11px] text-red-300 mb-2" data-testid="export-problem">{problem}</p>}
+            {problem && <p className="text-[11px] text-sas-danger mb-2" data-testid="export-problem">{problem}</p>}
             <div className="flex justify-end gap-2">
               <button className={button} onClick={onClose}>
                 Close
@@ -414,7 +414,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
         {phase.kind === 'failed' && (
           <div data-testid="export-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`}>{phase.cancelled ? (download ? 'Export cancelled — nothing was written.' : 'Export cancelled. Files that were already finished stay in the folder.') : phase.error}</p>
+            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`}>{phase.cancelled ? (download ? 'Export cancelled — nothing was written.' : 'Export cancelled. Files that were already finished stay in the folder.') : phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={button} onClick={(): void => setPhase({ kind: 'form' })}>
                 Back
@@ -488,7 +488,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
       )}
 
       {summary.nullTest && (
-        <p className={`text-[11px] mb-2 ${summary.nullTest.pass ? 'text-sas-muted' : 'text-red-300'}`} data-testid="export-null-test">
+        <p className={`text-[11px] mb-2 ${summary.nullTest.pass ? 'text-sas-muted' : 'text-sas-danger'}`} data-testid="export-null-test">
           Stems null test: Σ stems − Mix peaks at {fmt(summary.nullTest.residualPeakDbfs, 'dBFS')} — {summary.nullTest.pass ? 'pass' : 'FAIL'} (≤ {fmt(summary.nullTest.thresholdDb, 'dB', 0)})
         </p>
       )}
@@ -496,7 +496,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
       {warnings.length > 0 && (
         <ul className="mb-2 space-y-1" data-testid="export-warnings">
           {warnings.map((w) => (
-            <li key={`${w.code}|${w.text}`} className="text-[11px] text-yellow-300">
+            <li key={`${w.code}|${w.text}`} className="text-[11px] text-sas-brass">
               {w.code && <span className="font-medium">{w.code.replace(/_/g, ' ').toLowerCase()}: </span>}{w.text}
             </li>
           ))}
@@ -524,7 +524,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
       )}
 
       {notShown && (
-        <p className="text-[11px] text-yellow-300 mb-3" role="alert" data-testid="export-not-shown">
+        <p className="text-[11px] text-sas-brass mb-3" role="alert" data-testid="export-not-shown">
           {notShown.why} The files are in: <span className="select-all break-all text-sas-text">{notShown.path}</span>
         </p>
       )}

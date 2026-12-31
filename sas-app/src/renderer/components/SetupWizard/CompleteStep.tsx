@@ -76,7 +76,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
   return (
     <div className="flex flex-col items-center justify-center min-h-[420px] text-center px-8 py-10">
       {/* Celebration medallion */}
-      <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/40 rounded-full shadow-[0_0_28px_rgba(125,227,180,0.18)]">
+      <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/40 rounded-full shadow-[0_0_28px_rgba(224,169,88,0.18)]">
         <ArcaneCrest size={48} />
       </div>
 
@@ -100,7 +100,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
             </div>
             <div className="flex items-center gap-2 flex-1">
               <span className="text-sm text-sas-text">Audio Engine</span>
-              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+              <CheckCircle className="w-4 h-4 text-sas-jade ml-auto" />
             </div>
           </div>
 
@@ -117,7 +117,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
                     ? 'Sound Engine (Simulacrum)'
                     : 'Sound Engine (Surge XT)'}
               </span>
-              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+              <CheckCircle className="w-4 h-4 text-sas-jade ml-auto" />
             </div>
           </div>
 
@@ -128,7 +128,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
             </div>
             <div className="flex items-center gap-2 flex-1">
               <span className="text-sm text-sas-text">Ready to Create</span>
-              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+              <CheckCircle className="w-4 h-4 text-sas-jade ml-auto" />
             </div>
           </div>
         </div>
@@ -170,7 +170,7 @@ export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStat
       <button
         onClick={handleFinish}
         disabled={busy}
-        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(125,227,180,0.18)] transition-all disabled:opacity-60"
+        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(224,169,88,0.18)] transition-all disabled:opacity-60"
       >
         {busy && <ArcaneSpinner size="xs" />}
         {busy ? 'Installing CLI…' : 'Continue to sign in'}

@@ -150,7 +150,7 @@ export function TrackFreezeSection({
       )}
 
       {error && (
-        <p className="text-[11px] text-red-400 leading-snug" data-testid="sdk-freeze-error">
+        <p className="text-[11px] text-sas-danger leading-snug" data-testid="sdk-freeze-error">
           {error}
         </p>
       )}

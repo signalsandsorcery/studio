@@ -644,8 +644,8 @@ export function TrackDrawer({
                       }}
                       className={`flex-shrink-0 px-1 py-0.5 text-sm leading-none transition-colors ${
                         isFav
-                          ? 'text-yellow-400'
-                          : 'text-sas-muted/40 hover:text-yellow-400'
+                          ? 'text-sas-brass'
+                          : 'text-sas-muted/40 hover:text-sas-brass'
                       }`}
                       aria-label={isFav ? 'Unfavorite' : 'Favorite'}
                       title={
@@ -673,8 +673,8 @@ export function TrackDrawer({
                       }}
                       className={`flex-shrink-0 px-1 py-0.5 text-xs leading-none rounded-sm transition-colors ${
                         isHidden
-                          ? 'text-red-400 bg-red-500/15 border border-red-500/40'
-                          : 'text-sas-muted/35 hover:text-red-400'
+                          ? 'text-sas-danger bg-sas-danger/15 border border-sas-danger/40'
+                          : 'text-sas-muted/35 hover:text-sas-danger'
                       }`}
                     >
                       🚫
@@ -707,7 +707,7 @@ export function TrackDrawer({
 
         {globalFavorites.length > 0 && mySounds && presetPrefs && (
           <div className="pt-1.5 border-t border-sas-border/60 flex flex-col gap-1" data-testid="sdk-global-favorites-section">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-yellow-400/90 px-0.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-sas-brass px-0.5">
               ★ Favorites ({globalFavorites.length})
             </span>
             <ul className="flex flex-col gap-1 max-h-[120px] overflow-y-auto" data-testid="sdk-global-favorites-list">
@@ -729,7 +729,7 @@ export function TrackDrawer({
                     aria-label={`Remove ${fav.label} from favorites`}
                     title="Remove from ★ Favorites"
                     onClick={() => presetPrefs.unfavoriteById(fav.presetId)}
-                    className="flex-shrink-0 px-1 py-0.5 text-sm leading-none text-yellow-400 hover:text-sas-muted transition-colors"
+                    className="flex-shrink-0 px-1 py-0.5 text-sm leading-none text-sas-brass hover:text-sas-muted transition-colors"
                   >
                     ★
                   </button>
@@ -827,7 +827,7 @@ export function TrackDrawer({
                   selected
                     ? 'border-sas-accent bg-sas-accent/20 text-sas-accent'
                     : inst.missing
-                      ? 'border-amber-500/50 bg-amber-500/10 text-amber-400 hover:border-amber-500'
+                      ? 'border-sas-brass/50 bg-sas-brass/10 text-sas-brass hover:border-sas-brass'
                       : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={`${inst.name ?? ''} by ${inst.manufacturer ?? ''} (${(inst.type ?? '').toUpperCase()})${inst.missing ? ' — MISSING' : ''}`}

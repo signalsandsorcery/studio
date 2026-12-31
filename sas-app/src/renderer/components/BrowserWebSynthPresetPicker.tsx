@@ -684,7 +684,7 @@ export function BrowserWebSynthPresetPicker({
                       aria-label={`Favorite ${preset.name}`}
                       data-testid={`web-synth-fav-${preset.id}`}
                       onClick={() => toggleFavoriteSynthPreset(preset.id)}
-                      className={`text-xs shrink-0 ${preset.isFavorite ? 'text-amber-400' : 'text-sas-muted hover:text-sas-text'}`}
+                      className={`text-xs shrink-0 ${preset.isFavorite ? 'text-sas-brass' : 'text-sas-muted hover:text-sas-text'}`}
                     >
                       {preset.isFavorite ? '★' : '☆'}
                     </button>
@@ -755,7 +755,7 @@ export function BrowserWebSynthPresetPicker({
                             onClick={() => {
                               void handleDeleteUserPreset(preset.id);
                             }}
-                            className="text-[10px] text-red-400 hover:underline"
+                            className="text-[10px] text-sas-danger hover:underline"
                           >
                             Delete
                           </button>

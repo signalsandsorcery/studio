@@ -666,9 +666,9 @@ export function ArrangerPanel({
               push.kind === 'failed' ||
               exportState.kind === 'failed' ||
               transitionState.kind === 'failed'
-                ? 'text-red-400'
+                ? 'text-sas-danger'
                 : sync.kind === 'stale' || sync.kind === 'never_pushed'
-                  ? 'text-amber-400'
+                  ? 'text-sas-brass'
                   : ''
             }`}
             title={statusText}
@@ -681,10 +681,10 @@ export function ArrangerPanel({
             className={`px-2 py-0.5 rounded border inline-flex items-center gap-1.5 ${
               syncEnabled
                 ? push.kind === 'armed'
-                  ? 'border-amber-400 text-amber-300'
+                  ? 'border-sas-brass text-sas-brass'
                   : 'border-sas-border hover:text-sas-text'
                 : push.kind === 'running'
-                  ? 'border-amber-400/50 text-amber-300/80 cursor-progress'
+                  ? 'border-sas-brass/50 text-sas-brass cursor-progress'
                   : 'border-transparent opacity-40 cursor-default'
             }`}
             disabled={!syncEnabled}

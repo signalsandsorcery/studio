@@ -327,7 +327,7 @@ const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ onComplete }) => {
                 <div
                   className={`w-2.5 h-2.5 rotate-45 border transition-all duration-300 ${
                     isPast
-                      ? 'bg-sas-accent border-sas-accent shadow-[0_0_8px_rgba(125,227,180,0.45)]'
+                      ? 'bg-sas-accent border-sas-accent shadow-[0_0_8px_rgba(224,169,88,0.45)]'
                       : isCurrent
                       ? 'bg-sas-brass border-sas-brass ring-4 ring-sas-brass/20 shadow-[0_0_10px_rgba(224,169,88,0.45)]'
                       : 'bg-sas-panel-alt border-sas-border'

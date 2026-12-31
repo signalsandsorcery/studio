@@ -208,7 +208,7 @@ export function SamplePacksDialog({ disabled }: { disabled: boolean }): React.Re
           event.stopPropagation();
           event.currentTarget.close();
         }}
-        className="m-auto w-[min(34rem,92vw)] max-h-[88dvh] rounded-xl sm:rounded-lg sas-modal-frame p-6 text-sas-text backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+        className="m-auto w-[min(34rem,92vw)] max-h-[88dvh] rounded-xl sm:rounded-lg sas-modal-frame p-6 text-sas-text backdrop:bg-sas-bg/75 backdrop:backdrop-blur-sm"
       >
         <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-sas-border/80">
           <div>

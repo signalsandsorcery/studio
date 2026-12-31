@@ -126,11 +126,11 @@ export const DownloadSampleLibraryButton: React.FC<DownloadSampleLibraryButtonPr
     const baseClasses = 'px-2 py-0.5 text-[10px] uppercase tracking-wide rounded-sm border transition-colors';
 
     if (state === 'error') {
-      return `${baseClasses} text-red-400 border-red-400/50 hover:text-red-300 hover:border-red-300`;
+      return `${baseClasses} text-sas-danger border-sas-danger/50 hover:text-sas-text hover:border-sas-danger`;
     }
 
     if (state === 'complete') {
-      return `${baseClasses} text-green-400 border-green-400/50`;
+      return `${baseClasses} text-sas-jade border-sas-jade/50`;
     }
 
     if (isDisabled) {

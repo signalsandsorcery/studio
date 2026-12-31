@@ -61,12 +61,12 @@ describe('PanelMasterStrip', () => {
     const { props } = renderStrip({ bus: makeBus({ muted: true, soloed: false }) });
 
     const mute = screen.getByTestId('bus-mute-button');
-    expect(mute.className).toContain('bg-red-600');
+    expect(mute.className).toContain('bg-sas-danger');
     fireEvent.click(mute);
     expect(props.onMuteToggle).toHaveBeenCalledTimes(1);
 
     const solo = screen.getByTestId('bus-solo-button');
-    expect(solo.className).not.toContain('bg-amber-500');
+    expect(solo.className).not.toContain('bg-sas-brass');
     fireEvent.click(solo);
     expect(props.onSoloToggle).toHaveBeenCalledTimes(1);
   });

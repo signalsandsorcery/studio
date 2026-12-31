@@ -148,7 +148,7 @@ export function AnchorMixModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
+      className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={busy ? undefined : onClose}
       role="dialog"
@@ -262,7 +262,7 @@ export function AnchorMixModal({
             </p>
 
             {plan.clamped && (
-              <p className="text-[11px] text-yellow-400 mb-2" data-testid={`${testIdPrefix}-clamp-warning`}>
+              <p className="text-[11px] text-sas-brass mb-2" data-testid={`${testIdPrefix}-clamp-warning`}>
                 Not enough headroom for the full move — the{' '}
                 {plan.clamped.reason === 'ceiling' ? 'loudest' : 'quietest'} track would leave the
                 fader range. Applying {formatDb(plan.deltaDb)} instead, which lands{' '}

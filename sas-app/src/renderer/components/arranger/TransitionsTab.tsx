@@ -169,7 +169,7 @@ const Listen: React.FC<ListenProps> = ({
         {loading ? 'Loading…' : playing ? '■ Stop' : '▶ Preview'}
       </button>
       {needsTap && (
-        <span className="basis-full text-[11px] text-amber-300" data-testid="transition-preview-hint">
+        <span className="basis-full text-[11px] text-sas-brass" data-testid="transition-preview-hint">
           Tap ▶ on the player below to start playback.
         </span>
       )}
@@ -428,8 +428,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         )}
         {busy && progress && progress.of > 1 && <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">{progress.done + 1} of {progress.of}</span>}
       </div>
-      {!list.signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
-      {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-red-300 mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
+      {!list.signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
+      {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
       {!list.pairs.length && (
         <div
           className="my-3 sas-modal-frame rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
@@ -497,7 +497,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
               </div>
               {why && <p className="text-[11px] text-sas-muted mt-1" data-testid="transition-why">{why}</p>}
               {busy && progress?.pair === pair.id && <p className="text-[11px] text-sas-muted mt-1" role="status" data-testid="transition-progress">{progress.message}…</p>}
-              {problem?.pair === pair.id && <p className="text-[11px] text-red-300 mt-1" role="alert" data-testid="transition-problem">{problem.error}</p>}
+              {problem?.pair === pair.id && <p className="text-[11px] text-sas-danger mt-1" role="alert" data-testid="transition-problem">{problem.error}</p>}
               {pair.made.length > 0 && (
                 <fieldset className="mt-1" disabled={busy}>
                   <legend className="sr-only">Transition, {way}</legend>
@@ -578,8 +578,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                             Ready — tap Preview to hear 2 bars before, the transition, and 2 bars after.
                           </p>
                         )}
-                        {made.note && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-note">{made.note}</p>}
-                        {made.changed && <p className="basis-full text-[11px] text-yellow-300" data-testid="transition-changed">Its scenes have changed since it was made. Listen before you use it.</p>}
+                        {made.note && <p className="basis-full text-[11px] text-sas-brass" data-testid="transition-note">{made.note}</p>}
+                        {made.changed && <p className="basis-full text-[11px] text-sas-brass" data-testid="transition-changed">Its scenes have changed since it was made. Listen before you use it.</p>}
                       </div>
                     );
                   })}
@@ -596,7 +596,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
             <div className="min-w-0">
               <h3 className="text-[11px] font-mono uppercase tracking-wider text-sas-text">Publish to Minstrel</h3>
               {onPublish && !publishWithout && (list.pairs.length === 0 || chosen === 0) ? (
-                <p className="text-[11px] text-amber-300 mt-0.5" data-testid="publish-blocked-reason">
+                <p className="text-[11px] text-sas-brass mt-0.5" data-testid="publish-blocked-reason">
                   {list.pairs.length === 0
                     ? 'Add at least 2 scenes in Compose before generating transitions and publishing.'
                     : 'Generate and select at least 1 transition above to enable publishing.'}

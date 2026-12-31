@@ -19,11 +19,11 @@ import { isComposingKey } from '../services/edit-command-router';
 import { plainError } from '../../shared/plain-error';
 
 const STATUS_COLORS: Record<string, string> = {
-  active: 'text-green-400',
-  pending: 'text-yellow-400',
+  active: 'text-sas-jade',
+  pending: 'text-sas-brass',
   disabled: 'text-sas-muted',
-  failed: 'text-red-400',
-  incompatible: 'text-orange-400',
+  failed: 'text-sas-danger',
+  incompatible: 'text-sas-brass',
 };
 
 export function PluginManagerPanel(): React.ReactElement {
@@ -369,7 +369,7 @@ export function PluginManagerPanel(): React.ReactElement {
             <button
               onClick={handleInstall}
               disabled={installing || !installUrl.trim()}
-              className="shrink-0 text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="shrink-0 text-[10px] px-3 py-1 rounded bg-sas-accent text-sas-bg hover:bg-sas-accent/80 transition-colors disabled:opacity-50 whitespace-nowrap"
               data-testid="plugin-install-button"
             >
               {installing ? 'Cloning...' : 'Install'}
@@ -385,7 +385,7 @@ export function PluginManagerPanel(): React.ReactElement {
           </div>
           {installResult && (
             <div
-              className={`text-[10px] ${installResult.type === 'success' ? 'text-green-400' : 'text-red-400'}`}
+              className={`text-[10px] ${installResult.type === 'success' ? 'text-sas-jade' : 'text-sas-danger'}`}
               data-testid="plugin-install-result"
             >
               {installResult.message}
@@ -478,7 +478,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             {plugin.status}
           </span>
           {plugin.error && (
-            <span className="text-[10px] text-red-400 break-words min-w-0" data-testid={`plugin-error-${plugin.id}`}>
+            <span className="text-[10px] text-sas-danger break-words min-w-0" data-testid={`plugin-error-${plugin.id}`}>
               {plugin.error}
             </span>
           )}
@@ -516,7 +516,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
         {onRemove && !plugin.builtIn && (
           <button
             onClick={() => onRemove(plugin.id, plugin.displayName)}
-            className="text-[10px] text-red-400/60 hover:text-red-400 transition-colors"
+            className="text-[10px] text-sas-danger/60 hover:text-sas-text transition-colors"
             title="Remove plugin"
             data-testid={`plugin-remove-${plugin.id}`}
           >

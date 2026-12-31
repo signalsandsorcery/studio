@@ -264,7 +264,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
               {/* Audio I/O Section */}
               <CollapsibleSection title="Audio In / Out" defaultOpen={false} forceOpen={initialSection === 'Audio In / Out'}>
                 <div className="space-y-2">
-                  <p className="text-xs text-gray-400 mb-3">
+                  <p className="text-xs text-sas-muted mb-3">
                     Output device and channels, input device (mic/recording), and recording latency
                   </p>
                   <AudioRoutingPanel />

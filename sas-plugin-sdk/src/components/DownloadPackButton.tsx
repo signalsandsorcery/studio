@@ -165,9 +165,9 @@ export const DownloadPackButton: React.FC<DownloadPackButtonProps> = ({
 
   let className: string;
   if (status === 'error') {
-    className = `${baseClasses} text-red-400 border-red-400/50 hover:text-red-300 hover:border-red-300`;
+    className = `${baseClasses} text-sas-danger border-sas-danger/50 hover:text-sas-text hover:border-sas-danger`;
   } else if (status === 'complete') {
-    className = `${baseClasses} text-green-400 border-green-400/50`;
+    className = `${baseClasses} text-sas-jade border-sas-jade/50`;
   } else if (isDisabled) {
     className = `${baseClasses} text-sas-accent border-sas-accent/50 cursor-wait`;
   } else {

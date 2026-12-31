@@ -102,7 +102,7 @@ const FileLocationsSection: React.FC = () => {
                       <span
                         title={entry.exists ? 'Exists on disk' : 'Not created yet'}
                         className={`inline-block w-1.5 h-1.5 rounded-full ${
-                          entry.exists ? 'bg-sas-accent' : 'bg-sas-muted/40'
+                          entry.exists ? 'bg-sas-jade' : 'bg-sas-muted/40'
                         }`}
                       />
                     </div>

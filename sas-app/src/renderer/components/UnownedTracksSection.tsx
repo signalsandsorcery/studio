@@ -268,7 +268,7 @@ export function UnownedTracksSection({
               </div>
               <button
                 type="button"
-                className="text-xs rounded-sm border border-red-800/70 px-2 py-0.5 text-red-300 hover:text-red-100"
+                className="text-xs rounded-sm border border-sas-danger/40 px-2 py-0.5 text-sas-danger hover:text-sas-text"
                 data-testid={`unowned-delete-${key}`}
                 onClick={(): void => del(t)}
               >

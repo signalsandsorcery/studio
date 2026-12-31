@@ -315,7 +315,7 @@ export function TrimEditorDrawer(props: TrimEditorDrawerProps): React.ReactEleme
         {decodeError && (
           <div
             data-testid="trim-editor-error"
-            className="absolute inset-0 flex items-center justify-center text-[10px] text-amber-400"
+            className="absolute inset-0 flex items-center justify-center text-[10px] text-sas-brass"
           >
             Failed to decode audio: {decodeError}
           </div>

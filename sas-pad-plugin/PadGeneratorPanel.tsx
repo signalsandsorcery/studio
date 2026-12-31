@@ -274,7 +274,7 @@ function PadVoiceGroupRow({
           title="Mute group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
-              ? 'bg-red-500/20 border-red-500/40 text-red-400'
+              ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
               : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent'
           }`}
         >
@@ -286,7 +286,7 @@ function PadVoiceGroupRow({
           title="Solo group"
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySolo
-              ? 'bg-yellow-500/20 border-yellow-500/40 text-yellow-400'
+              ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'
               : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent'
           }`}
         >
@@ -296,7 +296,7 @@ function PadVoiceGroupRow({
           data-group-tool
           onClick={() => setConfirmDelete(true)}
           title="Delete pads"
-          className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:border-red-500/60 hover:text-red-400 transition-colors"
+          className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:border-sas-danger/60 hover:text-sas-danger transition-colors"
         >
           ✕
         </button>

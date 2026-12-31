@@ -73,7 +73,7 @@ export const ToolValidator: React.FC = () => {
       {/* Available Tools */}
       <div>
         <h3 className="text-lg font-semibold mb-2">Available Tools ({tools.length})</h3>
-        <div className="bg-gray-800 p-4 rounded max-h-60 overflow-y-auto">
+        <div className="bg-sas-panel p-4 rounded max-h-60 overflow-y-auto">
           <ul className="text-sm font-mono">
             {tools.map((tool, index) => (
               <li key={index}>{tool.name}</li>
@@ -86,15 +86,15 @@ export const ToolValidator: React.FC = () => {
       {mismatches.length > 0 && (
         <div>
           <h3 className="text-lg font-semibold mb-2">Tool Mismatches ({mismatches.length})</h3>
-          <div className="bg-red-900/20 border border-red-600 p-4 rounded space-y-2">
+          <div className="bg-sas-danger/10 border border-sas-danger p-4 rounded space-y-2">
             {mismatches.map((mismatch, index) => (
               <div key={index} className="text-sm">
                 <div className="font-mono">
-                  <span className="text-red-400">Requested:</span> {mismatch.requested}
+                  <span className="text-sas-danger">Requested:</span> {mismatch.requested}
                 </div>
                 {mismatch.suggestion && (
                   <div className="font-mono ml-4">
-                    <span className="text-green-400">Suggestion:</span> {mismatch.suggestion}
+                    <span className="text-sas-jade">Suggestion:</span> {mismatch.suggestion}
                   </div>
                 )}
               </div>
@@ -107,7 +107,7 @@ export const ToolValidator: React.FC = () => {
       {Object.keys(mappings).length > 0 && (
         <div>
           <h3 className="text-lg font-semibold mb-2">Suggested Mappings</h3>
-          <div className="bg-gray-800 p-4 rounded">
+          <div className="bg-sas-panel p-4 rounded">
             <pre className="text-sm font-mono overflow-x-auto">
               {Object.entries(mappings)
                 .map(([key, value]) => `'${key}': '${value}',`)
@@ -115,7 +115,7 @@ export const ToolValidator: React.FC = () => {
             </pre>
             <button
               onClick={copyMappings}
-              className="mt-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-sm"
+              className="mt-2 px-4 py-2 bg-sas-accent hover:bg-sas-accent-hover text-sas-bg rounded text-sm"
             >
               Copy Mappings
             </button>
@@ -127,7 +127,7 @@ export const ToolValidator: React.FC = () => {
       {report && (
         <div>
           <h3 className="text-lg font-semibold mb-2">Validation Report</h3>
-          <div className="bg-gray-800 p-4 rounded max-h-96 overflow-y-auto">
+          <div className="bg-sas-panel p-4 rounded max-h-96 overflow-y-auto">
             <pre className="text-sm whitespace-pre-wrap">{report}</pre>
           </div>
         </div>
@@ -135,7 +135,7 @@ export const ToolValidator: React.FC = () => {
 
       <button
         onClick={loadTools}
-        className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded"
+        className="px-4 py-2 bg-sas-border hover:bg-sas-panel-alt rounded"
       >
         Refresh
       </button>

@@ -34,7 +34,7 @@ const CrashInfo: React.FC = () => {
     return (
       <button
         onClick={() => setShowInfo(true)}
-        className="fixed top-20 left-4 p-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg shadow-lg flex items-center gap-2 text-sm z-50"
+        className="fixed top-20 left-4 p-2 bg-sas-brass hover:bg-sas-accent-hover text-sas-bg rounded-lg shadow-lg flex items-center gap-2 text-sm z-50"
         title="View crash logs"
       >
         <FiAlertTriangle className="w-4 h-4" />
@@ -44,9 +44,9 @@ const CrashInfo: React.FC = () => {
   }
   
   return (
-    <div className="fixed top-20 left-4 bg-gray-800 border border-gray-700 rounded-lg shadow-lg p-4 max-w-md z-50">
+    <div className="fixed top-20 left-4 bg-sas-panel border border-sas-border rounded-lg shadow-lg p-4 max-w-md z-50">
       <div className="flex items-start justify-between mb-2">
-        <h3 className="text-sm font-semibold text-yellow-400 flex items-center gap-2">
+        <h3 className="text-sm font-semibold text-sas-brass flex items-center gap-2">
           <FiAlertTriangle className="w-4 h-4" />
           Crash Log Location
         </h3>
@@ -54,30 +54,30 @@ const CrashInfo: React.FC = () => {
           type="button"
           aria-label="Close crash log location"
           onClick={() => setShowInfo(false)}
-          className="text-gray-400 hover:text-gray-200"
+          className="text-sas-muted hover:text-sas-text"
         >
           <FiX className="w-4 h-4" />
         </button>
       </div>
       
-      <p className="text-xs text-gray-300 mb-3">
+      <p className="text-xs text-sas-text mb-3">
         If the app crashes, logs are saved here:
       </p>
       
-      <div className="bg-gray-900 rounded p-2 mb-3">
-        <code className="text-xs text-gray-200 break-all">{logPath}</code>
+      <div className="bg-sas-bg rounded p-2 mb-3">
+        <code className="text-xs text-sas-text break-all">{logPath}</code>
       </div>
       
       <button
         onClick={openLogFolder}
-        className="flex items-center gap-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-3 py-1.5 rounded transition-colors"
+        className="flex items-center gap-2 text-xs bg-sas-border hover:bg-sas-panel-alt text-sas-text px-3 py-1.5 rounded transition-colors"
       >
         <FiFolder className="w-3 h-3" />
         Open Log Folder
       </button>
       
-      <p className="text-xs text-gray-400 mt-3">
-        Look for <code className="text-yellow-400">latest.log</code> or crash-*.log files
+      <p className="text-xs text-sas-muted mt-3">
+        Look for <code className="text-sas-text">latest.log</code> or crash-*.log files
       </p>
     </div>
   );

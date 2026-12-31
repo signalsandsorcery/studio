@@ -215,11 +215,11 @@ export function SceneBarTrack({
           {hasSubLoop && (
             <>
               <div
-                className="absolute top-0 h-full left-0 bg-black/50"
+                className="absolute top-0 h-full left-0 bg-sas-bg/50"
                 style={{ width: `${startPct}%` }}
               />
               <div
-                className="absolute top-0 h-full right-0 bg-black/50"
+                className="absolute top-0 h-full right-0 bg-sas-bg/50"
                 style={{ width: `${100 - endPct}%` }}
               />
               <div

@@ -270,7 +270,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
                 className="w-full flex items-center gap-2 p-2 rounded-sm bg-sas-panel hover:bg-sas-border transition-colors text-left"
               >
                 <div className="w-5 h-5 flex items-center justify-center flex-shrink-0">
-                  <GiMusicSpell size={14} className="text-purple-400" />
+                  <GiMusicSpell size={14} className="text-sas-brass" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs text-sas-text truncate" title={annotated.sample.filename}>
@@ -283,7 +283,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
                 {annotated.needsTimeStretch && (
                   <span
                     data-testid={`time-stretch-badge-${annotated.sample.id}`}
-                    className="text-[9px] text-amber-400 uppercase px-1 py-0.5 bg-amber-400/10 rounded whitespace-nowrap"
+                    className="text-[9px] text-sas-brass uppercase px-1 py-0.5 bg-sas-brass/10 rounded whitespace-nowrap"
                   >
                     Time Stretched
                   </span>

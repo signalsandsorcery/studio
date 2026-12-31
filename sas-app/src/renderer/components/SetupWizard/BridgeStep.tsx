@@ -97,7 +97,7 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
         <div className="mb-6 p-4 bg-sas-accent/15 border border-sas-accent/35 rounded-full">
-          <CheckCircle className="w-12 h-12 text-sas-accent" />
+          <CheckCircle className="w-12 h-12 text-sas-jade" />
         </div>
         <h2 className="font-display text-2xl text-sas-text tracking-wide mb-3">
           Sound presets are ready!
@@ -150,7 +150,7 @@ export const BridgeStep: React.FC<WizardStepProps> = ({
     <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8">
       {/* Bespoke Grimoire Presets Medallion */}
       <div className="mb-6 relative">
-        <div className="p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(125,227,180,0.14)]">
+        <div className="p-3.5 bg-sas-panel-alt/90 border border-sas-brass/35 rounded-full shadow-[0_0_24px_rgba(224,169,88,0.14)]">
           <ArcanePresetsIcon size={52} />
         </div>
       </div>

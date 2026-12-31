@@ -120,7 +120,7 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
         {running ? 'Measuring scenes…' : 'Match scene levels'}
       </button>
       {error && (
-        <span className="text-[11px] text-red-400 truncate" data-testid="kick-levels-error">
+        <span className="text-[11px] text-sas-danger truncate" data-testid="kick-levels-error">
           {error}
         </span>
       )}
@@ -140,7 +140,7 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
           data-testid="kick-levels-panel"
         >
           {(outcome.notMeasured ?? []).length > 0 && (
-            <div className="mb-2 text-amber-300" data-testid="kick-levels-not-measured">
+            <div className="mb-2 text-sas-brass" data-testid="kick-levels-not-measured">
               {(outcome.notMeasured ?? []).length} layer{(outcome.notMeasured ?? []).length === 1 ? '' : 's'} not measured:{' '}
               {(outcome.notMeasured ?? []).map(unmeasuredOf).join('; ')}
             </div>

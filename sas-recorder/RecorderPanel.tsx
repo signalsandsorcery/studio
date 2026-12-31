@@ -852,7 +852,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             <button
               data-testid="recorder-record-button"
               onClick={handleRecordClick}
-              className="px-2 py-0.5 text-xs font-semibold rounded border bg-red-600/20 border-red-600 text-red-400 hover:bg-red-600 hover:text-white"
+              className="px-2 py-0.5 text-xs font-semibold rounded border bg-sas-danger/20 border-sas-danger text-sas-danger hover:bg-sas-danger hover:text-sas-bg"
             >
               ● Record
             </button>
@@ -894,7 +894,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
           take's tail without it scrolling away. */}
       {(isRecording || meterActive) && (
         <div
-          className="w-full h-12 rounded border border-sas-border bg-black/40"
+          className="w-full h-12 rounded border border-sas-border bg-sas-bg/40"
           data-testid="recorder-scrolling-waveform-wrap"
         >
           <ScrollingWaveform
@@ -964,9 +964,9 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
                         data-testid="recorder-take-peak"
                         className={`shrink-0 px-1 py-0.5 rounded text-[9px] font-semibold tabular-nums ${
                           take.peak.clipped
-                            ? 'bg-sas-danger text-white'
+                            ? 'bg-sas-danger text-sas-bg'
                             : take.peak.peakDb > -3
-                              ? 'bg-yellow-500/30 text-yellow-300'
+                              ? 'bg-sas-brass/30 text-sas-brass'
                               : 'bg-sas-panel text-sas-muted'
                         }`}
                         title={

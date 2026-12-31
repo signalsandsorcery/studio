@@ -234,10 +234,10 @@ function OpeningTakes(): React.ReactElement | null {
         </button>
       </div>
       {Object.entries(outcomes).map(([sid, note]) => (
-        <p key={sid} role="alert" className="text-xs text-amber-300" data-testid="pending-take-outcome">{note}</p>
+        <p key={sid} role="alert" className="text-xs text-sas-brass" data-testid="pending-take-outcome">{note}</p>
       ))}
       {refusal && (
-        <div role="alert" className="text-xs text-red-300 space-y-1" data-testid="pending-takes-refusal">
+        <div role="alert" className="text-xs text-sas-danger space-y-1" data-testid="pending-takes-refusal">
           <p>{refusal.code === 'read_only_project' ? plainError(refusal.message) : refusal.message}</p>
           {out && <p data-testid="pending-takes-way-out">{out}</p>}
           {again && refusal.why !== 'storeBlocked' && (

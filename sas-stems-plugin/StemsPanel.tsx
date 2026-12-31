@@ -1015,7 +1015,7 @@ function AudioTrackRow({
               isGenerating
                 ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
                 : isMuted
-                  ? 'bg-red-600 text-white'
+                  ? 'bg-sas-danger text-sas-bg'
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             }`}
             title={isMuted ? 'Unmute track' : 'Mute track'}
@@ -1030,7 +1030,7 @@ function AudioTrackRow({
               isGenerating
                 ? 'bg-sas-panel text-sas-muted/50 cursor-not-allowed'
                 : isSoloed
-                  ? 'bg-yellow-500 text-black'
+                  ? 'bg-sas-brass text-sas-bg'
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             }`}
             title={isSoloed ? 'Unsolo track' : 'Solo track'}

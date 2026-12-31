@@ -163,7 +163,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const missingTransitions = isBrowserMode && title !== null && !transitions;
   return (
-    <div className="fixed inset-0 bg-black/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
+    <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
       <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 mb-2">
           <div className="min-w-0">
@@ -200,10 +200,10 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
               </label>
             </fieldset>
             <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-transitions">{transitions ? `${transitions === 1 ? 'One transition goes' : `${transitions} transitions go`} with the song.` : 'Without transitions: the scenes follow each other as arranged.'} You make and choose them in the Transitions tab.</p>
-            {size && <p className={`text-[11px] mb-2 ${size.much ? 'text-yellow-300' : 'text-sas-muted'}`} data-testid="publish-size">{size.text}</p>}
-            {!signedIn && <p className="text-[11px] text-yellow-300 mb-2" data-testid="publish-sign-in">Sign in to publish a song.</p>}
+            {size && <p className={`text-[11px] mb-2 ${size.much ? 'text-sas-brass' : 'text-sas-muted'}`} data-testid="publish-size">{size.text}</p>}
+            {!signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="publish-sign-in">Sign in to publish a song.</p>}
             {missingTransitions && (
-              <p className="text-[11px] text-amber-300 mb-2" data-testid="publish-needs-transitions">
+              <p className="text-[11px] text-sas-brass mb-2" data-testid="publish-needs-transitions">
                 Generate and select at least one transition in Transitions before publishing to Minstrel.
               </p>
             )}
@@ -234,7 +234,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
 
         {phase.kind === 'failed' && (
           <div data-testid="publish-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-red-300'}`} role="alert">{phase.error}</p>
+            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`} role="alert">{phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={BUTTON} onClick={(): void => setPhase({ kind: 'form' })}>Back</button>
               <button className={BUTTON} onClick={onClose}>Close</button>
@@ -252,7 +252,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             </div>
             <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-state" role="status">{states[phase.song.id]?.words ?? ''}</p>
             {states[phase.song.id]?.unasked && <button className={`${BUTTON} mb-2`} data-testid="publish-ask-again" onClick={(): void => void look(phase.song.id)}>Ask again</button>}
-            {phase.note && <p className="text-[11px] text-yellow-300 mb-2">{phase.note}</p>}
+            {phase.note && <p className="text-[11px] text-sas-brass mb-2">{phase.note}</p>}
             <div className="flex justify-end">
               <button className={BUTTON} onClick={onClose}>Close</button>
             </div>
@@ -264,9 +264,9 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             {switchedTo ? `You are signed in as ${switchedTo}.` : 'You are signed in with another account than before.'} Another account has published songs from this project too. Sign in with that one to see them or to take them down.
           </p>
         )}
-        {problem && <p className="text-[11px] text-red-300 mt-2" role="alert" data-testid="publish-problem">{problem}</p>}
+        {problem && <p className="text-[11px] text-sas-danger mt-2" role="alert" data-testid="publish-problem">{problem}</p>}
 
-        {!running && songsUnread && <p className="text-[11px] text-yellow-300 mt-2" data-testid="publish-songs-unread">The list of the songs that you published from this project cannot be read just now. The songs are still on the site.</p>}
+        {!running && songsUnread && <p className="text-[11px] text-sas-brass mt-2" data-testid="publish-songs-unread">The list of the songs that you published from this project cannot be read just now. The songs are still on the site.</p>}
         {!running && songs.length > 0 && (
           <div className="mt-4 border-t border-sas-border pt-2" data-testid="publish-songs">
             <span className={LABEL}>Published from this project</span>

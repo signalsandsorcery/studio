@@ -242,14 +242,14 @@ export function SaveSoundAs({ my, host, currentName }: SaveSoundAsProps): React.
         }}
       />
       {taken !== null && (
-        <span role="alert" className="flex items-center gap-2 text-[11px] text-amber-400" data-testid="sdk-save-sound-taken">
+        <span role="alert" className="flex items-center gap-2 text-[11px] text-sas-brass" data-testid="sdk-save-sound-taken">
           <span className="truncate">“{taken}” is already saved. Replace it?</span>
           <button type="button" className={SMALL} disabled={busy} data-testid="sdk-save-sound-replace" onClick={() => void save(taken, true)}>
             Replace
           </button>
         </span>
       )}
-      {error && <span role="alert" className="text-[11px] text-red-400" data-testid="sdk-save-sound-error">{error}</span>}
+      {error && <span role="alert" className="text-[11px] text-sas-danger" data-testid="sdk-save-sound-error">{error}</span>}
     </div>
   );
 }
@@ -286,7 +286,7 @@ export function MySoundsList({ my, host, query }: MySoundsListProps): React.Reac
     <section aria-label="My sounds" className="flex flex-col gap-1" data-testid="sdk-my-sounds">
       <span className="text-[11px] font-medium text-sas-muted">My sounds</span>
       {my.error ? (
-        <span role="alert" className="text-[11px] text-red-400" data-testid="sdk-my-sounds-error">{my.error}</span>
+        <span role="alert" className="text-[11px] text-sas-danger" data-testid="sdk-my-sounds-error">{my.error}</span>
       ) : my.sounds === null ? (
         <span className="text-[11px] text-sas-muted/60">Loading…</span>
       ) : found.length === 0 ? (
@@ -355,7 +355,7 @@ export function MySoundsList({ my, host, query }: MySoundsListProps): React.Reac
                   </div>
                 )}
                 {here === 'delete' && (
-                  <div role="alert" className="flex items-center gap-2 pl-2 text-[11px] text-amber-400">
+                  <div role="alert" className="flex items-center gap-2 pl-2 text-[11px] text-sas-brass">
                     <span className="truncate">Delete “{sound.name}”? Tracks that use it keep their sound.</span>
                     <button type="button" className={SMALL} disabled={busy !== null} data-testid="sdk-my-sound-delete-ok" onClick={() => void run(sound, 'The sound was not deleted', () => my.remove(sound))}>
                       Delete

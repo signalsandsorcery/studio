@@ -21,7 +21,7 @@ export function useToolPortNotice(open: boolean): string | null {
 /** Says that assistants set to the tool port do not work in this copy of the app; nothing while they do. */
 export const ToolPortNotice: React.FC<{ notice: string | null }> = ({ notice }) =>
   notice ? (
-    <p role="status" className="text-xs text-yellow-400">
+    <p role="status" className="text-xs text-sas-brass">
       {notice}
     </p>
   ) : null;

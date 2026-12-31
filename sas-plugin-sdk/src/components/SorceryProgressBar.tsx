@@ -268,7 +268,7 @@ export function SorceryProgressBar({
             transitionDuration,
           }}
         >
-          <div className="h-full w-[2px] -ml-[1px] bg-white/90 shadow-[0_0_8px_#F2C074,0_0_3px_#E0A958]" />
+          <div className="h-full w-[2px] -ml-[1px] bg-sas-text/90 shadow-[0_0_8px_#F2C074,0_0_3px_#E0A958]" />
         </div>
       )}
 
@@ -276,12 +276,12 @@ export function SorceryProgressBar({
       <div className="absolute inset-0 flex items-center justify-center px-2 pointer-events-none">
         {isLoading && progress < 100 ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sas-bg/85 border border-sas-accent/40 font-mono text-[11px] sm:text-xs text-sas-text font-bold tracking-wider shadow-md">
-            <span aria-hidden="true" className="text-amber-300 sas-spin-cw inline-block leading-none">✦</span>
+            <span aria-hidden="true" className="text-sas-brass sas-spin-cw inline-block leading-none">✦</span>
             <span>{statusText} {displayProgress}%</span>
           </span>
         ) : isComplete ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sas-bg/85 border border-sas-accent/60 font-mono text-[11px] sm:text-xs text-sas-accent font-bold tracking-wider shadow-md">
-            <span aria-hidden="true" className="text-amber-300 leading-none">✦</span>
+            <span aria-hidden="true" className="text-sas-brass leading-none">✦</span>
             <span>{completeText}</span>
           </span>
         ) : null}

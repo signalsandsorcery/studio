@@ -52,7 +52,7 @@ export const WelcomeStep: React.FC<WizardStepProps> = ({ onNext }) => {
       {/* CTA Button */}
       <button
         onClick={onNext}
-        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(125,227,180,0.18)] transition-all"
+        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-md hover:bg-sas-accent-hover shadow-[0_0_20px_rgba(224,169,88,0.18)] transition-all"
       >
         Let&apos;s Go
         <ChevronRight className="w-5 h-5" />

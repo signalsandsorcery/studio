@@ -31,7 +31,7 @@ export const OtherTabNotice: React.FC = () => {
       {recording && (
         <p className="mt-1">Your recording is not in the project. Download it first, then add the file to a track in the latest version.</p>
       )}
-      {failed && <p className="mt-1 text-red-400">The recording could not be read. Try again.</p>}
+      {failed && <p className="mt-1 text-sas-danger">The recording could not be read. Try again.</p>}
       <div className="mt-2.5 flex gap-2">
         {recording && (
           <button type="button" onClick={download} className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded border border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg transition-colors">Download the recording</button>

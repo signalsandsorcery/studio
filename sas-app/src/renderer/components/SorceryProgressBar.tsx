@@ -268,7 +268,7 @@ export function SorceryProgressBar({
             transitionDuration,
           }}
         >
-          <div className="h-full w-[2px] -ml-[1px] bg-white/90 shadow-[0_0_8px_#F2C074,0_0_3px_#E0A958]" />
+          <div className="h-full w-[2px] -ml-[1px] bg-sas-text/90 shadow-[0_0_8px_#F2C074,0_0_3px_#E0A958]" />
         </div>
       )}
 

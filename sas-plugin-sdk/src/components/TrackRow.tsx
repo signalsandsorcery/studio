@@ -443,13 +443,13 @@ export function TrackRow({
 
   const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate);
 
-  // Amber for "needs generation": it pulses three times and then stands still.
+  // Brass for "needs generation": it pulses three times and then stands still.
   const borderColorStyle = needsGeneration
     ? undefined // handled by className animation
     : accentColor;
 
   const borderClass = needsGeneration
-    ? 'border-amber-400 animate-notice'
+    ? 'border-sas-brass animate-notice'
     : 'border-sas-border';
 
   // Shared 24px (h-6) desktop cell geometry so every button across Row 1 & Row 2 snaps to an exact hardware grid.
@@ -469,7 +469,7 @@ export function TrackRow({
           !isAuthenticated || isGenerating || !prompt?.trim()
             ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : needsGeneration
-              ? 'bg-amber-500/25 border-amber-500 text-amber-300 hover:bg-amber-500 hover:text-sas-bg animate-notice font-semibold'
+              ? 'bg-sas-brass/25 border-sas-brass text-sas-brass hover:bg-sas-brass hover:text-sas-bg animate-notice font-semibold'
               : hasMidi
                 ? 'bg-sas-panel border-sas-accent/55 text-sas-accent hover:bg-sas-accent hover:border-sas-accent hover:text-sas-bg'
                 : 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg font-semibold'
@@ -513,8 +513,8 @@ export function TrackRow({
         onClick={onMuteToggle}
         className={`w-7 ${CELL_BASE} font-bold ${
           isMuted
-            ? 'bg-red-600 border-red-500 text-white'
-            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-red-400/70 hover:text-sas-text'
+            ? 'bg-sas-danger border-sas-danger text-sas-bg'
+            : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-danger/70 hover:text-sas-text'
         }`}
         title={isMuted ? 'Unmute track' : 'Mute track'}
         aria-label={`Mute ${spokenName}`}
@@ -528,7 +528,7 @@ export function TrackRow({
         type="button"
         data-testid="sdk-delete-button"
         onClick={() => setConfirmDelete(true)}
-        className={`w-7 ${CELL_BASE} bg-sas-panel border-sas-border text-sas-muted/70 hover:border-red-500/70 hover:bg-red-500/15 hover:text-red-400`}
+        className={`w-7 ${CELL_BASE} bg-sas-panel border-sas-border text-sas-muted/70 hover:border-sas-danger/70 hover:bg-sas-danger/15 hover:text-sas-danger`}
         title="Delete track"
         aria-label={`Delete ${spokenName}`}
       >
@@ -657,14 +657,14 @@ export function TrackRow({
           freezeBusy
             ? 'text-sas-muted/40 cursor-wait animate-pulse'
             : freeze.error
-              ? 'text-red-400 border-red-500/50'
+              ? 'text-sas-danger border-sas-danger/50'
               : freezeBadge === 'frozen'
                 ? 'text-sas-accent border-sas-accent/60 bg-sas-accent/10 hover:bg-sas-accent/20'
                 : freezeBadge === 'live'
                   ? 'text-sas-muted/50 hover:text-sas-accent hover:border-sas-accent'
                   : freezeBlocked
-                    ? 'text-amber-400 cursor-not-allowed'
-                    : 'text-amber-400 border-amber-500/50 hover:bg-amber-400/10'
+                    ? 'text-sas-brass cursor-not-allowed'
+                    : 'text-sas-brass border-sas-brass/50 hover:bg-sas-brass/10'
         }`}
         title={
           freezeBusy
@@ -715,8 +715,8 @@ export function TrackRow({
           isGenerating
             ? 'bg-sas-panel border-sas-border text-sas-muted/40 cursor-not-allowed'
             : isSoloed
-              ? 'bg-yellow-500 border-yellow-400 text-black'
-              : 'bg-sas-panel border-sas-border text-sas-muted hover:border-yellow-400/70 hover:text-sas-text'
+              ? 'bg-sas-brass border-sas-brass text-sas-bg'
+              : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-brass/70 hover:text-sas-text'
         }`}
         title={isSoloed ? 'Unsolo track' : 'Solo track'}
         aria-label={`Solo ${spokenName}`}
@@ -737,7 +737,7 @@ export function TrackRow({
             : soundTabOpen
               ? 'bg-sas-accent border-sas-accent text-sas-bg'
               : instrumentMissing
-                ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 hover:bg-amber-500/40'
+                ? 'bg-sas-brass/20 border-sas-brass/50 text-sas-brass hover:bg-sas-brass/40'
                 : 'bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
         }`}
         title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
@@ -777,7 +777,7 @@ export function TrackRow({
             data-mobile-card="focused"
             ref={rowRef}
             className={`relative ${drawerOpen ? 'rounded-t-xl border-b-0' : 'rounded-xl'} border-2 p-3.5 w-full bg-sas-panel shadow-[0_10px_28px_rgba(0,0,0,0.55)] space-y-3 transition-colors duration-150 ${
-              needsGeneration ? 'border-amber-400/90' : 'border-sas-accent/60'
+              needsGeneration ? 'border-sas-brass/90' : 'border-sas-accent/60'
             }`}
             style={
               !needsGeneration && borderColorStyle
@@ -812,7 +812,7 @@ export function TrackRow({
                   <span
                     data-testid="sdk-active-preset-badge"
                     title={activeSoundLabel}
-                    className="text-[11px] px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/35 text-amber-200 truncate"
+                    className="text-[11px] px-2 py-0.5 rounded-full bg-sas-brass/10 border border-sas-brass/35 text-sas-brass truncate"
                   >
                     {activeSoundLabel}
                   </span>
@@ -855,9 +855,9 @@ export function TrackRow({
               <div
                 data-testid="sdk-error-indicator"
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-2 text-xs text-red-200"
+                className="flex items-start gap-2 rounded-lg border border-sas-danger/50 bg-sas-danger/10 px-3 py-2 text-xs text-sas-danger"
               >
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" strokeWidth={2.5} />
+                <AlertCircle className="w-4 h-4 text-sas-danger shrink-0 mt-0.5" strokeWidth={2.5} />
                 <span className="break-words">{error}</span>
               </div>
             )}
@@ -1025,7 +1025,7 @@ export function TrackRow({
                     aria-pressed={isMuted}
                     className={`w-10 h-10 rounded-md text-xs font-bold border transition-colors ${
                       isMuted
-                        ? 'bg-red-600 border-red-500 text-white'
+                        ? 'bg-sas-danger border-sas-danger text-sas-bg'
                         : 'bg-sas-panel border-sas-border text-sas-muted'
                     }`}
                   >
@@ -1039,7 +1039,7 @@ export function TrackRow({
                     aria-pressed={isSoloed}
                     className={`w-10 h-10 rounded-md text-xs font-bold border transition-colors ${
                       isSoloed
-                        ? 'bg-yellow-500 border-yellow-400 text-black'
+                        ? 'bg-sas-brass border-sas-brass text-sas-bg'
                         : 'bg-sas-panel border-sas-border text-sas-muted'
                     }`}
                   >
@@ -1104,7 +1104,7 @@ export function TrackRow({
                       data-testid="sdk-delete-button"
                       onClick={() => setConfirmDelete(true)}
                       aria-label={`Delete ${spokenName}`}
-                      className="h-10 px-3.5 rounded-lg text-xs font-medium border border-red-500/30 bg-red-950/20 text-red-400"
+                      className="h-10 px-3.5 rounded-lg text-xs font-medium border border-sas-danger/30 bg-sas-danger/10 text-sas-danger"
                     >
                       Delete
                     </button>
@@ -1140,7 +1140,7 @@ export function TrackRow({
               </span>
               <span
                 data-testid={activeSoundLabel ? 'sdk-active-preset-badge' : undefined}
-                className="text-[11px] text-amber-200/90 truncate w-full mt-0.5"
+                className="text-[11px] text-sas-brass truncate w-full mt-0.5"
               >
                 {activeSoundLabel || (track.role ? `${track.role} · tap to edit` : 'Tap to edit MIDI or sound')}
               </span>
@@ -1172,7 +1172,7 @@ export function TrackRow({
                 aria-pressed={isMuted}
                 className={`w-10 h-10 rounded-lg text-xs font-bold border transition-colors ${
                   isMuted
-                    ? 'bg-red-600 border-red-500 text-white'
+                    ? 'bg-sas-danger border-sas-danger text-sas-bg'
                     : 'bg-sas-panel border-sas-border text-sas-muted'
                 }`}
               >
@@ -1186,7 +1186,7 @@ export function TrackRow({
                 aria-pressed={isSoloed}
                 className={`w-10 h-10 rounded-lg text-xs font-bold border transition-colors ${
                   isSoloed
-                    ? 'bg-yellow-500 border-yellow-400 text-black'
+                    ? 'bg-sas-brass border-sas-brass text-sas-bg'
                     : 'bg-sas-panel border-sas-border text-sas-muted'
                 }`}
               >
@@ -1288,7 +1288,7 @@ export function TrackRow({
                 <span
                   data-testid="sdk-active-preset-badge"
                   title={activeSound}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/10 border border-amber-400/35 text-amber-200 truncate max-w-[230px] flex-shrink-0"
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-sas-brass/10 border border-sas-brass/35 text-sas-brass truncate max-w-[230px] flex-shrink-0"
                 >
                   {activeSound}
                 </span>
@@ -1322,11 +1322,11 @@ export function TrackRow({
           >
             <div className="relative">
               <AlertCircle
-                className="w-5 h-5 text-red-500 animate-notice"
+                className="w-5 h-5 text-sas-danger animate-notice"
                 strokeWidth={2.5}
               />
               {/* Tooltip - appears on hover */}
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-red-900/95 text-red-100 text-xs rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 max-w-[200px] truncate">
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-sas-panel border border-sas-danger text-sas-danger text-xs rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 max-w-[200px] truncate">
                 {error}
               </div>
             </div>
@@ -1403,7 +1403,7 @@ export function TrackRow({
           data-testid="sdk-track-sound-notice"
           role="status"
           title={soundNotice.message}
-          className="px-2 py-0.5 text-[10px] truncate border-x border-sas-border bg-sas-panel-alt text-amber-400"
+          className="px-2 py-0.5 text-[10px] truncate border-x border-sas-border bg-sas-panel-alt text-sas-brass"
         >
           {soundNotice.title}: {soundNotice.message}
         </div>

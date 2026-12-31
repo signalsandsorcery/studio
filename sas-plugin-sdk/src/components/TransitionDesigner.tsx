@@ -683,7 +683,7 @@ export function TransitionDesigner({
             )}
             {canStop && creatingKeys.size > 1 && (
               <button type="button" data-testid={`${testIdPrefix}-stop-all`} onClick={stopAll} title="Stop all of them. Nothing more is added to the scene."
-                className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-red-400 hover:text-red-400 whitespace-nowrap">
+                className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-sas-danger hover:text-sas-danger whitespace-nowrap">
                 Stop all
               </button>
             )}
@@ -760,7 +760,7 @@ export function TransitionDesigner({
           )}
           {canStop && creatingKeys.size > 1 && (
             <button type="button" data-testid={`${testIdPrefix}-stop-all`} onClick={stopAll} title="Stop all of them. Nothing more is added to the scene."
-              className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-red-400 hover:text-red-400 whitespace-nowrap">
+              className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-sas-danger hover:text-sas-danger whitespace-nowrap">
               Stop all
             </button>
           )}

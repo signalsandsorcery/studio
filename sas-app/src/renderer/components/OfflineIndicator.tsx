@@ -10,9 +10,9 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({
   message 
 }) => {
   return (
-    <div className="fixed bottom-4 left-4 bg-yellow-900/20 border border-yellow-600/30 rounded-lg p-3 flex items-center space-x-2 max-w-sm">
+    <div className="fixed bottom-4 left-4 bg-sas-brass/10 border border-sas-brass/40 rounded-lg p-3 flex items-center space-x-2 max-w-sm">
       <svg 
-        className="w-5 h-5 text-yellow-500 flex-shrink-0" 
+        className="w-5 h-5 text-sas-brass flex-shrink-0" 
         fill="none" 
         stroke="currentColor" 
         viewBox="0 0 24 24"
@@ -25,11 +25,11 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({
         />
       </svg>
       <div className="flex-1">
-        <p className="text-sm font-medium text-yellow-200">
+        <p className="text-sm font-medium text-sas-text">
           {serviceName} Offline
         </p>
         {message && (
-          <p className="text-xs text-yellow-300/80 mt-0.5">
+          <p className="text-xs text-sas-muted mt-0.5">
             {message}
           </p>
         )}

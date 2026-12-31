@@ -654,7 +654,7 @@ const WorkstationPage: React.FC = () => {
                 </svg>
                 {isDocumentDirty && boundProject?.projectId && (
                   <span
-                    className="text-amber-400 leading-none"
+                    className="text-sas-brass leading-none"
                     title="Unsaved changes — not yet written to the .sas file"
                   >
                     ●
@@ -674,7 +674,7 @@ const WorkstationPage: React.FC = () => {
                     <div className="text-[10px] text-sas-muted uppercase tracking-wider">Current Project</div>
                     <div className="text-xs text-sas-text font-mono truncate">
                       {isDocumentDirty && boundProject?.projectId && (
-                        <span className="text-amber-400 mr-1" title="Unsaved changes">●</span>
+                        <span className="text-sas-brass mr-1" title="Unsaved changes">●</span>
                       )}
                       {boundProject?.projectName || 'None'}
                       {isDocumentDirty && boundProject?.projectId && boundProject?.kind !== 'core' && (
@@ -687,7 +687,7 @@ const WorkstationPage: React.FC = () => {
                           data-testid="project-origin-badge"
                           className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm border font-mono ${
                             isBrowserMode && boundProject.origin === 'cloud'
-                              ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                              ? 'text-sas-jade border-sas-jade/40 bg-sas-jade/10'
                               : 'text-sas-muted border-sas-border bg-sas-panel-alt'
                           }`}
                         >
@@ -706,7 +706,7 @@ const WorkstationPage: React.FC = () => {
                     {/*  (doc 12 §2.2 Notices): a core project's read-only / unsaved-edits banner. */}
                     {boundProject?.kind === 'core' && boundProject.banner && (
                       <div
-                        className={`text-[10px] mt-1 ${boundProject.banner.severity === 'error' ? 'text-red-400' : 'text-amber-400'}`}
+                        className={`text-[10px] mt-1 ${boundProject.banner.severity === 'error' ? 'text-sas-danger' : 'text-sas-brass'}`}
                         title={boundProject.banner.message}
                       >
                         {boundProject.banner.title}
@@ -714,14 +714,14 @@ const WorkstationPage: React.FC = () => {
                     )}
                     {/* what plays differently from the document now (a plugin bypassed or silent, samples silent live). */}
                     {boundProject?.kind === 'core' && boundProject.playback && (
-                      <div className="text-[10px] mt-1 text-amber-400" title={boundProject.playback.message} data-testid="core-playback-notice">
+                      <div className="text-[10px] mt-1 text-sas-brass" title={boundProject.playback.message} data-testid="core-playback-notice">
                         {boundProject.playback.title}
                       </div>
                     )}
                     {/* the engine core's plugin host is down or restarting; Restart when a restart can help. */}
                     {boundProject?.kind === 'core' && boundProject.pluginHost && (
                       <div
-                        className={`text-[10px] mt-1 ${boundProject.pluginHost.severity === 'error' ? 'text-red-400' : 'text-amber-400'}`}
+                        className={`text-[10px] mt-1 ${boundProject.pluginHost.severity === 'error' ? 'text-sas-danger' : 'text-sas-brass'}`}
                         title={boundProject.pluginHost.message}
                         data-testid="core-plugin-host-notice"
                       >

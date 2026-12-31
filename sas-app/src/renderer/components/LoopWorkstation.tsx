@@ -4356,7 +4356,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       {/* Structure Violation Warning - Blocks operations */}
       {structureViolation && (
-        <div className="bg-red-500/20 border border-red-500/50 rounded-sm p-2 mb-2 text-red-400 text-xs flex-shrink-0">
+        <div className="bg-sas-danger/20 border border-sas-danger/50 rounded-sm p-2 mb-2 text-sas-danger text-xs flex-shrink-0">
           <div className="font-bold mb-1">⛔ Track Structure Violation - Operations Blocked</div>
           <div className="mb-1">{structureViolation.message}</div>
           {structureViolation.topLevelTracks.length > 0 && (
@@ -4625,11 +4625,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 Send
               </button>
               {contractInputLocked && (
-                <span className="shrink-0 text-yellow-500 text-[10px]" title="Delete tracks to unlock">🔒</span>
+                <span className="shrink-0 text-sas-brass text-[10px]" title="Delete tracks to unlock">🔒</span>
               )}
             </div>
             {contractFailure?.sceneId === effectiveSceneId && (
-              <p role="alert" className="px-2 text-xs text-red-400">{contractFailure.message}</p>
+              <p role="alert" className="px-2 text-xs text-sas-danger">{contractFailure.message}</p>
             )}
             {!synthSceneContext?.hasContract && !contractInputLocked && !contractUnavailable && (
               <p className="px-2 text-xs text-sas-muted">
@@ -4743,7 +4743,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   type="button"
                   data-testid="mobile-chords-goto-drums"
                   onClick={() => selectMobileStage('drums')}
-                  className="h-11 rounded-xl border border-amber-400/40 bg-amber-500/10 text-amber-300 text-xs font-semibold active:bg-amber-500/20 transition-colors"
+                  className="h-11 rounded-xl border border-sas-brass/40 bg-sas-brass/10 text-sas-brass text-xs font-semibold active:bg-sas-brass/20 transition-colors"
                 >
                   Drums {mobilePanelCounts.drums > 0 ? `(${mobilePanelCounts.drums})` : '→'}
                 </button>
@@ -4751,7 +4751,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   type="button"
                   data-testid="mobile-chords-goto-synths"
                   onClick={() => selectMobileStage('synths')}
-                  className="h-11 rounded-xl border border-purple-400/40 bg-purple-500/10 text-purple-200 text-xs font-semibold active:bg-purple-500/20 transition-colors"
+                  className="h-11 rounded-xl border border-sas-border bg-sas-panel-alt text-sas-text text-xs font-semibold active:bg-sas-border transition-colors"
                 >
                   Synths {mobilePanelCounts.synths > 0 ? `(${mobilePanelCounts.synths})` : '→'}
                 </button>
@@ -4967,7 +4967,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                     : isVisuallyDisabled
                       ? 'bg-sas-muted/30 text-sas-muted cursor-not-allowed'
                       : isDeckPlaying
-                        ? 'bg-red-600 text-white hover:bg-red-500'
+                        ? 'bg-sas-danger text-sas-bg hover:bg-sas-danger/80'
                         : 'bg-sas-accent text-sas-bg hover:bg-sas-accent-hover'
                 }`}
                 title={

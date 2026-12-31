@@ -232,7 +232,7 @@ export function ImportTrackBrowser({
 
         {load.status === 'error' && (
           <div
-            className={`text-center text-xs text-red-400 ${inline ? 'py-4' : 'py-8'}`}
+            className={`text-center text-xs text-sas-danger ${inline ? 'py-4' : 'py-8'}`}
             data-testid={`${testIdPrefix}-error`}
           >
             {load.message}

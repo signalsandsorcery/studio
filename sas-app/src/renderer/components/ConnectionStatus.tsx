@@ -80,7 +80,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'connected': return 'bg-sas-jade';
-      case 'connecting': return 'bg-yellow-500 animate-notice';
+      case 'connecting': return 'bg-sas-brass animate-notice';
       case 'error': return 'bg-sas-danger';
       default: return 'bg-sas-muted';
     }
@@ -126,7 +126,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
           isFlashing ? 'bg-sas-danger text-sas-bg animate-pulse' :
           allConnected ? 'bg-sas-panel-alt border border-sas-jade/40 text-sas-jade' :
           hasError ? 'bg-sas-panel-alt border border-sas-danger/50 text-sas-danger' :
-          'bg-sas-panel-alt border border-yellow-500/50 text-yellow-500'
+          'bg-sas-panel-alt border border-sas-brass/50 text-sas-brass'
         } hover:opacity-80 transition-all duration-200`}
       >
         <div className={`w-2 h-2 rounded-full shrink-0 ${
@@ -167,8 +167,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : apiKeyStatus === 'valid' ? (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">{onWeb ? 'Signed in' : 'Authenticated'}</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">{onWeb ? 'Signed in' : 'Authenticated'}</span>
                     </>
                   ) : onWeb ? (
                     <span className="text-xs text-sas-muted">Not signed in</span>
@@ -179,8 +179,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Not Logged In</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Not Logged In</span>
                     </>
                   )}
                 </div>
@@ -220,19 +220,19 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   ) : surgeStatus.installed ? (
                     surgeStatus.loadable ? (
                       <>
-                        <CheckCircle className="h-3 w-3 text-sas-accent" />
-                        <span className="text-xs text-sas-accent">Ready</span>
+                        <CheckCircle className="h-3 w-3 text-sas-jade" />
+                        <span className="text-xs text-sas-jade">Ready</span>
                       </>
                     ) : (
                       <>
-                        <AlertCircle className="h-3 w-3 text-yellow-500" />
-                        <span className="text-xs text-yellow-500">Needs Scan</span>
+                        <AlertCircle className="h-3 w-3 text-sas-brass" />
+                        <span className="text-xs text-sas-brass">Needs Scan</span>
                       </>
                     )
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Not Found</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Not Found</span>
                     </>
                   )}
                 </div>
@@ -290,8 +290,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : presetsStatus.status === 'installed' ? (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Installed</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Installed</span>
                     </>
                   ) : presetsStatus.status === 'not_installed' ? (
                     <>
@@ -300,8 +300,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Error</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Error</span>
                     </>
                   )}
                 </div>
@@ -337,8 +337,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : audioToolStatus.status === 'installed' ? (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Ready</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Ready</span>
                     </>
                   ) : audioToolStatus.status === 'not_installed' ? (
                     <>
@@ -347,8 +347,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Error</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Error</span>
                     </>
                   )}
                 </div>
@@ -410,8 +410,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : audioEngineStatus.status === 'running' ? (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Running</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Running</span>
                     </>
                   ) : audioEngineStatus.status === 'stopped' ? (
                     <>
@@ -420,8 +420,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Error</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Error</span>
                     </>
                   )}
                 </div>
@@ -436,8 +436,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   )}
                   {audioEngineStatus.graphReady === true && (
                     <div className="flex items-center space-x-1 mt-1">
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Audio graph ready</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Audio graph ready</span>
                     </div>
                   )}
                 </>
@@ -509,13 +509,13 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                       Commit D.) */}
                   {toolPortTaken ? (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-400" />
-                      <span className="text-xs text-yellow-400">Port taken</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Port taken</span>
                     </>
                   ) : (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Available</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Available</span>
                     </>
                   )}
                 </div>
@@ -539,7 +539,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                         <p className="text-xs font-medium text-sas-text mb-1.5">Claude Code</p>
                         <p className="text-xs text-sas-muted mb-1">Run this in your terminal (not inside Claude Code):</p>
                         <div className="relative">
-                          <div className="text-xs font-mono text-sas-text bg-black/30 p-2 rounded-sm pr-8">
+                          <div className="text-xs font-mono text-sas-text bg-sas-bg/30 p-2 rounded-sm pr-8">
                             claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
                           </div>
                           <button
@@ -554,7 +554,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                             aria-label="Copy command"
                             title="Copy command"
                           >
-                            {copiedPrompt ? <Check className="h-3 w-3 text-sas-accent" /> : <Copy className="h-3 w-3" />}
+                            {copiedPrompt ? <Check className="h-3 w-3 text-sas-jade" /> : <Copy className="h-3 w-3" />}
                           </button>
                         </div>
                         <p className="text-xs text-sas-muted mt-1">Then start a new Claude Code session.</p>
@@ -562,7 +562,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                       <div className="p-2 bg-sas-bg border border-sas-border rounded-sm">
                         <p className="text-xs font-medium text-sas-text mb-1.5">Other MCP-compatible agents</p>
                         <p className="text-xs text-sas-muted mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
-                        <div className="text-xs font-mono text-sas-text bg-black/30 p-2 rounded-sm">
+                        <div className="text-xs font-mono text-sas-text bg-sas-bg/30 p-2 rounded-sm">
                           http://localhost:19100/sse
                         </div>
                         <p className="text-xs text-sas-muted mt-1">A discovery file is also written to <span className="font-mono">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
@@ -587,23 +587,23 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                     </>
                   ) : sampleLibraryStatus.status === 'installed' ? (
                     <>
-                      <CheckCircle className="h-3 w-3 text-sas-accent" />
-                      <span className="text-xs text-sas-accent">Installed</span>
+                      <CheckCircle className="h-3 w-3 text-sas-jade" />
+                      <span className="text-xs text-sas-jade">Installed</span>
                     </>
                   ) : sampleLibraryStatus.status === 'not_installed' ? (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Not Installed</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Not Installed</span>
                     </>
                   ) : sampleLibraryStatus.status === 'needs_reinstall' ? (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Needs Reinstall</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Needs Reinstall</span>
                     </>
                   ) : (
                     <>
-                      <AlertCircle className="h-3 w-3 text-yellow-500" />
-                      <span className="text-xs text-yellow-500">Error</span>
+                      <AlertCircle className="h-3 w-3 text-sas-brass" />
+                      <span className="text-xs text-sas-brass">Error</span>
                     </>
                   )}
                 </div>
@@ -625,7 +625,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
               )}
               {sampleLibraryStatus.status === 'needs_reinstall' && (
                 <div className="mt-1">
-                  <div className="text-xs text-yellow-500 mb-2">
+                  <div className="text-xs text-sas-brass mb-2">
                     Sample library needs to be re-installed.
                   </div>
                   <DownloadSampleLibraryButton onDownloadComplete={refreshSampleLibraryStatus} showErrorInline />
