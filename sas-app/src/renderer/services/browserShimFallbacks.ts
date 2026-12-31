@@ -215,7 +215,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
           const positionBeats =
             Number.isFinite(st.positionBeats) && st.positionBeats >= 0 ? st.positionBeats : 0;
           const position = (positionBeats * 60) / bpm;
-          const measures = Math.max(1, Math.ceil(positionBeats / beatsPerBar));
+          const measures = positionBeats / beatsPerBar;
+          const currentMeasure = Math.floor(measures);
           return {
             success: true,
             isPlaying: playing,
@@ -223,7 +224,7 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
             isRecording: false,
             position,
             measures,
-            currentMeasure: measures,
+            currentMeasure,
             timestamp: Date.now(),
             playing,
             bpm,

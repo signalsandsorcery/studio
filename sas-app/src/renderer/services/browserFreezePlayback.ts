@@ -47,6 +47,95 @@ export function placed(ctx: BaseAudioContext, audio: AudioBuffer, frames: number
 /** Decoding at another rate may give a few frames more or fewer: those are no ring. */
 const NO_RING_FRAMES = 64;
 
+/**
+ * Pure-JS RIFF/WAVE decoder for frozen stems (`WAVE_FORMAT_IEEE_FLOAT` tag 3 & `WAVE_FORMAT_PCM` tag 1),
+ * avoiding Android Chrome / OS MediaCodec rejections on 32-bit IEEE float WAVs while resampling cleanly
+ * to `ctx.sampleRate`. Falls back to `ctx.decodeAudioData` for non-standard containers.
+ */
+export async function decodeStemWavBuffer(ctx: BaseAudioContext, bytes: ArrayBuffer): Promise<AudioBuffer> {
+  if (bytes.byteLength >= 44) {
+    const view = new DataView(bytes);
+    const tag = (off: number): string =>
+      String.fromCharCode(view.getUint8(off), view.getUint8(off + 1), view.getUint8(off + 2), view.getUint8(off + 3));
+    if (tag(0) === 'RIFF' && tag(8) === 'WAVE') {
+      let fmtCode = 0;
+      let channels = 0;
+      let sampleRate = 0;
+      let bitsPerSample = 0;
+      let dataOffset = -1;
+      let dataSize = 0;
+      let offset = 12;
+      while (offset + 8 <= bytes.byteLength) {
+        const chunkId = tag(offset);
+        const chunkSize = view.getUint32(offset + 4, true);
+        const body = offset + 8;
+        if (chunkId === 'fmt ' && chunkSize >= 16 && body + 16 <= bytes.byteLength) {
+          fmtCode = view.getUint16(body, true);
+          channels = view.getUint16(body + 2, true);
+          sampleRate = view.getUint32(body + 4, true);
+          bitsPerSample = view.getUint16(body + 14, true);
+        } else if (chunkId === 'data') {
+          dataOffset = body;
+          dataSize = Math.min(chunkSize, bytes.byteLength - body);
+          break;
+        }
+        offset = body + chunkSize + (chunkSize & 1);
+      }
+      const bytesPerSample = bitsPerSample >> 3;
+      const supported =
+        ((fmtCode === 3 && bitsPerSample === 32) || (fmtCode === 1 && (bitsPerSample === 16 || bitsPerSample === 24 || bitsPerSample === 32))) &&
+        channels >= 1 &&
+        channels <= 8 &&
+        sampleRate >= 8000 &&
+        sampleRate <= 384_000 &&
+        dataOffset >= 0 &&
+        bytesPerSample > 0;
+      if (supported) {
+        const frameStride = channels * bytesPerSample;
+        const srcFrames = Math.floor(dataSize / frameStride);
+        if (srcFrames > 0) {
+          const targetRate = ctx.sampleRate || sampleRate;
+          const outFrames = targetRate === sampleRate ? srcFrames : Math.max(1, Math.round((srcFrames * targetRate) / sampleRate));
+          const out = ctx.createBuffer(channels, outFrames, targetRate);
+          for (let ch = 0; ch < channels; ch++) {
+            const src = new Float32Array(srcFrames);
+            for (let i = 0; i < srcFrames; i++) {
+              const p = dataOffset + i * frameStride + ch * bytesPerSample;
+              let s = 0;
+              if (fmtCode === 3) {
+                s = view.getFloat32(p, true);
+              } else if (bitsPerSample === 16) {
+                s = view.getInt16(p, true) / 32768;
+              } else if (bitsPerSample === 24) {
+                const v = view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getInt8(p + 2) << 16);
+                s = v / 8388608;
+              } else {
+                s = view.getInt32(p, true) / 2147483648;
+              }
+              src[i] = Number.isFinite(s) ? s : 0;
+            }
+            const dst = out.getChannelData(ch);
+            if (targetRate === sampleRate) {
+              dst.set(src);
+            } else {
+              const ratio = sampleRate / targetRate;
+              for (let j = 0; j < outFrames; j++) {
+                const pos = j * ratio;
+                const idx = Math.min(srcFrames - 1, Math.floor(pos));
+                const next = Math.min(srcFrames - 1, idx + 1);
+                const frac = pos - idx;
+                dst[j] = src[idx] + (src[next] - src[idx]) * frac;
+              }
+            }
+          }
+          return out;
+        }
+      }
+    }
+  }
+  return ctx.decodeAudioData(bytes.slice(0));
+}
+
 /** A kept file again as the scene's loop of `frames` and its ring. */
 function loopAndRing(ctx: BaseAudioContext, kept: AudioBuffer, frames: number): Pick<PreparedStem, 'buffer' | 'ring'> {
   const more = kept.length - frames;
@@ -126,7 +215,7 @@ export class BrowserFreezePlayback {
       }
       try {
         const wav = await stemFile(record);
-        const kept = await ctx.decodeAudioData(await wav.arrayBuffer());
+        const kept = await decodeStemWavBuffer(ctx, await wav.arrayBuffer());
         const frames = Math.round(barsToSeconds(scene.bars ?? 4, bpm, scene.timeSignature) * ctx.sampleRate);
         stems.set(id, { freezeId: record.freezeId, ...loopAndRing(ctx, kept, frames) });
       } catch {
@@ -167,7 +256,8 @@ export class BrowserFreezePlayback {
       insert?.routeTo(fader.input);
       fader.output.connect(bus);
       const offset = (beat * 60 / bpm) % buffer.duration;
-      source.start(frame / ctx.sampleRate, offset);
+      const startAt = Math.max(0, frame / ctx.sampleRate);
+      source.start(startAt, Math.max(0, offset));
       // From the second round on, the end of the one before rings over it, as when the track plays live. A ring longer than
       // the loop goes on in the third. Between markers that end before the scene does, the notes at the end are not known.
       const ends = !window || Math.abs(framesOf(window.startBeat + window.beats, bpm, ctx) - stem.buffer.length) <= NO_RING_FRAMES;
@@ -176,7 +266,7 @@ export class BrowserFreezePlayback {
         ring.buffer = placed(ctx, stem.ring!, buffer.length, -round * buffer.length);
         ring.loop = true;
         ring.connect(input);
-        ring.start(frame / ctx.sampleRate - offset + (round + 1) * buffer.duration);
+        ring.start(Math.max(0, startAt - offset + (round + 1) * buffer.duration));
         return ring;
       });
       this.playing.set(id, { ...stem, source, rings, fader, ctx, loop });

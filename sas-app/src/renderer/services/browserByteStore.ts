@@ -42,16 +42,38 @@ export function createByteStore(directory: string): ByteStore {
       try {
         root = await navigator.storage?.getDirectory?.();
       } catch (error) {
-        if (!(error instanceof DOMException) || !['UnknownError', 'NotSupportedError'].includes(error.name)) throw error;
+        if (
+          !(error instanceof DOMException) ||
+          !['UnknownError', 'NotSupportedError', 'SecurityError', 'NotAllowedError', 'InvalidStateError'].includes(error.name)
+        ) {
+          throw error;
+        }
       }
       if (!root) {
         await indexed('readwrite', s => s.put(bytes, name));
         return 'idb';
       }
-      // Once OPFS opens, propagate any write failure, including quota exhaustion.
+      // Once OPFS opens, fall back to IndexedDB only if createWritable is unavailable/refused on mobile browsers;
+      // always propagate quota exhaustion so the musician gets a clear storage-full notice.
       const dir = await root.getDirectoryHandle(directory, { create: true });
       const file = await dir.getFileHandle(name + '.wav', { create: true });
-      const writer = await file.createWritable();
+      if (typeof file.createWritable !== 'function') {
+        await indexed('readwrite', s => s.put(bytes, name));
+        return 'idb';
+      }
+      let writer: FileSystemWritableFileStream;
+      try {
+        writer = await file.createWritable();
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          ['NotSupportedError', 'SecurityError', 'NotAllowedError', 'NoModificationAllowedError', 'InvalidStateError'].includes(error.name)
+        ) {
+          await indexed('readwrite', s => s.put(bytes, name));
+          return 'idb';
+        }
+        throw error;
+      }
       try {
         await writer.write(bytes);
         await writer.close();

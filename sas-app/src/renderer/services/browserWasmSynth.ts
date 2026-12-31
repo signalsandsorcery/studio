@@ -53,6 +53,29 @@ const modulePromises = new Map<string, Promise<WebAssembly.Module>>();
 const workletContextLoads = new WeakMap<AudioContext, Map<string, Promise<WebAssembly.Module>>>();
 const offlineModules = new Map<string, Promise<WasmSynthEmscriptenModule>>();
 const offlineStagedByInstrument = new Map<string, Set<string>>();
+const offlineRenderQueues = new Map<string, Promise<void>>();
+
+function withOfflineInstrumentLock<T>(instrumentId: string, task: () => Promise<T>): Promise<T> {
+  const previous = offlineRenderQueues.get(instrumentId) ?? Promise.resolve();
+  const result = previous.then(task, task);
+  const tail = result.then(() => undefined, () => undefined);
+  offlineRenderQueues.set(instrumentId, tail);
+  return result;
+}
+
+function yieldToMainThread(): Promise<void> {
+  if (typeof MessageChannel !== 'undefined') {
+    return new Promise<void>((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        resolve();
+      };
+      port2.postMessage(null);
+    });
+  }
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 function wasmUrlFor(spec: WasmInstrumentSpec): string {
   return `${PAGE_HOME}instruments/${spec.folderName}/plugins/${spec.binaryBaseName}.wasm`;
@@ -268,122 +291,131 @@ export async function renderWasmInstrumentOffline(
   job: WasmOfflineRenderJob,
 ): Promise<{ left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer>; heard: number }> {
   const payload = await fetchWasmInstrumentPresetData(presetId);
-  const mod = await getOfflineWasmModule(payload.spec);
-  const blockSize = mod._wasm_synth_get_block_size?.() ?? 32;
-  const create = mod._wasm_synth_create;
-  const destroy = mod._wasm_synth_destroy;
-  const stage = mod._wasm_synth_stage_asset;
-  const refresh = mod._wasm_synth_refresh_assets;
-  const setPoly = mod._wasm_synth_set_polyphony;
-  const loadPreset = mod._wasm_synth_load_preset;
-  const midi = mod._wasm_synth_midi_event;
-  const process32 = mod._wasm_synth_process_32;
-  const malloc = mod._malloc;
-  const free = mod._free;
-  if (!create || !destroy || !stage || !refresh || !setPoly || !loadPreset || !midi || !process32 || !malloc || !free) {
-    throw new Error(`${payload.spec.name} offline module is missing required exports.`);
-  }
+  return withOfflineInstrumentLock(payload.spec.id, async () => {
+    const mod = await getOfflineWasmModule(payload.spec);
+    const blockSize = mod._wasm_synth_get_block_size?.() ?? 32;
+    const create = mod._wasm_synth_create;
+    const destroy = mod._wasm_synth_destroy;
+    const stage = mod._wasm_synth_stage_asset;
+    const refresh = mod._wasm_synth_refresh_assets;
+    const setPoly = mod._wasm_synth_set_polyphony;
+    const loadPreset = mod._wasm_synth_load_preset;
+    const midi = mod._wasm_synth_midi_event;
+    const process32 = mod._wasm_synth_process_32;
+    const malloc = mod._malloc;
+    const free = mod._free;
+    if (!create || !destroy || !stage || !refresh || !setPoly || !loadPreset || !midi || !process32 || !malloc || !free) {
+      throw new Error(`${payload.spec.name} offline module is missing required exports.`);
+    }
 
-  const withBytes = <T,>(bytes: Uint8Array, fn: (ptr: number, len: number) => T): T => {
-    const ptr = malloc(Math.max(1, bytes.length));
-    try {
-      mod.HEAPU8.set(bytes, ptr);
-      return fn(ptr, bytes.length);
-    } finally {
-      free(ptr);
-    }
-  };
+    const withBytes = <T,>(bytes: Uint8Array, fn: (ptr: number, len: number) => T): T => {
+      const ptr = malloc(Math.max(1, bytes.length));
+      try {
+        mod.HEAPU8.set(bytes, ptr);
+        return fn(ptr, bytes.length);
+      } finally {
+        free(ptr);
+      }
+    };
 
-  const handle = create(job.rate);
-  if (!handle) {
-    const msg = mod._wasm_synth_last_error ? readCString(mod, mod._wasm_synth_last_error()) : '';
-    throw new Error(`Could not create ${payload.spec.name} offline instance${msg ? `: ${msg}` : ''}`);
-  }
-  const bufL = malloc(blockSize * 4);
-  const bufR = malloc(blockSize * 4);
-  try {
-    let stagedSet = offlineStagedByInstrument.get(payload.spec.id);
-    if (!stagedSet) {
-      stagedSet = new Set();
-      offlineStagedByInstrument.set(payload.spec.id, stagedSet);
-    }
-    let staged = false;
-    const enc = new TextEncoder();
-    for (const asset of payload.assets) {
-      if (stagedSet.has(asset.path)) continue;
-      const pBytes = enc.encode(`${asset.path}\0`);
-      const ok = withBytes(pBytes, (pPtr) =>
-        withBytes(new Uint8Array(asset.bytes), (bPtr, len) => stage(pPtr, bPtr, len)),
-      );
-      if (!ok) throw new Error(`${payload.spec.name} refused asset ${asset.path}`);
-      stagedSet.add(asset.path);
-      staged = true;
-    }
-    if (staged) refresh(handle);
-    setPoly(handle, DEFAULT_POLYPHONY);
-    const okPreset = withBytes(new Uint8Array(payload.presetBytes), (bPtr, len) => loadPreset(handle, bPtr, len));
-    if (!okPreset) {
+    const handle = create(job.rate);
+    if (!handle) {
       const msg = mod._wasm_synth_last_error ? readCString(mod, mod._wasm_synth_last_error()) : '';
-      throw new Error(`${payload.spec.name} could not load preset${msg ? `: ${msg}` : ''}`);
+      throw new Error(`Could not create ${payload.spec.name} offline instance${msg ? `: ${msg}` : ''}`);
     }
+    const bufL = malloc(blockSize * 4);
+    const bufR = malloc(blockSize * 4);
+    try {
+      let stagedSet = offlineStagedByInstrument.get(payload.spec.id);
+      if (!stagedSet) {
+        stagedSet = new Set();
+        offlineStagedByInstrument.set(payload.spec.id, stagedSet);
+      }
+      let staged = false;
+      const enc = new TextEncoder();
+      for (const asset of payload.assets) {
+        if (stagedSet.has(asset.path)) continue;
+        const pBytes = enc.encode(`${asset.path}\0`);
+        const ok = withBytes(pBytes, (pPtr) =>
+          withBytes(new Uint8Array(asset.bytes), (bPtr, len) => stage(pPtr, bPtr, len)),
+        );
+        if (!ok) throw new Error(`${payload.spec.name} refused asset ${asset.path}`);
+        stagedSet.add(asset.path);
+        staged = true;
+      }
+      if (staged) refresh(handle);
+      setPoly(handle, DEFAULT_POLYPHONY);
+      const okPreset = withBytes(new Uint8Array(payload.presetBytes), (bPtr, len) => loadPreset(handle, bPtr, len));
+      if (!okPreset) {
+        const msg = mod._wasm_synth_last_error ? readCString(mod, mod._wasm_synth_last_error()) : '';
+        throw new Error(`${payload.spec.name} could not load preset${msg ? `: ${msg}` : ''}`);
+      }
 
-    const total = job.frames + job.most;
-    const left = new Float32Array(new ArrayBuffer(total * 4));
-    const right = new Float32Array(new ArrayBuffer(total * 4));
-    const framesPerBeat = (job.rate * 60) / (job.bpm > 0 ? job.bpm : 120);
-    const safeBar = job.bar > 0 ? job.bar : 4;
-    let maxEnd = safeBar;
-    for (const n of job.notes) {
-      if (n.startBeat + n.durationBeats > maxEnd) maxEnd = n.startBeat + n.durationBeats;
-    }
-    const loopBeats = job.loopBeats > 0 ? job.loopBeats : Math.max(safeBar, Math.ceil(maxEnd / safeBar) * safeBar);
-
-    const events: Array<{ frame: number; status: number; d1: number; d2: number }> = [];
-    for (let cycleStart = 0; cycleStart * framesPerBeat < job.frames; cycleStart += loopBeats) {
+      const total = job.frames + job.most;
+      const left = new Float32Array(new ArrayBuffer(total * 4));
+      const right = new Float32Array(new ArrayBuffer(total * 4));
+      const framesPerBeat = (job.rate * 60) / (job.bpm > 0 ? job.bpm : 120);
+      const safeBar = job.bar > 0 ? job.bar : 4;
+      let maxEnd = safeBar;
       for (const n of job.notes) {
-        const key = Math.round(n.pitch);
-        if (key < 0 || key > 127 || !(n.durationBeats > 0) || n.startBeat < 0) continue;
-        const onBeat = cycleStart + n.startBeat;
-        const onFrame = Math.floor(onBeat * framesPerBeat);
-        if (onFrame >= job.frames) continue;
-        const offFrame = Math.min(job.frames - 1, Math.floor((onBeat + n.durationBeats) * framesPerBeat));
-        if (offFrame <= onFrame) continue;
-        events.push({ frame: onFrame, status: 0x90, d1: key, d2: midiVel(Math.min(1, Math.max(0.01, n.velocity))) });
-        events.push({ frame: offFrame, status: 0x80, d1: key, d2: 0 });
+        if (n.startBeat + n.durationBeats > maxEnd) maxEnd = n.startBeat + n.durationBeats;
       }
-    }
-    events.sort((a, b) => a.frame - b.frame || (a.status === 0x80 ? -1 : 1));
+      const loopBeats = job.loopBeats > 0 ? job.loopBeats : Math.max(safeBar, Math.ceil(maxEnd / safeBar) * safeBar);
 
-    let evIdx = 0;
-    const rest = Math.max(1, RING_REST_SECONDS * job.rate);
-    let heard = job.frames;
-    const lOff = bufL >> 2;
-    const rOff = bufR >> 2;
-    for (let frame = 0; frame < total && frame - heard < rest; frame += blockSize) {
-      const end = frame + blockSize;
-      while (evIdx < events.length && events[evIdx].frame < end) {
-        const ev = events[evIdx++];
-        midi(handle, ev.status, ev.d1, ev.d2);
+      const events: Array<{ frame: number; status: number; d1: number; d2: number }> = [];
+      for (let cycleStart = 0; cycleStart * framesPerBeat < job.frames; cycleStart += loopBeats) {
+        for (const n of job.notes) {
+          const key = Math.round(n.pitch);
+          if (key < 0 || key > 127 || !(n.durationBeats > 0) || n.startBeat < 0) continue;
+          const onBeat = cycleStart + n.startBeat;
+          const onFrame = Math.floor(onBeat * framesPerBeat);
+          if (onFrame >= job.frames) continue;
+          const offFrame = Math.min(job.frames - 1, Math.floor((onBeat + n.durationBeats) * framesPerBeat));
+          if (offFrame <= onFrame) continue;
+          events.push({ frame: onFrame, status: 0x90, d1: key, d2: midiVel(Math.min(1, Math.max(0.01, n.velocity))) });
+          events.push({ frame: offFrame, status: 0x80, d1: key, d2: 0 });
+        }
       }
-      process32(handle, bufL, bufR);
-      const heap = mod.HEAPF32;
-      const take = Math.min(blockSize, total - frame);
-      let active = false;
-      for (let i = 0; i < take; i++) {
-        const a = heap[lOff + i];
-        const b = heap[rOff + i];
-        const sa = Number.isFinite(a) ? a : 0;
-        const sb = Number.isFinite(b) ? b : 0;
-        left[frame + i] = sa;
-        right[frame + i] = sb;
-        if (Math.abs(sa) > RING_FLOOR || Math.abs(sb) > RING_FLOOR) active = true;
+      events.sort((a, b) => a.frame - b.frame || (a.status === 0x80 ? -1 : 1));
+
+      let evIdx = 0;
+      const rest = Math.max(1, RING_REST_SECONDS * job.rate);
+      let heard = job.frames;
+      const lOff = bufL >> 2;
+      const rOff = bufR >> 2;
+      const yieldEveryFrames = 24_000;
+      let sinceYield = 0;
+      for (let frame = 0; frame < total && frame - heard < rest; frame += blockSize) {
+        const end = frame + blockSize;
+        while (evIdx < events.length && events[evIdx].frame < end) {
+          const ev = events[evIdx++];
+          midi(handle, ev.status, ev.d1, ev.d2);
+        }
+        process32(handle, bufL, bufR);
+        const heap = mod.HEAPF32;
+        const take = Math.min(blockSize, total - frame);
+        let active = false;
+        for (let i = 0; i < take; i++) {
+          const a = heap[lOff + i];
+          const b = heap[rOff + i];
+          const sa = Number.isFinite(a) ? a : 0;
+          const sb = Number.isFinite(b) ? b : 0;
+          left[frame + i] = sa;
+          right[frame + i] = sb;
+          if (Math.abs(sa) > RING_FLOOR || Math.abs(sb) > RING_FLOOR) active = true;
+        }
+        if (frame + take > job.frames && active) heard = frame + take;
+        sinceYield += take;
+        if (sinceYield >= yieldEveryFrames) {
+          sinceYield = 0;
+          await yieldToMainThread();
+        }
       }
-      if (frame + take > job.frames && active) heard = frame + take;
+      return { left, right, heard };
+    } finally {
+      free(bufL);
+      free(bufR);
+      destroy(handle);
     }
-    return { left, right, heard };
-  } finally {
-    free(bufL);
-    free(bufR);
-    destroy(handle);
-  }
+  });
 }
