@@ -3253,6 +3253,16 @@ export interface SceneAudioTrackSummary {
   tags?: string[];
   /** For audio: the stored description, when there is one. */
   description?: string;
+  /**
+   * Says whether what you kept about this track still holds. It changes when
+   * the track's audio, effects, level or settings change, and when the scene's
+   * length, its meter or the tempo does; while it is the same,
+   * `readTrackOnsets` gives the same reading. Compare it for equality only:
+   * the text means nothing else, and another version of the host may write it
+   * differently. Absent when the host does not say: then read again.
+   * @since SDK 3.25.0
+   */
+  soundSignature?: string;
 }
 
 /**
