@@ -124,7 +124,7 @@ const beats = (i: number): [number, number] => {
   const value = Math.round(12_000 * Math.sin(i / 25) * Math.exp(-12 * beat));
   return [value, Math.round(value * 0.7) + (i % 3)];
 };
-const inBars = (names: string[], bars = 1): SongPiece[] => names.map((name, i) => ({ name, start: i * bars * BAR, end: (i + 1) * bars * BAR, bar: BAR }));
+const inBars = (names: string[], bars = 1): SongPiece[] => names.map((name, i) => ({ name, start: i * bars * BAR, end: (i + 1) * bars * BAR, bar: BAR, meter: { num: 4, den: 4 } }));
 
 /** Each piece is a scene of its own. */
 const scenes = (names: string[], bars = 1): SongPiece[] => inBars(names, bars).map((piece) => ({ ...piece, enter: piece.name, leave: piece.name }));
@@ -385,6 +385,22 @@ describe('Runepact 1.0 open protocol player song', () => {
       expect(flacBytes).toBeDefined();
       expect(createHash('sha256').update(flacBytes).digest('hex')).toBe(asset.sha256);
       expect(asset.chunkSha256).toEqual([asset.sha256]);
+    }
+  });
+  it('tells every scene its own meter, and a tempo between two whole ones as it is', async () => {
+    const bpm = 97.3, quarter = (60 * RATE) / bpm;
+    const meters = [{ num: 7, den: 8 }, { num: 3, den: 4 }, { num: 6, den: 8 }];
+    let end = 0;
+    const pieces = meters.map((meter, i) => { const bar = ((meter.num * 4) / meter.den) * quarter, start = end; end = Math.round(start + 2 * bar); return { name: `S${i}`, start, end, bar, meter }; });
+    const made = await writeRunepactV1PlayerSong({ channels: sound(end + 5000, beats), pieces, frames: end, bpm }, async (all) => all.map(() => ({ expression: { energy: 0, density: 0, tension: 0, warmth: 0 }, occupancy: {} })));
+    const { nodes } = JSON.parse(new TextDecoder().decode(unzip(made.bytes).get('manifest.json')));
+    expect(nodes.map(({ milliBpm, meter }: { milliBpm: number; meter: object }) => [milliBpm, meter])).toEqual(meters.map(({ num, den }) => [97_300, { numerator: num, denominator: den }]));
+    for (const [i, node] of nodes.entries()) {
+      // The reader counts the frames of a scene from its ticks. Two bars and the way into the next scene are in it.
+      expect(node.realizations[0].assets[0].frameCount).toBe(Math.round((node.lengthTicks * 3_000_000) / 97_300));
+      const over = node.lengthTicks - (2 * 960 * 4 * meters[i].num) / meters[i].den;
+      expect(over).toBeGreaterThanOrEqual(15);
+      expect(over).toBeLessThanOrEqual(17);
     }
   });
   it('is not written when a scene was not measured', async () => {

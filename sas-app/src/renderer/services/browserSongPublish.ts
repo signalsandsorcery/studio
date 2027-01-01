@@ -12,7 +12,7 @@ import { SongPublisher } from '../../shared/sasplay/song-publisher';
 import { hasDrums, isSinging, singingOf, type TransitionScene } from '../../shared/sasplay/scene-pairs';
 import { songCuts, TransitionBook, type TransitionSong, type TransitionStore } from '../../shared/sasplay/transition-book';
 import type { ArrangementIpcReply } from '../../shared/types/arrangement-editor.types';
-import { barsToQn, tryParseTimeSignature } from '../../shared/utils/time-signature';
+import { barsToQn, parseTimeSignature, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { PRESET_VALUES } from '../components/arranger/arrangement-export-form';
 import {
   compileBrowserSceneRecordGlyph,
@@ -31,13 +31,15 @@ import { breathe, planSong, type SongPlan } from './browserSongMix';
 const RATE = 48_000;
 const STRETCH_MS = 12;
 
+const meterOf = (meter: string): SongPiece['meter'] => { const { num, den } = parseTimeSignature(meter); return { num, den }; };
+
 /** The song's sections as the player's scenes. What rings on after the last one belongs to it. */
 export function songPieces(plan: Pick<SongPlan, 'project' | 'lowered' | 'bpm' | 'frames'>, soundFrames: number): SongPiece[] {
   const beat = (60 * RATE) / plan.bpm;
   const { markers } = plan.lowered;
   const starts = markers.map(({ startBeat }, index) => (index ? Math.round(startBeat * beat) : 0));
   return markers.map((marker, index) => {
-    return { name: pieceName(marker.label, plan.project.scenes[marker.sceneId]?.name ?? ''), enter: marker.sceneId, leave: marker.sceneId, start: starts[index], end: starts[index + 1] ?? soundFrames, bar: barsToQn(1, marker.meter) * beat };
+    return { name: pieceName(marker.label, plan.project.scenes[marker.sceneId]?.name ?? ''), enter: marker.sceneId, leave: marker.sceneId, start: starts[index], end: starts[index + 1] ?? soundFrames, bar: barsToQn(1, marker.meter) * beat, meter: meterOf(marker.meter) };
   });
 }
 

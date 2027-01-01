@@ -55,7 +55,7 @@ export function piecesOf({ bpm, pickupBars, sections }: StempackTimelineInput, s
     const bar = (meter.num * 4) / meter.den;
     const start = frameOfQn(qn, bpm);
     qn += (lengthBars + (index ? 0 : Math.max(0, Math.floor(pickupBars)))) * bar;
-    return { name: pieceName(label, sceneNames.get(sceneId ?? '') ?? ''), enter: sceneId ?? undefined, leave: sceneId ?? undefined, start, end: frameOfQn(qn, bpm), bar: (bar * 60 * RATE) / bpm };
+    return { name: pieceName(label, sceneNames.get(sceneId ?? '') ?? ''), enter: sceneId ?? undefined, leave: sceneId ?? undefined, start, end: frameOfQn(qn, bpm), bar: (bar * 60 * RATE) / bpm, meter: { num: meter.num, den: meter.den } };
   });
   return { pieces, frames: frameOfQn(qn, bpm) };
 }

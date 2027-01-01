@@ -149,7 +149,7 @@ describe('by command', () => {
     expect(await calls.chosen(song)).toEqual({ count: 6, frames: 4 * BAR });
     const { bytes } = await writePlayerSong({
       channels: tone(6 * BAR + 5000), frames: 6 * BAR, bpm: 120, bridges,
-      pieces: song.sections.map(({ sceneId, start, end, bar }, i) => ({ name: sceneId, enter: sceneId, leave: sceneId, start, end: i === 2 ? end + 5000 : end, bar })),
+      pieces: song.sections.map(({ sceneId, start, end, bar }, i) => ({ name: sceneId, enter: sceneId, leave: sceneId, start, end: i === 2 ? end + 5000 : end, bar, meter: { num: 4, den: 4 } })),
     });
     const text = Buffer.from(bytes).toString('latin1');
     for (const { provenance } of bridges.values()) expect(text).toContain(provenance.approvedBridgeSha256);
