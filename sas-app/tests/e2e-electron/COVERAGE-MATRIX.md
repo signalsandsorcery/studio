@@ -112,6 +112,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Stop, for fills, a transition and the chat | `stop-generating.spec.ts` | fills, a transition and the chat stop too | all |
 | The tracks of a panel that is switched off | `other-tracks.spec.ts` | mute, solo, volume and delete by hand | all |
 | A panel made by somebody else | `panel-by-others.spec.ts` | loads, is shown, makes a track | all |
+| A panel that cannot load, taken away with Remove | `panel-by-others.spec.ts` | one that can't load says why and is removed | all |
 | By keys alone | `panel-keyboard.spec.ts` | faders, mute, the order of the rows | all |
 
 ## 5. Effects and the Master
@@ -122,6 +123,8 @@ The tests press the real controls of the app, with its real engine on an output 
 | The meter of each panel | `panel-meters.spec.ts` | meter moves with its sound | all |
 | A plug-in effect on a track and on a panel, by mouse | `effects-by-hand.spec.ts` | is found, added, bypassed, moved and removed with the mouse | with a plug-in effect |
 | Plug-in effects on the Master, by mouse | `effects-by-hand.spec.ts` | effects on the Master are for listening only | with a plug-in effect |
+| The window of an effect on the Master, and Refresh after a plug-in was installed | `effects-by-hand.spec.ts` | Refresh finds a plug-in that was installed just now | with a plug-in effect |
+| An instrument chosen in the drawer of a track, and its window | `hosted-synth.spec.ts` | it is chosen in the drawer of a track | with a plug-in instrument |
 | Duck and wobble of a panel | `mix-by-hand.spec.ts` | the duck and the wobble of a panel | all |
 | Volume, and what its label says | `mixer.spec.ts` | a track slider sounds as loud as its label says | all |
 | Pan, Solo, Autopan | `playing.spec.ts` | a track panned by hand to one side | all |

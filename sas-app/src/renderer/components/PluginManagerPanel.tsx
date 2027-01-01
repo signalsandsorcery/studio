@@ -37,6 +37,7 @@ export function PluginManagerPanel(): React.ReactElement {
   const [showInstallForm, setShowInstallForm] = useState(false);
   const [installUrl, setInstallUrl] = useState('');
   const [installing, setInstalling] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [installResult, setInstallResult] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -158,15 +159,18 @@ export function PluginManagerPanel(): React.ReactElement {
     const confirmed = window.confirm(`Remove plugin "${displayName}"? This deletes the plugin folder.`);
     if (!confirmed) return;
 
+    setRemoveError(null);
     try {
       const result = await window.electronAPI.pluginManager.remove(pluginId);
       if (result.success) {
         await loadPlugins();
       } else {
         console.error('[PluginManager] Remove failed:', result.error);
+        setRemoveError(plainError(result.error, `"${displayName}" was not removed. Try again.`));
       }
     } catch (error: unknown) {
       console.error('[PluginManager] Failed to remove plugin:', error);
+      setRemoveError(plainError(error, `"${displayName}" was not removed. Try again.`));
     }
   }, [loadPlugins]);
 
@@ -346,6 +350,12 @@ export function PluginManagerPanel(): React.ReactElement {
           </button>
         </div>}
       </div>
+
+      {removeError && (
+        <div className="text-[10px] text-sas-danger" role="alert" data-testid="plugin-remove-error">
+          {removeError}
+        </div>
+      )}
 
       {/* Add Plugin form */}
       {showInstallForm && (

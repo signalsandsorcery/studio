@@ -308,4 +308,18 @@ describe('useMasterMonitor — lifecycle', () => {
     await advance(20_000);
     expect(listAvailableFx).toHaveBeenCalledTimes(3);
   });
+
+  it('an effect whose window did not open says so, until one opens', async () => {
+    getStatus.mockResolvedValue(STATUS_LOADED);
+    listFx.mockResolvedValue(LIST_VSX);
+    const open = jest.mocked(window.electronAPI.masterMonitor.showFxEditor);
+    const { result } = renderHook(() => useMasterMonitor({ playing: false }));
+    await advance(0);
+    const press = async (): Promise<string | null> => { act(() => result.current.showFxEditor(0)); await advance(0); return result.current.lastError; };
+    open.mockResolvedValueOnce({ success: false, error: 'It has no window' });
+    expect(await press()).toBe('It has no window');
+    open.mockRejectedValueOnce(new Error('The engine is gone'));
+    expect(await press()).toBe('The engine is gone');
+    expect(await press()).toBeNull();
+  });
 });

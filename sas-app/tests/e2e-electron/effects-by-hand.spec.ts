@@ -1,14 +1,20 @@
+import { cpSync, existsSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { openPanel } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
+import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
+import { windowsOf } from './plugins';
 import { compose, heard, PARTS, play, readWav, reopen, tool } from './tones';
 
 /**
  * A plug-in effect by hand on a track, on a panel's bus and on the Master: found, added, bypassed, moved, removed, heard
  * and kept. It scans the plug-ins of the computer it runs on, so it runs only where STUDIO_PLUGIN_FLOWS=1 asks for that.
  * STUDIO_TEST_EFFECT names another effect: one that is silent with its first two knobs (or its only one) at nought.
+ * STUDIO_NEW_PLUGIN (a bundle) and STUDIO_PLUGIN_FOLDER (a folder the engine scans and this test may write in) let it
+ * install a plug-in while Studio is open.
  */
 
 const NAME = process.env.STUDIO_TEST_EFFECT ?? 'Surge XT Effects';
@@ -134,5 +140,50 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
       await expect(chips(drawer, 'master')).toHaveCount(left);
     }
     await expect(page.getByTestId('master-fx-error')).toHaveCount(0);
+  });
+
+  test('on the Master, Refresh finds a plug-in that was installed just now, and the name of an effect opens its window', async ({ page }, info) => {
+    test.skip(process.platform === 'win32', 'the list of windows is read from macOS or an X server');
+    await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+    const drawer = page.getByTestId('master-fx-drawer'), refresh = drawer.getByTestId('master-fx-refresh'), search = drawer.getByTestId('master-fx-search');
+    const picks = drawer.locator('[data-testid^="master-fx-pick-"]'), ready = async (): Promise<void> => { await expect(refresh).toBeEnabled({ timeout: 60_000 }); await expect(refresh).toHaveText('Refresh'); };
+    await page.getByTestId('master-fx-toggle').click();
+    await expect(picks.filter({ hasText: NAME }).first()).toBeVisible({ timeout: 60_000 });
+    const names = await picks.allInnerTexts();
+    await refresh.click();
+    await ready();
+    expect(await picks.allInnerTexts(), 'nothing is lost or doubled').toEqual(names);
+
+    const { STUDIO_NEW_PLUGIN: bundle, STUDIO_PLUGIN_FOLDER: folder } = process.env;
+    const installed = bundle && folder ? join(folder, basename(bundle)) : null;
+    if (installed) expect(existsSync(installed), 'it is not installed yet').toBe(false);
+    try {
+      let effect = picks.filter({ hasText: NAME }).first();
+      if (installed) {
+        cpSync(bundle!, installed, { recursive: true });
+        await refresh.click();
+        await expect(picks, 'the new one is in the list').toHaveCount(names.length + 1, { timeout: 60_000 });
+        const fresh = (await picks.allInnerTexts()).find((name) => !names.includes(name))!.split('\n')[0]!;
+        await search.fill(fresh);
+        effect = picks.filter({ hasText: fresh }).first();
+      }
+      await effect.click();
+      const chip = chips(drawer, 'master');
+      await expect(chip).toHaveCount(1, { timeout: 30_000 });
+      const { pid } = await engine('plugin.getHostState');
+      expect(pid).toBeTruthy();
+      expect(windowsOf(pid)).toBe(0);
+      await press(chip, 'edit');
+      await expect.poll(() => windowsOf(pid), { message: 'its window', timeout: 15_000 }).toBe(1);
+      await press(chip, 'edit');
+      await page.waitForTimeout(1_000);
+      expect(windowsOf(pid), 'still one: the second press shows the same window').toBe(1);
+      await press(chip, 'remove');
+      await expect(chip).toHaveCount(0);
+      await expect.poll(() => windowsOf(pid), 'it closes with its effect').toBe(0);
+      await expect(page.getByTestId('master-fx-error')).toHaveCount(0);
+    } finally {
+      if (installed) rmSync(installed, { recursive: true, force: true });
+    }
   });
 });
