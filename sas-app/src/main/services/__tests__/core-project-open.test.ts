@@ -559,7 +559,7 @@ describe('modes, notices and banners (S2, S3)', () => {
     save('manifest.json', 5, '2026-11-05T10:00:00Z');
     h = harness([
       stop,
-      { method: 'project.open', reply: () => { save('manifest.json', 6, '2026-12-31T12:00:00Z'); return openReply(real, { notices: [{ kind: 'fellBack', generation: 6 }] }); } },
+      { method: 'project.open', reply: async () => { save('manifest.json', 6, '2026-12-31T12:00:00Z'); return openReply(real, { notices: [{ kind: 'fellBack', generation: 6 }] }); } },
       { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') },
     ]);
     expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true });
