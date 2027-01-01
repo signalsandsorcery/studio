@@ -236,7 +236,8 @@ OUTPUTS: success → { changes: { ok, structureOk, filesChecked, corruptFiles[],
         ? `app ${manifest.appVersion}${manifest.exportedAt ? ` · exported ${manifest.exportedAt.slice(0, 10)}` : ''}`
         : null;
 
-      const corruptFiles = new Set<string>();
+      // The ZIP's own checksums: they cover every file, also in a backup that lists none of its own.
+      const corruptFiles = new Set<string>(extracted.damaged);
       const missingFiles = new Set<string>();
       let projectData: Record<string, unknown> | null = null;
       try {

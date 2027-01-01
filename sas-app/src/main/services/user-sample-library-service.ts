@@ -39,7 +39,7 @@ import { retryOnBusy } from '../../shared/retry-fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import archiver from 'archiver';
-import yauzl from 'yauzl';
+import { unpackZip } from './zip-entry';
 import { BrowserWindow } from 'electron';
 import { getConsistentUserDataPath } from '../../shared/paths';
 import {
@@ -419,7 +419,7 @@ export class UserSampleLibraryService {
       `.user-samples-restore-${crypto.randomUUID().slice(0, 8)}`,
     );
     try {
-      await this.extractZip(zipPath, staging);
+      await unpackZip(zipPath, staging);
       let imported = 0;
       let skipped = 0;
       const importedPackIds: string[] = [];
@@ -502,49 +502,5 @@ export class UserSampleLibraryService {
     } finally {
       await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => {});
     }
-  }
-
-  /** Extract `zipPath` into `targetDir` with a path-traversal guard (yauzl). */
-  private static extractZip(zipPath: string, targetDir: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      void fs.promises.mkdir(targetDir, { recursive: true }).then(() => {
-        const resolvedTarget = path.resolve(targetDir);
-        yauzl.open(zipPath, { lazyEntries: true }, (err, zipFile) => {
-          if (err || !zipFile) {
-            reject(err || new Error('Failed to open backup zip'));
-            return;
-          }
-          zipFile.readEntry();
-          zipFile.on('entry', (entry) => {
-            const entryPath = path.join(targetDir, entry.fileName);
-            if (
-              !path.resolve(entryPath).startsWith(resolvedTarget + path.sep) &&
-              path.resolve(entryPath) !== resolvedTarget
-            ) {
-              reject(new Error(`Refusing to extract outside target: ${entry.fileName}`));
-              return;
-            }
-            if (entry.fileName.endsWith('/')) {
-              fs.promises.mkdir(entryPath, { recursive: true }).then(() => zipFile.readEntry(), reject);
-              return;
-            }
-            fs.promises.mkdir(path.dirname(entryPath), { recursive: true }).then(() => {
-              zipFile.openReadStream(entry, (streamErr, readStream) => {
-                if (streamErr || !readStream) {
-                  reject(streamErr || new Error(`Failed to read entry: ${entry.fileName}`));
-                  return;
-                }
-                const writeStream = fsSync.createWriteStream(entryPath);
-                readStream.pipe(writeStream);
-                writeStream.on('close', () => zipFile.readEntry());
-                writeStream.on('error', reject);
-              });
-            }, reject);
-          });
-          zipFile.on('end', () => resolve());
-          zipFile.on('error', reject);
-        });
-      }, reject);
-    });
   }
 }

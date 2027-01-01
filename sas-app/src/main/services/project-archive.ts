@@ -13,7 +13,6 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
 
@@ -21,6 +20,7 @@ import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-messag
 import { isProjectArchivePath, isSasprojectPath, PROJECT_ARCHIVE_EXTENSION, SASPROJECT_EXTENSION, sasprojectFolderName } from '../../shared/types/project-ref';
 import type { CoreOpenHooks, CoreOpenResult, CoreSaveResult } from './core-project-session';
 import { packageMember, verifySasprojectPackage, type PackageVerifyReport } from './core-package-verify';
+import { writeZipEntry } from './zip-entry';
 import { zipEntryDiskRelPath } from './zip-utils';
 
 const fsp = fs.promises;
@@ -232,55 +232,6 @@ const freeBytesIn = async (dir: string): Promise<number | null> => {
   }
 };
 
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  // eslint-disable-next-line no-bitwise -- CRC-32, the checksum of the zip format
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c;
-});
-
-/** Passes the bytes on and refuses them at the end when their checksum is not `expected`: yauzl compares sizes only. */
-function checkedCrc(expected: number): Transform {
-  let crc = 0xffffffff;
-  return new Transform({
-    transform(chunk: Buffer, _encoding, done): void {
-      // eslint-disable-next-line no-bitwise -- CRC-32
-      for (let i = 0; i < chunk.length; i++) crc = CRC_TABLE[(crc ^ chunk[i]) & 0xff] ^ (crc >>> 8);
-      done(null, chunk);
-    },
-    flush(done): void {
-      // eslint-disable-next-line no-bitwise -- CRC-32
-      done((crc ^ 0xffffffff) >>> 0 === expected >>> 0 ? null : new Error('its checksum does not match'));
-    },
-  });
-}
-
-async function writeEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, to: string): Promise<void> {
-  const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => {
-    zip.openReadStream(entry, (err, s) => (err || !s ? reject(err ?? new Error('no data')) : resolve(s)));
-  });
-  // `wx`: two entries with one name (or two that this disk holds for one) are a damaged file, never a silent overwrite.
-  const checked = checkedCrc(entry.crc32);
-  const file = fs.createWriteStream(to, { flags: 'wx' });
-  // Not `pipeline`: it waits for the source to close, and yauzl's unpacking stream never says so when the disk is full or
-  // the name is taken. The open would wait for ever.
-  try {
-    await new Promise<void>((resolve, reject) => {
-      stream.on('error', reject);
-      checked.on('error', reject);
-      file.on('error', reject);
-      file.on('close', resolve);
-      stream.pipe(checked).pipe(file);
-    });
-  } catch (err) {
-    (stream as Readable).destroy();
-    checked.destroy();
-    // Windows removes no file that is open.
-    if (!file.closed) await new Promise<void>((resolve) => { file.once('close', () => resolve()); file.destroy(); });
-    throw err;
-  }
-}
-
 export interface UnpackedProject { path: string; warnings: string[] }
 
 export interface UnpackDeps {
@@ -318,7 +269,8 @@ async function unpackInto<T>(file: string, folder: string, settle: (staged: stri
       const to = path.join(staged, rel);
       try {
         await fsp.mkdir(isDir ? to : path.dirname(to), { recursive: true });
-        if (!isDir) await writeEntry(zip, entry, to);
+        // `wx`: two entries with one name (or two that this disk holds for one) are a damaged file, never a silent overwrite.
+        if (!isDir && !(await writeZipEntry(zip, entry, to, 'wx')).intact) throw new Error('its checksum does not match');
       } catch (err) {
         if (isDiskFullText(messageOf(err))) throw new ArchiveRefusal('DISK_FULL', diskSpaceMessage('open this project', bytes, free));
         const code = (err as NodeJS.ErrnoException).code;

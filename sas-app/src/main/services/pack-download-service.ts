@@ -61,7 +61,6 @@ import * as path from 'path';
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { BrowserWindow } from 'electron';
-import yauzl from 'yauzl';
 import { getConsistentUserDataPath, getSamplePacksDir } from '../../shared/paths';
 import {
   ALL_PACKS,
@@ -69,6 +68,7 @@ import {
   type PackConfig,
   type PackVariantName,
 } from '../../shared/constants/sample-packs';
+import { unpackZip } from './zip-entry';
 import { trackSamplePackInstallStarted, trackSamplePackInstall } from './analytics';
 import { refuseOffline, TrialOfflineError } from './trial-offline';
 
@@ -922,56 +922,7 @@ export class PackDownloadService {
    */
   private static async extractZip(zipPath: string, targetDir: string): Promise<void> {
     await fs.promises.mkdir(targetDir, { recursive: true });
-    const resolvedTarget = path.resolve(targetDir);
-
-    return new Promise<void>((resolve, reject) => {
-      yauzl.open(zipPath, { lazyEntries: true }, (err, zipFile) => {
-        if (err || !zipFile) {
-          reject(err || new Error('Failed to open zip'));
-          return;
-        }
-
-        zipFile.readEntry();
-
-        zipFile.on('entry', (entry) => {
-          const entryPath = path.join(targetDir, entry.fileName);
-          const resolvedEntry = path.resolve(entryPath);
-
-          // Path-traversal guard
-          if (!resolvedEntry.startsWith(resolvedTarget + path.sep) && resolvedEntry !== resolvedTarget) {
-            reject(new Error(`Refusing to extract entry outside target dir: ${entry.fileName}`));
-            return;
-          }
-
-          if (entry.fileName.endsWith('/')) {
-            fs.promises
-              .mkdir(entryPath, { recursive: true })
-              .then(() => zipFile.readEntry())
-              .catch(reject);
-            return;
-          }
-
-          fs.promises
-            .mkdir(path.dirname(entryPath), { recursive: true })
-            .then(() => {
-              zipFile.openReadStream(entry, (streamErr, readStream) => {
-                if (streamErr || !readStream) {
-                  reject(streamErr || new Error(`Failed to read entry: ${entry.fileName}`));
-                  return;
-                }
-                const writeStream = fsSync.createWriteStream(entryPath);
-                readStream.pipe(writeStream);
-                writeStream.on('close', () => zipFile.readEntry());
-                writeStream.on('error', reject);
-              });
-            })
-            .catch(reject);
-        });
-
-        zipFile.on('end', () => resolve());
-        zipFile.on('error', reject);
-      });
-    });
+    await unpackZip(zipPath, targetDir);
   }
 
   /** A missing final directory and a saved previous directory mark an uncommitted swap. */
