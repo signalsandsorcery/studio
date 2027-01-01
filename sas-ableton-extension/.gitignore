@@ -4,7 +4,5 @@ dist/
 .env
 .DS_Store
 
-# SDK reference HTML is bulky and reproducible from the tarballs / ableton.github.io.
-# The installable tarballs (sdk/*.tgz), examples, and LICENSE stay tracked.
-sdk/api/
-sdk/docs/
+# Ableton's SDK: its licence does not allow passing it on, so nothing of it is committed.
+sdk/
