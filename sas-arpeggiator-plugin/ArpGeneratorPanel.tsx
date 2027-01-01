@@ -366,9 +366,9 @@ function createArpGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<ArpV
       busMotion: true,
     },
     createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
-    applyPortedTrackSound: async (handle: PluginTrackHandle) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, _source, edit = host) => {
       try {
-        await host.shufflePreset(handle.id);
+        await edit.shufflePreset(handle.id);
       } catch {
         /* non-fatal */
       }
