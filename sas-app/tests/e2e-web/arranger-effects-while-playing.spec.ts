@@ -194,7 +194,7 @@ test('arranger-effects: a published song has the value that was heard @web', asy
   const turned = await heard(page, first, [[1.2, ...low(one, -18)]], 3.95);
   // A song goes out with a transition between two of its scenes. The one made is chosen.
   await page.getByTestId('transition-pair').filter({ hasText: /→ Second/ }).getByTestId('transition-make').click();
-  await expect(page.getByTestId('transition-made').getByRole('radio')).toBeChecked({ timeout: 60_000 });
+  await expect(page.getByTestId('transition-made').getByRole('checkbox')).toBeChecked({ timeout: 60_000 });
   await page.getByTestId('arrangement-publish').first().click();
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });

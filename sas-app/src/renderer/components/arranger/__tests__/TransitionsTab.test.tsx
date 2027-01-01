@@ -7,7 +7,7 @@ import { TransitionsTab } from '../TransitionsTab';
 
 const pair = (id: string, over: Partial<TransitionPair> = {}): TransitionPair => ({
   id, from: id[0].toUpperCase(), to: id[2].toUpperCase(), inSong: 1, bars: [1, 2, 4],
-  proposals: [{ type: 'breakdown', bars: 2, why: 'B is emptier than A.' }, { type: 'filter-sweep', bars: 2, why: 'A sweep joins any two scenes.' }], made: [], chosen: null, ...over,
+  proposals: [{ type: 'breakdown', bars: 2, why: 'B is emptier than A.' }, { type: 'filter-sweep', bars: 2, why: 'A sweep joins any two scenes.' }], made: [], chosen: [], ...over,
 });
 const made = [{ id: 't1', type: 'riser' as const, bars: 1, note: 'The hits lie up to 40 ms off the beat.' }, { id: 't2', type: 'breakdown' as const, bars: 2, changed: true as const }];
 
@@ -17,7 +17,7 @@ let changed: () => void;
 let finish: () => void;
 let api: { [K in keyof SceneTransitions]: jest.Mock<SceneTransitions[K]> };
 beforeEach(() => {
-  list = { projectId: 'p', pairs: [pair('a>b'), pair('b>a', { inSong: 0, made, chosen: 't1' }), pair('a>c', { blocked: 'The two scenes have different time signatures.', bars: [] })], notInSong: ['Outro'], left: 7, signedIn: true, making: [] };
+  list = { projectId: 'p', pairs: [pair('a>b'), pair('b>a', { inSong: 0, made, chosen: ['t1'] }), pair('a>c', { blocked: 'The two scenes have different time signatures.', bars: [] })], notInSong: ['Outro'], left: 7, signedIn: true, making: [] };
   const reply = async () => ({ ok: true as const, data: list });
   api = {
     list: jest.fn<SceneTransitions['list']>(reply), choose: jest.fn<SceneTransitions['choose']>(reply), remove: jest.fn<SceneTransitions['remove']>(reply),
@@ -43,7 +43,7 @@ describe('the Transitions tab', () => {
     expect(within(row('A to B')).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('breakdown');
     expect(within(row('A to B')).getByTestId('transition-why').textContent).toBe('B is emptier than A.');
     expect(row('B to A').textContent).toContain('when a listener jumps');
-    expect(within(row('B to A')).getAllByRole<HTMLInputElement>('radio').map(({ checked }) => checked)).toEqual([false, true, false]);
+    expect(within(row('B to A')).getAllByRole<HTMLInputElement>('checkbox').map(({ checked }) => checked)).toEqual([false, true, false]);
     expect(within(row('B to A')).getByTestId('transition-note').textContent).toContain('40 ms');
     expect(within(row('B to A')).getByTestId('transition-changed')).toBeTruthy();
     expect(row('A to C').textContent).toContain('different time signatures');
@@ -164,14 +164,14 @@ describe('the Transitions tab', () => {
   it('makes again just the chosen ones whose scenes have changed, after it has said how many of the day that uses', async () => {
     await open();
     expect(screen.queryByTestId('transitions-make-changed')).toBeNull(); // the changed one is not chosen
-    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't3', type: 'riser', bars: 4, changed: true }], chosen: 't3', bars: [1, 2] }), pair('b>a', { made, chosen: 't2' }), pair('c>a')] };
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't3', type: 'riser', bars: 4, changed: true }], chosen: ['t3'], bars: [1, 2] }), pair('b>a', { made, chosen: ['t2'] }), pair('c>a')] };
     await act(async () => changed());
     await click(screen.getByTestId('transitions-make-changed'));
     expect(screen.getByTestId('transitions-ask').textContent).toMatch(/^Make 2 again\? They use 2 of your account's transitions for the day\. The older ones stay in the list\./);
     expect(api.make).not.toHaveBeenCalled();
     await click(screen.getByTestId('transitions-make-yes'));
     // Four bars do not fit there any more: the length is left to what suits.
-    expect(api.make.mock.calls).toEqual([[[{ pair: 'a>b', type: 'riser' }, { pair: 'b>a', type: 'breakdown', bars: 2 }]]]);
+    expect(api.make.mock.calls).toEqual([[[{ pair: 'a>b', type: 'riser', instead: 't3' }, { pair: 'b>a', type: 'breakdown', bars: 2, instead: 't2' }]]]);
     await act(async () => finish());
   });
 
@@ -190,13 +190,25 @@ describe('the Transitions tab', () => {
     await click(within(row('B to A')).getAllByTestId('transition-listen')[1]);
     expect(api.sound).toHaveBeenCalledWith('t2');
     expect(row('B to A').querySelector('audio')?.getAttribute('src')).toBe('blob:x');
-    await click(within(row('B to A')).getByTestId('transition-none'));
-    expect(api.choose).toHaveBeenLastCalledWith('b>a', null);
-    await click(within(row('B to A')).getAllByRole('radio')[2]);
-    expect(api.choose).toHaveBeenLastCalledWith('b>a', 't2');
+    // The one that is chosen stays beside a second one, in the order of the list, and each goes by itself.
+    const boxes = () => within(row('B to A')).getAllByRole<HTMLInputElement>('checkbox');
+    const toggled = async (index: number, chosen: string[]) => {
+      const now = list.pairs.map((one) => (one.id === 'b>a' ? { ...one, chosen } : one));
+      api.choose.mockResolvedValueOnce({ ok: true, data: { ...list, pairs: now } });
+      await click(boxes()[index]);
+      expect(api.choose).toHaveBeenLastCalledWith('b>a', chosen);
+      expect(boxes().map(({ checked }) => checked)).toEqual([!chosen.length, chosen.includes('t1'), chosen.includes('t2')]);
+      expect(Boolean(within(row('B to A')).queryByTestId('transition-several'))).toBe(chosen.length > 1);
+    };
+    await toggled(2, ['t1', 't2']);
+    await toggled(1, ['t2']);
+    await toggled(1, ['t1', 't2']);
+    await toggled(0, []);
+    await toggled(2, ['t2']);
+    await toggled(2, []);
     await click(within(row('B to A')).getAllByTestId('transition-remove')[0]);
     expect(api.remove).toHaveBeenCalledWith('t1');
-    list = { ...list, pairs: [pair('a>b', { chosen: 't9', made: [{ id: 't9', type: 'riser', bars: 2 }] })] };
+    list = { ...list, pairs: [pair('a>b', { chosen: ['t9'], made: [{ id: 't9', type: 'riser', bars: 2 }] })] };
     await act(async () => changed());
     expect(within(row('A to B')).getAllByTestId('transition-made')).toHaveLength(1);
   });
@@ -216,7 +228,7 @@ describe('the Transitions tab', () => {
   it('blocks nested Publish to Minstrel until at least one transition is selected, while keeping Export enabled', async () => {
     const onPublish = jest.fn();
     const onExport = jest.fn();
-    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: null })] };
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: [] })] };
     render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport onPublish={onPublish} onExport={onExport} />);
     await act(async () => undefined);
 
@@ -226,7 +238,7 @@ describe('the Transitions tab', () => {
     await click(screen.getByTestId('arrangement-export'));
     expect(onExport).toHaveBeenCalledTimes(1);
 
-    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: 't1' })] };
+    list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: ['t1'] })] };
     await act(async () => changed());
     expect(screen.queryByTestId('publish-blocked-reason')).toBeNull();
     expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(false);
@@ -307,7 +319,7 @@ describe('the Transitions tab', () => {
           { id: 't1', type: 'riser', bars: 1 },
           { id: 't2', type: 'breakdown', bars: 4 },
         ],
-        chosen: 't1',
+        chosen: ['t1'],
       })],
     };
     api.make.mockResolvedValueOnce({
@@ -323,7 +335,7 @@ describe('the Transitions tab', () => {
               { id: 't2', type: 'breakdown', bars: 4 },
               { id: 't3', type: 'riser', bars: 1 },
             ],
-            chosen: 't3',
+            chosen: ['t3'],
           })],
         },
         made: [{ pair: 'b>a', option: 't3' }],
@@ -341,7 +353,7 @@ describe('the Transitions tab', () => {
             { id: 't2', type: 'breakdown', bars: 4 },
             { id: 't3', type: 'riser', bars: 1 },
           ],
-          chosen: 't3',
+          chosen: ['t3'],
         })],
       },
     });
@@ -418,5 +430,19 @@ describe('the Transitions tab', () => {
     await click(within(endsSection).getByTestId('transitions-ends-make-yes'));
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'SILENCE>a', type: 'inpaint', bars: 2 }]);
     await act(async () => finish());
+
+    // Several of one intro, like of any other way.
+    list = { ...list, ends: list.ends!.map((one) => (one.edge === 'intro' ? { ...one, made, chosen: ['t1'] } : one)) };
+    await act(async () => changed());
+    const intro = () => within(endsSection).getAllByTestId('transition-end-pair')[0];
+    await click(within(intro()).getAllByRole('checkbox')[2]);
+    expect(api.choose).toHaveBeenLastCalledWith('SILENCE>a', ['t1', 't2']);
+    // Without any, the song fades in again, and the row says so.
+    api.choose.mockResolvedValueOnce({ ok: true, data: { ...list, ends: list.ends!.map((one) => ({ ...one, chosen: [] })) } });
+    fireEvent.change(within(intro()).getByTestId('transition-kind'), { target: { value: 'fade' } });
+    expect(api.choose).toHaveBeenLastCalledWith('SILENCE>a', []);
+    await act(async () => undefined);
+    expect(within(intro()).getByTestId('transition-fade-selected')).toBeTruthy();
+    expect(within(intro()).getByTestId<HTMLInputElement>('transition-none').checked).toBe(true);
   });
 });

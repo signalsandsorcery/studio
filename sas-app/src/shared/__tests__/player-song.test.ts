@@ -4,6 +4,7 @@
  */
 import { createHash } from 'crypto';
 import { describe, expect, it, jest } from '@jest/globals';
+import { checkSongFile } from '../../../tests/e2e-web/helpers/gateway-rules';
 import { encodeFlac } from '../audio/flac';
 import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type CharmPolicy, type MeasureScenes, type SongBridges, type SongPiece } from '../sasplay/player-song';
 
@@ -101,7 +102,7 @@ interface Manifest {
   assets: Record<string, { path: string; frames: number; sha256: string; chunks?: [string, number, number][] }>;
   song: { scenes: Record<string, { asset: string; bpm: number; lengthTicks: number; displayName: string }>; arrangement: { instance: string; scene: string }[] };
   edits: {
-    treatments: { from: End; to: End; overlapAsset: string; sourceTrim: [number, number]; destinationTrim: [number, number] }[];
+    treatments: { from: End; to: End; overlapAsset: string; alternateOverlapAssets?: string[]; sourceTrim: [number, number]; destinationTrim: [number, number] }[];
     artistStay: { localFrames: [number, number]; assetId: string; assetSha256: string; label: string; maxAdditionalPasses: number };
   };
 }
@@ -281,6 +282,72 @@ describe('the song in the player', () => {
     expect(new Set(names).size).toBe(Object.keys(song.manifest.assets).length + 2);
   });
 
+  /** A tone of its own height, a bar long or more. */
+  const take = (height: number, bars = 1) => ({ channels: sound(bars * BAR, (i) => [Math.round(9000 * Math.sin(i / height)), 0]), provenance: { model: 'm', prompt: `take ${height}`, generatedAt: '2026-01-02T03:04:05Z', sourceOptionSha256: 'a'.repeat(64), approvedBridgeSha256: height.toString(16).padStart(64, '0') } });
+
+  it('several transitions for one way: the first is where one alone would be, the others stand beside it with the same trims', async () => {
+    const pieces = scenes(['A', 'B', 'C']);
+    const [one, two, three] = [take(9), take(12, 2), take(15)];
+    const alone = await written(pieces, 120, 5000, undefined, new Map([['A>B', [one]]]));
+    const song = await written(pieces, 120, 5000, undefined, new Map([['A>B', [one, two, three]]]));
+    expect(alone.large).toBe(false);
+    expect(alone.manifest.edits.treatments.every((way) => !('alternateOverlapAssets' in way))).toBe(true);
+    expect(song.manifest.requiredFeatures).toContain('large-archive-v1');
+    // Who knows only the first plays the same song.
+    expect(played(song).left.join() === played(alone).left.join()).toBe(true);
+
+    const several = song.manifest.edits.treatments.filter((way) => way.alternateOverlapAssets);
+    expect(several).toHaveLength(1);
+    const [{ from, to, overlapAsset, alternateOverlapAssets: others = [], destinationTrim: [, over] }] = several;
+    expect([from.sceneId, to.sceneId, overlapAsset, others]).toEqual(['scene-1', 'scene-2', 'scene-1-to-scene-2', ['scene-1-to-scene-2-2', 'scene-1-to-scene-2-3']]);
+    const [head] = song.pcm(song.manifest.song.scenes['scene-2'].asset);
+    for (const [index, { channels }] of [one, two, three].entries()) {
+      const [left] = song.pcm([overlapAsset, ...others][index]);
+      const length = channels[0].length;
+      expect(left).toHaveLength(length + over);
+      expect(left.slice(96, length - 96).join() === [...channels[0].subarray(96, length - 96)].join()).toBe(true);
+      // Each ends with the same part of the next scene, whose trim skips it.
+      expect(left.slice(length + 48).join() === head.slice(48, over).join()).toBe(true);
+    }
+    for (const name of others) {
+      const { path, sha256, chunks } = song.manifest.assets[name];
+      expect(createHash('sha256').update(song.files.get(path)!).digest('hex')).toBe(sha256);
+      expect(chunks!.length).toBeGreaterThan(0);
+    }
+    expect(JSON.parse(new TextDecoder().decode(song.files.get('provenance.json')))).toEqual({ version: 1, assets: { [overlapAsset]: one.provenance, [others[0]]: two.provenance, [others[1]]: three.provenance } });
+    // Any of them may be the first that is heard, so all come before the scene they lead into.
+    const order = [...song.files.keys()];
+    expect(order.slice(3, 7)).toEqual([...[overlapAsset, ...others].map((name) => song.manifest.assets[name].path), song.manifest.assets['clip-scene-2'].path]);
+    expect(checkSongFile(Buffer.from(song.bytes)).edits?.treatments).toHaveLength(12);
+  });
+
+  it('an intro and an outro can be several, too: silence has nothing for their trims to skip', async () => {
+    const [one, two, three] = [take(9), take(12, 2), take(15)];
+    const { manifest, bytes, pcm } = await written(scenes(['A', 'B', 'C']), 120, 5000, undefined, new Map([['SILENCE>A', [one, two]], ['C>SILENCE', [three, one]]]));
+    const several = manifest.edits.treatments.filter((way) => way.alternateOverlapAssets);
+    expect(several.map(({ from, to, overlapAsset, alternateOverlapAssets }) => [from.sceneId, to.sceneId, overlapAsset, alternateOverlapAssets])).toEqual([
+      [undefined, 'scene-1', 'silence-to-scene-1', ['silence-to-scene-1-2']], ['scene-3', undefined, 'scene-3-to-silence', ['scene-3-to-silence-2']],
+    ]);
+    expect(['silence-to-scene-1', 'silence-to-scene-1-2', 'scene-3-to-silence', 'scene-3-to-silence-2'].map((name) => pcm(name)[0].length)).toEqual([BAR + 480, 2 * BAR + 480, BAR, BAR]);
+    expect(manifest.requiredFeatures).toEqual(expect.arrayContaining(['generated-entrances-v1', 'large-archive-v1']));
+    checkSongFile(Buffer.from(bytes));
+  });
+
+  it('the same transition twice is there once, and a scene that comes again has its several ones once', async () => {
+    const pieces = scenes(['A', 'B', 'A2']).map((piece) => (piece.name === 'A2' ? { ...piece, enter: 'A', leave: 'A' } : piece));
+    const [one, two] = [take(9), take(12)];
+    const twice = await written(scenes(['A', 'B', 'C']), 120, 5000, undefined, new Map([['A>B', [one, one]]]));
+    expect(twice.manifest.edits.treatments.some((way) => way.alternateOverlapAssets)).toBe(false);
+    const song = await written(pieces, 120, 5000, undefined, new Map([['A>B', [one, two]]]));
+    const ways = song.manifest.edits.treatments.filter(({ alternateOverlapAssets }) => alternateOverlapAssets);
+    expect(ways.map(({ from, to, overlapAsset, alternateOverlapAssets }) => [from.sceneId, to.sceneId, overlapAsset, alternateOverlapAssets])).toEqual([
+      ['scene-1', 'scene-2', 'scene-1-to-scene-2', ['scene-1-to-scene-2-2']], ['scene-3', 'scene-2', 'scene-1-to-scene-2', ['scene-1-to-scene-2-2']],
+    ]);
+    // 15 sounds, as many as in a small song: it is a large one all the same.
+    expect(Object.keys(song.manifest.assets)).toHaveLength(15);
+    expect(song.manifest.requiredFeatures).toContain('large-archive-v1');
+  });
+
   it('a large song has checksums for chunks that together are the whole sound', async () => {
     const [long, ...rest] = inBars(['A', 'B', 'C', 'D']).map((piece, i) => ({ ...piece, start: i ? piece.start + 5 * BAR : 0, end: piece.end + 5 * BAR }));
     const { manifest, files } = await written([long, ...rest]);
@@ -386,6 +453,17 @@ describe('Runepact 1.0 open protocol player song', () => {
       expect(createHash('sha256').update(flacBytes).digest('hex')).toBe(asset.sha256);
       expect(asset.chunkSha256).toEqual([asset.sha256]);
     }
+  });
+  it('several transitions of one way are as many edges beside each other, each with its own sound and the plain join below it', async () => {
+    const pieces = scenes(['A', 'B', 'C']);
+    const takes = [9, 12].map((height) => ({ channels: sound(BAR, (i) => [Math.round(9000 * Math.sin(i / height)), 0]), provenance: { model: 'm', prompt: `take ${height}`, generatedAt: '2026-01-02T03:04:05Z', sourceOptionSha256: 'a'.repeat(64), approvedBridgeSha256: height.toString(16).padStart(64, '0') } }));
+    const made = await writeRunepactV1PlayerSong({ channels: sound(3 * BAR, beats), pieces, frames: 3 * BAR, bpm: 120, bridges: new Map([['A>B', takes]]) }, async (all) => all.map(() => ({ expression: { energy: 0, density: 0, tension: 0, warmth: 0 }, occupancy: {} })));
+    const { edges } = checkSongFile(Buffer.from(made.bytes));
+    expect(new Set(edges!.map(({ id }) => id)).size).toBe(13);
+    const both = edges!.filter(({ from, to }) => from === 'scene-1' && to === 'scene-2');
+    expect(both.map(({ id }) => id)).toEqual(['scene-1-to-scene-2', 'scene-1-to-scene-2-2']);
+    expect(both.map(({ realizations }) => realizations!.map(({ kind, assets }) => [kind, (assets as { provenance: object }[] | undefined)?.[0].provenance]))).toEqual(
+      takes.map(({ provenance }) => [['baked-audio', provenance], ['parametric-join', undefined]]));
   });
   it('tells every scene its own meter, and a tempo between two whole ones as it is', async () => {
     const bpm = 97.3, quarter = (60 * RATE) / bpm;

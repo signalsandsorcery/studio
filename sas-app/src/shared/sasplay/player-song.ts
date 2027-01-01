@@ -44,10 +44,15 @@ export interface SongPiece {
 
 /** The way from one scene to another, as the transitions are kept by. */
 export const wayKey = (from: string, to: string): string => `${from}>${to}`;
-export type SongBridges = ReadonlyMap<string, SongBridge>;
+/** One for a way, or several: a player takes another one of them each time. */
+export type SongBridges = ReadonlyMap<string, SongBridge | readonly SongBridge[]>;
 const NO_BRIDGES: SongBridges = new Map();
-const between = (bridges: SongBridges, { leave }: SongPiece, { enter }: SongPiece): SongBridge | undefined =>
-  (leave !== undefined && enter !== undefined ? bridges.get(wayKey(leave, enter)) : undefined);
+const between = (bridges: SongBridges, { leave }: Pick<SongPiece, 'leave'>, { enter }: Pick<SongPiece, 'enter'>): readonly SongBridge[] =>
+  (leave !== undefined && enter !== undefined ? [bridges.get(wayKey(leave, enter)) ?? []].flat() : []);
+/** What a song comes out of and goes into: an intro and an outro are ways, too. */
+const SILENCE = { enter: SILENCE_SCENE_ID, leave: SILENCE_SCENE_ID };
+/** What the first of a way is called, and those beside it. */
+const nth = (name: string, index: number): string => (index ? `${name}-${index + 1}` : name);
 
 export interface FinishedSong {
   /** Left and right at 48 kHz. */
@@ -57,7 +62,7 @@ export interface FinishedSong {
   /** How long the song is without what rings on after it. */
   frames: number;
   bpm: number;
-  /** A transition for each way that has one: it is heard wherever the first scene goes over into the second, in the song and when a listener jumps. */
+  /** The transitions of each way that has any: one is heard wherever the first scene goes over into the second, in the song and when a listener jumps. */
   bridges?: SongBridges;
   /** Optional positive integer for `edits.artistStay.maxAdditionalPasses` (defaults to 1). */
   stayPasses?: number;
@@ -84,7 +89,7 @@ export function fitPieces(pieces: readonly SongPiece[], bridges: SongBridges = N
     // A transition stands between two scenes, so those two stay apart.
     let at = -1;
     for (let i = 0; i < out.length - 1; i += 1) {
-      if (!between(bridges, out[i], out[i + 1]) && (at < 0 || length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1]))) at = i;
+      if (!between(bridges, out[i], out[i + 1]).length && (at < 0 || length(out[i]) + length(out[i + 1]) < length(out[at]) + length(out[at + 1]))) at = i;
     }
     if (at < 0) throw Error(`A published song has at most ${MOST_SCENES - 1} transitions. Take some away.`);
     const [first, second] = out.slice(at, at + 2);
@@ -228,7 +233,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const stay = findStay(scenes, (60 * RATE) / song.bpm, (index) => joinFrames(index - 1), (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start);
 
   // Two ways with the same transition into the same music are one sound: a scene that comes again does not make the song larger.
-  const joins: { from: number; to: number; asset: string; sound: Stereo; bridge?: SongBridge }[] = [];
+  const joins: { from: number; to: number; takes: { asset: string; sound: Stereo; bridge?: SongBridge }[] }[] = [];
   const same = new Map<string, string>();
   for (let from = -1; from < scenes.length; from += 1) {
     for (let to = -1; to < scenes.length; to += 1) {
@@ -236,51 +241,43 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       const frames = joinFrames(from);
       const after = from + 1 === to || (from === scenes.length - 1 && to < 0);
       const at = from < 0 ? 0 : pieces[from].end;
-      const toEnter = to >= 0 ? pieces[to].enter : undefined;
-      const fromLeave = from >= 0 ? pieces[from].leave : undefined;
-      const bridge = from >= 0 && to >= 0
-        ? between(bridges, pieces[from], pieces[to])
-        : from < 0 && toEnter !== undefined
-          ? bridges.get(wayKey(SILENCE_SCENE_ID, toEnter))
-          : to < 0 && fromLeave !== undefined
-            ? bridges.get(wayKey(fromLeave, SILENCE_SCENE_ID))
-            : undefined;
-      let asset = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
-      const head = bridge
-        ? (to >= 0
-            ? (scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo)
-            : ([new Int16Array(0), new Int16Array(0)] as Stereo))
-        : undefined;
-      if (bridge && head) {
-        const key = [bridge.provenance.approvedBridgeSha256, ...await Promise.all(head.map((side) => sha256Hex(new Uint8Array(side.buffer as ArrayBuffer))))].join();
-        asset = same.get(key) ?? asset;
-        same.set(key, asset);
+      const name = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
+      const chosen = between(bridges, from < 0 ? SILENCE : pieces[from], to < 0 ? SILENCE : pieces[to]);
+      if (!chosen.length) {
+        joins.push({ from, to, takes: [{ asset: name, sound: after ? cut(song.channels, at, at + frames) : jump(scenes[from], scenes[to], frames) }] });
+        continue;
       }
-      joins.push({
-        from, to, bridge, asset,
-        sound: bridge && head ? withEdges(bridge.channels, head) : after ? cut(song.channels, at, at + frames) : jump(scenes[from], scenes[to], frames),
-      });
+      const head = to < 0 ? stereo(0) : scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo;
+      const into = await Promise.all(head.map((side) => sha256Hex(new Uint8Array(side.buffer as ArrayBuffer))));
+      const takes = new Map(chosen.map((bridge, index) => {
+        const key = [bridge.provenance.approvedBridgeSha256, ...into].join();
+        const asset = same.get(key) ?? nth(name, index);
+        same.set(key, asset);
+        return [asset, { asset, bridge, sound: withEdges(bridge.channels, head) }];
+      }));
+      joins.push({ from, to, takes: [...takes.values()] });
     }
   }
   quietSeam(scenes[stay.scene], stay);
 
   const clip = (index: number): string => `clip-${scenes[index].id}`;
-  const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.map(({ asset, sound }) => [asset, sound] as const)]);
+  const sounds = new Map<string, Stereo>([...scenes.map(({ sound }, index) => [clip(index), sound] as const), ...joins.flatMap(({ takes }) => takes.map(({ asset, sound }) => [asset, sound] as const))]);
   // A plain (non-large) archive must contain all 15 audio members (16 ZIP members with manifest.json).
-  // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15 — mark those large.
+  // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15, and a way with several adds to them — mark those large.
+  // Both at once can come to 15 again, so a way with several is asked for by itself.
   const expectedPlainSounds = FEWEST_SCENES * (FEWEST_SCENES + 2);
-  const hasGeneratedEnds = joins.some(({ from, to, bridge }) => Boolean(bridge && (from < 0 || to < 0)));
-  const total = joins.reduce((sum, { from, to, bridge }) => {
+  const hasGeneratedEnds = joins.some(({ from, to, takes: [{ bridge }] }) => Boolean(bridge && (from < 0 || to < 0)));
+  const total = joins.reduce((sum, { from, to, takes: [{ bridge }] }) => {
     if (!bridge) return sum;
     const inPass1 = (from >= 0 && from + 1 === to) || (from < 0 && to === 0) || (from === scenes.length - 1 && to < 0);
     return sum + (inPass1 ? bridge.channels[0].length : 0);
   }, 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
-  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds;
+  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds || joins.some(({ takes }) => takes.length > 1);
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const assets: Record<string, { codec: 'flac'; frames: number; path: string; sha256: string; chunks?: [string, number, number][]; provenance?: SongBridge['provenance'] }> = {};
-  const provenance = Object.fromEntries(joins.flatMap(({ asset, bridge }) => (bridge ? [[asset, sanitizeBridgeProvenance(bridge.provenance)]] : [])));
+  const provenance = Object.fromEntries(joins.flatMap(({ takes }) => takes.flatMap(({ asset, bridge }) => (bridge ? [[asset, sanitizeBridgeProvenance(bridge.provenance)]] : []))));
   for (const [id, [left, right]] of sounds) {
     let blocks = 0;
     const flac = await encodeFlac(left, right, () => {
@@ -316,13 +313,15 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     },
     assets,
     ...(origins ? { provenance: { path: 'provenance.json', sha256: await sha256Hex(origins), bytes: origins.length } } : {}),
-    directedTransitions: joins.map(({ from, to, asset }) => ({ from: side(from), to: side(to), asset, authoredKind: from < 0 ? 'entrance' : to < 0 ? 'exit' : 'crossfade' })),
+    directedTransitions: joins.map(({ from, to, takes: [{ asset }] }) => ({ from: side(from), to: side(to), asset, authoredKind: from < 0 ? 'entrance' : to < 0 ? 'exit' : 'crossfade' })),
     edits: {
       version: 1, savedGeneration: 1, finalSilenceFrames: FINAL_SILENCE,
-      treatments: joins.map(({ from, to, asset }) => {
+      treatments: joins.map(({ from, to, takes: [{ asset }, ...others] }) => {
         const [frames, end] = [joinFrames(from), from < 0 ? 0 : scenes[from].sound[0].length];
         return {
           kind: 'fade', from: side(from), to: side(to), overlapAsset: asset,
+          // A player that does not know of these plays the first one every time.
+          ...(others.length ? { alternateOverlapAssets: others.map((one) => one.asset) } : {}),
           sourceAsset: from < 0 ? null : clip(from), destinationAsset: to < 0 ? null : clip(to),
           sourceTrim: from < 0 ? [0, 0] : [end - frames, end], destinationTrim: [0, to < 0 ? 0 : frames],
         };
@@ -333,8 +332,9 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   };
 
   // In the order they are played, so that the song starts while the rest still arrives.
-  const joinId = (from: number, to: number): string => joins.find((join) => join.from === from && join.to === to)?.asset ?? '';
-  const heard = [...new Set([...scenes.flatMap((_, index) => [joinId(index - 1, index), clip(index)]), joinId(scenes.length - 1, -1)])];
+  // Any one of a way's transitions may be the first that is played.
+  const joinIds = (from: number, to: number): string[] => joins.find((join) => join.from === from && join.to === to)?.takes.map(({ asset }) => asset) ?? [];
+  const heard = [...new Set([...scenes.flatMap((_, index) => [...joinIds(index - 1, index), clip(index)]), ...joinIds(scenes.length - 1, -1)])];
   const order = [...heard, ...[...files.keys()].filter((id) => !heard.includes(id)).sort()];
   const zip = new StoreZip();
   const parts: Uint8Array<ArrayBuffer>[] = [];
@@ -426,17 +426,17 @@ export async function writeRunepactV1PlayerSong(
   for (let from = 0; from < scenes.length; from += 1) {
     for (let to = 0; to < scenes.length; to += 1) {
       if (from === to) continue;
-      const bridge = between(bridges, pieces[from], pieces[to]);
-      if (!bridge) continue;
       const frames = joinFrames(from);
       const head = scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo;
-      authoredJoins.push({
-        from,
-        to,
-        edgeId: `${scenes[from].id}-to-${scenes[to].id}`,
-        sound: withEdges(bridge.channels, head),
-        bridge,
-      });
+      for (const [index, bridge] of between(bridges, pieces[from], pieces[to]).entries()) {
+        authoredJoins.push({
+          from,
+          to,
+          edgeId: nth(`${scenes[from].id}-to-${scenes[to].id}`, index),
+          sound: withEdges(bridge.channels, head),
+          bridge,
+        });
+      }
     }
   }
 
@@ -505,45 +505,48 @@ export async function writeRunepactV1PlayerSong(
   for (let from = -1; from < scenes.length; from += 1) {
     for (let to = -1; to < scenes.length; to += 1) {
       if (from === to) continue;
-      const edgeId = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
       const overlapTicks = Math.max(1, Math.round((joinFrames(from) * tempo) / TICK));
-      const authored = authoredJoins.find((j) => j.from === from && j.to === to);
-      const ladder: Record<string, unknown>[] = [];
-      if (authored) {
-        const asset = encoded.get(authored.edgeId)!;
-        ladder.push({
-          kind: 'baked-audio',
-          busLayout: 'stereo-master',
-          sampleRateHz: RATE,
-          assets: [
-            {
-              assetId: authored.edgeId,
-              uri: asset.uri,
-              codec: 'flac',
-              firstSample: 0,
-              trimStartFrames: 0,
-              frameCount: asset.frames,
-              sha256: asset.sha256,
-              chunkSha256: asset.chunkSha256,
-              provenance: sanitizeBridgeProvenance(authored.bridge.provenance),
-            },
-          ],
-        });
-      }
-      ladder.push({
+      const join = {
         kind: 'parametric-join',
         // Two scenes that follow each other have the same music here: at equal power it would be 3 dB louder.
         curve: 'linear',
         overlapTicks,
-      });
-      edges.push({
-        id: edgeId,
+      };
+      const edge = (id: string, ladder: Record<string, unknown>[]): Record<string, unknown> => ({
+        id,
         from: from < 0 ? 'SILENCE' : scenes[from].id,
         to: to < 0 ? 'SILENCE' : scenes[to].id,
         quantization: { kind: from < 0 ? 'immediate' : 'bar' },
         overlapTicks,
         realizations: ladder,
       });
+      // Several transitions of one way are as many edges beside each other.
+      const authored = authoredJoins.filter((one) => one.from === from && one.to === to);
+      if (!authored.length) edges.push(edge(`${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`, [join]));
+      for (const { edgeId, bridge } of authored) {
+        const asset = encoded.get(edgeId)!;
+        edges.push(edge(edgeId, [
+          {
+            kind: 'baked-audio',
+            busLayout: 'stereo-master',
+            sampleRateHz: RATE,
+            assets: [
+              {
+                assetId: edgeId,
+                uri: asset.uri,
+                codec: 'flac',
+                firstSample: 0,
+                trimStartFrames: 0,
+                frameCount: asset.frames,
+                sha256: asset.sha256,
+                chunkSha256: asset.chunkSha256,
+                provenance: sanitizeBridgeProvenance(bridge.provenance),
+              },
+            ],
+          },
+          join,
+        ]));
+      }
     }
   }
 

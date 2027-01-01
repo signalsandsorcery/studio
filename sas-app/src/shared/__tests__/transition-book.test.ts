@@ -158,7 +158,7 @@ describe('by command', () => {
       pieces: song.sections.map(({ sceneId, start, end, bar }, i) => ({ name: sceneId, enter: sceneId, leave: sceneId, start, end: i === 2 ? end + 5000 : end, bar, meter: { num: 4, den: 4 } })),
     });
     const text = Buffer.from(bytes).toString('latin1');
-    for (const { provenance } of bridges.values()) expect(text).toContain(provenance.approvedBridgeSha256);
+    for (const { provenance } of [...bridges.values()].flat()) expect(text).toContain(provenance.approvedBridgeSha256);
     expect(await run('generate_transition_options', { missing: true, count: 6 })).toMatchObject({ success: true, changes: { made: [] } });
     expect(answers.request).toHaveBeenCalledTimes(6);
   }, 60_000);
@@ -176,23 +176,85 @@ describe('by command', () => {
     const listed = await runTransitionCall(again, 'list_transition_pairs', {});
     const [pair] = pairsOf(listed.changes);
     expect(pair.made.map(({ type, bars }) => [type, bars])).toEqual([['drum-fill', 1], ['riser', 2]]);
-    expect(pair.chosen).toBe(pair.made[1].id);
+    expect(pair.chosen).toEqual(pair.made.map(({ id }) => id));
     const listen = await again.sound(pair.made[0].id);
     if (!listen.ok) throw Error(listen.error);
     expect(listen.data.length).toBe(44 + 5 * BAR * 4);
 
     const select = (option: string) => runTransitionCall(again, 'select_transition', { from: 'Verse', to: 'Drop', option });
-    expect(await select('none')).toMatchObject({ success: true, changes: { chosen: null } });
+    expect(await select('none')).toMatchObject({ success: true, changes: { chosen: [] } });
     expect((await again.bridges(song)).bridges.size).toBe(0);
-    expect(await select(pair.made[0].id)).toMatchObject({ success: true, changes: { chosen: pair.made[0].id } });
-    expect((await book(kept, answers).bridges(song)).bridges.get('v>d')?.channels[0].length).toBe(BAR);
+    expect(await select(pair.made[0].id)).toMatchObject({ success: true, changes: { chosen: [pair.made[0].id] } });
+    expect((await book(kept, answers).bridges(song)).bridges.get('v>d')?.map(({ channels }) => channels[0].length)).toEqual([BAR]);
     expect(await select('other')).toMatchObject({ success: false, error: 'NO_OPTION' });
 
     const removed = await runTransitionCall(again, 'remove_transition_option', { option: pair.made[0].id });
-    expect(pairsOf(removed.changes)[0]).toMatchObject({ chosen: null, made: [{ id: pair.made[1].id }] });
+    expect(pairsOf(removed.changes)[0]).toMatchObject({ chosen: [], made: [{ id: pair.made[1].id }] });
     expect(kept.files.size).toBe(2);
     expect(heard).toHaveBeenCalledTimes(2);
   });
+
+  it('several of one way go into the song file in the order of the list, each can be left out, and one alone is stored as it always was', async () => {
+    const kept = disk();
+    const calls = book(kept, service());
+    for (const type of ['riser', 'drum-fill', 'inpaint']) await runTransitionCall(calls, 'generate_transition_options', { pair: 'v>d', type, bars: type === 'riser' ? 1 : 2 });
+    const now = async () => { const list = await book(kept, service()).list(); if (!list.ok) throw Error(list.error); return list.data.pairs[0]; };
+    const stored = () => (JSON.parse(kept.lists.get('p')!) as { version: number; pairs: Record<string, { chosen: unknown }> }).pairs['v>d'].chosen;
+    const [one, two, three] = (await now()).made.map(({ id }) => id);
+    expect((await now()).chosen).toEqual([one, two, three]);
+    expect(stored()).toEqual([one, two, three]);
+
+    const select = (option: unknown) => runTransitionCall(calls, 'select_transition', { pair: 'v>d', option });
+    expect(await select(` ${three}, ${one},`)).toMatchObject({ success: true, message: expect.stringContaining('These 2 transitions'), changes: { chosen: [three, one] } });
+    expect((await now()).chosen).toEqual([one, three]);
+    const { bridges, inSong } = await calls.bridges(song);
+    expect(bridges.get('v>d')!.map(({ channels }) => channels[0].length)).toEqual([BAR, 2 * BAR]);
+    // The song is as long as with the first of them.
+    expect(inSong).toEqual([{ from: 'v', to: 'd', frames: BAR, times: 1 }]);
+    expect(await calls.chosen(song)).toEqual({ count: 2, frames: BAR });
+
+    for (const option of ['', ' , ', `none,${one}`]) expect(await select(option)).toMatchObject({ success: false, error: 'validation_failed' });
+    expect(await select([one, 'other'])).toMatchObject({ success: false, error: 'NO_OPTION' });
+    expect(await runTransitionCall(calls, 'remove_transition_option', { option: `${one},${two}` })).toMatchObject({ success: false, error: 'validation_failed' });
+    expect((await now()).chosen).toEqual([one, three]);
+    expect(await select([two, three])).toMatchObject({ success: true });
+    await calls.remove(two);
+    expect((await now()).chosen).toEqual([three]);
+    expect(stored()).toBe(three);
+    await select('none');
+    expect(stored()).toBeNull();
+  }, 60_000);
+
+  it('a list from before there could be several is read as it was', async () => {
+    const kept = disk();
+    await runTransitionCall(book(kept, service()), 'generate_transition_options', { pair: 'v>d' });
+    const chosen = async () => { const list = await book(kept, service()).list(); return list.ok && list.data.pairs[0].chosen; };
+    const list = JSON.parse(kept.lists.get('p')!) as { pairs: Record<string, { chosen: unknown; all: { id: string }[] }> };
+    const [{ id }] = list.pairs['v>d'].all;
+    for (const [old, now] of [[id, [id]], [null, []], [undefined, []], [[id], [id]]] as const) {
+      list.pairs['v>d'].chosen = old;
+      kept.lists.set('p', JSON.stringify(list));
+      expect(await chosen()).toEqual(now);
+    }
+  });
+
+  it('two of one way whose scenes have changed are both made again, each in the place of its own', async () => {
+    const answers = service();
+    const calls = book(disk(), answers);
+    await calls.make([{ pair: 'v>d', type: 'riser', bars: 1 }]);
+    await calls.make([{ pair: 'v>d', type: 'drum-fill', bars: 2 }]);
+    song.scenes = song.scenes.map((scene) => (scene.id === 'v' ? { ...scene, content: `${JSON.stringify(scene.content)} louder` } : scene));
+    await calls.make([{ pair: 'v>d', type: 'inpaint', bars: 2 }]);
+    let making: string[] = [];
+    calls.onProgress((now) => { making = now.making; });
+    const { changes } = await runTransitionCall(calls, 'generate_transition_options', { changed: true, count: 2 });
+    const [pair] = pairsOf(changes);
+    expect(pair.made.map(({ changed }) => Boolean(changed))).toEqual([true, true, false, false, false]);
+    expect(pair.made.slice(3).map(({ type, bars }) => [type, bars]).sort()).toEqual([['drum-fill', 2], ['riser', 1]]);
+    expect(pair.chosen).toEqual(pair.made.slice(2).map(({ id }) => id));
+    expect(making).toEqual([]);
+    expect(answers.asked).toHaveLength(5);
+  }, 60_000);
 
   it('those whose scenes have changed are made again in their own kind and length, only when their number is said, and the older ones stay', async () => {
     const answers = service();
@@ -208,7 +270,7 @@ describe('by command', () => {
     expect(answers.asked).toHaveLength(2);
     const [pair] = pairsOf((await run({ changed: true, count: 1 })).changes);
     expect(answers.asked.slice(2).map(({ type, bars }) => [type, bars.gap])).toEqual([['riser', 1]]);
-    expect(pair).toMatchObject({ chosen: pair.made[1].id, made: [{ changed: true }, { type: 'riser', bars: 1 }] });
+    expect(pair).toMatchObject({ chosen: [pair.made[1].id], made: [{ changed: true }, { type: 'riser', bars: 1 }] });
     expect(await run({ changed: true, count: 1 })).toMatchObject({ success: true, changes: { made: [] } });
   }, 60_000);
 
@@ -282,9 +344,9 @@ describe('several at the same time', () => {
     kept.store.keepIndex = async (project, text) => { await new Promise((resolve) => { setTimeout(resolve, 10); }); await keepIndex(project, text); };
     const calls = book(kept, service());
     await Promise.all(kept6.map((pair) => calls.make([{ pair }])));
-    await Promise.all(kept6.slice(0, 3).map((pair) => calls.choose(pair, null)));
+    await Promise.all(kept6.slice(0, 3).map((pair) => calls.choose(pair, [])));
     const list = await book(kept, service()).list();
-    expect(list.ok && list.data.pairs.map(({ made, chosen }) => [made.length, chosen !== null])).toEqual([...Array(3).fill([1, false]), ...Array(3).fill([1, true])]);
+    expect(list.ok && list.data.pairs.map(({ made, chosen }) => [made.length, chosen.length > 0])).toEqual([...Array(3).fill([1, false]), ...Array(3).fill([1, true])]);
   }, 30_000);
 
   it('of six, four are asked for together, and the next one when one has ended', async () => {
@@ -372,7 +434,7 @@ describe('what changes afterwards', () => {
     song.scenes = [VERSE, { ...DROP, content: 'another bass' }, BREAK, OUTRO];
     const list = await calls.list();
     if (!list.ok) throw Error(list.error);
-    expect(list.data.pairs[0]).toMatchObject({ chosen: expect.any(String), made: [{ changed: true }] });
+    expect(list.data.pairs[0]).toMatchObject({ chosen: [expect.any(String)], made: [{ changed: true }] });
     expect(await calls.bridges(song)).toMatchObject({ changed: true });
   });
 
@@ -457,7 +519,7 @@ describe('singing, which the service refuses', () => {
     const calls = book(disk(), service());
     await calls.make([{ pair: 'v>d' }]);
     // Louder than the band alone and softer than the song: it stays as it came.
-    expect((await calls.bridges(song)).bridges.get('v>d')!.provenance).not.toHaveProperty('approveGainDb');
+    expect((await calls.bridges(song)).bridges.get('v>d')![0].provenance).not.toHaveProperty('approveGainDb');
   });
 
   it.each<[string, () => void]>([
@@ -610,6 +672,24 @@ describe('Silence-to-Scene intros and Scene-to-Silence outros', () => {
     expect(text).toContain('generated-entrances-v1');
     expect(text).toContain('"silence-to-scene-1":{"codec":"flac","frames":192480');
     expect(text).toContain('"scene-3-to-silence":{"codec":"flac","frames":384000');
-    for (const { provenance } of bridges.values()) expect(text).toContain(provenance.approvedBridgeSha256);
+    for (const { provenance } of [...bridges.values()].flat()) expect(text).toContain(provenance.approvedBridgeSha256);
+  }, 60_000);
+
+  it('by command, too: several can be chosen for an intro and for an outro', async () => {
+    const calls = book(disk(), service());
+    const run = (name: string, params: Record<string, unknown>) => runTransitionCall(calls, name, params);
+    const endsOf = (changes: unknown): TransitionPair[] => (changes as { ends: TransitionPair[] }).ends;
+    await run('generate_transition_options', { from: 'silence', to: 'Verse', type: 'inpaint', bars: 1 });
+    await run('generate_transition_options', { from: 'Silence', to: 'Verse', type: 'inpaint', bars: 2 });
+    const made = await run('generate_transition_options', { from: 'Break', to: 'Silence', type: 'inpaint', bars: 2 });
+    const intro = endsOf(made.changes).find(({ id }) => id === 'SILENCE>v')!;
+    expect(intro.chosen).toEqual(intro.made.map(({ id }) => id));
+    expect(intro.chosen).toHaveLength(2);
+    expect(await calls.chosen(song)).toMatchObject({ count: 3 });
+    const { bridges } = await calls.bridges(song);
+    expect([...bridges].map(([way, all]) => [way, all.length])).toEqual([['SILENCE>v', 2], ['b>SILENCE', 1]]);
+    const one = await run('select_transition', { pair: 'SILENCE>v', option: intro.made[1].id });
+    expect(endsOf(one.changes).find(({ id }) => id === 'SILENCE>v')!.chosen).toEqual([intro.made[1].id]);
+    expect(await run('select_transition', { from: 'Silence', to: 'Silence', option: 'none' })).toMatchObject({ success: false, error: 'pair_not_found' });
   }, 60_000);
 });

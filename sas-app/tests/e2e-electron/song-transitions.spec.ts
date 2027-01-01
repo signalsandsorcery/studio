@@ -12,7 +12,7 @@ import { allow, panel, settled, tone, tool } from './tones';
 
 const SINGERS = '@signalsandsorcery/text2voice-generator';
 
-type Pair = { from: string; to: string; proposals: { type: string }[]; made: { id: string; bars: number; changed?: true }[]; chosen: string | null };
+type Pair = { from: string; to: string; proposals: { type: string }[]; made: { id: string; bars: number; changed?: true }[]; chosen: string[] };
 
 const BAR = 96_000; // frames at 120 BPM
 
@@ -33,11 +33,11 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
       const song = readSong(readFileSync(sasplay.path));
       expect(spoiled(song)).toEqual([]);
       // Between any two scenes lies a bridge, a hundredth of a second if nothing was made for it.
-      const long = Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR).length;
+      const long = Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+(-\d+)?$/.test(key) && frames >= BAR).length;
       expect(long, 'as many in the file as the answer says').toBe(sasplay.transitions);
       return sasplay;
     };
-    expect((await listed()).map(({ from, to, proposals, chosen }) => [from, to, proposals.length > 0, chosen])).toEqual([['A', 'B', true, null], ['B', 'A', true, null]]);
+    expect((await listed()).map(({ from, to, proposals, chosen }) => [from, to, proposals.length > 0, chosen])).toEqual([['A', 'B', true, []], ['B', 'A', true, []]]);
     expect((await exported('Plain')).transitions).toBe(0);
 
     await settled(page, 'generate_transition_options', { missing: true, count: 2 });
@@ -46,19 +46,19 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     expect((await exported('Made')).transitions, 'both are in the file').toBe(2);
 
     await page.reload();
-    expect((await listed()).map(({ made: options, chosen }) => options.length === 1 && options[0]!.id === chosen && !options[0]!.changed)).toEqual([true, true]);
+    expect((await listed()).map(({ made: options, chosen }) => options.length === 1 && options[0]!.id === chosen.join() && !options[0]!.changed)).toEqual([true, true]);
 
     const second = (await listed())[1]!.made[0]!.id;
     await tool(page, 'select_transition', { from: 'A', to: 'B', option: 'none' });
     expect((await exported('One')).transitions, 'none chosen for the first pair: only the second is in the file').toBe(1);
     await tool(page, 'remove_transition_option', { option: second });
     expect((await exported('None')).transitions, 'the second is taken away').toBe(0);
-    expect((await listed()).map(({ made: options, chosen }) => [options.length, chosen]), 'the first is kept, not chosen').toEqual([[1, null], [0, null]]);
+    expect((await listed()).map(({ made: options, chosen }) => [options.length, chosen]), 'the first is kept, not chosen').toEqual([[1, []], [0, []]]);
 
     // The same by hand: the tab's own buttons, judged by the song file.
     await page.getByTestId('arrangement-tab-transitions').click();
     const ways = page.getByTestId('transition-pair');
-    await ways.nth(0).getByTestId('transition-made').getByRole('radio').click();
+    await ways.nth(0).getByTestId('transition-made').getByRole('checkbox').click();
     await expect(page.getByTestId('transitions-count')).toContainText('1 with a transition');
     expect((await exported('By hand')).transitions, 'chosen in the tab').toBe(1);
 
@@ -79,6 +79,27 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
     await expect(ways.nth(1).getByTestId('transition-made')).toHaveCount(1, { timeout: 30_000 });
     for (const button of ['arrangement-export', 'arrangement-publish']) await expect(page.getByTestId(button)).toBeEnabled();
     expect((await exported('Made by hand')).transitions, 'made in the tab').toBe(2);
+
+    // A second one for the same way goes into the song beside the first, and each can be left out by itself. Of another length, so that the stand-in makes another sound.
+    await ways.nth(0).getByLabel(/^Length of the transition/).selectOption('1');
+    await ways.nth(0).getByTestId('transition-make').click();
+    const boxes = ways.nth(0).getByTestId('transition-made').getByRole('checkbox');
+    await expect(boxes).toHaveCount(2, { timeout: 30_000 });
+    await expect(boxes.nth(0)).toBeChecked();
+    await expect(boxes.nth(1)).toBeChecked();
+    await expect(ways.nth(0).getByTestId('transition-none')).not.toBeChecked();
+    await expect(ways.nth(0).getByTestId('transition-several')).toBeVisible();
+    expect((await exported('Two for one way')).transitions, 'both of the first way and the one of the second').toBe(3);
+    const ids = (await listed())[0]!.made.map(({ id }) => id);
+    await boxes.nth(0).click();
+    await expect.poll(async () => (await listed())[0]!.chosen).toEqual([ids[1]]);
+    expect((await exported('The second one')).transitions, 'the first is left out').toBe(2);
+    await tool(page, 'select_transition', { from: 'A', to: 'B', option: ids.join() });
+    await expect(boxes.nth(0)).toBeChecked();
+    await ways.nth(0).getByTestId('transition-remove').last().click();
+    await expect(boxes).toHaveCount(1);
+    await expect(boxes.nth(0)).toBeChecked();
+
     await ways.nth(0).getByTestId('transition-remove').click();
     await expect(ways.nth(0).getByTestId('transition-made')).toHaveCount(0);
     expect((await exported('Deleted by hand')).transitions, 'deleted in the tab').toBe(1);
