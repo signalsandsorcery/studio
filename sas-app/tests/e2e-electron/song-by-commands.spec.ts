@@ -38,6 +38,14 @@ async function finished(...args: string[]): Promise<Answer> {
   return job.result?.changes ?? {};
 }
 
+/** A process and all it started: the engine, its plugin host and the app's helpers. Windows has no such list here: the app alone. */
+async function family(pid: number): Promise<number[]> {
+  if (process.platform === 'win32') return [pid];
+  const children = await new Promise<number[]>((done) => execFile('pgrep', ['-P', String(pid)], (_error, out) => done(out.split('\n').filter(Boolean).map(Number))));
+  return [pid, ...(await Promise.all(children.map(family))).flat()];
+}
+const lives = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
 /** How much of one tone a stretch holds: its amplitude. */
 function amount(sound: Float64Array, hertz: number, from: number, to: number): number {
   let sin = 0, cos = 0;
@@ -194,8 +202,11 @@ test.describe('A song made with the sas command alone, in a disposable desktop p
       }
       expect(await sections(), 'nothing was deleted').toEqual(expect.arrayContaining(song.order));
       if (process.platform === 'darwin') expect(await kind(), 'and never came into it').toContain('UIElement');
+      const all = await family(started.pid!);
+      if (process.platform !== 'win32') expect(all.length, 'the app, its helpers and the engine').toBeGreaterThan(2);
       expect(await run(['quit'])).toMatchObject({ code: 0 });
-      expect(() => process.kill(started.pid!, 0), 'its process is gone').toThrow('ESRCH');
+      expect(lives(started.pid!), 'its process is gone').toBe(false);
+      await expect.poll(() => all.filter(lives), { message: 'and nothing that it started is left', timeout: 5_000 }).toEqual([]);
     } finally {
       try { process.kill(started.pid!); } catch { /* gone, as it should be */ }
     }
