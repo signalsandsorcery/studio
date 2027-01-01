@@ -23,12 +23,13 @@ import React from 'react';
 
 import type { ArrangementViewState } from '../../../../shared/types/arrangement-editor.types';
 
-const setDeckScene = jest.fn();
+const selectScene = jest.fn(async () => undefined);
 const stopAllDecks = jest.fn(async () => undefined);
 jest.mock('../../../contexts/DeckContext', () => ({
-  useDeck: (): object => ({ setDeckScene, stopAllDecks: () => stopAllDecks() }),
+  useDeck: (): object => ({ stopAllDecks: () => stopAllDecks() }),
 }));
 
+import { commandTargets } from '../../../commands/registry';
 import { ArrangementPane, revealTargetOf } from '../ArrangementPane';
 import { PLAYHEAD_ANCHOR_QUIET_MS } from '../playhead-store';
 import { resetSessionToolForTests } from '../useArrangementClipboard';
@@ -111,7 +112,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   n = 0;
-  setDeckScene.mockClear();
+  selectScene.mockClear();
+  commandTargets().set('compose', { selectScene } as never);
   stopAllDecks.mockClear();
   listeners = new Map();
   currentView = viewOf();
@@ -326,7 +328,7 @@ describe('editing', () => {
     expect(block).not.toBeNull();
     fireEvent.doubleClick(block);
     await waitFor(() => expect(api.leaveMode).toHaveBeenCalled());
-    expect(setDeckScene).toHaveBeenCalledWith('left', 'verse');
+    await waitFor(() => expect(selectScene).toHaveBeenCalledWith('verse'));
     expect(screen.getByTestId('arrangement-opened').textContent).toContain('Plays: Kick');
   });
 
@@ -397,7 +399,7 @@ describe('the arranger-ui instance context menu reaches the host (S-082 items 5â
     const edit = Array.from(document.querySelectorAll('[data-sas-part="instance-menu"] [role="menuitem"]')).find((b) => /Edit this scene/.test(b.textContent ?? '')) as HTMLElement;
     fireEvent.click(edit);
     await waitFor(() => expect(api.leaveMode).toHaveBeenCalled());
-    expect(setDeckScene).toHaveBeenCalledWith('left', 'verse');
+    await waitFor(() => expect(selectScene).toHaveBeenCalledWith('verse'));
   });
 });
 
