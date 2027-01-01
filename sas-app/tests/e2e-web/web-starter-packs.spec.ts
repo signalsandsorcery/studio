@@ -4,9 +4,11 @@
  * - Downloading Loops fetches ONLY the Loops bundle and registers starter loops in getSamples()
  * - Downloading Drums fetches ONLY the Drums bundle and marks it Installed
  * - Removing Loops removes it and clears the starter loop from getSamples()
+ * - On a phone every button is big enough for a finger, and a tap downloads and removes a pack
  * - Zero console/page errors
  */
 import { createHash } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
@@ -31,7 +33,8 @@ function makeMinimalWav(sampleCount = 64, sampleRate = 48000): Buffer {
 
 const sha256 = (buf: Buffer): string => createHash('sha256').update(buf).digest('hex');
 
-test('web-starter-packs: opt-in download and removal of drums, instruments, and loops @web', async ({ page }) => {
+/** Three small packs in place of the real ones. Gives the list of the bundles that were asked for. */
+async function servePacks(page: Page): Promise<string[]> {
   const drumWav = makeMinimalWav(32);
   const instWav = makeMinimalWav(48);
   const loopWav = makeMinimalWav(64);
@@ -100,7 +103,11 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
       body,
     });
   });
+  return requestedBundles;
+}
 
+test('web-starter-packs: opt-in download and removal of drums, instruments, and loops @web', async ({ page }) => {
+  const requestedBundles = await servePacks(page);
   const errors = await launchStudio(page, { e2eTestMode: true });
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   await page.getByRole('button', { name: 'Sample Library' }).click();
@@ -144,4 +151,43 @@ test('web-starter-packs: opt-in download and removal of drums, instruments, and 
 
   await assertNoErrorBoundary(page);
   await errors.assertClean();
+});
+
+test('web-starter-packs: on a phone, by touch @web', async ({ browser, webLabUrl }) => {
+  const context = await browser.newContext({ baseURL: webLabUrl, viewport: { width: 360, height: 800 }, hasTouch: true });
+  const page = await context.newPage();
+  const requestedBundles = await servePacks(page);
+  const errors = await launchStudio(page, { viewport: { width: 360, height: 800 }, e2eTestMode: true });
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Sample Library' }).click();
+  const section = page.getByTestId('web-starter-packs-section');
+  await expect(section.getByRole('button')).toHaveCount(3);
+
+  for (const name of ['Starter Drums', 'Starter Keys', 'Starter Loops']) {
+    const button = section.getByRole('button', { name: `Download ${name}` });
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    expect(box!.height, name).toBeGreaterThanOrEqual(36);
+    expect(box!.x + box!.width, name).toBeLessThanOrEqual(360);
+  }
+  expect(await section.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+  expect(requestedBundles).toEqual([]);
+
+  const tap = async (name: string): Promise<void> => {
+    const button = section.getByRole('button', { name });
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  };
+  await tap('Download Starter Keys');
+  const remove = section.getByRole('button', { name: 'Remove Starter Keys' });
+  await expect(remove).toBeVisible();
+  expect(requestedBundles).toEqual(['starter-keys-test.wav']);
+  expect((await remove.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  await tap('Remove Starter Keys');
+  await expect(section.getByRole('button', { name: 'Download Starter Keys' })).toBeVisible();
+
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
+  await context.close();
 });

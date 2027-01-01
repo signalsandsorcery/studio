@@ -153,7 +153,8 @@ export const WebStarterPacksSection: React.FC = () => {
                     disabled={busyId !== null}
                     onClick={() => void handleRemove(pack)}
                     data-testid={`web-starter-pack-remove-${pack.packId}`}
-                    className="shrink-0 px-2.5 py-1 text-[11px] font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-danger hover:text-sas-danger disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
+                    aria-label={`${busy ? 'Removing…' : 'Remove'} ${pack.displayName}`}
+                    className="shrink-0 min-h-[36px] sm:min-h-0 px-2.5 py-1 text-[11px] font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-danger hover:text-sas-danger disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
                   >
                     {busy && <ArcaneSpinner size="xs" />}
                     <span>{busy ? 'Removing…' : 'Remove'}</span>
@@ -164,7 +165,8 @@ export const WebStarterPacksSection: React.FC = () => {
                     disabled={busyId !== null}
                     onClick={() => void handleDownload(pack)}
                     data-testid={`web-starter-pack-download-${pack.packId}`}
-                    className="shrink-0 px-2.5 py-1 text-[11px] font-mono font-medium rounded border border-sas-accent/70 bg-sas-accent/10 text-sas-accent hover:bg-sas-accent hover:text-sas-bg disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
+                    aria-label={`${busy ? 'Downloading…' : 'Download'} ${pack.displayName}`}
+                    className="shrink-0 min-h-[36px] sm:min-h-0 px-2.5 py-1 text-[11px] font-mono font-medium rounded border border-sas-accent/70 bg-sas-accent/10 text-sas-accent hover:bg-sas-accent hover:text-sas-bg disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
                   >
                     {busy && <ArcaneSpinner size="xs" />}
                     <span>{busy ? 'Downloading…' : 'Download'}</span>
