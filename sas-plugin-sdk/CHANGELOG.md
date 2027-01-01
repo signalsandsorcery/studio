@@ -16,6 +16,7 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`PluginHost.onAfterAgentMutation`** tells its listener `{ undone }`: true after Undo and Redo. **`useSoundHistory().follow(trackId,
   descriptor)`** makes the listed entry of a sound the applied one. The generator panels use both: after Undo a track's row names
   the sound that is heard.
+- **`PluginHost.confirmAction`** answers false when the question could not be asked (no window, or the dialog failed). It was true.
 - Written down now, done by the host for long: **`requiresRuntime?`** (plugin and manifest), **`PluginHost.reportProgress?`**,
   **`InstrumentDescriptor.version?`**, `source_bpm?` of the time-stretch step of `processAudio`, and the `PluginErrorCode`s
   `PLUGIN_NOT_INSTALLED`, `NO_PROJECT` and `NOT_IMPLEMENTED`.

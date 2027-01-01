@@ -2213,7 +2213,7 @@ export interface PluginHost {
    */
   reportProgress?(percent: number, message?: string): void;
 
-  /** Request user confirmation via a modal dialog. */
+  /** Request user confirmation via a modal dialog. False also when the question could not be asked. */
   confirmAction(title: string, message: string): Promise<boolean>;
 
   // --- File System (Phase 2) ---
