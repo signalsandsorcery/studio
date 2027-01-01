@@ -76,7 +76,7 @@ test.describe('Export by hand, in a disposable desktop profile', () => {
     expect([bitsOf(mix), bitsOf(master), bitsOf(stem)]).toEqual([32, 32, 24]);
     expect([readWav(mix).rate, readWav(master).rate]).toEqual([48_000, 96_000]);
     expect(loudest(master)).toBeLessThanOrEqual(-5.9);
-    await expect(page.getByTestId('export-report')).toContainText('target -24.0 LUFS, ceiling -6.0 dBTP');
+    await expect(page.getByTestId('export-report')).toContainText(/target [-−]24\.0 LUFS, ceiling [-−]6\.0 dBTP/);
     const reached = Number(/-?\d+\.\d+/.exec((await page.getByTestId('export-report-lufsI').locator('td').last().innerText()).replace('−', '-'))![0]);
     expect(reached).toBeCloseTo(-24, 0);
     await page.getByTestId('export-reveal').click();

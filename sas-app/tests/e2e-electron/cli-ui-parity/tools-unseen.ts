@@ -28,6 +28,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['arranger-tools', 'a placed bar loop is heard, and taken away again', [
     'arrangement_place_treatment', 'arrangement_remove_treatment',
   ]],
+  ['ableton-export', 'a scene, the whole project and the arrangement; what is muted is named and not sent', [
+    'ableton_clear_exports', 'ableton_export_project', 'ableton_export_scene',
+  ]],
   ['alternatives', 'a song plays the take chosen for a section, also after the project is opened again', [
     'arrangement_assign_takes',
   ]],

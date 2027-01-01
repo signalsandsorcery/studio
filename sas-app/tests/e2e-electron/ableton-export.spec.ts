@@ -7,20 +7,21 @@ import { sliderToDb } from '../../src/shared/utils/volume-conversion';
 import { expect, test } from './fixtures/electron-fixture';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
-import { readWav, tool } from './tones';
+import { readWav, settled, tool } from './tones';
 
 const loudest = (file: string): number => readWav(file).left.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
 
 /** The folder where the extension in Live looks, in this test's own home. */
 async function liveFolder(app: ElectronApplication): Promise<string> {
-  const home = await app.evaluate(() => String(process.env.HOME));
-  expect(home, 'never the folder of this account').not.toBe(userInfo().homedir);
-  return join(home, 'Library/Application Support/Ableton/Extensions Data/signals--sorcery.sas-ableton-extension');
+  const home = await app.evaluate(() => String(process.platform === 'win32' ? process.env.APPDATA : process.env.HOME));
+  expect(home.toLowerCase(), 'never the folder of this account')
+    .not.toBe((process.platform === 'win32' ? join(userInfo().homedir, 'AppData', 'Roaming') : userInfo().homedir).toLowerCase());
+  return join(home, process.platform === 'win32' ? '' : 'Library/Application Support', 'Ableton/Extensions Data/signals--sorcery.sas-ableton-extension');
 }
 
 /** For Ableton Live as a musician sends it: what is said is what is in the folder. */
 test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('a scene, the whole project and the arrangement; what is muted is named and not sent', async ({ page, electronApp }, info) => {
@@ -73,5 +74,14 @@ test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
     expect(arranged.clips.length).toBeGreaterThan(0);
     for (const clip of arranged.clips) expect(readWav(join(root, mix[0]!, clip.fileRel)).left.length, clip.fileRel).toBeGreaterThanOrEqual(4 * 48_000 * 0.98);
     expect(existsSync(songs) ? readdirSync(songs) : [], 'nothing else was asked for').toEqual([]);
+
+    // The same by an agent's tools: everything cleared, then the scene and the project sent again.
+    await tool(page, 'ableton_clear_exports', {});
+    expect(bundles(), 'the folder is empty').toEqual([]);
+    await settled(page, 'ableton_export_scene', { scene: 'A' });
+    expect(bundles().map(name => read<AbletonExportManifest>(name, 'scene.json').scenes.map(scene => scene.name))).toEqual([['A']]);
+    await tool(page, 'ableton_clear_exports', {});
+    await settled(page, 'ableton_export_project', {});
+    expect(bundles().map(name => read<AbletonExportManifest>(name, 'scene.json').scenes.map(scene => scene.name))).toEqual([['A', 'B']]);
   });
 });
