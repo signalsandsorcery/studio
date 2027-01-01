@@ -71,6 +71,17 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
   }
 
   /**
+   * Keep a scene's description that was just saved. This model may have read the scene a moment before the save: the
+   * next project-updated event would then take the description from the page, and the next length clear the chords.
+   */
+  updateSceneContractPrompt(sceneId: string, prompt: string): void {
+    const scene = this.currentProject?.scenes.find(s => s.id === sceneId);
+    if (!scene) return;
+    scene.contractPrompt = prompt;
+    if (scene.coreContract) scene.coreContract = { ...scene.coreContract, status: 'ready', prompt };
+  }
+
+  /**
    * Update the in-memory time signature of a scene without emitting events
    * (Migration 078) — the meter twin of updateSceneBars. Called from
    * LoopWorkstation after scene.setTimeSignature persists to DB, so a later

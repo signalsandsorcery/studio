@@ -374,6 +374,13 @@ describe('5. KI-7: create with intent.submit arrangement.insert', () => {
     expect(coreProjectArrangementId()).toEqual({ ok: false, absence: 'none' });
   });
 
+  it('a slow disk, still busy with the save before: the same request is sent again, and the arrangement is there', async () => {
+    fake.failNext = { errorCode: 'WRITER_BUSY', error: 'An arrangement request is waiting for the package writer; retry' };
+    expect(await createCoreArrangement({ newId: () => 'slow' })).toMatchObject({ ok: true, arrangementId: 'slow', created: true });
+    expect(fake.submits().map(({ params }) => (params as { arrangementId: string }).arrangementId)).toEqual(['slow', 'slow']);
+    expect(coreProjectArrangementId()).toEqual({ ok: true, arrangementId: 'slow' });
+  });
+
   it('no core project: refused, nothing sent', async () => {
     uninstallFakeCore();
     expect(await createCoreArrangement()).toMatchObject({ ok: false, errorCode: 'NO_PROJECT' });

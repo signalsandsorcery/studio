@@ -86,7 +86,8 @@ export async function initGrimoire() {
   if (control) return;
   try {
     const module = await grimoireModule();
-    const api = new WebAssembly.Instance(module).exports as unknown as Control;
+    // Not `new WebAssembly.Instance`: in the page itself, older versions of Chrome (113 on Android 14) refuse that for a module of this size.
+    const api = (await WebAssembly.instantiate(module)).exports as unknown as Control;
     if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('the audio engine that was downloaded does not fit this page');
     control = api;
     lastLoadError = undefined;

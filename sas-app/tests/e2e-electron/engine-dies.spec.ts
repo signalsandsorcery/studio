@@ -137,6 +137,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await tool(page, 'dsl_track_mute', { trackId: owned[1]!.id, mute: false });
     await play(page);
     expect(Math.abs((await heard(page)).level - plain), 'a pass alone, as loud as what was played').toBeLessThan(6);
+    await openPanel(page, 'recorder'); // a track changed by a tool is shown: its panel opened in this one's place
     await recorder.getByTestId('recorder-record-button').click();
     await expect(recorder.getByTestId('recorder-status'), 'and it records again').toContainText('Recording');
     await page.waitForTimeout(1000);

@@ -4179,6 +4179,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         showContractFailure(plainError(message));
         return;
       }
+      serviceRef.current?.updateSceneContractPrompt(targetSceneId, prompt);
       console.log('[LoopWorkstation] Contract written:', { key: contractKey, genre: contractGenre, prompt });
 
       // Reflect the whole contract in renderer state, once.

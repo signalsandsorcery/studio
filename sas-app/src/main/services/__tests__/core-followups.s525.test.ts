@@ -35,7 +35,7 @@ import { IDS } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../core-document-runtime';
 import { findCoreTrack } from '../core-document';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
-import { _setCoreTransportEngineForTests, cueCoreArrangement, layersNeedingStems, runCoreRender, runningCoreRenderJobId, type CoreArrangementState } from '../core-arrangement-transport';
+import { _setCoreTransportBroadcastForTests, _setCoreTransportEngineForTests, cueCoreArrangement, layersNeedingStems, runCoreRender, runningCoreRenderJobId, type CoreArrangementState } from '../core-arrangement-transport';
 import {
   CORE_TRANSPORT_TOOL_HANDLERS,
   _setCoreExportTimingForTests,
@@ -422,6 +422,20 @@ describe('a layer that this computer cannot play', () => {
     expect(done).toMatchObject({ status: 'failed', error: expect.stringMatching(/cannot be exported: this computer could not read its file.*Nothing was exported\.$/) });
     expect(fs.readdirSync(outDir)).toEqual([]);
     expect(fake.methods()).not.toContain('arrangement.renderStart');
+  });
+
+  it('an arrangement that got shorter than its loop loops no more, and the page hears it', async () => {
+    const heard: unknown[] = [];
+    _setCoreTransportBroadcastForTests((_channel, payload) => { heard.push(payload); });
+    try {
+      expect((await cueCoreArrangement(ARR)).ok).toBe(true);
+      fake.cued!.loopEnd = 1;
+      expect(await cueCoreArrangement(ARR)).toMatchObject({ ok: true, data: { loopRange: { endFrame: 1 } } });
+      expect(heard).toEqual([]);
+      fake.cued!.loopEnd = Number.MAX_SAFE_INTEGER;
+      expect(await cueCoreArrangement(ARR)).toMatchObject({ ok: true, data: { loopRange: null } });
+      expect(heard).toEqual([{ type: 'loop-cleared' }]);
+    } finally { _setCoreTransportBroadcastForTests(null); }
   });
 
   it('a render that the engine refuses says why, by the cause and not by its words', async () => {
