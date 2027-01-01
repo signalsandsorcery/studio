@@ -18,6 +18,7 @@ import { isLegacyDatabaseRetiredError } from '../music-engine/legacy-db-retireme
 import { pluginHostIntentHandler } from './services/user-intent';
 import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
+import { coreAppDataSendWaiting } from './services/core-app-data';
 import { coreGestureGroup, type CoreFaderKind, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
 import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer';
 import { pageWrite } from './services/page-writes';
@@ -269,6 +270,18 @@ export const LOCK_FREE_METHODS: ReadonlySet<string> = new Set([
   // queued ~2 s per row behind each panel's adoption at project load.
   'getTrackFreezeState',
 ]);
+
+let lastUndoStep: string | undefined;
+
+/**
+ * A panel's setting is answered before it is sent, and one that was just saved waits half a second for its turn. Sent
+ * within the next step it would cut that one in two, and one Undo would take back only the end of it.
+ */
+async function endLastUndoStep(step: string | undefined): Promise<void> {
+  if (step === undefined || step === lastUndoStep) return;
+  lastUndoStep = step;
+  if (isCoreProjectOpen()) await coreAppDataSendWaiting();
+}
 
 /** What asks the AI service for something: it can be stopped while it runs (generations.ts). */
 const GENERATING_METHODS: ReadonlySet<string> = new Set(['generateWithLLM', 'generateWithLLMTools', 'generateAudioTexture']);
@@ -662,6 +675,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         // host's `_activeSceneId` cannot be mutated by a sibling call while
         // this method's body reads it (e.g. inside `adoptSceneTracks`).
         return await withPluginLock(pluginId, async () => {
+          await endLastUndoStep(step);
           const host = await runPrelude(pluginId, activeSceneId);
           return dispatchHostMethod(host, pluginId, method, args, kindAtStart, undefined, step);
         });

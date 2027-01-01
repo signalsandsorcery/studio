@@ -57,6 +57,7 @@ import { _setCoreHostingEngineForTests } from '../services/core-plugin-hosting';
 import { _resetFaderCoalescerForTests, FADER_GESTURE_IDLE_MS } from '../services/core-fader-coalescer';
 import { installFakeCore, uninstallFakeCore } from '../services/__tests__/fixtures/core-s4-fake-core';
 import { FakeAnimateCore } from '../services/__tests__/fixtures/core-animate-fake';
+import { addCoreAppDataCloseHook } from '../services/core-app-data';
 import { registerCorePanelDataPort, type CorePanelDataPort } from '../services/core-panel-data-port';
 import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { IDS } from '../services/__tests__/fixtures/core-s3-transcripts';
@@ -288,4 +289,29 @@ describe('one drag without a named press is one Undo step', () => {
     await host('setPanelBusMotion', IDS.verse, { rateQn: 2 });
     expect(await steps()).toBe(start + 4);
   });
+});
+
+it('what a panel still holds of one step is sent before the next step begins, and not within a step', async () => {
+  const order: string[] = [];
+  registerCorePanelDataPort({ set: async (_caller, _scope, key) => { order.push(key); } } as CorePanelDataPort);
+  const remove = addCoreAppDataCloseHook({
+    flush: async () => undefined,
+    reset: () => undefined,
+    sendWaiting: async () => { order.push('sent'); },
+  });
+  const save = (key: string): Promise<void> => host('setSceneData', IDS.verse, key, 1);
+  try {
+    press = newPageUndoStep();
+    await save('first a');
+    await save('first b');
+    press = newPageUndoStep();
+    await save('second a');
+    await save('second b');
+    press = undefined;
+    await save('no step');
+  } finally {
+    remove();
+    registerCorePanelDataPort(null);
+  }
+  expect(order).toEqual(['sent', 'first a', 'first b', 'sent', 'second a', 'second b', 'no step']);
 });
