@@ -12,12 +12,12 @@ The tests press the real controls of the app, with its real engine on an output 
 | --- | --- | --- | --- |
 | New project, by its name | `song-by-hand.spec.ts` | the song gives way to another one and comes back | all |
 | Switch Project: the list, Cancel, open, take off the list | `song-by-hand.spec.ts` | the song gives way to another one and comes back | all |
-| A second song in one session | `second-song.spec.ts` | everything a musician does each day | with Surge XT |
+| A second song in one session | `second-song.spec.ts` | everything a musician does each day | with a plug-in effect |
 | Save As is the new name of a song | `authoring-flow.spec.ts` | rename a project via Save As | all |
 | Save As says how far it is, and Cancel leaves nothing | `save-as-progress.spec.ts` | says how far it is | all |
 | Save As over a taken name | `save-as-replace.spec.ts` | replaces only a name the user confirmed | macOS, Linux |
 | Save As over a taken name is refused in words | `save-as-replace.spec.ts` | on Windows a project is not replaced | Windows |
-| A full disk during Save As | `save-interrupted.spec.ts` | disk full during Save As | all |
+| A full disk during Save As | `save-interrupted.spec.ts` | disk full during Save As | macOS, Linux |
 | Quit keeps the last words, note and name | `quit-at-once.spec.ts` | however soon Quit comes | all |
 | The open project taken off the list stays on disk | `edit-history.spec.ts` | removing the open project takes it off the list only | all |
 | A project held by another program | `held-project.spec.ts` | another program holds it | all |
@@ -28,12 +28,24 @@ The tests press the real controls of the app, with its real engine on an output 
 | Undo and Redo of scenes | `edit-history.spec.ts` | scene edits undo and branch | all |
 | Menu bar | `menus-and-keys.spec.ts` | the menu bar holds what is tried here | all |
 | Keys | `menus-and-keys.spec.ts` | every key that Studio lists | all |
-| Settings: the input and its level | `diagnostics.spec.ts` | the settings page closes the input | all |
+| Settings: the input and its level | `diagnostics.spec.ts` | the settings page closes the input | macOS, Linux |
 | Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | macOS |
 | Settings: a folder of sounds is imported by hand | `own-samples.spec.ts` | a folder is imported by hand | all |
+| Settings: folders of sounds get their places; the pack is backed up, removed and brought back | `library-by-hand.spec.ts` | are looked through, given their places and imported | all |
+| Settings: the output is chosen, lost and there again | `sound-and-logs-by-hand.spec.ts` | the output is chosen by name | all |
+| Settings: how much is logged, and the report with its tick | `sound-and-logs-by-hand.spec.ts` | how much is logged is chosen by hand | all |
+| Settings: the log is switched off and on, shown and cleared | `account-and-settings.spec.ts` | the log is switched off and on by hand | all |
+| Settings: every folder is shown | `account-and-settings.spec.ts` | every place where Studio keeps files | all |
+| Settings: a sample pack is loaded, stopped, tried again | `last-buttons-by-hand.spec.ts` | a sample pack is loaded | all |
+| Settings: Surge XT is asked for | `last-buttons-by-hand.spec.ts` | the button for Surge XT asks for it once | all |
+| Settings: the `sas` command is installed and removed | `last-buttons-by-hand.spec.ts` | the command line is installed and removed | macOS, Windows |
+| Settings: panels change places and go; one from a folder | `account-and-settings.spec.ts` | panels change places and go by hand | all |
+| About, its notices and its links | `account-and-settings.spec.ts` | About names the version | all |
+| Sign in, the account menu, sign out | `account-and-settings.spec.ts` | one signs in through the browser | all |
 | Settings: the exports for Ableton are cleared, or not | `song-by-hand.spec.ts` | the exports for Ableton are cleared | all |
 | The Cloud tab, and words to copy | `arranger-words.spec.ts` | a notice and a refusal are copied | all |
 | Full screen, minimized, closed | `window-entries.spec.ts` | the song plays on in full screen | all |
+| The window grows and is minimized by its own buttons | `account-and-settings.spec.ts` | the window grows | all |
 | Every window and control has a name | `spoken-names.spec.ts` | every window and every control in it | all |
 
 ## 2. Scenes, transport and Glyphs
@@ -80,9 +92,10 @@ The tests press the real controls of the app, with its real engine on an output 
 | Stems | `audio-panels-by-hand.spec.ts` | Stems: a description becomes sound | all |
 | Prompt to audio | `audio-panels-by-hand.spec.ts` | Prompt to audio: a clip and a song | all |
 | Mix Assets | `audio-panels-by-hand.spec.ts` | Mix Assets: each of the six | all |
-| Recorder: takes, their preview and Stop | `recorder.spec.ts` | three passes and one Stop are three takes | all |
-| Recorder: the input is chosen, a take is placed and deleted | `recording-tools.spec.ts` | the input is chosen and metered | all |
-| Recorder: without an input | `recording-tools.spec.ts` | without an input the panel leads | all |
+| Recorder: takes, their preview and Stop | `recorder.spec.ts` | three passes and one Stop are three takes | macOS, Linux |
+| Recorder: the input is chosen, a take is placed and deleted | `recording-tools.spec.ts` | the input is chosen and metered | macOS, Linux |
+| Recorder: without an input | `recording-tools.spec.ts` | without an input the panel leads | macOS, Linux |
+| Recorder: it says that Studio does not record here yet | `recording-elsewhere.spec.ts` | say so in plain words | Windows |
 | Lyrics | `lyrics-tab.spec.ts` | written, changed, locked, undone | all |
 | Chat: one request is one Undo step | `chat-undo.spec.ts` | a request is one step by its own words | all |
 | The built-in synth is the sound of a new track | `simulacrum-default-local-lab.spec.ts` | new tracks across panels load Simulacrum | all |
@@ -108,26 +121,31 @@ The tests press the real controls of the app, with its real engine on an output 
 | Duck and wobble of a panel | `mix-by-hand.spec.ts` | the duck and the wobble of a panel | all |
 | Volume, and what its label says | `mixer.spec.ts` | a track slider sounds as loud as its label says | all |
 | Pan, Solo, Autopan | `playing.spec.ts` | a track panned by hand to one side | all |
-| Plug-ins that are missing are named | `missing-plugins.spec.ts` | says by name what is missing | with Surge XT |
+| Plug-ins that are missing are named | `missing-plugins.spec.ts` | says by name what is missing | with a plug-in effect |
 
 ## 6. Transitions, Arranger, export and publishing
 
 | What | Test file | Test | Runs on |
 | --- | --- | --- | --- |
 | The scene between two scenes, by its button | `by-hand.spec.ts` | a transition scene made | all |
+| All missing transitions by one press | `last-buttons-by-hand.spec.ts` | all missing transitions are made by one press | all |
 | Drum fill, riser, filter sweep and breakdown, after Save As, a part made anew and Freeze | `every-transition.spec.ts` | after Save As, a part made anew and Freeze | all |
 | Loops: pairs, and six kinds of fade | `transitions-by-hand.spec.ts` | Loops: rows are paired | all |
 | Synths and Bass: a bridge, a group that goes | `transitions-by-hand.spec.ts` | Synths and Bass: a bridge the model writes | all |
 | A crossfade and a fade out are heard | `transitions.spec.ts` | a crossfade goes from one scene | all |
 | Arranger: play, playhead, Stop | `playing.spec.ts` | the Arranger plays the arranged track | all |
 | Arranger: sections moved, resized, split, copied, deleted, looped | `arranger-edits.spec.ts` | sections moved, resized, split | all |
+| Arranger: one section goes round; a section is kept in the library | `last-buttons-by-hand.spec.ts` | one section of the song goes round | all |
+| Animate: every card of the Arranger with every control of it | `animate-by-hand.spec.ts` | each one is added, set with every control | all |
 | Arranger: copy, paste, join, cut | `menus-and-keys.spec.ts` | the Edit menu in the Arranger | all |
 | Treatments | `treatments.spec.ts` | a placed one is selected, moved and deleted by hand | all |
 | The preview between two scenes | `song-audition.spec.ts` | is heard between two bars of each scene | all |
 | Export: every kind of file, a full disk | `export-dialog.spec.ts` | every kind of file | all |
+| Export: what was chosen is in the files and still chosen the next time | `export-by-hand.spec.ts` | are in the files as they were chosen | all |
+| Export: Cancel, and the next one is whole | `export-by-hand.spec.ts` | Cancel ends an export that runs | all |
 | Export: a cancel leaves no half file | `export-failures.spec.ts` | leave no half file | all |
 | Stems | `treatments.spec.ts` | is in the stems and the stem package | all |
-| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | macOS |
+| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | macOS, Windows |
 | Publish with its Glyphs, keep the link, take down | `song-publish.spec.ts` | the song arrives whole with its transition | all |
 
 ## Another way than on the Web
@@ -137,11 +155,8 @@ The tests press the real controls of the app, with its real engine on an output 
 
 ## No test by hand yet
 
-- Signing in and out in the window, a sign-in that ran out, and the account menu
-- About with its notices, and the other pages of Settings: general, tokens, plug-ins, panels, `sas` command, agents
-- The output chosen in Settings
-- Backing up and bringing back a library of sounds by its buttons (by tools: `library-tools.spec.ts`)
-- Animate: the cards of the Arranger
+- A sign-in that ran out
+- These pages of Settings: general, tokens, agents
 - A file that another program really holds while Studio saves: only Windows lets a program do that. `held-save.spec.ts` gives Studio the engine's message instead
 - The bundle for a fault report on Windows and Linux: an engine built for tests keeps its logs elsewhere there, so the test waits for a shipped engine
 

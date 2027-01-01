@@ -72,6 +72,12 @@ describe('sound activity', () => {
     expect(canAnythingSound(T0 + 40_000)).toBe(false);
   });
 
+  it('a drawn note is heard, and its meter read, though nothing says when it ends', () => {
+    noteSoundCallSent('track.auditionNote', { trackId: 't', pitch: 60, velocity: 100, durationMs: 250 }, T0);
+    expect(canAnythingSound(T0 + SOUND_TAIL_MS - 1)).toBe(true);
+    expect(canAnythingSound(T0 + SOUND_TAIL_MS)).toBe(false);
+  });
+
   it('the safety net: one real read a second across every caller; a level above the floor wakes the meters', () => {
     expect(takeQuietProbe(T0)).toBe(true);
     expect(takeQuietProbe(T0 + 1)).toBe(false); // another panel, same second

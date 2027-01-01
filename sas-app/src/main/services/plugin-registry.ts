@@ -342,6 +342,13 @@ export class PluginRegistry {
     }
   }
 
+  /** Forget a plugin whose folder is gone: it is not listed any more. */
+  async remove(pluginId: string): Promise<void> {
+    await this.deactivate(pluginId);
+    this.plugins.delete(pluginId);
+    this.pluginSkills.delete(pluginId);
+  }
+
   /**
    * Deactivate all active plugins (for app shutdown).
    */

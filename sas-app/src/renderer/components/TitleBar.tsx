@@ -60,8 +60,9 @@ const TitleBar: React.FC = () => {
     }
   };
 
+  // An open menu lies above the list of projects, which begins below this bar.
   return (
-    <div className="relative z-40 h-10 w-full max-w-full bg-gradient-to-b from-[#111822] to-sas-panel border-b border-sas-border/90 text-sas-text flex items-center drag-region shadow-[inset_0_-1px_0_rgba(224,169,88,0.08)]">
+    <div className={`relative ${showUserMenu ? 'z-[55]' : 'z-40'} h-10 w-full max-w-full bg-gradient-to-b from-[#111822] to-sas-panel border-b border-sas-border/90 text-sas-text flex items-center drag-region shadow-[inset_0_-1px_0_rgba(224,169,88,0.08)]`}>
       {/* Crest + Rye Wordmark - left side */}
       <div
         className="flex items-center gap-2 px-2.5 sm:px-4 min-w-0 flex-shrink"

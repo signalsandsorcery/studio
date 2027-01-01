@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { end } from './this-computer';
 import { apiReady, openPanel } from '../flows/studio-page';
-import { engine } from './engine-call';
+import { engine, installedPlugins } from './engine-call';
 import { compose, panel } from './tones';
 
 const SYNTH = '@signalsandsorcery/synth-generator', BASS = '@signalsandsorcery/bass-generator';
@@ -9,7 +9,7 @@ const SYNTH = '@signalsandsorcery/synth-generator', BASS = '@signalsandsorcery/b
 test.describe('The plugin host stops while a scene plays', () => {
   test('the other track plays on, the plugin\'s track says why it is silent, and it sounds again', async ({ page }, info) => {
     test.setTimeout(180_000);
-    const plugins = await engine('plugin.scan') as Array<{ name: string }>;
+    const plugins = await installedPlugins();
     test.skip(!plugins.some((one) => one.name === 'Surge XT'), 'Surge XT is not installed on this computer');
     const { sceneId, ids: [bass] } = await compose(page, (name) => info.outputPath(name), [['bass', 120, 0.1]]);
     const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Hosted', role: 'pads' }) as { id: string };

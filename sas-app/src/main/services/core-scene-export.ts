@@ -457,9 +457,9 @@ export async function coreExportSceneIpc(
   defaultFilename: string | undefined,
   choosePath: (defaultPath: string) => Promise<string | null>
 ): Promise<{ success: true; filePath: string; warning?: string } | { success: false; canceled: true } | { success: false; error: string }> {
+  const { enginesEnded } = await import('./engine-gone');
+  const engine = enginesEnded();
   try {
-    const { enginesEnded } = await import('./engine-gone');
-    const engine = enginesEnded();
     const cutOff = () => `${enginesEnded() === engine ? 'The project changed' : 'The audio engine stopped'} during the export. Please try again.`;
     const owner = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard(cutOff));
     owner();
@@ -483,6 +483,8 @@ export async function coreExportSceneIpc(
     }
     return { success: true, filePath, ...(warnings.length > 0 ? { warning: warningWords(warnings) } : {}) };
   } catch (err: unknown) {
+    // Whatever broke first, a closed socket or the render, the engine's end is why.
+    if (enginesEnded() !== engine) return { success: false, error: 'The audio engine stopped during the export. Please try again.' };
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

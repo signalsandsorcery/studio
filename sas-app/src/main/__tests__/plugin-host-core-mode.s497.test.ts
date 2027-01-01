@@ -103,6 +103,7 @@ import { IDS } from '../services/__tests__/fixtures/core-s3-transcripts';
 import { activeCoreDocument } from '../services/core-document-runtime';
 import { findCoreTrack } from '../services/core-document';
 import { setCoreProjectClosing, setCoreProjectOpening, setCurrentCoreProject, updateCurrentCoreProject } from '../services/core-project-state';
+import { noteObservedLevels } from '../../audio-engine/sound-activity';
 import { _setCoreMeterEngineForTests, NOT_OWNED_REASON, SILENT_DB } from '../services/core-host-methods';
 import { _faderLaneCountForTests, _resetFaderCoalescerForTests, FADER_GESTURE_IDLE_MS } from '../services/core-fader-coalescer';
 import { makeCoreIntentClient, _setCoreIntentClientForTests } from '../services/core-intents';
@@ -529,6 +530,7 @@ describe('meters answer quietly (S2)', () => {
       { trackId: IDS.bass, peakDb: -12, clipped: false },
       { trackId: IDS.drums, peakDb: SILENT_DB, clipped: false },
     ]);
+    expect(noteObservedLevels).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ peakDb: -12 })])); // a level seen keeps the meters reading
     _setCoreMeterEngineForTests(async () => ({ getAllTrackLevels: async () => ({ ok: false, error: 'METHOD_NOT_FOUND' }) }));
     for (let i = 0; i < 30; i++) {
       await expect(invoke('sas-bass', 'getTrackLevels', [])).resolves.toEqual([

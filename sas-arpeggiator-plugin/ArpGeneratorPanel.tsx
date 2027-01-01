@@ -32,6 +32,7 @@ import {
   promptEnterToGenerate,
   useRegenerateGuard,
   useSceneRecord,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   ARP_RATES,
@@ -122,11 +123,12 @@ function ArpVoiceGroupRow({
   // track + key scrub. Abort on surgery failure so the group is never left
   // half-re-pointed with the voice already gone.
   const handleVoiceDelete = (member: (typeof group.members)[number]): void => {
-    void (async () => {
+    void inOneEdit(host, async (edit) => {
       try {
         if (scene) {
           await prepareVoiceRemoval({
             host,
+            edit,
             sceneId: scene,
             keyFor: ctx.services.trackDataKey,
             members: group.members.map((gm) => ({ dbId: gm.dbId, meta: gm.meta })),
@@ -140,8 +142,9 @@ function ArpVoiceGroupRow({
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
         [ARP_VOICE_META_KEY, ARP_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi'],
+        edit,
       );
-    })();
+    });
   };
 
   return (

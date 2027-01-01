@@ -384,10 +384,10 @@ export function registerArrangementHandlers(): void {
       // S-167: what the export leaves out (the rows you don't hear). S-591C: the legacy runtime that listed them is
       // gone (it could never be built once the music DB was retired), so nothing is named here.
       const silencedRows: ArrangementExportContext['silencedRows'] = [];
-      // S-243: the Name field's prefill (the project's last export name, else "<Project> Bounce"). S-591C (D-879): it was
-      // read from the music DB for the bound legacy project; none is ever bound (resolveBoundProject() is null once the DB
-      // is retired, D-672, and on a core project), so the dialog always fell back to its own default.
-      const defaultName: string | undefined = undefined;
+      // The Name field's prefill: the project's last export name, else "<Project> Bounce".
+      const bound = getCurrentCoreProject();
+      const { exportNameFor } = await import('../services/arranger/export-name');
+      const defaultName = bound ? exportNameFor(bound.uuid, bound.name) : undefined;
       // S-525 (red team S-4): on a core project the running export is the core handler's own (its job id per export).
       let runningJobId: string | null = null; // S-591C: no legacy export runs any more
       if (getCurrentCoreProject() !== null) {

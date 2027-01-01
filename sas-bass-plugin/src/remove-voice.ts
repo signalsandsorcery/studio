@@ -61,12 +61,14 @@ export function planVoiceRemoval(
  */
 export async function prepareVoiceRemoval(opts: {
   host: VoiceRemovalHost;
+  /** The host to write with: the removal is one Undo step with the track's own deletion. */
+  edit?: Pick<VoiceRemovalHost, 'setSceneData'>;
   sceneId: string;
   keyFor: (dbId: string, suffix: string) => string;
   members: VoiceRemovalMember[];
   deletedDbId: string;
 }): Promise<void> {
-  const { host, sceneId, keyFor, members, deletedDbId } = opts;
+  const { host, edit = host, sceneId, keyFor, members, deletedDbId } = opts;
   const plan = planVoiceRemoval(members, deletedDbId);
   if (plan.survivors.length === members.length) return; // selector missed
   if (plan.survivors.length === 0 || plan.anchorDbId === null) return; // last voice
@@ -74,7 +76,7 @@ export async function prepareVoiceRemoval(opts: {
 
   const prompt = await host.getSceneData(sceneId, keyFor(plan.anchorDbId, 'prompt'));
   if (typeof prompt === 'string' && prompt.trim() !== '') {
-    await host.setSceneData(sceneId, keyFor(plan.newAnchorDbId, 'prompt'), prompt);
+    await edit.setSceneData(sceneId, keyFor(plan.newAnchorDbId, 'prompt'), prompt);
   }
   for (const s of plan.survivors) {
     const meta: BassVoiceMeta = {
@@ -82,6 +84,6 @@ export async function prepareVoiceRemoval(opts: {
       groupId: plan.newAnchorDbId,
       voiceIndex: s.dbId === plan.newAnchorDbId ? 0 : s.meta.voiceIndex,
     };
-    await host.setSceneData(sceneId, keyFor(s.dbId, BASS_VOICE_META_KEY), meta);
+    await edit.setSceneData(sceneId, keyFor(s.dbId, BASS_VOICE_META_KEY), meta);
   }
 }

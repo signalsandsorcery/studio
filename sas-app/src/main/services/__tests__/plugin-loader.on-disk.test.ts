@@ -99,6 +99,15 @@ it('keeps every plugin that can\'t run in the list, with its reason, and never t
   fs.rmSync(outside, { recursive: true });
 });
 
+it('does not list a plugin that was removed', async () => {
+  const at = put('gone', manifest('gone'), template('gone'));
+  put('stays', manifest('stays'), template('stays'));
+  await loadAllPlugins();
+  await removePlugin('gone');
+  expect(fs.existsSync(at)).toBe(false);
+  expect(list()).toEqual([['stays', 'active', undefined]]);
+});
+
 it('tries a mended plugin again, and leaves the ones that run alone', async () => {
   const at = put('late', manifest('late'));
   put('fine', manifest('fine'), template('fine'));

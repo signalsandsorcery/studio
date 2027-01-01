@@ -19,5 +19,9 @@ export const engine = (method: string, params: unknown = {}): Promise<any> => ne
   });
 });
 
+/** The plug-ins the engine finds; none where it hosts none (a computer whose own ones are not to be looked at). */
+export const installedPlugins = (): Promise<Array<{ name: string }>> => engine('plugin.scan')
+  .catch((refused: Error) => { if (/hosts no plugins/.test(refused.message)) return []; throw refused; });
+
 /** The engine of this profile, found by the port only it listens on. */
 export const enginePid = (): number => listenerOf(process.env.SAS_AUDIO_ENGINE_PORT);

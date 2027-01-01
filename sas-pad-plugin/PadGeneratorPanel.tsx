@@ -33,6 +33,7 @@ import {
   promptEnterToGenerate,
   useRegenerateGuard,
   useSceneRecord,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   PAD_DURATION_MODES,
@@ -102,11 +103,12 @@ function PadVoiceGroupRow({
   // surgery failure so the stack is never left half-re-pointed with the patch
   // already gone.
   const handlePatchDelete = (member: (typeof group.members)[number]): void => {
-    void (async () => {
+    void inOneEdit(host, async (edit) => {
       try {
         if (scene) {
           await prepareVoiceRemoval({
             host,
+            edit,
             sceneId: scene,
             keyFor: ctx.services.trackDataKey,
             members: group.members.map((gm) => ({ dbId: gm.dbId, meta: gm.meta })),
@@ -123,9 +125,10 @@ function PadVoiceGroupRow({
       }
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
-        [PAD_VOICE_META_KEY, PAD_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi']
+        [PAD_VOICE_META_KEY, PAD_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi'],
+        edit,
       );
-    })();
+    });
   };
 
   const memberEngineIds = group.members.map((m) => m.track.handle.id);

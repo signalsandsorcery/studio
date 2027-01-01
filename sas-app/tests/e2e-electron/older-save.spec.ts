@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { openPanel, project } from '../flows/studio-page';
@@ -62,5 +62,20 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
     // It can be worked on.
     await tool(page, 'dsl_track_rename', { trackId: ids[0], name: 'Name after it' });
     await tool(page, 'project_save', { nonce: Math.random() });
+  });
+
+  test('only the first of its two copies is damaged: the last save opens, whole and without a word', async ({ page }, info) => {
+    const { ids } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+    const { path } = await project(page) as unknown as { path: string };
+    await twoSaves(page, ids[0]!);
+    await tool(page, 'project_close', {});
+    const song = join(path, 'project.json'), whole = readFileSync(song, 'utf8');
+    test.skip(!existsSync(join(path, '.commit/prev', (JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8')) as { files: Record<string, { sha256: string }> }).files['project.json']!.sha256)), 'This engine keeps no second copy yet');
+    writeFileSync(song, `${whole} `);
+    const opened = await tool(page, 'project_open', { path, nonce: Math.random() });
+    expect(opened.warnings).toEqual([]);
+    expect(readFileSync(song, 'utf8'), 'mended on the disk').toBe(whole);
+    await openPanel(page, 'synths');
+    await expect(page.getByTestId('accordion-section-synths').getByTestId('sdk-track-row').first()).toContainText('Name of the last save');
   });
 });

@@ -2,6 +2,7 @@ import { expect, restartApp, test } from './fixtures/electron-fixture';
 import type { Page } from '@playwright/test';
 import { exerciseMetronome, type MetronomeHost } from '../flows/metronome';
 import { openPanel } from '../flows/studio-page';
+import { WINDOWS } from './this-computer';
 
 /*
  * The metronome's switch on Desktop, inside the Recorder panel ("Enable Click"). The steps and assertions are the
@@ -14,6 +15,8 @@ import { openPanel } from '../flows/studio-page';
  */
 
 const RECORDER = '@signalsandsorcery/recorder';
+/** Where Studio does not record, the switch is beside the words that say so. */
+const CLICK = WINDOWS ? 'recording-preview-metronome-toggle' : 'recorder-click-toggle';
 
 type Result = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
 /** `tools:execute` wraps the tool's own answer in `result`; a call that threw has none. */
@@ -42,7 +45,7 @@ async function showRecorderPanel(page: Page): Promise<void> {
 }
 
 const host = (page: Page): MetronomeHost => ({
-  toggle: () => page.getByTestId('recorder-click-toggle'),
+  toggle: () => page.getByTestId(CLICK),
   supported: async () => (await tool(page, 'metronome_get')).changes?.supported === true,
   enabled: async () => (await tool(page, 'metronome_get')).changes?.enabled === true,
   set: async enabled => {
@@ -53,7 +56,7 @@ const host = (page: Page): MetronomeHost => ({
     await page.reload();
     await apiReady(page);
     await openPanel(page, 'recorder');
-    await expect(page.getByTestId('recorder-click-toggle')).toBeVisible();
+    await expect(page.getByTestId(CLICK)).toBeVisible();
   },
   // An agent's switch reaches the button by the setting's event (`host.onMetronomeChange`).
   buttonFollowsDoor: true,

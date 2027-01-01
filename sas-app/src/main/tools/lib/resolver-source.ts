@@ -280,7 +280,12 @@ export function activeResolverSource(): ResolverSource {
  * that asks for the bound project is refused up front on a core project until S4 routes its writes (doc 12 §4:
  * `unsupported_in_core_project`), so no legacy handler can write the music DB for a core project.
  */
-export const CORE_READ_ACTIONS: ReadonlySet<string> = new Set<string>(['sas_inspect_project']);
+export const CORE_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
+  'sas_inspect_project',
+  // They read the open document and write into Live's own folder, as the button does.
+  'ableton_export_scene',
+  'ableton_export_project',
+]);
 // The selector resolvers (`find*BySelector`) answer only these actions on a core project too (coreResolverRefusal).
 
 /**

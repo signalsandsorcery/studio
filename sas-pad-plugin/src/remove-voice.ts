@@ -84,12 +84,14 @@ const clampVoiceCount = (n: number): number =>
  */
 export async function prepareVoiceRemoval(opts: {
   host: VoiceRemovalHost;
+  /** The host to write with: the removal is one Undo step with the track's own deletion. */
+  edit?: Pick<VoiceRemovalHost, 'setSceneData'>;
   sceneId: string;
   keyFor: (dbId: string, suffix: string) => string;
   members: VoiceRemovalMember[];
   deletedDbId: string;
 }): Promise<void> {
-  const { host, sceneId, keyFor, members, deletedDbId } = opts;
+  const { host, edit = host, sceneId, keyFor, members, deletedDbId } = opts;
   const plan = planVoiceRemoval(members, deletedDbId);
   if (plan.survivors.length === members.length) return; // selector missed
   if (plan.survivors.length === 0 || plan.anchorDbId === null) return; // last patch
@@ -98,13 +100,13 @@ export async function prepareVoiceRemoval(opts: {
   // A control changed a moment before is saved first, and goes with the settings.
   await inTurn(host, `${sceneId}\n${keyFor(plan.anchorDbId, PAD_CONFIG_KEY)}`, async () => {
     const cfg = asPadConfig(await host.getSceneData(sceneId, keyFor(plan.anchorDbId!, PAD_CONFIG_KEY)));
-    if (cfg) await host.setSceneData(sceneId, keyFor(anchorDbId, PAD_CONFIG_KEY), { ...cfg, voiceCount: clampVoiceCount(plan.survivors.length) });
+    if (cfg) await edit.setSceneData(sceneId, keyFor(anchorDbId, PAD_CONFIG_KEY), { ...cfg, voiceCount: clampVoiceCount(plan.survivors.length) });
   });
 
   if (plan.newAnchorDbId) {
     const prompt = await host.getSceneData(sceneId, keyFor(plan.anchorDbId, 'prompt'));
     if (typeof prompt === 'string' && prompt.trim() !== '') {
-      await host.setSceneData(sceneId, keyFor(plan.newAnchorDbId, 'prompt'), prompt);
+      await edit.setSceneData(sceneId, keyFor(plan.newAnchorDbId, 'prompt'), prompt);
     }
   }
 
@@ -120,6 +122,6 @@ export async function prepareVoiceRemoval(opts: {
     ) {
       continue; // already where it belongs — don't burn a write
     }
-    await host.setSceneData(sceneId, keyFor(s.dbId, PAD_VOICE_META_KEY), meta);
+    await edit.setSceneData(sceneId, keyFor(s.dbId, PAD_VOICE_META_KEY), meta);
   }
 }

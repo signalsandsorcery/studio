@@ -32,7 +32,7 @@ const RAW: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(EACCES|EPERM|EROFS)\b/, 'That folder or file may not be written or read. Choose another folder, or allow access to it in the system settings.'],
   [/\bENOENT\b|no such file or directory/i, 'A file or folder it needs is not there any more. If it is on another disk, connect that disk, then try again.'],
   [/\bfetch failed\b|\bFailed to fetch\b|\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN)\b|net::ERR_/, 'There is no connection to the internet. Check it, then try again.'],
-  [/\b(ECONNREFUSED|ECONNRESET|EPIPE)\b|\bSocket (write failed|not available)|^socket closed|\bEngine (connection (retired|superseded)|shutdown|not initialized)|(Not|Failed to) connect(ed)? to the audio engine|Connection timeout to the audio engine|\bengine_unreachable\b/i, ENGINE],
+  [/\b(ECONNREFUSED|ECONNRESET|EPIPE)\b|\bSocket (write failed|not available)|^socket closed|\bEngine (connection (retired|superseded)|shutdown|not initialized)|(Not|Failed to) connect(ed)? to the audio engine|Connection timeout to the audio engine|\bengine_unreachable\b|^Start the engine process first\b/i, ENGINE],
   [/\btimed? ?out after \d+ ?ms|\bRequest timeout\b|\b(did not (answer|finish)) within \d+ ?ms/i, 'It took too long and was given up. Wait a moment, then try again.'],
   [/\bNo (active )?project( is)? bound\b|^No active project\b|^no_project(_bound)?$/i, 'No project is open. Open one, then try again.'],
   [/\bPROJECT_STILL_LOADING\b|\bproject document is not loaded yet\b/i, 'The project is still opening. Try again in a moment.'],

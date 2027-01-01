@@ -18,7 +18,7 @@ export interface AnimationTypeDef {
   blurb: string;
   /** Which param knobs the card shows, in order. */
   knobs: readonly AnimationKnob[];
-  /** Spec params applied when the animation is first added. */
+  /** Spec params applied when the animation is first added. The host refuses a param that the type does not use. */
   defaults: Record<string, number | string | boolean | number[]>;
   /** Preset chips (id + label) mapped to param overrides. */
   presets?: readonly { id: string; label: string; params: Record<string, number | string> }[];
@@ -127,7 +127,7 @@ export const ANIMATION_DEFS: readonly AnimationTypeDef[] = [
     label: 'Riser',
     blurb: 'High-pass sweep climbs into the loop end — tension into the next section.',
     knobs: ['amount', 'resonance'],
-    defaults: { amount: 0.8, filter: 'hp', resonance01: 0.45 },
+    defaults: { amount: 0.8, resonance01: 0.45 },
   }),
   // ── Reactive ──────────────────────────────────────────────────────────
   reactive({
@@ -155,14 +155,14 @@ export const ANIMATION_DEFS: readonly AnimationTypeDef[] = [
     label: 'Drunk Walk',
     blurb: 'Stepped random wander on the filter — deterministic, repeats with the loop.',
     knobs: ['amount', 'rate', 'depthOct', 'baseHz'],
-    defaults: { amount: 0.6, rateQn: 1, shape: 'random', filter: 'lp', depthOct: 3, baseHz: 4000 },
+    defaults: { amount: 0.6, rateQn: 1, filter: 'lp', depthOct: 3, baseHz: 4000 },
   }),
   lab({
     type: 'breathe',
     label: 'Breathing Mix',
     blurb: 'Slow volume undulation across the targets, phase-spread for movement.',
     knobs: ['amount', 'rate', 'phaseSpread'],
-    defaults: { amount: 0.3, rateQn: 8, shape: 'sine', phaseSpread: true },
+    defaults: { amount: 0.3, rateQn: 8, phaseSpread: true },
   }),
 ];
 

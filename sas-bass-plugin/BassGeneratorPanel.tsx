@@ -49,6 +49,7 @@ import {
   ConfirmDialog,
   GroupCollapseChevron,
   useRegenerateGuard,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import { buildBassSystemPrompt } from './src/bass-system-prompt';
 import { generateBassline, BASS_MAX_TRACKS } from './src/bass-generation';
@@ -104,12 +105,13 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
   // Abort on surgery failure so the group is never left half-re-pointed with
   // the voice already gone.
   const handleVoiceDelete = (member: (typeof group.members)[number]): void => {
-    void (async () => {
+    void inOneEdit(ctx.services.host, async (edit) => {
       const scene = ctx.services.activeSceneId;
       try {
         if (scene) {
           await prepareVoiceRemoval({
             host: ctx.services.host,
+            edit,
             sceneId: scene,
             keyFor: ctx.services.trackDataKey,
             members: group.members.map((gm) => ({ dbId: gm.dbId, meta: gm.meta })),
@@ -127,8 +129,9 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
         [BASS_VOICE_META_KEY, 'prompt', 'soundHistory', 'role', 'groupUi'],
+        edit,
       );
-    })();
+    });
   };
 
   return (

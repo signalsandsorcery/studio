@@ -29,6 +29,7 @@ import {
   type GlyphOrbitAngles,
 } from './glyph-renderer';
 import {
+  areThreeGlyphsHeld,
   canUseThreeGlyphEngine,
   getThreeGlyphDataUrlCached,
   mountThreeGlyphInspector,
@@ -98,15 +99,17 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       setThreeDockUrl(immediate);
       return undefined;
     }
-    let cancelled = false;
-    void requestThreeGlyphDataUrl(displayedGlyph, 144).then((url) => {
-      if (!cancelled && url) {
+    if (areThreeGlyphsHeld()) { // not the glyph from before for as long as the sound plays
+      dockImageRef.current = null;
+      setThreeDockUrl(null);
+    }
+    const unwanted = new AbortController();
+    void requestThreeGlyphDataUrl(displayedGlyph, 144, unwanted.signal).then((url) => {
+      if (!unwanted.signal.aborted && url) {
         setThreeDockUrl(url);
       }
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => unwanted.abort();
   }, [useThree, displayedGlyph]);
 
   const dockCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -273,7 +276,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
 
   const paintStaticSnapshot = useCallback((): void => {
     paintDockCanvas(pulseRef.current);
-    if (inspectorOpen && !useThree) {
+    if (inspectorOpen && (!useThree || (inspectorYields && !threeDockUrl))) {
       renderLabGlyph3DInspector(inspectorCanvasRef.current, displayedGlyph, orbitRef.current, {
         isPlaying: isPlaying && !audioPriorityBlocked,
         progress: progressRef.current,
@@ -281,7 +284,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
         audioPulse: pulseRef.current,
       });
     }
-  }, [paintDockCanvas, inspectorOpen, useThree, displayedGlyph, isPlaying, audioPriorityBlocked]);
+  }, [paintDockCanvas, inspectorOpen, inspectorYields, threeDockUrl, useThree, displayedGlyph, isPlaying, audioPriorityBlocked]);
 
   useEffect(() => {
     paintStaticSnapshot();

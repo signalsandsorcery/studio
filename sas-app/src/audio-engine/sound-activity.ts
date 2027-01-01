@@ -79,6 +79,11 @@ export function noteSoundCallSent(method: string, params: Record<string, unknown
     quietAfterMs = Math.max(quietAfterMs, now + TEST_TONE_HOLD_MS);
     return;
   }
+  // A drawn note ends by itself, with no call that says so.
+  if (method === 'track.auditionNote') {
+    quietAfterMs = Math.max(quietAfterMs, now + SOUND_TAIL_MS);
+    return;
+  }
   const source = startedSource(method, params);
   if (source) live.add(source);
 }

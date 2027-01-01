@@ -238,6 +238,7 @@ export interface GeneratorPanelCore {
   deleteGroup(
     members: Array<{ engineId: string; dbId: string }>,
     cleanupKeySuffixes: string[],
+    edit?: PluginHost,
   ): Promise<void>;
 }
 
@@ -2096,8 +2097,8 @@ export function useGeneratorPanelCore({
     async (
       members: Array<{ engineId: string; dbId: string }>,
       cleanupKeySuffixes: string[],
+      edit: PluginHost = host.asOneUndoStep?.() ?? host, // one deletion is one Undo step
     ): Promise<void> => {
-      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       for (const { engineId } of members) generationStops.stop(engineId);
       for (const member of members) {
         try {
@@ -2105,6 +2106,7 @@ export function useGeneratorPanelCore({
         } catch {
           /* best effort */
         }
+        promptDrafts.forget(member.dbId);
         if (activeSceneId) {
           for (const suffix of cleanupKeySuffixes) {
             await edit.deleteSceneData(activeSceneId, trackDataKey(member.dbId, suffix)).catch(() => {});
@@ -2115,7 +2117,7 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.filter((t) => !gone.has(t.handle.id)));
       await loadTracks(true);
     },
-    [host, activeSceneId, loadTracks, generationStops],
+    [host, activeSceneId, loadTracks, generationStops, promptDrafts],
   );
 
   // --- Bundled per-track handlers (group render contexts + shell rows) -----

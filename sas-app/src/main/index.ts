@@ -1778,12 +1778,12 @@ async function prepareExit(restarting = false): Promise<boolean> {
         const { coreQuitDeps } = require('./services/core-project-session') as typeof import('./services/core-project-session');
         return coreQuitDeps().isCoreProject();
       },
-      closeCoreProject: async (): Promise<{ success: boolean; saved?: boolean; error?: string }> => {
+      closeCoreProject: async (): Promise<{ success: boolean; saved?: boolean; acknowledged?: true; error?: string }> => {
         const { coreQuitDeps } = await import('./services/core-project-session');
         const { getCurrentCoreProject } = await import('./services/core-project-state');
         const name = getCurrentCoreProject()?.name;
         const closed = await coreQuitDeps().closeCoreProject();
-        if (name !== undefined && closed.saved !== true && !withoutUnsaved) {
+        if (name !== undefined && closed.saved !== true && !closed.acknowledged && !withoutUnsaved) {
           try {
             const { noteQuitWithoutLastSave } = await import('./services/last-save-note');
             const { lastCoreProjectClose } = await import('./services/core-project-session');

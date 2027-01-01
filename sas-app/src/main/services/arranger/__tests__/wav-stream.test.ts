@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { CHUNK_FRAMES, WavReader, lastAudibleFrame, measureWav, nullTest, openWav, truncateWav } from '../wav-stream';
+import { CHUNK_FRAMES, WavReader, lastAudibleFrame, measureWav, nullTest, openWav, toPcm24, truncateWav } from '../wav-stream';
 import { writeWavFile } from './arranger-stem-fixtures';
 
 let dir: string;
@@ -140,5 +140,23 @@ describe('tail + truncation', () => {
     const before = fs.statSync(file).size;
     truncateWav(file, 500);
     expect(fs.statSync(file).size).toBe(before);
+  });
+});
+
+describe('toPcm24', () => {
+  it('writes every sample again within one step of 24 bits, over more than one part, and cuts what is too loud', async () => {
+    const sound = sine(CHUNK_FRAMES + 777, 440, 0.5);
+    sound[10] = 1.5; sound[11] = -1.5;
+    const file = write('stem.wav', sound, 'float32', true);
+    await toPcm24(file);
+    expect(openWav(file)).toMatchObject({ bitsPerSample: 24, float: false, channels: 2, sampleRate: SR, frames: CHUNK_FRAMES + 777, dataIsLast: true });
+    expect(nullTest([file], write('same.wav', sound.map((v) => Math.max(-1, Math.min(1, v)))), -130)).toMatchObject({ pass: true, mismatches: [] });
+    expect(fs.readdirSync(dir).sort()).toEqual(['same.wav', 'stem.wav']);
+  });
+
+  it('leaves the file as it was when it is stopped', async () => {
+    const file = write('stem.wav', sine(100, 440, 0.5)), before = fs.readFileSync(file);
+    await expect(toPcm24(file, AbortSignal.abort())).rejects.toThrow();
+    expect([fs.readFileSync(file).equals(before), fs.readdirSync(dir)]).toEqual([true, ['stem.wav']]);
   });
 });
