@@ -24,7 +24,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | A save that another program stops: the notice, until a save succeeds | `held-save.spec.ts` | the page says that the song is not saved yet | all |
 | A project that does not open | `failed-open.spec.ts` | the project that was open comes back | all |
 | Open Project with a pick inside a project, or the folder that holds only it | `open-from-inside.spec.ts` | a file or folder in it opens it | all |
-| A project in a cloud folder: Cancel, a copy on this computer, the copy made before | `cloud-folder-project.spec.ts` | is copied here and opened with one press | macOS, Linux, Windows |
+| A project in a cloud folder: Cancel, a copy on this computer, the copy made before | `cloud-folder-project.spec.ts` | is copied here and opened with one press | all |
 | A song of the Web (`.sasplay`) opens as a project | `web-song.spec.ts` | opens as a new project | all |
 | Undo and Redo, thirty edits | `undo-everything.spec.ts` | thirty mixed edits | all |
 | Undo and Redo of scenes | `edit-history.spec.ts` | scene edits undo and branch | all |
