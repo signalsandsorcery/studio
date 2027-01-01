@@ -33,6 +33,7 @@ import * as path from 'path';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 import { everySceneOnce, FakeCoreTransport, PAIR } from './fixtures/core-s522-fake-transport';
 import { IDS } from './fixtures/core-s3-transcripts';
+import { _resetAheadForTests, noteLayerSeconds } from '../core-arrangement-ahead';
 import { activeCoreDocument } from '../core-document-runtime';
 import { _resetCorePaneForTests, _setCorePaneBroadcastForTests } from '../core-arrangement-pane';
 import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, arrangementListing } from '../core-arrangement-doc';
@@ -41,6 +42,7 @@ import {
   _setCoreTransportEngineForTests,
   CORE_STEM_RECIPE,
   coreStemCounts,
+  cueCoreArrangement,
   layersNeedingStems,
   renderCoreStems,
   _resetCoreSessionStemsForTests,
@@ -132,6 +134,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  _resetAheadForTests();
   _setCoreExportMasteringForTests(null);
   _setCoreTransportEngineForTests(null);
   _setCoreArrangementListingForTests(null);
@@ -817,6 +820,56 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
       userMessage: 'There is nothing to repair: the tracks of this project cannot get out of step.',
     });
     setCurrentCoreProject(st);
+  });
+});
+
+describe('the next layer is asked for before the last is done', () => {
+  /** How many layers were with the engine at once. */
+  async function atOnce(pace: number | null): Promise<number> {
+    if (pace !== null) noteLayerSeconds(pace);
+    let [now, most] = [0, 0];
+    fake.afterRender = async (): Promise<void> => {
+      now += 1;
+      most = Math.max(most, now);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      now -= 1;
+    };
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    const cued = await cueCoreArrangement(ARR);
+    const layers = cued.ok ? layersNeedingStems(cued.data) : [];
+    expect(layers.length).toBeGreaterThan(2);
+    const seen: number[] = [];
+    const out = await renderCoreStems(layers, { projectId: d.state.id, onProgress: (done) => seen.push(done) });
+    expect(out.registered.length + out.failed.length).toBe(layers.length);
+    expect(seen).toEqual(layers.map((_, i) => i + 1));
+    return most;
+  }
+
+  it('while layers are short: two are with the engine, never more', async () => {
+    expect(await atOnce(0.1)).toBe(2);
+  });
+
+  it('who chooses the next layer can wait until those before it are in the song', async () => {
+    noteLayerSeconds(0.1);
+    let under = 0;
+    fake.afterRender = async (): Promise<void> => {
+      under += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      under -= 1;
+    };
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    const cued = await cueCoreArrangement(ARR);
+    const layers = cued.ok ? layersNeedingStems(cued.data) : [];
+    const seen: number[] = [];
+    await renderCoreStems(layers, { projectId: d.state.id, next: async (left, settled) => { await settled(); seen.push(under); return left[0] ?? null; } });
+    expect(seen).toEqual(layers.map(() => 0));
+  });
+
+  it('not with long ones, which would keep a jump waiting', async () => {
+    for (let i = 0; i < 8; i++) noteLayerSeconds(60);
+    expect(await atOnce(null)).toBe(1);
   });
 });
 

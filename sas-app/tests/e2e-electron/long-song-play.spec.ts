@@ -17,18 +17,22 @@ type Api = { electronAPI: {
   masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number }> };
 } };
 
-/** Presses Play and follows the song for so long, or to a place in it, or to its end: when it is first heard, what the page says, how loud it is where. */
+/** Presses Play and follows the song for so long (after a jump: from there), or to a place in it, or to its end: when it is first heard, what the page says, how loud it is where. */
 const playAndFollow = (page: Page, ms: number, { jump, to = Infinity }: { jump?: number; to?: number } = {}): Promise<Seen> => page.evaluate(async ({ time, jump, to }) => {
   const { arrangement, masterMonitor } = (window as unknown as Api).electronAPI;
   const seen: Seen = { sound: 0, words: [], levels: [] };
   const from = performance.now();
+  let until = from + time;
   document.querySelector<HTMLElement>('[data-testid="arrangement-play"]')!.click();
-  while (performance.now() - from < time) {
+  while (performance.now() < until) {
     const { leftDb, rightDb } = await masterMonitor.getLevels();
     const db = Math.max(leftDb, rightDb), at = (await arrangement.getPosition()).data;
     if (!seen.sound && db > -50) {
       seen.sound = performance.now() - from;
-      if (jump !== undefined) await arrangement.seek(jump);
+      if (jump !== undefined) {
+        await arrangement.seek(jump);
+        until = performance.now() + time;
+      }
     }
     if (at?.playing) seen.levels.push([at.positionSeconds, db]);
     if (at?.playing ? at.positionSeconds > to : seen.levels.length > 0) break;
