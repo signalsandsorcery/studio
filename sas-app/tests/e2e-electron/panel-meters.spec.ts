@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { allow, compose, master, panel, PARTS, play, tone, tool } from './tones';
+import { allow, compose, master, panel, PARTS, play, tone, tool, withoutOwnSounds } from './tones';
 
 /** What moves on the page while a scene plays, and stands still when it does not: each panel's level meter and the bar in the chords. */
 
@@ -35,10 +35,11 @@ test.describe('What moves while a scene plays, in a disposable desktop profile',
     for (let frame = 0; frame < 48_000 * 8; frame++) if (frame % 48_000 >= 24_000) pulse.writeInt16LE(0, 44 + frame * 2);
     writeFileSync(info.outputPath('pulse.wav'), pulse);
     // Without a library, or sounds of the musician's own, the drums and the instruments show how to get some instead.
+    await withoutOwnSounds(page);
     for (const [kind, role] of [['drums', 'Kick'], ['instruments', 'Bass']] as const) {
       const folder = info.outputPath(kind);
       mkdirSync(join(folder, role), { recursive: true });
-      writeFileSync(join(folder, role, 'own.wav'), tone(110 + Math.random(), 0.3, 1)); // a sound that is there already is not imported again
+      writeFileSync(join(folder, role, 'own.wav'), tone(110, 0.3, 1));
       const scan = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
       await tool(page, 'user_sample_import', { scanId: scan.scanId, packName: `Own ${kind}`, folderRoles: { [scan.groups[0]!.sourceFolder]: scan.groups[0]!.suggestedRole } });
     }

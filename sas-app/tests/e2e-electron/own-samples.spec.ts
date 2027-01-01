@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { apiReady, openPanel } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { panel, pitchOf, tone, tool } from './tones';
+import { panel, pitchOf, tone, tool, withoutOwnSounds } from './tones';
 
 /*
  * A musician's own folder of samples becomes a library, by hand: the panel's button, the folder, the review, Import.
@@ -49,7 +49,7 @@ test.describe('Own samples in a disposable desktop profile', () => {
     const before = await pitch(page, id);
 
     // The offer to import is there while one has no sounds of one's own: those of an earlier test go.
-    for (const { packId } of await packs(page)) await page.evaluate((id) => (window as unknown as App).electronAPI.invoke('user-samples:remove-pack', id), packId);
+    await withoutOwnSounds(page);
     await page.reload();
     await apiReady(page);
     await openPanel(page, 'instruments');

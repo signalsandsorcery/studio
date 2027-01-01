@@ -122,8 +122,15 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
   return out;
 }, seconds * 2000);
 
+/** The packs (of one kind) that earlier tests imported into this disposable profile go, so that a panel chooses from this test's sounds only. */
+export const withoutOwnSounds = (page: Page, only?: 'drums' | 'instruments'): Promise<void> => page.evaluate(async only => {
+  const { invoke } = (window as unknown as { electronAPI: { invoke(channel: string, ...args: unknown[]): Promise<{ packs?: { packId: string; kind: string }[] }> } }).electronAPI;
+  for (const { packId, kind } of (await invoke('user-samples:list-packs')).packs ?? []) if (!only || kind === only) await invoke('user-samples:remove-pack', packId);
+}, only);
+
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
+  await withoutOwnSounds(page, kind);
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
   const own = Math.random(); // less than a hertz: a file that is there already is not imported again
   mkdirSync(join(folder, role), { recursive: true });
