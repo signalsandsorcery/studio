@@ -30,3 +30,7 @@ export function compileFromLabGlyphRecipe(
   labGlyph: CompiledLabGlyph | Record<string, unknown>,
   index?: number
 ): Record<string, unknown>;
+
+export function normalizeRunepactV1Manifest(
+  manifest: Record<string, unknown>
+): Record<string, unknown>;
