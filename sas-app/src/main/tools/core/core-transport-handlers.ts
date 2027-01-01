@@ -49,7 +49,7 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
-import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, type CanonicalMinstrelTimeline } from '../../services/arranger/canonical-full-scenes';
+import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, type CanonicalMinstrelTimeline, type SceneGainsMap } from '../../services/arranger/canonical-full-scenes';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import type { ExportAudioFacts } from '../../services/arranger/export-audio-facts';
@@ -1601,7 +1601,7 @@ interface SongMixWish {
   /** Globally silent track IDs from the arrangement, if any. */
   silentTrackIds?: ReadonlySet<string>;
   /** Scene gain offsets from the arrangement document, if any. */
-  sceneGains?: Readonly<Record<string, number>>;
+  sceneGains?: SceneGainsMap;
   /** What the musician is told when an export renders already. */
   busy: string;
 }
@@ -1718,7 +1718,7 @@ export const renderCoreSongSound = (
   signal: AbortSignal,
   unsung?: ReadonlySet<string>,
   around?: ReadonlySet<string>,
-  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: Readonly<Record<string, number>> },
+  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
 ): Promise<[Int16Array, Int16Array]> =>
   withSongMix(
     t,
@@ -1745,7 +1745,7 @@ export const renderCoreSongFile = (
   bridges: SongBridges,
   say: SongSay,
   signal: AbortSignal,
-  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: Readonly<Record<string, number>> },
+  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
 ): Promise<Uint8Array<ArrayBuffer>> =>
   withSongMix(
     t,

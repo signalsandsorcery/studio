@@ -18,6 +18,7 @@ import {
   hasLinearArrangementShaping,
   renderCanonicalFullSceneWavs,
   resolveCanonicalMinstrelTimeline,
+  sceneGainDbOf,
 } from '../canonical-full-scenes';
 import { _setCoreTransportEngineForTests } from '../../core-arrangement-transport';
 import { coreScenes } from '../../core-document';
@@ -127,8 +128,15 @@ describe('canonical-full-scenes', () => {
           },
         },
       },
-      sceneGains: { [sAbMajor.id]: -6 },
+      sceneGains: {
+        [sFMinor.id]: { gainDb: 0, source: 'kick-match' },
+        [sAbMajor.id]: { gainDb: -6, source: 'kick-match' },
+      },
     } as unknown as ArrangementDoc;
+
+    expect(sceneGainDbOf({ gainDb: -10.3 } as never)).toBe(-10.3);
+    expect(sceneGainDbOf(-3)).toBe(-3);
+    expect(sceneGainDbOf(undefined)).toBe(0);
 
     expect(hasLinearArrangementShaping(target as never, linearTimeline, linearDoc)).toBe(true);
     const resolved = resolveCanonicalMinstrelTimeline(target as never, linearTimeline, linearDoc);

@@ -24,10 +24,22 @@ import { TAIL_CAP_SECONDS } from './arrangement-export-plan';
 import type { StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, WavReader } from './wav-stream';
 
+export type SceneGainEntry = number | { readonly gainDb?: number | null } | null | undefined;
+export type SceneGainsMap = Readonly<Record<string, SceneGainEntry>>;
+
+/** Extract a finite dB offset from an ArrangementDoc `sceneGains[sceneId]` entry (`{ gainDb: -10.3, ... }` or number). */
+export function sceneGainDbOf(entry: SceneGainEntry): number {
+  if (typeof entry === 'number') return Number.isFinite(entry) ? entry : 0;
+  if (entry && typeof entry === 'object' && typeof entry.gainDb === 'number' && Number.isFinite(entry.gainDb)) {
+    return entry.gainDb;
+  }
+  return 0;
+}
+
 export interface CanonicalMinstrelTimeline<T extends StempackTimelineInput = StempackTimelineInput> {
   timeline: T;
   fullSceneMode: boolean;
-  sceneGains: Readonly<Record<string, number>>;
+  sceneGains: SceneGainsMap;
 }
 
 /**
@@ -68,7 +80,7 @@ export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput
   baseTimeline: T,
   arrDoc: ArrangementDoc | null,
 ): CanonicalMinstrelTimeline<T> {
-  const sceneGains = (arrDoc?.sceneGains as Readonly<Record<string, number>> | undefined) ?? {};
+  const sceneGains = (arrDoc?.sceneGains as SceneGainsMap | undefined) ?? {};
   if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc)) {
     return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
   }
@@ -110,7 +122,7 @@ export interface RenderCanonicalScenesOptions {
   unsung?: ReadonlySet<string>;
   around?: ReadonlySet<string>;
   silentTrackIds?: ReadonlySet<string>;
-  sceneGains?: Readonly<Record<string, number>>;
+  sceneGains?: SceneGainsMap;
   tail: boolean;
   signal: AbortSignal;
   say(message: string, percent: number): void;
@@ -210,8 +222,10 @@ export async function renderCanonicalFullSceneWavs(
     const probe = new WavReader(d.outputPath);
     sampleRate = probe.info.sampleRate;
     probe.close();
-    const gainDb = (scene.levelDb ?? 0) + (opts.sceneGains?.[sceneId] ?? 0);
-    rendered.push({ sceneId, cacheWav: d.outputPath, startSec, gain: dbToLinear(gainDb) });
+    const levelDb = typeof scene.levelDb === 'number' && Number.isFinite(scene.levelDb) ? scene.levelDb : 0;
+    const gainDb = levelDb + sceneGainDbOf(opts.sceneGains?.[sceneId]);
+    const linearGain = dbToLinear(gainDb);
+    rendered.push({ sceneId, cacheWav: d.outputPath, startSec, gain: Number.isFinite(linearGain) ? linearGain : 1 });
   }
 
   if (!rendered.length) {
