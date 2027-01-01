@@ -4485,6 +4485,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneLevelsDisabled={sceneLevelState.support === 'no'}
                 sceneMeters={sceneMeters}
                 sceneGlyphs={sceneGlyphsById}
+                // A phone hides this section's header, and the button in it.
+                onAnchorMix={isMobileStageMode ? (): void => setIsAnchorMixOpen(true) : undefined}
+                anchorMixDisabled={freezingAll || freezingSceneId !== null || !effectiveSceneId}
               />
           )}
           {onOpenTransitions && project.scenes && project.scenes.length > 1 && (

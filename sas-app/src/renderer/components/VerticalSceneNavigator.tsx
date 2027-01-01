@@ -12,7 +12,7 @@
  */
 
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
-import { Boxes, Download, Loader2, Snowflake } from 'lucide-react';
+import { Anchor, Boxes, Download, Loader2, Snowflake } from 'lucide-react';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { Scene } from '../../music-engine/models/LoopProject';
 import { compileLabSceneGlyph, type CompiledLabGlyph } from '../glyphs/glyph-compiler';
@@ -105,6 +105,9 @@ interface VerticalSceneNavigatorProps {
   noSelectionText?: string;
   /** Whether to show the Add Scene button (default: true, hide on right deck) */
   showAddButton?: boolean;
+  /** Puts Anchor Mix beside Add Scene. */
+  onAnchorMix?: () => void;
+  anchorMixDisabled?: boolean;
   /** Global project tempo (BPM) for dual BPM display */
   projectTempo?: number;
   /** Scene ID where tracks are pending load (deferred during playback) */
@@ -238,6 +241,8 @@ export function VerticalSceneNavigator({
   headerLabel = 'Now Playing',
   noSelectionText = 'No scene playing',
   showAddButton = true,
+  onAnchorMix,
+  anchorMixDisabled = false,
   projectTempo,
   loadingSceneId = null,
   sceneLoopRanges,
@@ -953,6 +958,12 @@ export function VerticalSceneNavigator({
             </svg>
             <span>Add Scene</span>
           </button>
+          {onAnchorMix && (
+            <button type="button" data-testid={`${testIdPrefix}-anchor-mix-btn`} className="scene-picker-add-btn min-h-[36px] disabled:opacity-40" disabled={anchorMixDisabled} onClick={onAnchorMix} title="Anchor Mix: set a reference track to a target peak and move every fader with it">
+              <Anchor className="w-4 h-4" />
+              <span>Anchor Mix</span>
+            </button>
+          )}
         </div>
       )}
 
