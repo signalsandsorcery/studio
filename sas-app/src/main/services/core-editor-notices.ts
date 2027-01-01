@@ -10,6 +10,9 @@
  * `trackId` is the slot's owner (a track or a bus), `pluginId` the slot's uuid, `name` the plugin host's name for it
  * (else its identifier).
  *
+ * An effect of the master monitor chain is on no track and in no document: its `pluginEditorUnavailable` has `owner:
+ * "masterMonitor"` and no `trackId`. The chain outlives a project, so this is told after the project closed too.
+ *
  * Only two are told: `pluginEditorUnavailable` ("couldn't open its window") and `pluginEditorClosed {childDied}` ("the
  * plugin host restarted; reopen the window"), the windows of one restart in one toast. Every other close is the
  * user's or the app's own doing and says nothing (as with the C++ engine). D-418: the C++ engine sends neither (it
@@ -27,6 +30,11 @@ export const PLUGIN_EDITOR_UNAVAILABLE = 'pluginEditorUnavailable';
 
 /** The editor events the core session routes here. */
 export const EDITOR_EVENT_NAMES: ReadonlySet<string> = new Set([PLUGIN_EDITOR_CLOSED, PLUGIN_EDITOR_UNAVAILABLE]);
+
+/** An event of the master monitor chain, which belongs to no project. */
+export function isMasterMonitorEvent(params: Record<string, unknown>): boolean {
+  return params.owner === 'masterMonitor';
+}
 
 /** How long the windows of one plugin host restart are gathered into one toast. */
 export const CHILD_DIED_GATHER_MS = 250;
@@ -48,6 +56,10 @@ function capital(s: string): string {
  * first, then the event's own `name` and its owner track), `"Surge XT"`, or `a plugin`.
  */
 export function editorPluginPhrase(params: Record<string, unknown>, names: CoreNoticeNames | null): string {
+  if (isMasterMonitorEvent(params)) {
+    const name = str(params.name);
+    return `${name ? quoted(name) : 'an effect'} on the master output`;
+  }
   const slotId = str(params.pluginId);
   const ownerId = str(params.trackId);
   const s = slotId && names ? names.slot(slotId) : null;

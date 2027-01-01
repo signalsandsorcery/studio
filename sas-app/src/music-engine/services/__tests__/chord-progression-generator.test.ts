@@ -280,12 +280,9 @@ describe('Chord Progression Generator', () => {
       expect(hasSeventhChords).toBe(true);
     });
 
-    // S-871 (jest-zero review LOW-3): one seed checked one draw. Over 300 fixed seeds the functional-harmony engine
-    // (generateProgressionRomans, style 'jazz') draws plain triads for seed 199 (vi-IV-ii-V: A:min F:maj D:min G:maj):
-    // the old 7/3000 flake is a real generator edge, reported to mgmt and not fixed here. This pins the known seed, so
-    // the edge stays reproducible; a fix (or a new triad draw) changes the list and this test says so.
-    const KNOWN_JAZZ_TRIAD_SEEDS = [199];
-    test('jazz: over 300 fixed seeds, only the known seed draws no seventh chord', () => {
+    // Seventh-heavy styles such as jazz must never draw a progression made purely of plain triads across deterministic seeds.
+    const KNOWN_JAZZ_TRIAD_SEEDS: number[] = [];
+    test('jazz: over 300 fixed seeds, every progression includes at least one seventh chord', () => {
       const without: number[] = [];
       for (let seed = 1; seed <= 300; seed++) {
         (Math.random as jest.Mock).mockImplementation(seededRandom(seed));
