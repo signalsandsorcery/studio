@@ -1,5 +1,5 @@
 /**
- * D-1105 & D-1106 / S-1389 & S-1390 — Android Chrome (Pixel 7, 412x915 touch + 360x800) & Web Lab regressions:
+ * Android Chrome (Pixel 7, 412x915 touch + 360x800) & Web Lab regressions:
  *  1. 8-bar Scene A -> queued Scene B progress bar & bar highlight sync (Bar 7 stays 7/8, never wraps to Bar 1;
  *     Scene B Bar 1 highlights 1/8 immediately on handover, never lagging until Bar 2).
  *  2. Mobile scene freeze -> immediate audible playback under touch gesture (`loudest > -40 dB`).
@@ -19,7 +19,7 @@ import { transition } from './helpers/pretended-services';
 
 const PIXEL_7 = devices['Pixel 7'];
 
-test.describe('Android Chrome (Pixel 7) Web Lab regressions (D-1105 / D-1106 / S-1389 / S-1390 / S-1392) @mobile @web', () => {
+test.describe('Android Chrome (Pixel 7) Web Lab regressions @mobile @web', () => {
   test('dead-centered Play button, bottom-left Transitions button, live bright Master meter, post-freeze touch playback, 8-bar queued handover progress, and mobile Transitions generation', async ({
     browser,
     webLabUrl,
@@ -39,12 +39,12 @@ test.describe('Android Chrome (Pixel 7) Web Lab regressions (D-1105 / D-1106 / S
     await page.route(/\/v1\//, async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/v1/lyria/transitions') {
-        const parsed = transition(route.request().postDataBuffer()!);
+        const parsed = transition(route.request());
         const reqObj = parsed.request as { gapFrames: [number, number] };
         const [g0, g1] = reqObj.gapFrames;
         const silentGap = parsed.context.subarray(g0 * 4, g1 * 4).every((b) => b === 0);
         capturedTransitions.push({
-          request: parsed.request as Record<string, unknown>,
+          request: { ...parsed.request },
           contextLen: parsed.context.length,
           silentGap,
         });

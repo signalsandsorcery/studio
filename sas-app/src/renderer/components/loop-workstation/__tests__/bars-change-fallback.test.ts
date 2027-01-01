@@ -1,7 +1,7 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyLocalBarsChange, shouldFallbackToLocalBars } from '../bars-change-fallback';
+import { applyLocalBarsChange, chordsFillScene, shouldFallbackToLocalBars, withChordAt } from '../bars-change-fallback';
 
 describe('bars-change-fallback (signed-out browser mode local bars resize)', () => {
   const browserShim = { __isBrowserShim: true };
@@ -72,5 +72,26 @@ describe('bars-change-fallback (signed-out browser mode local bars resize)', () 
     const src = fs.readFileSync(lwPath, 'utf8');
     expect(src).toContain('shouldFallbackToLocalBars(window.electronAPI');
     expect(src).toContain('await applyLocalBarsChange(');
+  });
+});
+
+describe('chordsFillScene', () => {
+  it.each<[string | null | undefined, number]>([['4/4', 4], [null, 4], [undefined, 4], ['3/4', 3], ['6/8', 6]])('in %s a bar has %i chords, and one too few or too many is refused', (meter, inBar) => {
+    for (const bars of [2, 4, 8, 16]) {
+      expect(chordsFillScene(Array(bars * inBar).fill('C:maj'), bars, meter)).toBe(true);
+      expect(chordsFillScene(Array(bars * inBar - 1).fill('C:maj'), bars, meter)).toBe(false);
+      expect(chordsFillScene(Array(bars * inBar + 1).fill('C:maj'), bars, meter)).toBe(false);
+    }
+  });
+});
+
+describe('withChordAt', () => {
+  it.each<[string | null, number]>([['4/4', 4], [null, 4], ['3/4', 3], ['6/8', 6]])('in %s, where a bar has %i beats, only the beat that was pressed gets the chord', (meter, inBar) => {
+    const chords = Array.from({ length: 4 * inBar }, (_, i) => `was ${i}`);
+    for (const beat of [0, inBar - 1]) {
+      const changed = withChordAt(chords, 1, 'C:maj', meter, [beat, beat + 1]);
+      expect(changed.flatMap((chord, i) => (chord === chords[i] ? [] : [i]))).toEqual([inBar + beat]);
+    }
+    expect(withChordAt(chords, 3, 'C:maj', meter).flatMap((chord, i) => (chord === 'C:maj' ? [i] : []))).toEqual(Array.from({ length: inBar }, (_, i) => 3 * inBar + i));
   });
 });

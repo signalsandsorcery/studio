@@ -28,9 +28,19 @@ const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined>
 
 /** Reads as a token of the account, for a day. */
 const signedIn = `x.${Buffer.from(JSON.stringify({ sub: 'ann', exp: Math.floor(Date.now() / 1000) + 86_400 })).toString('base64url')}.y`;
+const PROGRESSION = ['i', 'iv', 'VI', 'V7', 'i', 'iv', 'VII', 'V7'];
+/** What the model answers: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. */
+function modelAnswer(asked: string, turn: number): object {
+  const bars = /EXACTLY (\d+) (?:bar-cells|chords)/.exec(asked)?.[1];
+  if (!bars) throw new Error(`the model was asked something else: ${asked.slice(0, 300)}`);
+  const content = JSON.stringify({ reasoning: 'as described', genre: 'bossa', key: 'Bb minor', bpm: 97, progression: Array.from({ length: Number(bars) }, (_, bar) => PROGRESSION[(bar + turn) % 8]).join(' | ') });
+  return { id: `answer-${turn}`, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 },
+    usage_info: { tier: 'free', tier_display_name: 'Free', daily_used: 200, daily_limit: 100_000, daily_remaining: 99_800, monthly_used: 200, monthly_limit: 1_000_000, monthly_remaining: 999_800, daily_requests: 1, monthly_requests: 1 } };
+}
 
 /** Starts it, signs the app in, and sends there whatever the app asks of the world outside this computer. */
 export async function accountService(app: ElectronApplication): Promise<AccountService> {
+  let turn = 0;
   let once: { status: number; json: object } | undefined, held: Promise<void> | undefined;
   const service: Omit<AccountService, 'close'> = {
     transitions: [], songs: new Map(), refused: [],
@@ -54,6 +64,7 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       service.transitions.push({ request, context });
       return { status: 200, json };
     }
+    if (pathname === '/v1/gemini/chat/completions') return { status: 200, json: modelAnswer(String(body), turn++) };
     if (!pathname.startsWith('/v1/songs')) return { status: 404, json: {} };
     if (message.method === 'POST') {
       checkSongRequest(headers, body);

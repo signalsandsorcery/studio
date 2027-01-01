@@ -5,7 +5,8 @@
  * step the owning panel's routed host method (recorded): dsl_shuffle_preset → shufflePreset (the previous name read
  * from the panel's data), dsl_set_preset → (loadSynthPlugin when the track has no instrument) setPluginState then the
  * name into the panel's data; another instrument is refused; dsl_list_presets runs as it is. The legacy replies, one
- * plan group per call; never the music DB, the sound history or the legacy engine (D-452, D-488).
+ * plan group per call; never the music DB or the legacy engine. The track's own sound history gets the
+ * new sound, so that the panel names it and dsl_sound_restore can go back.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import * as fs from 'fs';
@@ -168,6 +169,9 @@ function registerTools(): void {
 
 const run = (name: string, params: Json = {}): Promise<OperationResult> => registry.execute(name, params, { provenance: 'agent' });
 
+/** The steps without the reads for the sound history: what the track is asked, and what it had before. */
+const steps = () => mockHost.calls.filter((c) => c.method !== 'getTrackPlugins' && c.method !== 'getRawPluginState' && !String(c.args[1]).endsWith(':soundHistory'));
+
 async function job(r: OperationResult): Promise<OperationResult> {
   const jobId = (r.changes as { jobId?: string } | undefined)?.jobId;
   if (!jobId) throw new Error(`no job: ${JSON.stringify(r)}`);
@@ -224,7 +228,7 @@ describe('dsl_shuffle_preset', () => {
       message: 'Shuffled preset on "Synth Lead" → Glass (leads-mid)',
       changes: { track: 'Synth Lead', trackId: IDS.lead, presetName: 'Glass', presetCategory: 'leads-mid', previousPresetName: 'Old Lead' },
     });
-    expect(mockHost.calls.map((c) => [c.pluginId, c.method, ...c.args])).toEqual([
+    expect(steps().map((c) => [c.pluginId, c.method, ...c.args])).toEqual([
       [SYNTH, 'getSceneData', IDS.verse, `track:${IDS.lead}:presetName`],
       [SYNTH, 'shufflePreset', IDS.lead, ['Old Lead']],
     ]);
@@ -252,7 +256,7 @@ describe('dsl_set_preset', () => {
       message: 'Set preset on "Synth Lead" → Glass (Keys)',
       changes: { track: 'Synth Lead', trackId: IDS.lead, presetName: 'Glass', presetCategory: 'Keys' },
     });
-    expect(mockHost.calls.map((c) => [c.method, ...c.args])).toEqual([
+    expect(steps().map((c) => [c.method, ...c.args])).toEqual([
       ['getSceneData', IDS.verse, `track:${IDS.lead}:presetName`],
       ['setRawPluginState', IDS.lead, 0, 'STATE-GLASS'],
       ['setSceneData', IDS.verse, `track:${IDS.lead}:presetName`, 'Glass'],
@@ -266,10 +270,10 @@ describe('dsl_set_preset', () => {
     mockInstrument[IDS.lead] = { kind: 'none' };
     const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Warm Lead' }));
     expect(r.success).toBe(true);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
+    expect(steps().map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
     expect(mockHost.calls[1].args).toEqual([IDS.lead, 'Simulacrum']);
     // the four host writes (load, state, name, category) are ONE plan group: one undo step (red team B3 NIT)
-    const writes = mockHost.calls.map((c, i) => [c.method, mockHost.groups[i]] as const).filter(([m]) => m !== 'getSceneData');
+    const writes = mockHost.calls.map((c, i) => [c.method, mockHost.groups[i]] as const).filter(([m]) => !m.startsWith('get'));
     expect(writes.map(([m]) => m)).toEqual(['loadSynthPlugin', 'setRawPluginState', 'setSceneData', 'setSceneData']);
     expect(writes[0][1]).toMatch(/^plan:/);
     expect(new Set(writes.map(([, g]) => g)).size).toBe(1);
@@ -279,7 +283,7 @@ describe('dsl_set_preset', () => {
     const o = await job(await run('dsl_set_preset', { track: IDS.bass, preset: 'Glass' }));
     expect(o.success).toBe(false);
     expect(String(o.message)).toMatch(/plays "TAL-BassLine-101".*nothing was changed/);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData']);
+    expect(steps().map((c) => c.method)).toEqual(['getSceneData']);
   });
 
   it('Simulacrum loaded but its state refused: the reply says the load happened (red team B3 NIT)', async () => {
@@ -287,7 +291,7 @@ describe('dsl_set_preset', () => {
     mockHost.answer = (m) => (m === 'setRawPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state.') : null);
     const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
     expect(String(r.message)).toMatch(/Simulacrum was loaded on "Synth Lead"; its preset was not applied: .*could not read this state\.$/);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState']);
+    expect(steps().map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setRawPluginState']);
   });
 
   it("the legacy selection replies: not found (with the list pointer), ambiguous (the options), an engine refusal", async () => {
@@ -302,6 +306,42 @@ describe('dsl_set_preset', () => {
     mockHost.answer = (m) => (m === 'setRawPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state') : null);
     const bad = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
     expect(String(bad.message)).toMatch(/Simulacrum rejected the preset state for "Synth Lead": .*could not read/);
-    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'setRawPluginState']);
+    expect(steps().map((c) => c.method)).toEqual(['getSceneData', 'setRawPluginState']);
+  });
+});
+
+describe("the track's sound history", () => {
+  const plugins = [{ index: 0, name: 'Simulacrum', type: 'Internal', role: 'instrument', instrumentId: 'internal:simulacrum' }];
+  const sound = (state: string) => ({ state, stateType: 'raw', instrumentId: 'internal:simulacrum' });
+  const key = `track:${IDS.lead}:soundHistory`;
+  /** A track that plays `state` and keeps what the panel's data is given. */
+  const track = (state: string): Record<string, unknown> => {
+    const data: Record<string, unknown> = { [`track:${IDS.lead}:presetName`]: 'Old Lead' };
+    mockHost.answer = (m, args) => {
+      if (m === 'getTrackPlugins') return plugins;
+      if (m === 'getRawPluginState') return state;
+      if (m === 'getSceneData') return data[String(args[1])] ?? null;
+      if (m === 'setSceneData') data[String(args[1])] = args[2];
+      if (m === 'setRawPluginState') state = String(args[2]);
+      if (m === 'shufflePreset') { state = 'STATE-DICE'; return { presetName: 'Dice', presetCategory: 'Keys' }; }
+      return undefined;
+    };
+    return data;
+  };
+
+  it('gets the sound a command sets, after the one before it, in the command\'s one plan group', async () => {
+    const data = track('STATE-OLD');
+    await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'glass' }));
+    expect(data[key]).toEqual({ entries: [{ descriptor: sound('STATE-OLD'), label: 'Old Lead' }, { descriptor: sound('STATE-GLASS'), label: 'Glass' }], cursor: 1 });
+    expect(new Set(mockHost.groups).size).toBe(1);
+    await job(await run('dsl_shuffle_preset', { track: IDS.lead }));
+    expect(data[key]).toMatchObject({ entries: [{ label: 'Old Lead' }, { label: 'Glass' }, { descriptor: sound('STATE-DICE'), label: 'Dice' }], cursor: 2 });
+  });
+
+  it('a history that cannot be read is left alone, and the sound is still set', async () => {
+    const data = track('STATE-OLD'), answer = mockHost.answer;
+    mockHost.answer = (m, args) => (m === 'getSceneData' && args[1] === key ? new PluginError('ENGINE_ERROR', 'not now') : answer(m, args));
+    expect((await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'glass' }))).success).toBe(true);
+    expect(data).not.toHaveProperty([key]);
   });
 });

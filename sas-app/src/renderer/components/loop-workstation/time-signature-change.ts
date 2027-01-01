@@ -14,8 +14,8 @@
  * telling the user to re-enter a description.
  */
 
-import { tryParseTimeSignature } from '../../../shared/utils/time-signature';
 import type { Key } from '../../../music-engine/models/LoopProject';
+import { chordsFillScene } from './bars-change-fallback';
 import { CHOOSE_A_SCENE } from '../../hooks/useChosenScene';
 
 /** The slice of the active Scene the flow reads (schema: models/LoopProject). */
@@ -201,16 +201,15 @@ export async function runTimeSignatureChange(
     // meter; trust it regardless so renderer state never disagrees with the
     // grid it stores.
     const effectiveMeter = genResult.effectiveTimeSignature ?? appliedMeter;
-    const slotsPerBar = tryParseTimeSignature(effectiveMeter)?.slotsPerBar ?? 4;
 
     // Hard guard: never persist a progression that doesn't cover the scene
     // (bars × slotsPerBar dense grid). The service sizes to exactly that, so
     // a mismatch means an upstream regression — fail loudly with the chords
     // left cleared rather than saving a mis-shaped grid.
-    if (genResult.chords.length !== bars * slotsPerBar) {
+    if (!chordsFillScene(genResult.chords, bars, effectiveMeter)) {
       console.error(
         `[LoopWorkstation] Meter-change regen returned ${genResult.chords.length} slot-chords, ` +
-          `expected ${bars * slotsPerBar} for ${bars} bars of ${effectiveMeter} — refusing to apply`
+          `which do not fill ${bars} bars of ${effectiveMeter} — refusing to apply`
       );
       window.toast?.error(
         'Chord Regen Failed',

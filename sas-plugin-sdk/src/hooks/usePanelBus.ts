@@ -39,6 +39,9 @@ import type {
 } from '../types/plugin-sdk.types';
 import { createRecoveringRead, type RecoveringRead } from './recovering-read';
 
+/** What a write of the duck carries: always all of it. */
+type Duck = Pick<PanelBusSidechainState, 'amount' | 'presetId' | 'source' | 'length'>;
+
 /** A recovering reader bound to the scene it was created for. */
 interface SceneReader {
   sceneId: string;
@@ -196,6 +199,9 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
   const sidechainReaderRef = useRef<SceneReader | null>(null);
   const motionReaderRef = useRef<SceneReader | null>(null);
   const sidechainDebounceRef = useRef<StoreSoon | null>(null);
+  // The duck is written as a whole. What was chosen and is not confirmed yet stands here, one record per scene: a second
+  // choice made before the first is confirmed goes out with it, and what is read meanwhile does not take it back.
+  const duckRef = useRef<{ wanted: Duck | null }>({ wanted: null });
   const motionDebounceRef = useRef<StoreSoon | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -242,6 +248,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     setFxPickerOpen(false);
     setSidechain(null);
     setMotion(null);
+    const duck: { wanted: Duck | null } = { wanted: null };
+    duckRef.current = duck;
     if (!activeSceneId) return;
     const sceneId = activeSceneId;
 
@@ -283,7 +291,7 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
         sidechainReaderRef,
         'sidechain',
         () => host.getPanelBusSidechain!(sceneId),
-        setSidechain
+        (read) => setSidechain(duck.wanted ? { ...read, ...duck.wanted, engaged: true } : read)
       );
     }
     if (motionSupported && host.getPanelBusMotion) {
@@ -466,6 +474,35 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     [activeSceneId, reload]
   );
 
+  /** One choice about the duck: shown at once, and written together with those that are not confirmed yet. `soon`: a slider still moving. */
+  const setDuck = (change: Partial<Duck>, soon = false): void => {
+    if (!sidechainSupported || !activeSceneId || !host.setPanelBusSidechain) return;
+    const duck = duckRef.current;
+    const { amount, presetId, source, length } = duck.wanted ?? sidechain ?? {
+      amount: 0,
+      presetId: 'classic' as const,
+      source: undefined,
+      length: undefined,
+    };
+    const wanted: Duck = { amount, presetId, source: source ?? 'kicks', length: length ?? 'preset', ...change };
+    duck.wanted = wanted;
+    setSidechain((prev) => ({ kickTrackCount: 0, kickOnsetCount: 0, ...prev, ...wanted, engaged: true }));
+    const write = async (): Promise<void> => {
+      sidechainDebounceRef.current = null;
+      try {
+        await host.setPanelBusSidechain!(activeSceneId, wanted.amount, wanted.presetId, wanted.source, wanted.length);
+      } catch {
+        // surfaced by the host layer; reload below converges
+      }
+      if (duck.wanted === wanted) duck.wanted = null;
+      await reloadSidechain();
+    };
+    // A slider's amount that still waits is part of `wanted`.
+    sidechainDebounceRef.current?.drop();
+    if (soon) sidechainDebounceRef.current = storeSoon(() => void write(), 150);
+    else void write();
+  };
+
   return {
     supported,
     bus,
@@ -524,84 +561,10 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     },
     sidechain,
     sidechainSupported,
-    onSidechainAmountChange: (amount: number) => {
-      if (!sidechainSupported || !activeSceneId || !host.setPanelBusSidechain) return;
-      const clamped = Math.max(0, Math.min(1, amount));
-      const presetId = sidechain?.presetId ?? 'classic';
-      const source = sidechain?.source ?? 'kicks';
-      const length = sidechain?.length ?? 'preset';
-      // Local echo so the knob tracks the drag; the host write debounces.
-      setSidechain((prev) =>
-        prev
-          ? { ...prev, amount: clamped, engaged: true }
-          : {
-              engaged: true,
-              amount: clamped,
-              presetId,
-              source,
-              length,
-              kickTrackCount: 0,
-              kickOnsetCount: 0,
-            }
-      );
-      sidechainDebounceRef.current?.drop();
-      sidechainDebounceRef.current = storeSoon(() => {
-        sidechainDebounceRef.current = null;
-        void (async () => {
-          try {
-            await host.setPanelBusSidechain!(activeSceneId, clamped, presetId, source, length);
-          } catch {
-            // surfaced by the host layer; reload below converges
-          }
-          await reloadSidechain();
-        })();
-      }, 150);
-    },
-    onSidechainPresetChange: (presetId: PanelBusSidechainState['presetId']) => {
-      if (!sidechainSupported || !activeSceneId || !host.setPanelBusSidechain) return;
-      const amount = sidechain?.amount ?? 0;
-      const source = sidechain?.source ?? 'kicks';
-      const length = sidechain?.length ?? 'preset';
-      setSidechain((prev) => (prev ? { ...prev, presetId, engaged: true } : prev));
-      void (async () => {
-        try {
-          await host.setPanelBusSidechain!(activeSceneId, amount, presetId, source, length);
-        } catch {
-          // surfaced by the host layer; reload below converges
-        }
-        await reloadSidechain();
-      })();
-    },
-    onSidechainSourceChange: (source: PanelBusSidechainState['source']) => {
-      if (!sidechainSupported || !activeSceneId || !host.setPanelBusSidechain) return;
-      const amount = sidechain?.amount ?? 0;
-      const presetId = sidechain?.presetId ?? 'classic';
-      const length = sidechain?.length ?? 'preset';
-      setSidechain((prev) => (prev ? { ...prev, source, engaged: true } : prev));
-      void (async () => {
-        try {
-          await host.setPanelBusSidechain!(activeSceneId, amount, presetId, source, length);
-        } catch {
-          // surfaced by the host layer; reload below converges
-        }
-        await reloadSidechain();
-      })();
-    },
-    onSidechainLengthChange: (length: PanelBusSidechainState['length']) => {
-      if (!sidechainSupported || !activeSceneId || !host.setPanelBusSidechain) return;
-      const amount = sidechain?.amount ?? 0;
-      const presetId = sidechain?.presetId ?? 'classic';
-      const source = sidechain?.source ?? 'kicks';
-      setSidechain((prev) => (prev ? { ...prev, length, engaged: true } : prev));
-      void (async () => {
-        try {
-          await host.setPanelBusSidechain!(activeSceneId, amount, presetId, source, length);
-        } catch {
-          // surfaced by the host layer; reload below converges
-        }
-        await reloadSidechain();
-      })();
-    },
+    onSidechainAmountChange: (amount: number) => setDuck({ amount: Math.max(0, Math.min(1, amount)) }, true),
+    onSidechainPresetChange: (presetId: PanelBusSidechainState['presetId']) => setDuck({ presetId }),
+    onSidechainSourceChange: (source: PanelBusSidechainState['source']) => setDuck({ source }),
+    onSidechainLengthChange: (length: PanelBusSidechainState['length']) => setDuck({ length }),
     motion,
     motionSupported,
     onMotionAmountChange: (amount: number) => {

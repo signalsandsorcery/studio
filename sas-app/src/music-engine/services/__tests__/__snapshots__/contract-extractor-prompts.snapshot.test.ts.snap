@@ -13,7 +13,7 @@ RESPOND WITH VALID JSON in this exact format:
 }
 
 VALID KEYS (you MUST use one of these exactly):
-C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, G# minor, D minor, G minor, C minor, F minor, Bb minor, Eb minor
 
 PROGRESSION FORMAT & LENGTH — CRITICAL:
 - The scene is 4 bars long. Write EXACTLY 4 bar-cells separated by " | " — one cell per bar. Count the cells before responding: 4 cells, 3 pipe separators.
@@ -78,7 +78,7 @@ RESPOND WITH VALID JSON in this exact format:
 }
 
 VALID KEYS (you MUST use one of these exactly):
-C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, G# minor, D minor, G minor, C minor, F minor, Bb minor, Eb minor
 
 PROGRESSION FORMAT & LENGTH — CRITICAL:
 - The scene is 8 bars long. Write EXACTLY 8 bar-cells separated by " | " — one cell per bar. Count the cells before responding: 8 cells, 7 pipe separators.
@@ -151,7 +151,7 @@ RESPOND WITH VALID JSON in this exact format:
 }
 
 VALID KEYS (you MUST use one of these exactly):
-C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, G# minor, D minor, G minor, C minor, F minor, Bb minor, Eb minor
 
 PROGRESSION LENGTH — CRITICAL:
 - The scene is 4 bars long. Compose EXACTLY 4 chords: ONE CHORD PER BAR.

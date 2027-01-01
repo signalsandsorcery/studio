@@ -52,6 +52,31 @@ describe('the Transitions tab', () => {
     expect(screen.getByTestId('transitions-not-in-song').textContent).toContain('Outro');
   });
 
+  it('marks a transition whose scene changes while the tab is open, once for many changes, and keeps the list when it cannot be read', async () => {
+    let edited: () => void = () => undefined;
+    const events = { onDomainEvent: (_: string, callback: () => void) => { edited = callback; return () => undefined; } };
+    (window as unknown as { electronAPI?: object }).electronAPI = { events };
+    jest.useFakeTimers();
+    try {
+      await open();
+      expect(screen.getAllByTestId('transition-changed')).toHaveLength(1);
+      list = { ...list, pairs: list.pairs.map((one) => ({ ...one, made: one.made.map((made) => ({ ...made, changed: true as const })) })) };
+      const before = api.list.mock.calls.length;
+      for (let i = 0; i < 20; i += 1) edited();
+      await act(async () => { jest.advanceTimersByTime(300); });
+      expect(api.list.mock.calls.length - before).toBe(1);
+      expect(screen.getAllByTestId('transition-changed')).toHaveLength(2);
+      api.list.mockResolvedValueOnce({ ok: false, error: 'no' } as never);
+      edited();
+      await act(async () => { jest.advanceTimersByTime(300); });
+      expect(screen.getAllByTestId('transition-pair')).toHaveLength(3);
+      expect(screen.queryByTestId('transition-problem')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+      delete (window as unknown as { electronAPI?: object }).electronAPI;
+    }
+  });
+
   it('makes what is missing only after it has said how many of the day that uses', async () => {
     list.pairs.push(pair('c>a'));
     await open();
