@@ -55,6 +55,7 @@ import {
   type CoreBindingInfo,
   type CoreProjectSessionDeps,
   type CoreSessionToast,
+  localCopiesOf,
 } from '../core-project-session';
 import { heldByAnotherProgram } from './fixtures/held-file';
 import { currentBindingRevision, updateCurrentCoreProject, setCurrentCoreProject, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpenOrOpening } from '../core-project-state';
@@ -434,6 +435,28 @@ describe('B2: nothing closes until the checks pass', () => {
     h = harness([]);
     expect(await openCoreProject({ kind: 'core', path: cloud })).toMatchObject({ success: false, errorCode: 'PROJECT_CLOUD_SYNCED' });
     expect(h.calls).toEqual([]);
+  });
+
+  it('the copies of a cloud project on this computer: the one that says it was copied from it and the one with its id, the last used first', async () => {
+    const cloud = path.join(scratch, 'home', 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Beat.sasproject');
+    writePackage(cloud, 'u-c', 'Beat');
+    h = harness([]);
+    const add = (name: string, id: string, day: number, from?: string): string => {
+      const [, real] = pkg(name, id);
+      if (from) {
+        const file = path.join(real, 'manifest.json');
+        fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')) as object, copiedFrom: from }));
+      }
+      h.library.recordOpened(real, { uuid: id, name, tempo: 120 }, `2027-03-0${day}T00:00:00.000Z`);
+      return real;
+    };
+    const same = add('Same.sasproject', 'u-c', 1);
+    const copied = add('Copied.sasproject', 'u-new', 3, 'u-c');
+    add('Other.sasproject', 'u-o', 4, 'u-x');
+    const gone = add('Gone.sasproject', 'u-c', 5);
+    fs.rmSync(gone, { recursive: true });
+    h.library.recordOpened(cloud, { uuid: 'u-c', name: 'Beat', tempo: 120 }, '2027-03-06T00:00:00.000Z');
+    expect((await localCopiesOf(cloud, 'u-c')).map((c) => c.path)).toEqual([copied, same]);
   });
 
   it('~/Documents with iCloud Desktop & Documents on is refused', async () => {

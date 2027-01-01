@@ -297,15 +297,29 @@ OUTPUTS: success → { changes: { projectId, projectPath, dropped? } }.`,
  * S-704: `project_open` of a `.sasproject` package (an absolute path), exactly as the project:open IPC opens one:
  * `switchToProjectById('core:<path>')` in ONE `open-file` transition.
  */
-async function openCorePackage(sourcePath: string, discardUnsaved: boolean): Promise<OperationResult> {
+async function openCorePackage(sourcePath: string, discardUnsaved: boolean, copyToLocal: boolean): Promise<OperationResult> {
   const { coreProjectId } = await import('../../shared/types/project-ref');
   const { switchToProjectById } = await import('../services/project-switch-service');
   const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
   const { getCurrentCoreProject } = await import('../services/core-project-state');
   const { openNoticeBanners, modeBanner } = await import('../services/core-project-notices');
   const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
-    const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false, discardUnsaved });
+    let opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false, discardUnsaved });
+    const inCloud = !opened.success && opened.errorCode === 'PROJECT_CLOUD_SYNCED';
+    if (inCloud && copyToLocal) opened = await (await import('../services/cloud-project')).copyProjectHereAndOpen(sourcePath, { emitSwitchedEvent: false, discardUnsaved });
     if (isUnsavedRefusal(opened.errorCode)) return unsavedRefusal('project_open', opened.error);
+    if (inCloud && !copyToLocal) {
+      const { localCopies } = await (await import('../services/cloud-project')).cloudProjectFacts(sourcePath);
+      const reason = `${localCopies.length > 0 ? `A copy is on this computer already: open ${localCopies[0].path} to go on with it. ` : ''}Pass copyToLocal: true to copy the project into the folder for new projects and open the copy; the project in the cloud folder is not changed.`;
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${opened.error ?? 'the project is in a cloud-synced folder'} ${reason}`,
+        error: 'project_cloud_synced',
+        remediation: mkRemediation('unsupported_value', { reason, retryable: false }),
+        changes: { warnings: [], localCopies },
+      };
+    }
     if (!opened.success) {
       return {
         success: false,
@@ -327,7 +341,7 @@ async function openCorePackage(sourcePath: string, discardUnsaved: boolean): Pro
       success: true,
       action: 'project_open',
       message: [`Project '${now?.name ?? sourcePath}' opened.${droppedWords(opened.dropped)}`, ...warnings].join(' '),
-      changes: { projectId, projectName: now?.name ?? null, kind: 'core', outcome: 'switched', warnings, ...droppedFields(opened.dropped) },
+      changes: { projectId, projectName: now?.name ?? null, kind: 'core', outcome: inCloud ? 'copied' : 'switched', ...(inCloud ? { path: opened.projectPath } : {}), warnings, ...droppedFields(opened.dropped) },
       events: [makeDomainEvent('project:switched', { projectId })],
     };
   });
@@ -413,12 +427,15 @@ A .sasplay song file saved by Web Lab opens as a NEW project (outcome 'imported'
 
 A .zip file made by project_export (Song.sasproject.zip) is unpacked into the folder for new projects and opens as a NEW project (outcome 'imported'; the file is not changed and no project is replaced).
 
-INPUTS: path (string, required; supports ~); discardUnsaved (optional).
-OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), project_file (a .zip that is no whole project), not_a_project (any other path), file_not_found.`,
+A project in a cloud-synced folder (iCloud Drive, Dropbox, OneDrive) is not opened in place: project_cloud_synced, with the copies of it that are on this computer already (localCopies). With copyToLocal it is copied into the folder for new projects, checked, and the copy opens (outcome 'copied', path); the project in the cloud folder is only read.
+
+INPUTS: path (string, required; supports ~); copyToLocal (boolean, optional); discardUnsaved (optional).
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported' | 'copied', warnings, kind: 'core' } }. Failure → project_cloud_synced, LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), project_file (a .zip that is no whole project), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'Path to a .sasproject package, a .sasproject.zip project file or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
+      copyToLocal: { type: 'boolean', description: 'A project in a cloud-synced folder: copy it to this computer and open the copy (default false: refused). Any other project opens where it is' },
       discardUnsaved: DISCARD_UNSAVED,
     },
     required: ['path'],
@@ -478,7 +495,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
           remediation: mkRemediation('fs_path_invalid', { retryable: false }),
         };
       }
-      return openCorePackage(path.resolve(sourcePath), params.discardUnsaved === true);
+      return openCorePackage(path.resolve(sourcePath), params.discardUnsaved === true, params.copyToLocal === true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return {

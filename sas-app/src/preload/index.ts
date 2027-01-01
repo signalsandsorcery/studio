@@ -1648,8 +1648,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('engine:graphReady', handler);
     },
     /** Subscribe to project loading state changes (for spinner overlay) */
-    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => {
-      const handler = (_: unknown, data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => callback(data);
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; here?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => {
+      const handler = (_: unknown, data: { loading: boolean; saving?: true; here?: true; progress?: { doneBytes: number; totalBytes: number } }) => callback(data);
       ipcRenderer.on('project:loadingState', handler);
       return () => ipcRenderer.removeListener('project:loadingState', handler);
     }
@@ -3065,7 +3065,7 @@ export interface ElectronAPI {
     onPlaybackStalled: (callback: (data: { deckId: string; reason: string }) => void) => () => void;
     onProjectLoaded: (callback: (state: import('../main/services/engine-state-manager').EngineState) => void) => () => void;
     onGraphReady: (callback: (data: { graphReady: boolean }) => void) => () => void;
-    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => () => void;
+    onProjectLoadingState: (callback: (data: { loading: boolean; saving?: true; here?: true; progress?: { doneBytes: number; totalBytes: number } }) => void) => () => void;
   };
   setup: {
     linuxSurgeSetup?: boolean;

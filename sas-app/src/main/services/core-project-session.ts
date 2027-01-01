@@ -769,6 +769,11 @@ function cloudCreateRefusal(cloud: string): string {
   return `New projects can't be made in a cloud-synced folder (${cloud}). Choose a folder that is only on this computer, for example ${defaultCoreProjectsFolder()}.`;
 }
 
+/** The same for Save As. One file can lie there: a service moves it as a whole. */
+function cloudSaveRefusal(cloud: string | null): string {
+  return `Nothing was saved: a project can't be kept in a cloud-synced folder${cloud ? ` (${cloud})` : ''}. Choose a folder that is only on this computer, for example ${defaultCoreProjectsFolder()}. To put the project in the cloud, use Export as One File: that file can go in any folder.`;
+}
+
 /** The target of a New: a free `.sasproject` name in a folder that exists, not cloud-synced. */
 export function preflightCreateTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
@@ -2034,6 +2039,26 @@ async function withRecordingGuard<T extends CoreOpenResult | CoreSaveResult>(
   try { return await change(); } finally { release(); }
 }
 
+/**
+ * The projects on this computer that go on from the one at `source`, the last used first. A copy gets an id of its own when it
+ * is first opened, and its manifest keeps the id it was copied from.
+ */
+export async function localCopiesOf(source: string, uuid: string): Promise<Array<{ path: string; savedAt: string | null }>> {
+  const d = deps();
+  const from = canonicalPackagePath(source);
+  const rows = d.library().list().filter((row) => row.path !== from && !cloudSyncedReason(row.path, d.homeDir()));
+  const found = await Promise.all(rows.map(async (row) => {
+    try {
+      const m = JSON.parse(await fs.promises.readFile(path.join(row.path, 'manifest.json'), 'utf8')) as { copiedFrom?: unknown; savedAt?: unknown } | null;
+      if (row.uuid !== uuid && m?.copiedFrom !== uuid) return [];
+      return [{ path: row.path, savedAt: typeof m?.savedAt === 'string' ? m.savedAt : row.updatedAt }];
+    } catch {
+      return []; // gone, or not to be read now: not one to offer
+    }
+  }));
+  return found.flat();
+}
+
 /** Open a core project (doc 12 §2.2). Refused for a path that is not a `.sasproject`. */
 export async function openCoreProject(ref: Extract<ProjectRef, { kind: 'core' }>, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   const d = deps();
@@ -2278,7 +2303,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
           : r.errorCode === 'METHOD_NOT_FOUND'
             ? 'The running engine cannot Save As a .sasproject project.'
             : r.errorCode === 'PROJECT_CLOUD_SYNCED'
-              ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
+              ? cloudSaveRefusal(null)
               : (isDriveGoneText(r.error, process.platform) || mayBeDriveGoneText(r.error, process.platform)) && await projectFolderAway(cur.path)
                 ? 'Nothing was saved: the drive or folder with this project is not there, and a copy is made of its files too. Connect the drive again, or put the folder back where it was, then try again.'
                 : r.errorCode === 'FILE_HELD'
@@ -2383,7 +2408,7 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, rep
   }
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
-  if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
+  if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudSaveRefusal(cloud) };
   const inside = insideStudioRefusal(targetPath, 'A project');
   if (inside) return { success: false, errorCode: 'PROJECT_FOLDER', error: inside };
   return track(saveAsNow(d, cur, path.resolve(targetPath), replace, leaveOut, cancelToken));

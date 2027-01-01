@@ -264,7 +264,11 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       if (gate === 'cancelled') {
         return { success: false, cancelled: true, error: 'Switch cancelled' };
       }
-      const switched = await switchToProjectById(projectId, { ...switchHooks, discardUnsaved: gate === 'discarded' });
+      const hooks = { ...switchHooks, discardUnsaved: gate === 'discarded' };
+      const ref = toProjectRef(projectId);
+      const switched = ref.kind === 'core'
+        ? await (await import('../services/cloud-project')).openForPerson(mainWindow, ref.path, hooks, tellWaiting(mainWindow))
+        : await switchToProjectById(projectId, hooks);
       opened = switched.success;
       return switched;
     } finally {
@@ -523,7 +527,9 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       const sourcePath = await pickedProjectPath(result.filePaths[0]);
       if (isSasprojectPath(sourcePath)) {
         const { coreProjectId } = await import('../../shared/types/project-ref');
-        const opened = await switchToProjectById(coreProjectId(sourcePath), { ...switchHooks, discardUnsaved: gate === 'discarded' });
+        const { openForPerson } = await import('../services/cloud-project');
+        const opened = await openForPerson(mainWindow, sourcePath, { ...switchHooks, discardUnsaved: gate === 'discarded' }, tellWaiting(mainWindow));
+        if (opened.cancelled) return { success: false, cancelled: true, error: 'Open cancelled' };
         if (!opened.success) return { success: false, error: opened.error, warnings: [], ...(opened.mayWorkLater ? { mayWorkLater: true as const, projectId: coreProjectId(sourcePath) } : {}) };
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched' as const, warnings: [] };
       }

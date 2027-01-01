@@ -76,6 +76,8 @@ interface EngineContextValue {
   projectLoading: boolean;
   /** It waits for a Save As, not for a project to open. */
   projectSaving: boolean;
+  /** That copy is one of a project in a cloud folder, made on this computer to be opened. */
+  projectCopyingHere: boolean;
   /** How far that Save As is, once the engine has said so. */
   projectSavingProgress: SavingProgress | null;
 
@@ -114,6 +116,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
   const [state, setState] = useState<EngineState>(EMPTY_STATE);
   const [projectLoading, setProjectLoading] = useState<boolean>(false);
   const [projectSaving, setProjectSaving] = useState<boolean>(false);
+  const [projectCopyingHere, setProjectCopyingHere] = useState<boolean>(false);
   const [projectSavingProgress, setProjectSavingProgress] = useState<SavingProgress | null>(null);
   const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -190,6 +193,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
       if (!data.progress) console.log('[EngineContext] Project loading state:', data.loading);
       setProjectLoading(data.loading);
       setProjectSaving(data.loading && data.saving === true);
+      setProjectCopyingHere(data.loading && data.here === true);
       setProjectSavingProgress(data.progress ?? null);
     });
 
@@ -356,6 +360,7 @@ export function EngineProvider({ children }: EngineProviderProps): React.ReactEl
     state,
     projectLoading,
     projectSaving,
+    projectCopyingHere,
     projectSavingProgress,
     setTrackMute,
     setTrackSolo,
