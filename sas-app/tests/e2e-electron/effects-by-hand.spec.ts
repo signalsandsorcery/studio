@@ -43,7 +43,8 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
       const place = page.getByTestId('accordion-section-synths');
       const open = async (): Promise<void> => {
         await openPanel(page, 'synths');
-        if (kind === 'track') await place.getByTestId('sdk-track-row-wrapper').getByTestId('sdk-fx-button').first().click();
+        // A track's drawer stays open when the song is opened again.
+        if (kind === 'track' && !await place.getByTestId('track-fx-add-button').isVisible()) await place.getByTestId('sdk-track-row-wrapper').getByTestId('sdk-fx-button').first().click();
         await expect(place.getByTestId(`${kind}-fx-add-button`)).toBeVisible();
       };
       const slots = async (): Promise<number[]> => ((await tool(page, 'fx_list_plugins', params)).plugins as { index: number; name: string }[]).filter(({ name }) => name === NAME).map(({ index }) => index);
@@ -59,7 +60,7 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
       await play(page);
       const plain = await level();
       expect(plain, 'the tone is heard').toBeGreaterThan(-40);
-      await place.getByTestId(`${kind}-fx-add-button`).click();
+      if (kind === 'bus') await place.getByTestId('bus-fx-add-button').click(); // a track's list is open from the start
       await add(place, kind);
       expect(await level(), 'heard through the effect').toBeGreaterThan(plain - 6);
       const [slot] = await slots(), [fresh] = await levels(), nought = fresh!.map(() => 0);

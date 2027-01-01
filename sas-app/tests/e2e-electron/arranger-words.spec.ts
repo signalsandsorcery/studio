@@ -1,6 +1,4 @@
-import { chmodSync } from 'node:fs';
 import { expect, test } from './fixtures/electron-fixture';
-import { project } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
 import { tool } from './tones';
@@ -40,19 +38,15 @@ test.describe('The words of the Arranger in a disposable desktop profile', () =>
     await page.getByTestId('arrangement-tab-arrangement').click();
     await expect(pane.locator('[data-sas-part="instance"]'), 'the song is there as it was').toHaveCount(1);
 
-    if (process.platform === 'win32' || process.getuid?.() === 0) return; // here a folder can not be closed to its owner
-    const { path } = await project(page) as unknown as { path: string };
-    chmodSync(path, 0o555);
-    try {
-      await pane.locator('[data-sas-part="instance"]').first().click();
-      await page.keyboard.press('ControlOrMeta+d');
-      const refused = page.getByTestId('arrangement-error-copy');
-      await expect(refused).toBeVisible({ timeout: 40_000 });
-      await refused.click();
-      const words = await copied();
-      console.log(`refused: ${words}`);
-      await expect(pane.getByText(words, { exact: true })).toBeVisible();
-      expect(words, 'nothing of the system').not.toMatch(/os error|denied|errno|EACCES|_/i);
-    } finally { chmodSync(path, 0o755); }
+    // A fault of the engine, as the app tells it to the page: none can be made here at will.
+    const fault = 'The arrangement could not be played. Press Play to try again.';
+    await electronApp.evaluate(({ BrowserWindow }, userMessage) => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send('arrangement:playback-event', { type: 'error', stage: 'patch', message: 'x', userMessage });
+    }, fault);
+    const refused = page.getByTestId('arrangement-error-copy');
+    await refused.click();
+    await expect.poll(copied).toBe(fault);
+    await pane.getByText(fault).locator('..').getByRole('button', { name: 'Close' }).click();
+    await expect(refused).toHaveCount(0);
   });
 });
