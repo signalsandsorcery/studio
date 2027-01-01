@@ -91,7 +91,7 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
     const transitionsTab = page.getByTestId('arrangement-tab-transitions');
     if (await transitionsTab.isVisible()) await transitionsTab.click();
     await page.getByTestId('transition-pair').filter({ hasText: /Scene 1 → Drop/ }).getByTestId('transition-make').click();
-    await expect(page.getByTestId('transition-made').getByRole('radio')).toBeChecked({ timeout: 60_000 });
+    await expect(page.getByTestId('transition-made').getByRole('checkbox')).toBeChecked({ timeout: 60_000 });
     const arrangementTab = page.getByTestId('arrangement-tab-arrangement');
     if (await arrangementTab.isVisible()) await arrangementTab.click();
     await page.getByTestId('arrangement-publish').click();

@@ -172,7 +172,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       const reply = await sceneTransitions.list().catch(() => null);
       if (gone || !reply?.ok || reply.data.projectId !== boundProjectId) return;
       const { pairs, making } = reply.data;
-      setTransitionsSummary((now) => ({ busy: now.busy || making.length > 0, pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length }));
+      setTransitionsSummary((now) => ({ busy: now.busy || making.length > 0, pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen.length).length }));
     };
     setTransitionsSummary({ pairs: 0, chosen: 0, busy: false });
     void count();

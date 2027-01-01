@@ -1,6 +1,6 @@
 /**
- * The transitions between the scenes of a project: which ways there are, what was made for each, and which one goes into the
- * song file. The account's service makes them from the song's own sound, up to four bars on each side. The song, the account
+ * The transitions between the scenes of a project: which ways there are, what was made for each, and which of them go into
+ * the song file. The account's service makes them from the song's own sound, up to four bars on each side. The song, the account
  * and the place where they are kept are the host's: Web's page or Desktop.
  */
 import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
@@ -173,7 +173,7 @@ interface Kept {
   /** Where its sound is, and the one to listen to. */
   places: [string, string];
 }
-type Pairs = Map<string, { chosen: string | null; all: Kept[] }>;
+type Pairs = Map<string, { chosen: string[]; all: Kept[] }>;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 function isKept(value: unknown): value is Kept {
@@ -188,7 +188,7 @@ function readPairs(text: string | null): Pairs {
     const { version, pairs } = JSON.parse(text ?? '{}') as { version?: unknown; pairs?: unknown };
     if (version !== 1 || !isObject(pairs)) return new Map();
     return new Map(Object.entries(pairs).flatMap(([id, value]) => (isObject(value) && Array.isArray(value.all)
-      ? [[id, { chosen: typeof value.chosen === 'string' ? value.chosen : null, all: value.all.filter(isKept) }] as const] : [])));
+      ? [[id, { chosen: [value.chosen].flat().filter((one) => typeof one === 'string'), all: value.all.filter(isKept) }] as const] : [])));
   } catch {
     return new Map();
   }
@@ -199,7 +199,7 @@ type Say = (message: string) => void;
 interface Mix { sound: Promise<Sound>; ears: Set<Say>; abort: AbortController; runs: Set<Run> }
 /** The ways that one call makes transitions for, each with what stops it. */
 type Run = Map<string, AbortController>;
-interface Order { way: ScenePair; type: TransitionType; bars: number }
+interface Order { way: ScenePair; type: TransitionType; bars: number; instead?: string }
 
 type Failure = Extract<ArrangementIpcReply<never>, { ok: false }>;
 
@@ -350,15 +350,17 @@ export class TransitionBook implements SceneTransitions {
   }
 
   private async keep(projectId: string, pairs: Pairs): Promise<void> {
-    await this.host.store.keepIndex(projectId, JSON.stringify({ version: 1, pairs: Object.fromEntries(pairs) }));
+    // One that is chosen alone is written as it always was: an older version of the app reads it, too.
+    const written = [...pairs].map(([id, { chosen, all }]) => [id, { chosen: chosen.length > 1 ? chosen : chosen[0] ?? null, all }]);
+    await this.host.store.keepIndex(projectId, JSON.stringify({ version: 1, pairs: Object.fromEntries(written) }));
     for (const listener of this.listeners) listener();
   }
 
   /** What was made for this way and still is on its beat. */
-  private fitting(pairs: Pairs, { id, place, blocked }: ScenePair): { all: Kept[]; chosen: Kept | undefined } {
-    const { all = [], chosen = null } = pairs.get(id) ?? {};
+  private fitting(pairs: Pairs, { id, place, blocked }: ScenePair): { all: Kept[]; chosen: Kept[] } {
+    const { all = [], chosen = [] } = pairs.get(id) ?? {};
     const fit = blocked ? [] : all.filter(({ bar }) => bar === place.bar);
-    return { all: fit, chosen: fit.find((one) => one.id === chosen) };
+    return { all: fit, chosen: fit.filter((one) => chosen.includes(one.id)) };
   }
 
   private async listOf(song: TransitionSong): Promise<TransitionPairList> {
@@ -378,7 +380,7 @@ export class TransitionBook implements SceneTransitions {
         bars: pair.bars,
         proposals: proposalsOf(pair),
         made,
-        chosen: chosen?.id ?? null,
+        chosen: chosen.map(({ id }) => id),
       };
     };
     const [list, ends] = await Promise.all([
@@ -400,16 +402,19 @@ export class TransitionBook implements SceneTransitions {
 
   list = (): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => ({ ok: true, data: await this.listOf(song) }));
 
-  choose = (pair: string, option: string | null): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => {
+  choose = (pair: string, options: readonly string[]): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => {
     const pairs = await this.of(filed(song));
     const way = allWays(song.sections, song.scenes, song.bpm).find(({ id }) => id === pair);
     if (!way) return fail('The song has no such way from one scene to another.', 'NO_PAIR');
-    if (option !== null && !this.fitting(pairs, way).all.some(({ id }) => id === option)) return fail('This transition is not there any more, or it was made for another tempo.', 'NO_OPTION');
+    const there = new Set(this.fitting(pairs, way).all.map(({ id }) => id));
+    if (!options.every((option) => there.has(option))) return fail('This transition is not there any more, or it was made for another tempo.', 'NO_OPTION');
     await this.change(async () => {
       const all = await this.of(filed(song));
       const now = all.get(pair);
-      if (!now || now.chosen === option) return;
-      all.set(pair, { ...now, chosen: option });
+      if (!now) return;
+      const chosen = now.all.flatMap(({ id }) => (options.includes(id) ? [id] : []));
+      if (chosen.join() === now.chosen.join()) return;
+      all.set(pair, { ...now, chosen });
       await this.keep(filed(song), all);
     });
     return { ok: true, data: await this.listOf(song) };
@@ -421,7 +426,7 @@ export class TransitionBook implements SceneTransitions {
       for (const [pair, { all, chosen }] of pairs) {
         const one = all.find(({ id }) => id === option);
         if (!one) continue;
-        pairs.set(pair, { all: all.filter((other) => other !== one), chosen: chosen === option ? null : chosen });
+        pairs.set(pair, { all: all.filter((other) => other !== one), chosen: chosen.filter((other) => other !== option) });
         await this.keep(filed(song), pairs);
         return one;
       }
@@ -439,37 +444,38 @@ export class TransitionBook implements SceneTransitions {
   });
 
   /** What goes into the song file: the chosen ones with their sound. `changed`: the music around one of them has changed since. */
-  async bridges(song: Omit<TransitionSong, 'sound'>): Promise<{ bridges: Map<string, SongBridge>; inSong: { from: string; to: string; frames: number; times: number }[]; changed: boolean }> {
+  async bridges(song: Omit<TransitionSong, 'sound'>): Promise<{ bridges: Map<string, SongBridge[]>; inSong: { from: string; to: string; frames: number; times: number }[]; changed: boolean }> {
     const pairs = await this.of(filed(song));
-    const bridges = new Map<string, SongBridge>();
+    const bridges = new Map<string, SongBridge[]>();
     const inSong: { from: string; to: string; frames: number; times: number }[] = [];
     let changed = false;
     for (const pair of allWays(song.sections, song.scenes, song.bpm)) {
-      const { chosen } = this.fitting(pairs, pair);
-      if (!chosen) continue;
-      const { provenance, places, id } = chosen;
+      const all: SongBridge[] = [];
       const which = `The transition from ${pair.from.name} to ${pair.to.name}`;
-      const wav = await this.host.store.read(id, places[0]).catch((error: unknown) => {
-        if (error instanceof TransitionHeld) throw new TransitionHeld(which);
-        return null;
-      });
-      if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`${which} cannot be read any more. Make another one, or choose none.`);
-      const bridge = { channels: readStereoWav(wav), provenance: sanitizeBridgeProvenance(provenance) };
-      bridges.set(pair.id, bridge);
-      if (pair.inSong && (!pair.edge || pair.edge === 'between')) inSong.push({ from: pair.from.id, to: pair.to.id, frames: bridge.channels[0].length, times: pair.inSong });
-      if (chosen.around !== await around(song, pair)) changed = true;
+      for (const { provenance, places, id, around: then } of this.fitting(pairs, pair).chosen) {
+        const wav = await this.host.store.read(id, places[0]).catch((error: unknown) => {
+          if (error instanceof TransitionHeld) throw new TransitionHeld(which);
+          return null;
+        });
+        if (!wav || await sha256Hex(wav) !== provenance.approvedBridgeSha256) throw Error(`${which} cannot be read any more. Make another one, or choose none.`);
+        all.push({ channels: readStereoWav(wav), provenance: sanitizeBridgeProvenance(provenance) });
+        if (then !== await around(song, pair)) changed = true;
+      }
+      if (!all.length) continue;
+      bridges.set(pair.id, all);
+      if (pair.inSong && (!pair.edge || pair.edge === 'between')) inSong.push({ from: pair.from.id, to: pair.to.id, frames: all[0].channels[0].length, times: pair.inSong });
     }
     return { bridges, inSong, changed };
   }
 
-  /** How many are chosen, and how much longer the song gets by them. Reads no sound. */
+  /** How many are chosen, and how much longer the song gets by the first of each way. Reads no sound. */
   async chosen(song: Omit<TransitionSong, 'sound'>): Promise<{ count: number; frames: number }> {
     const pairs = await this.of(filed(song));
     const all = allWays(song.sections, song.scenes, song.bpm).flatMap((pair) => {
       const { chosen } = this.fitting(pairs, pair);
-      return chosen ? [pair.inSong * Math.round(chosen.bars * chosen.bar)] : [];
+      return chosen.length ? [{ count: chosen.length, frames: pair.inSong * Math.round(chosen[0].bars * chosen[0].bar) }] : [];
     });
-    return { count: all.length, frames: all.reduce((sum, frames) => sum + frames, 0) };
+    return { count: all.reduce((sum, { count }) => sum + count, 0), frames: all.reduce((sum, { frames }) => sum + frames, 0) };
   }
 
   /** `signal` stops what this call makes, and nothing else. */
@@ -503,7 +509,7 @@ export class TransitionBook implements SceneTransitions {
     const ways = allWays(song.sections, song.scenes, song.bpm);
     // Every wish is checked before the first one is paid for.
     const orders: Order[] = [];
-    for (const { pair, type, bars } of wishes) {
+    for (const { pair, type, bars, instead } of wishes) {
       const way = ways.find(({ id }) => id === pair);
       if (!way) return fail('The song has no such way from one scene to another.', 'NO_PAIR');
       if (way.blocked) return fail(`${way.from.name} to ${way.to.name}: ${way.blocked}`, 'BLOCKED');
@@ -515,7 +521,7 @@ export class TransitionBook implements SceneTransitions {
       if (!usable.includes(count)) return fail(`${way.from.name} to ${way.to.name}: a transition of this kind can have ${usable.join(' or ') || 'no'} bars here.`, 'BARS');
       const voice = voiceAlone(way);
       if (voice) return fail(`${WORDS.onlySinging(voice.name)} Nothing was sent.`, 'ONLY_SINGING');
-      orders.push({ way, type: kind, bars: count });
+      orders.push({ way, type: kind, bars: count, instead });
     }
     if (!orders.length) return fail('Say which transitions to make.', 'NO_WISH');
     const realScenesOf = ({ way: { from, to, edge } }: Order): TransitionScene[] =>
@@ -524,6 +530,8 @@ export class TransitionBook implements SceneTransitions {
     const unsung = new Set(sung.flatMap(({ id, singing }) => (singing ? [id] : [])));
     const around = new Set(sung.map(({ id }) => id));
     const options = new Map<Order, string>();
+    /** Two can be made for one way: it is free again after the last of them. */
+    const waited = new Set(orders);
     const failed: Failure[] = [];
     const stopped: Failure[] = [];
     await Promise.all(orders.map(async (order) => {
@@ -541,7 +549,8 @@ export class TransitionBook implements SceneTransitions {
       if (reply.ok) options.set(order, reply.data);
       else if (reply.errorCode === 'CANCELLED') stopped.push(reply);
       else failed.push(reply.errorCode === 'CONTENT_REFUSED' && orders.length > 1 ? { ...reply, error: `${way.from.name} to ${way.to.name}: ${reply.error}` } : reply);
-      this.ended(run, way.id, options.size, orders.length);
+      waited.delete(order);
+      if (![...waited].some((other) => other.way.id === way.id)) this.ended(run, way.id, options.size, orders.length);
     }));
     const made = orders.flatMap((order) => (options.has(order) ? [{ pair: order.way.id, option: options.get(order)! }] : []));
     // One that was stopped by itself does not spoil the others.
@@ -551,7 +560,7 @@ export class TransitionBook implements SceneTransitions {
     return { ok: true, data: { list: await this.listOf(song), made } };
   }
 
-  private async makeOne(song: TransitionSong, mixes: { heard(): Promise<Sound>; unsung(): Promise<Sound> }, { way, type, bars }: Order, say: Say, signal: AbortSignal, goOn: () => void): Promise<ArrangementIpcReply<string>> {
+  private async makeOne(song: TransitionSong, mixes: { heard(): Promise<Sound>; unsung(): Promise<Sound> }, { way, type, bars, instead }: Order, say: Say, signal: AbortSignal, goOn: () => void): Promise<ArrangementIpcReply<string>> {
     const isIntro = way.edge === 'intro';
     const isOutro = way.edge === 'outro';
     const sung = (!isIntro && way.from.singing) || (!isOutro && way.to.singing);
@@ -623,7 +632,9 @@ export class TransitionBook implements SceneTransitions {
     const kept: Kept = { id, type, bars, bar: way.place.bar, around: await around(song, way), note: notes.join(' ') || undefined, provenance: bridge.provenance, places };
     await this.change(async () => {
       const pairs = await this.of(filed(song));
-      pairs.set(way.id, { all: [...pairs.get(way.id)?.all ?? [], kept], chosen: id });
+      const { all = [], chosen = [] } = pairs.get(way.id) ?? {};
+      // A new one goes into the song beside those that are in it: the musician takes out what they do not want.
+      pairs.set(way.id, { all: [...all, kept], chosen: [...chosen.filter((one) => one !== instead), id] });
       await this.keep(filed(song), pairs);
     });
     return { ok: true, data: id };

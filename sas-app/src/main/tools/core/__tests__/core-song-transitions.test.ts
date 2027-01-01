@@ -106,7 +106,7 @@ describe('transitions between the scenes, by command', () => {
     // The app started again reads them from there.
     const again = await new TransitionBook(coreTransitionHost).list();
     if (!again.ok) throw Error(again.error);
-    expect(again.data.pairs.map(({ chosen, made: options }) => options.length === 1 && options[0].id === chosen && !options[0].changed)).toEqual(Array(6).fill(true));
+    expect(again.data.pairs.map(({ chosen, made: options }) => options.length === 1 && options[0].id === chosen.join() && !options[0].changed)).toEqual(Array(6).fill(true));
   }, 60_000);
 
   it('a scene behind a transition begins without what rang on before it; without one the mix is as it was', async () => {
@@ -121,13 +121,13 @@ describe('transitions between the scenes, by command', () => {
     at.forEach((frame, i) => expect(Math.abs(heard[i] - level(own, frame))).toBeLessThanOrEqual(1));
 
     const [{ id, chosen }] = await pairs();
-    expect(await H.select_transition({ pair: id, option: 'none' })).toMatchObject({ success: true, changes: { chosen: null } });
+    expect(await H.select_transition({ pair: id, option: 'none' })).toMatchObject({ success: true, changes: { chosen: [] } });
     const plain = await exported();
     expect([plain.sasplay.transitions, rig.outputs.length]).toEqual([0, 1]);
     chorus(plain.sasplay.path).forEach((value, i) => expect(Math.abs(value - level(0, at[i]))).toBeLessThanOrEqual(1));
 
-    expect(await H.select_transition({ pair: id, option: chosen })).toMatchObject({ success: true });
-    expect(await H.remove_transition_option({ option: chosen })).toMatchObject({ success: true, changes: { missing: 6 } });
+    expect(await H.select_transition({ pair: id, option: chosen.join() })).toMatchObject({ success: true });
+    expect(await H.remove_transition_option({ option: chosen.join() })).toMatchObject({ success: true, changes: { missing: 6 } });
     expect(fs.readdirSync(path.join(mockHome.dir, 'song-transitions')).filter((name) => name.endsWith('.wav'))).toEqual([]);
   }, 60_000);
 

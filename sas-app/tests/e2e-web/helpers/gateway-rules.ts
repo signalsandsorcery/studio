@@ -223,7 +223,7 @@ type SongManifest = Manifest & {
   nodes?: { id?: string; milliBpm?: number; lengthTicks?: number; realizations?: Record<string, unknown>[] }[];
   edges?: { id?: string; from?: string; to?: string; realizations?: Record<string, unknown>[] }[];
   provenance?: unknown;
-  edits?: { treatments?: { overlapAsset?: string }[] };
+  edits?: { treatments?: { overlapAsset?: string; alternateOverlapAssets?: unknown }[] };
 };
 
 function checkRunepactV1OpenSong(manifest: SongManifest, files: Map<string, Buffer>, refused: (code: string, message: string) => never): SongManifest {
@@ -294,6 +294,18 @@ export function checkSongFile(bytes: Buffer): SongManifest {
       if (issue) wrong(`${asset}: ${issue}`);
     }
   }
+  const joins = new Set<unknown>();
+  for (const way of manifest.edits?.treatments ?? []) {
+    const takes: unknown[] = [way.overlapAsset];
+    if ('alternateOverlapAssets' in way) {
+      const others = way.alternateOverlapAssets;
+      // One file more for a way than a small song can hold.
+      if (manifest.proposalVersion !== 3 || !large || !Array.isArray(others) || !others.length) return refused('ARCHIVE_MALFORMED', 'alternateOverlapAssets is a list with something in it, in a large song of version 3');
+      takes.push(...others);
+    }
+    if (new Set(takes).size !== takes.length || !takes.every((name) => typeof name === 'string' && name in manifest.assets)) refused('ARCHIVE_MALFORMED', `the transitions of one way are different sounds of the song, not ${takes.join()}`);
+    for (const name of takes) joins.add(name);
+  }
   if (large && 'provenance' in manifest) {
     const { provenance } = manifest;
     if (!isObject(provenance) || Object.keys(provenance).sort().join() !== 'bytes,path,sha256' || provenance.path !== 'provenance.json') return wrong('the manifest names provenance.json, its sha256 and its bytes');
@@ -302,7 +314,6 @@ export function checkSongFile(bytes: Buffer): SongManifest {
     let records: unknown;
     try { records = JSON.parse(data.toString()); } catch { wrong('provenance.json is not JSON'); }
     if (!isObject(records) || Object.keys(records).sort().join() !== 'assets,version' || records.version !== 1 || !isObject(records.assets)) return wrong('provenance.json is {"version": 1, "assets": {…}}');
-    const joins = new Set(manifest.edits?.treatments?.map(({ overlapAsset }) => overlapAsset));
     for (const [asset, record] of Object.entries(records.assets)) {
       const issue = joins.has(asset) ? provenanceIssue(record, true) : 'is no transition';
       if (issue) wrong(`provenance.json, ${asset}: ${issue}`);
