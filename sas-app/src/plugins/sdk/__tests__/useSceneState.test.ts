@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
 import { renderHook, act } from '@testing-library/react';
-import { useSceneState } from '../useSceneState';
+import { useSceneState } from '../../../../../sas-plugin-sdk/src/hooks/useSceneState';
 
 describe('useSceneState', () => {
   it('returns initialValue for a new scene', () => {
