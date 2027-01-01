@@ -210,7 +210,7 @@ export function installAppMenu(control?: Control): void {
   let action: (() => Promise<{ ok: boolean }>) | undefined;
   const id = 'stop-confirmed-recording';
   const warn = (): void => dialog.showErrorBox('Recording status unknown',
-    'Studio could not confirm that recording stopped. Check the Recorder before starting another take.');
+    'Lab could not confirm that recording stopped. Check the Recorder before starting another take.');
   if (control) {
     template.splice(template.findIndex(m => m.label === 'Edit') + 1, 0, {
       label: 'Recording', submenu: [{
@@ -271,8 +271,8 @@ export async function askRecordingClose(
     type: 'warning',
     message: live ? 'Recording is still in progress.' :
       phase === 'unknown' ? 'Recording may still be active.' : 'Recording is starting or stopping.',
-    detail: live ? 'Stopping the recording will keep Studio open.' :
-      'Studio could not confirm that your take was saved. Keep Studio open while you check.',
+    detail: live ? 'Stopping the recording will keep Lab open.' :
+      'Lab could not confirm that your take was saved. Keep Lab open while you check.',
     buttons: ['Keep Open', live ? 'Stop Recording' : 'Check Again'],
     cancelId: 0, defaultId: 0,
   });
@@ -283,7 +283,7 @@ export async function askRecordingClose(
     type: 'info', buttons: ['OK'],
     message: latest === 'idle' ? 'No active recording is reported. Check your take before quitting again.' :
       latest === 'live' ? 'Recording is active. You can now choose Stop Recording.' :
-      'Studio still cannot confirm the recording status. Keep Studio open.',
+      'Lab still cannot confirm the recording status. Keep Lab open.',
   });
   return false;
 }

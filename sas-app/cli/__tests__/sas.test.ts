@@ -76,14 +76,14 @@ describe('sas CLI dispatch', () => {
     it('prints help when invoked with no args', async () => {
       const code = await main([]);
       expect(code).toBe(0);
-      expect(io.stdout).toContain('Signals & Sorcery Studio CLI');
+      expect(io.stdout).toContain('Signals & Sorcery Lab CLI');
       expect(io.stdout).toContain('USAGE');
     });
 
     it('prints help on --help', async () => {
       const code = await main(['--help']);
       expect(code).toBe(0);
-      expect(io.stdout).toContain('Signals & Sorcery Studio CLI');
+      expect(io.stdout).toContain('Signals & Sorcery Lab CLI');
     });
   });
 

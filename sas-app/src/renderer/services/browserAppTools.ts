@@ -34,7 +34,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
   ({ name, description, scope: 'scene', inputSchema: { type: 'object', properties, required } });
 
 const TOOLS: readonly PluginAppTool[] = [
-  tool('list_effects', 'List the effects Web Studio has: the pluginIds fx_add_plugin takes.',
+  tool('list_effects', 'List the effects Web Lab has: the pluginIds fx_add_plugin takes.',
     { query: { type: 'string', description: 'Only effects whose name holds these letters' } }),
   tool('fx_list_plugins', 'List the effects on a track, or on a panel\'s bus, in the order the sound passes them.', PLACE),
   tool('fx_add_plugin', 'Add an effect to a track or a panel\'s bus, at the end or at a slot.',

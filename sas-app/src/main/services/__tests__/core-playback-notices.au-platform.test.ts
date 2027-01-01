@@ -37,7 +37,7 @@ describe('missing Audio Unit notices across platforms', () => {
     expect(issue.banner.message).toContain('is a macOS Audio Unit and cannot run on');
     expect(issue.banner.message).toContain('it is bypassed: the sound passes through without it');
     expect(issue.banner.message).toContain('Its settings are kept intact in the project; open it on a Mac to hear it again.');
-    expect(issue.banner.message).not.toContain('Install it and start Studio again');
+    expect(issue.banner.message).not.toContain('Install it and start Lab again');
     expect(issue.row?.message).toContain('is a macOS Audio Unit');
     expect(issue.row?.message).toContain('this track is heard without it');
   });
@@ -52,7 +52,7 @@ describe('missing Audio Unit notices across platforms', () => {
     );
     expect(issue.banner.message).toContain('its track is silent');
     expect(issue.row?.message).toContain('this track is silent');
-    expect(issue.banner.message).not.toContain('Install it and start Studio again');
+    expect(issue.banner.message).not.toContain('Install it and start Lab again');
   });
 
   it.each(['notInScanRecord', 'scanRecordAbsent', 'scanRecordInvalid', 'ambiguous'])('never sends anyone to a scan or an install for an Audio Unit off macOS (%s)', (code) => {
@@ -62,14 +62,14 @@ describe('missing Audio Unit notices across platforms', () => {
     for (const words of [issue.banner.message, render]) {
       expect(words).toContain('is a macOS Audio Unit and cannot run on');
       expect(words).toMatch(/Its settings are kept intact in the project; open it on a Mac to hear it again\.$/);
-      expect(words).not.toMatch(/Install it|Studio again|scanned/);
+      expect(words).not.toMatch(/Install it|Lab again|scanned/);
     }
   });
 
   it('keeps the scan wording for an Audio Unit on macOS and for VST3 elsewhere', () => {
     for (const [platform, format] of [['darwin', 'au'], ['linux', 'vst3']] as const) {
       const { issues: [issue] } = withPlatform(platform, () => applyPlaybackNotice([], { kind: 'pluginNotResolved', slotId: 's1', ownerId: 't1', code: 'scanRecordAbsent' }, names(format, false))!);
-      expect(issue.banner.message).toContain('Start Studio again to bring it back.');
+      expect(issue.banner.message).toContain('Start Lab again to bring it back.');
     }
   });
 
@@ -81,7 +81,7 @@ describe('missing Audio Unit notices across platforms', () => {
         names('au', false),
       )!,
     );
-    expect(auMac.banner.message).toContain('Install it and start Studio again to bring it back.');
+    expect(auMac.banner.message).toContain('Install it and start Lab again to bring it back.');
 
     const { issues: [vstWin] } = withPlatform('win32', () =>
       applyPlaybackNotice(
@@ -90,7 +90,7 @@ describe('missing Audio Unit notices across platforms', () => {
         names('vst3', false),
       )!,
     );
-    expect(vstWin.banner.message).toContain('Install it and start Studio again to bring it back.');
+    expect(vstWin.banner.message).toContain('Install it and start Lab again to bring it back.');
   });
 
   it('reads format from CoreSlot.fields in noticeNamesOf', () => {

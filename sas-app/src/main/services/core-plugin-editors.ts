@@ -206,7 +206,7 @@ export async function openCoreInstrumentEditor(track: CoreTrack): Promise<CoreEd
       ok: false,
       code: 'NO_WINDOW',
       name: 'Simulacrum',
-      error: 'Simulacrum is built into Studio and has no separate plugin window; use Shuffle or the track sound controls to change its sound',
+      error: 'Simulacrum is built into Lab and has no separate plugin window; use Shuffle or the track sound controls to change its sound',
     };
   }
   const name = await coreEditorSlotName(found.slot);

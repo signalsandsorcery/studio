@@ -358,7 +358,7 @@ function mapRemoteProjectMeta(raw: StudioProjectMeta): BrowserProjectRecord {
   recordRemoteGeneration(raw.id, raw.current_generation);
   return {
     id: raw.id,
-    name: (raw.title ?? raw.name ?? 'Untitled Studio Project').trim() || 'Untitled Studio Project',
+    name: (raw.title ?? raw.name ?? 'Untitled Lab Project').trim() || 'Untitled Lab Project',
     kind: 'core',
     origin: 'cloud',
     formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
@@ -380,7 +380,7 @@ function buildRemoteCommitBody(
 ): Record<string, unknown> {
   const snap = loadBrowserProjectState(pid);
   const activeProject = readLocalProjects().find((p) => p.id === pid);
-  const title = cutText(activeProject?.name ?? 'Untitled Studio Project', 200) || 'Untitled Studio Project';
+  const title = cutText(activeProject?.name ?? 'Untitled Lab Project', 200) || 'Untitled Lab Project';
   const bpm = typeof overrideBpm === 'number' && Number.isFinite(overrideBpm) ? overrideBpm : snap.bpm;
   return {
     expected_generation: expectedGeneration,
@@ -891,7 +891,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = 
   const tracks = getBrowserPluginStateStore().listAllTracks();
   const project = {
     id: pid,
-    name: localRec?.name ?? 'Untitled Studio Project',
+    name: localRec?.name ?? 'Untitled Lab Project',
     tempo: state.bpm ?? bpm,
     activeSceneId,
     active_scene_id: activeSceneId,
@@ -2614,7 +2614,7 @@ function createBrowserElectronAPI() {
     if (!existingRec) {
       return { success: false, error: 'Project not found' };
     }
-    const targetTitle = cutText((desiredTitle ?? existingRec.name ?? 'Untitled Studio Project').trim(), 200) || 'Untitled Studio Project';
+    const targetTitle = cutText((desiredTitle ?? existingRec.name ?? 'Untitled Lab Project').trim(), 200) || 'Untitled Lab Project';
     try {
       const created = await askForSong('/v1/studio/projects', 'POST', targetTitle);
       const meta = created?.meta;
@@ -2959,7 +2959,7 @@ function createBrowserElectronAPI() {
           ? {
               severity: 'warning' as const,
               title: `Newer format (v${formatVersion})`,
-              message: 'This project was saved by a newer Studio version. Some data may not load.',
+              message: 'This project was saved by a newer Lab version. Some data may not load.',
             }
           : null;
         return {
@@ -3021,7 +3021,7 @@ function createBrowserElectronAPI() {
             ? payload.title.trim()
             : typeof payload?.name === 'string' && payload.name.trim()
               ? payload.name.trim()
-              : 'Untitled Studio Project';
+              : 'Untitled Lab Project';
         const name = cutText(rawName, 200);
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
@@ -3077,7 +3077,7 @@ function createBrowserElectronAPI() {
               typeof remoteGen === 'number' &&
               (prevSyncedGen === undefined || remoteGen > prevSyncedGen);
             const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
-              readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Studio Project';
+              readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Lab Project';
             const hydration = (!hasLocalState || isRemoteNewer) && detail
               ? extractRemoteHydration(detail, id)
               : null;
@@ -3182,7 +3182,7 @@ function createBrowserElectronAPI() {
             return {
               success: true,
               projectId: activeId,
-              projectName: active?.name ?? 'Untitled Studio Project',
+              projectName: active?.name ?? 'Untitled Lab Project',
               filePath: active?.fileName ?? 'browser storage',
             };
           });
@@ -3236,7 +3236,7 @@ function createBrowserElectronAPI() {
         if (targetId !== currentId()) return superseded;
         try { session.assertCurrent(); } catch (error) { return refuse(error); }
         const current = readLocalProjects().find((p) => p.id === targetId);
-        const defaultName = current?.name ?? 'Untitled Studio Project';
+        const defaultName = current?.name ?? 'Untitled Lab Project';
         const entered = typeof window !== 'undefined' && typeof window.prompt === 'function'
           ? window.prompt('Save project as:', defaultName)
           : defaultName;
@@ -3406,7 +3406,7 @@ function createBrowserElectronAPI() {
         const targetId = currentId();
         const projects = readLocalProjects();
         const current = projects.find((p) => p.id === targetId);
-        const projectName = current?.name ?? 'Untitled Studio Project';
+        const projectName = current?.name ?? 'Untitled Lab Project';
         const st = audioEngine.getState();
         const sourceState = loadBrowserProjectState(targetId);
         const tracks = plugins.listAllTracks()
@@ -5169,7 +5169,7 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
       }
       const zip = buildSasplayZip({
         projectId: activeId,
-        projectName: projectName ?? active?.name ?? 'Untitled Studio Project',
+        projectName: projectName ?? active?.name ?? 'Untitled Lab Project',
         bpm: st.bpm,
         beatsPerBar: st.beatsPerBar,
         activeSceneId: persisted.activeSceneId,
@@ -5192,7 +5192,7 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
       const st = getBrowserAudioEngine().getState();
       const seed = buildSasseedContainer({
         projectId: activeId,
-        projectName: projectName ?? active?.name ?? 'Untitled Studio Seed',
+        projectName: projectName ?? active?.name ?? 'Untitled Lab Seed',
         bpm: st.bpm,
         beatsPerBar: st.beatsPerBar,
       });

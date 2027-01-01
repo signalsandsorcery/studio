@@ -140,7 +140,7 @@ test('auth, engine and setup fallback extensions exist and are safe', async () =
   // No installed plug-in runs in a browser, so a rescan finds nothing and says why.
   const rescan = await fb.setupExtensions.rescanSurgeXt();
   assert.deepEqual([rescan.success, rescan.installed, rescan.loadable], [false, false, false]);
-  assert.match(rescan.error, /not available in Web Studio/);
+  assert.match(rescan.error, /not available in Web Lab/);
   assert.equal((await fb.setupExtensions.openSoundSettings()).opened, false);
 });
 

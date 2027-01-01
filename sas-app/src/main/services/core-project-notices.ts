@@ -466,10 +466,10 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         title: "Changes can't be saved",
         message: `${cause}.${kept} ${gone
           ? n.retryable === true
-            ? `${BRING_BACK}: Studio tries to save every few seconds.`
+            ? `${BRING_BACK}: Lab tries to save every few seconds.`
             : `${BRING_BACK}, then use Save As… before you close this project: the copy gets every change and you can go on working in it.`
           : n.retryable === true
-            ? 'Studio tries again every few seconds. Or use Save As… and choose another place: the copy gets every change and you can go on working in it.'
+            ? 'Lab tries again every few seconds. Or use Save As… and choose another place: the copy gets every change and you can go on working in it.'
             : 'Before you close this project, use Save As… and choose a place with free space: the copy gets every change and you can go on working in it.'} Until then nothing more can be changed here.`,
         sticky: true,
       };

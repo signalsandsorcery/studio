@@ -143,7 +143,7 @@ export function PluginManagerPanel(): React.ReactElement {
         setRestartError(result.message);
       }
     } catch (error: unknown) {
-      const msg = plainError(error, 'Studio did not restart. Quit it and open it again.');
+      const msg = plainError(error, 'Lab did not restart. Quit it and open it again.');
       console.error('[PluginManager] Failed to relaunch:', error);
       setRestartError(msg);
     }
@@ -279,7 +279,7 @@ export function PluginManagerPanel(): React.ReactElement {
           <div className="max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto mx-4 p-5 rounded-xl sm:rounded-lg sas-modal-frame space-y-3">
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
-                ✦ Studio Notice
+                ✦ Lab Notice
               </div>
               <div className="text-base font-display tracking-wide text-sas-text">Restart Required</div>
             </div>

@@ -44,7 +44,7 @@ test.describe('A song opened on a computer without its plug-ins', () => {
       await apiReady(newPage);
       if ((await project(newPage).catch(() => null) as { path?: string } | null)?.path === path) await reopen(newPage, sceneId);
       else { await tool(newPage, 'project_open', { path }); await tool(newPage, 'scene_activate', { sceneId }); }
-      const toast = (name: string) => newPage.getByRole('status').filter({ hasText: `"${name}" on` }).filter({ hasText: 'Install it and start Studio again' });
+      const toast = (name: string) => newPage.getByRole('status').filter({ hasText: `"${name}" on` }).filter({ hasText: 'Install it and start Lab again' });
       await expect(toast('Surge XT Effects')).toContainText('"Surge XT Effects" on "synth" wasn\'t found on this Mac, so it is bypassed');
       await expect(toast('Surge XT')).toContainText('"Surge XT" on "Hosted" wasn\'t found on this Mac, so its track is silent');
 
@@ -95,7 +95,7 @@ test.describe('A song opened on a computer without its plug-ins', () => {
       await apiReady(newPage);
       if ((await project(newPage).catch(() => null) as { path?: string } | null)?.path === path) await reopen(newPage, sceneId);
       else { await tool(newPage, 'project_open', { path }); await tool(newPage, 'scene_activate', { sceneId }); }
-      await expect(newPage.getByRole('status').filter({ hasText: 'on the Synth bus in' }).filter({ hasText: 'Install it and start Studio again' })).toContainText("wasn't found on this Mac, so it is bypassed");
+      await expect(newPage.getByRole('status').filter({ hasText: 'on the Synth bus in' }).filter({ hasText: 'Install it and start Lab again' })).toContainText("wasn't found on this Mac, so it is bypassed");
       await play(newPage);
       expect((await heard(newPage)).level, 'heard without the effect').toBeGreaterThan(-40);
       await engine('plugin.scan', { rescan: true });

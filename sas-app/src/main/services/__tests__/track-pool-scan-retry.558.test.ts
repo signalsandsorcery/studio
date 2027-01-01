@@ -119,7 +119,7 @@ describe('when the retries run out the user is told, once; a refill starts over'
     expect(pool.status()).toMatchObject({ size: 0, gaveUp: true, waitingForPluginScan: false });
     expect(mockShowToast).toHaveBeenCalledTimes(1);
     expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'warning', title: POOL_GAVE_UP_TITLE, message: expect.stringMatching(/^The built-in synth couldn't be loaded: .+\. Quit Studio and open it again\.$/), duration: 0,
+      type: 'warning', title: POOL_GAVE_UP_TITLE, message: expect.stringMatching(/^The built-in synth couldn't be loaded: .+\. Quit Lab and open it again\.$/), duration: 0,
     }));
     expect(JSON.stringify(mockShowToast.mock.calls[0])).not.toMatch(/install/i);
     await settle(60_000);
@@ -208,8 +208,8 @@ describe('#613 rework (mac-b): a project open keeps the wait; the notice matches
   });
 
   it('the words by cause', () => {
-    expect(poolNoticeFor(null).message).toBe("The built-in synth couldn't be loaded: the audio engine refused to load it. Quit Studio and open it again.");
-    expect(poolNoticeFor('No room left. More words.').message).toBe("The built-in synth couldn't be loaded: No room left. Quit Studio and open it again.");
+    expect(poolNoticeFor(null).message).toBe("The built-in synth couldn't be loaded: the audio engine refused to load it. Quit Lab and open it again.");
+    expect(poolNoticeFor('No room left. More words.').message).toBe("The built-in synth couldn't be loaded: No room left. Quit Lab and open it again.");
     expect(poolNoticeFor('x'.repeat(300)).message.length).toBeLessThan(260);
     expect(surgeNoticeFor(false).message).toBe('Only songs made with Surge XT need it. New tracks use the built-in synth.');
     expect(surgeNoticeFor(true).message).toMatch(/installed but .* Click Rescan to try again, or reinstall Surge XT\.$/);

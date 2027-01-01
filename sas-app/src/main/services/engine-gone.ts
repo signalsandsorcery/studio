@@ -18,7 +18,7 @@ export async function tellEngineGaveUp(): Promise<void> {
   showToast({
     type: 'error',
     title: 'The audio engine keeps stopping',
-    message: 'Studio has stopped starting it again. Nothing plays until it runs; what you changed is kept. If this song stops it every time, quit Studio, open it again and choose another song.',
+    message: 'Lab has stopped starting it again. Nothing plays until it runs; what you changed is kept. If this song stops it every time, quit Lab, open it again and choose another song.',
     duration: 0,
     action: { label: 'Start it again', id: 'engine-restart' },
     key: 'engine-gave-up',

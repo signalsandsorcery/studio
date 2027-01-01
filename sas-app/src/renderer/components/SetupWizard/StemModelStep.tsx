@@ -35,9 +35,9 @@ function statusMessage(status: StepStatus): string {
     case 'installing':
       return 'Installing stem separation…';
     case 'checkFailed':
-      return 'Studio could not check stem separation.';
+      return 'Lab could not check stem separation.';
     case 'installFailed':
-      return 'Studio could not install stem separation.';
+      return 'Lab could not install stem separation.';
     case 'unsupported':
       return 'Stem separation is unavailable on this device.';
     case 'missing':

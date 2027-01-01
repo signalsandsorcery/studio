@@ -75,12 +75,12 @@ describe('a program that stands in for Studio', () => {
     expect(await startApp(['--app', app], connect)).toMatchObject({ running: true, started: false });
     expect(await quitApp(connect())).toEqual({ running: false });
     expect(() => process.kill(started.pid as number, 0)).toThrow('ESRCH');
-    expect(await quitApp(connect())).toMatchObject({ running: false, message: 'Studio does not run.' });
+    expect(await quitApp(connect())).toMatchObject({ running: false, message: 'Lab does not run.' });
   }, 15_000);
 
   it('says so when it ends at once, and when it does not quit', async () => {
     await expect(startApp(['--app', program('process.exit(3)')], connect)).rejects.toThrow(/did not start: it ended at once \(3\)\. To see why, run: ".*(Studio"|[^\\]\\electron\.exe" ".*")$/);
     const { pid } = await startApp(['--app', program(STUDIO(false))], connect) as { pid: number };
-    try { await expect(quitApp(connect(), 500)).rejects.toThrow('Studio still runs'); } finally { process.kill(pid); }
+    try { await expect(quitApp(connect(), 500)).rejects.toThrow('Lab still runs'); } finally { process.kill(pid); }
   }, 15_000);
 });

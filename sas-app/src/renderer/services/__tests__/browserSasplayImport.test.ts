@@ -186,7 +186,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     // Not a song: a manifest without an integer proposalVersion or 1.x protocolVersion+nodes keeps the old refusal.
     for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', '{"protocolVersion":"2.0.0","nodes":[]}', 'not-json']) {
       const other = parseSasplayZip(buildSingleEntryZip('manifest.json', manifest));
-      expect(other).toEqual({ ok: false, error: 'This file is not a song saved by Studio. (no project.json)' });
+      expect(other).toEqual({ ok: false, error: 'This file is not a song saved by Lab. (no project.json)' });
     }
   });
 

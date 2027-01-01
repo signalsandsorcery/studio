@@ -7,7 +7,7 @@ import { crc32 } from '../../src/shared/utils/crc32';
 import { expectProjectTitle } from '../flows/project-menu';
 import { openNewProject } from './helpers/page-host';
 
-const REASON = "This is a Desktop project. It can use plug-ins installed on that computer, so it can't be opened in Studio Web.";
+const REASON = "This is a Desktop project. It can use plug-ins installed on that computer, so it can't be opened in Web Lab.";
 
 /** A ZIP archive of these files, compressed as the system's own "Compress" does it, or not. */
 function zip(files: Record<string, string>, compressed: boolean): Buffer {

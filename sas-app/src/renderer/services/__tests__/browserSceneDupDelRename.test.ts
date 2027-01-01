@@ -86,7 +86,7 @@ describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
       const activeSceneId = st.activeSceneId ?? scenes[0]?.id ?? scene1Id;
       return {
         id: 'browser-default',
-        name: 'Untitled Studio Project',
+        name: 'Untitled Lab Project',
         tempo: st.bpm ?? 120,
         activeSceneId,
         active_scene_id: activeSceneId,

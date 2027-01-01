@@ -68,7 +68,7 @@ export async function measureRecordingDelay(click: () => Promise<BridgeResult<un
     if (a.frames === null) {
       // A wireless speaker that sleeps swallows the first click and wakes from it.
       if (++unheard > 1) {
-        throw new DelayNotMeasuredError('NOT_HEARD', `The clicks were not heard. Turn the speakers up or bring the microphone closer, and check that Studio may use the microphone. ${KEPT}`, true);
+        throw new DelayNotMeasuredError('NOT_HEARD', `The clicks were not heard. Turn the speakers up or bring the microphone closer, and check that Lab may use the microphone. ${KEPT}`, true);
       }
       continue;
     }

@@ -33,7 +33,7 @@ export async function windowsCommand(words: readonly string[], studio = process.
   if (!verb) throw new Error('command takes one word: add, remove or status.');
   const bin = path.join(path.dirname(studio), 'bin');
   const script = path.join(bin, 'user-path.ps1');
-  if (!isFile(script)) throw new Error(`This sas does not belong to an installed Studio: ${script} is not there.`);
+  if (!isFile(script)) throw new Error(`This sas does not belong to an installed Lab: ${script} is not there.`);
   const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, verb, bin, ...(key ? [key] : [])];
   const said = await new Promise<string>((done, failed) => {

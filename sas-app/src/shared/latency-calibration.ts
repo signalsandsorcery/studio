@@ -4,7 +4,7 @@ export const CALIBRATE_ABOUT =
 
 /** Beside a saved offset that has the lateness of an older engine in it. It stays in use until a new one is set. */
 export const LATENCY_MEASURE_AGAIN =
-  'This value was measured with an older version of Studio, which placed recordings later on this computer than this version does. Press Calibrate to measure it again. Until then the old value stays in use.';
+  'This value was measured with an older version of Lab, which placed recordings later on this computer than this version does. Press Calibrate to measure it again. Until then the old value stays in use.';
 
 /** Beside a saved offset that was measured with another input or output than the ones in use. */
 export const LATENCY_OTHER_DEVICES =

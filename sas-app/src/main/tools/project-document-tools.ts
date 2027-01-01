@@ -378,7 +378,7 @@ export const project_open: ToolDefinition = {
 
 A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. This app ships no converter.
 
-A .sasplay song file saved by Studio on the Web opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
+A .sasplay song file saved by Web Lab opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
 
 INPUTS: path (string, required; supports ~); discardUnsaved (optional).
 OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), not_a_project (any other path), file_not_found.`,

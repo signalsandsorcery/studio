@@ -212,7 +212,7 @@ function OpeningTakes(): React.ReactElement | null {
       if (!mounted.current || deleted.ok) return null;
       const note = deleted.notDispatched
         ? 'The take was retired. Audio deletion did not start.'
-        : 'The take was retired. Studio could not confirm whether the audio was deleted.';
+        : 'The take was retired. Lab could not confirm whether the audio was deleted.';
       setOutcomes(previous => ({ ...previous, [t.sid]: takeWhen(t) + ' — ' + note }));
       return deleted;
     });

@@ -408,7 +408,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       )}
       <div className="project-selector-header">
         <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-sas-brass mb-1">
-          ✦ Studio Archive
+          ✦ Lab Archive
         </div>
         <h2 className="font-display tracking-wide">{isSwitchMode ? 'Switch Project' : 'Select a Project'}</h2>
         <p className="project-selector-message">

@@ -106,7 +106,7 @@ function scanPlugins(): FoundPlugin[] {
     const at = path.join(dir, entry.name);
     const name = `${scope}${entry.name}`;
     // A plugin runs with the app's rights, and no file is read through a link that leads out of this folder.
-    if (!entry.isDirectory()) return entry.isSymbolicLink?.() ? [refusedPlugin(name, at, 'This is a link to another folder, and Studio does not follow it. Copy the folder here instead.')] : [];
+    if (!entry.isDirectory()) return entry.isSymbolicLink?.() ? [refusedPlugin(name, at, 'This is a link to another folder, and Lab does not follow it. Copy the folder here instead.')] : [];
     if (!scope && entry.name.startsWith('@')) return look(at, `${entry.name}/`);
     const found = readManifest(name, at);
     return found ? [found] : [];

@@ -15,6 +15,6 @@ export const toolPortOf = (s: ToolPortStatus | null | undefined): number => (s &
 export function toolPortNotice(s: ToolPortStatus | null | undefined): string | null {
   if (s?.state !== 'taken') return null;
   return s.byStudio
-    ? `Another copy of Studio on this computer has the tool port (${s.port}). Assistants set to it work in that one.`
-    : `Another program on this computer has the tool port (${s.port}). Assistants set to it cannot reach Studio.`;
+    ? `Another copy of Lab on this computer has the tool port (${s.port}). Assistants set to it work in that one.`
+    : `Another program on this computer has the tool port (${s.port}). Assistants set to it cannot reach Lab.`;
 }

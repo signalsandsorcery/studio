@@ -52,7 +52,7 @@ export class BrowserPanels {
   };
 
   setEnabled = async (id: string, enabled: boolean): Promise<Saved> => {
-    if (!PANELS.some(({ manifest }) => manifest.id === id)) return { success: false, error: `Web Studio has no panel ${String(id)}` };
+    if (!PANELS.some(({ manifest }) => manifest.id === id)) return { success: false, error: `Web Lab has no panel ${String(id)}` };
     const saved = this.save('enabled', { ...this.enabled(), [id]: Boolean(enabled) });
     if (saved.success) this.changed(enabled ? 'plugin:enabled' : 'plugin:disabled', id);
     return saved;

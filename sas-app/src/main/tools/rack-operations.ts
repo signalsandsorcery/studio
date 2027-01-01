@@ -363,7 +363,7 @@ export const list_instruments: ToolDefinition = {
 WHEN TO USE: The user asks "what instruments do I have?", or you need to pick an exact instrument name/id before rack_set_instrument.
 WHEN NOT TO USE: For per-track info use sas_inspect_track. For the installed effect (non-instrument) plugins use list_effects; for the effects already on a track, fx_list_plugins. For sampled instruments from the sample library, use the instrument-generator skills instead.
 INPUTS: query="piano" (optional case-insensitive filter on name/manufacturer).
-OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, type }], count, total, notReady } }. Never fails when the scan cache is empty: returns count=0. notReady=true means Studio is still looking for plug-ins, so an empty list says nothing yet: ask again in a moment.`,
+OUTPUTS: success → { changes: { instruments: [{ pluginId, name, manufacturer, type }], count, total, notReady } }. Never fails when the scan cache is empty: returns count=0. notReady=true means Lab is still looking for plug-ins, so an empty list says nothing yet: ask again in a moment.`,
   inputSchema: {
     type: 'object',
     properties: {

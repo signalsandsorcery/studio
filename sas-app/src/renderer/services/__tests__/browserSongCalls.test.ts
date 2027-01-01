@@ -112,7 +112,7 @@ describe('Web: what has nothing behind it says so', () => {
     const { call } = open();
     await expect(call('composeScene', [{}])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(await call('composeScene', [{ contractPrompt: 'techno' }])).toEqual({
-      success: false, tracksCreated: 0, error: expect.stringContaining('not available in Web Studio'),
+      success: false, tracksCreated: 0, error: expect.stringContaining('not available in Web Lab'),
     });
     expect(await call('executeAppTool', ['scene_create', {}])).toMatchObject({
       success: false, action: 'scene_create', message: expect.stringContaining('scene_create'),

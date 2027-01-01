@@ -342,7 +342,7 @@ export const WEB_LIMITATIONS: readonly WebLimitation[] = [
     id: 'web-plug-ins',
     kind: 'not-yet',
     title: 'Plug-ins',
-    text: "Surge XT is not in Studio Web yet, and your own VST3 or Audio Unit plug-ins cannot run in a browser. Parts play through Studio's own sounds here.",
+    text: "Surge XT is not in Web Lab yet, and your own VST3 or Audio Unit plug-ins cannot run in a browser. Parts play through Lab's own sounds here.",
   },
   {
     id: 'web-factory-samples',
@@ -366,7 +366,7 @@ export const WEB_LIMITATIONS: readonly WebLimitation[] = [
     id: 'web-desktop-projects',
     kind: 'not-planned',
     title: 'Desktop projects',
-    text: 'A project of the desktop app cannot be opened here, because it can use plug-ins installed on that computer. Studio Web opens .sasplay files.',
+    text: 'A project of the desktop app cannot be opened here, because it can use plug-ins installed on that computer. Web Lab opens .sasplay files.',
   },
 ];
 

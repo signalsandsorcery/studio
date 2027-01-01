@@ -64,7 +64,7 @@ export async function openWebSong(filePath: string, hooks?: CoreOpenHooks, deps?
   let bytes: Uint8Array;
   try {
     const { size } = await fs.promises.stat(filePath);
-    if (size > MAX_FILE_BYTES) return refused('This song file is larger than any that Studio on the Web saves, so it was not read.');
+    if (size > MAX_FILE_BYTES) return refused('This song file is larger than any that Web Lab saves, so it was not read.');
     bytes = new Uint8Array(await fs.promises.readFile(filePath));
   } catch (err: unknown) {
     return refused(`The song file could not be read: ${messageOf(err)}`);

@@ -89,7 +89,7 @@ test.describe('A song with Audio Units on a computer that is not a Mac', () => {
     await expect(bypassed).toContainText('"AUDelay" on "synth"');
     await expect(bypassed).toContainText('Its settings are kept intact in the project; open it on a Mac to hear it again.');
     await expect(notices.filter({ hasText: 'its track is silent' }).first()).toContainText('"DLSMusicDevice" on "Hosted"');
-    await expect(page.getByText('Install it and start Studio again')).toHaveCount(0);
+    await expect(page.getByText('Install it and start Lab again')).toHaveCount(0);
     expect(await tool(page, 'project_get_status', { nonce: Math.random() })).toMatchObject({ readOnly: false });
     await page.screenshot({ path: info.outputPath('opened.png') });
 

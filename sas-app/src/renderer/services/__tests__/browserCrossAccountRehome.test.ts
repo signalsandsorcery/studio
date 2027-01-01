@@ -44,7 +44,7 @@ function seedForeignActiveProject(): void {
     JSON.stringify([
       {
         id: FOREIGN_ID,
-        name: 'Untitled Studio Project',
+        name: 'Untitled Lab Project',
         kind: 'core',
         origin: 'cloud',
         updatedAt: '2026-12-25T22:47:37Z',
@@ -160,7 +160,7 @@ describe('cross-account 403 project recovery in browserElectronApiShim', () => {
         return reply(201, {
           meta: {
             id: REHOMED_ID,
-            title: 'Untitled Studio Project',
+            title: 'Untitled Lab Project',
             current_generation: 1,
             updated_at: '2026-12-30T23:56:00Z',
           },

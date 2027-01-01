@@ -35,8 +35,8 @@ describe('one readiness rule for the status pill and every guarded action', () =
   });
 
   it('an engine that stopped or failed gives its own words', () => {
-    expect(systemsNotReady({ ...ready, engine: { status: 'error', error: 'This browser has no Web Audio, so Web Studio cannot play.' } }))
-      .toEqual({ reason: 'This browser has no Web Audio, so Web Studio cannot play.', waiting: false });
+    expect(systemsNotReady({ ...ready, engine: { status: 'error', error: 'This browser has no Web Audio, so Web Lab cannot play.' } }))
+      .toEqual({ reason: 'This browser has no Web Audio, so Web Lab cannot play.', waiting: false });
     expect(systemsNotReady({ ...ready, engine: { status: 'stopped' } }))
       .toEqual({ reason: 'The audio engine is stopped.', waiting: false });
     expect(systemsNotReady({ ...ready, engine: { status: 'error', error: '  ' } }))

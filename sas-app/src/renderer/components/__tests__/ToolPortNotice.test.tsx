@@ -27,7 +27,7 @@ import { CliIntegrationSection } from '../Settings/CliIntegrationSection';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import type { ToolPortStatus } from '../../../shared/types/tool-port';
 
-const SAID = 'Another copy of Studio on this computer has the tool port (19100). Assistants set to it work in that one.';
+const SAID = 'Another copy of Lab on this computer has the tool port (19100). Assistants set to it work in that one.';
 const win = window as unknown as Record<string, unknown>;
 const before = win.electronAPI;
 afterEach(() => {

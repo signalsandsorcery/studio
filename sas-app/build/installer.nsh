@@ -30,7 +30,7 @@ Var projectInTheWay
     ${Locate} "${FOLDER}" "/L=FD /M=*.sasproject" "${FOUND}"
   ${EndIf}
   ${If} $projectInTheWay != ""
-    MessageBox MB_OK|MB_ICONSTOP "A project lies in the folder of Signals & Sorcery Studio:$\r$\n$\r$\n$projectInTheWay$\r$\n$\r$\nAn update or an uninstall empties this folder, and the project would be deleted. Nothing was changed. Move the project to another folder, your Documents for example, then start this again." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "A project lies in the folder of Signals & Sorcery Lab:$\r$\n$\r$\n$projectInTheWay$\r$\n$\r$\nAn update or an uninstall empties this folder, and the project would be deleted. Nothing was changed. Move the project to another folder, your Documents for example, then start this again." /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}

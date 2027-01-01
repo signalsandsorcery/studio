@@ -167,7 +167,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
           <div className="flex items-center justify-between">
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
-                ✦ Studio Configuration
+                ✦ Lab Configuration
               </div>
               <h2 className="text-xl font-display tracking-wide text-sas-text">Settings</h2>
             </div>

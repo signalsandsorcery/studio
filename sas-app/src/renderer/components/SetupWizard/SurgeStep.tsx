@@ -178,9 +178,9 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
           {needsVerification ? 'Verify Surge XT' : 'Install Surge XT'}
         </h2>
         {checkProblem ? (
-          <p role="alert" className="text-sas-danger mb-4">Studio could not check for Surge XT. Select Check Again to retry.</p>
+          <p role="alert" className="text-sas-danger mb-4">Lab could not check for Surge XT. Select Check Again to retry.</p>
         ) : surge.installed ? (
-          <p className="text-sas-muted mb-4">Studio found Surge XT. Select Check Again to rescan for the VST3 instrument.</p>
+          <p className="text-sas-muted mb-4">Lab found Surge XT. Select Check Again to rescan for the VST3 instrument.</p>
         ) : (
           <>
             <ol className="list-decimal list-inside text-left space-y-3 mb-4 max-w-lg text-sas-muted">
@@ -188,7 +188,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
                 <button className="text-sas-accent underline hover:text-sas-accent-hover" onClick={() => void openLinuxDownload()}>
                   Download Surge XT 1.3.4 for Ubuntu (x86-64)
                 </button>
-                <p>Choose the Linux .deb, including when Studio runs as an AppImage.</p>
+                <p>Choose the Linux .deb, including when Lab runs as an AppImage.</p>
               </li>
               <li>
                 <button className="text-sas-accent underline hover:text-sas-accent-hover" disabled={surge.installing || checkingAgain} onClick={handleInstall}>
@@ -196,7 +196,7 @@ export const SurgeStep: React.FC<WizardStepProps> = ({
                 </button>
                 <p>Select the downloaded .deb and finish installing it. If you cancel or the installer does not open, try again or open the .deb in Ubuntu’s package manager.</p>
               </li>
-              <li>Return to Studio and select Check Again.</li>
+              <li>Return to Lab and select Check Again.</li>
             </ol>
             {downloadFailed && (
               <p role="alert" className="text-sas-danger mb-4">Could not open the download page. Open {LINUX_SURGE_DOWNLOADS} in your browser.</p>

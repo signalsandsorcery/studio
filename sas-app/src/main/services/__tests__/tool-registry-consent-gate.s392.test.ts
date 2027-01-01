@@ -116,8 +116,8 @@ describe('consent classes at the registry gate (S-392)', () => {
       mockGetAllWindows.mockReturnValue([{ isDestroyed: () => false, isVisible: () => false, isMinimized: () => false }]);
       const r = await registry.execute('fetch_thing', {}, { actor: AGENT });
       expect(mockShowMessageBox).not.toHaveBeenCalled();
-      expect(r).toMatchObject({ success: false, error: 'consent_denied', message: "'fetch_thing' needs approval, but no one could be asked (Studio has no window open). Nothing was run.",
-        remediation: { reason: 'Studio has no window open to ask in.' } });
+      expect(r).toMatchObject({ success: false, error: 'consent_denied', message: "'fetch_thing' needs approval, but no one could be asked (Lab has no window open). Nothing was run.",
+        remediation: { reason: 'Lab has no window open to ask in.' } });
       mockGetAllWindows.mockReturnValue([liveWindow()]);
       mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
       expect(await registry.execute('fetch_thing', {}, { actor: AGENT })).toMatchObject({ error: 'consent_denied', message: 'denied' });

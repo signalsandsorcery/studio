@@ -64,7 +64,7 @@ describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', (
           {
             pluginId: 'web-eq-3band',
             name: '3-Band EQ',
-            manufacturer: 'Web Studio',
+            manufacturer: 'Web Lab',
             type: 'Internal',
             category: 'fx',
           } as never,

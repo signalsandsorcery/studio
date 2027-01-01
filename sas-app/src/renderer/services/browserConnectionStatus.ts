@@ -44,7 +44,7 @@ export function browserAudioEngineStatusOf(probe: BrowserEngineProbe): BrowserAu
   const contextState = probe.contextState ?? undefined;
   const base = { installed: probe.webAudio, version: VERSION, ...(contextState ? { contextState } : {}) };
   if (!probe.webAudio) {
-    return { ...base, running: false, status: 'error', error: 'This browser has no Web Audio, so Web Studio cannot play.' };
+    return { ...base, running: false, status: 'error', error: 'This browser has no Web Audio, so Web Lab cannot play.' };
   }
   if (probe.wasmEngine && !probe.wasmReady) {
     return { ...base, running: false, status: 'error', error: 'The audio engine did not load. Check the connection and restart it.' };

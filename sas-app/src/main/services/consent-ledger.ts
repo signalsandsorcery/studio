@@ -40,7 +40,7 @@ export const NEVER_PREGRANTED: ReadonlySet<ConsentClass> = new Set<ConsentClass>
 /** What a refusal under `deny:capture` says. Null: an input may be opened (a recording still asks each time). */
 export function captureDenied(): string | null {
   return parseHeadlessConsent(process.env[HEADLESS_CONSENT_ENV]).deny.has('capture')
-    ? `Studio was started with ${HEADLESS_CONSENT_ENV}=deny:capture, so it opens no audio input. Nothing was recorded or changed.` : null;
+    ? `Lab was started with ${HEADLESS_CONSENT_ENV}=deny:capture, so it opens no audio input. Nothing was recorded or changed.` : null;
 }
 
 export type ConsentGrantScope = 'run' | 'session';

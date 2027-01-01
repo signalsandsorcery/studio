@@ -196,7 +196,7 @@ describe('binding.openProjectFile() .sasplay wiring', () => {
     ['Night Drive.sasproj', DESKTOP_PROJECT_MESSAGE],
     ['Night Drive.SASPROJECT', DESKTOP_PROJECT_MESSAGE],
     ['Night Drive.saspack', DESKTOP_PROJECT_MESSAGE],
-    ['notes.json', 'This file is not a song saved by Studio. (no ZIP archive)'],
+    ['notes.json', 'This file is not a song saved by Lab. (no ZIP archive)'],
   ])('refuses %s in words, and opens no empty project in its name', async (fileName, words) => {
     const api = loadFreshShim();
     const before = JSON.stringify(localStorage);

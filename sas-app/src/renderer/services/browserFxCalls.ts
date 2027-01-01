@@ -49,7 +49,7 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
   if (!chain) return refusedFxCall(method, 'NOT_FOUND', 'This scene or track is not in the project');
   const index = args[0];
   if (edit === 'load') {
-    if (!webFxSpec(index)) return refusedFxCall(method, 'PLUGIN_NOT_FOUND', `Not an effect Web Studio has: ${String(index)}`);
+    if (!webFxSpec(index)) return refusedFxCall(method, 'PLUGIN_NOT_FOUND', `Not an effect Web Lab has: ${String(index)}`);
     const saved = await place.save((now) => addPanelFx(now, index), LABELS.load);
     if (!saved.success) return saved;
     return saved.chain ? panelFxEntries(saved.chain)[saved.chain.length - 1]

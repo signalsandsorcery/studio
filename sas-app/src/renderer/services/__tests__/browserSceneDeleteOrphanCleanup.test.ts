@@ -68,7 +68,7 @@ describe('Browser mode create -> duplicate -> rename -> delete active scene orph
       }));
       return {
         id: 'browser-default',
-        name: 'Untitled Studio Project',
+        name: 'Untitled Lab Project',
         tempo: st.bpm ?? 120,
         activeSceneId,
         active_scene_id: activeSceneId,

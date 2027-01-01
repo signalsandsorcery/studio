@@ -51,7 +51,7 @@ function pageNotice(testId: string, role: 'status' | 'alert', text: string): HTM
  */
 function tellWhenSignInIsSlow(): () => void {
   const notice = pageNotice('sign-in-slow', 'status',
-    'Studio is waiting for the sign-in service, which is slow to answer. It opens by itself as soon as it can.');
+    'Lab is waiting for the sign-in service, which is slow to answer. It opens by itself as soon as it can.');
   const timer = window.setTimeout(() => document.body.appendChild(notice), SIGN_IN_PATIENCE_MS);
   return () => { window.clearTimeout(timer); notice.remove(); };
 }
@@ -70,7 +70,7 @@ function canKeepWork(): boolean {
 async function startBrowserStudio() {
   if (!canKeepWork()) {
     document.body.appendChild(pageNotice('storage-blocked', 'alert',
-      'Studio keeps your songs in this browser, and the browser does not let this page keep anything. '
+      'Lab keeps your songs in this browser, and the browser does not let this page keep anything. '
       + 'Allow cookies and site data for this page in the browser\'s settings, then reload.'));
     return;
   }
@@ -84,9 +84,9 @@ async function startBrowserStudio() {
   try {
     await import('./main');
   } catch (error) {
-    console.error('Studio could not start:', error);
+    console.error('Lab could not start:', error);
     document.body.appendChild(pageNotice('studio-not-started', 'alert',
-      'Studio could not start. Check your internet connection, then reload. Your songs are still in this browser.'));
+      'Lab could not start. Check your internet connection, then reload. Your songs are still in this browser.'));
     return;
   }
   const loadError = grimoireLoadError();

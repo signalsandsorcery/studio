@@ -134,7 +134,7 @@ export function tellFxMissing(): void {
   told = true;
   window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: {
     pluginId: 'studio', type: 'warning', title: 'Some effects are not heard',
-    message: 'This part of Studio could not be loaded. Check your internet connection: they come back when you change an effect.',
+    message: 'This part of Lab could not be loaded. Check your internet connection: they come back when you change an effect.',
   } }));
 }
 /** The program is here: a later failure is told again. */

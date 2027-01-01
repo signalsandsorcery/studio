@@ -94,7 +94,7 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
           'surge-rescan': () => { void window.electronAPI?.setup?.rescanSurgeXt?.(); },
           'engine-restart': () => {
             void window.electronAPI?.setup?.restartAudioEngine?.().then((done) => {
-              if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Studio and open it again.'), duration: 0 });
+              if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Lab and open it again.'), duration: 0 });
             });
           },
           'use-system-output': () => {

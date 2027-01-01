@@ -76,7 +76,7 @@ describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px 
   it.each([['a track', useTrackList], ['a panel bus', useBusList]])('the open list of %s fills by itself when the first scan is done, and is not asked for after', async (_of, useList) => {
     jest.useFakeTimers();
     try {
-      const looking = Object.assign(new Error('Studio is still looking for plug-ins.'), { code: 'ENGINE_ERROR', details: { retryable: true } });
+      const looking = Object.assign(new Error('Lab is still looking for plug-ins.'), { code: 'ENGINE_ERROR', details: { retryable: true } });
       const getAvailableFx = jest.fn<() => Promise<unknown[]>>().mockRejectedValueOnce(looking).mockRejectedValueOnce(looking).mockResolvedValue([found]);
       const host = { getTrackExternalFx: async () => [], getPanelBusState: async () => null, getAvailableFx } as unknown as PluginHost;
       const { result } = renderHook(() => useList(host));
