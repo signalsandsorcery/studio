@@ -307,8 +307,17 @@ describe('Web starter packs', () => {
     const api = loadBrowserShim<{
       invoke(channel: string, ...args: unknown[]): Promise<{ success: boolean; packs?: unknown[] }>;
     }>();
-    const res = await api.invoke('web-starter-packs:list');
-    expect(res.success).toBe(true);
-    expect(Array.isArray(res.packs)).toBe(true);
+    const before = globalThis.fetch;
+    const server = jest.fn<(url: string) => Promise<Response>>();
+    globalThis.fetch = server as unknown as typeof fetch;
+    try {
+      // No list and none kept from before: no answer is not "none offered", and the next press asks again.
+      server.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(api.invoke('web-starter-packs:list')).rejects.toThrow('The list of starter packs did not arrive.');
+      server.mockResolvedValue({ ok: false, status: 404, json: async () => null } as unknown as Response);
+      expect(await api.invoke('web-starter-packs:list')).toEqual({ success: true, packs: [] });
+    } finally {
+      globalThis.fetch = before;
+    }
   });
 });
