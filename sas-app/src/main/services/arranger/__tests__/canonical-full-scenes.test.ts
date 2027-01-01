@@ -163,6 +163,11 @@ describe('canonical-full-scenes', () => {
       const frames = Math.round(((options?.loopBars ?? 4) * 2 + (options?.endAllowanceSeconds ?? 1)) * 48_000);
       const idx = scenes.findIndex((s) => s.id === sceneId);
       const buf = Float32Array.from({ length: frames * 2 }, (_, i) => stemSignal(idx, i >> 1, i % 2, 0.5));
+      // Simulate a third-party VST3 offline init transient emitting NaN / Infinity samples
+      if (sceneId === sFMinor.id) {
+        buf[10] = Number.NaN;
+        buf[11] = Number.POSITIVE_INFINITY;
+      }
       writeFloatWavSync(cacheWav, buf, 2, 48_000);
       return { ok: true, data: { success: true, outputPath: cacheWav } };
     });
@@ -199,6 +204,9 @@ describe('canonical-full-scenes', () => {
     const r2 = new WavReader(rendered.files[2].wav);
     try {
       const fMinorBar1 = r0.read(0, 2000);
+      expect(fMinorBar1.every((v) => Number.isFinite(v))).toBe(true);
+      expect(fMinorBar1[10]).toBe(0);
+      expect(fMinorBar1[11]).toBe(0);
       const maxBar1 = fMinorBar1.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       expect(maxBar1).toBeGreaterThan(0.45);
 

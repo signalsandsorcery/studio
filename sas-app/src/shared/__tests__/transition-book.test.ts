@@ -111,7 +111,7 @@ describe('the ways between the scenes', () => {
   ])('are proposed by what the two scenes are: %s', (_, from, to, kinds) => {
     const proposals = proposeTransitions(from, to, [1, 2, 4]);
     expect(proposals.map(({ type }) => type)).toEqual(kinds);
-    expect(proposals.every(({ bars, why }) => bars === 2 && why.length > 10)).toBe(true);
+    expect(proposals.every(({ type, bars, why }) => bars === (type === 'inpaint' ? 4 : 2) && why.length > 10)).toBe(true);
     expect(proposeTransitions(from, to, [1]).map(({ type }) => type)).toEqual(kinds.filter((kind) => kind !== 'breakdown'));
   });
 
@@ -142,7 +142,7 @@ describe('by command', () => {
     // Asked for side by side: in which order they arrive is not fixed. Every pair now defaults to Inpaint + surrounding harmonic bookends.
     expect(answers.asked.map(({ type }) => type)).toEqual(['inpaint', 'inpaint', 'inpaint', 'inpaint', 'inpaint', 'inpaint']);
     for (const wish of answers.asked) {
-      expect(wish).toMatchObject({ bars: { before: 2, gap: 2, after: 2 }, chords: [] });
+      expect(wish).toMatchObject({ bars: { before: 2, gap: 4, after: 2 }, chords: [] });
       expect((wish as unknown as { beforeChords: string[]; afterChords: string[] }).beforeChords).toHaveLength(2);
       expect((wish as unknown as { beforeChords: string[]; afterChords: string[] }).afterChords).toHaveLength(2);
     }
@@ -152,7 +152,7 @@ describe('by command', () => {
 
     const { bridges, inSong, changed } = await calls.bridges(song);
     expect([bridges.size, inSong.map(({ from, to }) => from + to), changed]).toEqual([6, ['vd', 'db'], false]);
-    expect(await calls.chosen(song)).toEqual({ count: 6, frames: 4 * BAR });
+    expect(await calls.chosen(song)).toEqual({ count: 6, frames: 8 * BAR });
     const { bytes } = await writePlayerSong({
       channels: tone(6 * BAR + 5000), frames: 6 * BAR, bpm: 120, bridges,
       pieces: song.sections.map(({ sceneId, start, end, bar }, i) => ({ name: sceneId, enter: sceneId, leave: sceneId, start, end: i === 2 ? end + 5000 : end, bar, meter: { num: 4, den: 4 } })),

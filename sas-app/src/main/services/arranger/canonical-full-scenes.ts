@@ -253,6 +253,9 @@ export async function renderCanonicalFullSceneWavs(
       const startFrame = Math.max(0, Math.round(startSec * sampleRate));
       const srcFrames = reader.info.frames;
       const srcCh = reader.info.channels;
+      let nonFiniteCount = 0;
+      let firstNonFiniteFrame = -1;
+      let clampedPeakCount = 0;
 
       for (let pos = 0; pos < totalFrames; pos += CHUNK_FRAMES) {
         const count = Math.min(CHUNK_FRAMES, totalFrames - pos);
@@ -265,13 +268,34 @@ export async function renderCanonicalFullSceneWavs(
           const raw = reader.read(srcOffset, overlapLen);
           const dstOffset = (overlapStart - pos) * channels;
           for (let f = 0; f < overlapLen; f += 1) {
-            const l = raw[f * srcCh] * gain;
-            const r = raw[f * srcCh + (srcCh > 1 ? 1 : 0)] * gain;
+            const rawL = raw[f * srcCh];
+            const rawR = raw[f * srcCh + (srcCh > 1 ? 1 : 0)];
+            if (!Number.isFinite(rawL) || !Number.isFinite(rawR)) {
+              nonFiniteCount += (!Number.isFinite(rawL) ? 1 : 0) + (!Number.isFinite(rawR) ? 1 : 0);
+              if (firstNonFiniteFrame < 0) firstNonFiniteFrame = srcOffset + f;
+            }
+            let l = Number.isFinite(rawL) ? rawL * gain : 0;
+            let r = Number.isFinite(rawR) ? rawR * gain : 0;
+            if (!Number.isFinite(l)) l = 0;
+            if (!Number.isFinite(r)) r = 0;
+            if (Math.abs(l) > 16 || Math.abs(r) > 16) {
+              clampedPeakCount += 1;
+              l = Math.max(-16, Math.min(16, l));
+              r = Math.max(-16, Math.min(16, r));
+            }
             buf[dstOffset + f * 2] = l;
             buf[dstOffset + f * 2 + 1] = r;
           }
         }
         fs.writeSync(fd, new Uint8Array(buf.buffer));
+      }
+      if (nonFiniteCount > 0 || clampedPeakCount > 0) {
+        const sceneLabel = scenesById.get(sceneId)?.name ?? sceneId;
+        console.warn(
+          `[canonical-full-scenes] Sanitized scene '${sceneLabel}' (${sceneId}): ${nonFiniteCount} non-finite (NaN/Inf) sample(s)` +
+            `${firstNonFiniteFrame >= 0 ? ` (first at frame ${firstNonFiniteFrame}, ${(firstNonFiniteFrame / sampleRate).toFixed(3)}s)` : ''}` +
+            `, ${clampedPeakCount} runaway (> +24 dBFS) frame(s) clamped.`,
+        );
       }
     } finally {
       fs.closeSync(fd);

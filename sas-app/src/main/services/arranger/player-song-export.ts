@@ -83,15 +83,34 @@ export async function joinScenes({ files, cuts }: SceneMixes, sections: readonly
     head.writeUInt32LE(36 + size, 4);
     head.writeUInt32LE(size, 40);
     fs.writeSync(out, head);
+    let nonFiniteJoined = 0;
     for (let start = 0; start < frames; start += CHUNK_FRAMES) {
       const sum = new Float32Array(Math.min(CHUNK_FRAMES, frames - start) * channels);
       for (const [index, reader] of readers.entries()) {
         const block = reader.read(start, CHUNK_FRAMES);
         for (const [from, to] of silent[index]) block.fill(0, Math.max(0, from - start) * channels, Math.max(0, Math.min(CHUNK_FRAMES, to - start)) * channels);
-        for (let i = 0; i < block.length; i += 1) sum[i] += block[i];
+        for (let i = 0; i < block.length; i += 1) {
+          const v = block[i];
+          if (!Number.isFinite(v)) {
+            nonFiniteJoined += 1;
+            continue;
+          }
+          sum[i] += Math.max(-16, Math.min(16, v));
+        }
+      }
+      for (let i = 0; i < sum.length; i += 1) {
+        if (!Number.isFinite(sum[i])) {
+          nonFiniteJoined += 1;
+          sum[i] = 0;
+        } else if (Math.abs(sum[i]) > 32) {
+          sum[i] = Math.max(-32, Math.min(32, sum[i]));
+        }
       }
       fs.writeSync(out, new Uint8Array(sum.buffer));
       await pace(start / frames);
+    }
+    if (nonFiniteJoined > 0) {
+      console.warn(`[player-song-export] joinScenes sanitized ${nonFiniteJoined} non-finite (NaN/Inf) float sample(s) before mastering.`);
     }
   } finally {
     fs.closeSync(out);
@@ -99,19 +118,68 @@ export async function joinScenes({ files, cuts }: SceneMixes, sections: readonly
   }
 }
 
+/** If a raw float WAV from a third-party plug-in carries NaN/Inf samples, write a sanitized copy so sas-audio-tool master never aborts. */
+function sanitizeFloatWavIfNeeded(input: string, cleanPath: string): string {
+  const reader = new WavReader(input);
+  try {
+    const { frames, channels, sampleRate, float: isFloat } = reader.info;
+    if (!isFloat) return input;
+    let hasBad = false;
+    for (let start = 0; start < frames && !hasBad; start += CHUNK_FRAMES) {
+      const block = reader.read(start, CHUNK_FRAMES);
+      for (let i = 0; i < block.length; i += 1) {
+        if (!Number.isFinite(block[i]) || Math.abs(block[i]) > 32) {
+          hasBad = true;
+          break;
+        }
+      }
+    }
+    if (!hasBad) return input;
+    const out = fs.openSync(cleanPath, 'w');
+    let countBad = 0;
+    try {
+      const size = frames * channels * 4;
+      const head = Buffer.from(buildWav({ audioFormat: 3, channels, sampleRate, byteRate: sampleRate * channels * 4, blockAlign: channels * 4, bitsPerSample: 32, fmtChunkSize: 16, dataStart: 44, dataSize: size }, new Uint8Array(0)));
+      head.writeUInt32LE(36 + size, 4);
+      head.writeUInt32LE(size, 40);
+      fs.writeSync(out, head);
+      for (let start = 0; start < frames; start += CHUNK_FRAMES) {
+        const block = reader.read(start, CHUNK_FRAMES);
+        for (let i = 0; i < block.length; i += 1) {
+          const v = block[i];
+          if (!Number.isFinite(v)) {
+            countBad += 1;
+            block[i] = 0;
+          } else if (Math.abs(v) > 32) {
+            block[i] = Math.max(-32, Math.min(32, v));
+          }
+        }
+        fs.writeSync(out, new Uint8Array(block.buffer, block.byteOffset, block.byteLength));
+      }
+      console.warn(`[player-song-export] Sanitized ${countBad} non-finite (NaN/Inf) sample(s) in mix before mastering.`);
+    } finally {
+      fs.closeSync(out);
+    }
+    return cleanPath;
+  } finally {
+    reader.close();
+  }
+}
+
 /** The song as loud as a streaming master, in 16 bits at 48 kHz: what the player's file has in it. */
 export async function songSound({ file, mixWav, scenes, timeline, resample, master, signal, onProgress = () => undefined }: SongSoundInput): Promise<[Int16Array, Int16Array]> {
-  const [whole, even, loud] = [`${file}.whole.wav`, `${file}.48k.wav`, `${file}.loud.wav`];
+  const [whole, clean, even, loud] = [`${file}.whole.wav`, `${file}.clean.wav`, `${file}.48k.wav`, `${file}.loud.wav`];
   try {
     const { pieces, frames } = piecesOf(timeline, new Map());
     const pace = pacer(signal, () => undefined);
     let input = mixWav;
     if (scenes) await joinScenes(scenes, pieces, input = whole, pace);
     if (!input) throw Error('There is no mix to make the song from.');
+    input = sanitizeFloatWavIfNeeded(input, clean);
     if (openWav(input).sampleRate !== RATE) {
       onProgress(0, 'Resampling to 48 kHz');
       await resample(input, even, RATE, signal);
-      input = even;
+      input = sanitizeFloatWavIfNeeded(even, clean);
     }
     onProgress(0.2, 'Making it as loud as other songs');
     const { targetLufs, ceilingDbtp } = MASTER_PRESETS.streaming;
@@ -119,7 +187,7 @@ export async function songSound({ file, mixWav, scenes, timeline, resample, mast
     signal?.throwIfAborted();
     return await sound(loud, frames, pace);
   } finally {
-    await clearAway([whole, even, loud]);
+    await clearAway([whole, clean, even, loud]);
   }
 }
 

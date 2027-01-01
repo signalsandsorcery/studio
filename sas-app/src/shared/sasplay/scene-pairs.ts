@@ -78,7 +78,10 @@ export function proposeTransitions(from: TransitionScene, to: TransitionScene, b
   if (step === 0 && !to.drums) found.push(['riser', 'Without drums, a rise marks where the next scene begins.']);
   return found.flatMap(([type, why]) => {
     const usable = bars.filter((count) => fits(type, count));
-    return usable.length ? [{ type, why, bars: usable.includes(2) ? 2 : usable[0] }] : [];
+    const defaultBars = type === 'inpaint'
+      ? (usable.includes(4) ? 4 : usable.includes(2) ? 2 : usable[0])
+      : (usable.includes(2) ? 2 : usable[0]);
+    return usable.length ? [{ type, why, bars: defaultBars }] : [];
   });
 }
 

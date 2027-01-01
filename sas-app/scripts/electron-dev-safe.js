@@ -4,8 +4,32 @@
  */
 
 const { spawn, execSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { isPortInUse, waitForPortAvailable, killProcessOnPort } = require('./utils/port-checker');
+
+const devLogDir = process.platform === 'darwin'
+  ? path.join(os.homedir(), 'Library', 'Logs', 'Signals & Sorcery')
+  : path.join(os.tmpdir(), 'signals-and-sorcery-logs');
+let devLogStream = null;
+let devLogPath = null;
+try {
+  fs.mkdirSync(devLogDir, { recursive: true });
+  devLogPath = path.join(devLogDir, 'npm-start.log');
+  devLogStream = fs.createWriteStream(devLogPath, { flags: 'a' });
+  devLogStream.write(`\n=== npm start session ${new Date().toISOString()} (pid ${process.pid}) ===\n`);
+} catch {
+  devLogStream = null;
+}
+function writeDevLog(prefix, chunk) {
+  if (!devLogStream) return;
+  try {
+    const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    const clean = text.replace(/\x1b\[[0-9;]*m/g, '');
+    devLogStream.write(prefix ? `[${new Date().toISOString()}] [${prefix}] ${clean}` : clean);
+  } catch { /* ignore log write errors */ }
+}
 
 const colors = {
   reset: '\x1b[0m',
@@ -20,6 +44,7 @@ const colors = {
 
 function log(message, color = colors.reset) {
   console.log(`${color}${message}${colors.reset}`);
+  writeDevLog('runner', `${message}\n`);
 }
 
 async function ensurePortsAvailable() {
@@ -85,6 +110,7 @@ async function startWithRetry(command, args, options, retries = 3) {
           }
           
           // Forward output
+          writeDevLog('stdout', data);
           process.stdout.write(data);
         });
         
@@ -97,6 +123,7 @@ async function startWithRetry(command, args, options, retries = 3) {
           }
           
           // Forward error output
+          writeDevLog('stderr', data);
           process.stderr.write(data);
         });
         
@@ -143,6 +170,9 @@ async function startWithRetry(command, args, options, retries = 3) {
 
 async function main() {
   log('=== Signals & Sorcery Safe Development Starter ===', colors.bright + colors.magenta);
+  if (devLogPath) {
+    log(`📝 Teeing stdout/stderr to: ${devLogPath}`, colors.cyan);
+  }
   
   try {
     // Run pre-start checks

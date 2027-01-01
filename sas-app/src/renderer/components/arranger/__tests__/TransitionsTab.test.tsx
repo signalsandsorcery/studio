@@ -359,9 +359,17 @@ describe('the Transitions tab', () => {
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown' }]);
   });
 
-  it('renders a separate collapsible hands-off Intros & Outros section with 1-click Generate all intros & outros', async () => {
+  it('defaults between-scene transitions to Inpaint and Intros & Outros to Fade in / Fade out (0 quota)', async () => {
     list = {
       ...list,
+      pairs: [
+        pair('a>b', {
+          proposals: [
+            { type: 'riser', bars: 2, why: 'Tension rises.' },
+            { type: 'inpaint', bars: 2, why: 'Lyria 4 inpaints an organic bridge.' },
+          ],
+        }),
+      ],
       ends: [
         pair('SILENCE>a', {
           from: 'Silence',
@@ -381,29 +389,34 @@ describe('the Transitions tab', () => {
     };
     await open();
 
+    // Scene -> Scene always defaults to Inpaint even if another proposal stood ahead of it
+    expect(within(row('A to B')).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('inpaint');
+
     const endsSection = screen.getByTestId('transitions-ends-section');
+    expect(within(endsSection).getByTestId('transitions-ends-count').textContent).toContain('Fade in / Fade out (default)');
     // Collapsed by default so scene-to-scene transitions stay front and center
     expect(within(endsSection).queryAllByTestId('transition-end-pair')).toHaveLength(0);
-    // Hands-off 1-click generate button works directly from the collapsed header
+
+    // Expand Intros & Outros: both default to Fade in (default) and Fade out (default) with 0 quota and no Generate button until switched
+    await click(within(endsSection).getByTestId('transitions-ends-toggle'));
+    const [introRow, outroRow] = within(endsSection).getAllByTestId('transition-end-pair');
+    expect(within(introRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
+    expect(within(outroRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
+    expect(within(introRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
+    expect(within(outroRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
+    expect(within(introRow).queryByTestId('transition-make')).toBeNull();
+    expect(within(outroRow).queryByTestId('transition-make')).toBeNull();
+
+    // Switching Silence -> A from Fade in (default) to Inpaint intro reveals Generate and updates the header action to Generate selected (1)…
+    fireEvent.change(within(introRow).getByTestId('transition-kind'), { target: { value: 'inpaint' } });
+    expect(within(introRow).getByTestId('transition-make')).toBeTruthy();
     const genEndsBtn = within(endsSection).getByTestId('transitions-generate-ends');
-    expect(genEndsBtn.textContent).toBe('Generate all intros & outros (2)…');
+    expect(genEndsBtn.textContent).toBe('Generate selected (1)…');
     await click(genEndsBtn);
-    expect(within(endsSection).getByTestId('transitions-ends-ask').textContent).toContain('Make 2');
+    expect(within(endsSection).getByTestId('transitions-ends-ask').textContent).toContain('Make 1');
     expect(api.make).not.toHaveBeenCalled();
     await click(within(endsSection).getByTestId('transitions-ends-make-yes'));
-    expect(api.make).toHaveBeenLastCalledWith([
-      { pair: 'SILENCE>a', type: 'inpaint', bars: 2 },
-      { pair: 'a>SILENCE', type: 'inpaint', bars: 4 },
-    ]);
+    expect(api.make).toHaveBeenLastCalledWith([{ pair: 'SILENCE>a', type: 'inpaint', bars: 2 }]);
     await act(async () => finish());
-
-    // Expand to fine-tune individual intro & outro options
-    await click(within(endsSection).getByTestId('transitions-ends-toggle'));
-    expect(within(endsSection).getAllByTestId('transition-end-pair').map((el) => el.dataset.way)).toEqual([
-      'Silence to A',
-      'A to Silence',
-    ]);
-    expect(endsSection.textContent).toContain('Inpaint intro (suits)');
-    expect(endsSection.textContent).toContain('Inpaint outro (suits)');
   });
 });
