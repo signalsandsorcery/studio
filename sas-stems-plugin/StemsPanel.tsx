@@ -921,7 +921,7 @@ function AudioTrackRow({
           />
           <div className="flex items-center gap-2 mt-1">
             {handle.name && (
-              <span className="text-[10px] text-sas-muted/60 truncate pl-2" title={handle.name}>
+              <span className="text-[10px] text-sas-muted/75 truncate pl-2" title={handle.name}>
                 {handle.name}
               </span>
             )}
@@ -945,7 +945,7 @@ function AudioTrackRow({
                   ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
                   : fxDrawerOpen
                     ? 'bg-sas-accent border-sas-accent text-sas-bg'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/60 hover:border-sas-accent hover:text-sas-accent'
+                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/75 hover:border-sas-accent hover:text-sas-accent'
               }`}
               title={fxDrawerOpen ? 'Hide FX controls' : 'Show FX controls'}
             >
@@ -960,7 +960,7 @@ function AudioTrackRow({
                   ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
                   : trimDrawerOpen
                     ? 'bg-sas-accent border-sas-accent text-sas-bg'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/60 hover:border-sas-accent hover:text-sas-accent'
+                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/75 hover:border-sas-accent hover:text-sas-accent'
               }`}
               title={
                 !rawFilePath
@@ -980,7 +980,7 @@ function AudioTrackRow({
                 className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-sm transition-colors border flex-shrink-0 ${
                   isGenerating || isSplitting
                     ? 'bg-sas-panel border-sas-border text-sas-muted/30 cursor-not-allowed'
-                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/60 hover:border-sas-accent hover:text-sas-accent'
+                    : 'bg-sas-panel-alt border-sas-border text-sas-muted/75 hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={isSplitting ? 'Splitting...' : 'Split into stems (vocals, drums, bass, other)'}
               >
@@ -1047,7 +1047,7 @@ function AudioTrackRow({
         <button
           data-testid="audio-delete-button"
           onClick={() => setConfirmDelete(true)}
-          className="text-sas-danger/70 hover:text-sas-danger px-1 transition-colors relative z-10 self-stretch flex items-center"
+          className="text-sas-danger hover:text-sas-text px-1 transition-colors relative z-10 self-stretch flex items-center"
           title="Delete track"
         >
           x

@@ -654,7 +654,7 @@ export function PianoRollEditor({
             ))}
           </select>
         </label>
-        <span className="text-[10px] text-sas-muted/60 ml-auto" data-testid="sdk-pr-note-count">
+        <span className="text-[10px] text-sas-muted/75 ml-auto" data-testid="sdk-pr-note-count">
           {notes.length} {notes.length === 1 ? 'note' : 'notes'}
         </span>
       </div>
@@ -680,7 +680,7 @@ export function PianoRollEditor({
                 data-pitch={p}
                 className={`flex items-center justify-end pr-1 text-[8px] leading-none border-b border-sas-border/30 ${
                   BLACK_KEYS.has(((p % 12) + 12) % 12)
-                    ? 'bg-sas-bg text-sas-muted/40'
+                    ? 'bg-sas-bg text-sas-muted/75'
                     : 'text-sas-muted/70'
                 }`}
                 style={{ height: ROW_HEIGHT }}
@@ -753,7 +753,7 @@ export function PianoRollEditor({
             {notes.length === 0 && (
               <div
                 data-testid="sdk-pr-empty"
-                className="absolute inset-0 flex items-center justify-center text-[10px] text-sas-muted/50 pointer-events-none"
+                className="absolute inset-0 flex items-center justify-center text-[10px] text-sas-muted/75 pointer-events-none"
               >
                 No notes — {phone ? 'tap' : 'click'} to add
               </div>

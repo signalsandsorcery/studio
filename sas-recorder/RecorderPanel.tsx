@@ -894,7 +894,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
       {/* Platform input device readout (read-only — configured in Audio Routing) */}
       {!noPlatformInput && (
-        <div className="text-[10px] text-sas-muted/60" data-testid="recorder-input-readout">
+        <div className="text-[10px] text-sas-muted/75" data-testid="recorder-input-readout">
           Input: {platformInput.label}
         </div>
       )}

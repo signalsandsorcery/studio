@@ -750,7 +750,7 @@ export function TrackRow({
               : freezeBadge === 'frozen'
                 ? 'text-sas-accent border-sas-accent/60 bg-sas-accent/10 hover:bg-sas-accent/20'
                 : freezeBadge === 'live'
-                  ? 'text-sas-muted/50 hover:text-sas-accent hover:border-sas-accent'
+                  ? 'text-sas-muted/75 hover:text-sas-accent hover:border-sas-accent'
                   : freezeBlocked
                     ? 'text-sas-brass cursor-not-allowed'
                     : 'text-sas-brass border-sas-brass/50 hover:bg-sas-brass/10'
@@ -1415,7 +1415,7 @@ export function TrackRow({
           <div
             data-testid="sdk-drag-handle"
             {...drag.handleProps}
-            className="flex-shrink-0 self-stretch flex items-center -ml-0.5 pr-0.5 text-sas-muted/40 hover:text-sas-muted cursor-grab active:cursor-grabbing relative z-30"
+            className="flex-shrink-0 self-stretch flex items-center -ml-0.5 pr-0.5 text-sas-muted/75 hover:text-sas-muted cursor-grab active:cursor-grabbing relative z-30"
             title={drag.handleProps.onKeyDown ? 'Drag to reorder, or press the up and down arrow keys' : 'Drag to reorder'}
             {...(drag.handleProps.onKeyDown ? { role: 'button', tabIndex: 0 } : {})}
             aria-label={drag.handleProps.onKeyDown ? `Move ${spokenName}: up and down arrow keys` : 'Drag to reorder track'}
@@ -1475,7 +1475,7 @@ export function TrackRow({
           {/* Track name, active preset/category badge, volume slider, and pan slider in horizontal row */}
           <div data-testid="sdk-track-mix" className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1 min-h-[24px]">
             {track.name && (
-              <span className={`text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px] ${/^[a-z]+-\d{10,}/.test(track.name) ? 'hidden sm:inline' : ''}`} title={track.name}>
+              <span className={`text-[10px] text-sas-muted/75 truncate pl-2 flex-shrink-0 max-w-[80px] ${/^[a-z]+-\d{10,}/.test(track.name) ? 'hidden sm:inline' : ''}`} title={track.name}>
                 {track.name}
               </span>
             )}
@@ -1496,7 +1496,7 @@ export function TrackRow({
                 </span>
               ) : null;
             })()}
-            <span className="text-[9px] text-sas-muted/50 flex-shrink-0">vol:</span>
+            <span className="text-[9px] text-sas-muted/75 flex-shrink-0">vol:</span>
             <VolumeSlider
               label={`Volume of ${spokenName}`}
               value={currentVolume}
@@ -1504,7 +1504,7 @@ export function TrackRow({
               disabled={isGenerating}
               className="flex-1 min-w-[40px]"
             />
-            <span className="text-[9px] text-sas-muted/50 flex-shrink-0">pan:</span>
+            <span className="text-[9px] text-sas-muted/75 flex-shrink-0">pan:</span>
             <PanSlider
               label={`Pan of ${spokenName}`}
               value={currentPan}

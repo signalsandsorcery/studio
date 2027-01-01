@@ -165,7 +165,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           {contractPrompt?.trim() && (
             <span
               data-testid={`${testIdPrefix}-contract-prompt`}
-              className="hidden sm:inline text-[10px] text-sas-muted/60 italic truncate"
+              className="hidden sm:inline text-[10px] text-sas-muted/75 italic truncate"
               title={contractPrompt ?? undefined}
             >
               “{contractPrompt}”
@@ -206,7 +206,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           {contractPrompt?.trim() && (
             <span
               data-testid={`${testIdPrefix}-contract-prompt`}
-              className="text-[10px] text-sas-muted/60 italic truncate"
+              className="text-[10px] text-sas-muted/75 italic truncate"
               title={contractPrompt ?? undefined}
             >
               “{contractPrompt}”

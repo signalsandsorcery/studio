@@ -69,7 +69,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
           export is an offline file render — not a setting that can drift. */}
       <div className="flex items-center gap-2">
         <span className="text-[10px] text-sas-accent uppercase tracking-wider">Master</span>
-        <span className="text-[10px] text-sas-muted/60">
+        <span className="text-[10px] text-sas-muted/75">
           Monitor only — never printed to renders, freezes or exports
         </span>
       </div>
@@ -134,7 +134,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
               className={`flex items-center gap-1 px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap ${
                 entry.enabled
                   ? 'border-sas-accent/60 text-sas-accent bg-sas-accent/10'
-                  : 'border-sas-border text-sas-muted/50 bg-sas-panel'
+                  : 'border-sas-border text-sas-muted/75 bg-sas-panel'
               }${draggingFx === entry.index ? ' opacity-50' : ''}${
                 dragOverFx === entry.index && draggingFx !== entry.index
                   ? ' ring-1 ring-sas-accent'
@@ -164,7 +164,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
               <button
                 data-testid={`master-fx-remove-${entry.index}`}
                 onClick={() => onRemoveFx(entry.index)}
-                className="text-sas-muted/60 hover:text-sas-danger"
+                className="text-sas-muted/75 hover:text-sas-danger"
                 title={`Remove ${entry.name} from the monitor chain`}
                 aria-label={`Remove ${entry.name} from the monitor chain`}
               >
@@ -197,7 +197,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
       </div>
 
       {fxLoading && availableFx.length === 0 ? (
-        <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
+        <div className="text-xs text-sas-muted/75 text-center py-3">Scanning plugins...</div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {filtered.map((candidate: InstrumentDescriptor) => (
@@ -209,13 +209,13 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
               title={`${candidate.name} by ${candidate.manufacturer ?? ''} (${(candidate.type ?? 'fx').toUpperCase()})`}
             >
               <span className="text-xs font-medium truncate w-full">{candidate.name}</span>
-              <span className="text-[9px] text-sas-muted/50 truncate w-full">
+              <span className="text-[9px] text-sas-muted/75 truncate w-full">
                 {candidate.manufacturer || (candidate.type ?? 'fx').toUpperCase()}
               </span>
             </button>
           ))}
           {filtered.length === 0 && (
-            <div className="sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
+            <div className="sm:col-span-3 text-xs text-sas-muted/75 text-center py-2">
               {search.trim() ? 'No matches' : 'No FX plugins found'}
             </div>
           )}

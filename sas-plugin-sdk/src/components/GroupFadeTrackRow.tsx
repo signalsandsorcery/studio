@@ -72,12 +72,12 @@ function MemberCaption({
         {member.sourceName ?? member.name}
       </span>
       {member.soundLabel && (
-        <span className="text-[9px] text-sas-muted/60 truncate flex-shrink-0" title={member.soundLabel}>
+        <span className="text-[9px] text-sas-muted/75 truncate flex-shrink-0" title={member.soundLabel}>
           · {member.soundLabel}
         </span>
       )}
       {!member.memberLabel && (
-        <span className="text-[9px] text-sas-muted/50 flex-shrink-0">· {tag}</span>
+        <span className="text-[9px] text-sas-muted/75 flex-shrink-0">· {tag}</span>
       )}
     </div>
   );
@@ -162,7 +162,7 @@ export function GroupFadeTrackRow({
           <button
             data-testid="group-fade-delete-button"
             onClick={() => setConfirmDelete(true)}
-            className="text-sas-danger/70 hover:text-sas-danger px-1 transition-colors text-sm"
+            className="text-sas-danger hover:text-sas-text px-1 transition-colors text-sm"
             title="Delete group fade"
             aria-label="Delete group fade"
           >
@@ -192,7 +192,7 @@ export function GroupFadeTrackRow({
       {/* ONE shared fade slider — WHERE in the loop the group's fade sits. */}
       <div className="flex items-center gap-2 px-3 py-1.5" data-testid="group-fade-slider-row">
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] text-right flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] text-right flex-shrink-0"
           title={leftLabel}
         >
           {leftLabel}
@@ -215,7 +215,7 @@ export function GroupFadeTrackRow({
           aria-label="Group fade position"
         />
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] flex-shrink-0"
           title={rightLabel}
         >
           {rightLabel}

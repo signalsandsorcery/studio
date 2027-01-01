@@ -143,7 +143,7 @@ export function TrackExternalFxSection({
               className={`flex items-center gap-1 px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap ${
                 entry.enabled
                   ? 'border-sas-accent/60 text-sas-accent bg-sas-accent/10'
-                  : 'border-sas-border text-sas-muted/50 bg-sas-panel'
+                  : 'border-sas-border text-sas-muted/75 bg-sas-panel'
               }${draggingFx === entry.index ? ' opacity-50' : ''}${
                 dragOverFx === entry.index && draggingFx !== entry.index ? ' ring-1 ring-sas-accent' : ''
               }${canReorder ? ' cursor-grab' : ''}`}
@@ -172,7 +172,7 @@ export function TrackExternalFxSection({
                 data-testid={`track-fx-remove-${entry.index}`}
                 onClick={() => onRemoveFx(entry.index)}
                 disabled={disabled}
-                className="text-sas-muted/60 hover:text-sas-danger disabled:opacity-50"
+                className="text-sas-muted/75 hover:text-sas-danger disabled:opacity-50"
                 title={`Remove ${entry.name} from this track`}
                 aria-label={`Remove ${entry.name} from this track`}
               >
@@ -181,7 +181,7 @@ export function TrackExternalFxSection({
             </span>
           ))}
           {entries.length === 0 && (
-            <span className="text-[10px] text-sas-muted/40 select-none">none</span>
+            <span className="text-[10px] text-sas-muted/75 select-none">none</span>
           )}
         </div>
 
@@ -226,7 +226,7 @@ export function TrackExternalFxSection({
           </div>
 
           {fxLoading && availableFx.length === 0 ? (
-            <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
+            <div className="text-xs text-sas-muted/75 text-center py-3">Scanning plugins...</div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
               {filtered.map((candidate: InstrumentDescriptor) => (
@@ -242,13 +242,13 @@ export function TrackExternalFxSection({
                   title={`${candidate.name ?? ''} by ${candidate.manufacturer ?? ''} (${(candidate.type ?? '').toUpperCase()})`}
                 >
                   <span className="text-xs font-medium truncate w-full">{candidate.name}</span>
-                  <span className="text-[9px] text-sas-muted/50 truncate w-full">
+                  <span className="text-[9px] text-sas-muted/75 truncate w-full">
                     {candidate.manufacturer || (candidate.type ?? '').toUpperCase()}
                   </span>
                 </button>
               ))}
               {filtered.length === 0 && (
-                <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
+                <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/75 text-center py-2">
                   {search.trim() ? 'No matches' : 'No FX plugins found'}
                 </div>
               )}

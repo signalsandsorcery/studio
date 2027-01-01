@@ -29,7 +29,7 @@ export const READING_MESSAGE = 'Reading the file…';
 const BTN =
   'px-1.5 py-0.5 text-[10px] rounded-sm border bg-sas-panel border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent whitespace-nowrap';
 const INPUT =
-  'bg-sas-panel border border-sas-border rounded-sm px-2 py-1 text-[11px] text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none';
+  'bg-sas-panel border border-sas-border rounded-sm px-2 py-1 text-[11px] text-sas-text placeholder:text-sas-muted/60 focus:border-sas-accent focus:outline-none';
 const STATUS = 'text-[9px] text-sas-muted';
 
 export interface LyricContextSectionProps {

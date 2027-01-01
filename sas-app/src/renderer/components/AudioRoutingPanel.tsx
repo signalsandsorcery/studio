@@ -393,7 +393,7 @@ export function AudioRoutingPanel(): JSX.Element {
         .section-label {
           display: block;
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           margin-bottom: 4px;
           text-transform: uppercase;
           letter-spacing: 0.5px;
@@ -417,7 +417,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .device-channels {
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           background: var(--bg-secondary, #1e1e1e);
           padding: 2px 8px;
           border-radius: 10px;
@@ -446,7 +446,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .follow-default-hint {
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
         }
 
         .change-device-link {
@@ -485,13 +485,13 @@ export function AudioRoutingPanel(): JSX.Element {
         }
 
         .output-pair-static {
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           font-size: 13px;
         }
 
         .output-pair-hint {
           margin-top: 4px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           font-size: 11px;
         }
 
@@ -529,7 +529,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .latency-display {
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
         }
 
         .calibrate-button {
@@ -571,7 +571,7 @@ export function AudioRoutingPanel(): JSX.Element {
         .gain-label {
           flex: 0 0 auto;
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           min-width: 90px;
         }
 
@@ -617,7 +617,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .level-readout {
           font-size: 10px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           font-variant-numeric: tabular-nums;
           min-width: 56px;
           text-align: right;
@@ -635,7 +635,7 @@ export function AudioRoutingPanel(): JSX.Element {
 
         .buffer-hint {
           font-size: 11px;
-          color: var(--text-secondary, #888);
+          color: #AAB8C7;
           margin-top: 4px;
           line-height: 1.4;
         }

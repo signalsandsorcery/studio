@@ -71,7 +71,7 @@ function LayerCaption({ tag, layer }: { tag: string; layer: CrossfadeLayer }): R
         {layer.sourceName ?? layer.name}
       </span>
       {layer.soundLabel && (
-        <span className="text-[9px] text-sas-muted/60 truncate flex-shrink-0" title={layer.soundLabel}>
+        <span className="text-[9px] text-sas-muted/75 truncate flex-shrink-0" title={layer.soundLabel}>
           · {layer.soundLabel}
         </span>
       )}
@@ -129,7 +129,7 @@ export function CrossfadeTrackRow({
         <button
           data-testid="crossfade-delete-button"
           onClick={() => setConfirmDelete(true)}
-          className="text-sas-danger/70 hover:text-sas-danger px-1 transition-colors text-sm"
+          className="text-sas-danger hover:text-sas-text px-1 transition-colors text-sm"
           title="Delete crossfade pair"
           aria-label="Delete crossfade pair"
         >
@@ -143,7 +143,7 @@ export function CrossfadeTrackRow({
           (disabled) until the functional fader ships. */}
       <div className="flex items-center gap-2 px-3 py-1.5" data-testid="crossfade-slider-row">
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] text-right flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] text-right flex-shrink-0"
           title={origin.sourceName ?? origin.name}
         >
           {origin.sourceName ?? origin.name}
@@ -166,7 +166,7 @@ export function CrossfadeTrackRow({
           aria-label="Crossfade position"
         />
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] flex-shrink-0"
           title={target.sourceName ?? target.name}
         >
           {target.sourceName ?? target.name}

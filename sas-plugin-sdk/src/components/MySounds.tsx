@@ -288,9 +288,9 @@ export function MySoundsList({ my, host, query }: MySoundsListProps): React.Reac
       {my.error ? (
         <span role="alert" className="text-[11px] text-sas-danger" data-testid="sdk-my-sounds-error">{my.error}</span>
       ) : my.sounds === null ? (
-        <span className="text-[11px] text-sas-muted/60">Loading…</span>
+        <span className="text-[11px] text-sas-muted/75">Loading…</span>
       ) : found.length === 0 ? (
-        <span className="text-[11px] text-sas-muted/60" data-testid="sdk-my-sounds-empty">
+        <span className="text-[11px] text-sas-muted/75" data-testid="sdk-my-sounds-empty">
           {all.length === 0 ? 'Nothing saved yet. “Save sound as…” keeps this track\'s sound here.' : 'No saved sound has that name.'}
         </span>
       ) : (

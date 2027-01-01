@@ -23,6 +23,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Undo and Redo | `steve-regressions.spec.ts` | Scene CRUD (Add |
 | Settings by keyboard | `keyboard-shortcuts.spec.ts` | undo, save, settings and help work |
 | About: the 10 open source parts | `desktop-window.spec.ts` | About names every open source part |
+| Every word has 4.5:1 (3:1 when large): 21 places, in a window and on a phone | `readable-words.spec.ts` | the page, its menus, its windows |
 | Sign-in window | `web-login.spec.ts` | Web Clerk can be dismissed and retried |
 | A sign-in that ran out | `account-create.spec.ts` | a sign-in that ran out is renewed unseen |
 

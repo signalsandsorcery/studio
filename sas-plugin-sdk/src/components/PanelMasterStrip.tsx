@@ -509,7 +509,7 @@ export function PanelMasterStrip({
           className={`flex items-center gap-1 min-h-[30px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap ${
             fx.enabled
               ? 'border-sas-accent/60 text-sas-accent bg-sas-accent/10'
-              : 'border-sas-border text-sas-muted/50 bg-sas-panel'
+              : 'border-sas-border text-sas-muted/75 bg-sas-panel'
           }${draggingFx === fx.index ? ' opacity-50' : ''}${
             dragOverFx === fx.index && draggingFx !== fx.index ? ' ring-1 ring-sas-accent' : ''
           }${canReorderFx ? ' cursor-grab' : ''}`}
@@ -549,7 +549,7 @@ export function PanelMasterStrip({
             data-testid={`bus-fx-remove-${fx.index}`}
             onClick={() => onRemoveFx(fx.index)}
             disabled={disabled}
-            className="min-w-[24px] min-h-[24px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-sas-muted/60 hover:text-sas-danger disabled:opacity-50 touch-manipulation"
+            className="min-w-[24px] min-h-[24px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-sas-muted/75 hover:text-sas-danger disabled:opacity-50 touch-manipulation"
             title={`Remove ${fx.name} from the bus`}
             aria-label={`Remove ${fx.name}`}
           >
@@ -584,7 +584,7 @@ export function PanelMasterStrip({
       </div>
 
       {fxLoading && availableFx.length === 0 ? (
-        <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
+        <div className="text-xs text-sas-muted/75 text-center py-3">Scanning plugins...</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {filtered.map((fx: InstrumentDescriptor) => (
@@ -596,13 +596,13 @@ export function PanelMasterStrip({
               title={`${fx.name ?? ''} by ${fx.manufacturer ?? ''} (${(fx.type ?? '').toUpperCase()})`}
             >
               <span className="text-xs font-medium truncate w-full">{fx.name}</span>
-              <span className="text-[9px] text-sas-muted/50 truncate w-full">
+              <span className="text-[9px] text-sas-muted/75 truncate w-full">
                 {fx.manufacturer || (fx.type ?? '').toUpperCase()}
               </span>
             </button>
           ))}
           {filtered.length === 0 && (
-            <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
+            <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/75 text-center py-2">
               {search.trim() ? 'No matches' : 'No FX plugins found'}
             </div>
           )}
