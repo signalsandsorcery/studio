@@ -55,7 +55,7 @@ export function ImportTrackModal({
   open,
   onClose,
   onImported,
-  title = 'Import track from scene (must match contract)',
+  title = 'Import track from scene (the chords must match)',
   testIdPrefix = 'import-track',
   mode = 'track',
   onPick,

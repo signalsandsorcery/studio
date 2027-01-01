@@ -1,7 +1,7 @@
 import { test } from '@playwright/test';
 
 /**
- * What Studio on the Web leaves to Desktop Lab: every panel but Scenes, Contract, Drums, Synths, Animate and the Recorder
+ * What Studio on the Web leaves to Desktop Lab: every panel but Scenes, Chords, Drums, Synths, Animate and the Recorder
  * (src/renderer/services/browserPanels.ts), and the timeline of the Arranger (ArrangementPane.tsx). Their tests stay here
  * for the day the Web shows them again: set this to false, and they run. web-actions.spec.ts holds the list of panels.
  */

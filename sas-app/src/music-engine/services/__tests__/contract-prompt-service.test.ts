@@ -837,7 +837,7 @@ describe('ContractPromptService', () => {
       mockExtractFromDescription.mockResolvedValueOnce(createMockExtractionResult({ bars: null }));
 
       // Same stale-looking prompt, but NO barsAuthority — this is the fresh
-      // "Generate a Contract" box where the typed count is current intent.
+      // "First, create a chord progression" box where the typed count is current intent.
       const result = await generateContractFromPrompt('8 bars in f minor', 16);
 
       expect(result.effectiveBars).toBe(8); // prompt wins by default

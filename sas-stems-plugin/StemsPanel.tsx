@@ -743,7 +743,7 @@ export function StemsPanel({
           onClick={() => onOpenContract?.()}
           className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -753,7 +753,7 @@ export function StemsPanel({
     <div data-testid="audio-section" className="p-2 space-y-2">
       {noContract && (
         <div data-testid="no-contract-notice-audio" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}

@@ -151,7 +151,7 @@ export async function compose(page: Page, fileFor: (name: string) => string, par
     await panel(page, plugin, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 16, velocity: 100 }] });
     ids.push(id);
   }
-  // A project that was just made opens its Contract section half a second later, over the panel a flow has opened.
+  // A project that was just made opens its Chords section half a second later, over the panel a flow has opened.
   await page.reload();
   await apiReady(page);
   return { sceneId, ids };

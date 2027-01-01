@@ -543,10 +543,10 @@ describe('LoopWorkstation Accordion Layout', () => {
     expect(screen.getByText('Scenes')).toBeTruthy();
   });
 
-  it('should render the Contract section', () => {
+  it('should render the Chords section', () => {
     render(<LoopWorkstation />);
 
-    expect(screen.getByText('Contract')).toBeTruthy();
+    expect(screen.getByText('Chords')).toBeTruthy();
   });
 
   it('should render Synth section via PluginAccordionSection', () => {

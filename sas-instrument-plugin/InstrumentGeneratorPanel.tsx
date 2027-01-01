@@ -1069,7 +1069,7 @@ export function InstrumentGeneratorPanel({
 
   // --- Header content: "+ Add" button rendered up in the accordion strip.
   // Mirrors drum-generator's pattern. When no contract exists the button
-  // bounces the user to the Contract section instead of trying to add a
+  // bounces the user to the Chords section instead of trying to add a
   // track (which would generate nothing useful without contract context).
   useEffect(() => {
     if (!onHeaderContent) return;
@@ -1136,7 +1136,7 @@ export function InstrumentGeneratorPanel({
             }`}
             title={
               !activeSceneId ? 'Select a scene first'
-                : needsContract ? 'Generate a contract first'
+                : needsContract ? 'First, create a chord progression'
                 : availableCategories.length === 0 ? 'Empty instrument library'
                 : tracks.length >= MAX_TRACKS ? `Track limit (${MAX_TRACKS}) reached`
                 : 'Create a new instrument track'
@@ -1759,7 +1759,7 @@ export function InstrumentGeneratorPanel({
           onClick={() => onOpenContract?.()}
           className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -1805,7 +1805,7 @@ export function InstrumentGeneratorPanel({
       )}
       {noContract && (
         <div data-testid="no-contract-notice-instrument" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}

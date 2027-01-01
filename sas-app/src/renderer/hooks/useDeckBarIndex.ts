@@ -9,7 +9,7 @@ export interface UseDeckBarIndexArgs {
    * an out-of-range slot.
    */
   barCount: number;
-  /** Poll only while true — e.g. (Contract section expanded AND deck playing). */
+  /** Poll only while true — e.g. (Chords section expanded AND deck playing). */
   enabled: boolean;
   /** Poll cadence in ms. Default 180 — well under one bar, so re-reads are cheap. */
   intervalMs?: number;

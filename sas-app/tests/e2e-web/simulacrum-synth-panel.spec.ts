@@ -343,7 +343,7 @@ test('new projects with random chord progressions generate distinct chords and d
     });
     expect(activeBoundName).toBe(projectName);
 
-    // Open Contract section, describe the scene, and click 🎲 ("Generate new key and chords")
+    // Open Chords section, describe the scene, and click 🎲 ("Generate new key and chords")
     await openPanel(page, 'chords');
     await page.getByTestId('contract-description-input').fill('punchy groove');
     await page.getByTestId('contract-description-submit').click();

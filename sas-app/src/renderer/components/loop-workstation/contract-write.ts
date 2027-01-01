@@ -35,7 +35,7 @@ export async function writeContractWhole(doors: ContractWriteDoors): Promise<Con
     const saved = await doors.prompt();
     if (!doors.current()) return { outcome: 'superseded' };
     if (saved?.success === true) return { outcome: 'written' };
-    error = saved?.error || 'The contract description was not saved.';
+    error = saved?.error || 'The description of the scene was not saved.';
   } catch (refusal) {
     if (!doors.current()) return { outcome: 'superseded' };
     error = refusal instanceof Error ? refusal.message : String(refusal);

@@ -3,7 +3,7 @@ import { SYNTH, openPanel, standsStill } from './studio-page';
 
 /** How one host makes the sound and listens to it. */
 export interface MixerHost {
-  /** A described scene (one without a description opens its Contract section) whose Synths panel plays one steady tone and whose Bass panel plays a quieter one. */
+  /** A described scene (one without a description opens its Chords section) whose Synths panel plays one steady tone and whose Bass panel plays a quieter one. */
   compose(): Promise<{ sceneId: string }>;
   /** What the master output reads now, in dB; silence is -100 or less. */
   master(): Promise<number>;

@@ -88,7 +88,7 @@ async function addSceneStopped(page: Page): Promise<string> {
   const added = (await project(page)).scenes.map(({ id }) => id).find(id => !before.includes(id))!;
   await expect.poll(() => activeOnScreen(page), 'Add Scene, stopped: the new scene is the active one on the page').toBe(added);
   await expect.poll(async () => (await project(page)).active_scene_id, 'and in the document').toBe(added);
-  await expect(page.getByTestId('accordion-header-chords').first(), 'the Contract section is open').toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('accordion-header-chords').first(), 'the Chords section is open').toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('contract-description-input').first(), 'and its input has the focus').toBeFocused();
   return added;
 }
@@ -129,7 +129,7 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   }
 
   // The musician's own Add Scene with the deck stopped: the scene is listed, never announced, and it becomes the
-  // active one, with the Contract section open on it (its input describes the active scene).
+  // active one, with the Chords section open on it (its input describes the active scene).
   const announced = await toast(page, 'Scene created').count();
   const added = await addSceneStopped(page);
   expect(await toast(page, 'Scene created').count(), 'the musician\u2019s own scene is not announced').toBe(announced);
@@ -148,7 +148,7 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   expect(await asked(), 'the generator was asked about the new scene, once').toEqual([added]);
   const after = await contracts(page);
   expect({ ...after, [added]: untouched[added] }, 'no other scene\u2019s contract changed').toEqual(untouched);
-  await expect(toast(page, 'Contract Not Saved')).toHaveCount(0);
+  await expect(toast(page, 'Chords Not Saved')).toHaveCount(0);
   await shownWithoutReload();
 }
 
@@ -167,12 +167,12 @@ export async function exerciseRefusedContract(page: Page, host: ContractHost, de
   await host.refuseContractPrompt('The store refused the description.');
   await page.keyboard.type('dark slow techno');
   await page.keyboard.press('Enter');
-  await expect(toast(page, 'Contract Not Saved'), 'the artist is told').toBeVisible();
-  await expect(toast(page, 'Contract Not Saved').locator('xpath=following-sibling::p')).toContainText('the scene is as it was');
+  await expect(toast(page, 'Chords Not Saved'), 'the artist is told').toBeVisible();
+  await expect(toast(page, 'Chords Not Saved').locator('xpath=following-sibling::p')).toContainText('the scene is as it was');
   expect(await asked(), 'the generator was asked about the new scene').toEqual([added]);
   await expect.poll(() => written(page), 'no scene holds any part of the refused contract').toEqual(before);
-  await expect(toast(page, 'Contract Not Saved'), 'told once').toHaveCount(1);
-  await expect(toast(page, 'Contract Generated')).toHaveCount(0);
+  await expect(toast(page, 'Chords Not Saved'), 'told once').toHaveCount(1);
+  await expect(toast(page, 'Chords Generated')).toHaveCount(0);
 }
 
 /**
@@ -191,8 +191,8 @@ export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
   await expect(description).toBeEnabled();
   await description.fill('a slow dark waltz, eight bars');
   await description.press('Enter');
-  await expect(toast(page, 'Contract Generated'), 'the description is written').toBeVisible();
-  await expect(toast(page, 'Contract Generated').locator('xpath=following-sibling::p'), 'one notice says all that was set')
+  await expect(toast(page, 'Chords Generated'), 'the description is written').toBeVisible();
+  await expect(toast(page, 'Chords Generated').locator('xpath=following-sibling::p'), 'one notice says all that was set')
     .toContainText(`at ${tempo} BPM, 8 bars in 3/4`);
   for (const part of ['Tempo Updated', 'Bars Updated', 'Time Signature Updated']) await expect(toast(page, part), 'and no other one').toHaveCount(0);
   expect(await asked(), 'the generator was asked once, about this scene').toEqual([id]);
@@ -207,7 +207,7 @@ export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
   await expect.poll(() => written(page), 'one Undo restores the key, chords, genre, prompt, length, meter and tempo').toEqual(before);
   expect(await step(page, 'redo'), 'one Redo, called the same').toEqual({ ok: true, label: 'Describe scene' });
   await expect.poll(() => written(page), 'one Redo returns all of it').toEqual(after);
-  await expect(toast(page, 'Contract Not Saved')).toHaveCount(0);
+  await expect(toast(page, 'Chords Not Saved')).toHaveCount(0);
 }
 
 /**

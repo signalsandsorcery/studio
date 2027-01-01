@@ -176,7 +176,7 @@ test.describe('User presets in a disposable desktop profile', () => {
     await tool(page, 'scene_activate', { sceneId });
     const project = async (p: Page) => (await p.evaluate(() => (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project;
     await expect.poll(async () => (await project(page))?.active_scene_id).toBe(sceneId);
-    // Without a description the scene opens its Contract section, over the panel.
+    // Without a description the scene opens its Chords section, over the panel.
     await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
     const ids: string[] = [];
     for (const [name, samplePath] of [['Low', low], ['High', high]]) {
@@ -220,7 +220,7 @@ test.describe('User presets in a disposable desktop profile', () => {
       await newPage.waitForFunction(() => !!(window as unknown as Partial<Studio>).electronAPI?.tools);
       await tool(newPage, 'project_open', { path });
       await tool(newPage, 'scene_activate', { sceneId });
-      // A project that was just opened opens its Contract section half a second later, over the panel.
+      // A project that was just opened opens its Chords section half a second later, over the panel.
       await newPage.reload();
       await apiReady(newPage);
       await openPanel(newPage, 'instruments');

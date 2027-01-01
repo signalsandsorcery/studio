@@ -59,7 +59,7 @@ test.describe('A drawn note in a disposable desktop profile', () => {
     await tool(page, 'scene_activate', { sceneId });
     await expect.poll(async () => (await page.evaluate(() =>
       (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project?.active_scene_id).toBe(sceneId);
-    // Without a description the scene opens its Contract section, over the panel.
+    // Without a description the scene opens its Chords section, over the panel.
     await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
     const track = (await panel(page, sceneId, 'createTrack', [{ name: 'Tone', role: 'pads' }]) as { id: string }).id;
     await panel(page, sceneId, 'setTrackInstrumentSampler', [track,

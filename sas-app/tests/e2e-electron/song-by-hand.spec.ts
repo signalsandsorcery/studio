@@ -238,9 +238,12 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     // The line above the transport leads to the first thing to do.
     const guide = page.getByTestId('left-deck-scene-tab-source-contract-cta');
     await openPanel(page, 'scenes');
+    await expect(guide).toContainText('FIRST, CREATE A CHORD PROGRESSION');
     await guide.click();
-    await expect(page.getByTestId('contract-description-input').or(page.getByTestId('contract-prompt-input')).first()).toBeVisible();
+    await expect(page.getByTestId('contract-description-input')).toHaveAttribute('placeholder', 'Describe your scene so we can create a chord progression e.x (Dark hiphop beat in E minor)');
     await page.screenshot({ path: info.outputPath('guide.png') });
+    await openPanel(page, 'synths');
+    await expect(page.getByTestId('no-contract-placeholder-synth')).toContainText('First, create a chord progression');
     await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
     const tab = page.getByTestId('left-deck-scene-tab-source');
     await expect(tab).toContainText('Other');
