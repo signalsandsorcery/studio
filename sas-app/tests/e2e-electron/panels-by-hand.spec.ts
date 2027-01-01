@@ -38,8 +38,8 @@ const PANELS: Panel[] = [
   { section: 'synths', first: '+ New Synth Layer', add: 'add-synth-track-button', label: 'Synth', voices: 1, prompt: byId('sdk-prompt-input'), generate: byId('sdk-generate-button'), choices: {}, copy: 'Synth 1-copy', dice: DICE, files: true },
   { section: 'bass', first: '+ New Bass Layer', add: 'add-bass-track-button', label: 'Bass', voices: 1, prompt: `${byId('sdk-prompt-input')}, [data-testid^="bass-group-prompt-"]`, generate: `${byId('sdk-generate-button')}, [data-testid^="bass-group-generate-"]`, choices: {}, group: { mute: 'Mute all voices', solo: 'Solo all voices', remove: 'Delete the bassline (all voices)' }, copy: 'Bass 2', dice: DICE, files: true },
   { section: 'arp', first: '+ New Arp Layer', add: 'add-arp-track-button', label: 'Arp', voices: 3, prompt: byId('arp-group-prompt'), generate: byId('arp-generate'), choices: { 'arp-voice-count': '3', 'arp-rate': '1/8', 'arp-split': 'horizontal' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete arp' }, dice: DICE, files: true },
-  { section: 'ensemble', first: '+ New Ensemble Layer', add: 'add-ensemble-track-button', label: 'Ensemble', voices: 3, prompt: byId('ensemble-group-prompt'), generate: byId('ensemble-generate'), choices: { 'ensemble-voice-count': '3', 'ensemble-style': 'chorale' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete ensemble' }, dice: DICE, files: true },
-  { section: 'pads', first: '+ New Pad Layer', add: 'add-pads-track-button', label: 'Pad', voices: 3, prompt: byId('pad-group-prompt'), generate: byId('pad-generate'), choices: { 'pad-voice-count': '3' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete pads' }, dice: DICE, files: true },
+  { section: 'ensemble', first: '+ New Ensemble Layer', add: 'add-ensemble-track-button', label: 'Ensemble', voices: 3, prompt: byId('ensemble-group-prompt'), generate: byId('ensemble-generate'), choices: { 'ensemble-instrumentation': 'strings', 'ensemble-voice-count': '3', 'ensemble-style': 'chorale' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete ensemble' }, dice: DICE, files: true },
+  { section: 'pads', first: '+ New Pad Layer', add: 'add-pads-track-button', label: 'Pad', voices: 3, prompt: byId('pad-group-prompt'), generate: byId('pad-generate'), choices: { 'pad-voice-count': '3', 'pad-duration': 'half', 'pad-voicing': 'partial', 'pad-rests': 'sparse' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete pads' }, dice: DICE, files: true },
   { section: 'drums', add: 'add-drum-track-button', label: 'Drums', voices: 1, prompt: byId('sdk-prompt-input'), generate: byId('sdk-generate-button'), choices: {}, copy: 'Drums 1-copy', library: 'drums', dice: ['sdk-shuffle-button'], files: true },
   { section: 'instruments', add: 'add-instrument-track-button', label: 'Instrument', voices: 1, prompt: byId('sdk-prompt-input'), generate: byId('sdk-generate-button'), choices: {}, copy: 'Instrument 1-copy', library: 'instruments', dice: ['sdk-shuffle-button'], files: false },
   { section: 'text2voice', first: '+ New Text2Voice Layer', add: 'add-text2voice-track-button', label: 'Voice', voices: 3, prompt: byId('text2voice-text'), generate: byId('text2voice-generate'), choices: { 'text2voice-voice-count': '3' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete reading' }, dice: [], files: false },
@@ -107,6 +107,17 @@ test.describe('Each generator panel by hand, in a disposable desktop profile', (
           for (const solo of await rows.getByTestId('sdk-solo-button').all()) await pressed(solo, true);
           await panel.getByTitle(group.solo).click();
           for (const solo of await rows.getByTestId('sdk-solo-button').all()) await pressed(solo, false);
+          await panel.getByTestId('sdk-group-collapse').click();
+          await expect(rows.last(), 'folded').toBeHidden();
+          await panel.getByTestId('sdk-group-collapse').click();
+          await expect(rows.last()).toBeVisible();
+          const together = panel.getByTestId(`${section}-link-sounds`);
+          if (await together.count()) {
+            await together.click();
+            await expect(together, 'a sound goes to every voice').toHaveAttribute('title', /^Apply All is ON/);
+            await together.click();
+            await expect(together).toHaveAttribute('title', /^Apply All —/);
+          }
         }
         // A track's Mute, one after the other, and its Solo.
         for (const mute of await rows.getByTestId('sdk-mute-button').all()) { await mute.click(); await pressed(mute, true); }
@@ -180,6 +191,9 @@ test.describe('Each generator panel by hand, in a disposable desktop profile', (
         await undo();
         await expect(rows, 'Undo brings the track back').toHaveCount(count);
         if (group) {
+          await panel.getByTitle(group.remove).click();
+          await page.locator('[data-testid$="-modal"]').last().getByRole('button', { name: 'Cancel' }).click();
+          await expect(rows, 'nothing goes after Cancel').toHaveCount(count);
           await panel.getByTitle(group.remove).click();
           await agree();
           await expect(rows, 'the whole layer goes').toHaveCount(0);

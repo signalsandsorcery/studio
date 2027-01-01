@@ -68,6 +68,24 @@ test.describe('Layers and levels in the Arranger, in a disposable desktop profil
     expect(apart(await levels(page, song)), 'heard without').toBeCloseTo(6, 0);
     await without.click();
     expect(Math.abs(apart(await levels(page, song))), 'and with it').toBeLessThan(0.5);
+
+    // No boost and no cut allowed: nothing is changed; a scene left out stays as it is; and one scene given back.
+    const limit = async (what: string, value: string) => { await page.getByTestId(`kick-levels-${what}`).fill(value); await page.getByTestId(`kick-levels-${what}`).blur(); };
+    const far = (what: string) => expect.poll(async () => Math.abs(apart(await levels(page, song))), { message: what, timeout: 60_000 });
+    await limit('maxBoostDb', '0');
+    await limit('maxCutDb', '0');
+    await far('no change is allowed').toBeGreaterThan(5);
+    await limit('maxBoostDb', '6');
+    await limit('maxCutDb', '12');
+    await far('and allowed again').toBeLessThan(0.5);
+    for (const name of ['A', 'B']) await page.getByTestId(`kick-levels-reset-${song.scenes[name]}`).click();
+    await far('each given back').toBeGreaterThan(5);
+    const left = page.getByTestId(`kick-levels-exclude-${song.scenes.A}`);
+    await left.click();
+    await expect(left).toBeChecked();
+    await left.click();
+    await expect(left).not.toBeChecked();
+    await far('matched once more').toBeLessThan(0.5);
     await reopen(page);
     await expect(page.getByTestId('arrangement-mode'), 'a project that opens composes').toHaveText('Arrange');
     expect(Math.abs(apart(await levels(page, song))), 'after a reopen').toBeLessThan(0.5);

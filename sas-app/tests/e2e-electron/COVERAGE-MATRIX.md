@@ -86,6 +86,10 @@ The tests press the real controls of the app, with its real engine on an output 
 | All panels open, each with something in it | `all-panels.spec.ts` | the first ones are there at once | all |
 | Synths, Bass, Arp, Ensemble, Pads, Drums, Instruments: add, describe, create, dice, volume, pan, mute, solo, copy, MIDI files, delete | `panels-by-hand.spec.ts` | from an empty panel to a part | all |
 | Text2Voice: the same | `panels-by-hand.spec.ts` | from an empty panel to a part | macOS, Windows |
+| Text2Voice: every choice of its form, other words, other music | `voice-form-by-hand.spec.ts` | a style sets the others | macOS, Windows |
+| Cancel, Close and once more: a part, a scene, the drawer, alternatives, a frozen track | `second-thoughts-by-hand.spec.ts` | a track: a part kept | all |
+| A key for Freesound, Import from a panel, a new project given up | `second-thoughts-by-hand.spec.ts` | a key for Freesound | all |
+| The words of a song: part, note, a section opened in Compose | `second-thoughts-by-hand.spec.ts` | the words of a song | all |
 | Drum fills: made, lit in their turn, made anew, added, deleted | `song-by-hand.spec.ts` | Drum fills: three are made | all |
 | Import from another scene and from another panel; one Undo each | `song-by-hand.spec.ts` | parts are imported into it | all |
 | Loops | `audio-panels-by-hand.spec.ts` | Loops: from the disk and from the library | all |
