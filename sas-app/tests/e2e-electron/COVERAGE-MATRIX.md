@@ -154,6 +154,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Stems | `treatments.spec.ts` | is in the stems and the stem package | all |
 | Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | macOS, Windows |
 | Publish with its Glyphs, keep the link, take down | `song-publish.spec.ts` | the song arrives whole with its transition | all |
+| The song file in the player that listeners have (the sound is judged only where `E2E_MINSTREL` names it) | `song-to-player.spec.ts` | are heard in the player, in order and without a hole | all |
 
 ## Another way than on the Web
 
