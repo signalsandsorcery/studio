@@ -2,7 +2,7 @@ import { openPanel, apiReady } from '../flows/studio-page';
 import { accountService } from './account-service';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, compose, master, PARTS, play, tool } from './tones';
+import { allow, compose, master, panel as asked, PARTS, play, tool } from './tones';
 
 /** Every choice of a Text2Voice layer, by hand: what it changes in the form, what the next press of Sing will do, and that it is kept. */
 test.describe('The form of a sung layer, by hand, in a disposable desktop profile', () => {
@@ -13,7 +13,7 @@ test.describe('The form of a sung layer, by hand, in a disposable desktop profil
     const service = await accountService(electronApp);
     try {
       await allow(electronApp);
-      await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+      const { sceneId } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
       await tool(page, 'plugin_enable', { pluginId: '@signalsandsorcery/text2voice-generator' });
       await page.reload();
       await apiReady(page);
@@ -27,6 +27,21 @@ test.describe('The form of a sung layer, by hand, in a disposable desktop profil
       await at('generate').click();
       await expect(at('generate'), 'it is sung').toBeEnabled({ timeout: 60_000 });
       await expect(next, 'nothing was changed since').toHaveText('Next: re-render voices only');
+
+      // Other words, and other music after a second thought: each makes only its own half.
+      const kept = async () => JSON.stringify(await asked(page, '@signalsandsorcery/text2voice-generator', sceneId, 'getAllSceneData', sceneId));
+      await at('new-words').click();
+      await expect(at('generate')).toBeEnabled({ timeout: 60_000 });
+      await expect(at('text')).toHaveValue('a calm line');
+      const before = await kept();
+      await at('new-melody').click();
+      await page.locator('[data-testid^="text2voice-group-regenerate-confirm-"][data-testid$="-cancel"]').click();
+      expect(await kept(), 'Cancel keeps the melody').toBe(before);
+      await at('new-melody').click();
+      await page.locator('[data-testid^="text2voice-group-regenerate-confirm-"][data-testid$="-confirm"]').click();
+      await expect.poll(kept, { message: 'another melody', timeout: 60_000 }).not.toBe(before);
+      await expect(at('generate')).toBeEnabled({ timeout: 60_000 });
+      await expect(next).toHaveText('Next: re-render voices only');
 
       // A style sets harmony, delivery, character and pace; a change of one of them makes it one's own.
       const four = async () => Promise.all(['harmony', 'delivery', 'character', 'pace'].map((name) => at(name).inputValue()));

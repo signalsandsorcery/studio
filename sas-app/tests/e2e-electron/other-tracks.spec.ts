@@ -26,6 +26,10 @@ test.describe('The tracks of a panel that is switched off, in a disposable deskt
       await expect(listed, 'at once').toHaveCount(2);
       await expect(listed.first()).toContainText('synth-generator · disabled');
       await standsStill(listed.first());
+      await page.getByTestId('accordion-header-unowned-tracks').click();
+      await expect(listed.first(), 'folded').toBeHidden();
+      await page.getByTestId('accordion-header-unowned-tracks').click();
+      await standsStill(listed.first());
       expect(Math.abs((await heard(page)).level - both.level), 'they still play').toBeLessThan(1);
       const of = (what: string, id = high) => page.getByTestId(`unowned-${what}-${id}`);
 

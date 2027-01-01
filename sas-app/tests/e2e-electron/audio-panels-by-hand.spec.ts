@@ -88,6 +88,15 @@ test.describe('Each audio panel by hand, in a disposable desktop profile', () =>
       await expect(panel.getByTestId('trim-editor-error')).toHaveCount(0);
       await expect(panel.getByTestId('trim-editor-commit')).toBeEnabled({ timeout: 30_000 });
       await audible(page, 'the other part is heard');
+      // Dragged once more, and Reset takes it back to the part that is heard.
+      const taken = await readout.textContent();
+      await page.mouse.move(frame.x + box.width * 0.4, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(frame.x + box.width * 0.2, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await expect(readout).not.toHaveText(taken!);
+      await panel.getByTestId('trim-editor-reset').click();
+      await expect(readout).toHaveText(taken!);
 
       // Made again, and deleted after a second thought.
       await panel.getByTestId('audio-generate-button').click();

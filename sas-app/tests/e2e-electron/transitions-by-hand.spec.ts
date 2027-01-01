@@ -81,6 +81,16 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
     await toggle.click();
     await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Beat', 'Keys | Crossfade | Strings', 'Voice | fade | gap']);
     await page.screenshot({ path: info.outputPath('board.png') });
+    // The same on the side it goes to.
+    const going = loops.locator(`[data-testid^="${P}-target-cell-"]`);
+    await going.first().dragTo(going.nth(1));
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Strings', 'Keys | Crossfade | Beat', 'Voice | fade | gap']);
+    await going.first().hover();
+    await loops.getByTestId(`${P}-target-insert-gap-0`).click();
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | fade | gap', 'Keys | Crossfade | Strings', 'Voice | Crossfade | Beat']);
+    await loops.getByTestId(`${P}-target-remove-gap-0`).click();
+    await going.first().dragTo(going.nth(1));
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Beat', 'Keys | Crossfade | Strings', 'Voice | fade | gap']);
 
     // Moved within its column, and parted from the one opposite.
     await loops.locator(`[data-testid^="${P}-origin-cell-"]`).first().dragTo(loops.locator(`[data-testid^="${P}-origin-cell-"]`).nth(1));
@@ -118,6 +128,9 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
       expect(quarter[0]!.left, `${kind} begins loud`).toBeGreaterThan(-35);
       expect(quarter[0]!.right, `${kind}: only the one that goes`).toBeLessThan(-60);
       await play(page);
+      await loops.getByTestId('fade-delete-button').click();
+      await page.getByTestId('fade-delete-confirm-cancel').click();
+      await expect(loops.getByTestId('fade-track-row'), 'kept after Cancel').toHaveCount(1);
       await loops.getByTestId('fade-delete-button').click();
       await page.getByTestId('fade-delete-confirm-confirm').click();
       await expect(fades).toHaveCount(0);
