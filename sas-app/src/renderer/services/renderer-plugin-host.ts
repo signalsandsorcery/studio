@@ -1398,7 +1398,7 @@ export class RendererPluginHost implements PluginHost {
     );
   }
 
-  onAfterAgentMutation(listener: () => void): UnsubscribeFn {
+  onAfterAgentMutation(listener: (change?: { undone?: boolean }) => void): UnsubscribeFn {
     // Bridges the legacy main→renderer "mutations:tool-executed" broadcast
     // (HTTP API path) into the plugin-SDK surface so panels can react to
     // agent/CLI mutations without touching window.electronAPI directly.
@@ -1407,7 +1407,7 @@ export class RendererPluginHost implements PluginHost {
       | ((cb: (data: { action: string }) => void) => () => void)
       | undefined;
     if (typeof subscribe !== 'function') return () => {};
-    return subscribe(() => listener());
+    return subscribe((data) => listener({ undone: /^(user_|undo\.)?(undo|redo)$/.test(data?.action ?? '') }));
   }
 
   /** S-216: reveal requests (an arranger selection, later the agents) — the panel opens what it owns. */

@@ -615,23 +615,38 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, adoptAndLoad]);
 
+  // Undo gives a track its sound back, but the list of the sounds it had is no part of a step: find the sound in it, so
+  // that the row names what is heard.
+  const followSounds = useCallback(async (): Promise<void> => {
+    for (const { handle: { id, dbId } } of tracksRef.current) {
+      if (soundHistory.list(id).entries.length < 2) continue;
+      const soundChanged = soundEdits.beginLoad();
+      const now = await adapter.sound.captureSoundDescriptor(id).catch(() => null);
+      if (now && !soundChanged(dbId)) soundHistory.follow(id, now.descriptor);
+    }
+  }, [adapter, soundHistory, soundEdits]);
+
   // --- Re-adopt tracks after agent/CLI tool mutations --------------------
   // Debounced 500ms so a burst of tool calls coalesces into one reload.
   useEffect(() => {
     if (typeof host.onAfterAgentMutation !== 'function') return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsub = host.onAfterAgentMutation(() => {
+    let undone = false;
+    const unsub = host.onAfterAgentMutation((change) => {
+      undone ||= change?.undone === true;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        loadTracks(true);
+        const follow = undone;
+        undone = false;
+        void loadTracks(true).then(() => (follow ? followSounds() : undefined));
       }, 500);
     });
     return () => {
       unsub?.();
       if (timer) clearTimeout(timer);
     };
-  }, [host, loadTracks]);
+  }, [host, loadTracks, followSounds]);
 
   // --- Subscribe to real-time track state changes -----------------------
   useEffect(() => {
