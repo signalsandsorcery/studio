@@ -144,7 +144,7 @@ describe('sample origin + importedAt (SDK 3.18.0)', () => {
       name: 'PluginError',
       code: 'NOT_IMPLEMENTED',
       message: TIME_STRETCH_SAMPLE_RETIRED_MESSAGE,
-      details: { reason: TIME_STRETCH_SAMPLE_RETIRED_CODE, decision: 'D-686' },
+      details: { reason: TIME_STRETCH_SAMPLE_RETIRED_CODE },
     });
     expect((await host.getSamples()).length).toBe(before);
   });

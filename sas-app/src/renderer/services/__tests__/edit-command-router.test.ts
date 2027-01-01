@@ -5,7 +5,7 @@
  * the standard editing command; a key the page already handled isn't run a
  * second time when the menu delivers it too.
  */
-import { commandOfKey, DEDUPE_MS, EditCommandRouter, installEditCommandRouter, type EditCommand } from '../edit-command-router';
+import { commandOfKey, DEDUPE_MS, EditCommandRouter, installEditCommandRouter, isComposingKey, type EditCommand } from '../edit-command-router';
 
 let clock = 1000;
 let native: jest.Mock;
@@ -202,4 +202,14 @@ describe('installEditCommandRouter', () => {
     uninstall();
     expect(off).toHaveBeenCalled();
   });
+});
+
+it("a key that belongs to an input method: on Android Enter is the field's, though the keyboard still has the last word open", () => {
+  const open = { isComposing: true, keyCode: 13 };
+  expect(isComposingKey(open)).toBe(true);
+  const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/113.0 Mobile');
+  expect(isComposingKey(open)).toBe(false);
+  expect(isComposingKey({ isComposing: true, keyCode: 27 })).toBe(true);
+  expect(isComposingKey({ isComposing: false, keyCode: 229 })).toBe(true);
+  agent.mockRestore();
 });

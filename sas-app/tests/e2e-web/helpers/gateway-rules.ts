@@ -219,10 +219,11 @@ function checkRunepactV1OpenSong(manifest: SongManifest, files: Map<string, Buff
         const sound = files.get(asset.uri) ?? refused('ARCHIVE_MALFORMED', `${asset.uri} is missing`);
         if (sha256(sound) !== asset.sha256.toLowerCase()) refused('MEMBER_HASH_MISMATCH', asset.uri);
         if (Array.isArray(asset.chunkSha256) && asset.chunkSha256.length > 0) {
+          const chunks = asset.chunkSha256;
           const chunkBytes = 1 << 20;
           const expected = [];
           for (let off = 0; off < sound.length; off += chunkBytes) expected.push(sha256(sound.subarray(off, off + chunkBytes)));
-          if (expected.length !== asset.chunkSha256.length || expected.some((h, i) => h !== String(asset.chunkSha256![i]).toLowerCase())) {
+          if (expected.length !== chunks.length || expected.some((h, i) => h !== String(chunks[i]).toLowerCase())) {
             refused('CHUNK_HASH_MISMATCH', asset.uri);
           }
         }

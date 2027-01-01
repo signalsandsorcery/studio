@@ -19,6 +19,8 @@ export function bakeLabGlyph3DDataUrl(
   options?: { size?: number }
 ): Promise<string>;
 
+export function disposeLabGlyph3DBaker(): void;
+
 export function mountLabGlyphInspector3D(
   canvas: HTMLCanvasElement,
   initialLabGlyph: CompiledLabGlyph
@@ -27,4 +29,8 @@ export function mountLabGlyphInspector3D(
 export function compileFromLabGlyphRecipe(
   labGlyph: CompiledLabGlyph | Record<string, unknown>,
   index?: number
+): Record<string, unknown>;
+
+export function normalizeRunepactV1Manifest(
+  manifest: Record<string, unknown>
 ): Record<string, unknown>;

@@ -67,8 +67,37 @@ async function waitForDocsDeploy(sha, { run = (cmd, args) => execFileSync(cmd, a
 }
 const SITE = 'https://signalsandsorcery.com';
 const STUDIO_PUBLIC_REPO = 'https://github.com/signalsandsorcery/studio';
-function releaseSourceTag(version) { return `v${version}`; }
-function releaseSourceUrl(version, repo = STUDIO_PUBLIC_REPO) { return `${repo}/tree/${releaseSourceTag(version)}`; }
+/** Names the repository had before: GitHub sends their links on, so an entry that was published under one stays valid. */
+const FORMER_PUBLIC_REPOS = [];
+/**
+ * The tag an installer was built from. Platforms can publish one version from different commits, and `vX.Y.Z` is the
+ * first one's, so a platform's installer names `vX.Y.Z-<platform>`.
+ */
+function releaseSourceTag(version, platform) { return platform ? `v${version}-${platform}` : `v${version}`; }
+function releaseSourceUrl(version, platform, repo = STUDIO_PUBLIC_REPO) { return `${repo}/tree/${releaseSourceTag(version, platform)}`; }
+/** Whether `url` is this version's source on this platform, in the public repository under any name it has had. */
+function isReleaseSourceUrl(url, version, platform, repos = [STUDIO_PUBLIC_REPO, ...FORMER_PUBLIC_REPOS]) {
+  return repos.some(repo => url === releaseSourceUrl(version, platform, repo));
+}
+/** The published source link leads to that version: anyone can read sas-app/package.json at its tag, and it says so. */
+async function verifyReleaseSource(version, platform, { request = fetch, sleep = pause, attempts = 18, repo = STUDIO_PUBLIC_REPO } = {}) {
+  const tag = releaseSourceTag(version, platform);
+  const url = `${repo.replace('https://github.com/', 'https://raw.githubusercontent.com/')}/${tag}/sas-app/package.json`;
+  let last;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await sleep(10_000);
+    try {
+      const response = await fetchNoRedirect(request, url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const found = (await response.json()).version;
+      if (found === version) return;
+      last = new Error(`it holds version ${found}`);
+    } catch (error) {
+      last = error;
+    }
+  }
+  throw new Error(`The installers are public, but their source link does not lead to ${version}: ${repo}/tree/${tag} (${last?.message}). Push that tag to the public repository.`, { cause: last });
+}
 /** S-903 (review MED-2): the page people read for `version`'s release notes; downloads.json names it (releaseNotesUrl). */
 function releaseNotesPageUrl(version, site = SITE) { return `${site}/release-notes/${version}.html`; }
 /** S-903 (review NIT): a fetch that refuses any redirect, so a check can never pass off another host's answer. */
@@ -136,7 +165,7 @@ async function verifyPublication(expected, bucket, { request = fetch, sleep = pa
   assertArtifact(expected, bucket, platform, format);
   if (expected.releaseNotesUrl !== undefined && expected.releaseNotesUrl !== releaseNotesPageUrl(expected.version)) throw new Error('Unexpected release notes URL');
   if (requireReleaseNotes && expected.releaseNotesUrl !== releaseNotesPageUrl(expected.version)) throw new Error('Manifest entry must link this version\'s release notes (releaseNotesUrl)');
-  if (expected.sourceUrl !== undefined && expected.sourceUrl !== releaseSourceUrl(expected.version)) throw new Error('Unexpected source URL');
+  if (expected.sourceUrl !== undefined && !isReleaseSourceUrl(expected.sourceUrl, expected.version, platform)) throw new Error('Unexpected source URL');
   let last;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -296,4 +325,4 @@ async function verifyReleaseNotesPublication(version, expectedSha256, { request 
   }
   throw last;
 }
-module.exports = { DOCS_ACTIONS, DocsDeployError, latestDocsRun, LINUX_FORMATS, manifestArch, canonicalArtifactBasename, canonicalArtifactUrl, releaseArch, versionAtLeast, assertArtifact, bundleInventory, fileDigest, waitForDocsDeploy, assertManifest, verifyPublication, verifyArtifactDownload, verifyReleaseNotesPublication, releaseNotesPageUrl, STUDIO_PUBLIC_REPO, releaseSourceTag, releaseSourceUrl, releaseNotesPageFragments, missingReleaseNotesFragments, NOTES_PAGE_FRAGMENTS };
+module.exports = { DOCS_ACTIONS, DocsDeployError, latestDocsRun, LINUX_FORMATS, manifestArch, canonicalArtifactBasename, canonicalArtifactUrl, releaseArch, versionAtLeast, assertArtifact, bundleInventory, fileDigest, waitForDocsDeploy, assertManifest, verifyPublication, verifyArtifactDownload, verifyReleaseNotesPublication, releaseNotesPageUrl, STUDIO_PUBLIC_REPO, releaseSourceTag, releaseSourceUrl, isReleaseSourceUrl, verifyReleaseSource, releaseNotesPageFragments, missingReleaseNotesFragments, NOTES_PAGE_FRAGMENTS };

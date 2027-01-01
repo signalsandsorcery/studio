@@ -11,8 +11,8 @@
  *                             Never hardcoded and never logged.
  */
 
-import { appendFileSync } from 'node:fs';
-import { test as base, expect, type BrowserContext, type ConsoleMessage, type Page } from '@playwright/test';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { _android, test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type ConsoleMessage, type Page } from '@playwright/test';
 
 export { expect };
 
@@ -58,7 +58,52 @@ function noteReported(message: ConsoleMessage): void {
   appendFileSync(file, `${JSON.stringify({ spec, title, url, line: lineNumber, text: message.text() })}\n`);
 }
 
-export const test = base.extend<WebFixtures, { policyLines: void }>({
+/** With ANDROID_SERIAL the specs run in the Chrome of that device (playwright.android.config.ts): each context is that Chrome, cleared. */
+async function chromeOnDevice(serial: string): Promise<{ browser: Browser; close(): Promise<void> }> {
+  const device = (await _android.devices({ port: Number(process.env.ANDROID_ADB_SERVER_PORT ?? 5037) })).find((one) => one.serial() === serial);
+  if (!device) throw new Error(`No Android device ${serial} answers.`);
+  const ask = async (command: string): Promise<string> => String(await device.shell(command));
+  const newContext = async ({ serviceWorkers, viewport }: Pick<BrowserContextOptions, 'serviceWorkers' | 'viewport'> = {}): Promise<BrowserContext> => {
+    // A page on a device is as wide as the screen, whatever a spec asks for: an emulator gets the screen of that phone.
+    if (serial.startsWith('emulator-')) {
+      const dots = Number(/density: (\d+)/.exec(await ask('wm density'))![1]) / 160;
+      await ask(viewport && viewport.width < 600 ? `wm size ${Math.floor((viewport.width - 0.5) * dots)}x${Math.round(viewport.height * dots)}` : 'wm size reset');
+    }
+    await device.shell('pm clear com.android.chrome');
+    await new Promise((next) => { setTimeout(next, 3000); }); // Android ends it once more after that
+    await device.shell('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS'); // else Chrome's own question lies over the page
+    return device.launchBrowser({ serviceWorkers, hasTouch: true });
+  };
+  return { browser: { newContext } as unknown as Browser, close: async () => { if (serial.startsWith('emulator-')) await ask('wm size reset'); await device.close(); } };
+}
+
+/** What a press saves, by name and bytes. Playwright hears of no download in the Chrome of a device: there it is read from its Download folder. */
+export async function savedBy(page: Page, press: () => Promise<void>): Promise<{ name: string; bytes: Buffer }> {
+  const serial = process.env.ANDROID_SERIAL;
+  if (!serial) {
+    const [file] = await Promise.all([page.waitForEvent('download'), press()]);
+    return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+  }
+  const device = (await _android.devices({ port: Number(process.env.ANDROID_ADB_SERVER_PORT ?? 5037) })).find((one) => one.serial() === serial)!;
+  const folder = '/sdcard/Download';
+  const names = async (): Promise<string[]> => String(await device.shell(`ls -1 ${folder}`)).split('\n').map((name) => name.trim().replace(/\\ /g, ' ')).filter((name) => name && !name.endsWith('.crdownload'));
+  const before = await names();
+  await press();
+  let name: string | undefined;
+  await expect.poll(async () => (name = (await names()).find((one) => !before.includes(one))), { message: 'the device saved a file', timeout: 30_000 }).toBeTruthy();
+  return { name: name!, bytes: await device.shell(`cat '${folder}/${name}'`) };
+}
+
+const onDevice = process.env.ANDROID_SERIAL ? base.extend<object, { browser: Browser }>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
+  browser: [async ({}, use) => {
+    const { browser, close } = await chromeOnDevice(process.env.ANDROID_SERIAL!);
+    await use(browser);
+    await close();
+  }, { scope: 'worker' }],
+}) : base;
+
+export const test = onDevice.extend<WebFixtures, { policyLines: void }>({
   policyLines: [async ({ browser }, use) => {
     const newContext = browser.newContext.bind(browser);
     // Also the contexts that a spec makes for itself.

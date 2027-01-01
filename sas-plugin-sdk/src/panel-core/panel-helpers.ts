@@ -11,10 +11,12 @@ import type { PluginMidiNote } from '../types/plugin-sdk.types';
 
 /**
  * Whether a key belongs to an input method that is putting a word together (Japanese, Chinese, Korean): its Enter takes the
- * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone.
+ * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone. Android's keyboard
+ * counts every word as one until a space follows, and its Enter is the key itself (13), meant for the field.
  */
 export function isComposingKey({ nativeEvent }: KeyboardEvent): boolean {
-  return nativeEvent?.isComposing === true || nativeEvent?.keyCode === 229;
+  if (nativeEvent?.keyCode === 229) return true;
+  return nativeEvent?.isComposing === true && !(nativeEvent.keyCode === 13 && /Android/.test(navigator.userAgent));
 }
 
 /**

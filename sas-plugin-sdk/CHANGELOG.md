@@ -76,7 +76,7 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## 3.24.0 — Song lyrics: the words belong to the arrangement
 
-For song-level lyrics (S-406 design, S-407, D-206): one host-owned lyric
+For song-level lyrics: one host-owned lyric
 document per arrangement, keyed by section placement, which the arrangement
 row's Lyrics tab, the agent and vocal plugins share. Four optional host methods,
 all additive; feature-check with `hasSongLyrics`. (Chat-to-DAW `declareCommands`
@@ -112,7 +112,7 @@ moves to 3.25.)
   and the document types without React, for the host's main process. The 3.23.0
   `url-text` subpath is unchanged.
 
-Also in 3.24.0, for reading the groove of audio (S-411, D-210/D-212):
+Also in 3.24.0, for reading the groove of audio:
 
 - **`PluginHost.readTrackOnsets?(trackDbId, { maxCount? })`** →
   `TrackOnsets | null`: `{ source: 'audio', sampleRate, durationSec, bpm, onsets, truncated }`,
@@ -127,7 +127,7 @@ Also in 3.24.0, for reading the groove of audio (S-411, D-210/D-212):
   `ENGINE_ERROR` and `details: { retryable: true, reason }`. `reason` is
   `'TRANSPORT_PLAYING'` (retry when the transport stops) or
   `'TRANSITION_RENDER_IN_PROGRESS'` (retry when that render finishes).
-- **`PluginHost.listSceneAudioTracks?()`** → `SceneAudioTrackSummary[]` (S-413):
+- **`PluginHost.listSceneAudioTracks?()`** → `SceneAudioTrackSummary[]`:
   the active scene's sample and audio tracks,
   `{ dbId, name, kind: 'sample' | 'audio', pluginId?, category?, tags?, description? }`,
   so a plugin can find a drum loop and read it. `listSceneTracks()` is
@@ -144,7 +144,7 @@ Also in 3.24.0, for reading the groove of audio (S-411, D-210/D-212):
 
 ## 3.23.0 — Text from a link, and the song order
 
-For Synth V lyrics (S-395, D-186/D-187): the user gives the song's lore as a link
+For Synth V lyrics: the user gives the song's lore as a link
 or a text dump, and a section's lyrics should know where the section sits in the
 song. Two optional host methods, both additive; no plugin needs a
 `minHostVersion` bump unless it calls them without a feature check. (The
@@ -178,11 +178,11 @@ Chat-to-DAW `declareCommands` earmarked for 3.23 moves to the next minor.)
 
 ## 3.22.0 — "→ All" checks every part actually loaded the sound
 
-S-273 found an ensemble whose Kontakt patch, sent to 5 voices with "→ All",
+One ensemble was found whose Kontakt patch, sent to 5 voices with "→ All",
 landed on 2 and silently missed 3. Those three kept an empty Kontakt and froze
 silent. A raw state write only acknowledges receipt, and a read-back can't
-tell: an untouched plugin reports exactly the state it was given (engine
-S-139 L1.2), and Kontakt answers an immediate read with a near-empty
+tell: an untouched plugin reports exactly the state it was given, and
+Kontakt answers an immediate read with a near-empty
 transitional state even when the apply works. So the verdict now comes from
 the engine. Additive and optional; no plugin needs a `minHostVersion` bump.
 
@@ -214,12 +214,12 @@ the engine. Additive and optional; no plugin needs a `minHostVersion` bump.
   `createSurgeSoundAdapter`) maps the host verdict for the track's instrument.
 - The broadcast overlay says "Checking every part loaded it…" while it waits
   (`GroupBroadcastProgress.phase: 'verifying'`).
-- **Host side:** the engine verdict is sas-engine S-275 and the host method is
-  sas-app S-277. Until a host ships them, nothing changes.
+- **Host side:** the engine's verdict and the host's method come with a later version of the
+  app. Until a host ships them, nothing changes.
 
 ## 3.21.0 — the instrument library scan, done by the host
 
-Part of the performance work (D-094). The instrument panel scanned the v3 pack
+Part of the performance work. The instrument panel scanned the v3 pack
 from the renderer on every page load: a `listAudioFiles` walk (~68K paths,
 ~7.5 MB in one IPC) and then one `readTextFile` per manifest (~5.5K), cached
 only in renderer memory, so every reload scanned again. Additive and optional;
@@ -302,7 +302,7 @@ addition here is additive and optional, and no plugin needs a
 
 ## 3.19.0 — a newly created panel track joins its scene bus at once
 
-- Bug it fixes (S-027 gap G1): the host routes a panel's tracks into its
+- Bug it fixes: the host routes a panel's tracks into its
   scene bus, and auto-engages a fresh scene's bus, only when the panel READS
   the bus state. Nothing re-read it after a track was created, so a new track
   played outside its bus (dry of the bus FX, not under the bus fader), and the
@@ -314,7 +314,7 @@ addition here is additive and optional, and no plugin needs a
   now; with a read in flight, it queues one re-read after it however many
   calls land meanwhile; an engine-ready re-read already settling covers it.
   Stable identity (safe in any deps list); a no-op on hosts without the bus
-  surface and after unmount. The S-019 recovery rules are unchanged: no
+  surface and after unmount. The recovery rules after a reload are unchanged: no
   overlapping recovery reads, the newest read wins, unmount cancels
   everything.
 - `GeneratorPanelCore.onTracksChanged(listener)` (additive): fires after every
@@ -359,7 +359,7 @@ addition here is additive and optional, and no plugin needs a
   fields are absent on hosts older than 3.18.0: treat a sample without
   `origin` as unknown, keep it out of the view, and hide the view when nothing
   qualifies.
-- Bug fix, same release (S-019): after a project reload, many panels showed
+- Bug fix, same release: after a project reload, many panels showed
   no scene bus strip (fader, FX chain, Duck, Motion), which read as lost bus
   FX. Nothing was lost on disk. On a slow load, a panel's first
   `getPanelBusState` reached the host while the project was still switching

@@ -49,7 +49,7 @@ Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/pad-ge
 
 ## Development
 
-Built with the [@signalsandsorcery/plugin-sdk](https://github.com/shiehn/sas-plugin-sdk) — this panel is a thin adapter over the SDK's shared generator-panel core. See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
+Built with the [@signalsandsorcery/plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk) — this panel is a thin adapter over the SDK's shared generator-panel core. See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
 
 ```bash
 npm install
@@ -62,13 +62,13 @@ The grid (rotation, patterns, rests, chord-boundary splits) is pure and dependen
 ## The Signals & Sorcery Ecosystem
 
 - **[Signals & Sorcery](https://signalsandsorcery.com)** — the flagship AI music production workstation
-- **[sas-plugin-sdk](https://github.com/shiehn/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
-- **[sas-synth-plugin](https://github.com/shiehn/sas-synth-plugin)** — AI-powered MIDI patterns with Surge XT synthesis
-- **[sas-bass-plugin](https://github.com/shiehn/sas-bass-plugin)** — monophonic basslines mechanically partitioned across voice tracks
-- **[sas-ensemble-plugin](https://github.com/shiehn/sas-ensemble-plugin)** — 2–6 jointly-composed counterpoint voices
-- **[sas-arpeggiator-plugin](https://github.com/shiehn/sas-arpeggiator-plugin)** — one repeating cell expanded over the scene's chords
-- **[sas-loops-plugin](https://github.com/shiehn/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
-- **[sas-stems-plugin](https://github.com/shiehn/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
+- **[sas-plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
+- **[sas-synth-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-synth-plugin)** — AI-powered MIDI patterns with Surge XT synthesis
+- **[sas-bass-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-bass-plugin)** — monophonic basslines mechanically partitioned across voice tracks
+- **[sas-ensemble-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-ensemble-plugin)** — 2–6 jointly-composed counterpoint voices
+- **[sas-arpeggiator-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-arpeggiator-plugin)** — one repeating cell expanded over the scene's chords
+- **[sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
+- **[sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
 
 <p align="center">
   <a href="https://signalsandsorcery.com">signalsandsorcery.com</a>

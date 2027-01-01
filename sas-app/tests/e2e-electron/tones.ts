@@ -130,6 +130,7 @@ export const withoutOwnSounds = (page: Page, only?: 'drums' | 'instruments'): Pr
 
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
+  // What an earlier test has left: a category with one sound in it gives the dice nothing to choose from.
   await withoutOwnSounds(page, kind);
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
   const own = Math.random(); // less than a hertz: a file that is there already is not imported again

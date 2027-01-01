@@ -4,7 +4,7 @@ import { apiReady, openPanel, project } from '../flows/studio-page';
 import { accountService } from './account-service';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, master, panel, play, quarters, sideWav, silent, tool, type Studio } from './tones';
+import { allow, master, ownLibrary, panel, play, quarters, sideWav, silent, tool, type Studio } from './tones';
 
 /** The board on which a panel's transitions are laid out, and the rows that come of it, by hand. What one scene plays is on the left only, the other's on the right. */
 
@@ -81,6 +81,16 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
     await toggle.click();
     await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Beat', 'Keys | Crossfade | Strings', 'Voice | fade | gap']);
     await page.screenshot({ path: info.outputPath('board.png') });
+    // The same on the side it goes to.
+    const going = loops.locator(`[data-testid^="${P}-target-cell-"]`);
+    await going.first().dragTo(going.nth(1));
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Strings', 'Keys | Crossfade | Beat', 'Voice | fade | gap']);
+    await going.first().hover();
+    await loops.getByTestId(`${P}-target-insert-gap-0`).click();
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | fade | gap', 'Keys | Crossfade | Strings', 'Voice | Crossfade | Beat']);
+    await loops.getByTestId(`${P}-target-remove-gap-0`).click();
+    await going.first().dragTo(going.nth(1));
+    await expect.poll(() => board(loops, P)).toEqual(['Drums | Crossfade | Beat', 'Keys | Crossfade | Strings', 'Voice | fade | gap']);
 
     // Moved within its column, and parted from the one opposite.
     await loops.locator(`[data-testid^="${P}-origin-cell-"]`).first().dragTo(loops.locator(`[data-testid^="${P}-origin-cell-"]`).nth(1));
@@ -118,6 +128,9 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
       expect(quarter[0]!.left, `${kind} begins loud`).toBeGreaterThan(-35);
       expect(quarter[0]!.right, `${kind}: only the one that goes`).toBeLessThan(-60);
       await play(page);
+      await loops.getByTestId('fade-delete-button').click();
+      await page.getByTestId('fade-delete-confirm-cancel').click();
+      await expect(loops.getByTestId('fade-track-row'), 'kept after Cancel').toHaveCount(1);
       await loops.getByTestId('fade-delete-button').click();
       await page.getByTestId('fade-delete-confirm-confirm').click();
       await expect(fades).toHaveCount(0);
@@ -160,6 +173,9 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
     // A fade moved: it is heard longer, and its place is kept over a reload of the page.
     const voice = fades.filter({ hasText: 'Voice 120bpm.wav' });
     await loops.getByTestId('crossfade-delete-button').click();
+    await page.getByTestId('crossfade-delete-confirm-cancel').click();
+    await expect(loops.getByTestId('crossfade-track-row'), 'kept after Cancel').toHaveCount(1);
+    await loops.getByTestId('crossfade-delete-button').click();
     await page.getByTestId('crossfade-delete-confirm-confirm').click();
     await expect(loops.getByTestId('crossfade-track-row')).toHaveCount(0);
     await voice.getByTitle('Solo').click();
@@ -168,11 +184,21 @@ test.describe('Transitions by hand, in a disposable desktop profile', () => {
     await voice.getByTestId('fade-slider').fill('0.95');
     await expect.poll(async () => (await quarters(page, 8))[2]!.left - early, { message: 'later', timeout: 60_000 }).toBeGreaterThan(2);
     await play(page);
+    await ownLibrary(page, info.outputPath('library'), 'instruments'); // without one the panel offers only to get one
     await page.reload();
     await apiReady(page);
     await openPanel(page, 'samples');
     await expect(voice.getByTestId('fade-slider')).toHaveValue('0.95');
     await silent(page);
+    // The boards of two panels with nothing to bridge: opened and left.
+    for (const id of ['instruments', 'pads']) {
+      await openPanel(page, id);
+      const view = page.getByTestId(`accordion-section-${id}`).getByTestId(`${id}-view-toggle`), was = await view.getAttribute('title');
+      await view.click();
+      await expect(view, id).not.toHaveAttribute('title', was!);
+      await view.click();
+      await expect(view, id).toHaveAttribute('title', was!);
+    }
   });
 
   test('Synths and Bass: a bridge the model writes, stopped and made; a bass that goes as a group, mute, alone, moved and deleted', async ({ page, electronApp }, info) => {

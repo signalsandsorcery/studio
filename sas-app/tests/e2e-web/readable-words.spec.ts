@@ -103,6 +103,10 @@ test('readable-words: the page, its menus, its windows and each part\'s drawer, 
     await expect(track.locator('[data-mobile-card="compact"]').or(track.getByText('Regenerate')).first(), 'it is made').toBeVisible({ timeout: 20_000 });
     await see(`phone: a part of ${panel}`);
   }
+  if (process.env.ANDROID_SERIAL) { // its screen does not become a window
+    expect(wrong).toEqual({});
+    return;
+  }
   // The same part in a window: every tab of its drawer, and the effects of its panel.
   await page.setViewportSize({ width: 1280, height: 900 });
   const part = page.getByTestId('accordion-section-synths');

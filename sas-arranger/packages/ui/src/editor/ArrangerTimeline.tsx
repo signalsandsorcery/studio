@@ -3340,7 +3340,9 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
                       }}
                       onKeyDown={(event) => {
                         // An input method's own Enter and Escape: Safari says so by the key code alone.
-                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                        const { isComposing, keyCode } = event.nativeEvent;
+                        // Android's keyboard counts every word as one until a space follows: its Enter (13) is meant for the field.
+                        if (keyCode === 229 || (isComposing && !(keyCode === 13 && /Android/.test(navigator.userAgent)))) return;
                         if (event.key === 'Enter') event.currentTarget.blur();
                         if (event.key === 'Escape') setRenaming(null);
                       }}

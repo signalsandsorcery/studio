@@ -467,9 +467,17 @@ button:not(:disabled):active {
   animation: terminal-pulse 2s ease-in-out 3;
 }
 
+/* Less motion asked for: nothing blinks. What a pulse says is also in the word or the colour it stands on. Things that
+   turn or slide while work goes on keep moving: without that they would look stuck. */
 @media (prefers-reduced-motion: reduce) {
-  .animate-notice {
-    animation: none;
+  .animate-notice,
+  .animate-cta-pulse,
+  .animate-auth-attention,
+  .animate-terminal-pulse,
+  .animate-progress-pulse,
+  .animate-pulse,
+  .status-dot.pending {
+    animation: none !important;
   }
 }
 

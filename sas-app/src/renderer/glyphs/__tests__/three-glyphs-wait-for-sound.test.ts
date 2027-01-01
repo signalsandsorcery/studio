@@ -2,7 +2,12 @@
 import type { CompiledLabGlyph } from '../glyph-compiler';
 
 const bake = jest.fn(async (glyph: CompiledLabGlyph) => `picture of ${glyph.digest}`);
-jest.mock('../vendor/minstrel-glyph-engine', () => ({ bakeLabGlyph3DDataUrl: bake, mountLabGlyphInspector3D: jest.fn() }));
+const disposeBaker = jest.fn();
+jest.mock('../vendor/minstrel-glyph-engine', () => ({
+  bakeLabGlyph3DDataUrl: bake,
+  disposeLabGlyph3DBaker: disposeBaker,
+  mountLabGlyphInspector3D: jest.fn(),
+}));
 
 import { areThreeGlyphsHeld, getThreeGlyphDataUrlCached, holdThreeGlyphs, requestThreeGlyphDataUrl } from '../three-glyph-bridge';
 
@@ -14,13 +19,16 @@ beforeAll(() => {
   jest.spyOn(HTMLCanvasElement.prototype, 'getContext')
     .mockReturnValue({ isContextLost: () => false, getExtension: () => null } as unknown as RenderingContext);
 });
-afterEach(() => { holdThreeGlyphs(false); bake.mockClear(); });
+afterEach(() => { holdThreeGlyphs(false); bake.mockClear(); disposeBaker.mockClear(); });
 
 describe('a 3D glyph that is asked for', () => {
-  it('is drawn at once in silence, and only once', async () => {
+  it('is drawn at once in silence, only once, and releases the offscreen baker when Play starts', async () => {
     expect(await requestThreeGlyphDataUrl(glyph('a'))).toBe('picture of a');
     expect(await requestThreeGlyphDataUrl(glyph('a'))).toBe('picture of a');
     expect(bake).toHaveBeenCalledTimes(1);
+    holdThreeGlyphs(true);
+    await settle();
+    expect(disposeBaker).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the end of the sound, and is drawn then', async () => {

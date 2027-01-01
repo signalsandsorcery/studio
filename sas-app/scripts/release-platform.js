@@ -9,11 +9,14 @@
  *   docs          the docs repo's projection of that manifest, its deploy, the public page checked
  *   afterDocs     (optional) what the adapter checks once everything is live
  *   finalize      the version commit and tags
+ *   source        each entry's source link, which names a tag that finalize pushed, leads to that version (S-1330)
  *
  * Nothing runs past a failed step: no manifest without every upload, no docs without the manifest, no tag without the
  * docs. One platform's publication never changes another platform's entries in the bucket's manifest (checked on
  * every write the manifest step reports).
  */
+
+const publication = require('./release-publication');
 
 const PLATFORMS = new Set(['mac', 'linux', 'windows']);
 const REQUIRED = ['upload', 'manifest', 'docs', 'finalize'];
@@ -58,6 +61,13 @@ function assertUploads(adapter, uploads) {
   if (missing.length > 0) throw new Error(`${adapter.platform}: no upload for ${missing.join(', ')}`);
 }
 
+/** The uploads, each entry that says its version with the link to that version's source (GPL-3.0: S-1330). */
+function withSource(platform, uploads) {
+  return uploads.map(upload => (upload.entry.version
+    ? { ...upload, entry: { ...upload.entry, sourceUrl: publication.releaseSourceUrl(upload.entry.version, platform) } }
+    : upload));
+}
+
 /**
  * One manifest write leaves every entry that is not one of `keys` as it was in `base` (the manifest the write was
  * computed from). Throws naming the first entry it changed.
@@ -81,7 +91,7 @@ function assertOwnKeysOnly(base, doc, keys) {
  * Run the shared publication steps for one platform's adapter. Returns the uploads, the manifest step's answer and
  * the finalize step's answer, with the steps in the order they ran.
  */
-async function publishPlatform(adapter) {
+async function publishPlatform(adapter, { verifySource = publication.verifyReleaseSource } = {}) {
   assertAdapter(adapter);
   const steps = [];
   const run = async (name, ...args) => {
@@ -98,8 +108,9 @@ async function publishPlatform(adapter) {
       throw error;
     }
   }
-  const uploads = await run('upload');
-  assertUploads(adapter, uploads);
+  const uploaded = await run('upload');
+  assertUploads(adapter, uploaded);
+  const uploads = withSource(adapter.platform, uploaded);
   const manifest = await run('manifest', uploads);
   const writes = manifest?.writes;
   if (!Array.isArray(writes) || writes.length === 0) throw new Error(`${adapter.platform}: the manifest step reported no write`);
@@ -107,6 +118,11 @@ async function publishPlatform(adapter) {
   await run('docs', uploads);
   if (adapter.afterDocs) await run('afterDocs');
   const release = await run('finalize');
+  for (const version of new Set(uploads.filter(u => u.entry.sourceUrl).map(u => u.entry.version))) {
+    // A push that was declined or skipped leaves no tag to read: say so at once.
+    const pushed = ['local', 'skipped'].includes(release?.status) ? { attempts: 1 } : {};
+    await verifySource(version, adapter.platform, pushed);
+  }
   return { uploads, manifest, release, steps };
 }
 

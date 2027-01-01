@@ -45,8 +45,10 @@ test.describe('the 3D glyphs of the scenes', () => {
     const dock = page.getByTestId('left-deck-scene-tab-glyph-dock');
     await expect(dock).toHaveAttribute('data-glyph-renderer', wanted, { timeout: 15_000 });
     const dockPixels = await pixels(page, await page.getByTestId('left-deck-scene-tab-glyph-dock-canvas').evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL()));
-    await page.waitForTimeout(1500); // the drawer of the cards goes 0.4 s after its last card
+    await page.waitForTimeout(1500);
     const idle = await seen(page);
+    await expect.poll(async () => (await seen(page)).live, { timeout: 40_000, intervals: [1000] }).toBe(0).catch(() => undefined);
+    const rested = await seen(page);
 
     await page.getByTestId('left-deck-scene-tab-glyph-dock-btn').click();
     const canvas = page.getByTestId('left-deck-scene-tab-glyph-inspector-canvas');
@@ -98,7 +100,8 @@ test.describe('the 3D glyphs of the scenes', () => {
     expect.soft(inspectorDraws, 'the inspector draws').toBe(webgl);
     expect.soft(inspector.spread).toBeGreaterThan(8);
     expect.soft(collected.failed, 'shaders').toEqual([]);
-    expect.soft(idle.live, 'contexts left after the cards').toBe(0);
+    expect.soft(idle.live, 'one context stays ready for the next card').toBeLessThanOrEqual(1);
+    expect.soft(rested.live, 'and goes when none comes for half a minute').toBe(0);
     expect.soft(playing.live, 'contexts left once playback starts').toBe(0);
     expect.soft(playing.draws - started.draws, 'draws while it plays').toBe(0);
     expect.soft(still.spread, 'its picture stands in while it plays').toBeGreaterThan(8);

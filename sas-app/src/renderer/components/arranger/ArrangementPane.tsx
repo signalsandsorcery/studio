@@ -38,7 +38,7 @@ import { describeFreezeOperation } from '../../../shared/types/freeze-operation.
 import { useLanePeaks } from './useLanePeaks';
 import { composeReveal, type ComposeRevealTarget } from '../../services/compose-reveal';
 import { isComposingKey, isTextField } from '../../services/edit-command-router';
-import { useCommandTarget } from '../../commands/registry';
+import { commandTargets, useCommandTarget } from '../../commands/registry';
 import { useSceneLevels } from '../scene-level/useSceneLevels';
 import { withSceneLevelBadges } from '../scene-level/scene-level-badges';
 import { ArcaneSpinner } from '../ArcaneSpinner';
@@ -251,13 +251,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       const playing = view.catalog.tracks
         .filter((t) => inst !== undefined && barsOn(effectiveLayerPlay(variant, t, inst, ordinal, view.catalog), variant.lengthBars).some(Boolean))
         .map((t) => t.name ?? String(t.id));
-      void editor.leaveMode();
-      deck.setDeckScene('left', sceneId);
+      // As a click on the scene: the project takes it too. Set on the deck alone, the deck went back to the project's scene.
+      const compose = commandTargets().get('compose');
+      void editor.leaveMode().finally(() => void compose?.selectScene(sceneId));
       onShowComposer?.(); // S-095: the scene opens in the composer — reopen it when folded
       const scene = view.catalog.scenes.find((s) => String(s.id) === sceneId);
       setOpened(`${inst?.label ?? scene?.name ?? 'Instance'} → composing ${scene?.name ?? sceneId}. Plays: ${playing.join(', ') || 'nothing'}`);
     },
-    [doc, view, editor, deck, onShowComposer]
+    [doc, view, editor, onShowComposer]
   );
 
   const onLoopChange = useCallback(

@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { needsRecording } from './this-computer';
-import { compose, PARTS, play, tool, type Studio } from './tones';
+import { compose, PARTS, play, silent, tool, type Studio } from './tones';
 
 /**
  * Calibrate with the engine's own click: its output comes back as its input a known time later
@@ -30,6 +30,12 @@ test.describe('Calibrate', () => {
     await expect(page.getByTestId('audio-routing-calibrate-about')).toContainText('three short clicks');
     await expect(page.getByTestId('audio-routing-latency-display')).toHaveText('Latency: 77 samples');
 
+    const gain = page.getByTestId('audio-routing-gain-slider'), says = page.locator('.gain-value');
+    await gain.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByText('input gain and auto-set input gain are coming in a later update'), 'this engine has no gain: it is said').toBeVisible();
+    await expect(says, 'and the field shows what is in use').toHaveText('0.0 dB');
+
     const answer = page.getByTestId('audio-routing-calibrate-result');
     await calibrate.click();
     await expect(answer).toContainText('The earlier value stays in use.', { timeout: 20_000 });
@@ -37,6 +43,7 @@ test.describe('Calibrate', () => {
     test.skip(/^There is no output/.test(await answer.textContent() ?? ''), 'This engine does not measure on its virtual output');
     await expect(answer).toContainText('Stop the playback first');
     await tool(page, 'deck_stop_all', { nonce: Math.random() });
+    await silent(page, 'the last note has faded, which the microphone would hear');
 
     await calibrate.click();
     await expect(answer).toContainText(`${DELAY} samples`, { timeout: 40_000 });

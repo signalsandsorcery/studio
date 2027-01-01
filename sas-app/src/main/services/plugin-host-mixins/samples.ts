@@ -499,7 +499,6 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
   async timeStretchSample(_sampleId: string, _targetBpm: number): Promise<PluginSampleInfo> {
     throw new PluginError('NOT_IMPLEMENTED', TIME_STRETCH_SAMPLE_RETIRED_MESSAGE, {
       reason: TIME_STRETCH_SAMPLE_RETIRED_CODE,
-      decision: 'D-686',
     });
   }
 

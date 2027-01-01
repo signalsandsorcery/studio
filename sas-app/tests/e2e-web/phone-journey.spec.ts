@@ -1,7 +1,6 @@
 /** A song made on a phone, with a finger: real touches on a page that is a phone's, not a narrow window under a mouse. */
-import { readFile } from 'node:fs/promises';
 import { devices, type Locator, type Page } from '@playwright/test';
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { test, expect, savedBy } from '../e2e-electron/fixtures/web-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { model, signedIn } from './helpers/described-scene';
 import { cloudProjects, makeTransition, songSent } from './helpers/pretended-services';
@@ -395,9 +394,8 @@ test('phone-journey: on 360 by 800 a hidden sound, every effect of the rack, the
     const first = (await project(page)).id;
     const menu = page.getByTitle('Project options', { exact: true });
     await menu.tap();
-    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-menu-export-sasplay').tap()]);
-    expect(file.suggestedFilename()).toMatch(/\.sasplay$/);
-    const buffer = await readFile(await file.path());
+    const { name, bytes: buffer } = await savedBy(page, () => page.getByTestId('project-menu-export-sasplay').tap());
+    expect(name).toMatch(/\.sasplay( \(\d+\))?$/); // Android numbers the second of a name, after all of it
     await menu.tap();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('project-menu-import-sasplay').tap()]);
     await chooser.setFiles({ name: 'from-my-phone.sasplay', mimeType: 'application/zip', buffer });

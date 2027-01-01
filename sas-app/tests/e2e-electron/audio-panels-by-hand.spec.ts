@@ -73,6 +73,16 @@ test.describe('Each audio panel by hand, in a disposable desktop profile', () =>
       await panel.getByTestId('fx-button').click();
       await expect(panel.getByTestId('fx-drawer')).toHaveCount(0);
 
+      // Its beat one is put later, and back.
+      const align = panel.getByTestId('offset-scrubber-track');
+      await align.scrollIntoViewIfNeeded();
+      const beats = (await align.boundingBox())!;
+      await page.mouse.click(beats.x + beats.width * 0.75, beats.y + beats.height / 2);
+      await expect(align).not.toHaveAttribute('aria-valuenow', '0');
+      await panel.getByTestId('offset-scrubber-reset').click();
+      await expect(align).toHaveAttribute('aria-valuenow', '0');
+      await expect(panel.getByTestId('offset-scrubber-reset')).toBeDisabled();
+
       // Trim: the window is dragged to a later place of the recording, and committed.
       await panel.getByTestId('trim-edit-button').click();
       const readout = panel.getByTestId('trim-editor-readout');
@@ -88,6 +98,15 @@ test.describe('Each audio panel by hand, in a disposable desktop profile', () =>
       await expect(panel.getByTestId('trim-editor-error')).toHaveCount(0);
       await expect(panel.getByTestId('trim-editor-commit')).toBeEnabled({ timeout: 30_000 });
       await audible(page, 'the other part is heard');
+      // Dragged once more, and Reset takes it back to the part that is heard.
+      const taken = await readout.textContent();
+      await page.mouse.move(frame.x + box.width * 0.4, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(frame.x + box.width * 0.2, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await expect(readout).not.toHaveText(taken!);
+      await panel.getByTestId('trim-editor-reset').click();
+      await expect(readout).toHaveText(taken!);
 
       // Made again, and deleted after a second thought.
       await panel.getByTestId('audio-generate-button').click();

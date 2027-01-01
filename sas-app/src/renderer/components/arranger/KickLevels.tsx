@@ -12,7 +12,7 @@
  * "Hear without" bypasses the scene levels in arrangement playback only.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import type { KickLevelsMatchOn, KickLevelsOutcome, KickLevelsRequest, KickLevelsRow, KickLevelsUnmeasured } from '../../../shared/types/kick-levels.types';
 import { plainError } from '../../../shared/plain-error';
 
@@ -63,18 +63,32 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
   const [exclude, setExclude] = useState<string[]>([]);
   const [matchOn, setMatchOn] = useState<KickLevelsMatchOn>('overall');
 
+  const measuring = useRef(false);
+  const waiting = useRef<KickLevelsRequest | null>(null);
   const run = useCallback(
     async (req: KickLevelsRequest): Promise<void> => {
       if (!api?.normalizeKickLevels) return;
+      const asked = { apply: true, matchOn, ...limits, exclude, ...req };
+      // One measurement at a time: a change made meanwhile waits, and the last one is what is done.
+      if (measuring.current) {
+        waiting.current = asked;
+        return;
+      }
+      measuring.current = true;
       setRunning(true);
       setError(null);
       try {
-        const reply = await api.normalizeKickLevels({ apply: true, matchOn, ...limits, exclude, ...req });
-        if (reply.ok) {
-          setOutcome(reply.data);
-          if (reply.data.status === 'applied') onApplied?.();
-        } else setError(plainError(reply.userMessage ?? reply.error, "Couldn't match the scene levels."));
+        for (let now: KickLevelsRequest | null = asked; now; now = waiting.current) {
+          waiting.current = null;
+          const reply = await api.normalizeKickLevels(now);
+          if (reply.ok && reply.data.status === 'applied') onApplied?.();
+          if (waiting.current) continue;
+          if (reply.ok) setOutcome(reply.data);
+          else setError(plainError(reply.userMessage ?? reply.error, "Couldn't match the scene levels."));
+        }
       } finally {
+        measuring.current = false;
+        waiting.current = null;
         setRunning(false);
       }
     },
@@ -207,7 +221,7 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
                       excl.
                     </label>
                     {row.currentGainDb !== null && (
-                      <button className="underline" data-testid={`kick-levels-reset-${row.sceneId}`} onClick={(): void => void resetRow(row.sceneId)}>
+                      <button className="underline disabled:opacity-40" disabled={running} data-testid={`kick-levels-reset-${row.sceneId}`} onClick={(): void => void resetRow(row.sceneId)}>
                         reset
                       </button>
                     )}

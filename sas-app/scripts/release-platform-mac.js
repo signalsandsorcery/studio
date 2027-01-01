@@ -40,12 +40,16 @@ function macAdapter(manager, { version, artifacts, publishCurrent, platform = 'm
         uploadResults.push(result);
       }
       if (uploadResults.length !== 1) throw new Error('Exactly one arm64 upload is required');
-      return uploadResults.map(entry => ({ key: [platform, arch], entry }));
+      return uploadResults.map(entry => ({ key: [platform, arch], entry: { ...entry, version } }));
     },
 
     async manifest(uploads) {
       // The docs build renders its platform links from the manifest.
       manager.updateDownloadsJSON(version, uploads.map(u => u.entry), platform, manager.releaseNotesUrl);
+      const source = uploads[0].entry.sourceUrl;
+      if (manager.downloadPreview && manager.downloadPreview.entry?.sourceUrl !== source) {
+        throw new Error(`The manifest entry does not name the installer's source (${source}): update release.js`);
+      }
       // Pre-publish gate: validate the local manifest references this platform's artifact at the expected version
       // BEFORE pushing to GCP. Closes the v2.45.0 gap where a partial release silently published an incomplete
       // manifest; the post-flight verify caught it but the broken manifest was already live. Throws on inconsistency.
