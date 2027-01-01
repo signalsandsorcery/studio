@@ -38,7 +38,7 @@ test.describe('What moves while a scene plays, in a disposable desktop profile',
     for (const [kind, role] of [['drums', 'Kick'], ['instruments', 'Bass']] as const) {
       const folder = info.outputPath(kind);
       mkdirSync(join(folder, role), { recursive: true });
-      writeFileSync(join(folder, role, 'own.wav'), tone(110, 0.3, 1));
+      writeFileSync(join(folder, role, 'own.wav'), tone(110 + Math.random(), 0.3, 1)); // a sound that is there already is not imported again
       const scan = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
       await tool(page, 'user_sample_import', { scanId: scan.scanId, packName: `Own ${kind}`, folderRoles: { [scan.groups[0]!.sourceFolder]: scan.groups[0]!.suggestedRole } });
     }
