@@ -205,7 +205,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
         if (await list.getByTestId(/-track-list$/).isVisible()) await list.getByRole('button', { name: 'Back to the scenes' }).click();
         await list.getByTestId(/-scene$/).filter({ hasText: scene }).click();
       } else await expect(list).toContainText('This scene — other panels');
-      await list.getByTestId(/-track$/).filter({ hasText: track }).click();
+      await list.getByTestId(/-track$/).filter({ hasText: track }).first().click();
       await expect(list).toHaveCount(0, { timeout: 30_000 });
     };
     const rows = (section: string): Locator => page.getByTestId(`accordion-section-${section}`).getByTestId('sdk-track-row-wrapper');
@@ -229,6 +229,13 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     await bring('instruments', 'import-from-scene-instruments-button', 'instruments-import-modal', null, /synth/);
     await expect(rows('instruments')).toHaveCount(1, { timeout: 30_000 });
     await undone('instruments', 0);
+    // Into the Bass and the Synths, which give it a sound of the built-in synth: the sound is in the same step.
+    for (const [section, key, from] of [['bass', 'bass', /synth/], ['synths', 'synth', /bass/]] as const) {
+      const before = await rows(section).count();
+      await bring(section, `import-from-scene-${key}-button`, `${key}-import-modal`, null, from);
+      await expect(rows(section)).toHaveCount(before + 1, { timeout: 30_000 });
+      await undone(section, before);
+    }
     const [part] = await panel(page, INSTRUMENTS, first, 'getPluginTracks') as { id: string }[];
     expect(((await panel(page, INSTRUMENTS, first, 'readMidiNotes', part!.id)) as { clips: { notes: unknown[] }[] }).clips.flatMap(({ notes }) => notes)).toHaveLength(1);
 
