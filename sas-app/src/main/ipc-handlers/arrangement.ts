@@ -361,7 +361,7 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:transitions:remove', userIntentHandler('arrangement:transitions:remove', async (_e, option: string) => (await transitions()).remove(option)));
   ipcMain.handle('arrangement:transitions:sound', async (_e, option: string) => (await transitions()).sound(option));
 
-  // The Publish dialog: the user's click there is the approval that publish_song and take_down_song ask for.
+  // The Publish dialog: the user's click there is the approval that publish_song, take_down_song and update_song_glyphs ask for.
   const publisher = async (): Promise<typeof import('../tools/core/core-song-publish').coreSongPublisher> => (await import('../tools/core/core-song-publish')).coreSongPublisher;
   ipcMain.handle('arrangement:publish:context', async () => (await publisher()).context());
   ipcMain.handle('arrangement:publish:start', userIntentHandler('arrangement:publish:start', async (e, request: SongPublishRequest) => {
@@ -375,6 +375,7 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:publish:stop', async () => (await publisher()).stop());
   ipcMain.handle('arrangement:publish:state', async (_e, id: string) => (await publisher()).state(id));
   ipcMain.handle('arrangement:publish:takeDown', userIntentHandler('arrangement:publish:takeDown', async (_e, id: string) => (await publisher()).takeDown(id)));
+  ipcMain.handle('arrangement:publish:updateGlyphs', userIntentHandler('arrangement:publish:updateGlyphs', async (_e, id: string, reset?: boolean) => (await publisher()).updateGlyphs(id, reset)));
 
   // S-062 Export dialog: its shell (defaults + the folder picker).
   ipcMain.handle('arrangement:exportContext', async (): Promise<ArrangementIpcReply<ArrangementExportContext>> => {

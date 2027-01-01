@@ -1,6 +1,6 @@
 /** Whose songs the Publish dialog shows, when the account was changed. */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SongPublishing } from '../../../../shared/types/song-publish.types';
 import { SongPublishDialog } from '../SongPublishDialog';
 
@@ -46,4 +46,23 @@ it('shows both the 64 MB and 30 minute limits and warns above 30 minutes', async
   expect(size.textContent).toContain('64 MB');
   expect(size.textContent).toContain('30 minutes');
   expect(size.textContent).toContain('longer than 30 minutes');
+});
+it('updates the Glyphs of one song at a time, and says what became of them', async () => {
+  const songs = ['One', 'Two'].map((title, at) => ({ id: `abcdefghij01234${at}`, title, link: `https://music.test/s/abcdefghij01234${at}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: true }));
+  let answer!: (reply: object) => void;
+  const updateGlyphs = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+  const context = async () => ({ ok: true as const, data: { title: 'Song', seconds: 60, transitions: 0, signedIn: true, songs } });
+  render(<SongPublishDialog publishing={{ context, updateGlyphs } as unknown as SongPublishing} arrangementName="Song" onClose={jest.fn()} />);
+  const two = await screen.findByRole('button', { name: 'Update the Glyphs of Two' });
+  const one = screen.getByRole('button', { name: 'Update the Glyphs of One' });
+  fireEvent.click(two);
+  expect(two.textContent).toBe('Updating…');
+  expect([one, two].every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+  await act(async () => answer({ ok: true, data: { scenes: 2 } }));
+  expect(screen.getByTestId('publish-glyphs-state').textContent).toBe('“Two” shows the Glyphs of this project now. Its sound and its link stay as they are.');
+  fireEvent.click(one);
+  await act(async () => answer({ ok: false, error: 'The music site did not take the Glyphs, so the song keeps the ones it has. Try again in a moment.' }));
+  expect(screen.getByTestId('publish-problem').textContent).toMatch(/keeps the ones it has/);
+  expect(screen.getByTestId('publish-glyphs-state').textContent).toBe('');
+  expect(updateGlyphs.mock.calls).toEqual([[songs[1].id], [songs[0].id]]);
 });

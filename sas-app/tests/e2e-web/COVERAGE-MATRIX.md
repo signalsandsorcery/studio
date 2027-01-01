@@ -88,6 +88,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | The Arranger's sections | `arranger-flow.spec.ts` | seed scenes, edit, undo |
 | Export: mix, master and stems | `song-export-stems.spec.ts` | the stems add up to the Mix |
 | Publish, with the Glyphs | `song-publish.spec.ts` | the song goes to the music site |
+| Update the Glyphs of a published song | `song-publish.spec.ts` | the song goes to the music site |
 | Take down | `song-publish.spec.ts` | the song goes to the music site |
 
 ## On a phone
@@ -109,7 +110,7 @@ Real touches at 412x915 and 360x800. After each step nothing is wider than the s
 | Duplicate, add, delete and rename a scene | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
 | Rename the song | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
 | All four kinds of transition, and Listen | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
-| Publish and take down | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| Publish, update the Glyphs, take down | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
 | Play in the middle; the master meter moves | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
 | A waiting scene, bar by bar; freeze, then play | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
 | A transition after Save As | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |

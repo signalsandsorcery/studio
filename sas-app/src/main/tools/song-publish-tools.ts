@@ -40,4 +40,16 @@ OUTPUTS: { changes: { removed } }.`,
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id of a published song' } }, required: ['id'] },
     cli: { command: 'take-down-song', examples: ['sas run take_down_song -p id=<id>'] },
   },
+  {
+    ...common, name: 'update_song_glyphs', irreversible: true, uiReload: false, emits: [], handler: older('update_song_glyphs'),
+    emitsNone: 'Only the pictures of the song on the music site change: no project state changes.',
+    description: `Show a published song on the music site with the Glyphs that its scenes have in the project now. The user is asked first. Nothing is uploaded again: the sound, the link and the number of plays stay.
+INPUTS: id (from list_published_songs), reset (true: back to the Glyphs that the music site makes by itself).
+OUTPUTS: { changes: { id, scenes (how many Glyphs were sent), reset } }.`,
+    inputSchema: { type: 'object', properties: {
+      id: { type: 'string', description: 'Id of a published song' },
+      reset: { type: 'boolean', description: "true: back to the music site's own Glyphs" },
+    }, required: ['id'] },
+    cli: { command: 'update-song-glyphs', examples: ['sas run update_song_glyphs -p id=<id>', 'sas run update_song_glyphs -p id=<id> -p reset=true'] },
+  },
 ];
