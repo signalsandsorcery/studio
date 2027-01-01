@@ -59,6 +59,7 @@
 
 use std::path::Path;
 
+use cantrips::analysis::Key;
 use serde::Serialize;
 
 use crate::{
@@ -359,17 +360,17 @@ pub fn run(args: &[String]) -> Result<String, ToolError> {
         "detect-key" => {
             let (c, _) = stream(
                 rest,
-                |rate, _| key::Chroma::new(rate),
+                |rate, _| key::KeyOf::new(rate),
                 |c, f| c.push(audio::mono_of(f)),
             )?;
-            let k = key::estimate_from_chroma(&c.finish());
+            let k = c.finish();
             Ok(to_line(&DetectKey {
                 kind: "detect-key",
                 success: true,
-                key: k.key,
-                mode: k.mode,
-                key_label: k.label(),
-                confidence: round_to(k.confidence, 4),
+                key: Key::NOTES[usize::from(k.tonic)],
+                mode: key::mode_name(k.mode),
+                key_label: k.to_string(),
+                confidence: round_to(f64::from(k.confidence), 4),
             }))
         }
         "loudness" => {
@@ -388,33 +389,29 @@ pub fn run(args: &[String]) -> Result<String, ToolError> {
             }))
         }
         "onset" => {
-            let (env, a) = stream(
+            let (onsets, a) = stream(
                 rest,
-                |rate, _| tempo::OnsetEnvelope::new(rate),
+                |rate, _| onset::Onsets::new(rate),
                 |e, f| e.push(audio::mono_of(f)),
             )?;
-            let (hop, frame_len) = (env.hop(), env.frame_len());
-            let (env, frame_rate) = env.finish();
-            let picks = onset::pick_peaks(&env, frame_rate);
+            let picks = onsets.finish();
             Ok(to_line(&OnsetReply {
                 kind: "onset",
                 success: true,
                 onsets: picks
                     .iter()
-                    .map(|o| {
-                        round_to(
-                            onset::report_time(o.frame, hop, frame_len, a.sample_rate),
-                            6,
-                        )
-                    })
+                    .map(|o| round_to(o.frame as f64 / f64::from(a.sample_rate), 6))
                     .collect(),
-                strengths: picks.iter().map(|o| round_to(o.strength, 4)).collect(),
+                strengths: picks
+                    .iter()
+                    .map(|o| round_to(f64::from(o.strength), 4))
+                    .collect(),
                 count: picks.len(),
                 duration_seconds: round_to(a.duration_seconds(), 6),
                 sample_rate: a.sample_rate,
                 channels: a.channels,
-                threshold: onset::THRESHOLD,
-                min_interval_ms: onset::MIN_INTERVAL_MS,
+                threshold: f64::from(onset::THRESHOLD),
+                min_interval_ms: f64::from(onset::MIN_INTERVAL_MS),
             }))
         }
         "trim" => chop_cli::trim(rest),
