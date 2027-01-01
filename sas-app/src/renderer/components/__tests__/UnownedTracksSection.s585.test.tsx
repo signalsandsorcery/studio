@@ -175,4 +175,15 @@ describe('UnownedTracksSection (#585)', () => {
     expect(screen.queryByTestId('unowned-track-a-only')).toBeNull();
     expect(screen.getByTestId('unowned-track-b-only')).toBeTruthy();
   });
+
+  it.each(['plugin:disabled', 'track:deleted'])('reads the list again on %s', async (type) => {
+    const state = { list: A([]) };
+    const { api } = makeApi(state);
+    let tell: (event: { type: string }) => void = () => undefined;
+    mount({ ...api, onDomainEvent: (cb) => { tell = cb; return () => undefined; } });
+    await act(async () => { await Promise.resolve(); });
+    state.list = A([track('lost')]);
+    act(() => tell({ type }));
+    expect(await screen.findByTestId('unowned-track-lost')).toBeTruthy();
+  });
 });
