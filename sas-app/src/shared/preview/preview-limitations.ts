@@ -223,7 +223,11 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     id: 'ableton',
     kind: 'not-yet',
     title: 'Ableton Live hand-off',
-    text: 'A cloud mix cannot be sent to Ableton Live yet. Scenes, the whole project and the arrangement on this computer can.',
+    text: 'Sending scenes or the arrangement to Ableton Live is not available yet. Export audio instead.',
+    now: {
+      title: 'Ableton Live hand-off',
+      text: 'A cloud mix cannot be sent to Ableton Live yet. Scenes, the whole project and the arrangement on this computer can.',
+    },
     decision: 'D-671',
     inApp: true,
     tools: ['arranger_export_ableton'],
@@ -261,6 +265,16 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text: 'Named restore points (checkpoints) are not available yet. Undo and Redo keep one history that survives reopening a project.',
     decision: 'D-679',
     inApp: true,
+    tools: [],
+  },
+  {
+    id: 'project-file-export',
+    kind: 'not-yet',
+    title: 'Project export to one file',
+    text: 'Exporting a project as a single file is not available yet. Save As makes a copy of a project.',
+    decision: 'D-671',
+    // Released since: Export as One File. The notes that were published still say it.
+    inApp: false,
     tools: [],
   },
   {

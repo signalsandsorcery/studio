@@ -107,7 +107,7 @@ describe('a folder of loops', () => {
     expect(done).toMatchObject({ packId: 'user-loops-my-loops-2', importedFiles: 1, skippedDuplicates: 4 });
     expect(rows()).toHaveLength(5);
     await keysRead('user-loops-my-loops');
-    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true });
+    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true, movedTo: expect.stringContaining('.removed') });
     expect(rows().map(([file, bpm]) => [file, bpm])).toEqual([['my-loops-2/140/New.wav', 140]]);
   });
 
@@ -116,7 +116,7 @@ describe('a folder of loops', () => {
     await keysRead('user-loops-my-loops');
     const zip = path.join(path.dirname(source), 'backup.zip');
     expect(await UserSampleLibraryService.backupToZip(zip)).toMatchObject({ success: true });
-    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true });
+    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true, movedTo: expect.stringContaining('.removed') });
     fs.rmSync(path.join(source, '124'), { recursive: true });
     await take('loops', source, 'My Loops'); // another library took the name
     await keysRead('user-loops-my-loops');
@@ -179,7 +179,7 @@ describe('6.0.1 and a loops folder', () => {
     expect((await Old.listPacks()).map((p) => p.packId)).toEqual(['user-drums-kit']);
 
     // Its backup holds the loops too: this version brings them back from it.
-    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true });
+    expect(await UserSampleLibraryService.removePack('user-loops-my-loops')).toEqual({ success: true, movedTo: expect.stringContaining('.removed') });
     expect(await UserSampleLibraryService.restoreFromZip(zip)).toMatchObject({ success: true, importedPackIds: ['user-loops-my-loops'] });
     expect(rows()).toHaveLength(4);
   });
