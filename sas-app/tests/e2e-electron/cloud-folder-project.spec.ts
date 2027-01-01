@@ -10,8 +10,12 @@ import { compose, master, PARTS, play, tool, type Studio } from './tones';
 /** A project in a folder of a cloud service, opened with Open Project: one press, and a copy on this computer is open and plays. */
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-/** Where the service keeps its files. On a Mac Studio itself knows the place; on Linux the engine tells it, after the open project was closed. */
-const DROPBOX = process.platform === 'darwin' ? join(homedir(), 'Library', 'CloudStorage', 'Dropbox') : join(homedir(), 'Dropbox');
+/**
+ * Where the service keeps its files. On a Mac and on Windows Studio itself knows the place (OneDrive tells it in the environment);
+ * on Linux the engine tells it, after the open project was closed.
+ */
+const CLOUD = { darwin: join(homedir(), 'Library', 'CloudStorage', 'Dropbox'), win32: join(homedir(), 'OneDrive - Studio') }[process.platform as string] ?? join(homedir(), 'Dropbox');
+if (isolated && process.platform === 'win32') process.env.OneDrive = CLOUD; // before Studio starts; the home is the test's own
 const COPY = 'Copy to Local Projects and Open', MINE = 'Open the Copy on This Computer';
 
 const bytes = (folder: string): Record<string, string> => Object.fromEntries((readdirSync(folder, { recursive: true }) as string[])
@@ -32,14 +36,14 @@ const asked = (app: ElectronApplication): Promise<string[][]> => app.evaluate(()
 const bound = async (page: Page): Promise<string | undefined> => ((await project(page).catch(() => null)) as { path?: string } | null)?.path;
 
 test.describe('A project in a cloud folder, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform === 'win32', 'Dedicated isolated native runner on macOS or Linux required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('is copied here and opened with one press; the next time the copy with the work in it comes first', async ({ page, electronApp }, info) => {
     const { ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await tool(page, 'project_save', {});
     const home = (await bound(page))!;
-    const shelf = join(DROPBOX, `Shelf ${Date.now()}`);
+    const shelf = join(CLOUD, `Shelf ${Date.now()}`);
     const cloud = join(shelf, `Cloud Song ${Date.now()}.sasproject`);
     mkdirSync(shelf, { recursive: true });
     // Another project than the open one: a copy of its folder would carry its id.
@@ -67,7 +71,7 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     expect(again, 'the copy on this computer is known').toBe(true);
     await answer(electronApp, join(cloud, 'project.json'), 'Copy Again and Open');
     await page.keyboard.press(`${MOD}+o`);
-    await expect.poll(() => bound(page), { timeout: 30_000 }).toMatch(/New engine\/Cloud Song \d+\.sasproject$/);
+    await expect.poll(() => bound(page), { timeout: 30_000 }).toMatch(/New engine[\\/]Cloud Song \d+\.sasproject$/);
     const mine = (await bound(page))!;
     await expect(page.getByTestId('project-loading-overlay')).toHaveCount(0);
     await play(page);
@@ -90,7 +94,7 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     const open = (params: object): Promise<string> => page.evaluate(async p => JSON.stringify(await (window as unknown as Studio).electronAPI.tools.execute('project_open', p)), { ...params, nonce: Math.random() });
     const refused = await open({ path: cloud });
     expect(refused).toContain('project_cloud_synced');
-    expect(refused).toContain(mine);
+    expect(refused).toContain(JSON.stringify(mine).slice(1, -1)); // as JSON writes a path
     expect(await open({ path: cloud, copyToLocal: true })).toContain('"outcome":"copied"');
     expect(await bound(page)).not.toBe(mine);
     expect(existsSync(cloud)).toBe(true);
@@ -100,7 +104,7 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await tool(page, 'project_save', {});
     const home = (await bound(page))!;
-    const shelf = join(DROPBOX, `Shelf ${Date.now()}`);
+    const shelf = join(CLOUD, `Shelf ${Date.now()}`);
     const cloud = join(shelf, `Only There ${Date.now()}.sasproject`);
     mkdirSync(shelf, { recursive: true });
     // An id of its own, as a project from another computer has: saved under another name, and then moved away from here.
@@ -114,7 +118,7 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     renameSync(other, cloud);
     await answer(electronApp, cloud, COPY);
     await page.keyboard.press(`${MOD}+o`);
-    await expect.poll(() => bound(page), { timeout: 30_000 }).toMatch(/New engine\/Only There \d+\.sasproject$/);
+    await expect.poll(() => bound(page), { timeout: 30_000 }).toMatch(/New engine[\\/]Only There \d+\.sasproject$/);
     expect(await asked(electronApp)).toEqual([[COPY, 'Cancel']]);
     await play(page);
     await expect.poll(() => master(page), 'the copy plays').toBeGreaterThan(-60);
