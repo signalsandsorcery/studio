@@ -11,7 +11,7 @@ import {
 } from '../../shared/audio/sample-import-classifier';
 import { isOwnSoundPath, ownSoundRoot } from '../../shared/audio/own-sounds';
 import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
-import { UNMAPPED_ROLE, userSamplesChangedPackId, type UserSampleKind } from '../../shared/constants/user-sample-import';
+import { UNMAPPED_ROLE, userSamplesChangedPackId, type UserSampleKind as DesktopKind } from '../../shared/constants/user-sample-import';
 import type {
   ScanFolderGroup, UserSampleImportCommit, UserSampleImportResult, UserSamplePackSummary, UserSampleScanResult,
 } from '../../shared/types/user-samples.types';
@@ -22,6 +22,8 @@ import { sha256Hex } from './browserWavImport';
 import { filesInZip, isZip, type PickedFile as Picked } from './browserZip';
 
 interface OwnFile { sha: string; role: string; name: string; folder: string; bytes: number; root?: number }
+/** Loops are imported one by one here. */
+type UserSampleKind = Exclude<DesktopKind, 'loops'>;
 interface OwnPack { kind: UserSampleKind; slug: string; name: string; from: string; at: string; files: OwnFile[] }
 interface Stored { packs: OwnPack[]; learned: Record<UserSampleKind, Record<string, string>> }
 /** `role`: picked without a folder, so the file's own name says what it is, or null when it does not. */

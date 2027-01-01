@@ -1628,7 +1628,7 @@ const getPluginState: CoreHostingHandler = async (call, [trackId, pluginIndex]) 
     if (r.errorCode === 'NOT_AVAILABLE') {
       throw new PluginError(
         'NOT_IMPLEMENTED',
-        'getPluginState is not available for this plugin on projects made with the new engine: it keeps the plugin\'s own state, not a Tracktion ValueTree (use getRawPluginState)',
+        'getPluginState is not available for this plugin on projects made with the new engine: it keeps the plugin\'s own state, not the desktop engine\'s state tree (use getRawPluginState)',
         { reason: 'UNSUPPORTED_IN_CORE_PROJECT', method: 'getPluginState', coreCode: 'NOT_AVAILABLE', trackId: track.id, pluginIndex: index }
       );
     }

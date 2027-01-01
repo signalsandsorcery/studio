@@ -1,7 +1,7 @@
 {
   "name": "@signalsandsorcery/plugin-sdk",
   "version": "3.24.4",
-  "description": "Plugin SDK for Signals & Sorcery — types, components, and hooks for building generator plugins",
+  "description": "Types, React components and hooks for writing plug-ins for the Signals & Sorcery desktop app",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -70,8 +70,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/shiehn/sas-plugin-sdk"
+    "url": "git+https://github.com/signalsandsorcery/studio.git",
+    "directory": "sas-plugin-sdk"
   },
+  "homepage": "https://signalsandsorcery.com/plugin-sdk/",
+  "bugs": "https://github.com/signalsandsorcery/studio/issues",
   "keywords": [
     "signals-and-sorcery",
     "plugin-sdk",

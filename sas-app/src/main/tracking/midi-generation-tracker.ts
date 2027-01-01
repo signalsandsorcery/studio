@@ -44,7 +44,7 @@ export interface MidiGenerationLog {
 
   // Insertion
   insertion?: {
-    method: 'tracktion_engine';
+    method: 'engine';
     trackIndex: number;
     trackName?: string;
     notesInserted: number;
@@ -152,7 +152,7 @@ class MidiGenerationTracker {
   }
 
   trackInsertion(insertion: {
-    method: 'tracktion_engine';
+    method: 'engine';
     trackIndex: number;
     trackName?: string;
     notesInserted: number;

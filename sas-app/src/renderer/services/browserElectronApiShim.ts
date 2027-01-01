@@ -4099,7 +4099,7 @@ function createBrowserElectronAPI() {
                 return asPluginError(new SampleError('RATE_LIMIT', msg));
               }
               if (!res.ok) {
-                return asPluginError(new SampleError('ENGINE_ERROR', `Audio generation failed (HTTP ${res.status}). Please try again.`));
+                return asPluginError(new SampleError('ENGINE_ERROR', 'The audio could not be generated. Please try again.'));
               }
 
               const data = (await res.json()) as {

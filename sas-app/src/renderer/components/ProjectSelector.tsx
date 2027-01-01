@@ -532,7 +532,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                   {project.duplicateUuid && (
                     <span
                       className="project-duplicate-chip text-[10px] text-sas-brass border border-sas-border rounded-sm px-1 ml-1"
-                      title="Another project folder in this list is a copy of this one (same project id). Changes in one do not reach the other."
+                      title="Another project folder in this list is a copy of this one. Changes in one do not reach the other."
                     >
                       Copy
                     </span>

@@ -3901,7 +3901,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Show appropriate toast
     if (window.toast) {
       if (engineUpdateFailed) {
-        window.toast.success('Tempo Saved', `BPM set to ${newBpm} (will sync to engine on reconnect)`);
+        window.toast.success('Tempo Saved', `BPM set to ${newBpm} (heard once the audio engine is connected again)`);
       } else if (undoStep === undefined) {
         // A description says its tempo in the one notice at its end.
         window.toast.success('Tempo Updated', `BPM set to ${newBpm}`);

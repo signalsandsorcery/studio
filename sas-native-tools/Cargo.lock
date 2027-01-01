@@ -9,6 +9,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "cantrips"
+version = "0.8.0"
+source = "git+https://github.com/signalsandsorcery/cantrips-audio-dsp.git?rev=81c7efc22730cc677e2f412f04bdb42ab488309f#81c7efc22730cc677e2f412f04bdb42ab488309f"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -25,6 +33,12 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "memchr"
@@ -87,6 +101,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "runepact-core"
+version = "0.1.0"
+source = "git+https://github.com/signalsandsorcery/runepact-contract.git?rev=77ff5459de58ec41e44dcbf154ee8c7db4dbeb88#77ff5459de58ec41e44dcbf154ee8c7db4dbeb88"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "runepact-mir"
+version = "0.1.0"
+source = "git+https://github.com/signalsandsorcery/runepact-contract.git?rev=77ff5459de58ec41e44dcbf154ee8c7db4dbeb88#77ff5459de58ec41e44dcbf154ee8c7db4dbeb88"
+dependencies = [
+ "libm",
+ "runepact-core",
+]
+
+[[package]]
 name = "rustfft"
 version = "6.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -112,8 +144,10 @@ dependencies = [
 name = "sas-native-audio-tool"
 version = "0.1.0"
 dependencies = [
+ "cantrips",
  "hound",
  "libc",
+ "runepact-mir",
  "rustfft",
  "scriptorium-flac",
  "serde",

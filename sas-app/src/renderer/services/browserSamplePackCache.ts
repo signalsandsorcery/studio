@@ -26,6 +26,20 @@ export type FetchPackErrorCode =
   | 'SHA256_MISMATCH'
   | 'NOT_FOUND';
 
+/** What a musician is told when a pack does not arrive. The technical reason is in the result's `error`. */
+export function samplePackTrouble(code: FetchPackErrorCode): string {
+  switch (code) {
+    case 'NETWORK_ERROR':
+      return 'The download did not finish. Check your connection and try again.';
+    case 'NOT_FOUND':
+      return 'This pack is not available right now. Try again later.';
+    case 'OVERSIZED':
+      return 'This pack is too large for the browser.';
+    default:
+      return 'The pack arrived damaged and was not kept. Try again.';
+  }
+}
+
 export type FetchAndCachePackResult =
   | {
       ok: true;

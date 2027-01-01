@@ -15,15 +15,19 @@ required-features = ["tool"]
 default = ["tool"]
 # The command and everything that reads or writes files. The browser's loop engine is built without it, and a change of what
 # belongs to it does not concern that engine: sas-app/scripts/check-loop-web.js counts only the rest.
-tool = ["dep:hound", "dep:scriptorium-flac", "dep:serde", "dep:serde_json", "dep:libc"]
+tool = ["dep:cantrips", "dep:hound", "dep:runepact-mir", "dep:scriptorium-flac", "dep:serde", "dep:serde_json", "dep:libc"]
 
 [lib]
 name = "sas_native_audio_tool"
 path = "src/lib.rs"
 
 [dependencies]
+# Finds the onsets and the key.
+cantrips = { git = "https://github.com/signalsandsorcery/cantrips-audio-dsp.git", rev = "81c7efc22730cc677e2f412f04bdb42ab488309f", optional = true }
 hound = { version = "3.5", optional = true }
 rustfft = "6.2"
+# Measures a song's scenes. It asks for libm and runepact-core, which reads JSON.
+runepact-mir = { git = "https://github.com/signalsandsorcery/runepact-contract.git", rev = "77ff5459de58ec41e44dcbf154ee8c7db4dbeb88", optional = true }
 # Reads FLAC for `decode`; it has no dependencies of its own.
 scriptorium-flac = { git = "https://github.com/signalsandsorcery/scriptorium-audio-media.git", rev = "4a604b47801390f6fa8822c94afd7d7fe6cdeefe", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

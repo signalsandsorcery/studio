@@ -199,7 +199,10 @@ export function registerMasterMonitorHandlers(): void {
       assertCoreOperationCurrent();
       const result = await monitorCall(session, () => engine.showMasterMonitorFxEditor(index));
       assertCoreOperationCurrent();
-      if (!result.ok) return { success: false, error: result.error };
+      if (!result.ok) {
+        console.warn(`[masterMonitor] no window for effect ${index}: ${result.error}`);
+        return { success: false, error: 'The window of this effect did not open.' };
+      }
       return { success: true };
     } catch (error) {
       return { success: false, error: errorText(error) };

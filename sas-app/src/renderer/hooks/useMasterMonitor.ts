@@ -439,9 +439,14 @@ export function useMasterMonitor({ playing, visible = true }: UseMasterMonitorOp
   );
 
   const showFxEditor = useCallback((index: number): void => {
-    void window.electronAPI.masterMonitor.showFxEditor(index).catch(() => {
-      /* surfaced by the handler's error field; nothing actionable here */
-    });
+    void (async () => {
+      try {
+        const result = await window.electronAPI.masterMonitor.showFxEditor(index);
+        setLastError(result.success ? null : (result.error ?? 'The window of this effect did not open.'));
+      } catch (error) {
+        setLastError(error instanceof Error ? error.message : String(error));
+      }
+    })();
   }, []);
 
   const captureState = useCallback((): void => {

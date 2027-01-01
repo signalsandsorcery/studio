@@ -16,6 +16,11 @@
 //!   "min_interval_ms"}`. The old `--threshold` / `--min-interval-ms` flags are not accepted (no
 //!   caller passes them): they get `UNKNOWN_FLAG`.
 //!
+//! - `sas-audio-tool song-scenes --input <path> --bpm <n> --scenes <frames>:<ticks>,...` -> stdout
+//!   `{"type":"song-scenes","success":true,"scenes":[{"expression","occupancy"}]}`: what each scene of a song is like, as a
+//!   Runepact 1.0 work says it. The file holds the scenes one after the other, 960 ticks to the quarter note. See
+//!   [`crate::song_scenes`].
+//!
 //! - The chop family (`trim`, `trim-range`, `filter-sweep`, `tape-stop`, `echo`), see
 //!   [`crate::chop`] for the DSP and `chop_cli` below for each command's flags and reply.
 //!   `echo` alone reports failures as the whole stderr `{"error":{"message"}}`
@@ -59,11 +64,12 @@
 
 use std::path::Path;
 
+use cantrips::analysis::Key;
 use serde::Serialize;
 
 use crate::{
-    audio, chop, decode, key, loudness, master, onset, process, resample, stretch, tempo, vox,
-    wavout,
+    audio, chop, decode, key, loudness, master, onset, process, resample, song_scenes, stretch,
+    tempo, vox, wavout,
 };
 
 /// A failure reported on stderr.
@@ -249,7 +255,7 @@ struct OnsetReply {
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const COMMANDS: &str =
-    "ping, cpu, analyze, detect-key, loudness, onset, trim, trim-range, filter-sweep, tape-stop, echo, \
+    "ping, cpu, analyze, detect-key, loudness, onset, song-scenes, trim, trim-range, filter-sweep, tape-stop, echo, \
      time-stretch, convert, decode, master, vox, normalize, eq, reverb, pitch-shift, filter, gain, limit";
 
 fn round_to(v: f64, places: i32) -> f64 {
@@ -359,17 +365,17 @@ pub fn run(args: &[String]) -> Result<String, ToolError> {
         "detect-key" => {
             let (c, _) = stream(
                 rest,
-                |rate, _| key::Chroma::new(rate),
+                |rate, _| key::KeyOf::new(rate),
                 |c, f| c.push(audio::mono_of(f)),
             )?;
-            let k = key::estimate_from_chroma(&c.finish());
+            let k = c.finish();
             Ok(to_line(&DetectKey {
                 kind: "detect-key",
                 success: true,
-                key: k.key,
-                mode: k.mode,
-                key_label: k.label(),
-                confidence: round_to(k.confidence, 4),
+                key: Key::NOTES[usize::from(k.tonic)],
+                mode: key::mode_name(k.mode),
+                key_label: k.to_string(),
+                confidence: round_to(f64::from(k.confidence), 4),
             }))
         }
         "loudness" => {
@@ -388,35 +394,32 @@ pub fn run(args: &[String]) -> Result<String, ToolError> {
             }))
         }
         "onset" => {
-            let (env, a) = stream(
+            let (onsets, a) = stream(
                 rest,
-                |rate, _| tempo::OnsetEnvelope::new(rate),
+                |rate, _| onset::Onsets::new(rate),
                 |e, f| e.push(audio::mono_of(f)),
             )?;
-            let (hop, frame_len) = (env.hop(), env.frame_len());
-            let (env, frame_rate) = env.finish();
-            let picks = onset::pick_peaks(&env, frame_rate);
+            let picks = onsets.finish();
             Ok(to_line(&OnsetReply {
                 kind: "onset",
                 success: true,
                 onsets: picks
                     .iter()
-                    .map(|o| {
-                        round_to(
-                            onset::report_time(o.frame, hop, frame_len, a.sample_rate),
-                            6,
-                        )
-                    })
+                    .map(|o| round_to(o.frame as f64 / f64::from(a.sample_rate), 6))
                     .collect(),
-                strengths: picks.iter().map(|o| round_to(o.strength, 4)).collect(),
+                strengths: picks
+                    .iter()
+                    .map(|o| round_to(f64::from(o.strength), 4))
+                    .collect(),
                 count: picks.len(),
                 duration_seconds: round_to(a.duration_seconds(), 6),
                 sample_rate: a.sample_rate,
                 channels: a.channels,
-                threshold: onset::THRESHOLD,
-                min_interval_ms: onset::MIN_INTERVAL_MS,
+                threshold: f64::from(onset::THRESHOLD),
+                min_interval_ms: f64::from(onset::MIN_INTERVAL_MS),
             }))
         }
+        "song-scenes" => chop_cli::song_scenes(rest),
         "trim" => chop_cli::trim(rest),
         "trim-range" => chop_cli::trim_range(rest),
         "filter-sweep" => chop_cli::filter_sweep(rest),
@@ -443,11 +446,12 @@ mod chop_cli {
     use std::collections::HashMap;
     use std::path::Path;
 
+    use runepact_mir::{ExpressionAxes, OccupancyWindows};
     use serde::Serialize;
 
     use super::{
-        audio, chop, decode, master, process, resample, round_to, stretch, to_line, vox, wavout,
-        ToolError,
+        audio, chop, decode, master, process, resample, round_to, song_scenes, stretch, to_line,
+        vox, wavout, ToolError,
     };
 
     /// Parsed `--flag value` / `--switch` arguments.
@@ -558,6 +562,50 @@ mod chop_cli {
 
     fn write(path: &str, buf: &chop::Buffer) -> Result<(), ToolError> {
         chop::write(Path::new(path), buf).map_err(|e| ToolError::new("OUTPUT_WRITE_ERROR", e))
+    }
+
+    #[derive(Serialize)]
+    struct SongScenesReply {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        success: bool,
+        scenes: Vec<SongScene>,
+    }
+
+    #[derive(Serialize)]
+    struct SongScene {
+        expression: ExpressionAxes,
+        occupancy: OccupancyWindows,
+    }
+
+    /// `song-scenes --input --bpm --scenes <frames>:<ticks>,...`
+    pub fn song_scenes(args: &[String]) -> Result<String, ToolError> {
+        let f = Flags::parse(args, &["--input", "--bpm", "--scenes"], &[])?;
+        let input = f.str("--input")?;
+        let milli_bpm = (f.ranged("--bpm", 1.0, 999.0)? * 1_000.0).round() as u32;
+        let parts = f
+            .str("--scenes")?
+            .split(',')
+            .map(|part| {
+                let (frames, ticks) = part.split_once(':')?;
+                let (frames, ticks) = (frames.parse().ok()?, ticks.parse().ok()?);
+                (frames > 0 && ticks > 0).then_some(song_scenes::Part { frames, ticks })
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid("--scenes must be <frames>:<ticks>,... above 0".into()))?;
+        let scenes = song_scenes::of_file(Path::new(input), milli_bpm, &parts)
+            .map_err(|e| ToolError::new("AUDIO_FILE_ERROR", e.0))?
+            .into_iter()
+            .map(|(expression, occupancy)| SongScene {
+                expression,
+                occupancy,
+            })
+            .collect();
+        Ok(to_line(&SongScenesReply {
+            kind: "song-scenes",
+            success: true,
+            scenes,
+        }))
     }
 
     #[derive(Serialize)]

@@ -161,7 +161,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
             {/* Gateway Authentication Status */}
             <div className="mb-3 pb-3 border-b border-sas-border">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">{onWeb ? 'Account' : 'Gateway Auth'}</span>
+                <span className="text-xs font-medium text-sas-muted uppercase tracking-wide">Account</span>
                 <div className="flex items-center space-x-2">
                   {apiKeyStatus === 'checking' ? (
                     <>
@@ -171,19 +171,19 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   ) : apiKeyStatus === 'valid' ? (
                     <>
                       <CheckCircle className="h-3 w-3 text-sas-jade" />
-                      <span className="text-xs text-sas-jade">{onWeb ? 'Signed in' : 'Authenticated'}</span>
+                      <span className="text-xs text-sas-jade">Signed in</span>
                     </>
                   ) : onWeb ? (
                     <span className="text-xs text-sas-muted">Not signed in</span>
                   ) : apiKeyStatus === 'invalid' ? (
                     <>
                       <AlertCircle className="h-3 w-3 text-sas-danger" />
-                      <span className="text-xs text-sas-danger">Not Authenticated</span>
+                      <span className="text-xs text-sas-danger">Sign-in failed</span>
                     </>
                   ) : (
                     <>
                       <AlertCircle className="h-3 w-3 text-sas-brass" />
-                      <span className="text-xs text-sas-brass">Not Logged In</span>
+                      <span className="text-xs text-sas-brass">Not signed in</span>
                     </>
                   )}
                 </div>
@@ -192,10 +192,10 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                 {onWeb
                   ? apiKeyStatus === 'valid' ? 'You can generate parts.' : 'Sign in, at the top right, to generate parts.'
                   : apiKeyStatus === 'valid'
-                  ? 'LLM requests routed through gateway'
+                  ? 'You can generate parts.'
                   : apiKeyStatus === 'checking'
-                  ? 'Verifying authentication...'
-                  : 'Please log in via Settings to use the assistant'}
+                  ? 'Checking who is signed in...'
+                  : 'Sign in under Settings to generate parts.'}
               </div>
               {!onWeb && apiKeyStatus === 'invalid' && (
                 <div className="mt-2 p-2 bg-sas-danger/20 border border-sas-danger/50 rounded-sm text-sas-danger text-xs">

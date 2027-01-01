@@ -68,14 +68,12 @@ function resolveSceneRow(projectId: string, sceneRef: string): SceneRow | undefi
  * The scene's panel-bus folder ids, restricted to buses that still have at
  * least one SURVIVING leaf in `keptLeafIds`.
  *
- * The restriction is load-bearing because the legacy desktop engine’s
- * `addImplicitSubmixChildTracks` (`tracktion_EditNodeBuilder.cpp:170-215`,
- * live because `implicitlyIncludeSubmixChildTracks` defaults to true) re-adds
- * ALL of a submix's children when the folder is allowed and NONE of its
- * children are — which would resurrect the very alternatives this filter
- * exists to exclude. With one surviving leaf in the list it skips that folder
- * and `createNodeForSubmixTrack` (`:1550-1575`) sums only allowed children,
- * so the excluded members stay out and the bus FX applies exactly once.
+ * The restriction is load-bearing: when a folder is allowed and NONE of its
+ * children are, the legacy desktop engine re-adds ALL of them, which would
+ * resurrect the very alternatives this filter exists to exclude. With one
+ * surviving leaf in the list it does not, and the folder sums only allowed
+ * children, so the excluded members stay out and the bus FX applies exactly
+ * once.
  */
 function busFolderIdsWithSurvivingLeaf(
   buses: PanelBusInfo[],

@@ -24,6 +24,7 @@ type Listening = Speakers & { take?: ReturnType<Speakers['record']> };
 
 /** Three scenes with one bass each that never pauses, arranged one after the other. */
 async function arrange(page: Page, url: string): Promise<void> {
+  await page.route('/s/_/config.json', (route) => route.fulfill({ json: { clerk: null } }));
   await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'maker' }); });
   await launchStudio(page, { url, e2eTestMode: true });
   await page.evaluate(async ([bass, scenes]) => {
@@ -35,6 +36,8 @@ async function arrange(page: Page, url: string): Promise<void> {
     }
   }, [BASS, SCENES] as const);
   await startArrangement(page);
+  const open = page.getByRole('button', { name: 'Show arranger' });
+  if (await open.isVisible()) await open.click();
 }
 
 /** Somebody else, signed in on the site, with the recorder at the speakers. The recorder is a script of the test's own, which the page's rules would refuse. */
@@ -47,7 +50,7 @@ async function listener(browser: Browser): Promise<Page> {
 
 /** What the page plays from its Play button on, for so many seconds. */
 async function listen(page: Page, seconds: number): Promise<Float32Array> {
-  await page.getByRole('button', { name: /^Play/ }).click();
+  await page.locator('#song-play').click();
   const player = page.frames().at(-1)!;
   await expect.poll(() => player.evaluate(() => {
     const speakers = window as unknown as Listening;
@@ -85,10 +88,12 @@ test('song-on-the-site: a song with a transition is published, passes the site\'
       return route.fulfill({ response: await route.fetch({ url: site.url + pathname }) });
     });
     await arrange(page, webLabUrl);
-    await page.getByTestId('arrangement-tab-transitions').click();
+    const transitionsTab = page.getByTestId('arrangement-tab-transitions');
+    if (await transitionsTab.isVisible()) await transitionsTab.click();
     await page.getByTestId('transition-pair').filter({ hasText: /Scene 1 → Drop/ }).getByTestId('transition-make').click();
     await expect(page.getByTestId('transition-made').getByRole('radio')).toBeChecked({ timeout: 60_000 });
-    await page.getByTestId('arrangement-tab-arrangement').click();
+    const arrangementTab = page.getByTestId('arrangement-tab-arrangement');
+    if (await arrangementTab.isVisible()) await arrangementTab.click();
     await page.getByTestId('arrangement-publish').click();
     await expect(page.getByTestId('publish-size')).toContainText(`The song is 0:${SCENES.length * SCENE_SECONDS + TRANSITION_SECONDS} long`);
     await page.getByTestId('publish-title').fill('Night Drive');

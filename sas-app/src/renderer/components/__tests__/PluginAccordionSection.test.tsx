@@ -216,6 +216,8 @@ describe('PluginAccordionSection', () => {
     );
     expect(screen.getByText('Plugin Error')).toBeTruthy();
     expect(screen.getByText('Plugin crashed!')).toBeTruthy();
+    // assertNoErrorBoundary() of the web tests looks for this.
+    expect(screen.getByTestId('error-boundary')).toBeTruthy();
     consoleSpy.mockRestore();
   });
 

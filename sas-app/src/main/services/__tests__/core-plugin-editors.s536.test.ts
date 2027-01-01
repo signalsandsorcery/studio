@@ -464,6 +464,16 @@ describe('the editor events and S-541 notices, in words naming the plugin and th
     expect(bus.kind === 'toast' && bus.banner.message).toBe('"TDR Kotelnikov" on the Sas bass bus in "Verse" couldn\'t open its window.');
   });
 
+  it('pluginEditorUnavailable of a master monitor effect: on the master output, never looked up in the document', () => {
+    const master = { owner: 'masterMonitor', pluginId: IDS.slotLeadSynth, pluginIndex: 1, name: 'SoundID', hosting: 'sandbox' };
+    expect(editorEventStep('pluginEditorUnavailable', master, names)).toEqual({
+      kind: 'toast',
+      banner: { severity: 'warning', title: 'Plugin window unavailable', message: '"SoundID" on the master output couldn\'t open its window.', sticky: false },
+    });
+    const bare = editorEventStep('pluginEditorUnavailable', { ...master, name: '' }, null);
+    expect(bare.kind === 'toast' && bare.banner.message).toBe('An effect on the master output couldn\'t open its window.');
+  });
+
   it('pluginEditorClosed: only childDied is told ("the plugin host restarted; reopen the window"), gathered per restart', () => {
     for (const reason of ['user', 'hide', 'closeAll', 'unload', 'unavailable', 'somethingNew']) {
       expect([reason, editorEventStep('pluginEditorClosed', ev({ reason }), names)]).toEqual([reason, { kind: 'none' }]);
@@ -770,6 +780,18 @@ describe('the session tells the editor events and the S-541 notices on the open 
     session.emit(editor('pluginEditorClosed', { reason: 'childDied' }));
     await settle(300);
     expect(toasts).toEqual([]);
+  });
+
+  it('a master monitor effect without a window is told once, with the project open and after it closed', async () => {
+    await open();
+    const event = { name: 'pluginEditorUnavailable', params: { owner: 'masterMonitor', pluginId: 'VST3-1', pluginIndex: 0, name: 'SoundID', hosting: 'sandbox' } };
+    const told = { type: 'warning', title: 'Plugin window unavailable', message: '"SoundID" on the master output couldn\'t open its window.', duration: 6000 };
+    session.emit(event);
+    expect(toasts).toEqual([told]);
+    setCurrentCoreProject(null);
+    session.emit(event);
+    session.emit(editor('pluginEditorUnavailable'));
+    expect(toasts).toEqual([told, told]);
   });
 
   it('S-541: pluginResolved clears the held notice by {slotId, code} with no toast, sent during the open too', async () => {

@@ -6,7 +6,7 @@ import type {
   UserSamplePackSummary,
   UserSamplePackUsage,
 } from '../../shared/types/user-samples.types';
-import type { UserSampleKind } from '../../shared/constants/user-sample-import';
+import { FACTORY_PACK_OF, type UserSampleKind } from '../../shared/constants/user-sample-import';
 import { userIntentHandler } from '../services/user-intent';
 
 /**
@@ -94,7 +94,8 @@ export function registerUserSampleHandlers(): void {
       kind: UserSampleKind,
     ): Promise<{ success: boolean; movedTo?: string; alreadyDisabled?: boolean; error?: string }> => {
       try {
-        const packId = kind === 'instruments' ? 'sas-instrument-pack' : 'sas-drum-pack';
+        const packId = FACTORY_PACK_OF[kind];
+        if (!packId) return { success: false, error: `No factory pack of ${kind} can be set aside.` };
         const { PackDownloadService } = await import('../services/pack-download-service');
         return await PackDownloadService.disableStockPack(packId);
       } catch (error) {

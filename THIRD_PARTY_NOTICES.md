@@ -22,7 +22,10 @@ sources where noted.
 The Rust audio tool comes from [sas-native-tools](sas-native-tools/), under the [MIT licence](sas-native-tools/LICENSE). Its
 dependency versions are recorded in [the workspace lockfile](sas-native-tools/Cargo.lock). It reads FLAC with
 [scriptorium-flac](https://github.com/signalsandsorcery/scriptorium-audio-media) (MIT), and the browser build reads WAV and AIFF
-with scriptorium-codec from the same repository.
+with scriptorium-codec from the same repository. It finds onsets and the key with
+[cantrips](https://github.com/signalsandsorcery/cantrips-audio-dsp) (MIT), which brings
+[libm](https://github.com/rust-lang/compiler-builtins) (MIT). It measures the scenes of a song with
+[runepact-mir](https://github.com/signalsandsorcery/runepact-contract) (MIT).
 Engine components retain the licence and notices in their respective source repositories.
 
 ## FFmpeg pins for separately staged platform packages

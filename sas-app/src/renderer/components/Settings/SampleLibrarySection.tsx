@@ -2,7 +2,7 @@
  * Settings → "Sample Library" section.
  *
  * The management surface for user-imported sample packs: import drums /
- * instruments, see every imported pack, remove one (with a "what will fall
+ * instruments / loops, see every imported pack, remove one (with a "what will fall
  * silent?" usage check first), and back up / restore the whole library.
  *
  * Import opens the same app-level wizard the plugin panels' "Import Samples"
@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
+  USER_SAMPLE_KINDS,
   type UserSampleKind,
 } from '../../../shared/constants/user-sample-import';
 import type {
@@ -53,7 +54,7 @@ export const SampleLibrarySection: React.FC = () => {
 
   useEffect(() => {
     void reload();
-    const unsubs = (['drums', 'instruments'] as UserSampleKind[]).map((kind) =>
+    const unsubs = USER_SAMPLE_KINDS.map((kind) =>
       window.electronAPI.pack.onProgress(`user:${kind}`, (p) => {
         if (p.status === 'complete') void reload();
       }),
@@ -146,7 +147,7 @@ export const SampleLibrarySection: React.FC = () => {
       {isWeb ? <WebStarterPacksSection /> : <StockLibrariesSection />}
 
       <p className="text-xs text-sas-muted leading-relaxed">
-        Import your own sample packs into the drum and instrument plugins. Imported samples are kept
+        Import your own sample packs into the drum and instrument plugins{isWeb ? '' : ', or a folder of loops into the loop library'}. Imported samples are kept
         completely separate from the packs we ship{isWeb ? '.' : ' and are safe to back up.'}
       </p>
 
@@ -164,6 +165,14 @@ export const SampleLibrarySection: React.FC = () => {
         >
           Import Instruments…
         </button>
+        {!isWeb && (
+          <button
+            onClick={() => openWizard('loops')}
+            className="px-3 py-1.5 text-xs font-mono rounded border border-sas-border bg-sas-panel-alt text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors"
+          >
+            Import Loops…
+          </button>
+        )}
       </div>
 
       {/* Manage Imported Packs */}

@@ -433,7 +433,7 @@ async function insertClipToTrack(
 
     if (!result.ok) {
       midiGenerationTracker.trackInsertion({
-        method: 'tracktion_engine',
+        method: 'engine',
         trackIndex,
         trackName,
         notesInserted: 0,
@@ -453,7 +453,7 @@ async function insertClipToTrack(
     console.error(`[MIDI Insertion] SUCCESS: Inserted ${insertedCount} notes via EngineClient`);
 
     midiGenerationTracker.trackInsertion({
-      method: 'tracktion_engine',
+      method: 'engine',
       trackIndex,
       trackName,
       notesInserted: insertedCount,
@@ -484,14 +484,14 @@ async function insertClipToTrack(
         notes_inserted: insertedCount,
         bars: barsToUse,
         track: trackIndex,
-        method: 'tracktion_engine'
+        method: 'engine'
       }
     };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
 
     midiGenerationTracker.trackInsertion({
-      method: 'tracktion_engine',
+      method: 'engine',
       trackIndex,
       trackName,
       notesInserted: 0,

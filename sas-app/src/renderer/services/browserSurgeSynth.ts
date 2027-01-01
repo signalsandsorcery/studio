@@ -128,7 +128,7 @@ export async function createSurgeVoice(ctx: AudioContext, presetId: string): Pro
         if (data?.type === 'ready') {
           clearTimeout(timeout);
           if (data.transport === 1) resolve();
-          else reject(new Error('The page is older than its Surge XT worklet. Reload the page.'));
+          else reject(new Error('The page is older than its Surge XT. Reload the page.'));
         } else if (data?.type === 'error') {
           clearTimeout(timeout);
           reject(new Error(typeof data.message === 'string' && data.message ? data.message : 'Surge XT failed to load this preset.'));

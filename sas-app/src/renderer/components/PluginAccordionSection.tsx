@@ -59,7 +59,7 @@ class PluginErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="p-3 text-sm text-sas-danger bg-sas-danger/10 rounded-md border border-sas-danger/40">
+        <div className="p-3 text-sm text-sas-danger bg-sas-danger/10 rounded-md border border-sas-danger/40" data-testid="error-boundary">
           <p className="font-medium">Plugin Error</p>
           <p className="mt-1 text-sas-danger text-xs">
             {this.state.error?.message ?? 'An unexpected error occurred'}

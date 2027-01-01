@@ -43,6 +43,7 @@ import {
   rebaseSubmitVerdict,
   suppressCorePluginScan,
   trialCoreModeOn,
+  NO_PLUGIN_SCAN_BOOT_LINE,
   _resetTrialCoreGuardsForTests,
   type TrialAllowConfig,
   type TrialAllowance,
@@ -95,6 +96,30 @@ describe('guard 1: SAS_TRIAL_NO_CORE_PLUGIN_SCAN', () => {
     mockPackaged.value = false;
     process.env[TRIAL_NO_CORE_PLUGIN_SCAN_ENV] = 'yes';
     expect(trialCoreModeOn()).toBe(false);
+  });
+});
+
+describe('guard 1: started with --no-plugin-scan', () => {
+  const argv = process.argv;
+  afterEach(() => { process.argv = argv; });
+
+  it('an ordinary start of the packaged app scans, and so does one with a flag that only looks like it', () => {
+    mockPackaged.value = true;
+    for (const args of [[], ['--no-plugin-scan=0'], ['--no-plugin-scans'], ['/music/--no-plugin-scan.sasproject']]) {
+      process.argv = ['/Applications/Studio', ...args];
+      expect(suppressCorePluginScan('x')).toBe(false);
+    }
+    process.argv = ['--no-plugin-scan'];
+    expect(trialCoreModeOn()).toBe(false); // the program's own name is no argument
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('with it nothing is scanned (packaged: %s), and the start says so', (packaged) => {
+    mockPackaged.value = packaged;
+    process.argv = ['/Applications/Studio', '--no-plugin-scan'];
+    expect(suppressCorePluginScan('first scan')).toBe(true);
+    expect(String(warn.mock.calls[0]![0])).toContain('--no-plugin-scan: plugin.scan to the engine core suppressed (first scan)');
+    expect(logTrialCoreGuardBootLines()).toEqual([NO_PLUGIN_SCAN_BOOT_LINE]);
   });
 });
 

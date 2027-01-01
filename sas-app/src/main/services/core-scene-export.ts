@@ -60,7 +60,7 @@ export const CORE_EXPORT_DECLARED_DIFFERENCES: Readonly<Record<string, string>> 
   'export-rate-is-playback-rate':
     'the core renders at its playback rate and ignores options.sampleRate (C++ honoured it); the reply names the rate read from the file and says so when it is not the one asked for (nothing is resampled)',
   'volume-lane-persists':
-    "setTrackVolumeAutomation is a document write (one undo step, saved with the project); on Tracktion the lane was session state the panel re-applied on reopen",
+    "setTrackVolumeAutomation is a document write (one undo step, saved with the project); on the older desktop engine the lane was session state the panel re-applied on reopen",
 };
 
 // ---------------------------------------------------------------------------------------------------------------

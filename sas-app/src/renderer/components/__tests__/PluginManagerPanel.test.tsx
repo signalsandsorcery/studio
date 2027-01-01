@@ -149,6 +149,28 @@ describe('PluginManagerPanel', () => {
     expect(screen.queryByTestId('plugin-remove-@signalsandsorcery/synth-generator')).toBeNull();
   });
 
+  it('a plug-in that could not be removed stays in the list, and the panel says so until the next try', async () => {
+    mockList.mockResolvedValue([externalPlugin]);
+    await act(async () => {
+      render(<PluginManagerPanel />);
+    });
+    const press = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('plugin-remove-@ext/my-plugin'));
+      });
+    };
+    mockRemove.mockResolvedValue({ success: false });
+    await press();
+    expect(screen.getByTestId('plugin-remove-error').textContent).toContain('was not removed');
+    expect(screen.getByTestId('plugin-remove-@ext/my-plugin')).toBeTruthy();
+    mockRemove.mockRejectedValue(new Error());
+    await press();
+    expect(screen.getByTestId('plugin-remove-error').textContent).toContain('was not removed');
+    mockRemove.mockResolvedValue({ success: true });
+    await press();
+    expect(screen.queryByTestId('plugin-remove-error')).toBeNull();
+  });
+
   it('Refresh button calls refresh IPC', async () => {
     mockList.mockResolvedValue([builtInPlugin]);
     mockRefresh.mockResolvedValue(undefined);

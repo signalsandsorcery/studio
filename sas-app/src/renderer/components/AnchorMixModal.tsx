@@ -309,7 +309,7 @@ export function AnchorMixModal({
                       ? 'fader off — left alone'
                       : s.reason === 'animated-fade'
                         ? 'animated fade — left alone'
-                        : 'not in the engine'}
+                        : 'not loaded — left alone'}
                   </span>
                 </div>
               ))}

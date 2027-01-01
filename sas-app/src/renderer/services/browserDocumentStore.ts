@@ -112,13 +112,13 @@ export interface DocumentStoreBackend {
 function idbReq<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
+    req.onerror = () => reject(req.error ?? new Error('The browser could not read or store the project.'));
   });
 }
 
 function openDocumentDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
-    return Promise.reject(new Error('IndexedDB is not available in this environment.'));
+    return Promise.reject(new Error('This browser does not let Lab store projects. A private window can be the reason.'));
   }
   return new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DOCUMENT_DB_NAME, DOCUMENT_DB_VERSION);

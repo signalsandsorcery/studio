@@ -26,5 +26,5 @@
     "tsx": "^4.19.0",
     "typescript": "^5.9.3"
   },
-  "license": "GPL-3.0-or-later"
+  "license": "MIT"
 }

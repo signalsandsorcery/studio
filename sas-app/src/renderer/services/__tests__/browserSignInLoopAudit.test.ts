@@ -40,7 +40,7 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
         ok: true,
         headers: { get: () => 'application/json' },
         json: async () => ({
-          clerk: { scriptUrl, publishableKey: 'pk_test_123' },
+          clerk: { scriptUrl, publishableKey: 'pk_test_123', integrity: `sha384-${'A'.repeat(64)}` },
         }),
       } as unknown as Response;
     }) as typeof fetch;
@@ -58,6 +58,7 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
     await new Promise((r) => setTimeout(r, 10));
     const scripts = document.head.querySelectorAll('script');
     expect(scripts).toHaveLength(1);
+    expect(scripts[0].integrity || scripts[0].getAttribute('integrity')).toBe(`sha384-${'A'.repeat(64)}`);
 
     window.Clerk = {
       load: jest.fn(async () => {}),
@@ -96,6 +97,25 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
     await (await import('../browserClerkLoader')).initBrowserClerk();
     window.__SAS_CLERK_OPEN_SIGN_IN__!();
     expect(openSignInMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['no sum', 'https://clerk.example.test/clerk.js', undefined],
+    ['a sum that is none', 'https://clerk.example.test/clerk.js', 'sha1-abc'],
+    ['no https', 'http://clerk.example.test/clerk.js', `sha384-${'A'.repeat(64)}`],
+    ['no address', 'https://', `sha384-${'A'.repeat(64)}`],
+  ])('does not load a sign-in script from elsewhere with %s', async (_, scriptUrl, integrity) => {
+    jest.resetModules();
+    document.head.replaceChildren();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    globalThis.fetch = jest.fn(async () => ({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ clerk: { scriptUrl, publishableKey: 'pk_test_123', integrity } }),
+    })) as unknown as typeof fetch;
+    await (await import('../browserClerkLoader')).initBrowserClerk();
+    expect(document.head.querySelectorAll('script')).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no valid sum'));
   });
 
   it('wires the initBrowserClerk retry and the new-tab fallback in browserElectronApiShim.ts', () => {

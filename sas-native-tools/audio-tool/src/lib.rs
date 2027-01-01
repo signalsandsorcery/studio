@@ -33,6 +33,8 @@ pub mod onset;
 pub mod process;
 #[cfg(feature = "tool")]
 pub mod resample;
+#[cfg(feature = "tool")]
+pub mod song_scenes;
 pub mod spectrum;
 pub mod stretch;
 pub mod tempo;

@@ -3,6 +3,7 @@ import {
   BrowserSamplePackCache,
   fetchAndCacheSamplePack,
   getBrowserSamplePackCache,
+  samplePackTrouble,
   type WebSamplePackStatus,
 } from './browserSamplePackCache';
 import type { BrowserSamples } from './browserSamples';
@@ -137,7 +138,8 @@ export class BrowserStarterPacks {
       fetcher: this.fetcher,
     });
     if (!res.ok) {
-      return { success: false, error: res.error };
+      console.warn(`[Starter packs] ${packId}: ${res.code}: ${res.error}`);
+      return { success: false, error: samplePackTrouble(res.code) };
     }
     let loopsImported: number | undefined;
     if (manifest.category === 'loops' && this.samples) {

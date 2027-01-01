@@ -63,6 +63,23 @@ fn early_click_is_reported_at_its_attack() {
 }
 
 #[test]
+fn a_loop_cut_off_while_it_sounds_has_no_onset_at_its_end() {
+    // A tone that is still there at the last sample, as in a loop cut from a longer piece. Lengths that end the
+    // detector's last window at different places.
+    for frames in [96_000usize, 96_100, 97_003, 100_000] {
+        let mut s = clicks_at(48_000, &[0.5, 1.0, 1.5], frames as f64 / 48_000.0);
+        let tone = sine(48_000, 220.0, -12.0, frames as f64 / 48_000.0, 0.0);
+        for (i, (s, t)) in s.iter_mut().zip(tone).enumerate() {
+            *s = 0.5 * *s + t * (i as f32 / 4_800.0).min(1.0);
+        }
+        let p = write_f32("cut.wav", 48_000, &[s]);
+        let (_, v) = ok_json("onset", &p);
+        let late: Vec<f64> = reported(&v).into_iter().filter(|t| *t > 1.6).collect();
+        assert!(late.is_empty(), "{frames} frames: {late:?}");
+    }
+}
+
+#[test]
 fn silence_has_no_onsets() {
     let p = write_f32("silence.wav", 48_000, &vec![vec![0.0; 48_000 * 2]; 2]);
     let (_, v) = ok_json("onset", &p);

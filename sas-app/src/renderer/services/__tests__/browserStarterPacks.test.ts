@@ -276,6 +276,33 @@ describe('Web starter packs', () => {
     expect(loopListAfter.some((s) => s.id === 'web-sample:user-own')).toBe(true);
   });
 
+  it('says in plain words why a pack did not arrive, and keeps the technical reason for the log', async () => {
+    const wav = makeMinimalWav(32);
+    const manifest: WebSamplePackManifest = {
+      packId: 'starter-drums-v1', category: 'drums', format: 'wav', byteSize: wav.byteLength, sha256: await sha256Hex(wav),
+      baseUrl: '/studio/sampler/', displayName: 'Starter Drums', slices: { kick: { offsetBytes: 0, lengthBytes: wav.byteLength, label: 'kick' } },
+    };
+    const damaged = Uint8Array.from(wav);
+    damaged[damaged.length - 1] ^= 1;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (const [bytes, status, said, logged] of [
+        [new Uint8Array(), 404, /not available right now/, /HTTP 404/],
+        [damaged, 200, /arrived damaged/, /SHA-256/],
+      ] as const) {
+        const packs = new BrowserStarterPacks({
+          loadCatalog: async () => [manifest], cache: new BrowserSamplePackCache(), fetcher: async () => makeMockResponse(bytes, status),
+        } as unknown as ConstructorParameters<typeof BrowserStarterPacks>[0]);
+        const answer = await packs.install('starter-drums-v1');
+        expect(answer).toEqual({ success: false, error: expect.stringMatching(said) });
+        expect(answer.error).not.toMatch(/HTTP|SHA|byte|manifest/i);
+        expect(warn).toHaveBeenLastCalledWith(expect.stringMatching(logged));
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('wires web-starter-packs:* channels through the browser electronAPI shim', async () => {
     const api = loadBrowserShim<{
       invoke(channel: string, ...args: unknown[]): Promise<{ success: boolean; packs?: unknown[] }>;

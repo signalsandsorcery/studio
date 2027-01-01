@@ -249,6 +249,16 @@ function generateFunctionalProgression(
     lastChord = chord;
   }
 
+  if (flavor.prefer7ths >= 0.7 && result.length > 0) {
+    const seventhTokens = new Set([...vocab.T.sevenths, ...vocab.S.sevenths, ...vocab.D.sevenths]);
+    if (!result.some(token => seventhTokens.has(token))) {
+      const fallbackPool = vocab[fn].sevenths;
+      if (fallbackPool.length > 0) {
+        result[result.length - 1] = pick(fallbackPool, rng);
+      }
+    }
+  }
+
   return result;
 }
 

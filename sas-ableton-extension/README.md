@@ -6,7 +6,7 @@ one per layer, audio + MIDI. Companion to the S&S "Export to Ableton" feature
 (`sas-app/docs/ableton-export.md`).
 
 > **Status: builds, typechecks, and packages.** Reconciled against the real
-> `@ableton-extensions/sdk` 1.0.0 (vendored in `sdk/`). `npm run package`
+> `@ableton-extensions/sdk` 1.0.0 (from Ableton, not in this repository). `npm run package`
 > produces `sas-ableton-extension-1.0.0.ablx`. What remains is the in-Live smoke
 > test (install + import a real bundle).
 
@@ -36,9 +36,9 @@ Live Set:
   works on older Node (done here on v20 with only `EBADENGINE` warnings), but the
   dev `run` loop and the Extension Host want 24.
 
-The SDK + CLI are **vendored** in `sdk/*.tgz` and installed via `file:` deps, so
-`npm install` works offline. (`sdk/api` + `sdk/docs` HTML are gitignored; the
-tarballs, `examples/`, and `LICENSE.md` stay tracked.)
+The SDK and its CLI belong to Ableton and are **not in this repository**: their licence
+does not allow passing them on. Get them from Ableton's beta programme and put the two
+`.tgz` files in `sdk/`. `npm install` fails without them.
 
 ## Commands
 
@@ -98,3 +98,7 @@ there). Export a scene in S&S → run **Import S&S scene…** in Live.
 `src/bundle-types.ts` ↔ `sas-app/src/shared/types/ableton-export.types.ts`
 (`schemaVersion` guards mismatches). The handoff root is duplicated in the S&S
 IPC handler — change both together.
+
+## License
+
+[MIT](LICENSE). Ableton's SDK keeps its own licence.

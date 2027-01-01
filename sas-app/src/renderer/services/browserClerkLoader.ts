@@ -70,6 +70,22 @@ function identityChanged(clerk: ClerkInstance): boolean {
   return true;
 }
 
+/**
+ * Whether the page may run this script. One from another address needs https and a sum that the browser compares: without
+ * it, whoever can change the file there runs code with the account of everybody who signs in. The song page and the music
+ * site hold to the same rule.
+ */
+function mayRun(src: string, integrity?: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(src, window.location.href);
+  } catch {
+    return false;
+  }
+  if (url.origin === window.location.origin) return true;
+  return url.protocol === 'https:' && typeof integrity === 'string' && /^sha(384|512)-[A-Za-z0-9+/]+={0,2}$/.test(integrity);
+}
+
 function loadScript(src: string, publishableKey?: string, integrity?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const existing = Array.from(document.querySelectorAll('script')).find(
@@ -169,6 +185,10 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
       const scriptUrl = cfg?.clerk?.scriptUrl;
       const publishableKey = cfg?.clerk?.publishableKey;
       if (!scriptUrl || !publishableKey) return;
+      if (!mayRun(scriptUrl, cfg?.clerk?.integrity)) {
+        console.warn('[Sign-in] The sign-in script has no valid sum, so it is not loaded.');
+        return;
+      }
 
       await loadScript(scriptUrl, publishableKey, cfg?.clerk?.integrity);
       const clerk = window.Clerk;

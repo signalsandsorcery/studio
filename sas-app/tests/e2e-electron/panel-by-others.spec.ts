@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -12,7 +12,7 @@ import { compose, reopen, tool } from './tones';
 /**
  * A panel made by somebody else, in the shape of the public plugin template: its class as the default export, no
  * `renderer`, React and the SDK not in its folder. It loads, shows itself, makes a track, brings its agent skill, and is
- * there with what it kept after a restart. A second one that can't load says why in Settings.
+ * there with what it kept after a restart. A second one that can't load says why in Settings, and Remove takes it away.
  */
 
 const ID = '@my-org/hello-world';
@@ -35,8 +35,9 @@ class HelloWorldPlugin {
 }
 exports.HelloWorldPlugin = HelloWorldPlugin; exports.default = HelloWorldPlugin;`;
 
+const folderOf = (folder: string): string => join(pluginsDirUnder(homedir(), appFolder()), folder);
 function put(folder: string, id: string, main?: string): void {
-  const at = join(pluginsDirUnder(homedir(), appFolder()), folder);
+  const at = folderOf(folder);
   mkdirSync(join(at, 'dist'), { recursive: true });
   writeFileSync(join(at, 'plugin.json'), JSON.stringify({ id, displayName: id === ID ? 'Hello World' : 'Not Built', version: '1.0.0', description: 'x', generatorType: 'midi', main: 'dist/index.js', minHostVersion: '2.0.0' }));
   if (main) writeFileSync(join(at, 'dist/index.js'), main);
@@ -50,9 +51,9 @@ async function openIt(page: Page): Promise<void> {
 
 test.describe('A panel made by somebody else', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
-  test.setTimeout(150_000);
+  test.setTimeout(200_000);
 
-  test('loads, is shown, makes a track, brings its skill, and is there again after a restart; one that can\'t load says why', async ({ electronApp }, info) => {
+  test('loads, is shown, makes a track, brings its skill, and is there again after a restart; one that can\'t load says why and is removed', async ({ electronApp }, info) => {
     put(ID, ID, MAIN);
     put('not-built', 'not-built');
     let { newApp: app, newPage: page }: { newApp: ElectronApplication; newPage: Page } = await restartApp(electronApp);
@@ -79,6 +80,31 @@ test.describe('A panel made by somebody else', () => {
       expect((await page.evaluate(() => (window as unknown as { electronAPI: { pluginManager: { list(): Promise<{ id: string; status: string }[]> } } }).electronAPI.pluginManager.list())).filter(({ id }) => [ID, 'not-built'].includes(id)).map(({ id, status }) => [id, status]))
         .toEqual([[ID, 'active'], ['not-built', 'failed']]);
       await expect(section(page), 'shown after a restart').toBeVisible();
+
+      // Remove asks first. It takes that panel's folder and nothing else, and the panel does not come back.
+      const settings = async (): Promise<void> => {
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+        await expect(page.getByTestId(`plugin-toggle-${ID}`)).toBeEnabled();
+      };
+      const remove = page.getByTestId('plugin-remove-not-built');
+      const asked: string[] = [];
+      await settings();
+      page.once('dialog', dialog => { asked.push(dialog.message()); void dialog.dismiss(); });
+      await remove.click();
+      await expect.poll(() => asked).toEqual(['Remove plugin "Not Built"? This deletes the plugin folder.']);
+      await expect(remove, 'Cancel keeps it').toBeVisible();
+      expect(existsSync(folderOf('not-built'))).toBe(true);
+      page.once('dialog', dialog => { void dialog.accept(); });
+      await remove.click();
+      await expect(remove).toHaveCount(0);
+      expect(existsSync(folderOf('not-built')), 'its folder is gone').toBe(false);
+      expect(existsSync(join(folderOf(ID), 'dist/index.js')), 'the other one is as it was').toBe(true);
+
+      ({ newApp: app, newPage: page } = await restartApp(app));
+      await apiReady(page);
+      await expect(section(page)).toBeVisible();
+      await settings();
+      await expect(page.getByTestId('plugin-toggle-not-built'), 'gone for good').toHaveCount(0);
     } finally {
       await app.close();
     }
