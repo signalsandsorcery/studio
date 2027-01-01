@@ -888,9 +888,9 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         return refuse(action, 'AUDIO_TOOL_MISSING', `sas-audio-tool is not installed: restart S&S, then export again (or export without the ${masterSpec ? 'master' : 'playable song'}).`);
       }
     }
-    const given = typeof params.name === 'string' ? params.name.trim() : '';
-    if (given) keepExportName(t.doc.project.id, t.doc.project.name, given);
-    const name = safeName(given || exportNameFor(t.doc.project.id, t.doc.project.name));
+    const named = typeof params.name === 'string' ? params.name.trim() : '';
+    if (named) keepExportName(t.doc.project.id, t.doc.project.name, named);
+    const name = safeName(named || exportNameFor(t.doc.project.id, t.doc.project.name));
     const renderStale = params.renderStale !== false;
     const signal = run.abort.signal;
 
