@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SoundWaves } from './SoundWaves';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
-import { nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
+import { LoadOrder, nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
 
 // ============================================================================
@@ -95,6 +95,7 @@ export function StemsPanel({
   // renders the OLD scene's audio rows. Clear on real scene transitions
   // so the gap is empty, not stale.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
   const loadTracks = useCallback(async (): Promise<void> => {
     // Snapshot the scene this load is for. Each subsequent await is a
     // chance for `activeSceneId` to change or for a newer loadTracks to
@@ -121,7 +122,8 @@ export function StemsPanel({
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
     setIsLoadingTracks(true);
     try {
@@ -208,6 +210,7 @@ export function StemsPanel({
         });
       }
       if (isStale()) return;
+      load.shows();
       // A load that comes from a tool's change leaves open drawers open, and a track at work at work.
       setTracks(prev => trackStates.map(t => {
         const shown = prev.find(p => p.handle.id === t.handle.id);

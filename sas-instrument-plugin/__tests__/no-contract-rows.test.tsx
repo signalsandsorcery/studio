@@ -38,6 +38,7 @@ const mockPromptDrafts = {
 };
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => require('react').createElement('div', { 'data-testid': 'track-row' }),
   PanelMasterStrip: () => null,
   PanelMasterStripPlace: () => null,

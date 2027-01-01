@@ -55,6 +55,7 @@ const mockPromptDrafts = {
 };
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => null,
   nextFriendlyTrackName: (label: string, names: string[]) => `${label} ${names.length + 1}`,
   PanelMasterStrip: () => null,

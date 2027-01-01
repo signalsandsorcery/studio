@@ -18,7 +18,7 @@ export interface AccountService {
   refused: string[];
   /** The next transition gets this answer in place of a sound. */
   answerOnce(status: number, json: object): void;
-  /** From now on a transition waits for its answer. The function that comes back lets it go. */
+  /** From now on a transition, and what the model writes, waits for its answer. The function that comes back lets it go. */
   hold(): () => void;
   close(): Promise<void>;
 }
@@ -72,6 +72,7 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       service.transitions.push({ request, context });
       return { status: 200, json };
     }
+    if (pathname === '/v1/gemini/chat/completions') await held;
     if (pathname === '/v1/gemini/chat/completions') return { status: 200, json: modelAnswer(String(body), turn++) };
     // Arps, pads, ensembles and readings are asked for as a call of a tool.
     if (pathname.endsWith(':streamGenerateContent')) {

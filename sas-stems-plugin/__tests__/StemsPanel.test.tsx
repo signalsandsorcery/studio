@@ -19,6 +19,7 @@ import type { PluginHost, PluginTrackHandle } from '@signalsandsorcery/plugin-sd
 
 // Mock the SDK package used by StemsPanel
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   VolumeSlider: ({ value, onChange }: { value: number; onChange: (v: number) => void }) => (
     <input data-testid="volume-slider" type="range" value={value} onChange={(e) => onChange(Number(e.target.value))} />
   ),

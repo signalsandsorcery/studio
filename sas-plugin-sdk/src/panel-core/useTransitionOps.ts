@@ -31,6 +31,7 @@ import {
 } from '../crossfade-meta';
 import { buildCrossfadeInpaintPrompt } from '../crossfade-inpaint';
 import { copyTrackFxBestEffort } from './fx-copy';
+import { inOneEdit } from './scene-record';
 import {
   asFadeMeta,
   buildFadeVolumeCurve,
@@ -179,10 +180,10 @@ export function useTransitionOps({
   // Deliberately NOT part of the drift re-sync — that re-pushes sound
   // identity only.
   const copyTrackFx = useCallback(
-    async (newTrackId: string, sourceDbId: string): Promise<void> => {
-      await copyTrackFxBestEffort(host, newTrackId, sourceDbId);
+    async (newTrackId: string, sourceDbId: string, writer: PluginHost): Promise<void> => {
+      await copyTrackFxBestEffort(writer, newTrackId, sourceDbId);
     },
-    [host],
+    [],
   );
 
   // --- Create a crossfade pair (transition scenes) ----------------------
@@ -254,71 +255,73 @@ export function useTransitionOps({
           notes,
         };
 
-        // 2. Create the two layer tracks (family default instrument; sound copied below).
-        const top = await runHost.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}-xf-o`,
-          ...adapter.createTrackOptions(),
-        });
-        created.push(top);
-        const bottom = await runHost.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}-xf-t`,
-          ...adapter.createTrackOptions(),
-        });
-        created.push(bottom);
-        if (role) {
-          await host.setTrackRole(top.id, role).catch(() => {});
-          await host.setTrackRole(bottom.id, role).catch(() => {});
-        }
+        await inOneEdit(host, async (edit) => {
+          // 2. Create the two layer tracks (family default instrument; sound copied below).
+          const top = await edit.createTrack({
+            name: `${identity.trackNamePrefix}-${Date.now()}-xf-o`,
+            ...adapter.createTrackOptions(),
+          });
+          created.push(top);
+          const bottom = await edit.createTrack({
+            name: `${identity.trackNamePrefix}-${Date.now()}-xf-t`,
+            ...adapter.createTrackOptions(),
+          });
+          created.push(bottom);
+          if (role) {
+            await edit.setTrackRole(top.id, role).catch(() => {});
+            await edit.setTrackRole(bottom.id, role).catch(() => {});
+          }
 
-        // 3. SAME MIDI on both layers.
-        await runHost.writeMidiClip(top.id, clip);
-        await runHost.writeMidiClip(bottom.id, clip);
+          // 3. SAME MIDI on both layers.
+          await edit.writeMidiClip(top.id, clip);
+          await edit.writeMidiClip(bottom.id, clip);
 
-        // 4. Copy each source sound onto its layer (exact sound — no shuffle).
-        // The adapter's copySnapshot persists the copy as the layer's durable
-        // identity — an unpersisted copy reads as "no sound" forever and gets
-        // re-pushed to the engine by the drift re-sync on every panel load.
-        const copySound = async (newTrackId: string, sourceDbId: string): Promise<string> => {
-          if (!host.getTrackSound) return 'default';
-          const snap = await host.getTrackSound(sourceDbId);
-          if (!snap || snap.kind !== adapter.sound.acceptedSnapshotKind) return 'default';
-          return adapter.sound.copySnapshot(newTrackId, snap);
-        };
-        const originLabel = await copySound(top.id, origin.dbId);
-        const targetLabel = await copySound(bottom.id, target.dbId);
+          // 4. Copy each source sound onto its layer (exact sound — no shuffle).
+          // The adapter's copySnapshot persists the copy as the layer's durable
+          // identity — an unpersisted copy reads as "no sound" forever and gets
+          // re-pushed to the engine by the drift re-sync on every panel load.
+          const copySound = async (newTrackId: string, sourceDbId: string): Promise<string> => {
+            if (!edit.getTrackSound) return 'default';
+            const snap = await edit.getTrackSound(sourceDbId);
+            if (!snap || snap.kind !== adapter.sound.acceptedSnapshotKind) return 'default';
+            return adapter.sound.copySnapshot(newTrackId, snap, edit);
+          };
+          const originLabel = await copySound(top.id, origin.dbId);
+          const targetLabel = await copySound(bottom.id, target.dbId);
 
-        // 4b. Copy each source's FX chain onto its layer (best-effort).
-        await copyTrackFx(top.id, origin.dbId);
-        await copyTrackFx(bottom.id, target.dbId);
+          // 4b. Copy each source's FX chain onto its layer (best-effort).
+          await copyTrackFx(top.id, origin.dbId, edit);
+          await copyTrackFx(bottom.id, target.dbId, edit);
 
-        // 5. Crossfade volume automation (centered slider). Leave unmuted —
-        // the point is to hear it.
-        await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, mc.timeSignature);
+          // 5. Crossfade volume automation (centered slider). Leave unmuted —
+          // the point is to hear it.
+          await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, mc.timeSignature, edit);
 
-        // 6. Persist the pairing (one key per member, shared groupId).
-        const groupId = top.dbId;
-        const originMeta: CrossfadeMeta = {
-          groupId,
-          slot: 'origin',
-          partnerDbId: bottom.dbId,
-          sourceTrackDbId: origin.dbId,
-          sourceSceneId: fromSceneId,
-          sourceName: origin.name,
-          soundLabel: originLabel,
-          sliderPos: 0.5,
-        };
-        const targetMeta: CrossfadeMeta = {
-          groupId,
-          slot: 'target',
-          partnerDbId: top.dbId,
-          sourceTrackDbId: target.dbId,
-          sourceSceneId: toSceneId,
-          sourceName: target.name,
-          soundLabel: targetLabel,
-          sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
-        await host.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+          // 6. Persist the pairing (one key per member, shared groupId).
+          const groupId = top.dbId;
+          const originMeta: CrossfadeMeta = {
+            groupId,
+            slot: 'origin',
+            partnerDbId: bottom.dbId,
+            sourceTrackDbId: origin.dbId,
+            sourceSceneId: fromSceneId,
+            sourceName: origin.name,
+            soundLabel: originLabel,
+            sliderPos: 0.5,
+          };
+          const targetMeta: CrossfadeMeta = {
+            groupId,
+            slot: 'target',
+            partnerDbId: top.dbId,
+            sourceTrackDbId: target.dbId,
+            sourceSceneId: toSceneId,
+            sourceName: target.name,
+            soundLabel: targetLabel,
+            sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
+          await edit.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+        }, runHost);
 
         await loadTracks(true);
         host.showToast('success', 'Crossfade created', `${origin.name} → ${target.name}`);
@@ -419,46 +422,48 @@ export function useTransitionOps({
           notes,
         };
 
-        // 2. Create ONE track (family default instrument; sound copied below).
-        const track = await runHost.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}-fade-${direction}`,
-          ...adapter.createTrackOptions(),
-        });
-        created.push(track);
-        if (role) await host.setTrackRole(track.id, role).catch(() => {});
+        await inOneEdit(host, async (edit) => {
+          // 2. Create ONE track (family default instrument; sound copied below).
+          const track = await edit.createTrack({
+            name: `${identity.trackNamePrefix}-${Date.now()}-fade-${direction}`,
+            ...adapter.createTrackOptions(),
+          });
+          created.push(track);
+          if (role) await edit.setTrackRole(track.id, role).catch(() => {});
 
-        // 3. MIDI.
-        await runHost.writeMidiClip(track.id, clip);
+          // 3. MIDI.
+          await edit.writeMidiClip(track.id, clip);
 
-        // 4. Copy the source sound (exact sound — no shuffle). copySnapshot
-        // persists it as the layer's durable identity for the drift re-sync.
-        let soundLabel = 'default';
-        if (host.getTrackSound) {
-          const snap = await host.getTrackSound(selection.dbId);
-          if (snap && snap.kind === adapter.sound.acceptedSnapshotKind) {
-            soundLabel = await adapter.sound.copySnapshot(track.id, snap);
+          // 4. Copy the source sound (exact sound — no shuffle). copySnapshot
+          // persists it as the layer's durable identity for the drift re-sync.
+          let soundLabel = 'default';
+          if (edit.getTrackSound) {
+            const snap = await edit.getTrackSound(selection.dbId);
+            if (snap && snap.kind === adapter.sound.acceptedSnapshotKind) {
+              soundLabel = await adapter.sound.copySnapshot(track.id, snap, edit);
+            }
           }
-        }
 
-        // 4b. Copy the source's FX chain onto the layer (best-effort).
-        await copyTrackFx(track.id, selection.dbId);
+          // 4b. Copy the source's FX chain onto the layer (best-effort).
+          await copyTrackFx(track.id, selection.dbId, edit);
 
-        // 5. One-sided volume curve (centered slider). Mark applied so the load
-        // effect doesn't redundantly re-apply.
-        await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, mc.timeSignature);
-        appliedFadeAutomationRef.current.add(track.id);
+          // 5. One-sided volume curve (centered slider). Mark applied so the load
+          // effect doesn't redundantly re-apply.
+          await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, mc.timeSignature, edit);
+          appliedFadeAutomationRef.current.add(track.id);
 
-        // 6. Persist the fade metadata (one key for the lone track).
-        const meta: FadeMeta = {
-          direction,
-          gesture,
-          sourceTrackDbId: selection.dbId,
-          sourceSceneId,
-          sourceName: selection.name,
-          soundLabel,
-          sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+          // 6. Persist the fade metadata (one key for the lone track).
+          const meta: FadeMeta = {
+            direction,
+            gesture,
+            sourceTrackDbId: selection.dbId,
+            sourceSceneId,
+            sourceName: selection.name,
+            soundLabel,
+            sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+        }, runHost);
 
         await loadTracks(true);
         host.showToast(
@@ -695,76 +700,80 @@ export function useTransitionOps({
         const clipEnd = panelClipEndSeconds(mc);
         const maxBeats = panelMaxBeats(mc);
 
-        for (const member of members) {
-          // 1. Fresh family track per member.
-          const handle = await host.createTrack({
-            name: `${identity.trackNamePrefix}-${Date.now()}-fade-${direction}-v${member.memberIndex}`,
-            ...adapter.createTrackOptions(),
-          });
-          created.push({ handle, member, soundLabel: 'default' });
-          const role = member.role ?? subject.role ?? '';
-          if (role) await host.setTrackRole(handle.id, role).catch(() => {});
+        await inOneEdit(host, async (edit) => {
+          for (const member of members) {
+            // 1. Fresh family track per member.
+            const handle = await edit.createTrack({
+              name: `${identity.trackNamePrefix}-${Date.now()}-fade-${direction}-v${member.memberIndex}`,
+              ...adapter.createTrackOptions(),
+            });
+            created.push({ handle, member, soundLabel: 'default' });
+            const role = member.role ?? subject.role ?? '';
+            if (role) await edit.setTrackRole(handle.id, role).catch(() => {});
 
-          // 2. VERBATIM MIDI, value-copied and clamped to the transition span
-          // (a shorter source plays once then silence — masked by the fade).
-          const srcMidi = host.readImportableTrackMidi
-            ? await host.readImportableTrackMidi(member.dbId)
-            : { clips: [] };
-          const srcNotes = srcMidi.clips[0]?.notes ?? [];
-          const notes = srcNotes
-            .filter((n) => n.startBeat < maxBeats)
-            .map((n) => ({
-              ...n,
-              durationBeats: Math.min(n.durationBeats, maxBeats - n.startBeat),
-            }));
-          if (notes.length > 0) {
-            const clip: MidiClipData = { startTime: 0, endTime: clipEnd, tempo: mc.bpm, notes };
-            await host.writeMidiClip(handle.id, clip);
-          }
-
-          // 3. EXACT sound (persisted as durable identity for the drift re-sync).
-          if (host.getTrackSound) {
-            const snap = await host.getTrackSound(member.dbId);
-            if (snap && snap.kind === adapter.sound.acceptedSnapshotKind) {
-              created[created.length - 1].soundLabel = await adapter.sound.copySnapshot(
-                handle.id,
-                snap,
-              );
+            // 2. VERBATIM MIDI, value-copied and clamped to the transition span
+            // (a shorter source plays once then silence — masked by the fade).
+            const srcMidi = edit.readImportableTrackMidi
+              ? await edit.readImportableTrackMidi(member.dbId)
+              : { clips: [] };
+            const srcNotes = srcMidi.clips[0]?.notes ?? [];
+            const notes = srcNotes
+              .filter((n) => n.startBeat < maxBeats)
+              .map((n) => ({
+                ...n,
+                durationBeats: Math.min(n.durationBeats, maxBeats - n.startBeat),
+              }));
+            if (notes.length > 0) {
+              const clip: MidiClipData = { startTime: 0, endTime: clipEnd, tempo: mc.bpm, notes };
+              await edit.writeMidiClip(handle.id, clip);
             }
+
+            // 3. EXACT sound (persisted as durable identity for the drift re-sync).
+            if (edit.getTrackSound) {
+              const snap = await edit.getTrackSound(member.dbId);
+              if (snap && snap.kind === adapter.sound.acceptedSnapshotKind) {
+                created[created.length - 1].soundLabel = await adapter.sound.copySnapshot(
+                  handle.id,
+                  snap,
+                  edit,
+                );
+              }
+            }
+
+            // 4. FX chain (best-effort, Feature-A copy).
+            await copyTrackFx(handle.id, member.dbId, edit);
+
+            // 5. Shared one-sided curve; mark applied so the load effect skips it.
+            await applyFadeAutomation(handle.id, direction, mc.bars, mc.bpm, sliderPos, gesture, mc.timeSignature, edit);
+            appliedFadeAutomationRef.current.add(handle.id);
           }
 
-          // 4. FX chain (best-effort, Feature-A copy).
-          await copyTrackFx(handle.id, member.dbId);
-
-          // 5. Shared one-sided curve; mark applied so the load effect skips it.
-          await applyFadeAutomation(handle.id, direction, mc.bars, mc.bpm, sliderPos, gesture, mc.timeSignature);
-          appliedFadeAutomationRef.current.add(handle.id);
-        }
-
-        // 6. Persist metas: one FadeMeta per member sharing groupId (= first
-        // copy's dbId), plus the family's own group metas so the Tracks view
-        // renders the copies as a proper voice group.
-        const groupId = created[0].handle.dbId;
-        for (const { handle, member, soundLabel } of created) {
-          const meta: FadeMeta = {
-            direction,
-            gesture,
-            sourceTrackDbId: member.dbId,
-            sourceSceneId,
-            sourceName: member.name,
-            soundLabel,
-            sliderPos,
+          // 6. Persist metas: one FadeMeta per member sharing groupId (= first
+          // copy's dbId), plus the family's own group metas so the Tracks view
+          // renders the copies as a proper voice group.
+          const groupId = created[0].handle.dbId;
+          for (const { handle, member, soundLabel } of created) {
+            const meta: FadeMeta = {
+              direction,
+              gesture,
+              sourceTrackDbId: member.dbId,
+              sourceSceneId,
+              sourceName: member.name,
+              soundLabel,
+              sliderPos,
+              groupId,
+              memberIndex: member.memberIndex,
+              memberLabel: member.memberLabel,
+            };
+            await edit.setSceneData(scene, `track:${handle.dbId}:fade`, meta);
+          }
+          await groupAdapter.writeGroupMetas(
+            scene,
+            created.map(({ handle, member }) => ({ newDbId: handle.dbId, member })),
             groupId,
-            memberIndex: member.memberIndex,
-            memberLabel: member.memberLabel,
-          };
-          await host.setSceneData(scene, `track:${handle.dbId}:fade`, meta);
-        }
-        await groupAdapter.writeGroupMetas(
-          scene,
-          created.map(({ handle, member }) => ({ newDbId: handle.dbId, member })),
-          groupId,
-        );
+            edit,
+          );
+        }, host.inThisScene?.() ?? host);
 
         await loadTracks(true);
         host.showToast(

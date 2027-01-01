@@ -42,6 +42,7 @@ import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
 import { copyTrackFxBestEffort } from './fx-copy';
+import { LoadOrder } from './scene-record';
 import { panelClipEndSeconds, panelQuarterNotesPerBar } from './meter';
 import {
   parseTrackGroups,
@@ -314,6 +315,7 @@ export function useGeneratorPanelCore({
   // Stale-scene guard: clear on real scene transitions so the gap between
   // scene switch and load completion shows empty, not the prior scene's tracks.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
 
   // "The track set changed" → the shell's panel bus re-read (S-027 S8, gap
   // G1). One channel for the panel's lifetime: stable, so listing it in
@@ -392,7 +394,8 @@ export function useGeneratorPanelCore({
       }
       tracksLoadedForSceneRef.current = sceneAtStart;
 
-      const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+      const load = loads.begin();
+      const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
       // Only show "Loading tracks..." when there are no tracks yet.
       if (!incremental) setIsLoadingTracks(true);
@@ -498,6 +501,7 @@ export function useGeneratorPanelCore({
           );
         }
         if (isStale()) return;
+        load.shows();
         // Carry forward the in-memory piano-roll edit buffer AND the drawer's
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.

@@ -35,6 +35,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { SoundWaves } from './SoundWaves';
 import type {
+  PluginHost,
   MusicalContext,
   PluginUIProps,
   PluginSampleInfo,
@@ -42,7 +43,7 @@ import type {
   PluginTrackHandle,
   PluginTrackRuntimeState,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, type DrawerTab, useAnySolo, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, ImportTrackModal, useTrackLevels, TransitionDesigner, CrossfadeTrackRow, FadeTrackRow, parseCrossfadePairs, parseFades, buildCrossfadeVolumeCurves, buildFadeVolumeCurve, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection } from '@signalsandsorcery/plugin-sdk';
+import { inOneEdit, LoadOrder, TrackRow, type DrawerTab, useAnySolo, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, ImportTrackModal, useTrackLevels, TransitionDesigner, CrossfadeTrackRow, FadeTrackRow, asCrossfadeMeta, asFadeMeta, parseCrossfadePairs, parseFades, buildCrossfadeVolumeCurves, buildFadeVolumeCurve, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection } from '@signalsandsorcery/plugin-sdk';
 import {
   LIBRARY_BUTTON_LABEL,
   describeSourceLoop,
@@ -283,6 +284,7 @@ export function LoopsPanel({
   // the new scene's panel renders the OLD scene's sample rows. Clear on
   // real scene transitions so the gap is empty, not stale.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
   /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
   const leftRowsRef = useRef<{ sceneId: string; rows: SampleTrackState[] } | null>(null);
   const rowsNowRef = useRef(tracks);
@@ -319,7 +321,8 @@ export function LoopsPanel({
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
     setIsLoadingTracks(true);
     try {
@@ -359,6 +362,7 @@ export function LoopsPanel({
         });
       }
       if (isStale()) return;
+      load.shows();
       // A reload is new data, not a new view: a drawer that is open stays open.
       setTracks((prev: SampleTrackState[]) => {
         const shown = new Map([...left, ...prev].map((row) => [row.handle.dbId, row]));
@@ -1091,30 +1095,30 @@ export function LoopsPanel({
 
   // ─── Transition Designer handlers (audio crossfade / fade) ──────────
   const applyCrossfadeAutomation = useCallback(
-    async (originTrackId: string, targetTrackId: string, { bars, bpm, timeSignature }: SceneLength, sliderPos: number): Promise<void> => {
-      if (!host.setTrackVolumeAutomation) return;
+    async (originTrackId: string, targetTrackId: string, { bars, bpm, timeSignature }: SceneLength, sliderPos: number, writer: PluginHost = host): Promise<void> => {
+      if (!writer.setTrackVolumeAutomation) return;
       const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
-      await host.setTrackVolumeAutomation(originTrackId, curves.origin);
-      await host.setTrackVolumeAutomation(targetTrackId, curves.target);
+      await writer.setTrackVolumeAutomation(originTrackId, curves.origin);
+      await writer.setTrackVolumeAutomation(targetTrackId, curves.target);
     }, [host]);
   const applyFadeAutomation = useCallback(
-    async (trackId: string, direction: FadeDirection, { bars, bpm, timeSignature }: SceneLength, sliderPos: number, gesture: FadeGesture): Promise<void> => {
-      if (!host.setTrackVolumeAutomation) return;
+    async (trackId: string, direction: FadeDirection, { bars, bpm, timeSignature }: SceneLength, sliderPos: number, gesture: FadeGesture, writer: PluginHost = host): Promise<void> => {
+      if (!writer.setTrackVolumeAutomation) return;
       const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
-      await host.setTrackVolumeAutomation(trackId, points);
+      await writer.setTrackVolumeAutomation(trackId, points);
     }, [host]);
 
   // Resolve a source loop → fit it to the transition scene → create a sample track
   // in the active (transition) scene. Returns the new handle + a caption label.
-  const placeLoop = useCallback(async (sourceDbId: string): Promise<{ handle: PluginTrackHandle; label: string } | null> => {
-    if (!host.getSampleTrackInfo) return null;
-    const info = await host.getSampleTrackInfo(sourceDbId);
+  const placeLoop = useCallback(async (sourceDbId: string, edit: PluginHost): Promise<{ handle: PluginTrackHandle; label: string } | null> => {
+    if (!edit.getSampleTrackInfo) return null;
+    const info = await edit.getSampleTrackInfo(sourceDbId);
     if (!info) return null;
     let sampleId = info.sampleId;
-    try { sampleId = (await host.fitSampleToScene(sampleId)).id; } catch { /* fit best-effort */ }
-    const handle = await host.createSampleTrack(sampleId);
+    try { sampleId = (await edit.fitSampleToScene(sampleId)).id; } catch { /* fit best-effort */ }
+    const handle = await edit.createSampleTrack(sampleId);
     return { handle, label: info.fileName ?? handle.name };
-  }, [host]);
+  }, []);
 
   const handleCreateCrossfade = useCallback(
     async (origin: CrossfadeSelection, target: CrossfadeSelection): Promise<void> => {
@@ -1128,24 +1132,26 @@ export function LoopsPanel({
       try {
         const mc = await host.getMusicalContext();
         // Audio crossfade: place loop A + loop B; A fades out, B fades in. No MIDI.
-        const originPlaced = await placeLoop(origin.dbId);
-        if (!originPlaced) throw new Error('Origin loop is no longer available.');
-        created.push(originPlaced.handle);
-        const targetPlaced = await placeLoop(target.dbId);
-        if (!targetPlaced) throw new Error('Target loop is no longer available.');
-        created.push(targetPlaced.handle);
-        await applyCrossfadeAutomation(originPlaced.handle.id, targetPlaced.handle.id, mc, 0.5);
-        const groupId = originPlaced.handle.dbId;
-        const originMeta: CrossfadeMeta = {
-          groupId, slot: 'origin', partnerDbId: targetPlaced.handle.dbId, sourceTrackDbId: origin.dbId,
-          sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originPlaced.label, sliderPos: 0.5,
-        };
-        const targetMeta: CrossfadeMeta = {
-          groupId, slot: 'target', partnerDbId: originPlaced.handle.dbId, sourceTrackDbId: target.dbId,
-          sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetPlaced.label, sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${originPlaced.handle.dbId}:crossfade`, originMeta);
-        await host.setSceneData(scene, `track:${targetPlaced.handle.dbId}:crossfade`, targetMeta);
+        await inOneEdit(host, async (edit) => {
+          const originPlaced = await placeLoop(origin.dbId, edit);
+          if (!originPlaced) throw new Error('Origin loop is no longer available.');
+          created.push(originPlaced.handle);
+          const targetPlaced = await placeLoop(target.dbId, edit);
+          if (!targetPlaced) throw new Error('Target loop is no longer available.');
+          created.push(targetPlaced.handle);
+          await applyCrossfadeAutomation(originPlaced.handle.id, targetPlaced.handle.id, mc, 0.5, edit);
+          const groupId = originPlaced.handle.dbId;
+          const originMeta: CrossfadeMeta = {
+            groupId, slot: 'origin', partnerDbId: targetPlaced.handle.dbId, sourceTrackDbId: origin.dbId,
+            sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originPlaced.label, sliderPos: 0.5,
+          };
+          const targetMeta: CrossfadeMeta = {
+            groupId, slot: 'target', partnerDbId: originPlaced.handle.dbId, sourceTrackDbId: target.dbId,
+            sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetPlaced.label, sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${originPlaced.handle.dbId}:crossfade`, originMeta);
+          await edit.setSceneData(scene, `track:${targetPlaced.handle.dbId}:crossfade`, targetMeta);
+        }, host.inThisScene?.() ?? host);
         await loadTracks();
         host.showToast('success', 'Crossfade created', `${origin.name} → ${target.name}`);
       } catch (err: unknown) {
@@ -1170,16 +1176,18 @@ export function LoopsPanel({
       const created: PluginTrackHandle[] = [];
       try {
         const mc = await host.getMusicalContext();
-        const placed = await placeLoop(selection.dbId);
-        if (!placed) throw new Error('Loop is no longer available.');
-        created.push(placed.handle);
-        await applyFadeAutomation(placed.handle.id, direction, mc, 0.5, gesture);
-        appliedFadeAutomationRef.current.add(placed.handle.id);
-        const meta: FadeMeta = {
-          direction, gesture, sourceTrackDbId: selection.dbId, sourceSceneId,
-          sourceName: selection.name, soundLabel: placed.label, sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${placed.handle.dbId}:fade`, meta);
+        await inOneEdit(host, async (edit) => {
+          const placed = await placeLoop(selection.dbId, edit);
+          if (!placed) throw new Error('Loop is no longer available.');
+          created.push(placed.handle);
+          await applyFadeAutomation(placed.handle.id, direction, mc, 0.5, gesture, edit);
+          appliedFadeAutomationRef.current.add(placed.handle.id);
+          const meta: FadeMeta = {
+            direction, gesture, sourceTrackDbId: selection.dbId, sourceSceneId,
+            sourceName: selection.name, soundLabel: placed.label, sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${placed.handle.dbId}:fade`, meta);
+        }, host.inThisScene?.() ?? host);
         await loadTracks();
         host.showToast('success', direction === 'in' ? 'Fade in created' : 'Fade out created', selection.name);
       } catch (err: unknown) {
@@ -1233,16 +1241,18 @@ export function LoopsPanel({
         });
         sampleId = rendered.id;
         try { sampleId = (await host.fitSampleToScene(sampleId)).id; } catch { /* fit best-effort */ }
-        const handle = await host.createSampleTrack(sampleId);
-        created.push(handle);
-        await applyFadeAutomation(handle.id, direction, mc, 0.5, 'volume');
-        appliedFadeAutomationRef.current.add(handle.id);
-        const meta: FadeMeta = {
-          direction, gesture: 'volume', effect,
-          sourceTrackDbId: selection.dbId, sourceSceneId,
-          sourceName: selection.name, soundLabel: info.fileName ?? handle.name, sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${handle.dbId}:fade`, meta);
+        await inOneEdit(host, async (edit) => {
+          const handle = await edit.createSampleTrack(sampleId);
+          created.push(handle);
+          await applyFadeAutomation(handle.id, direction, mc, 0.5, 'volume', edit);
+          appliedFadeAutomationRef.current.add(handle.id);
+          const meta: FadeMeta = {
+            direction, gesture: 'volume', effect,
+            sourceTrackDbId: selection.dbId, sourceSceneId,
+            sourceName: selection.name, soundLabel: info.fileName ?? handle.name, sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${handle.dbId}:fade`, meta);
+        }, host.inThisScene?.() ?? host);
         await loadTracks();
         host.showToast('success', `${effect} ${direction === 'out' ? 'out' : 'in'} created`, selection.name);
       } catch (err: unknown) {
@@ -1322,6 +1332,39 @@ export function LoopsPanel({
       host.showToast('error', 'Failed to delete fade', err instanceof Error ? err.message : String(err));
     }
   }, [host, activeSceneId]);
+
+  // Where in the loop a crossfade or a fade sits: shown at once, stored when the slider rests.
+  const sliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const storeSlider = useCallback((rowId: string, dbIds: readonly string[], key: 'crossfade' | 'fade', pos: number,
+    apply: (mc: SceneLength, edit: PluginHost) => Promise<void>): void => {
+    const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
+    clearTimeout(sliderTimers.current[rowId]);
+    sliderTimers.current[rowId] = setTimeout(() => {
+      void (async () => {
+        await apply(await host.getMusicalContext(), edit);
+        if (!activeSceneId || !host.getAllSceneData) return;
+        const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
+        for (const dbId of dbIds) {
+          const name = `track:${dbId}:${key}`;
+          const meta = key === 'fade' ? asFadeMeta(sceneData[name]) : asCrossfadeMeta(sceneData[name]);
+          if (meta) await edit.setSceneData(activeSceneId, name, { ...meta, sliderPos: pos });
+        }
+      })().catch((err: unknown) => {
+        host.showToast('error', 'Could not move it', err instanceof Error ? err.message : String(err));
+        void loadTracks();
+      });
+    }, 200);
+  }, [host, activeSceneId, loadTracks]);
+  const handleCrossfadeSlider = (pair: ResolvedCrossfadePair, pos: number): void => {
+    setCrossfadePairsMeta((prev) => prev.map((p) => (p.groupId === pair.groupId ? { ...p, sliderPos: pos } : p)));
+    storeSlider(pair.groupId, [pair.originDbId, pair.targetDbId], 'crossfade', pos,
+      (mc, edit) => applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc, pos, edit));
+  };
+  const handleFadeSlider = (fade: ResolvedFade, pos: number): void => {
+    setFadesMeta((prev) => prev.map((f) => (f.dbId === fade.dbId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f)));
+    storeSlider(fade.dbId, [fade.dbId], 'fade', pos,
+      (mc, edit) => applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc, pos, fade.meta.gesture, edit));
+  };
 
   // ─── Filtered samples for picker ─────────────────────────────────
   const BPM_TOLERANCE = 2;
@@ -1802,6 +1845,7 @@ export function LoopsPanel({
                 handleVolumeChange(slot === 'origin' ? pair.origin.handle.id : pair.target.handle.id, vol)}
               onPanChange={(slot: CrossfadeSlot, pan: number) =>
                 handlePanChange(slot === 'origin' ? pair.origin.handle.id : pair.target.handle.id, pan)}
+              onSliderChange={(pos: number) => handleCrossfadeSlider(pair, pos)}
               onDelete={() => handleCrossfadeDelete(pair)}
             />
           ))}
@@ -1826,6 +1870,7 @@ export function LoopsPanel({
               onSoloToggle={() => handleSoloToggle(fade.track.handle.id)}
               onVolumeChange={(vol: number) => handleVolumeChange(fade.track.handle.id, vol)}
               onPanChange={(pan: number) => handlePanChange(fade.track.handle.id, pan)}
+              onSliderChange={(pos: number) => handleFadeSlider(fade, pos)}
               onDelete={() => handleFadeDelete(fade)}
             />
           ))}

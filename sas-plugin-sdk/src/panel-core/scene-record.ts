@@ -18,6 +18,28 @@ export function inTurn<R>(host: object, key: string, work: () => Promise<R>): Pr
   return mine;
 }
 
+/**
+ * One change a panel makes with several writes, as one Undo step: `work` gets the host to write with. Two such changes
+ * of a panel made at the same time are written one after the other, since a step holds only writes that follow each other.
+ * `writer` is the host of a run (`useGenerationStops`), when there is one.
+ */
+export function inOneEdit<R>(host: PluginHost, work: (edit: PluginHost) => Promise<R>, writer: PluginHost = host): Promise<R> {
+  return inTurn(host, 'edit', () => work(writer.asOneUndoStep?.() ?? writer));
+}
+
+/**
+ * Keeps the loads of a panel in order. Two of them can run at once, and the one that began first can end last, with what it
+ * read before the change that the other one is about: that one is not to be shown any more.
+ */
+export class LoadOrder {
+  private begun = 0;
+  private shown = 0;
+  begin(): { overtaken(): boolean; shows(): void } {
+    const mine = ++this.begun;
+    return { overtaken: () => mine < this.shown, shows: () => { this.shown = Math.max(this.shown, mine); } };
+  }
+}
+
 const lineOf = (sceneId: string, key: string): string => `${sceneId}\n${key}`;
 
 /** Changes one entry of a scene: `change` gets what is stored when its turn comes, and gives what is kept instead. */
