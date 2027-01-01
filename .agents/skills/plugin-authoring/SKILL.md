@@ -36,13 +36,18 @@ Settings → Plugins. Enabled = `plugin-enabled-store` row ?? `defaultEnabled`; 
   Enter-to-generate): extend it rather than re-implementing per plugin. Start new plugins from `../sas-plugin-template`
   (a separate repo; pins the SDK one minor behind at times).
 
-## Versions, in three places
+## Versions: one rule
 
-`sas-plugin-sdk/package.json` (3.22.2), `sas-plugin-sdk/src/constants/sdk-version.ts` and
-`sas-app/src/shared/constants/sdk-version.ts` (both 3.22.0). The SDK repo's CI runs `npm version patch` + `npm publish` on
-every push to main, so the package patch runs ahead by design; the guard compares major.minor
-(`sas-plugin-sdk/src/__tests__/import-samples-result.test.ts:194`) and the three SDK version declarations must agree. A plugin raises
-`minHostVersion` only when it uses newer SDK surface. Recorder and chat declare the SDK as `"*"` (file: in dev).
+- **The contract** is `PLUGIN_SDK_VERSION`, raised by hand for new or changed SDK surface. It stands in
+  `sas-plugin-sdk/src/constants/sdk-version.ts` and, byte for byte the same, in `sas-app/src/shared/constants/sdk-version.ts`.
+- **The package** (`sas-plugin-sdk/package.json`) has the same major and minor. Its patch runs ahead by design: the SDK
+  repository's CI adds one on each publish. It refuses to publish while the changelog's first section is "Next".
+- **The changelog's** newest numbered section is the contract's version. New surface goes under "Next" until it gets a number.
+- **A bundled plugin's** `minHostVersion` is at most the contract's version. Raise it only when the plugin uses newer surface
+  without a feature check.
+
+Checked by `sas-app/src/shared/__tests__/sdk-version-rule.test.ts` and `sdk-copies.test.ts`. Recorder and chat declare the SDK
+as `"*"` (file: in dev).
 
 ## Writing a plugin
 

@@ -35,6 +35,15 @@ jobs:
       - name: Test
         run: npm test
 
+      # The step after this one adds only a patch number, which says that the contract is the same. New contract has to be
+      # numbered by hand first: the heading "Next" in the changelog, `package.json` and `src/constants/sdk-version.ts`.
+      - name: Check that new contract has its own version
+        run: |
+          if grep -m1 '^## ' CHANGELOG.md | grep -q '^## Next'; then
+            echo "::error file=CHANGELOG.md::The changelog has a section \"Next\". Give it the next minor version, here, in package.json and in src/constants/sdk-version.ts (and the app's copy), then publish."
+            exit 1
+          fi
+
       - name: Bump patch version
         run: |
           git config user.name "github-actions[bot]"
