@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import archiver from 'archiver';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { accountService } from './account-service';
@@ -33,8 +33,10 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
     await page.getByRole('button', { name: 'Loop this section', exact: true }).last().click({ position: { x: 3, y: 6 } }); // the grip covers the rest
     const looped = page.getByRole('button', { name: 'Looping this section — click to loop the whole arrangement' });
     await expect(looped).toHaveAttribute('aria-pressed', 'true');
-    const round = await listenToBars(page, song, { bars: 4, seconds: 5 });
-    expect([...new Set(round.slice(1).map(bar => bar.heard))], 'only the chosen section').toEqual(['B']);
+    const round = await listenToBars(page, song, { bars: 4, seconds: 8 });
+    // From where the song stood to the section, and round in it.
+    const inside = round.slice(round.findIndex(({ bar }) => bar === 3)).map(({ bar, heard }) => `${bar}${heard}`);
+    expect(inside.slice(0, 4), 'only the chosen section').toEqual(['3B', '4B', '3B', '4B']);
     await looped.click({ position: { x: 3, y: 6 } });
     await expect(looped).toHaveCount(0);
     expect((await listenToBars(page, song, { bars: 4 })).map(bar => bar.heard)).toEqual(['A', 'A', 'B', 'B']);
@@ -158,6 +160,7 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
     expect((await loading(electronApp)).asked).toBe(3);
     await dialog.getByRole('button', { name: 'Dismiss sample packs' }).click();
     await expect(dialog).toBeHidden();
+    rmSync(dirname(there), { recursive: true }); // the next run begins without it
   });
 
   test('the command line is installed and removed by its buttons, and a refusal is said in words', async ({ page, electronApp }) => {
