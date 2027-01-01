@@ -1134,7 +1134,7 @@ export async function extractFromDescription(
         }
 
       } else {
-        console.error('[ContractExtractor] Zod validation failed:', validated.error.errors);
+        console.error('[ContractExtractor] Zod validation failed:', validated.error.issues);
         fallbacks.key = true;
         fallbacks.progression = true;
         fallbacks.bpm = true;

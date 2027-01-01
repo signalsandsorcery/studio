@@ -40,7 +40,7 @@ export const LoopSchema = z.object({
   key: KeySchema.optional(), // Optional - can be undefined for blues/chromatic progressions
   style: MusicalStyleSchema, // Optional style hint for validation
   chordsPerBeat: z.array(z.string()), // Format: "C:maj", "A:min", etc.
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
 });
 
 export type Loop = z.infer<typeof LoopSchema>;
@@ -52,7 +52,7 @@ export const SectionSchema = z.object({
   key: KeySchema.optional(), // Optional - inherits from parent or can be undefined
   style: MusicalStyleSchema, // Optional style hint
   loopSequence: z.array(z.string()), // Array of loop IDs
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
 });
 
 export type Section = z.infer<typeof SectionSchema>;
@@ -60,9 +60,9 @@ export type Section = z.infer<typeof SectionSchema>;
 // Arrangement item schema
 export const ArrangementItemSchema = z.object({
   sectionId: z.string(),
-  transpose: z.number().int().default(0).optional(),
-  repeat: z.number().int().positive().default(1).optional(),
-  mute: z.boolean().default(false).optional(),
+  transpose: z.number().int().optional(),
+  repeat: z.number().int().positive().optional(),
+  mute: z.boolean().optional(),
 });
 
 export type ArrangementItem = z.infer<typeof ArrangementItemSchema>;
