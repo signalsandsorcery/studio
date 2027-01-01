@@ -157,6 +157,12 @@ describe('project_open: the core fork', () => {
     }
   });
 
+  it('a path inside a package opens the package around it', async () => {
+    const r = await project_open.handler({ path: path.join(pkg, 'project.json') });
+    expect(r.success).toBe(true);
+    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false, discardUnsaved: false });
+  });
+
   it('a failed core open answers its error; nothing imported', async () => {
     mockSwitch.mockResolvedValueOnce({ success: false, error: 'NOT_A_PACKAGE: not a package' });
     const r = await project_open.handler({ path: pkg });

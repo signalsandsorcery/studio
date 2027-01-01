@@ -324,6 +324,14 @@ describe('core projects', () => {
     expect(await call('project:open')).toEqual({ success: false, errorCode: 'PROJECT_FILE', error: 'This zip file is not a project.', warnings: [] });
   });
 
+  it.each(['project.json', 'audio', 'clips/a/b.wav'])('project:open: %s picked inside a project opens the project around it', async (inside) => {
+    const project = path.join(scratch, 'Stepped Into.sasproject');
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [path.join(project, inside)] } as never);
+    const r = await call('project:open');
+    expect(r).not.toMatchObject({ errorCode: 'NOT_A_PACKAGE' });
+    expect(switchToProjectById).toHaveBeenCalledWith(`core:${project}`, expect.anything());
+  });
+
   it('non-core folder refuses before any legacy document read', async () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [scratch] } as never);
     expect(await call('project:open')).toMatchObject({ success: false, errorCode: 'NOT_A_PACKAGE', error: expect.stringContaining('.sasproject') });

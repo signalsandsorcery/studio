@@ -18,7 +18,7 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
 import { endCopy, whileCopying, type SavingState } from '../services/save-as-copy';
-import { isCoreProjectId, isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, isWebSongPath, PROJECT_ARCHIVE_EXTENSION, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
+import { isCoreProjectId, isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, isWebSongPath, PROJECT_ARCHIVE_EXTENSION, projectPathToOpen, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 /**
@@ -508,8 +508,8 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       if (gate === 'cancelled') {
         return { success: false, cancelled: true, error: 'Open cancelled' };
       }
-      // S-483 (doc 12 §2.2 Open dialogs): Open accepts a .sasproject package (a folder until Finder knows the package
-      // type, so directories are selectable) and a song file from the Web; a .sas is listed so the refusal can say why.
+      // Open accepts a .sasproject package (one item where Finder knows the
+      // type, else a folder that a person can step into, so directories are selectable and a pick inside one means it) and a song file from the Web; a .sas is listed so the refusal can say why.
       const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Open Project',
         filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, PROJECT_ARCHIVE_EXTENSION, 'sas', WEB_SONG_EXTENSION] }],
@@ -519,7 +519,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         return { success: false, error: 'Open cancelled' };
       }
 
-      const sourcePath = result.filePaths[0];
+      const sourcePath = projectPathToOpen(result.filePaths[0]);
       if (isSasprojectPath(sourcePath)) {
         const { coreProjectId } = await import('../../shared/types/project-ref');
         const opened = await switchToProjectById(coreProjectId(sourcePath), { ...switchHooks, discardUnsaved: gate === 'discarded' });

@@ -23,6 +23,15 @@ describe('core open-file router', () => {
     expect(requestOpenFile('/Users/x/.zip')).toBe(false);
   });
 
+  it('a file dropped from inside a project opens the project, also from a command line', async () => {
+    const opened: string[] = [];
+    markOpenFileReady(async (p) => { opened.push(p); });
+    expect(requestOpenFile('/m/A.sasproject/project.json')).toBe(true);
+    await Promise.resolve();
+    expect(opened).toEqual(['/m/A.sasproject']);
+    expect(songFromCommandLine(['app', '--flag', 'A.sasproject/audio'], '/m')).toBe(path.resolve('/m', 'A.sasproject'));
+  });
+
   it('takes the extension in any ASCII case, as the core does (ruled 2026-12-22)', () => {
     expect(requestOpenFile('/Users/x/Song.SASPROJECT')).toBe(true);
     expect(requestOpenFile('/Users/x/Song.SasProject')).toBe(true);

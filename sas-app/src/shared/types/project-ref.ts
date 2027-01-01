@@ -117,3 +117,19 @@ export function toProjectRef(idOrRef: string | ProjectRef): ProjectRef {
 export function projectRefId(ref: ProjectRef): string {
   return ref.kind === 'core' ? coreProjectId(ref.path) : ref.id;
 }
+
+/**
+ * The path to open for what a person picked. A project is a folder, so a pick can land inside it (`project.json`, its
+ * `audio` folder): that means the project around it, the innermost one. What can be opened itself (a project, a song
+ * file, a project file, an old project, which is refused in words) stays as picked, and so does anything in no project.
+ * By name only; nothing is read.
+ */
+export function projectPathToOpen(picked: string): string {
+  if (isSasprojectPath(picked) || isLegacyProjectPath(picked) || isProjectArchivePath(picked) || isWebSongPath(picked)) return picked;
+  for (let end = picked.length; end > 0; end -= 1) {
+    if (!/[/\\]/.test(picked[end] ?? '')) continue;
+    const folder = picked.slice(0, end);
+    if (isSasprojectPath(folder)) return folder;
+  }
+  return picked;
+}

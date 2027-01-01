@@ -10,7 +10,7 @@
 
 import * as path from 'path';
 
-import { isLegacyProjectPath, isProjectArchivePath, isSasprojectPath } from '../../shared/types/project-ref';
+import { isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, projectPathToOpen } from '../../shared/types/project-ref';
 
 export type OpenFileOpener = (packagePath: string) => Promise<void>;
 
@@ -27,7 +27,8 @@ export function isOpenFileCandidate(filePath: string): boolean {
 }
 
 /** Queue or run an open-file request. Returns false for a path this router does not handle. */
-export function requestOpenFile(filePath: string): boolean {
+export function requestOpenFile(asked: string): boolean {
+  const filePath = projectPathToOpen(asked);
   if (!isOpenFileCandidate(filePath)) return false;
   if (!opener || opening) {
     pending = filePath;
@@ -43,7 +44,7 @@ export function requestOpenFile(filePath: string): boolean {
  * `cwd` is the folder a relative path is meant from: the starting process's, not this one's.
  */
 export function songFromCommandLine(argv: readonly string[], cwd: string): string | null {
-  const named = argv.slice(1).filter((a) => !a.startsWith('-') && isOpenFileCandidate(a));
+  const named = argv.slice(1).filter((a) => !a.startsWith('-')).map(projectPathToOpen).filter(isOpenFileCandidate);
   const last = named[named.length - 1];
   return last === undefined ? null : path.resolve(cwd, last);
 }

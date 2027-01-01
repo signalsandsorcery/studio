@@ -352,7 +352,34 @@
       "entitlementsInherit": "build/entitlements.mac.plist",
       "identity": "Stephen Hiehn (PD2P7M9P57)",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Signals & Sorcery Lab uses your microphone to record vocal takes, sing along to your loops, and capture line-in audio through the Recorder plugin."
+        "NSMicrophoneUsageDescription": "Signals & Sorcery Lab uses your microphone to record vocal takes, sing along to your loops, and capture line-in audio through the Recorder plugin.",
+        "UTExportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.stevehiehn.signals-and-sorcery.sasproject",
+            "UTTypeDescription": "Signals & Sorcery Lab Project",
+            "UTTypeConformsTo": [
+              "com.apple.package",
+              "public.composite-content",
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "sasproject"
+              ]
+            }
+          }
+        ],
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Signals & Sorcery Lab Project",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Owner",
+            "LSTypeIsPackage": true,
+            "LSItemContentTypes": [
+              "com.stevehiehn.signals-and-sorcery.sasproject"
+            ]
+          }
+        ]
       },
       "target": [
         {
