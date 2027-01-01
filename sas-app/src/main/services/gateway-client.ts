@@ -363,11 +363,11 @@ export async function geminiChatCompletion(
       timing.total = timing.responseParseEnd - timing.requestStart;
 
       console.log('[GATEWAY_PROXY Main] Gemini chat completion SUCCESS', {
-        tokens_used: data.usage.total_tokens,
-        prompt_tokens: data.usage.prompt_tokens,
-        completion_tokens: data.usage.completion_tokens,
-        daily_used: data.usage_info.daily_used,
-        daily_limit: data.usage_info.daily_limit,
+        tokens_used: data.usage?.total_tokens,
+        prompt_tokens: data.usage?.prompt_tokens,
+        completion_tokens: data.usage?.completion_tokens,
+        daily_used: data.usage_info?.daily_used,
+        daily_limit: data.usage_info?.daily_limit,
         duration_ms: duration,
         attempt: attempt + 1
       });

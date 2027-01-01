@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { expectProjectTitle, projectCommand } from '../flows/project-menu';
 import { openPanel, project } from '../flows/studio-page';
-import { cloudProjects, makeTransition, songSent } from './helpers/pretended-services';
+import { cloudProjects, makeTransition, modelAnswer, songSent } from './helpers/pretended-services';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
 import { NOTE_LENGTHS } from '../../src/shared/sasplay/panel-fx';
 import { launchStudio } from './helpers/studio-harness';
@@ -23,19 +23,9 @@ async function signedIn(page: Page): Promise<void> {
   await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
   await page.route(/\/v1\/me$/, (route) => route.fulfill({ json: { id: 'tester', plan: 'free' } }));
 }
-/** The model: it describes a scene in B flat minor, as long and in the meter it was asked for, and gives any part the same notes. */
 async function model(page: Page): Promise<void> {
-  const chords = ['Bbm7', 'Ebm7', 'Gbmaj7', 'F7', 'Bbm7', 'Ebm7', 'Abm7', 'Db7'];
-  let turn = -1;
-  await page.route(/\/v1\/gemini\/chat\/completions$/, (route) => {
-    const words = (route.request().postDataJSON() as { messages: { role: string; content: string }[] }).messages.filter(({ role }) => role === 'user').map(({ content }) => content).join(' ');
-    turn += 1;
-    const bars = Number(/(\d+)[ -]bars?\b/i.exec(words)?.[1] ?? 8);
-    const timeSignature = /\b(\d{1,2}\/(?:4|8))\b/.exec(words)?.[1] ?? '4/4';
-    const content = JSON.stringify({ genre: 'bossa', bpm: 97, bars, timeSignature, key: { tonic: 'Bb', mode: 'minor' }, chords: Array.from({ length: bars }, (_, bar) => chords[(bar + turn) % 8]),
-      role: 'kick', notes: Array.from({ length: 32 }, (_, startBeat) => ({ pitch: 48, velocity: 115, startBeat, durationBeats: 0.9 })) });
-    return route.fulfill({ json: { choices: [{ message: { content } }] } });
-  });
+  let turn = 0;
+  await page.route(/\/v1\/gemini\/chat\/completions$/, (route) => route.fulfill({ json: modelAnswer(route.request().postDataJSON() as Parameters<typeof modelAnswer>[0], turn++) }));
 }
 async function describe(page: Page): Promise<void> {
   await page.getByTestId('contract-description-input').fill('a dark bossa in B flat minor');

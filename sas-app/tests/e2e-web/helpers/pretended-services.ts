@@ -137,3 +137,14 @@ export async function cloudProjects(page: Page): Promise<{ all: Map<string, Clou
   });
   return { all, refused };
 }
+
+const PROGRESSION = ['Bbm7', 'Ebm7', 'Gbmaj7', 'F7', 'Bbm7', 'Ebm7', 'Abm7', 'Db7'];
+/** What the model answers: a scene in B flat minor, as long and in the meter it was asked for, with other chords each turn; and the same notes for any part. */
+export function modelAnswer(body: { messages: { role: string; content: string }[] }, turn: number): object {
+  const words = body.messages.filter(({ role }) => role === 'user').map(({ content }) => content).join(' ');
+  const bars = Number(/(\d+)[ -]bars?\b/i.exec(words)?.[1] ?? 8);
+  const timeSignature = /\b(\d{1,2}\/(?:4|8))\b/.exec(words)?.[1] ?? '4/4';
+  const content = JSON.stringify({ genre: 'bossa', bpm: 97, bars, timeSignature, key: { tonic: 'Bb', mode: 'minor' }, chords: Array.from({ length: bars }, (_, bar) => PROGRESSION[(bar + turn) % 8]),
+    role: 'kick', notes: Array.from({ length: 32 }, (_, startBeat) => ({ pitch: 48, velocity: 115, startBeat, durationBeats: 0.9 })) });
+  return { id: `answer-${turn}`, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 } };
+}

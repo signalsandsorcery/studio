@@ -5,6 +5,7 @@
  * Tests validation functions, fallback generators, and consolidated extraction flow.
  */
 
+import { pitchClassOf } from '../../../shared/utils/key-compare';
 import {
   validateKeyResult,
   validateProgressionResult,
@@ -48,6 +49,16 @@ describe('contract-description-extractor', () => {
       expect(validateKeyResult('G major')).toEqual({ tonic: 'G', mode: 'major' });
       expect(validateKeyResult('C major')).toEqual({ tonic: 'C', mode: 'major' });
       expect(validateKeyResult('D major')).toEqual({ tonic: 'D', mode: 'major' });
+    });
+
+    it('takes a key in its other spelling, also in a whole answer', () => {
+      expect(validateKeyResult('Bb minor')).toEqual({ tonic: 'Bb', mode: 'minor' });
+      expect(validateKeyResult('A# minor')).toEqual({ tonic: 'Bb', mode: 'minor' });
+      expect(validateKeyResult('Ab minor')).toEqual({ tonic: 'G#', mode: 'minor' });
+      expect(validateKeyResult('Gb major')).toEqual({ tonic: 'F#', mode: 'major' });
+      const answer = { reasoning: '', genre: 'bossa', key: 'D# minor', progression: 'i | iv', bpm: 97 };
+      expect(MusicalParametersSchema.parse(answer).key).toBe('Eb minor');
+      expect(MusicalParametersSchema.safeParse({ ...answer, key: 'H minor' }).success).toBe(false);
     });
 
     it('should accept valid minor key format', () => {
@@ -1167,9 +1178,10 @@ describe('contract-description-extractor', () => {
       expect(majorKeys.length).toBe(12);
     });
 
-    it('should have common minor keys', () => {
+    it('has a minor key on each of the twelve notes', () => {
       const minorKeys = VALID_KEYS.filter(k => k.mode === 'minor');
-      expect(minorKeys.length).toBeGreaterThan(0);
+      expect(new Set(minorKeys.map(({ tonic }) => pitchClassOf(tonic))).size).toBe(12);
+      expect(minorKeys).toHaveLength(12);
     });
   });
 
