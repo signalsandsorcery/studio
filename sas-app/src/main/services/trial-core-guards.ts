@@ -101,7 +101,7 @@ import { smokeEnabled } from './packaged-smoke-lifecycle';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { isPackagedApp, oneSwitch } from './trial-dev-gate';
+import { isPackagedApp, NO_PLUGIN_SCAN_FLAG, noPluginScanAsked, oneSwitch } from './trial-dev-gate';
 
 export const TRIAL_NO_CORE_PLUGIN_SCAN_ENV = 'SAS_TRIAL_NO_CORE_PLUGIN_SCAN';
 export const TRIAL_CORE_METHOD_ALLOW_ENV = 'SAS_TRIAL_CORE_METHOD_ALLOW';
@@ -1267,9 +1267,9 @@ export function noteTrialCoreRenderCacheDir(dir: string | null): void {
   coreRenderCacheDir = dir;
 }
 
-/** This process: the trial core mode (SAS_TRIAL_NO_CORE_PLUGIN_SCAN=1 in a dev app). An ignored value is logged once. */
+/** This process: the trial core mode (SAS_TRIAL_NO_CORE_PLUGIN_SCAN=1 in a dev app, or --no-plugin-scan in any). An ignored value is logged once. */
 export function trialCoreModeOn(): boolean {
-  if (smokeEnabled()) return true;
+  if (smokeEnabled() || noPluginScanAsked()) return true;
   const r = oneSwitch(TRIAL_NO_CORE_PLUGIN_SCAN_ENV, process.env[TRIAL_NO_CORE_PLUGIN_SCAN_ENV], isPackagedApp());
   if (r.ignored && !scanIgnoredLogged) {
     scanIgnoredLogged = true;
@@ -1281,7 +1281,7 @@ export function trialCoreModeOn(): boolean {
 /** Guard 1 at a sender: true = do not send this `plugin.scan` to the core (one log line per suppressed scan). */
 export function suppressCorePluginScan(where: string): boolean {
   if (!trialCoreModeOn()) return false;
-  console.warn(`[TrialCoreGuards] ${TRIAL_NO_CORE_PLUGIN_SCAN_ENV}=1: plugin.scan to the engine core suppressed (${where})`);
+  console.warn(`[TrialCoreGuards] ${noPluginScanAsked() ? NO_PLUGIN_SCAN_FLAG : `${TRIAL_NO_CORE_PLUGIN_SCAN_ENV}=1`}: plugin.scan to the engine core suppressed (${where})`);
   return true;
 }
 
@@ -1562,6 +1562,9 @@ export function coreMethodGate(method: string, params: Record<string, unknown>, 
 /** The boot line of guard 1 (a trial driver asserts on it). */
 export const TRIAL_NO_CORE_SCAN_BOOT_LINE = `[TrialCoreGuards] ${TRIAL_NO_CORE_PLUGIN_SCAN_ENV}=1: active (no plugin.scan to the engine core, no track pool on the core)`;
 
+/** The same for a start with the flag. */
+export const NO_PLUGIN_SCAN_BOOT_LINE = `[TrialCoreGuards] ${NO_PLUGIN_SCAN_FLAG}: active (no plugin.scan to the engine core, no track pool on the core)`;
+
 /**
  * At boot (index.ts, before the engine connects): one line per active guard, or why a set switch is ignored. Guard 2's
  * line names the extras and the one allowed unfreeze uuid; guard 3's (edit mode) names the package. Returns the lines
@@ -1573,7 +1576,8 @@ export function logTrialCoreGuardBootLines(): string[] {
     lines.push(line);
     console.warn(line);
   };
-  if (trialCoreModeOn()) warn(TRIAL_NO_CORE_SCAN_BOOT_LINE);
+  if (noPluginScanAsked()) warn(NO_PLUGIN_SCAN_BOOT_LINE);
+  else if (trialCoreModeOn()) warn(TRIAL_NO_CORE_SCAN_BOOT_LINE);
   allowCache = null; // the boot line always prints, even when a request already read the config
   allowConfigWith(warn);
   return lines;

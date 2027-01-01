@@ -14,6 +14,13 @@ export function isPackagedApp(): boolean {
   }
 }
 
+/**
+ * Started with exactly `--no-plugin-scan`: no plug-in of this computer is looked for. It is honoured in a packaged app too,
+ * so that an installer can be tried where nobody's plug-ins may be opened. An ordinary start never has it.
+ */
+export const NO_PLUGIN_SCAN_FLAG = '--no-plugin-scan';
+export const noPluginScanAsked = (argv: readonly string[] = process.argv): boolean => argv.slice(1).includes(NO_PLUGIN_SCAN_FLAG);
+
 /** Pure: a `=1` switch is on, off, or ignored (with why). */
 export function oneSwitch(name: string, value: string | undefined, packaged: boolean): { on: boolean; ignored: string | null } {
   if (value === undefined || value.trim() === '') return { on: false, ignored: null };

@@ -1,6 +1,6 @@
 # @signalsandsorcery/plugin-sdk
 
-Plugin SDK for building custom generator plugins for [Signals & Sorcery](https://signalsandsorcery.com) — an AI-powered music production workstation.
+Types, React components and hooks for writing plugins for the [Signals & Sorcery](https://signalsandsorcery.com) desktop app.
 
 <p align="center">
   <img src="assets/signals-and-sorcery.png" alt="Signals & Sorcery" width="420" />
@@ -111,8 +111,6 @@ const [prompts, setPrompts, setPromptsForScene] = useSceneState(activeSceneId, {
 ```typescript
 import {
   PLUGIN_SDK_VERSION,      // current API version — see src/constants/sdk-version.ts
-  FX_CATEGORIES,           // ['eq', 'compressor', 'chorus', 'phaser', 'delay', 'reverb']
-  FX_PRESET_CONFIGS,       // Preset definitions for all 6 FX categories
 } from '@signalsandsorcery/plugin-sdk';
 ```
 
@@ -284,14 +282,17 @@ All methods are available on the `host` object your plugin receives in `activate
 | `setTrackInstrument(trackId, pluginId)` | Change instrument (preserves MIDI) |
 
 ### FX Operations
-Six categories in signal chain order: `eq` > `compressor` > `chorus` > `phaser` > `delay` > `reverb`
+A track's effects are the user's own VST3 and Audio Unit plug-ins. The built-in effects went in SDK 3.0.0. These methods are
+optional: check `typeof host.getTrackExternalFx === 'function'` first.
 
 | Method | Description |
 |--------|-------------|
-| `getTrackFxState(trackId)` | Get enabled/preset/dryWet per category |
-| `toggleTrackFx(trackId, category, enabled)` | Enable/disable FX category |
-| `setTrackFxPreset(trackId, category, presetIndex)` | Set FX preset (0-4) |
-| `setTrackFxDryWet(trackId, category, value)` | Set dry/wet mix (0.0-1.0) |
+| `getTrackExternalFx?(trackId)` | The effects on a track, in order |
+| `loadTrackExternalFx?(trackId, pluginId)` | Add an effect |
+| `removeTrackExternalFx?(trackId, fxIndex)` | Remove an effect |
+| `setTrackExternalFxEnabled?(trackId, fxIndex, enabled)` | Switch an effect on or off |
+| `moveTrackExternalFx?(trackId, fromFxIndex, toFxIndex)` | Move an effect in the chain *(since 2.51.0)* |
+| `showTrackExternalFxEditor?(trackId, fxIndex)` | Open the effect's own window |
 
 ### Scene Context
 | Method | Description |
@@ -571,7 +572,7 @@ All errors are `PluginError` instances with a typed `code` property:
 
 ## The Signals & Sorcery Ecosystem
 
-- **[Signals & Sorcery](https://signalsandsorcery.com)** — the flagship AI music production workstation
+- **[Signals & Sorcery](https://signalsandsorcery.com)** — the desktop app that these plugins run in
 - **[sas-synth-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-synth-plugin)** — AI MIDI generation with Surge XT
 - **[sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
 - **[sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
@@ -583,4 +584,4 @@ All errors are `PluginError` instances with a typed `code` property:
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
