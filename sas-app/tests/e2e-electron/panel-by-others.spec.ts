@@ -1,7 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { apiReady, tracks } from '../flows/studio-page';
+import { pluginsDirUnder } from '../../src/shared/paths';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { appFolder } from './this-computer';
@@ -34,7 +36,7 @@ class HelloWorldPlugin {
 exports.HelloWorldPlugin = HelloWorldPlugin; exports.default = HelloWorldPlugin;`;
 
 function put(folder: string, id: string, main?: string): void {
-  const at = join(appFolder(), 'plugins', folder);
+  const at = join(pluginsDirUnder(homedir(), appFolder()), folder);
   mkdirSync(join(at, 'dist'), { recursive: true });
   writeFileSync(join(at, 'plugin.json'), JSON.stringify({ id, displayName: id === ID ? 'Hello World' : 'Not Built', version: '1.0.0', description: 'x', generatorType: 'midi', main: 'dist/index.js', minHostVersion: '2.0.0' }));
   if (main) writeFileSync(join(at, 'dist/index.js'), main);
