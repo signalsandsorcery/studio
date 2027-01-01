@@ -587,7 +587,7 @@ test('rack effects: an effect of a newer version stays in the song, is named as 
     const make = URL.createObjectURL.bind(URL);
     window.prompt = () => 'From a newer version';
     URL.createObjectURL = (made: Blob | MediaSource) => {
-      if (made instanceof Blob && made.type === 'application/zip') (window as unknown as { savedSong: Blob }).savedSong = made;
+      if (made instanceof Blob && made.type === 'application/vnd.sasplay') (window as unknown as { savedSong: Blob }).savedSong = made;
       return make(made);
     };
   });

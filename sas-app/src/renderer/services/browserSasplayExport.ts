@@ -96,7 +96,7 @@ export function buildSasplayZip(input: SasplayExportInput): {
   let blobUrl: string | null = null;
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
     const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    blobUrl = URL.createObjectURL(new Blob([ab], { type: 'application/zip' }));
+    blobUrl = URL.createObjectURL(new Blob([ab], { type: 'application/vnd.sasplay' }));
   }
   return { fileName: sanitizeSasplayFileName(input.projectName), bytes, blobUrl };
 }

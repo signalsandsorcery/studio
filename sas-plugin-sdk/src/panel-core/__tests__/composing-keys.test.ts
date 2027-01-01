@@ -13,3 +13,16 @@ it("the Enter that takes an input method's word starts nothing; the next one gen
   press(enter({ isComposing: false, keyCode: 13 }));
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+it("Android's Enter generates, though its keyboard still has the last word open", () => {
+  const generate = jest.fn();
+  const press = promptEnterToGenerate(generate);
+  press(enter({ isComposing: true, keyCode: 13 }));
+  expect(generate).not.toHaveBeenCalled();
+  const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/113.0 Mobile');
+  press(enter({ isComposing: true, keyCode: 229 }));
+  expect(generate).not.toHaveBeenCalled();
+  press(enter({ isComposing: true, keyCode: 13 }));
+  expect(generate).toHaveBeenCalledTimes(1);
+  agent.mockRestore();
+});

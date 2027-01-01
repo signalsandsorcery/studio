@@ -14,7 +14,7 @@ test('a saved file keeps the order of the rows and a group of voices, also after
     window.prompt = () => 'Rows copy';
     const make = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (blob: Blob) => {
-      if (blob.type === 'application/zip') void blob.arrayBuffer().then((b) => { (window as unknown as Lab).__saved = Array.from(new Uint8Array(b)); });
+      if (blob.type === 'application/vnd.sasplay') void blob.arrayBuffer().then((b) => { (window as unknown as Lab).__saved = Array.from(new Uint8Array(b)); });
       return make(blob);
     };
   });

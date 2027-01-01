@@ -79,6 +79,36 @@ describe('Mobile Web Lab Synth TrackRow controls', () => {
     expect(screen.getByTestId('sdk-create-progress-icon')).toBeTruthy();
   });
 
+  it('folds a part that was made, also when its notes come after the end; one that failed stays open', () => {
+    const row = (now: { hasMidi: boolean; isGenerating: boolean; error?: string }): React.ReactElement => (
+      <TrackRow
+        track={{ id: 'synth-1', name: 'Synth 1', role: 'bass' }}
+        prompt="deep sub bass"
+        isAuthenticated={true}
+        {...now}
+        runtimeState={{ muted: false, solo: false, volume: 0.75, pan: 0 }}
+        drawerOpen={false}
+        drawerTab="fx"
+        onPromptChange={jest.fn()}
+        onGenerate={jest.fn()}
+        onMuteToggle={jest.fn()}
+        onSoloToggle={jest.fn()}
+        onVolumeChange={jest.fn()}
+        onPanChange={jest.fn()}
+      />
+    );
+    const card = (): string | undefined => screen.getByTestId('sdk-track-row').dataset.mobileCard;
+    const { rerender } = render(row({ hasMidi: false, isGenerating: true }));
+    rerender(row({ hasMidi: false, isGenerating: false, error: 'It failed' }));
+    rerender(row({ hasMidi: true, isGenerating: false }));
+    expect(card()).toBe('focused');
+    rerender(row({ hasMidi: false, isGenerating: true }));
+    rerender(row({ hasMidi: false, isGenerating: false }));
+    expect(card()).toBe('focused');
+    rerender(row({ hasMidi: true, isGenerating: false }));
+    expect(card()).toBe('compact');
+  });
+
   it('renders 50/50 Panning + Octave (-1/+1) bar under Volume on mobile Synth tracks and shifts ±12 semitones losslessly', async () => {
     const onPanChange = jest.fn();
     const onNotesChange = jest.fn();

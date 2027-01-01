@@ -182,7 +182,7 @@ async function saveToFile(page: Page): Promise<Buffer> {
     const make = URL.createObjectURL.bind(URL);
     window.prompt = () => 'By sound';
     URL.createObjectURL = (made: Blob | MediaSource) => {
-      if (made instanceof Blob && made.type === 'application/zip') (window as unknown as Lab).savedSong = made;
+      if (made instanceof Blob && made.type === 'application/vnd.sasplay') (window as unknown as Lab).savedSong = made;
       return make(made);
     };
   });

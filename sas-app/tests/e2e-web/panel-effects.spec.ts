@@ -247,7 +247,7 @@ test('panel effects: a song saved to a file and opened again sounds the same @we
     const make = URL.createObjectURL.bind(URL);
     window.prompt = () => 'With effects';
     URL.createObjectURL = (made: Blob | MediaSource) => {
-      if (made instanceof Blob && made.type === 'application/zip') (window as unknown as { savedSong: Blob }).savedSong = made;
+      if (made instanceof Blob && made.type === 'application/vnd.sasplay') (window as unknown as { savedSong: Blob }).savedSong = made;
       return make(made);
     };
   });

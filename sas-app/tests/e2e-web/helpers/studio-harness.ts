@@ -79,7 +79,8 @@ export async function dismissProjectModal(page: Page): Promise<void> {
   const newBtn = modal.getByRole('button', { name: /\+?\s*new project/i }).first();
   if (await newBtn.isVisible().catch(() => false)) {
     // The window closes by itself when the last project has opened meanwhile.
-    const pressed = await newBtn.click({ timeout: 5000 }).then(() => true, () => false);
+    // An emulated phone has no graphics chip, and its page stands still for seconds while the first Glyph is drawn.
+    const pressed = await newBtn.click({ timeout: process.env.ANDROID_SERIAL ? 40_000 : 5000 }).then(() => true, () => false);
     if (!pressed) {
       await modal.waitFor({ state: 'hidden', timeout: 8000 });
       return;

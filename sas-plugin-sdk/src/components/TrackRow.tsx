@@ -340,6 +340,7 @@ export function TrackRow({
   const [mobileFocused, setMobileFocused] = React.useState<boolean>(() => !hasMidi || isGenerating);
   const [anotherTrackFocused, setAnotherTrackFocused] = React.useState<boolean>(false);
   const prevGeneratingRef = React.useRef<boolean>(isGenerating);
+  const foldOnceMadeRef = React.useRef<boolean>(false);
   const autoFocusedNewRef = React.useRef<boolean>(false);
 
   const broadcastMobileFocus = React.useCallback(
@@ -398,12 +399,15 @@ export function TrackRow({
     }
   }, [phone, hasMidi, isGenerating, drawerOpen, broadcastMobileFocus, track.id]);
 
-  // Auto-revert out of focus as soon as MIDI generation succeeds!
+  // Auto-revert out of focus as soon as MIDI generation succeeds! On a slow phone the notes come a moment after its end.
   React.useEffect(() => {
     const wasGenerating = prevGeneratingRef.current;
     prevGeneratingRef.current = isGenerating;
+    if (isGenerating || error) foldOnceMadeRef.current = false;
+    else if (wasGenerating) foldOnceMadeRef.current = true;
     if (!phone) return;
-    if (wasGenerating && !isGenerating && hasMidi && !error) {
+    if (foldOnceMadeRef.current && hasMidi) {
+      foldOnceMadeRef.current = false;
       if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }

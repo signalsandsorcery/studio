@@ -6,7 +6,11 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
-  testDir: './tests/e2e-android',
+  projects: [
+    { name: 'android', testDir: './tests/e2e-android' },
+    // The journeys of the Web, with the same steps, in the device's Chrome (tests/e2e-electron/fixtures/web-fixture.ts).
+    { name: 'web', testDir: './tests/e2e-web', testMatch: ['android-keyboard.spec.ts', 'phone-journey.spec.ts', 'readable-words.spec.ts'] },
+  ],
   timeout: 420_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,

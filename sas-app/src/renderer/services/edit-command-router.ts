@@ -85,10 +85,11 @@ export function isTextField(el: Element | null): boolean {
 
 /**
  * Whether a key belongs to an input method that is putting a word together (Japanese, Chinese, Korean): its Enter takes the
- * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone.
+ * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone. Android's keyboard
+ * counts every word as one until a space follows, and its Enter is the key itself (13), meant for the field.
  */
 export function isComposingKey(e: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean {
-  return e.isComposing || e.keyCode === 229;
+  return e.keyCode === 229 || (e.isComposing && !(e.keyCode === 13 && /Android/.test(navigator.userAgent)));
 }
 
 const isMac = (): boolean => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
