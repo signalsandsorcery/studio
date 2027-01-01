@@ -122,7 +122,7 @@ for (const [name, width, height] of [['a small phone', 360, 800], ['a phone', 39
     /** Controls that begin or end beside the window, where no finger can reach them. */
     const look = async (step: string): Promise<void> => {
       const beside = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role="slider"]')]
-        .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && !one.closest('[data-testid="arrangement-timeline"], .overflow-x-auto'))
+        .filter((one) => (one as HTMLElement).checkVisibility({ visibilityProperty: true }) && !one.closest('.overflow-x-auto'))
         .map((one) => ({ one, box: one.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && (box.left < -1 || box.right > innerWidth + 1))
         .map(({ one, box }) => `${one.getAttribute('data-testid') ?? one.textContent}: ${Math.round(box.left)} to ${Math.round(box.right)}`));

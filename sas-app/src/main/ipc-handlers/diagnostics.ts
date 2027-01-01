@@ -42,7 +42,7 @@ export function installDiagnosticsIpc(deps: DiagnosticsIpcDeps): boolean {
     });
     ipcMain.handle('diagnostics:save-bundle', async (_event, opts: unknown) => {
       const includeNames = typeof opts === 'object' && opts !== null && (opts as { includeNames?: unknown }).includeNames === true;
-      if (!service.hasLogs()) return { ok: false, error: `There are no engine core logs on ${SYSTEM_WORDS.thisComputer} yet.` };
+      if (!service.hasLogs()) return { ok: false, error: `There are no sound engine logs on ${SYSTEM_WORDS.thisComputer} yet.` };
       const file = await deps.pickSavePath(service.defaultBundlePath());
       if (!file) return { ok: false, cancelled: true };
       try {
