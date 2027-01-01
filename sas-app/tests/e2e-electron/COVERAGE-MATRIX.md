@@ -64,7 +64,8 @@ The tests press the real controls of the app, with its real engine on an output 
 | Anchor Mix | `sound-by-hand.spec.ts` | an anchored mix | all |
 | Match scene levels, overall and by the kick | `match-levels.spec.ts` | the kicks are heard equally loud | all |
 | Glyphs on the cards, the dock and the inspector; no WebGL left behind | `scene-glyphs.spec.ts` | are drawn in 3D on every card | all |
-| The click | `metronome.spec.ts` | off by default, switched by the tools and by the button | all |
+| The click | `metronome.spec.ts` | off by default, switched by the tools and by the button | macOS, Linux |
+| The click, switched by tools, is kept when Studio starts again | `metronome.spec.ts` | the switch is kept when the app is quit | all |
 
 ## 3. Chords and tempo
 
@@ -90,7 +91,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Stems | `audio-panels-by-hand.spec.ts` | Stems: a description becomes sound | all |
 | Prompt to audio | `audio-panels-by-hand.spec.ts` | Prompt to audio: a clip and a song | all |
 | Mix Assets | `audio-panels-by-hand.spec.ts` | Mix Assets: each of the six | all |
-| Recorder: takes, their preview and Stop | `recorder.spec.ts` | three passes and one Stop are three takes | all |
+| Recorder: takes, their preview and Stop | `recorder.spec.ts` | three passes and one Stop are three takes | macOS, Linux |
 | Recorder: the input is chosen, a take is placed and deleted | `recording-tools.spec.ts` | the input is chosen and metered | macOS, Linux |
 | Recorder: without an input | `recording-tools.spec.ts` | without an input the panel leads | macOS, Linux |
 | Recorder: it says that Studio does not record here yet | `recording-elsewhere.spec.ts` | say so in plain words | Windows |
