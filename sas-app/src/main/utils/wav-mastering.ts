@@ -10,17 +10,6 @@
  *   2. (future) compressor / EQ / saturation slot here
  *   3. brick-wall limiter (soft-knee tanh, capped strictly below ceiling)
  *
- * The limiter shape mirrors `wav-normalize.ts:SOFT_KNEE_FACTOR` so the
- * audible character matches the transition pipeline's master limiter.
- *
- * Why a separate primitive (vs reusing `normalizeAndLimitWav`):
- *   - That function bakes in auto-gain toward an RMS target, which would
- *     fight the C++ pre-pass. Disabling auto-gain via target-tuning is
- *     fragile; better to ship a primitive that does exactly what scene
- *     mastering needs.
- *   - Keeps the future processor chain (compressor, etc.) in one place
- *     without polluting the transition pipeline's normalization.
- *
  * In-place safe: `inputPath === outputPath` is fine.
  */
 
@@ -33,9 +22,8 @@ export interface MasteringLimiterOptions {
   /** Brick-wall ceiling in dBFS. Typical: -0.3. */
   ceilingDbfs: number;
   /**
-   * Knee location as a fraction of the ceiling (linear amplitude). 0.9
-   * matches `wav-normalize.SOFT_KNEE_FACTOR` so transition + scene
-   * limiters share character. Must be in (0, 1].
+   * Knee location as a fraction of the ceiling (linear amplitude).
+   * Typical: 0.9. Must be in (0, 1].
    */
   softKneeFactor: number;
 }
@@ -122,8 +110,7 @@ export async function applyMasteringChain(
   }
   const rmsBefore = samples.length > 0 ? Math.sqrt(sumSquaresBefore / samples.length) : 0;
 
-  // Pure silence — copy unchanged. Avoids a /0 in the diagnostics math
-  // and matches `normalizeAndLimitWav`'s semantics.
+  // Pure silence — copy unchanged. Avoids a /0 in the diagnostics math.
   if (peakBefore === 0 || samples.length === 0) {
     if (inputPath !== outputPath) {
       await fs.copyFile(inputPath, outputPath);

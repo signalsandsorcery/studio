@@ -353,7 +353,6 @@ Not in scope today but the data model supports:
 | `src/music-engine/services/chord-bridge-builder.ts` | Deterministic 4-bar bridge + LLM fallback trigger. |
 | `src/music-engine/services/transition-plan-validator.ts` | Structural + harmonic + heuristic validation. |
 | `src/music-engine/services/transition-generator.ts` | Orchestrator (Stages 1–6) with LLM retry loop. |
-| `src/main/utils/wav-mix.ts` | Streaming PCM averaging mix of N WAVs. |
 | `src/main/services/transition-render-service.ts` | Chop events → concat per lane → mix → final WAV. |
 | `src/main/services/transition-render-lock.ts` | Stop-the-world singleton with broadcast + IPC-guard helper. |
 | `src/music-engine/services/transition-generation-transaction.ts` | `runAtomicGeneration` + `performStandardAtomicSwap`. |

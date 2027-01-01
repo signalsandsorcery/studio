@@ -175,7 +175,7 @@ Duel priors are content-hash keyed and project-scoped, so they survive pushes on
 | Exporter template | `src/main/services/ableton-export-service.ts` |
 | Content-addressing + checksums + atomic zip | `src/main/services/project-export-service.ts` |
 | Op grammar | `src/shared/types/transition-plan.types.ts` (orphaned v1 types) |
-| Multi-lane mixer + envelopes (parity spec) | `src/main/utils/wav-mix.ts`, `lane-gain-envelope.ts`, `wav-concat.ts`, `wav-mastering.ts` (orphaned, tested) |
+| Multi-lane mixer + envelopes (parity spec) | `src/main/utils/wav-concat.ts`, `wav-mastering.ts` (`wav-mix.ts` and `lane-gain-envelope.ts` were used by nothing and are gone; git history has them) |
 | Server DSP kernel | `../sas-audio-tool` (18 commands; license-clean; Windows port proven) |
 | Role taxonomy + family resolver | `src/music-engine/constants/instrument-classification.ts`, `src/music-engine/services/layer-family-resolver.ts` |
 | Cloud auth | `sas-gateway/app/auth.py` Clerk JWT dependency |

@@ -1,7 +1,7 @@
 /**
- * Shared WAV I/O primitives used by post-render audio utilities
- * (`wav-normalize.ts`, `wav-mastering.ts`). Extracted so multiple
- * mastering passes don't have to duplicate the RIFF/PCM read+write code.
+ * Shared WAV I/O primitives used by post-render audio utilities such as
+ * `wav-mastering.ts`, so that they don't each repeat the RIFF/PCM
+ * read+write code.
  *
  * Scope: integer-PCM RIFF/WAVE files only — 16/24/32-bit, mono or stereo.
  * Floats and exotic formats are rejected. Preserves the source `fmt `
