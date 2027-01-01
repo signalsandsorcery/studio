@@ -114,6 +114,7 @@
     "stop-generating",
     "track-sound-tools",
     "transitions",
+    "transitions-at-once",
     "two-studios",
     "undo-everything",
     "undo-limit",
