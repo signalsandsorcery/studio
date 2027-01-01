@@ -46,11 +46,7 @@ The cost is ~80ms × N tool calls per turn (subprocess + HTTP). Acceptable for a
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-chat-plugin
-```
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 Or install via npm for embedding in a host build:
 

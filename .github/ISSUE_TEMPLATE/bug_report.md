@@ -20,9 +20,9 @@ labels: bug
 
 ## Environment
 
-- App version (Help → About): 
+- Lab version (Help → About), or "in the browser" and which browser: 
 - OS (e.g. macOS 14.5 Apple Silicon, Ubuntu 22.04, Windows 11): 
-- Subproject affected (sas-app / sas-gateway / sas-audio-engine / etc.): 
+- Part, if you know it (a panel, recording, export, the `sas` command): 
 
 ## Logs / screenshots
 
