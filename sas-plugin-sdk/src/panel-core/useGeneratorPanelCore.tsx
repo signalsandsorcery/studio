@@ -2090,6 +2090,7 @@ export function useGeneratorPanelCore({
         } catch {
           /* best effort */
         }
+        promptDrafts.forget(member.dbId);
         if (activeSceneId) {
           for (const suffix of cleanupKeySuffixes) {
             await edit.deleteSceneData(activeSceneId, trackDataKey(member.dbId, suffix)).catch(() => {});
@@ -2100,7 +2101,7 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.filter((t) => !gone.has(t.handle.id)));
       await loadTracks(true);
     },
-    [host, activeSceneId, loadTracks, generationStops],
+    [host, activeSceneId, loadTracks, generationStops, promptDrafts],
   );
 
   // --- Bundled per-track handlers (group render contexts + shell rows) -----
