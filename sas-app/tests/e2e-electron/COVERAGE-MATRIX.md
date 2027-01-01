@@ -137,6 +137,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | --- | --- | --- | --- |
 | The scene between two scenes, by its button | `by-hand.spec.ts` | a transition scene made | all |
 | All missing transitions by one press | `last-buttons-by-hand.spec.ts` | all missing transitions are made by one press | all |
+| Several transitions at the same time, one button for all, one of two stopped | `transitions-at-once.spec.ts` | each row has its own spinner | all |
 | Drum fill, riser, filter sweep and breakdown, after Save As, a part made anew and Freeze | `every-transition.spec.ts` | after Save As, a part made anew and Freeze | all |
 | Loops: pairs, and six kinds of fade | `transitions-by-hand.spec.ts` | Loops: rows are paired | all |
 | Synths and Bass: a bridge, a group that goes | `transitions-by-hand.spec.ts` | Synths and Bass: a bridge the model writes | all |

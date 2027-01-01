@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import type { ElectronApplication } from '@playwright/test';
 import { checkSongRequest, Refused, type TransitionRequest } from '../e2e-web/helpers/gateway-rules';
 import { browserToolPattern } from '../../src/renderer/services/browserPanelPatterns';
@@ -9,6 +9,9 @@ import { tone } from './tones';
 
 export interface AskedTransition { request: TransitionRequest; /** The sound that was sent, stereo of 16 bits. */ context: Buffer }
 export interface SentSong { id: string; title?: string; visibility?: string; glyphs?: string; bytes: Buffer }
+
+/** Transitions that wait, in the order in which they came: one that the app gives up leaves. */
+export interface Turns { waiting: (() => void)[]; /** The most that were there at the same time. */ most: number; /** Lets the first one go. */ answer(): void; /** All of them, and those that come later. */ letGo(): void }
 
 /** The account's service, played by the test and outside the app. It refuses what the real one refuses: `refused` says what, and is to stay empty. */
 export interface AccountService {
@@ -27,6 +30,8 @@ export interface AccountService {
   answerOnce(status: number, json: object): void;
   /** From now on a transition, a song, and what the model writes, waits for its answer. The function that comes back lets it go. */
   hold(): () => void;
+  /** From now on each transition waits for its own answer. */
+  oneByOne(): Turns;
   /** From now on the app is signed in as somebody else. */
   signInAs(name: string): Promise<void>;
   close(): Promise<void>;
@@ -65,7 +70,7 @@ const reading = (turn: number): object => ({ candidates: [{ finishReason: 'STOP'
 /** Starts it, signs the app in, and sends there whatever the app asks of the world outside this computer. */
 export async function accountService(app: ElectronApplication): Promise<AccountService> {
   let turn = 0;
-  let once: { status: number; json: object } | undefined, held: Promise<void> | undefined;
+  let once: { status: number; json: object } | undefined, held: Promise<void> | undefined, turns: (Turns & { wait(socket: Socket): Promise<void> }) | undefined, now = 0;
   const service: Omit<AccountService, 'close' | 'signInAs'> = {
     transitions: [], songs: new Map(), sounds: [], newGlyphs: [], refused: [], sendings: 0, loud: 9000,
     answerOnce: (status, json) => { once = { status, json }; },
@@ -73,6 +78,27 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       let go = (): void => undefined;
       held = new Promise<void>((resolve) => { go = resolve; });
       return () => { held = undefined; go(); };
+    },
+    oneByOne: () => {
+      let wait = true;
+      const mine: Turns & { wait(socket: Socket): Promise<void> } = {
+        waiting: [], most: 0,
+        answer: () => { mine.waiting.shift()?.(); },
+        letGo: () => { wait = false; mine.waiting.splice(0).forEach((go) => go()); },
+        wait: async (socket) => {
+          now += 1;
+          mine.most = Math.max(mine.most, now);
+          if (wait) await new Promise<void>((resolve) => {
+            const leave = (): void => { mine.waiting = mine.waiting.filter((one) => one !== go); resolve(); };
+            const go = (): void => { socket.off('close', leave); resolve(); };
+            socket.once('close', leave);
+            mine.waiting.push(go);
+          });
+          now -= 1;
+        },
+      };
+      turns = mine;
+      return mine;
     },
   };
   const answer = async (message: IncomingMessage): Promise<{ status: number; json: object; stream?: true }> => {
@@ -83,6 +109,8 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
     if (pathname === '/oauth/token') return { status: 200, json: { id_token: tokenOf('ann') } };
     if (pathname === '/v1/lyria/transitions') {
       await held;
+      await turns?.wait(message.socket);
+      if (message.socket.destroyed) return { status: 499, json: {} }; // given up by the app
       if (once) { const mine = once; once = undefined; return mine; }
       const { request, context, answer: json } = transition({ headers: () => headers as Record<string, string>, postDataBuffer: () => body }, undefined, service.loud);
       service.transitions.push({ request, context });
