@@ -20,10 +20,12 @@ test.describe('The tracks of a panel that is switched off, in a disposable deskt
     const both = await heard(page);
     const others = page.getByTestId('unowned-tracks-section');
     await expect(others, 'every track has its panel').toHaveCount(0);
+    const listed = others.locator('[data-testid^="unowned-track-"]');
     try {
       expect((await panel(false)).success).toBe(true);
-      await expect(others).toContainText('2 tracks no panel shows');
-      await openPanel(page, 'unowned-tracks');
+      await expect(listed, 'at once').toHaveCount(2);
+      await expect(listed.first()).toContainText('synth-generator · disabled');
+      await standsStill(listed.first());
       expect(Math.abs((await heard(page)).level - both.level), 'they still play').toBeLessThan(1);
       const of = (what: string, id = high) => page.getByTestId(`unowned-${what}-${id}`);
 
@@ -54,9 +56,9 @@ test.describe('The tracks of a panel that is switched off, in a disposable deskt
 
       await of('delete').click();
       await expect(of('delete'), 'it asks first').toHaveText('Confirm');
-      await expect(others).toContainText('2 tracks');
+      await expect(listed).toHaveCount(2);
       await of('delete').click();
-      await expect(others).toContainText('1 track no panel shows');
+      await expect(listed).toHaveCount(1);
       await silent(page, 'the one that is left is muted');
       await of('mute', low).click();
       await expect.poll(async () => Math.abs((await heard(page, 1)).level - soft), 'and heard again').toBeLessThan(1);
