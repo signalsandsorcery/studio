@@ -129,4 +129,49 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     expect(service.refused).toEqual([]);
     await service.close();
   });
+
+  test('song-publish: for everybody or by its link only; the link is copied and opened, and a song stays when one thinks again', async ({ page, electronApp }, info) => {
+    test.setTimeout(180_000);
+    await allow(electronApp);
+    await arrangeSong(page, name => info.outputPath(name), ['A'], 'tool');
+    const service = await accountService(electronApp);
+    await electronApp.evaluate(({ shell }) => { shell.openExternal = async (address: string) => { (globalThis as unknown as { opened?: string }).opened = address; }; });
+    // The clipboard is this computer's own, so the copy ends here.
+    await page.evaluate(() => { navigator.clipboard.writeText = async (text: string) => { (window as unknown as { copied?: string }).copied = text; }; });
+    await page.getByTestId('arrangement-publish').click();
+    await page.getByTestId('publish-listed').check();
+    await expect(page.getByTestId('publish-link-only')).not.toBeChecked();
+    await page.getByTestId('publish-title').fill('For Everybody');
+
+    const letGo = service.hold();
+    await page.getByTestId('publish-start').click();
+    await expect.poll(() => service.sendings, { timeout: 90_000 }).toBe(1);
+    await page.getByTestId('publish-cancel').click();
+    await page.getByTestId('publish-failed').getByRole('button', { name: 'Back' }).click();
+    letGo();
+    await expect(page.getByTestId('publish-listed'), 'what was chosen is still there').toBeChecked();
+    await expect(page.getByTestId('publish-title')).toHaveValue('For Everybody');
+    await page.getByTestId('publish-start').click();
+    const link = page.getByTestId('publish-link');
+    await expect(link).toHaveValue(/^https:/, { timeout: 90_000 });
+    expect([...service.songs.values()].map(({ title, visibility }) => [title, visibility])).toEqual([['For Everybody', 'public']]);
+    await page.getByTestId('publish-copy').click();
+    await expect(page.getByTestId('publish-copy')).toHaveText('Copied');
+    expect(await page.evaluate(() => (window as unknown as { copied?: string }).copied)).toBe(await link.inputValue());
+    await page.getByTestId('publish-open-minstrel').click();
+    await expect.poll(() => electronApp.evaluate(() => (globalThis as unknown as { opened?: string }).opened)).toBe(await link.inputValue());
+
+    await page.getByTestId('publish-take-down').click();
+    await page.getByRole('button', { name: 'Keep it' }).click();
+    await expect(page.getByTestId('publish-take-down')).toBeVisible();
+    expect(service.songs.size).toBe(1);
+    await page.getByRole('button', { name: 'Dismiss publish dialog' }).click();
+    await expect(page.getByTestId('song-publish')).toBeHidden();
+    await page.getByTestId('arrangement-publish').click();
+    await page.getByTestId('publish-listed').check();
+    await page.getByTestId('publish-link-only').check();
+    await expect(page.getByTestId('publish-listed')).not.toBeChecked();
+    expect(service.refused).toEqual([]);
+    await service.close();
+  });
 });
