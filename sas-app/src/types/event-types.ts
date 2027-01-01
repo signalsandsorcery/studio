@@ -142,44 +142,6 @@ export interface CompositionProjectServiceEvents {
 }
 
 // ============================================================================
-// Plugin Connector Events
-// ============================================================================
-
-export interface PluginConnectorEvents {
-  [event: string]: (...args: any[]) => void;
-  'started': () => void;
-  'stopped': () => void;
-  'plugin:connected': (plugin: {
-    piid: string;
-    name: string;
-    trackName: string;
-  }) => void;
-  'plugin:disconnected': (piid: string) => void;
-  'error': (error: Error) => void;
-  'status': (status: {
-    running: boolean;
-    connected: boolean;
-    plugins: number;
-  }) => void;
-}
-
-// ============================================================================
-// Plugin Connector Telemetry Events
-// ============================================================================
-
-export interface PluginConnectorTelemetryEvents {
-  [event: string]: (...args: any[]) => void;
-  'metrics': (metrics: {
-    timestamp: number;
-    totalPlugins: number;
-    activeConnections: number;
-    messagesSent: number;
-    messagesReceived: number;
-  }) => void;
-  'error': (error: { type: string; message: string; timestamp: number }) => void;
-}
-
-// ============================================================================
 // Circuit Breaker Events (from self-healing.ts)
 // ============================================================================
 

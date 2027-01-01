@@ -385,13 +385,12 @@ describe('S-701 trial off: what every writer sends is byte-identical', () => {
 describe('S-701 tripwire: no fresh-socket engine writer without the gate', () => {
   const SRC = path.resolve(__dirname, '../../..');
   const OPENS = /new net\.Socket\(|net\.connect\(|createConnection\(/;
-  type Rule = { kind: 'gate-before-each-socket'; gate: RegExp } | { kind: 'shared-client' } | { kind: 'not-engine' };
+  type Rule = { kind: 'gate-before-each-socket'; gate: RegExp } | { kind: 'shared-client' };
   /** Every file under src/ that may open a socket, and how it is gated. */
   const KNOWN: Record<string, Rule> = {
     'audio-engine/engine-client-core.ts': { kind: 'shared-client' }, // S-700: gated at its one request writer
     'main/services/engine-handshake.ts': { kind: 'gate-before-each-socket', gate: /freshSocketGate\(/ },
     'main/services/audio-engine-manager.ts': { kind: 'gate-before-each-socket', gate: /freshSocketGate\(/ },
-    'main/plugin-connector-worker.ts': { kind: 'not-engine' }, // a unix socket to the plugin router, never the engine
   };
 
   function sources(dir: string, out: string[] = []): string[] {

@@ -17,15 +17,6 @@ const mockProjectBindingService = {
   getCurrentProject: jest.fn(),
 };
 
-const mockPluginConnector = {
-  start: jest.fn(),
-  stop: jest.fn(),
-  restart: jest.fn(),
-  getStatus: jest.fn(),
-  on: jest.fn(),
-  off: jest.fn(),
-};
-
 const mockLogger = {
   info: jest.fn(),
   warn: jest.fn(),
@@ -54,11 +45,6 @@ jest.mock('os', () => ({
 
 jest.mock('../../music-engine/services/project-binding-service', () => ({
   projectBindingService: mockProjectBindingService,
-}));
-
-
-jest.mock('../plugin-connector', () => ({
-  pluginConnector: mockPluginConnector,
 }));
 
 jest.mock('../../utils/logger', () => ({
@@ -102,11 +88,6 @@ describe('ConnectionManager', () => {
 
     mockProjectBindingService.getCurrentProject.mockReturnValue(null);
 
-    (mockPluginConnector.start as jest.Mock<() => Promise<void>>).mockResolvedValue(undefined);
-    (mockPluginConnector.stop as jest.Mock<() => Promise<void>>).mockResolvedValue(undefined);
-    (mockPluginConnector.restart as jest.Mock<() => Promise<void>>).mockResolvedValue(undefined);
-    mockPluginConnector.getStatus.mockReturnValue({ running: false, connected: false, plugins: 0, tracks: [] });
-
     (fs.existsSync as jest.Mock).mockReturnValue(false);
 
     // Create ConnectionManager instance
@@ -136,24 +117,6 @@ describe('ConnectionManager', () => {
       expect(status).toBeDefined();
       expect(status.bridge).toBe('disconnected');
     });
-
-    it('should include plugin connector status', async () => {
-      mockPluginConnector.getStatus.mockReturnValue({
-        running: true,
-        connected: true,
-        plugins: 2,
-        tracks: ['track1', 'track2'],
-      });
-
-      const status = await connectionManager.getStatus();
-
-      expect(status.pluginConnector).toEqual({
-        running: true,
-        connected: true,
-        plugins: 2,
-        tracks: ['track1', 'track2'],
-      });
-    });
   });
 
   describe('updateStatus', () => {
@@ -179,19 +142,6 @@ describe('ConnectionManager', () => {
       connectionManager['updateStatus']('bridge', 'connected');
 
       expect(connectionManager['status'].lastError).toBeUndefined();
-    });
-
-    it('should not clear error for different service', () => {
-      connectionManager['status'].lastError = {
-        service: 'plugin-connector',
-        message: 'Plugin connector error',
-        timestamp: Date.now(),
-      };
-
-      connectionManager['updateStatus']('bridge', 'connected');
-
-      expect(connectionManager['status'].lastError).toBeDefined();
-      expect(connectionManager['status'].lastError?.service).toBe('plugin-connector');
     });
 
     it('should not emit if status unchanged', () => {
@@ -238,26 +188,6 @@ describe('ConnectionManager', () => {
     it('re-checks the engine link for any service (the palette still names mcp)', async () => {
       await connectionManager.reconnect('mcp');
       expect(mockAudioEngineManager.ping).toHaveBeenCalled();
-    });
-  });
-
-  describe('plugin connector methods', () => {
-    it('should start plugin connector', async () => {
-      await connectionManager.startPluginConnector();
-
-      expect(mockPluginConnector.start).toHaveBeenCalled();
-    });
-
-    it('should stop plugin connector', async () => {
-      await connectionManager.stopPluginConnector();
-
-      expect(mockPluginConnector.stop).toHaveBeenCalled();
-    });
-
-    it('should restart plugin connector', async () => {
-      await connectionManager.restartPluginConnector();
-
-      expect(mockPluginConnector.restart).toHaveBeenCalled();
     });
   });
 
