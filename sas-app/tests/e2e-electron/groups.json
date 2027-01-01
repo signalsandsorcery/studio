@@ -117,6 +117,7 @@
     "cli-ui-parity/rack-tools",
     "effect-chain",
     "effect-tools",
+    "effects-by-hand",
     "engine-dies",
     "export-dialog",
     "hosted-synth",

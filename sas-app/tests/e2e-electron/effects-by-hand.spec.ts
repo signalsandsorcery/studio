@@ -1,0 +1,135 @@
+import { fileURLToPath } from 'node:url';
+import type { Locator, Page } from '@playwright/test';
+import { openPanel } from '../flows/studio-page';
+import { expect, test } from './fixtures/electron-fixture';
+import { isolatedWithPlugins } from './isolated-profile';
+import { compose, heard, PARTS, play, readWav, reopen, tool } from './tones';
+
+/**
+ * A plug-in effect by hand on a track, on a panel's bus and on the Master: found, added, bypassed, moved, removed, heard
+ * and kept. It scans the plug-ins of the computer it runs on, so it runs only where STUDIO_PLUGIN_FLOWS=1 asks for that.
+ */
+
+const NAME = 'Surge XT Effects';
+type Knob = { currentValue: number };
+
+/** The chips of a chain, in the order of the signal. */
+const chips = (place: Locator, kind: string): Locator => place.locator(`[data-testid^="${kind}-fx-chip-"]`);
+const press = (chip: Locator, what: string): Promise<void> => chip.locator(`[data-testid*="-fx-${what}-"]`).click();
+
+/** Looks for the effect by its name and adds it with its button. */
+async function add(place: Locator, kind: string): Promise<void> {
+  const pick = place.locator(`[data-testid^="${kind}-fx-pick-"]`);
+  await expect(pick.filter({ hasText: NAME }).first()).toBeVisible({ timeout: 60_000 });
+  const search = place.getByPlaceholder('Search FX...');
+  await search.fill('no plug-in is called this');
+  await expect(pick).toHaveCount(0);
+  await expect(place.getByText('No matches')).toBeVisible();
+  await search.fill(NAME.toLowerCase());
+  await expect(pick.first()).toContainText(NAME);
+  const before = await chips(place, kind).count();
+  await pick.first().click();
+  await expect(chips(place, kind)).toHaveCount(before + 1, { timeout: 30_000 });
+}
+
+test.describe('Effects by hand in a disposable desktop profile', () => {
+  test.skip(!isolatedWithPlugins, 'Dedicated isolated native runner with a plug-in scan required');
+  test.setTimeout(175_000);
+
+  for (const [what, kind, params] of [['a track', 'track', { track: 'synth' }], ["a panel's bus", 'bus', { panel: 'synths' }]] as const) {
+    test(`an effect on ${what} is found, added, bypassed, moved and removed with the mouse, heard and kept`, async ({ page }, info) => {
+      const { sceneId } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+      const place = page.getByTestId('accordion-section-synths');
+      const open = async (): Promise<void> => {
+        await openPanel(page, 'synths');
+        if (kind === 'track') await place.getByTestId('sdk-track-row-wrapper').getByTestId('sdk-fx-button').first().click();
+        await expect(place.getByTestId(`${kind}-fx-add-button`)).toBeVisible();
+      };
+      const slots = async (): Promise<number[]> => ((await tool(page, 'fx_list_plugins', params)).plugins as { index: number; name: string }[]).filter(({ name }) => name === NAME).map(({ index }) => index);
+      /** The Dry and the Wet level of each effect, in the order of the signal. */
+      const levels = async (): Promise<number[][]> => {
+        const all: number[][] = [];
+        for (const pluginIndex of await slots()) all.push(((await tool(page, 'fx_list_params', { ...params, pluginIndex })).parameters as Knob[]).slice(0, 2).map(({ currentValue }) => currentValue));
+        return all;
+      };
+      const level = async (): Promise<number> => (await heard(page)).level;
+
+      await open();
+      await play(page);
+      const plain = await level();
+      expect(plain, 'the tone is heard').toBeGreaterThan(-40);
+      await place.getByTestId(`${kind}-fx-add-button`).click();
+      await add(place, kind);
+      expect(await level(), 'heard through the effect').toBeGreaterThan(plain - 6);
+      const [slot] = await slots();
+      for (const paramIndex of [0, 1]) await tool(page, 'fx_set_param', { ...params, pluginIndex: slot, paramIndex, value: 0 });
+      expect(await level(), 'both its levels down: silence').toBeLessThan(-90);
+      await press(chips(place, kind), 'toggle');
+      await expect(chips(place, kind)).toHaveAttribute('title', /bypassed/);
+      expect(await level(), 'bypassed: the plain tone').toBeCloseTo(plain, 0);
+      await press(chips(place, kind), 'toggle');
+      await expect(chips(place, kind)).not.toHaveAttribute('title', /bypassed/);
+      expect(await level(), 'back on').toBeLessThan(-90);
+
+      // A second one comes behind it; dragged onto the first, it is in front.
+      await add(place, kind);
+      await expect.poll(levels).toEqual([[0, 0], [0, 1]]);
+      await chips(place, kind).nth(1).dragTo(chips(place, kind).nth(0));
+      await expect.poll(levels, 'moved').toEqual([[0, 1], [0, 0]]);
+
+      await play(page);
+      await reopen(page, sceneId);
+      await open();
+      await expect(chips(place, kind)).toHaveCount(2);
+      expect(await levels(), 'saved in this order').toEqual([[0, 1], [0, 0]]);
+      await play(page);
+      expect(await level(), 'the second one is silent').toBeLessThan(-90);
+
+      await press(chips(place, kind).nth(1), 'remove');
+      await expect(chips(place, kind)).toHaveCount(1);
+      expect(await level(), 'the silent one is gone').toBeGreaterThan(plain - 6);
+      await page.getByTitle(/^Undo/).first().click();
+      await expect(chips(place, kind), 'Undo brings it back').toHaveCount(2);
+      expect(await levels()).toEqual([[0, 1], [0, 0]]);
+      expect(await level(), 'and it is silent again').toBeLessThan(-90);
+    });
+  }
+
+  test('effects on the Master are for listening only: added, bypassed, moved and removed with the mouse, kept for the next start, and not in the render', async ({ page }, info) => {
+    const { sceneId } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+    const drawer = page.getByTestId('master-fx-drawer');
+    const open = async (page: Page): Promise<void> => {
+      await page.getByTestId('master-fx-toggle').click();
+      await expect(drawer).toBeVisible();
+    };
+    const rendered = async (): Promise<number> => {
+      const { audio } = await tool(page, 'sas_render_preview', { sceneId, refresh: true, nonce: Math.random() });
+      return readWav(fileURLToPath((audio as { url: string }).url)).left.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    };
+    await open(page);
+    await expect(chips(drawer, 'master')).toHaveCount(0);
+    const before = await rendered();
+    expect(before, 'the tone is in the render').toBeGreaterThan(0.01);
+    await add(drawer, 'master');
+    await add(drawer, 'master');
+    await press(chips(drawer, 'master').nth(1), 'bypass');
+    await expect(chips(drawer, 'master').nth(1)).toHaveAttribute('title', /bypassed/);
+    await chips(drawer, 'master').nth(1).dragTo(chips(drawer, 'master').nth(0));
+    await expect(chips(drawer, 'master').nth(0), 'moved to the front').toHaveAttribute('title', /bypassed/);
+    await expect(chips(drawer, 'master').nth(1)).not.toHaveAttribute('title', /bypassed/);
+    expect(await rendered(), 'the render is as it was').toBeCloseTo(before, 3);
+    await play(page);
+    expect((await heard(page)).level, 'it plays through them').toBeGreaterThan(-40);
+
+    // They belong to this computer, not to the song: another song has them too.
+    await compose(page, (name) => info.outputPath(name), []);
+    await open(page);
+    await expect(chips(drawer, 'master')).toHaveCount(2);
+    await expect(chips(drawer, 'master').nth(0)).toHaveAttribute('title', /bypassed/);
+    for (const left of [1, 0]) {
+      await press(chips(drawer, 'master').first(), 'remove');
+      await expect(chips(drawer, 'master')).toHaveCount(left);
+    }
+    await expect(page.getByTestId('master-fx-error')).toHaveCount(0);
+  });
+});
