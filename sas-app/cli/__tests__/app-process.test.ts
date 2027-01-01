@@ -5,6 +5,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { ApiClient } from '../api-client';
+import { spawn } from 'child_process';
 import { launchOf, quitApp, startApp } from '../app-process';
 import { readDoorToken, readDoorUrl } from '../door';
 
@@ -17,6 +18,9 @@ describe('which program is started, and how', () => {
     expect(launchOf(['--no-window'], at()).args).toEqual(['--server']);
     expect(launchOf(['--no-window'], at({ platform: 'win32', execPath: 'C:\\S\\Studio.exe' }))).toMatchObject({ exe: 'C:\\S\\Studio.exe', args: ['--server'] });
     expect(launchOf(['--no-window'], at({ platform: 'linux' })).args).toEqual(['--ozone-platform=headless', '--server']);
+    // Its program's folder goes when the command ends, and the name `sas` would start the command again.
+    expect(launchOf([], at({ platform: 'linux', execPath: '/tmp/.mount_x/studio', env: { HOME: '/h', APPIMAGE: '/h/S.AppImage', ARGV0: 'sas', ELECTRON_RUN_AS_NODE: '1' } })))
+      .toEqual({ exe: '/h/S.AppImage', args: [], env: { HOME: '/h', APPIMAGE: '/h/S.AppImage' } });
   });
   it('in the source tree Electron with the folder of the app; else the program must be named', () => {
     expect(launchOf(['--no-window'], at({ execPath: '/n/Electron.app/Contents/MacOS/Electron' })).args).toEqual([path.resolve('/x'), '--server']);
@@ -76,6 +80,17 @@ describe('a program that stands in for Studio', () => {
     expect(await quitApp(connect())).toEqual({ running: false });
     expect(() => process.kill(started.pid as number, 0)).toThrow('ESRCH');
     expect(await quitApp(connect())).toMatchObject({ running: false, message: 'Lab does not run.' });
+  }, 15_000);
+
+  (process.platform === 'linux' ? it : it.skip)('has quit when it has ended, also where nothing collects it', async () => {
+    // As in a container: the parent of the process that ends at once is a program that never asks for it.
+    const parent = spawn('sh', ['-c', 'sleep 0 & echo $!; exec sleep 20'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      const pid = await new Promise<number>((done) => parent.stdout.once('data', (d: Buffer) => done(Number(d))));
+      const client = { health: () => Promise.resolve(), quit: () => Promise.resolve({ pid }) } as unknown as ApiClient;
+      expect(await quitApp(client, 3_000)).toEqual({ running: false });
+      expect(() => process.kill(pid, 0)).not.toThrow(); // it is still listed
+    } finally { parent.kill(); }
   }, 15_000);
 
   it('says so when it ends at once, and when it does not quit', async () => {

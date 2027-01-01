@@ -1697,8 +1697,9 @@ async function prepareExit(restarting = false): Promise<boolean> {
       },
       // Flush any pending debounced save so the latest state is persisted before the engine stops.
       flushPendingSave: async (): Promise<void> => {
-        const { flushPendingProjectSave } = await import('./services/debounced-project-save');
-        await flushPendingProjectSave();
+        const { flushProjectSaveForQuit } = await import('./services/debounced-project-save');
+        const { projectBindingService } = await import('../music-engine/services/project-binding-service');
+        await flushProjectSaveForQuit(() => projectBindingService.getCurrentProject() !== null);
       },
       // D-089 phase 1: the upload process goes with the app (it also exits when its parent does).
       disposeUploader: async (): Promise<void> => {

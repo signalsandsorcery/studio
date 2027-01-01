@@ -25,6 +25,7 @@ import { projectBindingService } from '../../music-engine/services/project-bindi
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import { requireProjectAsync, requireActiveSceneAsync, findSceneBySelector, findTrackBySelector } from './lib/prerequisites';
 import { getSceneTimeSignature, dbSceneIdFromAnyId } from '../services/scene-service';
+import { coreScenes } from '../services/core-document';
 import { isCoreProjectOpen } from '../services/core-project-state';
 import { activeCoreDocument } from '../services/core-document-runtime';
 import { coreCurrentState, coreMusicalContext } from '../services/core-dto-adapter';
@@ -140,7 +141,8 @@ function inspectCoreProject(include: readonly string[]): OperationResult {
       readOnly: a.state.readOnly,
     },
   };
-  if (include.includes('scenes')) out.scenes = state.scenes;
+  // The state above has the id in place of the name.
+  if (include.includes('scenes')) out.scenes = coreScenes(a.doc.project).map(({ scene }) => ({ id: scene.id, name: scene.name }));
   if (include.includes('tracks')) out.tracks = state.tracks;
   if (include.includes('musical_context')) out.musical_context = coreMusicalContext(a.doc);
   if (include.includes('history')) out.history = [];

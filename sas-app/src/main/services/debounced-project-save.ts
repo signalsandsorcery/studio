@@ -294,6 +294,16 @@ export async function flushPendingProjectSave(): Promise<void> {
 }
 
 /**
+ * As flushPendingProjectSave, at a quit. Without an open project there is nothing that a loading plugin could spoil: then
+ * the quit does not wait for the plugins (the empty track pool's own load counts as one, for 30 s after each start).
+ * A save that was asked for is made as ever.
+ */
+export async function flushProjectSaveForQuit(projectOpen: () => boolean): Promise<void> {
+  if (!pendingEngine && !saveInFlight && !projectOpen()) return;
+  await flushPendingProjectSave();
+}
+
+/**
  * Internal: run the actual save. If a save is already in flight, mark
  * `resaveRequested` so the running save will trigger a follow-up.
  */
