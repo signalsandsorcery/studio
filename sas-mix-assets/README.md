@@ -6,7 +6,7 @@ divided in the panel: **MIDI** (top) and **Audio samples** (bottom).
 
 ## MIDI family (top section)
 
-Hits / Risers / Shots as ordinary instrument tracks (Surge XT by default —
+Hits / Risers / Shots as ordinary instrument tracks (the built-in synth by default —
 swap in any rompler/synth via the row's 🎹 drawer, or open its native editor)
 carrying one **deterministic** root note. No LLM is involved:
 
@@ -19,7 +19,7 @@ carrying one **deterministic** root note. No LLM is involved:
 The root pitch **doubles the scene's first bass note** (first `role='bass'`
 track with MIDI, earliest note, octave included) and falls back to the
 downbeat chord's root — else the key tonic — in the bass octave. The row's 🎲
-rotates the Surge preset through the same exclude-history model the audio
+rotates the synth preset through the same exclude-history model the audio
 rows use for samples (custom instruments keep their own patch — change it in
 the instrument's editor instead).
 
@@ -45,22 +45,18 @@ palette. The per-row **Lock** pins the current sound against every rotation
 path (manual shuffle, Shuffle All, scene-duplication auto-rotate), so the
 same hit repeats verbatim while you audition FX presets.
 
-## Round robin — one asset per kind at a time
+## Turns — one asset per kind at a time
 
 Members of a kind — **MIDI and audio together** (a MIDI hit and a sample hit
-are alternatives, never layered) — form one rotation pool. Exactly one
-member per kind is audible (accent-marked ●); the rest are engine-muted. The
-pointer advances one step on every transport **stop**, so successive
-playthroughs cycle the pool, and a freshly added asset takes the active slot
-so you hear it immediately. State lives in the scene-scoped `roundRobin`
-plugin_data key.
+are alternatives, never layered) — are one group of the host's alternatives
+(`host.groupTrackAlternatives`). One of them is audible (accent-marked ●);
+each time the scene goes round it is the next one's turn. The host keeps the
+turn: nothing is written to the project, so there is no Undo step for it, and
+**M** is the musician's own mute. The Arranger and the exports know the group.
 
-The mutes are **engine-only by design** — the DB `muted` column is never
-written, because the arranger push drops DB-muted layers and every variant
-must keep reaching the cloud palette (the arranger brain already places at
-most one asset of a kind at a time). Corollary: enforcement happens while
-the Mix Assets panel is open; after a fresh app start the mutes re-apply
-when the panel first mounts for the scene.
+A project from before this has the panel's own mutes and a `roundRobin` key in
+its scene data: when such a scene is opened, its rows become alternatives, the
+mutes go, and so does the key.
 
 ## Arranger contract
 

@@ -900,6 +900,57 @@ fn trim_skips_a_faint_lead_in_before_the_downbeat() {
     assert!((start - 44_100).abs() <= 88, "downbeat {start}");
 }
 
+/// A hum has no attack, and where it stops dead the detector sees an onset. That end is not the
+/// downbeat: the cut would be a loop of silence. Cut off by the file's end, or before it.
+#[test]
+fn trim_of_a_hum_is_the_hum_and_not_the_silence_after_it() {
+    let rate = 48_000u32;
+    let hum = |from: f64, to: f64| -> Vec<f32> {
+        (0..30 * rate)
+            .map(|i| f64::from(i) / f64::from(rate))
+            .map(|t| {
+                let on = t >= from && t < to;
+                let x = 0.1 * (2.0 * std::f64::consts::PI * 480.0 * t).sin();
+                if on {
+                    x as f32
+                } else {
+                    0.0
+                }
+            })
+            .collect()
+    };
+    for (name, from, to, want) in [
+        ("whole", 0.0, 30.0, 0),
+        ("stops-early", 0.0, 25.0, 0),
+        ("starts-late", 2.0, 25.0, 96_000),
+    ] {
+        let p = write_f32(&format!("trim-hum-{name}.wav"), rate, &[hum(from, to)]);
+        let o = out_path(&format!("trim-hum-{name}-out.wav"));
+        let (_, v) = ok(&[
+            "trim",
+            "--input",
+            s(&p),
+            "--output",
+            s(&o),
+            "--bpm",
+            "120",
+            "--bars",
+            "4",
+            "--meter",
+            "4",
+        ]);
+        let start = v["input_start_sample"].as_i64().unwrap();
+        assert!((start - want).abs() <= 1024, "{name}: {start}");
+        let (_, out) = read_wav(&o);
+        let quiet = out
+            .chunks(4800)
+            .skip(1)
+            .filter(|w| w.iter().all(|x| x.abs() < 0.05))
+            .count();
+        assert_eq!(quiet, 0, "{name}: tenths of a second without the hum");
+    }
+}
+
 #[test]
 fn trim_range_value_guards() {
     let p = some_wav();

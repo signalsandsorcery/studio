@@ -432,8 +432,8 @@ describe('StemsPanel - STEMS button', () => {
   });
 });
 
-describe('StemsPanel - generated track is muted by default', () => {
-  it('mutes a newly generated audio track (matches the synth generator)', async () => {
+describe('StemsPanel - a generated track is heard at once', () => {
+  it('does not mute a newly generated audio track, like every other panel', async () => {
     const setTrackMuteMock = fn().mockResolvedValue(undefined);
     const host = makeMockHost({
       // Seed the track's description so handleGenerate doesn't early-return.
@@ -473,10 +473,8 @@ describe('StemsPanel - generated track is muted by default', () => {
       fireEvent.keyDown(screen.getByTestId('audio-description-input'), { key: 'Enter' });
     });
 
-    // The freshly generated track is muted by default, like the synth generator.
-    await waitFor(() => {
-      expect(setTrackMuteMock).toHaveBeenCalledWith('track-1', true);
-    });
+    await waitFor(() => expect(host.showToast).toHaveBeenCalledWith('success', 'Audio generated'));
+    expect(setTrackMuteMock).not.toHaveBeenCalled();
   });
 });
 
