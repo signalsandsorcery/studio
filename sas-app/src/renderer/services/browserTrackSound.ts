@@ -290,9 +290,18 @@ export class BrowserTrackSound {
 
   /** The track as it is before a call that gives it a new sound, for `recordChange`. Not for a panel's replay. */
   beforeChange(pluginId: string, method: string, args: readonly unknown[]): BrowserPluginTrack | undefined {
-    if (!SOUND_WRITES.has(method) || (isRecord(args[1]) && args[1].restore === true)) return undefined;
+    const isPresetMetaWrite =
+      method === 'updateTrack' &&
+      isRecord(args[1]) &&
+      Object.keys(args[1]).length === 1 &&
+      isRecord(args[1].meta) &&
+      Object.keys(args[1].meta).length === 1 &&
+      typeof args[1].meta.presetId === 'string';
+    if ((!SOUND_WRITES.has(method) && !isPresetMetaWrite) || (isRecord(args[1]) && args[1].restore === true)) return undefined;
     const track = this.track(args[0]);
-    return track?.pluginId === pluginId ? track : undefined;
+    return track?.pluginId === pluginId
+      ? { ...track, meta: track.meta ? { ...track.meta } : undefined }
+      : undefined;
   }
 
   /** A new sound is one Undo step, as on Desktop. The sound that was already playing is none. */
