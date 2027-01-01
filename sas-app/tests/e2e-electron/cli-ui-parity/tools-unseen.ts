@@ -107,7 +107,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'project_save', 'project_switch', 'project_verify_backup', 'sas_project_notes_write',
   ]],
   ['library-tools', 'a folder of ${kind} becomes a library by tools, a track plays from it, and it is backed up, removed and brought back', [
-    'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample', 'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'user_sample_backup', 'user_sample_import', 'user_sample_remove', 'user_sample_restore', 'user_sample_scan',
+    'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample', 'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'user_sample_backup', 'user_sample_import', 'user_sample_purge_removed', 'user_sample_put_back', 'user_sample_remove', 'user_sample_restore', 'user_sample_scan',
   ]],
   ['library-tools', 'of a folder of loops, those at a tempo come into the project; one that is used stays, and one that is not used can go', [
     'import_samples_by_criteria', 'remove_project_sample', 'scan_audio_directory',
@@ -145,7 +145,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['everyday-tools', 'an audio track says where its sound lies, is deleted by a tool, and Undo brings it back', ['audio_track_delete', 'track_audio_cues']],
   ['everyday-tools', 'the test tone is heard at the level asked for, and stops', ['audio_test_tone']],
   ['everyday-tools', 'the input\'s clip light stays on after an overload until a tool clears it', ['recording_clear_input_clip_indicator']],
-  ['everyday-tools', 'the drum pack that came with Studio is put aside, not deleted', ['user_sample_disable_factory']],
+  ['everyday-tools', 'the drum pack that came with Studio is put aside, not deleted, and comes back', ['user_sample_disable_factory', 'user_sample_enable_factory']],
   ['everyday-tools', 'the chat of a project is exported, also after a reopen, and another project has its own', ['pi_ai_export_conversation']],
   ['everyday-tools', 'the words of a section choose the take that is heard there', ['lyrics_pin_takes']],
   ['hosted-tools', 'a sound chosen by name is the plug-in\'s own, comes back when it is chosen again, and a shuffle takes another; heard and saved', ['dsl_set_preset', 'dsl_shuffle_preset']],

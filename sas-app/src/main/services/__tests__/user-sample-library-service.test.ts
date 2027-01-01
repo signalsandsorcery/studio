@@ -113,6 +113,65 @@ describe('listPacks + removePack', () => {
   });
 });
 
+describe('a removed pack', () => {
+  const ID = 'user-drums-alpha';
+  const remove = async () => (await UserSampleLibraryService.removePack(ID)).movedTo as string;
+
+  it('is set aside with every file, out of the library, and comes back where it was', async () => {
+    const root = seedPack('drums', 'alpha', ID);
+    const files = fs.readdirSync(root, { recursive: true });
+    const movedTo = await remove();
+    expect(path.dirname(movedTo)).toBe(path.join(tmpUserData, 'user-samples', 'drums', '.removed'));
+    expect(fs.readdirSync(movedTo, { recursive: true })).toEqual(files);
+    expect(await UserSampleLibraryService.getPackRoots('drums')).toEqual([]);
+    expect(await UserSampleLibraryService.listRemoved()).toMatchObject([{ packId: ID, rootPath: movedTo }]);
+
+    expect(await UserSampleLibraryService.putBack(ID)).toMatchObject({ success: true });
+    expect(await UserSampleLibraryService.getPackRoots('drums')).toEqual([root]);
+    expect(fs.readdirSync(root, { recursive: true })).toEqual(files);
+    expect(await UserSampleLibraryService.listRemoved()).toEqual([]);
+    expect(await UserSampleLibraryService.putBack(ID)).toMatchObject({ success: false });
+  });
+
+  it('never overwrites another: two with one name both stay, and none is put over an imported one', async () => {
+    seedPack('drums', 'alpha', ID);
+    const first = await remove();
+    const root = seedPack('drums', 'alpha', ID);
+    expect(await UserSampleLibraryService.putBack(ID)).toMatchObject({ success: false, error: expect.stringContaining('imported again') });
+    expect(fs.existsSync(root) && fs.existsSync(first)).toBe(true);
+    const second = await remove();
+    expect((await UserSampleLibraryService.listRemoved()).map((p) => p.rootPath)).toEqual([second, first]);
+  });
+
+  it('is deleted for good only by the purge, counted from the day it was removed', async () => {
+    const old = seedPack('drums', 'alpha', ID);
+    // Old files, removed today
+    fs.utimesSync(old, new Date(0), new Date(0));
+    const movedTo = await remove();
+    const kept = seedPack('drums', 'beta', 'user-drums-beta');
+    expect(await UserSampleLibraryService.purgeRemoved(30)).toEqual({ purged: 0, failed: [] });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * 86_400_000);
+    try {
+      expect(await UserSampleLibraryService.purgeRemoved(30)).toEqual({ purged: 1, failed: [] });
+    } finally {
+      now.mockRestore();
+    }
+    expect(fs.existsSync(movedTo)).toBe(false);
+    expect(fs.existsSync(kept)).toBe(true);
+  });
+
+  it('is in no backup', async () => {
+    seedPack('drums', 'alpha', ID);
+    await remove();
+    seedPack('drums', 'beta', 'user-drums-beta');
+    const zip = path.join(tmpUserData, 'backup.zip');
+    expect(await UserSampleLibraryService.backupToZip(zip)).toMatchObject({ success: true });
+    const bytes = fs.readFileSync(zip).toString('latin1');
+    expect(bytes).toContain('drums/beta/_import-manifest.json');
+    expect(bytes).not.toContain('.removed');
+  });
+});
+
 describe('bumpPackVersion', () => {
   it('increments the marker version (cache-busts the resolver)', async () => {
     const root = seedPack('instruments', 'inst', 'user-instruments-inst');

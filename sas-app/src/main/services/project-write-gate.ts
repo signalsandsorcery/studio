@@ -75,7 +75,10 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
   'user-samples:commit',
   'user-samples:restore',
   'user-samples:remove-pack',
+  'user-samples:put-back',
+  'user-samples:purge-removed',
   'user-samples:disable-factory-pack',
+  'user-samples:enable-factory-pack',
   'audio:exportScene',
   // The bundle for Ableton Live: files in Live's folder for its extension, made from the open document
   'ableton:exportScene',

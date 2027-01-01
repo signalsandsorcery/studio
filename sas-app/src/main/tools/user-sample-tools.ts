@@ -345,7 +345,7 @@ export const user_sample_list: ToolDefinition = {
 WHEN TO USE: "what packs have I imported?", before user_sample_usage / user_sample_remove, or to confirm an import landed.
 WHEN NOT TO USE: For the shared loop/sample library, use search_samples. For stock/factory pack status, use pack_get_status.
 INPUTS: kind="drums"|"instruments"|"loops" (optional — omit for all).
-OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, fileCount, totalBytes}], count } }.`,
+OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, fileCount, totalBytes}], count, removed: [the same, and removedAt] } }. "removed" are packs that were removed and can be put back with user_sample_put_back.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -371,7 +371,7 @@ OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, 
         success: true,
         action,
         message: `Found ${packs.length} imported pack(s)${kind ? ` (${kind})` : ''}`,
-        changes: { packs, count: packs.length },
+        changes: { packs, count: packs.length, removed: (await UserSampleLibraryService.listRemoved()).filter((p) => !kind || p.kind === kind) },
       };
     } catch (err) {
       return {
@@ -461,18 +461,19 @@ export const user_sample_remove: ToolDefinition = {
   name: 'user_sample_remove',
   scope: 'project',
   deferLoading: true,
+  // It can be put back, but an agent still asks first
   irreversible: true,
   emits: ['pack:removed'],
   cli: {
     command: 'user-samples remove',
     examples: ['sas run user_sample_remove -p packId=user-drums-my-pack'],
   },
-  description: `Delete an imported user sample pack from disk (whole-pack granularity). IRREVERSIBLE — the pack folder is removed. Projects keep their own copy of every sound they use, so no track falls silent; the pack's sounds can no longer be picked.
+  description: `Remove an imported user sample pack (whole-pack granularity). Its folder is set aside, not deleted: user_sample_put_back brings it back, and user_sample_purge_removed deletes it for good. Projects keep their own copy of every sound they use, so no track falls silent; the pack's sounds can no longer be picked.
 
-WHEN TO USE: The user asks to delete one of their imported packs, after they confirmed it.
+WHEN TO USE: The user asks to remove one of their imported packs, after they confirmed it.
 WHEN NOT TO USE: To silence the stock/factory content, use user_sample_disable_factory. To remove a single sample, v1 only supports whole packs.
 INPUTS: packId (required — from user_sample_list).
-OUTPUTS: success → { changes: { packId, removed: true } } and a pack:removed event. Unknown packId → failure listing the fix.`,
+OUTPUTS: success → { changes: { packId, removed: true, movedTo } } and a pack:removed event. Unknown packId → failure listing the fix.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -514,14 +515,20 @@ OUTPUTS: success → { changes: { packId, removed: true } } and a pack:removed e
       return {
         success: true,
         action,
-        message: `Removed imported pack ${packId}`,
-        changes: { packId, removed: true },
+        message: `Removed imported pack ${packId}. It is kept aside until the removed packs are deleted for good`,
+        changes: { packId, removed: true, movedTo: result.movedTo },
         events: [makeDomainEvent('pack:removed', { packId })],
         nextSteps: [
           {
             description: 'Confirm the remaining imported packs',
             cli: 'sas run user_sample_list',
             mcp: { tool: 'user_sample_list', args: {} },
+            priority: 'secondary',
+          },
+          {
+            description: 'Put it back',
+            cli: `sas run user_sample_put_back -p packId=${packId}`,
+            mcp: { tool: 'user_sample_put_back', args: { packId } },
             priority: 'secondary',
           },
         ],
@@ -756,7 +763,7 @@ export const user_sample_disable_factory: ToolDefinition = {
     command: 'user-samples disable-factory',
     examples: ['sas run user_sample_disable_factory -p kind=drums'],
   },
-  description: `Disable the stock/factory sample pack for a kind by renaming its install dir to a "-backup" sibling, so ONLY the user's imported packs resolve. Takes effect after an app restart. Treated as IRREVERSIBLE from the agent surface — there is no re-enable tool (recovering means manually renaming the backup folder back, or re-downloading the pack). WARNING: any project that references stock samples will go silent for those tracks.
+  description: `Disable the stock/factory sample pack for a kind by renaming its install dir to a "-backup" sibling, so ONLY the user's imported packs resolve. Takes effect after an app restart. user_sample_enable_factory undoes it. WARNING: any project that references stock samples will go silent for those tracks.
 
 WHEN TO USE: The user explicitly wants a "my samples only" setup after importing their own packs.
 WHEN NOT TO USE: To remove one of the USER's packs, use user_sample_remove.
@@ -814,13 +821,152 @@ OUTPUTS: success → { changes: { packId, movedTo?, alreadyDisabled? } } and a p
   },
 };
 
+export const user_sample_enable_factory: ToolDefinition = {
+  name: 'user_sample_enable_factory',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['pack:installed'],
+  cli: {
+    command: 'user-samples enable-factory',
+    examples: ['sas run user_sample_enable_factory -p kind=drums'],
+  },
+  description: `Bring back the stock/factory sample pack for a kind that user_sample_disable_factory set aside. Takes effect after an app restart. Refused, with nothing moved, when the pack was downloaded again since.
+
+WHEN TO USE: The user wants the factory drums or instruments back after a "my samples only" setup.
+WHEN NOT TO USE: To install a pack that is not on this machine, use pack_download.
+INPUTS: kind="drums"|"instruments" (required).
+OUTPUTS: success → { changes: { packId, restoredFrom?, nothingToRestore? } } and, when it came back, a pack:installed event.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      kind: {
+        type: 'string',
+        enum: Object.keys(FACTORY_PACK_OF),
+        description: 'Which factory pack to bring back: "drums" or "instruments".',
+      },
+    },
+    required: ['kind'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_enable_factory';
+    if (!isUserSampleKind(params.kind)) return invalidKind(action, params.kind);
+    const kind = params.kind;
+    const packId = FACTORY_PACK_OF[kind];
+    if (!packId) return invalidKind(action, kind, Object.keys(FACTORY_PACK_OF));
+    try {
+      const { PackDownloadService } = await import('../services/pack-download-service');
+      const { success, restoredFrom, nothingToRestore, error } = await PackDownloadService.enableStockPack(packId);
+      if (!success) {
+        return { success: false, action, message: `The factory ${kind} pack was not brought back: ${error ?? 'unknown error'}`, error: error ?? 'enable failed' };
+      }
+      return {
+        success: true,
+        action,
+        message: nothingToRestore
+          ? `No factory ${kind} pack is set aside`
+          : `The factory ${kind} pack is back; restart the app for it to take effect`,
+        changes: { packId, ...(restoredFrom ? { restoredFrom } : {}), ...(nothingToRestore ? { nothingToRestore } : {}) },
+        events: nothingToRestore ? [] : [makeDomainEvent('pack:installed', { packId })],
+      };
+    } catch (err) {
+      return { success: false, action, message: `The factory ${kind} pack was not brought back`, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+};
+
+export const user_sample_put_back: ToolDefinition = {
+  name: 'user_sample_put_back',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['pack:installed'],
+  cli: {
+    command: 'user-samples put-back',
+    examples: ['sas run user_sample_put_back -p packId=user-drums-my-pack'],
+  },
+  description: `Put an imported pack that user_sample_remove set aside back into the library. Its sounds can be picked again at once. Refused when the same pack was imported again since.
+
+WHEN TO USE: The user removed a pack by mistake, or wants it back.
+WHEN NOT TO USE: For a backup zip, use user_sample_restore.
+INPUTS: packId (required — from "removed" of user_sample_list).
+OUTPUTS: success → { changes: { packId } } and a pack:installed event.`,
+  inputSchema: {
+    type: 'object',
+    properties: { packId: { type: 'string', description: 'Id of a removed pack (from user_sample_list).' } },
+    required: ['packId'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_put_back';
+    const packId = typeof params.packId === 'string' ? params.packId : '';
+    const suggestion = 'Call user_sample_list and pass the packId of one of its removed packs.';
+    if (!packId) return { success: false, action, message: 'user_sample_put_back requires a packId', error: 'missing_packId', suggestion };
+    try {
+      const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+      const { success, displayName, error = 'put back failed' } = await UserSampleLibraryService.putBack(packId);
+      if (!success) return { success: false, action, message: error, error, suggestion };
+      return {
+        success: true,
+        action,
+        message: `${displayName ?? packId} is back in the library`,
+        changes: { packId },
+        events: [makeDomainEvent('pack:installed', { packId })],
+      };
+    } catch (err) {
+      return { success: false, action, message: `Pack ${packId} was not put back`, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+};
+
+export const user_sample_purge_removed: ToolDefinition = {
+  name: 'user_sample_purge_removed',
+  scope: 'project',
+  deferLoading: true,
+  irreversible: true,
+  cli: {
+    command: 'user-samples purge-removed',
+    examples: ['sas run user_sample_purge_removed', 'sas run user_sample_purge_removed -p olderThanDays=30'],
+  },
+  description: `Delete the packs that user_sample_remove set aside for good, which frees their disk space. IRREVERSIBLE. Never touches a pack that is in the library.
+
+WHEN TO USE: Only when the user asks to free the space of packs they removed.
+WHEN NOT TO USE: To remove a pack from the library, use user_sample_remove.
+INPUTS: olderThanDays (optional): only those removed at least so many days ago. Without it, all of them.
+OUTPUTS: { changes: { purged: number, failed: [{ name, error }] } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: { olderThanDays: { type: 'number', minimum: 0, description: 'Keep the packs removed fewer days ago than this.' } },
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_purge_removed';
+    const days = params.olderThanDays ?? 0;
+    if (typeof days !== 'number' || !Number.isFinite(days) || days < 0) {
+      return { success: false, action, message: 'olderThanDays must be a number of days, 0 or more', error: 'invalid_olderThanDays' };
+    }
+    try {
+      const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+      const { purged, failed } = await UserSampleLibraryService.purgeRemoved(days);
+      return {
+        success: failed.length === 0,
+        action,
+        message: `Deleted ${purged} removed pack${purged === 1 ? '' : 's'} for good${failed.length ? `; ${failed.length} could not be deleted` : ''}`,
+        changes: { purged, failed },
+        ...(failed.length ? { error: 'purge_incomplete' } : {}),
+      };
+    } catch (err) {
+      return { success: false, action, message: 'The removed packs were not deleted', error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+};
+
 export const userSampleTools: ToolDefinition[] = [
   user_sample_scan,
   user_sample_import,
   user_sample_list,
   user_sample_usage,
   user_sample_remove,
+  user_sample_put_back,
+  user_sample_purge_removed,
   user_sample_disable_factory,
+  user_sample_enable_factory,
   user_sample_backup,
   user_sample_restore,
 ];

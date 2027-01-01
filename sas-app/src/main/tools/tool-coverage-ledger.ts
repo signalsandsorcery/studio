@@ -188,6 +188,15 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     tools: ['user_sample_remove'],
     kind: 'mutating',
   },
+  'user-samples:put-back': {
+    tools: ['user_sample_put_back'],
+    kind: 'mutating',
+  },
+  'user-samples:purge-removed': {
+    tools: ['user_sample_purge_removed'],
+    kind: 'read',
+    note: 'deletes packs that were removed before; no library and no project changes',
+  },
   'user-samples:check-usage': {
     tools: ['user_sample_usage'],
     kind: 'read',
@@ -197,6 +206,10 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     tools: ['user_sample_disable_factory'],
     kind: 'mutating',
     note: 'renames the stock drums/ pack dir → drums-backup so only user packs resolve',
+  },
+  'user-samples:enable-factory-pack': {
+    tools: ['user_sample_enable_factory'],
+    kind: 'mutating',
   },
   // Tier-B flip (2026-07-26): the save/open dialogs stay in the IPC handlers;
   // the explicit-path capability is the tool (same pattern as project:open).

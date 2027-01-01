@@ -26,10 +26,15 @@ jest.mock('../../services/user-sample-import-service', () => ({
 
 const mockListPacks = jest.fn<any>();
 const mockRemovePack = jest.fn<any>();
+const mockPutBack = jest.fn<any>();
+const mockPurge = jest.fn<any>();
 jest.mock('../../services/user-sample-library-service', () => ({
   UserSampleLibraryService: {
     listPacks: (...args: unknown[]) => mockListPacks(...args),
     removePack: (...args: unknown[]) => mockRemovePack(...args),
+    listRemoved: async () => [{ packId: 'gone', kind: 'loops' }],
+    putBack: (...args: unknown[]) => mockPutBack(...args),
+    purgeRemoved: (...args: unknown[]) => mockPurge(...args),
   },
 }));
 
@@ -41,9 +46,11 @@ jest.mock('../../services/user-sample-usage-service', () => ({
 }));
 
 const mockDisableStockPack = jest.fn<any>();
+const mockEnableStockPack = jest.fn<any>();
 jest.mock('../../services/pack-download-service', () => ({
   PackDownloadService: {
     disableStockPack: (...args: unknown[]) => mockDisableStockPack(...args),
+    enableStockPack: (...args: unknown[]) => mockEnableStockPack(...args),
   },
 }));
 
@@ -55,6 +62,9 @@ import {
   user_sample_usage,
   user_sample_remove,
   user_sample_disable_factory,
+  user_sample_enable_factory,
+  user_sample_purge_removed,
+  user_sample_put_back,
   userSampleTools,
 } from '../user-sample-tools';
 
@@ -117,7 +127,10 @@ describe('registration metadata', () => {
       'user_sample_list',
       'user_sample_usage',
       'user_sample_remove',
+      'user_sample_put_back',
+      'user_sample_purge_removed',
       'user_sample_disable_factory',
+      'user_sample_enable_factory',
       'user_sample_backup',
       'user_sample_restore',
     ]);
@@ -325,8 +338,41 @@ describe('user_sample_remove', () => {
   });
 
   it('tells the agent that a removal is final and that no project loses a sound by it', () => {
-    expect(user_sample_remove.description).toMatch(/IRREVERSIBLE.*Projects keep their own copy/);
+    expect(user_sample_remove.description).toMatch(/set aside, not deleted.*Projects keep their own copy/);
   });
+});
+
+describe('what was removed', () => {
+  it('is listed by kind, and is put back by its id', async () => {
+    expect((await user_sample_list.handler({ kind: 'loops' })).changes).toMatchObject({ removed: [{ packId: 'gone' }] });
+    expect((await user_sample_list.handler({ kind: 'drums' })).changes).toMatchObject({ removed: [] });
+    mockPutBack.mockResolvedValueOnce({ success: true, displayName: 'Gone' });
+    expect(await user_sample_put_back.handler({ packId: 'gone' })).toMatchObject({
+      success: true, events: [{ type: 'pack:installed', payload: { packId: 'gone' } }],
+    });
+    mockPutBack.mockResolvedValueOnce({ success: false, error: 'No removed pack with id x' });
+    expect(await user_sample_put_back.handler({ packId: 'x' })).toMatchObject({ success: false, suggestion: expect.stringContaining('user_sample_list') });
+  });
+
+  it('is deleted for good only when asked, with a real number of days', async () => {
+    expect(user_sample_purge_removed.irreversible).toBe(true);
+    for (const olderThanDays of ['7', -1, NaN]) expect(await user_sample_purge_removed.handler({ olderThanDays })).toMatchObject({ success: false });
+    expect(mockPurge).not.toHaveBeenCalled();
+    mockPurge.mockResolvedValueOnce({ purged: 1, failed: [{ name: 'a~1', error: 'busy' }] });
+    expect(await user_sample_purge_removed.handler({ olderThanDays: 7 })).toMatchObject({ success: false, changes: { purged: 1 } });
+    expect(mockPurge).toHaveBeenCalledWith(7);
+  });
+});
+
+it('user_sample_enable_factory brings back what was set aside, and says when nothing was', async () => {
+  mockEnableStockPack.mockResolvedValueOnce({ success: true, restoredFrom: '/p/drums-backup' });
+  expect(await user_sample_enable_factory.handler({ kind: 'drums' })).toMatchObject({
+    success: true, message: expect.stringContaining('restart'), events: [{ type: 'pack:installed', payload: { packId: 'sas-drum-pack' } }],
+  });
+  expect(mockEnableStockPack).toHaveBeenCalledWith('sas-drum-pack');
+  mockEnableStockPack.mockResolvedValueOnce({ success: true, nothingToRestore: true });
+  expect((await user_sample_enable_factory.handler({ kind: 'instruments' })).events).toEqual([]);
+  expect(await user_sample_enable_factory.handler({ kind: 'loops' })).toMatchObject({ success: false });
 });
 
 describe('user_sample_disable_factory', () => {

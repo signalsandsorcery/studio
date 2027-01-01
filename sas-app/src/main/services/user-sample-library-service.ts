@@ -50,12 +50,16 @@ import {
 import type {
   UserImportManifest,
   UserPackVersionMarker,
+  RemovedUserPack,
   UserSamplePackSummary,
 } from '../../shared/types/user-samples.types';
 
 const VERSION_MARKER_NAME = '_pack-version.json';
 const IMPORT_MANIFEST_NAME = '_import-manifest.json';
 const PROGRESS_CHANNEL = 'pack:progress';
+
+/** In each kind's folder: the packs that were removed, each as `<its folder>~<the time in ms>`. */
+const REMOVED_DIR_NAME = '.removed';
 
 export class UserSampleLibraryService {
   /** Root for ALL user-imported packs. Sibling of sample-packs/ and samples/. */
@@ -163,28 +167,33 @@ export class UserSampleLibraryService {
     const summaries: UserSamplePackSummary[] = [];
     for (const k of kinds) {
       for (const rootPath of await this.getPackRoots(k)) {
-        const manifest = await this.readImportManifest(rootPath);
-        if (!manifest) {
-          // Marker without manifest = corrupt/hand-made pack. Resolvers still
-          // read it (by design), but it can't be listed or managed.
-          console.warn(`[UserSampleLibrary] Pack at ${rootPath} has no readable ${IMPORT_MANIFEST_NAME}`);
-          continue;
-        }
-        summaries.push({
-          packId: manifest.packId,
-          kind: k,
-          displayName: manifest.displayName,
-          slug: manifest.slug,
-          rootPath,
-          createdAt: manifest.createdAt,
-          updatedAt: manifest.updatedAt,
-          fileCount: manifest.stats.fileCount,
-          totalBytes: manifest.stats.totalBytes,
-          sourcePath: manifest.sourcePath,
-        });
+        const summary = await this.summarize(k, rootPath);
+        if (summary) summaries.push(summary);
       }
     }
     return summaries;
+  }
+
+  private static async summarize(kind: UserSampleKind, rootPath: string): Promise<UserSamplePackSummary | null> {
+    const manifest = await this.readImportManifest(rootPath);
+    if (!manifest) {
+      // Marker without manifest = corrupt/hand-made pack. Resolvers still
+      // read it (by design), but it can't be listed or managed.
+      console.warn(`[UserSampleLibrary] Pack at ${rootPath} has no readable ${IMPORT_MANIFEST_NAME}`);
+      return null;
+    }
+    return {
+      packId: manifest.packId,
+      kind,
+      displayName: manifest.displayName,
+      slug: manifest.slug,
+      rootPath,
+      createdAt: manifest.createdAt,
+      updatedAt: manifest.updatedAt,
+      fileCount: manifest.stats.fileCount,
+      totalBytes: manifest.stats.totalBytes,
+      sourcePath: manifest.sourcePath,
+    };
   }
 
   /**
@@ -212,10 +221,11 @@ export class UserSampleLibraryService {
   }
 
   /**
-   * Delete an imported pack (whole-pack granularity in v1). Caller is
+   * Remove an imported pack (whole-pack granularity in v1): its folder moves into its kind's `.removed/`, which no
+   * panel and no backup looks into, and waits there for `putBack` or `purgeRemoved`. Caller is
    * responsible for having run the usage check / confirmation UX first.
    */
-  static async removePack(packId: string): Promise<{ success: boolean; error?: string }> {
+  static async removePack(packId: string): Promise<{ success: boolean; movedTo?: string; error?: string }> {
     const packs = await this.listPacks();
     const pack = packs.find((p) => p.packId === packId);
     if (!pack) {
@@ -223,14 +233,80 @@ export class UserSampleLibraryService {
     }
     try {
       if (pack.kind === 'loops') (await import('./loop-library')).cancelLibraryKeyAnalysis(packId);
-      // Retried: Windows refuses to delete samples the engine still holds
+      const aside = path.join(this.getKindRoot(pack.kind), REMOVED_DIR_NAME);
+      await fs.promises.mkdir(aside, { recursive: true });
+      // The time is in the name: a move leaves the folder's own times as they were.
+      let at = Date.now();
+      const named = (): string => path.join(aside, `${path.basename(pack.rootPath)}~${at}`);
+      while (fsSync.existsSync(named())) at++;
+      const movedTo = named();
+      // Retried: Windows refuses to move samples the engine still holds
       // open (EBUSY/EPERM) — transient once playback lets go.
-      await retryOnBusy(() => fs.promises.rm(pack.rootPath, { recursive: true, force: true }));
+      await retryOnBusy(() => fs.promises.rename(pack.rootPath, movedTo));
       this.broadcastChanged(pack.kind, `Removed ${pack.displayName}`);
-      return { success: true };
+      return { success: true, movedTo };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /** The packs that were removed and can still be put back, the newest first. */
+  static async listRemoved(): Promise<RemovedUserPack[]> {
+    const removed: RemovedUserPack[] = [];
+    for (const { kind, rootPath, at } of await this.removedFolders()) {
+      const summary = await this.summarize(kind, rootPath);
+      if (summary) removed.push({ ...summary, removedAt: new Date(at).toISOString() });
+    }
+    return removed;
+  }
+
+  private static async removedFolders(): Promise<Array<{ kind: UserSampleKind; rootPath: string; at: number }>> {
+    const folders: Array<{ kind: UserSampleKind; rootPath: string; at: number }> = [];
+    for (const kind of USER_SAMPLE_KINDS) {
+      const aside = path.join(this.getKindRoot(kind), REMOVED_DIR_NAME);
+      const entries = await fs.promises.readdir(aside, { withFileTypes: true }).catch(() => [] as fsSync.Dirent[]);
+      for (const entry of entries) {
+        const at = /~(\d+)$/.exec(entry.name);
+        if (entry.isDirectory() && at) folders.push({ kind, rootPath: path.join(aside, entry.name), at: Number(at[1]) });
+      }
+    }
+    return folders.sort((a, b) => b.at - a.at);
+  }
+
+  /** Puts a removed pack back where it was. Of several with this id, the one removed last. */
+  static async putBack(packId: string): Promise<{ success: boolean; displayName?: string; error?: string }> {
+    const pack = (await this.listRemoved()).find((p) => p.packId === packId);
+    if (!pack) return { success: false, error: `No removed pack with id ${packId}` };
+    const home = path.join(this.getKindRoot(pack.kind), path.basename(pack.rootPath).replace(/~\d+$/, ''));
+    if (fsSync.existsSync(home) || (await this.listPacks()).some((p) => p.packId === packId)) {
+      return { success: false, error: `${pack.displayName} was imported again since. Remove that one first, then put this one back.` };
+    }
+    try {
+      await retryOnBusy(() => fs.promises.rename(pack.rootPath, home));
+      this.broadcastChanged(pack.kind, `Put back ${pack.displayName}`);
+      return { success: true, displayName: pack.displayName };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Deletes removed packs for good: all of them, or those removed at least `olderThanDays` ago. It is the only thing
+   * that deletes a pack's sounds, and it never looks outside `.removed/`.
+   */
+  static async purgeRemoved(olderThanDays = 0): Promise<{ purged: number; failed: Array<{ name: string; error: string }> }> {
+    const failed: Array<{ name: string; error: string }> = [];
+    let purged = 0;
+    for (const { rootPath, at } of await this.removedFolders()) {
+      if (Date.now() - at < olderThanDays * 86_400_000) continue;
+      try {
+        await retryOnBusy(() => fs.promises.rm(rootPath, { recursive: true, force: true }));
+        purged++;
+      } catch (err) {
+        failed.push({ name: path.basename(rootPath), error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return { purged, failed };
   }
 
   /**
@@ -312,7 +388,8 @@ export class UserSampleLibraryService {
       output.on('close', () => resolve({ success: true, bytes: archive.pointer() }));
       archive.on('error', (err: Error) => resolve({ success: false, error: err.message }));
       archive.pipe(output);
-      archive.directory(root, false); // contents of user-samples/ at the zip root
+      // contents of user-samples/ at the zip root, without the removed packs
+      archive.directory(root, false, (entry) => (entry.name.split(/[\\/]/).includes(REMOVED_DIR_NAME) ? false : entry));
       void archive.finalize();
     });
   }

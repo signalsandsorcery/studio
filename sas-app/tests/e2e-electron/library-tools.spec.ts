@@ -80,11 +80,18 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
         expect(readFileSync(zip).subarray(0, 2).toString(), 'a zip').toBe('PK');
         await tool(page, 'user_sample_remove', { packId });
         expect(await own(), 'removed').toEqual([]);
+        await tool(page, 'user_sample_put_back', { packId });
+        expect(await own(), 'put back').toMatchObject([{ packId, fileCount: 1 }]);
+        await tool(page, 'user_sample_remove', { packId, again: true });
+        await tool(page, 'user_sample_purge_removed', {});
+        expect(await own(), 'deleted for good').toEqual([]);
+        expect((await tool(page, 'user_sample_list', { again: Math.random() })).removed).toEqual([]);
         await tool(page, 'user_sample_restore', { input: zip });
         expect(await own(), 'and back').toMatchObject([{ fileCount: 1 }]);
         expect(Math.abs(await pitch(page, id) - 2 * before), 'the song kept its sound').toBeLessThanOrEqual(2);
       } finally {
         for (const pack of await own()) await tool(page, 'user_sample_remove', { packId: pack.packId, again: Math.random() });
+        await tool(page, 'user_sample_purge_removed', { again: Math.random() });
       }
     });
   }

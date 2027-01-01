@@ -510,6 +510,57 @@ export class PackDownloadService {
     }
   }
 
+  /**
+   * The reverse of `disableStockPack`: the newest `-backup` folder gets its name back. Refused when the pack was
+   * installed again since, so neither copy is lost. Needs an app restart too.
+   */
+  static async enableStockPack(packId: string): Promise<{
+    success: boolean;
+    restoredFrom?: string;
+    nothingToRestore?: boolean;
+    error?: string;
+  }> {
+    const config = getPackById(packId);
+    if (!config) return { success: false, error: `Unknown packId: ${packId}` };
+    if (downloads.get(packId)?.finished || disablingPacks.has(packId)) {
+      return { success: false, error: 'Another operation on this pack is already in progress' };
+    }
+    disablingPacks.add(packId);
+    try {
+      await this.prepareInstall(config);
+      const home = this.getInstallDir(config);
+      const restoredFrom = await this.stockPackAside(config);
+      if (!restoredFrom) return { success: true, nothingToRestore: true };
+      if (fsSync.existsSync(home)) {
+        return { success: false, error: 'The pack was installed again since, so the one set aside was left where it is' };
+      }
+      await retryOnBusy(() => fs.promises.rename(restoredFrom, home));
+      return { success: true, restoredFrom };
+    } finally {
+      disablingPacks.delete(packId);
+    }
+  }
+
+  /** True when a pack is set aside and can be brought back: none is installed in its place. */
+  static async canEnableStockPack(packId: string): Promise<boolean> {
+    const config = getPackById(packId);
+    if (!config || fsSync.existsSync(this.getInstallDir(config))) return false;
+    return (await this.stockPackAside(config)) !== null;
+  }
+
+  /** The folder of the pack that `disableStockPack` set aside last. */
+  private static async stockPackAside(config: PackConfig): Promise<string | null> {
+    const home = this.getInstallDir(config);
+    const names = await fs.promises.readdir(path.dirname(home)).catch(() => [] as string[]);
+    const backup = `${path.basename(home)}-backup`;
+    const numbered = names.flatMap((name) => {
+      const rest = name.startsWith(backup) ? /^(?:-(\d+))?$/.exec(name.slice(backup.length)) : null;
+      return rest ? [{ name, n: Number(rest[1] ?? 1) }] : [];
+    });
+    const newest = numbered.sort((a, b) => b.n - a.n)[0];
+    return newest ? path.join(path.dirname(home), newest.name) : null;
+  }
+
   /** Snapshot of in-flight progress (defaults to idle if no download active). */
   static getStatus(packId: string): PackProgress {
     const config = getPackById(packId);

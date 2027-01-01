@@ -92,7 +92,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
     }
   });
 
-  test('the drum pack that came with Studio is put aside, not deleted', async ({ page, electronApp }) => {
+  test('the drum pack that came with Studio is put aside, not deleted, and comes back', async ({ page, electronApp }) => {
     await compose(page, name => name, []);
     await allow(electronApp);
     const root = join(appFolder(), 'sample-packs');
@@ -107,6 +107,9 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
       expect(existsSync(pack), 'Studio finds it no more').toBe(false);
       const [made] = aside().filter(name => !before.includes(name));
       expect(made && readdirSync(join(root, made)), 'its sounds are kept').toEqual(['kick.wav']);
+      await tool(page, 'user_sample_enable_factory', { kind: 'drums' });
+      expect(readdirSync(pack), 'it is back').toEqual(['kick.wav']);
+      expect(aside()).toEqual(before);
     } finally {
       for (const name of ['drums', ...aside().filter(kept => !before.includes(kept))]) rmSync(join(root, name), { recursive: true, force: true });
     }

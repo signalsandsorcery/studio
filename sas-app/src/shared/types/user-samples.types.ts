@@ -176,3 +176,8 @@ export interface UserSamplePackSummary {
   totalBytes: number;
   sourcePath: string;
 }
+
+/** A pack the user removed. It lies aside until it is put back or deleted for good. */
+export interface RemovedUserPack extends UserSamplePackSummary {
+  removedAt: string;
+}

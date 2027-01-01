@@ -3,10 +3,11 @@ import type {
   UserSampleScanResult,
   UserSampleImportCommit,
   UserSampleImportResult,
+  RemovedUserPack,
   UserSamplePackSummary,
   UserSamplePackUsage,
 } from '../../shared/types/user-samples.types';
-import { FACTORY_PACK_OF, type UserSampleKind } from '../../shared/constants/user-sample-import';
+import { FACTORY_PACK_OF, type UserSampleKind, USER_SAMPLE_KINDS } from '../../shared/constants/user-sample-import';
 import { userIntentHandler } from '../services/user-intent';
 
 /**
@@ -19,7 +20,9 @@ import { userIntentHandler } from '../services/user-intent';
  *   user-samples:scan         folder → ScanResult (review table)
  *   user-samples:commit       reviewed scan → new pack on disk (atomic)
  *   user-samples:list-packs   enumerate imported packs (management UI)
- *   user-samples:remove-pack  delete a pack (whole-pack granularity, v1)
+ *   user-samples:remove-pack  set a pack aside (whole-pack granularity, v1)
+ *   user-samples:put-back     put a removed pack back
+ *   user-samples:purge-removed  delete the removed packs for good
  *
  * Services are lazy-imported so this module stays cheap to load and matches the
  * rest of the handlers/ files. Every handler returns a structured result the
@@ -58,11 +61,17 @@ export function registerUserSampleHandlers(): void {
   // List imported packs (optionally filtered by kind).
   ipcMain.handle(
     'user-samples:list-packs',
-    async (_event, kind?: UserSampleKind): Promise<{ success: boolean; packs: UserSamplePackSummary[]; error?: string }> => {
+    async (_event, kind?: UserSampleKind): Promise<{ success: boolean; packs: UserSamplePackSummary[]; removed?: RemovedUserPack[]; factoryAside?: UserSampleKind[]; error?: string }> => {
       try {
         const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
         const packs = await UserSampleLibraryService.listPacks(kind);
-        return { success: true, packs };
+        const { PackDownloadService } = await import('../services/pack-download-service');
+        const factoryAside: UserSampleKind[] = [];
+        for (const k of USER_SAMPLE_KINDS) {
+          const packId = FACTORY_PACK_OF[k];
+          if (packId && (await PackDownloadService.canEnableStockPack(packId))) factoryAside.push(k);
+        }
+        return { success: true, packs, removed: await UserSampleLibraryService.listRemoved(), factoryAside };
       } catch (error) {
         console.error('[IPC] user-samples:list-packs failed:', error);
         return { success: false, packs: [], error: error instanceof Error ? error.message : String(error) };
@@ -84,9 +93,38 @@ export function registerUserSampleHandlers(): void {
     }),
   );
 
+  // Put a removed pack back.
+  ipcMain.handle(
+    'user-samples:put-back',
+    userIntentHandler('user-samples:put-back', async (_event, packId: string): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+        return await UserSampleLibraryService.putBack(packId);
+      } catch (error) {
+        console.error('[IPC] user-samples:put-back failed:', error);
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+
+  // Delete the removed packs for good (the page asks first).
+  ipcMain.handle(
+    'user-samples:purge-removed',
+    userIntentHandler('user-samples:purge-removed', async (): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+        const { failed } = await UserSampleLibraryService.purgeRemoved();
+        return { success: failed.length === 0, ...(failed.length ? { error: failed[0].error } : {}) };
+      } catch (error) {
+        console.error('[IPC] user-samples:purge-removed failed:', error);
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+
   // Disable the stock/factory pack for a kind by renaming its install dir to a
   // `<subdir>-backup` sibling, so ONLY the user's imported packs resolve.
-  // Reversible (rename the backup folder back); takes effect after an app restart.
+  // Reversible (the tool user_sample_enable_factory); takes effect after an app restart.
   ipcMain.handle(
     'user-samples:disable-factory-pack',
     userIntentHandler('user-samples:disable-factory-pack', async (
@@ -100,6 +138,22 @@ export function registerUserSampleHandlers(): void {
         return await PackDownloadService.disableStockPack(packId);
       } catch (error) {
         console.error('[IPC] user-samples:disable-factory-pack failed:', error);
+        return { success: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+
+  // Bring a factory pack that was set aside back.
+  ipcMain.handle(
+    'user-samples:enable-factory-pack',
+    userIntentHandler('user-samples:enable-factory-pack', async (_event, kind: UserSampleKind): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const packId = FACTORY_PACK_OF[kind];
+        if (!packId) return { success: false, error: `There is no factory pack of ${kind}.` };
+        const { PackDownloadService } = await import('../services/pack-download-service');
+        return await PackDownloadService.enableStockPack(packId);
+      } catch (error) {
+        console.error('[IPC] user-samples:enable-factory-pack failed:', error);
         return { success: false, error: error instanceof Error ? error.message : String(error) };
       }
     }),

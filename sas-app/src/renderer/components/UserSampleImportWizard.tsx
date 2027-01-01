@@ -489,7 +489,7 @@ export const UserSampleImportWizard: React.FC = () => {
                     <div className="text-xs text-sas-text">
                       Factory drum pack moved to{' '}
                       <code className="text-[10px] text-sas-muted break-all">{disableResult.movedTo}</code>. To
-                      bring it back later, rename that folder back to <strong>drums</strong>.
+                      bring it back later, use “Bring it back” in Settings → Sample Library.
                     </div>
                   )}
                   <div className="text-[11px] text-sas-muted mt-2">Restart the app for this to take effect.</div>

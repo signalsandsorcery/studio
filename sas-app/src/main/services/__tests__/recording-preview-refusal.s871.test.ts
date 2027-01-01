@@ -290,13 +290,13 @@ describe('sample-library writers refuse with no project open (preview "Sample li
   });
 
   it('a user\'s own drum and instrument packs are imported, restored and removed with no project open', async () => {
-    for (const name of ['user_sample_import', 'user_sample_restore', 'user_sample_remove', 'user_sample_disable_factory']) {
+    for (const name of ['user_sample_import', 'user_sample_restore', 'user_sample_remove', 'user_sample_put_back', 'user_sample_purge_removed', 'user_sample_disable_factory', 'user_sample_enable_factory']) {
       const tool = legacyTool(name);
       registry.register(tool);
       await registry.execute(name, {}, { provenance: 'user' });
       expect(tool.handler).toHaveBeenCalledTimes(1);
     }
-    for (const ch of ['user-samples:commit', 'user-samples:restore', 'user-samples:remove-pack', 'user-samples:disable-factory-pack']) {
+    for (const ch of ['user-samples:commit', 'user-samples:restore', 'user-samples:remove-pack', 'user-samples:put-back', 'user-samples:purge-removed', 'user-samples:disable-factory-pack', 'user-samples:enable-factory-pack']) {
       expect(coreIpcRefusal(ch)).toBeNull();
     }
     await expect(gateHostMethod('@signalsandsorcery/drum-generator', 'openSampleImportWizard')).resolves.toBe(false);

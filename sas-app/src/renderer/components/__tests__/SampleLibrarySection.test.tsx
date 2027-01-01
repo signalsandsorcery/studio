@@ -8,7 +8,7 @@
  * backups; the app's own Back Up My Samples… zip is the supported path).
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { SampleLibrarySection } from '../Settings/SampleLibrarySection';
 import type { UserSamplePackSummary } from '../../../shared/types/user-samples.types';
 
@@ -80,4 +80,30 @@ describe('SampleLibrarySection — pack provenance + backup copy', () => {
     expect(screen.queryByText(/Time Machine/u)).toBeNull();
     expect(screen.getByText(/Back Up My Samples/u, { selector: 'p' })).toBeTruthy();
   });
+});
+
+it('a removed pack is put back, or deleted for good after a question', async () => {
+  const gone = { ...makePack({ displayName: 'Gone', packId: 'user-drums-gone', totalBytes: 2048 }), removedAt: '2026-07-01T00:00:00.000Z' };
+  mockInvoke.mockImplementation(async (channel: string) =>
+    channel === 'user-samples:list-packs' ? { success: true, packs: [], removed: [gone] } : { success: true });
+  render(<SampleLibrarySection />);
+  const aside = within(await screen.findByTestId('removed-packs'));
+  fireEvent.click(aside.getByRole('button', { name: 'Put back Gone' }));
+  expect(await screen.findByText('Put back Gone.')).toBeTruthy();
+  expect(mockInvoke).toHaveBeenCalledWith('user-samples:put-back', 'user-drums-gone');
+
+  fireEvent.click(aside.getByRole('button', { name: 'Free 2 KB…' }));
+  expect(mockInvoke).not.toHaveBeenCalledWith('user-samples:purge-removed', undefined);
+  fireEvent.click(aside.getByRole('button', { name: 'Delete for good' }));
+  expect(await screen.findByText('Deleted the removed packs for good.')).toBeTruthy();
+  expect(mockInvoke).toHaveBeenCalledWith('user-samples:purge-removed', undefined);
+});
+
+it('the library that came with Studio is brought back when it was set aside', async () => {
+  mockInvoke.mockImplementation(async (channel: string) =>
+    channel === 'user-samples:list-packs' ? { success: true, packs: [], factoryAside: ['drums'] } : { success: true });
+  render(<SampleLibrarySection />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Bring it back' }));
+  expect(await screen.findByText('It is back. Restart Studio to use it.')).toBeTruthy();
+  expect(mockInvoke).toHaveBeenCalledWith('user-samples:enable-factory-pack', 'drums');
 });

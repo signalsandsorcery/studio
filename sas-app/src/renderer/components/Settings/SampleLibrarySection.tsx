@@ -3,7 +3,7 @@
  *
  * The management surface for user-imported sample packs: import drums /
  * instruments / loops, see every imported pack, remove one (with a "what will fall
- * silent?" usage check first), and back up / restore the whole library.
+ * silent?" usage check first), put it back or delete it for good, and back up / restore the whole library.
  *
  * Import opens the same app-level wizard the plugin panels' "Import Samples"
  * buttons use, via the OPEN_SAMPLE_IMPORT_WIZARD_EVENT CustomEvent.
@@ -16,6 +16,7 @@ import {
   type UserSampleKind,
 } from '../../../shared/constants/user-sample-import';
 import type {
+  RemovedUserPack,
   UserSamplePackSummary,
   UserSamplePackUsage,
 } from '../../../shared/types/user-samples.types';
@@ -33,6 +34,9 @@ function formatBytes(n: number): string {
 
 export const SampleLibrarySection: React.FC = () => {
   const [packs, setPacks] = useState<UserSamplePackSummary[]>([]);
+  const [removed, setRemoved] = useState<RemovedUserPack[]>([]);
+  const [factoryAside, setFactoryAside] = useState<UserSampleKind[]>([]);
+  const [purging, setPurging] = useState(false);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ pack: UserSamplePackSummary; usage: UserSamplePackUsage } | null>(null);
@@ -45,8 +49,12 @@ export const SampleLibrarySection: React.FC = () => {
       const res = (await window.electronAPI.invoke('user-samples:list-packs')) as {
         success: boolean;
         packs: UserSamplePackSummary[];
+        removed?: RemovedUserPack[];
+        factoryAside?: UserSampleKind[];
       };
       setPacks(res?.packs ?? []);
+      setRemoved(res?.removed ?? []);
+      setFactoryAside(res?.factoryAside ?? []);
     } finally {
       setLoading(false);
     }
@@ -100,6 +108,18 @@ export const SampleLibrarySection: React.FC = () => {
     }
   }, [confirm, reload]);
 
+  const act = async (channel: string, done: string, refused: string, arg?: string): Promise<void> => {
+    setBusy(true);
+    setPurging(false);
+    try {
+      const res = (await window.electronAPI.invoke(channel, arg)) as { success: boolean; error?: string };
+      setStatus(res.success ? done : `${refused} ${plainError(res.error)}`);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const backup = useCallback(async (): Promise<void> => {
     setBusy(true);
     setStatus(null);
@@ -150,6 +170,19 @@ export const SampleLibrarySection: React.FC = () => {
         Import your own sample packs into the drum and instrument plugins{isWeb ? '' : ', or a folder of loops into the loop library'}. Imported samples are kept
         completely separate from the packs we ship{isWeb ? '.' : ' and are safe to back up.'}
       </p>
+
+      {factoryAside.map((kind) => (
+        <div key={kind} className="flex items-center justify-between gap-2 text-xs text-sas-muted">
+          <span>The {kind === 'drums' ? 'drum' : 'instrument'} library that came with Studio is set aside.</span>
+          <button
+            onClick={() => void act('user-samples:enable-factory-pack', 'It is back. Restart Studio to use it.', 'It was not brought back.', kind)}
+            disabled={busy}
+            className="px-2 py-0.5 rounded border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors disabled:opacity-50"
+          >
+            Bring it back
+          </button>
+        </div>
+      ))}
 
       {/* Import buttons */}
       <div className="flex flex-wrap gap-2">
@@ -222,7 +255,7 @@ export const SampleLibrarySection: React.FC = () => {
                             : ' (in undo history only).'}
                         </>
                       ) : (
-                        'Your songs keep their own copies of its sounds. You can no longer pick them for a track.'
+                        `Your songs keep their own copies of its sounds. You can no longer pick them for a track${isWeb ? '' : ' until you put the pack back'}.`
                       )}
                     </p>
                     <div className="flex gap-2 mt-2">
@@ -248,6 +281,62 @@ export const SampleLibrarySection: React.FC = () => {
           </div>
         )}
       </div>
+
+      {removed.length > 0 && (
+        <div className="p-3 bg-sas-panel border border-sas-border/90 rounded-md" data-testid="removed-packs">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sas-text mb-2">Removed Packs</p>
+          <div className="space-y-2">
+            {removed.map((pack) => (
+              <div key={pack.rootPath} className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 text-sas-muted">
+                  {pack.displayName} · {pack.kind} · {formatBytes(pack.totalBytes)} · removed {new Date(pack.removedAt).toLocaleDateString()}
+                </span>
+                {removed.find((p) => p.packId === pack.packId) === pack && (
+                  <button
+                    onClick={() => void act('user-samples:put-back', `Put back ${pack.displayName}.`, 'It was not put back.', pack.packId)}
+                    disabled={busy}
+                    aria-label={`Put back ${pack.displayName}`}
+                    className="px-2 py-0.5 rounded border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors disabled:opacity-50"
+                  >
+                    Put back
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {purging ? (
+            <div className="mt-2 p-2.5 bg-sas-danger/10 border border-sas-danger/40 rounded">
+              <p className="text-xs text-sas-text">
+                This deletes their sounds from this computer for good. Your songs keep their own copies.
+              </p>
+              <div className="flex gap-2 mt-2">
+                <button
+                  onClick={() => void act('user-samples:purge-removed', 'Deleted the removed packs for good.', 'Not all were deleted.')}
+                  disabled={busy}
+                  className="px-2.5 py-1 text-xs rounded bg-sas-danger text-sas-bg font-medium hover:opacity-90 disabled:opacity-50"
+                >
+                  Delete for good
+                </button>
+                <button
+                  onClick={() => setPurging(false)}
+                  disabled={busy}
+                  className="px-2.5 py-1 text-xs rounded border border-sas-border text-sas-muted hover:text-sas-text"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setPurging(true)}
+              disabled={busy}
+              className="mt-2 px-2 py-0.5 text-xs rounded border border-sas-border text-sas-muted hover:border-sas-danger hover:text-sas-danger transition-colors disabled:opacity-50"
+            >
+              Free {formatBytes(removed.reduce((sum, pack) => sum + pack.totalBytes, 0))}…
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Backup / Restore */}
       {!isWeb && <div className="flex gap-2">

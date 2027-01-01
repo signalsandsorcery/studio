@@ -442,6 +442,26 @@ describe('PackDownloadService — version upgrade replaces install atomically', 
     expect(fs.readFileSync(path.join(installed + '-backup', 'kick', 'sample.wav'), 'utf-8')).toBe('committed WAV');
   });
 
+  it('brings a pack that was set aside back, the newest one, and never over an installed one', async () => {
+    const { installed } = installPaths();
+    expect(await PackDownloadService.enableStockPack(packId)).toEqual({ success: true, nothingToRestore: true });
+    for (const wav of ['first', 'second']) {
+      seedInstall(installed, DRUM_PACK.expectedVersion, wav);
+      await PackDownloadService.disableStockPack(packId);
+    }
+    seedInstall(installed, DRUM_PACK.expectedVersion, 'downloaded again');
+    expect(await PackDownloadService.enableStockPack(packId)).toMatchObject({ success: false });
+    expect(await PackDownloadService.canEnableStockPack(packId)).toBe(false);
+    const sound = () => fs.readFileSync(path.join(installed, 'kick', 'sample.wav'), 'utf-8');
+    expect(sound()).toBe('downloaded again');
+    fs.rmSync(installed, { recursive: true });
+    expect(await PackDownloadService.canEnableStockPack(packId)).toBe(true);
+    expect(await PackDownloadService.enableStockPack(packId)).toEqual({ success: true, restoredFrom: `${installed}-backup-2` });
+    expect(sound()).toBe('second');
+    expect(await PackDownloadService.isCurrent(packId)).toBe(true);
+    expect(fs.existsSync(`${installed}-backup`)).toBe(true);
+  });
+
   it('preserves the last copy when both promotion and restore fail, then restores before retrying', async () => {
     const { installed, previous, staging } = installPaths();
     seedInstall(installed, '0', 'previous WAV');
