@@ -1455,6 +1455,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     listAvailableFx: () =>
       ipcRenderer.invoke('masterMonitor:listAvailableFx') as Promise<{
         fx: InstrumentDescriptor[];
+        notReady?: boolean;
         error?: string;
       }>,
     rescanAvailableFx: () =>
@@ -2939,7 +2940,8 @@ export interface ElectronAPI {
     /** The engine's chain changed (engine event `masterMonitorChanged`). */
     onChanged: (callback: (data: { op?: string }) => void) => () => void;
     syncChannels: () => Promise<{ success: boolean; error?: string }>;
-    listAvailableFx: () => Promise<{ fx: InstrumentDescriptor[]; error?: string }>;
+    /** `notReady`: the computer's plug-ins are still being scanned. */
+    listAvailableFx: () => Promise<{ fx: InstrumentDescriptor[]; notReady?: boolean; error?: string }>;
     rescanAvailableFx: () => Promise<{ fx: InstrumentDescriptor[]; error?: string }>;
   };
   // Audio routing - multi-mode output routing (Solo/Audience/Stream)

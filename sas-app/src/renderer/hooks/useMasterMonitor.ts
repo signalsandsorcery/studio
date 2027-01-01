@@ -54,6 +54,8 @@ export const MASTER_MONITOR_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 40
 export const MASTER_MONITOR_SIGNAL_SETTLE_MS = 500;
 /** Coalesce chain-changed events (a restore fires a clear plus one per load). */
 const CHANGE_DEBOUNCE_MS = 250;
+/** While the plug-ins are scanned, their list is asked for again this often. */
+const FX_LIST_AGAIN_MS = 2000;
 
 type ProbeOutcome = 'ready' | 'unavailable' | 'failed';
 
@@ -313,23 +315,30 @@ export function useMasterMonitor({ playing, visible = true }: UseMasterMonitorOp
     };
   }, [probe, reload]);
 
-  // FX picker list — loaded once the strip is known to be usable.
+  // FX picker list — loaded once the strip is known to be usable. The first scan of a computer's plug-ins may still run
+  // then: it is asked for again until that is done.
   useEffect(() => {
     if (!available) return;
     let cancelled = false;
-    void (async () => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const load = async (): Promise<void> => {
       setFxLoading(true);
+      let notReady = false;
       try {
         const result = await window.electronAPI.masterMonitor.listAvailableFx();
+        notReady = result.notReady === true;
         if (!cancelled) setAvailableFx(result.fx ?? []);
       } catch {
         if (!cancelled) setAvailableFx([]);
-      } finally {
-        if (!cancelled) setFxLoading(false);
       }
-    })();
+      if (cancelled) return;
+      if (notReady) again = setTimeout(() => void load(), FX_LIST_AGAIN_MS);
+      else setFxLoading(false);
+    };
+    void load();
     return () => {
       cancelled = true;
+      clearTimeout(again);
     };
   }, [available]);
 
