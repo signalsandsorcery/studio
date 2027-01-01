@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
@@ -26,6 +26,7 @@ test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
 
   test('a scene, the whole project and the arrangement; what is muted is named and not sent', async ({ page, electronApp }, info) => {
     const root = await liveFolder(electronApp);
+    rmSync(root, { recursive: true, force: true }); // what an earlier run sent
     const song = await arrangeSong(page, name => info.outputPath(name));
     const bundles = (): string[] => existsSync(root) ? readdirSync(root).sort() : [];
     const read = <T>(folder: string, name: string): T => JSON.parse(readFileSync(join(root, folder, name), 'utf8')) as T;
