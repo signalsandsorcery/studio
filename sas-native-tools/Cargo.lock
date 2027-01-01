@@ -101,6 +101,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "runepact-core"
+version = "0.1.0"
+source = "git+https://github.com/signalsandsorcery/runepact-contract.git?rev=77ff5459de58ec41e44dcbf154ee8c7db4dbeb88#77ff5459de58ec41e44dcbf154ee8c7db4dbeb88"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "runepact-mir"
+version = "0.1.0"
+source = "git+https://github.com/signalsandsorcery/runepact-contract.git?rev=77ff5459de58ec41e44dcbf154ee8c7db4dbeb88#77ff5459de58ec41e44dcbf154ee8c7db4dbeb88"
+dependencies = [
+ "libm",
+ "runepact-core",
+]
+
+[[package]]
 name = "rustfft"
 version = "6.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -129,6 +147,7 @@ dependencies = [
  "cantrips",
  "hound",
  "libc",
+ "runepact-mir",
  "rustfft",
  "scriptorium-flac",
  "serde",
