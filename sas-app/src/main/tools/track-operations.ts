@@ -666,7 +666,7 @@ export const track_set_output: ToolDefinition = {
       'sas run track_set_output -p track=Bass -p deviceId="External Interface"',
     ],
   },
-  description: `Route a single track to a specific audio output device (per-track output routing, e.g. dual-deck DJ setups where one track feeds a different interface). Uses Tracktion Engine's per-track output routing — most setups never need this; the app-wide output pair is audio_apply_routing_config.
+  description: `Route a single track to a specific audio output device (per-track output routing, e.g. dual-deck DJ setups where one track feeds a different interface). Uses the engine's per-track output routing — most setups never need this; the app-wide output pair is audio_apply_routing_config.
 
 WHEN TO USE: "send the bass to the second interface", per-track hardware routing requests.
 WHEN NOT TO USE: To change which channels everything plays on use audio_apply_routing_config; to change the app-wide output device use audio_set_output_device.
