@@ -1793,6 +1793,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       /** The copy took the name of an existing project, which the user confirmed replacing. */
       replaced?: boolean;
     }>,
+    /** The open project as one file (`Song.sasproject.zip`); main asks where. */
+    exportProjectFile: () => ipcRenderer.invoke('project:exportFile') as Promise<{
+      success: boolean; cancelled?: boolean; filePath?: string; warnings?: string[]; errorCode?: string; error?: string;
+    }>,
     /** End the Save As that the window waits for. `ended` false: it was finished already. */
     cancelSaveAs: () => ipcRenderer.invoke('project:cancelSaveAs') as Promise<{ success: boolean; ended?: boolean; error?: string }>,
     // S-527: a core project's "Empty set-aside edits…" (main asks the confirm naming files and bytes).
@@ -3178,6 +3182,10 @@ export interface ElectronAPI {
     // Project Document model (migration 067): Save / Save As / Open over .sasproj
     saveProject: (projectId: string, revision?: string) => Promise<{
       success: boolean; filePath?: string; error?: string; engineSaveWarning?: string;
+    }>;
+    /** Desktop only: the Web saves its own song file. */
+    exportProjectFile?: () => Promise<{
+      success: boolean; cancelled?: boolean; filePath?: string; warnings?: string[]; errorCode?: string; error?: string;
     }>;
     /** Only where a Save As copies files: Desktop. */
     cancelSaveAs?: () => Promise<{ success: boolean; ended?: boolean; error?: string }>;

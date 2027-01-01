@@ -25,7 +25,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreScenes, findCoreTrack, type CoreDocument, type CoreScene } from '../../services/core-document';
 import { coreTrackOwner } from '../../services/core-host-methods';
-import { SASPROJECT_EXTENSION, toSasprojectPath } from '../../../shared/types/project-ref';
+import { isProjectArchivePath, SASPROJECT_EXTENSION, toSasprojectPath } from '../../../shared/types/project-ref';
 import { findTrackBySelector } from '../lib/prerequisites';
 import { resolvePanel } from '../bus-tools';
 
@@ -206,9 +206,22 @@ const projectExport: Handler = async (params) => {
   }
   if (/^~[^/]/.test(raw)) return fail(action, `"${raw}" names another user's home; only ~ or ~/… is expanded`, 'fs_path_invalid', 'Pass an absolute path or ~/….');
   const expanded = raw === '~' || raw.startsWith('~/') ? path.join(os.homedir(), raw.slice(1)) : raw;
-  const target = path.resolve(toSasprojectPath(expanded));
+  const oneFile = isProjectArchivePath(expanded);
+  const target = path.resolve(oneFile ? expanded : toSasprojectPath(expanded));
   const unsafe = await unsafeSaveAsTarget(target, undefined, 'An export');
   if (unsafe) return fail(action, unsafe, 'fs_path_invalid', 'Pick a folder of your own, outside the app\'s data and outside any legacy project.');
+  if (oneFile) {
+    const { exportProjectArchive } = await import('../../services/project-archive');
+    const file = await exportProjectArchive(target);
+    if (!file.success) return fail(action, file.error ?? 'Export failed', file.errorCode ?? 'export_failed', 'Pick another path, or fix what the message names.', file.errorCode === 'ENGINE_BUSY');
+    const notes = file.notes ?? [];
+    return {
+      success: true,
+      action,
+      message: withSaveWarnings([`Exported the project as one file to ${target}; the project you have open stays open where it was.`, ...notes].join(' '), file.warnings),
+      changes: { filePath: target, format: 'zip', bytes: file.bytes, frozen: false, notes, warnings: file.warnings ?? [] },
+    };
+  }
   const { exportCoreProject } = await import('../../services/core-project-session');
   const r = await exportCoreProject(target);
   if (!r.success) return fail(action, r.error ?? 'Export failed', r.errorCode ?? 'export_failed', 'Pick another path, or fix what the message names.', r.errorCode === 'ENGINE_BUSY');

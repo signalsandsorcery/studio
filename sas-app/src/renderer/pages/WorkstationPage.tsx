@@ -438,6 +438,19 @@ const WorkstationPage: React.FC = () => {
     }
   };
 
+  const handleExportProjectFile = async (): Promise<void> => {
+    setShowProjectMenu(false);
+    if (!boundProject?.projectId || !window.electronAPI.binding.exportProjectFile) return;
+    const result = await window.electronAPI.binding.exportProjectFile();
+    if (result.cancelled) return;
+    if (!result.success) {
+      (window as ToastApi).toast?.error('Export Failed', result.error ?? 'The project could not be exported.');
+      return;
+    }
+    (window as ToastApi).toast?.success('Project Exported', `Saved as one file: ${result.filePath}`);
+    if (result.warnings?.length) (window as ToastApi).toast?.warning('About the exported file', result.warnings.join('\n'));
+  };
+
   const handleSaveProjectAs = async (): Promise<void> => {
     setShowProjectMenu(false);
     if (saveGestureInFlightRef.current) return;
@@ -808,6 +821,17 @@ const WorkstationPage: React.FC = () => {
                       title={`Open… (${MOD}O)`}
                     >
                       Open...
+                    </button>
+                  )}
+                  {!isBrowserMode && (
+                    <button
+                      onClick={(): void => void handleExportProjectFile()}
+                      disabled={!boundProject?.projectId}
+                      data-testid="project-menu-export-file"
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                      title="The whole project, its sounds included, as one file to keep or send"
+                    >
+                      Export as One File...
                     </button>
                   )}
                   {/* core projects only, and only when something is set aside or the trash is large. */}

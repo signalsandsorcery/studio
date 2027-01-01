@@ -365,6 +365,37 @@ async function importWebSong(sourcePath: string, discardUnsaved: boolean): Promi
   return outcome;
 }
 
+/** A project exported as one file: unpacked as a new project, never over one that is there. */
+async function openProjectFile(sourcePath: string, discardUnsaved: boolean): Promise<OperationResult> {
+  const { openProjectArchive } = await import('../services/project-archive');
+  const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
+  const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
+    const opened = await openProjectArchive(sourcePath, { discardUnsaved, emitSwitchedEvent: false });
+    if (!opened.success || !opened.projectId) {
+      if (isUnsavedRefusal(opened.errorCode)) return unsavedRefusal('project_open', opened.error);
+      const error = opened.errorCode === 'PROJECT_FILE' ? 'project_file' : opened.errorCode === 'PROJECT_NOT_FOUND' ? 'file_not_found' : opened.errorCode ?? 'open_failed';
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${opened.error ?? 'unknown'}`,
+        error,
+        remediation: mkRemediation('unsupported_value', { reason: opened.error, retryable: false }),
+        changes: { warnings: opened.warnings },
+      };
+    }
+    const { projectId, projectName, projectPath, warnings } = opened;
+    return {
+      success: true,
+      action: 'project_open',
+      message: [`Opened the project file as a new project, '${projectName ?? projectPath}'.${droppedWords(opened.dropped)}`, ...warnings].join(' '),
+      changes: { projectId, projectName, path: projectPath, kind: 'core', outcome: 'imported', warnings, ...droppedFields(opened.dropped) },
+      events: [makeDomainEvent('project:switched', { projectId })],
+    };
+  });
+  if (isProjectTransitionBusyResult(outcome)) return projectTransitionBusyFailure('project_open', outcome);
+  return outcome;
+}
+
 export const project_open: ToolDefinition = {
   name: 'project_open',
   scope: 'project',
@@ -380,12 +411,14 @@ A .sas document or a .sasproj file uses the retired engine format: it is refused
 
 A .sasplay song file saved by Web Lab opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
 
+A .zip file made by project_export (Song.sasproject.zip) is unpacked into the folder for new projects and opens as a NEW project (outcome 'imported'; the file is not changed and no project is replaced).
+
 INPUTS: path (string, required; supports ~); discardUnsaved (optional).
-OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), not_a_project (any other path), file_not_found.`,
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), project_file (a .zip that is no whole project), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
+      path: { type: 'string', description: 'Path to a .sasproject package, a .sasproject.zip project file or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
       discardUnsaved: DISCARD_UNSAVED,
     },
     required: ['path'],
@@ -409,7 +442,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
         : rawPath;
       // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused
       // before anything reads it (the file stays byte-identical); no converter ships.
-      const { isSasprojectPath, isLegacyProjectPath, isWebSongPath } = await import('../../shared/types/project-ref');
+      const { isSasprojectPath, isLegacyProjectPath, isProjectArchivePath, isWebSongPath } = await import('../../shared/types/project-ref');
       if (!isSasprojectPath(sourcePath)) {
         if (isLegacyProjectPath(sourcePath)) {
           const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
@@ -423,6 +456,9 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
         }
         if (isWebSongPath(sourcePath)) {
           return importWebSong(path.resolve(sourcePath), params.discardUnsaved === true);
+        }
+        if (isProjectArchivePath(sourcePath)) {
+          return openProjectFile(path.resolve(sourcePath), params.discardUnsaved === true);
         }
         return {
           success: false,

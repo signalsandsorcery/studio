@@ -26,8 +26,9 @@ import { legacyArrangementRefusal } from './lib/legacy-arrangement-refusal';
 import { requireProjectAsync } from './lib/prerequisites';
 import { md5OfFile, TRUST_ANCHOR_PATH } from '../services/bundle-integrity';
 import { COLLIDING_AUDIO_DIR, extractZip, locateArchive, zipEntryDiskRelPath } from '../services/zip-utils';
+import type { PackageVerifyReport } from '../services/core-package-verify';
 import type { SasProjManifest } from '../../shared/types/sasproj.types';
-import { isSasprojectPath } from '../../shared/types/project-ref';
+import { isProjectArchivePath, isSasprojectPath } from '../../shared/types/project-ref';
 
 /** Expand a leading `~` to the user's home directory (mirrors fs-tools). */
 function expandTilde(p: string): string {
@@ -72,7 +73,18 @@ async function verifyPackage(action: string, filePath: string): Promise<Operatio
       remediation: mkRemediation('unsupported_value'),
     };
   }
-  const v = r.report;
+  return verdictOf(action, filePath, r.report, 'sasproject');
+}
+
+/** A project exported as one file (`.sasproject.zip`): unpacked in the temp folder, verified there, taken away again. */
+async function verifyProjectFile(action: string, filePath: string): Promise<OperationResult> {
+  const { verifyProjectArchive } = await import('../services/project-archive');
+  const r = await verifyProjectArchive(filePath, os.tmpdir());
+  if (!r.ok) return { success: false, action, message: r.error, error: 'unsupported_value', remediation: mkRemediation('unsupported_value') };
+  return verdictOf(action, filePath, r.report, 'zip');
+}
+
+function verdictOf(action: string, filePath: string, v: PackageVerifyReport, format: 'sasproject' | 'zip'): OperationResult {
   const name = path.basename(filePath.replace(/[/\\]+$/u, ''));
   const where =
     v.opensAt === 'current'
@@ -94,7 +106,7 @@ async function verifyPackage(action: string, filePath: string): Promise<Operatio
     success: true, // the verification ran; the verdict is in `changes.ok`
     action,
     message,
-    changes: { ...v, hasChecksums: true, format: 'sasproject' },
+    changes: { ...v, hasChecksums: true, format },
   };
 }
 
@@ -149,10 +161,10 @@ export const project_verify_backup: ToolDefinition = {
     command: 'project verify-backup',
     examples: ['sas project_verify_backup --path ~/Backups/MySong.sasproj'],
   },
-  description: `Verify a project backup's integrity WITHOUT importing or opening it — recompute checksums and report corruption (e.g. a cloud sync that truncated a file). Takes a .sasproj archive or a .sasproject folder (a new-engine project). Read-only: never writes, never opens the project, never touches the project database or engine.
+  description: `Verify a project backup's integrity WITHOUT importing or opening it — recompute checksums and report corruption (e.g. a cloud sync that truncated a file). Takes a .sasproj archive, a .sasproject folder (a new-engine project) or a project exported as one file (.sasproject.zip). Read-only: never writes, never opens the project, never touches the project database or engine.
 
 WHEN TO USE: "check my backup is OK", "is this project corrupt", before relying on an archived / cloud-stored project.
-INPUTS: path (string) — path to the .sasproj file or .sasproject folder (absolute or ~).
+INPUTS: path (string) — path to the .sasproj file, .sasproject folder or .sasproject.zip file (absolute or ~).
 OUTPUTS: success → { changes: { ok, structureOk, filesChecked, corruptFiles[], missingFiles[], hasChecksums, builtWith } }. ZIP results also include intact (true only when ok AND every file was verified: complete checksum coverage and no recording name listed twice with different bytes; check intact, not ok, before treating a backup as healthy), checksumCoverage ('none', 'partial' or 'complete') and uncheckedFiles (the count of present extracted files with no checksum, excluding manifest.json. Declared file paths that are physically absent appear in missingFiles regardless of checksum coverage). A readable ZIP with none or partial coverage can report ok=true when the available checks pass. Only complete coverage can report that the ZIP is intact. ok=false with structureOk=false means the project structure (project-data.json / project.json) is corrupt; corruptFiles / missingFiles list damaged assets. A .sasproject also reports format:'sasproject', blobsChecked, logsChecked, refusedPaths[], problems[] ({path, kind, detail}), manifest, opensAt ('current' | 'previous' | 'recovery'), generation, openCandidateGeneration, openCandidateBlobErrors[], externalAudio[] and changedDuringVerify (re-run when true). opensAt is an in-package prediction. generation describes the checked manifest. openCandidateGeneration describes the selected save. openCandidateBlobErrors names blobs that can fail the core's first-read hash check.`,
   inputSchema: {
     type: 'object',
@@ -189,6 +201,7 @@ OUTPUTS: success → { changes: { ok, structureOk, filesChecked, corruptFiles[],
     }
 
     if (isSasprojectPath(filePath)) return verifyPackage(action, filePath);
+    if (isProjectArchivePath(filePath)) return verifyProjectFile(action, filePath);
 
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), VERIFY_SCRATCH_PREFIX));
     try {
@@ -350,23 +363,26 @@ export const project_export: ToolDefinition = {
   name: 'project_export',
   scope: 'project',
   deferLoading: true,
+  emits: [],
+  emitsNone: 'Writes a copy of the project to another place; the open project, its unsaved mark and everything the page shows stay as they are, so there is nothing to announce.',
   cli: {
     command: 'project export',
     examples: [
       'sas project_export --output-path ~/Backups/song.sasproject',
+      'sas project_export --output-path ~/Backups/song.sasproject.zip',
     ],
   },
   description: `Copy the open project, with everything in it (MIDI, patches, samples, recordings), to outputPath. The project you have open stays open where it is.
 
-WHEN TO USE: "back up this project", "export a portable copy".
-INPUTS: outputPath (string, absolute or ~). The name gets the ending .sasproject when it has none.
-OUTPUTS: success → { changes: { filePath, frozen, warnings } }. An audio copy that plays without the plugins (freeze) is not available: refused (freeze_unsupported).`,
+WHEN TO USE: "back up this project", "export a portable copy", "send this project to someone" (one file: end the name in .zip).
+INPUTS: outputPath (string, absolute or ~). A name that ends in .zip (best: "Song.sasproject.zip") writes ONE file, which project_open opens as a new project and any computer can unpack. Any other name writes a project folder and gets the ending .sasproject when it has none. A name that is taken is refused.
+OUTPUTS: success → { changes: { filePath, frozen, warnings } }, for one file also { format: 'zip', bytes, notes } (notes: sounds kept outside the project, which are not in the file). An audio copy that plays without the plugins (freeze) is not available: refused (freeze_unsupported).`,
   inputSchema: {
     type: 'object',
     properties: {
       outputPath: {
         type: 'string',
-        description: 'Path to write the copy to, ending in .sasproject (absolute or ~).',
+        description: 'Path to write the copy to, ending in .sasproject (a folder) or .sasproject.zip (one file); absolute or ~.',
       },
       freeze: {
         type: 'boolean',

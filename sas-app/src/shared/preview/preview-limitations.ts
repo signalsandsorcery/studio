@@ -264,17 +264,6 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     tools: [],
   },
   {
-    id: 'project-file-export',
-    kind: 'not-yet',
-    title: 'Project export to one file',
-    text: 'Exporting a project as a single file is not available yet. Save As makes a copy of a project.',
-    decision: 'D-671',
-    inApp: true,
-    // #233 item 10 follow-up: project_export now copies the package (a .sasproject folder) through the core, so it
-    // is no longer refused; a single-file export is still not available.
-    tools: [],
-  },
-  {
     id: 'old-projects',
     kind: 'not-yet',
     title: 'Projects from earlier versions',

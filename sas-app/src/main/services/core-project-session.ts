@@ -2040,6 +2040,33 @@ export async function openCoreProject(ref: Extract<ProjectRef, { kind: 'core' }>
   return withRecordingGuard(d, () => openAdmitted(d, ref, hooks));
 }
 
+/**
+ * Open a project that `prepare` first makes in the folder for new projects (a project file: project-archive.ts). What
+ * can refuse an open is asked before, so a refusal leaves nothing behind.
+ */
+export async function openPreparedCoreProject(
+  prepare: (folder: string) => Promise<{ ok: true; path: string } | { ok: false; errorCode: string; error: string }>, hooks?: CoreOpenHooks,
+): Promise<CoreOpenResult> {
+  const d = deps();
+  return withRecordingGuard(d, async (): Promise<CoreOpenResult> => {
+    hooks?.broadcastLoadingState?.(true);
+    let handedOver = false;
+    try {
+      const left = await unsavedInMemory();
+      if (left && !hooks?.discardUnsaved) return leavingRefusal(left);
+      const folder = d.defaultProjectsFolder();
+      const cloud = cloudSyncedReason(folder, d.homeDir());
+      if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: cloudCreateRefusal(cloud) };
+      const made = await prepare(folder);
+      if (!made.ok) return { success: false, errorCode: made.errorCode, error: made.error };
+      handedOver = true;
+      return await openAdmitted(d, { kind: 'core', path: made.path }, hooks);
+    } finally {
+      if (!handedOver) hooks?.broadcastLoadingState?.(false); // the open takes its own away
+    }
+  });
+}
+
 async function openAdmitted(d: CoreProjectSessionDeps, ref: Extract<ProjectRef, { kind: 'core' }>, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   stopBusyRetries(); // rework S9: a later open stops the busy retries
   if (!isSasprojectPath(ref.path)) {

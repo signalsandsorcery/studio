@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { expect, test } from './fixtures/electron-fixture';
 import { exerciseArrangementEditor, exerciseArrangerRow } from '../flows/arranger-flow';
@@ -58,6 +58,28 @@ test.describe('Core authoring in a disposable desktop profile', () => {
       (await (window as unknown as Studio).electronAPI.binding.getState()).boundProject);
     expect(after?.projectId).toBeTruthy();
     expect(after?.projectId).not.toBe(before?.projectId);
+  });
+
+  test('export the project as one file from the menu; it stays open where it was', async ({ page, electronApp }, info) => {
+    const root = await mkdtemp(info.outputPath('one-file-'));
+    const file = path.join(root, 'Night Train.sasproject.zip');
+    const bound = () => page.evaluate(async () =>
+      (await (window as unknown as Studio).electronAPI.binding.getState()).boundProject?.projectId);
+    const before = await bound();
+    await electronApp.evaluate(({ dialog }, filePath) => {
+      const original = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => {
+        dialog.showSaveDialog = original;
+        return { canceled: false, filePath };
+      };
+    }, file);
+    await projectCommand(page, 'Export as One File...');
+    // The name appears only when the file is whole, and the scratch beside it is gone then or soon after.
+    await expect.poll(() => readdir(root)).toEqual([path.basename(file)]);
+    const bytes = (await readFile(file)).toString('latin1');
+    expect(bytes.startsWith('PK')).toBe(true);
+    expect(bytes).toContain('Night Train.sasproject/manifest.json');
+    expect(await bound()).toBe(before);
   });
 
   test('fold and reopen the Arranger and return transport focus to Compose', async ({ page }) => {

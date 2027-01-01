@@ -1,8 +1,8 @@
 /**
  * S-483 (doc 12 §2.2 "Finder package"): macOS `open-file` for a `.sasproject` (a double-click in Finder, a drop on
- * the Dock icon, `open -a`). The event can fire before the app is ready, so requests queue until the boot marks the
+ * the Dock icon, `open -a`) or a project file (`.sasproject.zip`). The event can fire before the app is ready, so requests queue until the boot marks the
  * opener ready; then each one goes through the one open path. Only the newest queued request is kept (a user who
- * double-clicks three packages during boot means the last). Anything that is not a `.sasproject` is ignored here.
+ * double-clicks three packages during boot means the last). Anything else is ignored here.
  *
  * Under the flag off the open itself refuses with doc 12 §1.1's message (core-project-session.ts), which the opener
  * shows; nothing else happens.
@@ -10,7 +10,7 @@
 
 import * as path from 'path';
 
-import { isLegacyProjectPath, isSasprojectPath } from '../../shared/types/project-ref';
+import { isLegacyProjectPath, isProjectArchivePath, isSasprojectPath } from '../../shared/types/project-ref';
 
 export type OpenFileOpener = (packagePath: string) => Promise<void>;
 
@@ -22,7 +22,8 @@ let opening = false;
 /** True when the path is one this router handles (the caller then preventDefault()s the event). */
 export function isOpenFileCandidate(filePath: string): boolean {
   // D-672: a legacy project (.sas / .sasproj) is handled too, so its refusal is told instead of the open vanishing
-  return isSasprojectPath(filePath) || isLegacyProjectPath(filePath);
+  // A project exported as one file comes here when it is dropped on the app. Another zip is refused in words.
+  return isSasprojectPath(filePath) || isLegacyProjectPath(filePath) || isProjectArchivePath(filePath);
 }
 
 /** Queue or run an open-file request. Returns false for a path this router does not handle. */

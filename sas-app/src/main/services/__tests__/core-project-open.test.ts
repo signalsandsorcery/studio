@@ -45,6 +45,7 @@ import {
   listCoreAwareProjects,
   newCoreProject,
   openCoreProject,
+  openPreparedCoreProject,
   prepareLegacyOpen,
   REFUSE_LEGACY_IN_CORE_ONLY,
   removeCoreProjectFromList,
@@ -290,6 +291,32 @@ describe('project switch recording guard', () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect((await openCoreProject({ kind: 'core', path: picked })).success).toBe(true);
     expect(release).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('openPreparedCoreProject: a project that is made first (a project file)', () => {
+  it('makes it in the folder for new projects, then opens it; what refuses it leaves the open project alone', async () => {
+    const [, real] = pkg('Made.sasproject', 'u-m', 'Made');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-m', 'Made') }]);
+    const loads: boolean[] = [];
+    const hooks = { broadcastLoadingState: (on: boolean): void => { loads.push(on); } };
+    expect(await openPreparedCoreProject(async () => ({ ok: false, errorCode: 'PROJECT_FILE', error: 'Not a project.' }), hooks)).toEqual({ success: false, errorCode: 'PROJECT_FILE', error: 'Not a project.' });
+    expect(loads).toEqual([true, false]);
+    expect(h.calls).toEqual([]);
+    const prepare = jest.fn(async (_folder: string) => ({ ok: true as const, path: real }));
+    expect(await openPreparedCoreProject(prepare, hooks)).toMatchObject({ success: true, projectPath: real });
+    expect(prepare).toHaveBeenCalledWith(path.join(scratch, 'Music', 'Signals and Sorcery'));
+    expect(loads[loads.length - 1]).toBe(false);
+  });
+
+  it('makes nothing while a take is unresolved, or where projects cannot be kept', async () => {
+    h = harness([]);
+    const prepare = jest.fn(async () => ({ ok: true as const, path: '/never' }));
+    h.deps.defaultProjectsFolder = () => path.join(scratch, 'home', 'Library', 'Mobile Documents', 'Projects');
+    expect(await openPreparedCoreProject(prepare)).toMatchObject({ success: false, errorCode: 'PROJECT_CLOUD_SYNCED' });
+    h.deps.reserveRecordingProjectChange = () => undefined;
+    expect(await openPreparedCoreProject(prepare)).toMatchObject({ success: false, errorCode: 'RECORDING_UNRESOLVED' });
+    expect(prepare).not.toHaveBeenCalled();
   });
 });
 
@@ -641,14 +668,17 @@ describe('modes, notices and banners (S2, S3)', () => {
     };
 
     it('neither another project nor New nor a close leaves them unasked: nothing is stopped or closed', async () => {
-      const { there, other } = await opened(stuck(), stuck(), stuck());
+      const { there, other } = await opened(stuck(), stuck(), stuck(), stuck());
       const loads: boolean[] = [];
       expect(await openCoreProject({ kind: 'core', path: other }, { broadcastLoadingState: (on) => loads.push(on) })).toEqual(REFUSED);
       expect(loads).toEqual([true, false]);
       expect(await newCoreProject({ name: 'Next', folder: scratch })).toEqual(REFUSED);
+      const prepare = jest.fn(async () => ({ ok: true as const, path: other }));
+      expect(await openPreparedCoreProject(prepare)).toEqual(REFUSED);
+      expect(prepare).not.toHaveBeenCalled();
       expect(fs.existsSync(path.join(scratch, 'Next.sasproject'))).toBe(false);
       expect(await closeCoreProject()).toEqual(REFUSED);
-      expect(h.engine.calls.slice(3).map(({ method }) => method)).toEqual(['project.snapshot', 'project.snapshot', 'project.snapshot']);
+      expect(h.engine.calls.slice(3).map(({ method }) => method)).toEqual(['project.snapshot', 'project.snapshot', 'project.snapshot', 'project.snapshot']);
       expect(getCurrentCoreProject()?.path).toBe(there);
     });
 

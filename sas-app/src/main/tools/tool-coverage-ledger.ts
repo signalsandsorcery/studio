@@ -327,6 +327,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'binding:removeProject': { tools: ['project_delete'], kind: 'mutating' },
   'project:saveAs': { tools: ['project_save_as'], kind: 'mutating' },
   'project:save': { tools: ['project_save'], kind: 'mutating' },
+  'project:exportFile': { tools: ['project_export'], kind: 'mutating' },
   'project:open': { tools: ['project_open'], kind: 'mutating' },
 
   // ── ipc-handlers/track.ts ──────────────────────────────────────────────

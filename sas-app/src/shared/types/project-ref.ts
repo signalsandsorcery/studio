@@ -83,6 +83,19 @@ export function isWebSongPath(p: string): boolean {
   return base.length > dotted && asciiLower(base.slice(-dotted)) === `.${WEB_SONG_EXTENSION}`;
 }
 
+/** A whole project as one file is an ordinary zip: `Song.sasproject.zip` (project-archive.ts). */
+export const PROJECT_ARCHIVE_EXTENSION = 'zip';
+
+/**
+ * True when the path may name a project file (by name only; what is in it decides). Any `.zip` counts: a browser saves a
+ * second download as `Song.sasproject (1).zip`.
+ */
+export function isProjectArchivePath(p: string): boolean {
+  const base = lastName(p);
+  const dotted = PROJECT_ARCHIVE_EXTENSION.length + 1;
+  return base.length > dotted && asciiLower(base.slice(-dotted)) === `.${PROJECT_ARCHIVE_EXTENSION}`;
+}
+
 /** The id string for a core project at `packagePath`. */
 export function coreProjectId(packagePath: string): string {
   return `${CORE_PROJECT_ID_PREFIX}${packagePath.replace(/[/\\]+$/, '')}`;

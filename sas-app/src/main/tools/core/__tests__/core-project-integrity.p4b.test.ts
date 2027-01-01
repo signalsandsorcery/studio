@@ -271,6 +271,17 @@ describe('project_verify_backup on a core project (machine, read-only)', () => {
     expect(bad.message).toMatch(/1 corrupt/);
   });
 
+  it('verifies a project exported as one file, and refuses another zip in words', async () => {
+    installFakeCore(new FakeCore(), { path: path.join(root, 'Open.sasproject') });
+    const file = path.join(root, 'Backup.sasproject.zip');
+    const { exportProjectArchive } = await import('../../../services/project-archive');
+    expect(await exportProjectArchive(file, undefined, async (dest) => { writePackage(dest); return { success: true }; })).toMatchObject({ success: true });
+    const r = await run('project_verify_backup', { path: file });
+    expect(r).toMatchObject({ success: true, changes: { ok: true, format: 'zip', blobsChecked: 2 } });
+    fs.writeFileSync(file, 'no zip');
+    expect(await run('project_verify_backup', { path: file })).toMatchObject({ success: false, error: 'unsupported_value', message: expect.stringContaining('damaged') });
+  });
+
   it.each([
     ['healthy', true, 'current', 2, true],
     ['same-size', false, 'current', 2, true],

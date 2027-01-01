@@ -30,6 +30,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['authoring-flow', 'rename a project via Save As and verify the new binding after reload', [
     'binding.saveProjectAs',
   ]],
+  ['authoring-flow', 'export the project as one file from the menu; it stays open where it was', [
+    'binding.exportProjectFile',
+  ]],
   ['cli-ui-parity/orchestration', 'one description is one Undo: it restores key, chords, genre, prompt, length, meter and tempo', [
     'projectBinding.saveSceneContractPrompt', 'projectBinding.saveSceneGenre', 'projectBinding.saveTempo',
     'scene.setTimeSignature',
