@@ -169,7 +169,8 @@ export type ArrangementPlaybackEventPayload =
   | { type: 'new-layers'; trackIds: string[] }
   | { type: 'offer-fit'; sceneId: string; fromBars: number; toBars: number; variantIds: string[] }
   | { type: 'tempo-changed'; fromBpm: number; toBpm: number }
-  | { type: 'loop-cleared'; instanceId: string; reason: 'instance-removed' | 'engine-refused' }
+  /** The arrangement got shorter than its loop (the looped section was deleted): it loops no more. */
+  | { type: 'loop-cleared' }
   /** S-168: `userMessage` — the calm sentence for the banner; `silentTrackIds` — layers left silent. */
   | { type: 'error'; stage: string; errorCode?: string; message: string; userMessage?: string; silentTrackIds?: string[] }
   /** S-167: an arranger M/S edit changed live mutes; a composer mute / solo changed (re-read the view). */

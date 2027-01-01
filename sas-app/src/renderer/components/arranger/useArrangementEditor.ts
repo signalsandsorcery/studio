@@ -352,12 +352,9 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
         }
         else if (e.type === 'new-layers') setView(patchView((cur) => ({ ...cur, newLayers: [...new Set([...cur.newLayers, ...e.trackIds])] })));
         else if (e.type === 'loop-cleared') {
-          setView(patchView((cur) => ({ ...cur, loopInstanceId: cur.loopInstanceId === e.instanceId ? null : cur.loopInstanceId })));
-          setNotice(
-            e.reason === 'instance-removed'
-              ? 'Looping stopped: the looped section is no longer in the arrangement.'
-              : 'Looping stopped: the engine could not loop the rebuilt section.'
-          );
+          playhead.setLoop(null);
+          setView(patchView((cur) => ({ ...cur, loopInstanceId: null, loop: cur.loop && { ...cur.loop, enabled: false } })));
+          setNotice('Looping stopped: the arrangement now ends before the loop does.');
         }
         // S-168: the calm sentence (naming silent layers) when the service has one; cleared once a
         // later patch / build lands (that plan holds every layer again).

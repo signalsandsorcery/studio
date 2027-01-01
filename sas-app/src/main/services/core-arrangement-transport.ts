@@ -532,7 +532,10 @@ async function cue(arrangementId: string): Promise<CoreTransportResult<CoreArran
   const keep = before.data.arrangementId === arrangementId ? before.data.loopRange : null;
   let cued = await setLoop(arrangementId, keep);
   // The arrangement got shorter than the kept loop: the core refuses the range; clear it instead.
-  if (!cued.ok && keep !== null && cued.errorCode === 'INVALID_PARAMS') cued = await setLoop(arrangementId, null);
+  if (!cued.ok && keep !== null && cued.errorCode === 'INVALID_PARAMS') {
+    cued = await setLoop(arrangementId, null);
+    if (cued.ok) broadcaster('arrangement:playback-event', { type: 'loop-cleared' });
+  }
   if (!cued.ok) return cued;
   return coreArrangementState();
 }
