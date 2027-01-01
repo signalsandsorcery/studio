@@ -5,7 +5,7 @@
 import { createHash } from 'crypto';
 import { describe, expect, it, jest } from '@jest/globals';
 import { encodeFlac } from '../audio/flac';
-import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type SongBridges, type SongPiece } from '../sasplay/player-song';
+import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type MeasureScenes, type SongBridges, type SongPiece } from '../sasplay/player-song';
 
 jest.setTimeout(60_000);
 
@@ -360,8 +360,12 @@ describe('Runepact 1.0 open protocol player song', () => {
     const pieces = scenes(['Intro', 'Chorus', 'Outro'], 1);
     const frames = pieces[pieces.length - 1].end;
     const channels = sound(frames + 5000, beats);
+    const asked: number[][] = [];
+    const like = (at: number) => ({ expression: { energy: 0.1 + at / 10, density: 0.2, tension: 0.3, warmth: 0.4 }, occupancy: { subBassWindows: [[0, 960 * (at + 1)]] as [number, number][] } });
+    const measure: MeasureScenes = async (all, bpm) => all.map(({ sound: [left], ticks }, at) => { asked.push([left.length, ticks, bpm]); return like(at); });
     const made = await writeRunepactV1PlayerSong(
       { channels, pieces, frames, bpm: 120 },
+      measure,
       { workId: 'solstice-lab', title: 'Solstice Lab', extensionsUsed: ['runepact.visual_glyphs.v1'] },
     );
     const files = unzip(made.bytes);
@@ -371,6 +375,10 @@ describe('Runepact 1.0 open protocol player song', () => {
     expect(manifest.workId).toBe('solstice-lab');
     expect(manifest.nodes).toHaveLength(3);
     expect(manifest.edges).toHaveLength(12);
+    expect(asked).toEqual(manifest.nodes.map((node: { lengthTicks: number; realizations: { assets: { frameCount: number }[] }[] }) => [node.realizations[0].assets[0].frameCount, node.lengthTicks, 120]));
+    expect(manifest.nodes.map(({ expression, occupancy }: ReturnType<typeof like>) => ({ expression, occupancy }))).toEqual([0, 1, 2].map(like));
+    // A plain join is not louder than what it joins.
+    expect(new Set(manifest.edges.map((edge: { realizations: { curve?: string }[] }) => edge.realizations.at(-1)!.curve))).toEqual(new Set(['linear']));
     for (const node of manifest.nodes) {
       const asset = node.realizations[0].assets[0];
       const flacBytes = files.get(asset.uri)!;
@@ -378,5 +386,10 @@ describe('Runepact 1.0 open protocol player song', () => {
       expect(createHash('sha256').update(flacBytes).digest('hex')).toBe(asset.sha256);
       expect(asset.chunkSha256).toEqual([asset.sha256]);
     }
+  });
+  it('is not written when a scene was not measured', async () => {
+    const pieces = scenes(['Intro', 'Outro'], 1);
+    const frames = pieces[pieces.length - 1].end;
+    await expect(writeRunepactV1PlayerSong({ channels: sound(frames, beats), pieces, frames, bpm: 120 }, async () => [])).rejects.toThrow('Not every scene was measured.');
   });
 });

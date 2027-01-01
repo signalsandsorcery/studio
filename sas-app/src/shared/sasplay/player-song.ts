@@ -327,6 +327,16 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   return { bytes, scenes: scenes.length, large };
 }
 
+/** What a scene is like, as a Runepact 1.0 node says it: each axis from 0 to 1, and when something sounds, in ticks. */
+export interface SceneCharacter {
+  expression: { energy: number; density: number; tension: number; warmth: number };
+  /** A list that is missing says that nobody looked: without the song's drums and voice by themselves there are none. */
+  occupancy: { vocalWindows?: [number, number][]; subBassWindows?: [number, number][]; drumTransientTicks?: number[]; kickTicks?: number[]; snareTicks?: number[]; hatTicks?: number[] };
+}
+
+/** Measures all scenes of a song at once, because a scene's energy depends on the others'. 48 kHz, 960 ticks to the quarter note. */
+export type MeasureScenes = (scenes: readonly { sound: Stereo; ticks: number }[], bpm: number) => Promise<SceneCharacter[]>;
+
 export interface RunepactV1SongOptions {
   workId?: string;
   title?: string;
@@ -347,6 +357,7 @@ async function progressiveChunkHashes(bytes: Uint8Array<ArrayBuffer>): Promise<s
  */
 export async function writeRunepactV1PlayerSong(
   song: FinishedSong,
+  measure: MeasureScenes,
   options: RunepactV1SongOptions = {},
   pace: (share: number) => Promise<void> | void = () => undefined,
 ): Promise<PlayerSong> {
@@ -362,6 +373,9 @@ export async function writeRunepactV1PlayerSong(
     (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start,
   );
   quietSeam(scenes[stay.scene], stay);
+
+  const characters = await measure(scenes, tempo);
+  if (characters.length !== scenes.length) throw Error('Not every scene was measured.');
 
   const clip = (index: number): string => `clip-${scenes[index].id}`;
   const authoredJoins: { from: number; to: number; edgeId: string; sound: Stereo; bridge: SongBridge }[] = [];
@@ -419,7 +433,8 @@ export async function writeRunepactV1PlayerSong(
       meter: { numerator: 4, denominator: 4 },
       lengthTicks: scene.ticks,
       safeLoopSpan: { startTick: stayStartTick, endTick: stayEndTick },
-      expression: { energy: 0.5, density: 0.5, tension: 0.3, warmth: 0.5 },
+      expression: characters[index].expression,
+      occupancy: characters[index].occupancy,
       realizations: [
         {
           kind: 'baked-audio',
@@ -473,7 +488,8 @@ export async function writeRunepactV1PlayerSong(
       }
       ladder.push({
         kind: 'parametric-join',
-        curve: from < 0 || to < 0 ? 'linear' : 'equal-power',
+        // Two scenes that follow each other have the same music here: at equal power it would be 3 dB louder.
+        curve: 'linear',
         overlapTicks,
       });
       edges.push({

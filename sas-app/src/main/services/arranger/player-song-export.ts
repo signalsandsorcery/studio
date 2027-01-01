@@ -6,8 +6,9 @@
  * mix has that in it: for such a song the engine renders each scene alone, and they are put together here.
  */
 import * as fs from 'fs';
-import { fitPieces, pieceName, writePlayerSong, type SongBridges, type SongPiece } from '../../../shared/sasplay/player-song';
+import { fitPieces, pieceName, writePlayerSong, type MeasureScenes, type SceneCharacter, type SongBridges, type SongPiece } from '../../../shared/sasplay/player-song';
 import { clearAway } from '../clear-away';
+import { failure, lastJsonLine, runAudioTool, type AudioToolCommand } from './audio-tool-master';
 import { MASTER_PRESETS } from './arrangement-export-plan';
 import { frameOfQn, STEMPACK_RATE as RATE, type StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, openWav, WavReader } from './wav-stream';
@@ -131,6 +132,36 @@ function pacer(signal: AbortSignal | undefined, say: (share: number) => void): (
     await new Promise((turn) => setImmediate(turn));
     signal?.throwIfAborted();
     rested = performance.now();
+  };
+}
+
+/** Measures scenes with the audio tool. `file` is where they are put for it, and is taken away again. */
+export function sceneMeasurer(tool: AudioToolCommand, file: string, signal?: AbortSignal): MeasureScenes {
+  return async (scenes, bpm) => {
+    const size = scenes.reduce((sum, { sound: [left] }) => sum + left.length * 4, 0);
+    try {
+      const out = fs.openSync(file, 'wx');
+      try {
+        const head = Buffer.from(buildWav({ audioFormat: 1, channels: 2, sampleRate: RATE, byteRate: RATE * 4, blockAlign: 4, bitsPerSample: 16, fmtChunkSize: 16, dataStart: 44, dataSize: size }, new Uint8Array(0)));
+        head.writeUInt32LE(36 + size, 4);
+        head.writeUInt32LE(size, 40);
+        fs.writeSync(out, head);
+        for (const { sound: [left, right] } of scenes) {
+          const both = new Int16Array(left.length * 2);
+          for (let i = 0; i < left.length; i += 1) [both[2 * i], both[2 * i + 1]] = [left[i], right[i]];
+          fs.writeSync(out, new Uint8Array(both.buffer));
+        }
+      } finally {
+        fs.closeSync(out);
+      }
+      const parts = scenes.map(({ sound: [left], ticks }) => `${left.length}:${ticks}`).join();
+      const run = await runAudioTool(tool, ['song-scenes', '--input', file, '--bpm', String(bpm), '--scenes', parts], { timeoutMs: 120_000, signal });
+      const reply = run.code === 0 ? lastJsonLine(run.stdout) : null;
+      if (!reply) throw failure(run, 'Measuring the scenes');
+      return reply.scenes as SceneCharacter[];
+    } finally {
+      await clearAway([file]);
+    }
   };
 }
 
