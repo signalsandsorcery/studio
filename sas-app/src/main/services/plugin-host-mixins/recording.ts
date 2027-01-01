@@ -238,6 +238,10 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
         const v = p[k];
         if (typeof v === 'number' && Number.isFinite(v)) finalized[k] = v;
       }
+      const began = p.deckStart as { chunkFrame?: unknown; deckPositionFrames?: unknown } | null | undefined;
+      if (Number.isInteger(began?.chunkFrame) && Number.isInteger(began?.deckPositionFrames)) {
+        finalized.deckStart = { chunkFrame: began!.chunkFrame as number, deckPositionFrames: began!.deckPositionFrames as number };
+      }
       try {
         listener(finalized);
       } catch (err) {

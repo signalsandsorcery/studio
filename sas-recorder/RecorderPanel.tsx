@@ -22,7 +22,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 import { TrackRow, useMetronome } from '@signalsandsorcery/plugin-sdk';
 import { useRecorder } from './useRecorder';
-import { computeTakeOffsets, loopLengthEngineSamples } from './takePlacement';
+import { computeTakeOffsets, loopLengthEngineSamples, unplacedTakes } from './takePlacement';
 import { holdTakes, onTakesHeld, takeWaiting, type RecordingPlace } from './waitingTakes';
 // Waveform / audio-clip UI toolkit — promoted to the SDK (W9), reached through
 // the host contract instead of a relative app path.
@@ -303,6 +303,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       // supplied the chunk's frames and a host-time boundary, else the
       // latency alone. Pure math in takePlacement.ts (tested there).
       const takeOffsets = computeTakeOffsets(chunks, latencyOffset, place.target);
+      const unplaced = place.takeFirst ? unplacedTakes(chunks) : new Set<number>();
 
       const firstNumber = nextTakeNumber(await keptTakes(host).catch((): Take[] => []));
       const newTakes: Take[] = [];
@@ -336,6 +337,10 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
               takeOffset = 0; // where it really is
               setError(`${label} is in the scene, but not lined up with the music: its start could not be moved.`);
             }
+          }
+
+          if (unplaced.has(event.chunkIndex)) {
+            setError(`${label} is in the scene, but not lined up with the music: where the scene began in it is not known.`);
           }
 
           newTakes.push({
@@ -520,22 +525,27 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const [opening, setOpening] = useState(false);
   const pressed = useRef(false);
   const gone = useRef(false);
+  /** Stop was pressed since Record: also while the scene's start is still on its way. */
+  const halted = useRef(false);
   useEffect(() => {
     gone.current = false;
     return () => { gone.current = true; };
   }, []);
 
   /**
-   * Record: the input first, then the scene from where it stands, then the take. An input that opened after the scene
-   * would miss still more of it: the take begins a moment after the scene as it is. Without an input the scene does not start, and without the scene there is no take. An older
-   * host cannot open the input alone: there the scene starts, and the take after it.
+   * Record: the input first, then the take, then the scene from where it stands, so that nothing of its first beat is
+   * missing. Without an input the scene does not start, and without the scene there is no take. A host whose takes do not
+   * say where the scene began in them has the scene first and the take a moment after it; an older one cannot open the
+   * input alone either.
    */
   const record = useCallback(async (sceneId: string): Promise<void> => {
     setError(null);
+    halted.current = false;
     recorded.current = { projectId: projectOf(host), sceneId, target: targetInfo };
     // The input would record the take that is being listened to.
     await endPreview();
     const prepared = host.prepareTrackRecording !== undefined;
+    let takeFirst = false;
     const giveBack = (): Promise<unknown> => host.stopTrackRecording().catch((err) => console.warn('[RecorderPanel] the input was not given back:', err));
     if (host.prepareTrackRecording) {
       setOpening(true);
@@ -551,17 +561,25 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         await giveBack();
         return;
       }
+      takeFirst = ready.takeFirst === true;
+    }
+    if (takeFirst) {
+      recorded.current.takeFirst = true;
+      if (!await recorder.start('')) return;
+      // Stopped, closed or in another scene since: the take has ended with that, and nothing is to be played.
+      if (gone.current || host.getActiveSceneId() !== sceneId) return;
     }
     const played = await host.deckPlay('loop-a', sceneId, 'scene').catch((err: unknown) => {
       console.warn('[RecorderPanel] failed to start scene playback:', err);
       return { success: false, error: err instanceof Error ? err.message : String(err) };
     });
     if (prepared && played?.success === false) {
-      await giveBack();
+      await (takeFirst ? recorder.cancel() : giveBack());
       setError(`Recording did not work: the scene did not start. ${played.error ?? ''}`.trim());
       return;
     }
-    await recorder.start('');
+    if (!takeFirst) await recorder.start('');
+    else if (halted.current) await host.deckStop('loop-a').catch((err) => console.warn('[RecorderPanel] failed to stop scene playback:', err));
   }, [targetInfo, recorder, host, endPreview]);
 
   const handleRecordClick = useCallback(async (): Promise<void> => {
@@ -590,6 +608,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
    * stop is idempotent (returns early when state isn't recording).
    */
   const handleStopClick = useCallback((): void => {
+    halted.current = true;
     host.deckStop('loop-a').catch((err) => {
       console.warn('[RecorderPanel] failed to stop scene playback:', err);
     });

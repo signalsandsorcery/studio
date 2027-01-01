@@ -172,6 +172,18 @@ describe('S-474 (a): the chunk event reaches the plugin with its sample-perfect 
     expect(got[0]).toMatchObject({ chunkIndex: 1, recorderSampleStart: 384003, recorderSampleEnd: 500000, boundaryHostTimeNs: -1 });
   });
 
+  it('the scene\'s start in a take passes through whole, or not at all', () => {
+    const host = makeOwnedHost();
+    const got: RecordingChunkFinalizedEvent[] = [];
+    host.onRecordingChunkFinalized((e) => got.push(e));
+
+    emitChunk({ ...base, deckStart: { chunkFrame: 6212, deckPositionFrames: 0 } });
+    emitChunk({ ...base, deckStart: { chunkFrame: 6212 } });
+    emitChunk({ ...base, deckStart: null });
+
+    expect(got).toEqual([{ ...base, deckStart: { chunkFrame: 6212, deckPositionFrames: 0 } }, base, base]);
+  });
+
   it('an older engine without the fields still yields the five base fields and no others', () => {
     const host = makeOwnedHost();
     const got: RecordingChunkFinalizedEvent[] = [];

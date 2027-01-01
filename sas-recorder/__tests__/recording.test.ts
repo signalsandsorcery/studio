@@ -73,6 +73,9 @@ class RecordingStudio extends GeneratorStudio {
     });
   }
 
+  /** What the engine says about where a take lies. */
+  lies: object = {};
+
   /** The scene each track was made in. */
   home: Record<string, string> = {};
 
@@ -97,7 +100,7 @@ class RecordingStudio extends GeneratorStudio {
 
   private take(closedAt: number): void {
     const n = this.taken++;
-    this.tell('chunk', { chunkIndex: n, filePath: `/takes/${n}.wav`, sampleRate: 48000, boundaryHostTimeNs: closedAt });
+    this.tell('chunk', { chunkIndex: n, filePath: `/takes/${n}.wav`, sampleRate: 48000, boundaryHostTimeNs: closedAt, ...this.lies });
   }
 
   backing(): void {
@@ -544,6 +547,69 @@ describe('Record on a host that can open the input first', () => {
     await studio.sceneChanged(Panel);
     await studio.record();
     expect([did, studio.recording, studio.said()]).toEqual([['input', 'scene', 'given back'], false, 'Recording did not work: the scene did not start. The engine is busy.']);
+  });
+
+  describe('whose takes say where the scene began in them', () => {
+    const FIRST = async (): Promise<object> => ({ active: true, takeFirst: true });
+
+    it('the input, then the take, then the scene; the take lies where the scene began, less the delay of the input', async () => {
+      await host(FIRST);
+      studio.lies = { deckStart: { chunkFrame: 7_000, deckPositionFrames: 0 } };
+      await studio.record();
+      expect([did, studio.recording, studio.said()]).toEqual([['input', 'take', 'scene'], true, '']);
+      await studio.stop();
+      expect([studio.takes().length, Object.values(studio.offsets), studio.said()]).toEqual([1, [-7_000 - 480], '']);
+    });
+
+    it('a take that does not say it is kept, and the panel says that it is not lined up', async () => {
+      await host(FIRST);
+      await studio.record();
+      await studio.stop();
+      expect([studio.takes().length, studio.said()]).toEqual([1, expect.stringContaining('not lined up with the music')]);
+    });
+
+    it('a scene that does not start: the recording ends, and there is no take', async () => {
+      await host(FIRST);
+      studio.instead('deckPlay', async () => { did.push('scene'); return { success: false, error: 'The engine is busy.' }; });
+      await studio.sceneChanged(Panel);
+      await studio.record();
+      expect([did, studio.recording, studio.takes(), studio.said()]).toEqual([['input', 'take', 'scene'], false, [], 'Recording did not work: the scene did not start. The engine is busy.']);
+      expect(studio.all('[data-testid="recorder-record-button"]')).toHaveLength(1);
+    });
+
+    it('Stop while the scene is still starting: the scene does not play on alone', async () => {
+      await host(FIRST);
+      let go: () => void = () => undefined;
+      const play = (studio.host as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>).deckPlay;
+      studio.instead('deckPlay', async (...args: never[]) => { await new Promise<void>((done) => { go = done; }); return play(...args); });
+      await studio.sceneChanged(Panel);
+      await studio.press('recorder-record-button');
+      await studio.settle();
+      await studio.stop();
+      go();
+      await studio.settle();
+      expect([studio.playing, studio.recording]).toEqual([false, false]);
+    });
+
+    it('a recording that is refused, or whose scene is left while it starts: nothing plays', async () => {
+      await host(FIRST);
+      studio.refuse.add('startTrackRecording');
+      await studio.record();
+      expect([studio.playing, studio.recording]).toEqual([false, false]);
+      studio.refuse.clear();
+
+      let go: () => void = () => undefined;
+      studio.instead('startTrackRecording', () => new Promise<void>((done) => { go = () => { studio.recording = true; done(); }; }));
+      await studio.sceneChanged(Panel);
+      await studio.press('recorder-record-button');
+      await studio.settle();
+      studio.scene = 'chorus';
+      await studio.sceneChanged(Panel);
+      go();
+      await studio.wait(80);
+      await studio.settle();
+      expect([did.includes('scene'), studio.playing]).toEqual([false, false]);
+    });
   });
 
   it('another scene is opened, or the panel is closed, before the input is open: it is given back and nothing plays', async () => {

@@ -19,7 +19,9 @@
  *
  * One rule when the engine says where the deck was at the chunk's first frame
  * (`deckPositionFrames`: engine frames from the SCENE's start, also inside a
- * loop range): the take starts there. Without the field, for older engines:
+ * loop range): the take starts there. A take that ran before the scene says where the scene began in it instead
+ * (`deckStart`): that frame lies at the deck's place, and what is before it starts as much earlier, so it is not heard.
+ * Without either, for older engines:
  *  1. Opened by a boundary: the previous chunk (chunkIndex - 1) was closed by
  *     a host-time mark and ends exactly where this one starts. The split
  *     frame IS the loop start, so the take starts at 0.
@@ -85,6 +87,10 @@ export function computeTakeOffsets(
     const toTake = (engineFrames: number): number => Math.round((engineFrames * inputRate) / engineRate);
     if (isFrame(c.deckPositionFrames)) return toTake(c.deckPositionFrames) - latency || 0;
 
+    if (c.deckStart && isFrame(c.deckStart.chunkFrame) && isFrame(c.deckStart.deckPositionFrames)) {
+      return toTake(c.deckStart.deckPositionFrames) - c.deckStart.chunkFrame - latency || 0;
+    }
+
     let start = 0;
     const prev = byIndex.get(c.chunkIndex - 1);
     const openedByBoundary = prev !== undefined && closedByMark(prev)
@@ -96,4 +102,11 @@ export function computeTakeOffsets(
     // `0 - latency` would be -0 for an uncalibrated take; keep a plain 0.
     return toTake(start) - latency || 0;
   });
+}
+
+/** Takes of an engine that says where they lie, and did not for these: nothing tells where they belong. */
+export function unplacedTakes(chunks: ReadonlyArray<RecordingChunkFinalizedEvent>): Set<number> {
+  const placed = (c: RecordingChunkFinalizedEvent): boolean => isFrame(c.deckPositionFrames) || c.deckStart !== undefined
+    || closedByMark(c) || chunks.some((before) => before.chunkIndex === c.chunkIndex - 1 && closedByMark(before));
+  return new Set(chunks.filter((c) => !placed(c)).map((c) => c.chunkIndex));
 }

@@ -46,13 +46,14 @@ export interface UseRecorderResult {
   /** Number of chunks captured so far in the current session. */
   chunksFinalized: number;
   /**
-   * Begin a session. Arms first; engine waits for the next deck boundary.
+   * Begin a session. Arms first; engine waits for the next deck boundary. Answers whether it runs: not when it was
+   * refused, or stopped meanwhile.
    *
    * Note: `deviceId` becomes optional once the SDK widens
    * `host.startTrackRecording` to accept undefined (Phase 8.4); until
    * then the caller must supply the platform-resolved input device id.
    */
-  start: (deviceId: string) => Promise<void>;
+  start: (deviceId: string) => Promise<boolean>;
   /** End the current session. All chunks are delivered via onSessionFinalized. */
   stop: () => Promise<void>;
   /**
@@ -159,9 +160,9 @@ export function useRecorder(
   }, []);
 
   const start = useCallback(
-    async (deviceId: string): Promise<void> => {
+    async (deviceId: string): Promise<boolean> => {
       if (stateRef.current !== 'idle' && stateRef.current !== 'error') {
-        return;
+        return false;
       }
       setError(null);
       setChunksFinalized(0);
@@ -182,15 +183,17 @@ export function useRecorder(
         // Each by its own time. One from before the take's first frame cuts nothing.
         for (const [i, time] of early.entries()) {
           if (i > 0) await new Promise<void>((resolve) => setTimeout(resolve, MARK_GAP_MS));
-          if (over() && (stateRef.current as RecorderState) !== 'recording') return;
+          if (over() && (stateRef.current as RecorderState) !== 'recording') return false;
           mark(time);
         }
+        return !over() || (stateRef.current as RecorderState) === 'recording';
       } catch (err: unknown) {
-        if (over()) return;
+        if (over()) return false;
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         setState('error');
         unsubscribeBoundaryListener();
+        return false;
       }
     },
     [host, mark, subscribeBoundaryListener, unsubscribeBoundaryListener]

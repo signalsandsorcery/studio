@@ -1,5 +1,5 @@
 /** @jest-environment node */
-const engine = { startInputMonitoring: jest.fn(), stopInputMonitoring: jest.fn() };
+const engine = { startInputMonitoring: jest.fn(), stopInputMonitoring: jest.fn(), tellsDeckStart: jest.fn() };
 jest.mock('../engine-client', () => ({ getSharedEngine: async () => engine }));
 
 import { EngineClientCore } from '../engine-client-core';
@@ -36,6 +36,7 @@ beforeEach(() => {
   calls.length = 0; refuses = null; phase = 'idle';
   followTakes({ read: () => ({ phase }), watch: (tell) => { changed = tell; return () => undefined; } });
   engine.startInputMonitoring.mockReset().mockImplementation(() => send(OPEN));
+  engine.tellsDeckStart.mockReset().mockResolvedValue(false);
   engine.stopInputMonitoring.mockReset().mockImplementation(() => send(CLOSE));
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -176,6 +177,21 @@ describe('a take whose scene starts only when the input is open', () => {
   });
   const prepare = () => openInputForTake('mic', async () => open);
   beforeEach(() => { open = false; opensAfter(0); });
+
+  it('says that the take may start before its scene when the engine tells where the scene began in it', async () => {
+    engine.tellsDeckStart.mockResolvedValue(true);
+    expect(await prepare()).toEqual({ active: true, takeFirst: true });
+    engine.tellsDeckStart.mockRejectedValue(new Error('gone'));
+    expect(await prepare()).toEqual({ active: true });
+  });
+
+  it.each([
+    [{ wire: 1, wireMinor: 2 }, true], [{ wire: 1, wireMinor: 3 }, true], [{ wire: 1, wireMinor: 1 }, false], [{ wire: 1 }, false], [{ wire: 2, wireMinor: 2 }, false], [undefined, false],
+  ])('an engine that answers %j tells it: %s', async (result, tells) => {
+    const asked = new EngineClientCore();
+    Object.assign(asked, { socket: {}, connected: true, sendRequest: async () => ({ result }) });
+    expect(await asked.tellsDeckStart()).toBe(tells);
+  });
 
   it('has the input from then on, until it is stopped', async () => {
     expect(await prepare()).toEqual({ active: true });
