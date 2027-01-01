@@ -1,6 +1,6 @@
-# `sas`, the command line of Studio
+# `sas`, the command line of Lab
 
-This is the `sas` that Studio installs, on the Mac, on Windows and on Linux: `cli/sas.ts`, built with
+This is the `sas` that Lab installs, on the Mac, on Windows and on Linux: `cli/sas.ts`, built with
 `npm run build:cli` to `dist/cli/sas.js`. The app's hints and next steps, the examples of its tools, `host.getCliPaths()`
 and the tests all mean this one.
 
@@ -16,13 +16,13 @@ It answers in JSON, or with `--human` in text. It takes a tool by its name (`sas
 
 ```bash
 sas start --no-window   # macOS, Windows, Linux: no window, no Dock icon, no dialog; returns when the engine answers
-sas start               # Studio as from its icon
+sas start               # Lab as from its icon
 sas quit                # the same as Quit in the menu; returns when it is gone (refused while changes are not saved)
 ```
 
 Without a window, what needs a person's approval is refused at once and says so. The sound goes to the output device on
 macOS and Windows and nowhere on Linux; `SAS_SERVER_AUDIO=device` or `=none` says otherwise. The installed `sas` knows
-its Studio; from a source tree name the program with `--app` or `SAS_APP`.
+its Lab; from a source tree name the program with `--app` or `SAS_APP`.
 
 ### The command itself, on Linux
 
@@ -39,17 +39,17 @@ ln -s /full/path/to/<the file>.AppImage ~/.local/bin/sas   # once; again when a 
 ### The command itself, on Windows
 
 ```bat
-sas command add      # Studio's folder "bin" on your own PATH; open a new console afterwards
-sas command remove   # off it again; uninstalling Studio does the same
+sas command add      # Lab's folder "bin" on your own PATH; open a new console afterwards
+sas command remove   # off it again; uninstalling Lab does the same
 sas command status   # {"installed":true,"command":"C:\\...\\bin\\sas.cmd","hiddenBy":null}
 ```
 
 The first-run wizard and Settings > Developer Tools do the same. Without a window, start it once by its full path:
-`"<Studio's folder>\bin\sas.cmd" command add`. No admin rights are needed. `hiddenBy` names another
+`"<Lab's folder>\bin\sas.cmd" command add`. No admin rights are needed. `hiddenBy` names another
 program's `sas` that stands before it on the PATH.
 
 **From a program, do not start `sas.cmd`.** Windows runs a `.cmd` file through cmd, which reads the words again: with a song
-called `Drum & Bass` it would run `Bass`, it replaces `%NAME%`, and it cuts a text at a line break. Start Studio's own program
+called `Drum & Bass` it would run `Bass`, it replaces `%NAME%`, and it cuts a text at a line break. Start Lab's own program
 instead, with the words as a list:
 
 ```python

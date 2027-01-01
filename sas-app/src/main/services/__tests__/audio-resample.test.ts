@@ -247,11 +247,11 @@ describe('preview chokepoint wiring (source shape)', () => {
     expect(body).toMatch(/resamplePreviewToDeviceRate\(/);
   });
 
-  it("performance-render's resamplePreviewToDeviceRate delegates to ensureFileMatchesSampleRate", () => {
+  it("performance-render's resamplePreviewToDeviceRate delegates to previewFileAtRate", () => {
     const start = perfSrc.indexOf('private async resamplePreviewToDeviceRate(');
     expect(start).toBeGreaterThan(-1);
     const body = perfSrc.substring(start, start + 600);
-    expect(body).toMatch(/ensureFileMatchesSampleRate\(/);
+    expect(body).toMatch(/previewFileAtRate\(/);
     // Sources the device rate via the audio.getEngineSampleRate RPC (cycle-free),
     // not the engine-sample-rate module (which would re-import the engine).
     expect(body).toMatch(/getEngineSampleRate/);

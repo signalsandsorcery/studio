@@ -8,7 +8,7 @@
  *   export/schema/        *.schema.json, schemas.mjs
  *   export/fixtures/      README.md, examples/*.json, semantics/*.json, consumers/<name>/*.json|*.md
  *   export/reader/        package.json, tsconfig*.json, .gitignore, src/**\/*.ts
- *   README.md, LICENSE, .gitignore, .github/workflows/validate.yml   (from export/repo/)
+ *   README.md, AGENTS.md, LICENSE, .gitignore, docs/images/*.png, .github/workflows/validate.yml   (from export/repo/)
  *
  * Deterministic (the same sources give the same tree, byte for byte; paths
  * sorted), and it copies nothing else: no build output, no node_modules, no
@@ -60,6 +60,8 @@ export function mirrorPlan(exportDir = EXPORT_DIR) {
     /^reader\/src\/(.+\/)?[^/]+\.ts$/.test(r)
   )) add(f);
   add('repo/README.md', 'README.md');
+  add('repo/AGENTS.md', 'AGENTS.md');
+  for (const f of walk(exportDir, 'repo/docs', (r) => /^repo\/docs\/images\/[^/]+\.png$/.test(r))) add(f, f.slice('repo/'.length));
   add('repo/LICENSE', 'LICENSE');
   add('repo/gitignore', '.gitignore');
   add('repo/github/workflows/validate.yml', '.github/workflows/validate.yml');

@@ -312,6 +312,24 @@ describe('writeStempack: a whole package', () => {
     expect(fs.existsSync(folder)).toBe(true);
   });
 
+  it('a scanner that has the new manifest open for a second is waited for: the package is not thrown away', async () => {
+    const src = writeStemsAndMix(dir, ['A'], 100_000), real = jest.requireActual<typeof import('fs')>('fs');
+    const rename = real.renameSync;
+    let busy = 4;
+    const spy = jest.spyOn(real, 'renameSync').mockImplementation((from, to) => {
+      if (String(to).endsWith('manifest.json') && busy-- > 0) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      rename(from, to);
+    });
+    try {
+      const r = await writeStempack({ folder: path.join(dir, 'pkg'), mixWav: src.mix, stems: [{ wavPath: src.stems[0], label: 'A', role: 'lead' }], timeline: PACK, sas: {} });
+      expect(busy).toBe(-1);
+      expect(JSON.parse(fs.readFileSync(r.manifestPath, 'utf8'))).toEqual(r.manifest);
+      expect(fs.readdirSync(r.folder).sort()).toEqual(['fallback', 'manifest.json', 'stems']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a cancel mid-package removes it', async () => {
     const src = writeStemsAndMix(dir, ['A', 'B'], 100_000);
     const abort = new AbortController();

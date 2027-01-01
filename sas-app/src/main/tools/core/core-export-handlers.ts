@@ -290,8 +290,8 @@ const exportTrackAudio: Handler = async (params) => {
     async (reportProgress) => {
       try {
         reportProgress(15, `Rendering "${t.trackName}"…`);
-        const { coreBounceTrack, refuseTakenName, writeExportBeside } = await import('../../services/core-scene-export');
-        const b = await coreBounceTrack(t.trackId);
+        const { coreExportTrack, refuseTakenName, writeExportBeside, WAITING_FOR_PLUGINS } = await import('../../services/core-scene-export');
+        const b = await coreExportTrack(t.trackId, () => reportProgress(20, WAITING_FOR_PLUGINS));
         reportProgress(85, 'Copying WAV to output path…');
         try {
           await writeExportBeside(outputPath, (staged) => fs.copyFile(b.renderedPath, staged), overwrite ? undefined : () => refuseTakenName(outputPath));

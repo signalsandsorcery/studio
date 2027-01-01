@@ -108,7 +108,7 @@ describe('procedural generate', () => {
     expect(contract.stem_refs[BEAT].rhythm).toMatchObject({ class: 'foundation', role: 'drums' });
     expect(contract.stem_refs.s_sc_b_1).toMatchObject({ role: null, name: 'top1' });
     expect(contract.stem_refs.s_sc_b_1.rhythm).toMatchObject({ class: 'groove_top', role: 'hats' });
-    expect(contract.generator.version).toBe('brain-0.23.0');
+    expect(contract.generator.version).toBe('brain-0.24.0');
   });
 
   it('is byte-identical without measured features (fold + kill switch)', () => {

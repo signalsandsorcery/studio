@@ -8,8 +8,7 @@ import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import yauzl from 'yauzl';
 import { createHash } from 'node:crypto';
-import type { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { writeZipEntry } from './zip-entry';
 
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
@@ -63,6 +62,8 @@ export interface ExtractedArchive {
    * under {@link COLLIDING_AUDIO_DIR}.
    */
   audio: Map<string, string[]>;
+  /** Files (relative to the root) whose bytes do not match the ZIP's own checksum. They are on the disk as they came. */
+  damaged: ReadonlySet<string>;
 }
 
 async function md5Of(file: string): Promise<string> {
@@ -71,17 +72,10 @@ async function md5Of(file: string): Promise<string> {
   return hash.digest('hex');
 }
 
-async function writeAudioEntry(
-  stream: Readable,
-  root: string,
-  relative: string,
-  index: number,
-): Promise<string> {
+async function writeAudioEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, root: string, relative: string, index: number): Promise<{ file: string; intact: boolean }> {
   const preferred = path.join(root, relative);
   try {
-    const file = await fs.open(preferred, 'wx');
-    await pipeline(stream, file.createWriteStream());
-    return preferred;
+    return { file: preferred, ...(await writeZipEntry(zip, entry, preferred, 'wx')) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
@@ -90,9 +84,7 @@ async function writeAudioEntry(
   // Named by the entry's index, keeping its extension, so the file still says what it is.
   const overflow = path.join(root, COLLIDING_AUDIO_DIR, `${index}${path.posix.extname(relative)}`);
   await fs.mkdir(path.dirname(overflow), { recursive: true });
-  const file = await fs.open(overflow, 'wx');
-  await pipeline(stream, file.createWriteStream());
-  return overflow;
+  return { file: overflow, ...(await writeZipEntry(zip, entry, overflow, 'wx')) };
 }
 
 /** A recording name the archive lists more than once with different bytes, and which entry was kept. */
@@ -152,6 +144,7 @@ export async function locateArchive(
  */
 export function extractZip(zipPath: string, targetDir: string): Promise<ExtractedArchive> {
   const audio = new Map<string, string[]>();
+  const damaged = new Set<string>();
   let index = 0;
   return new Promise<ExtractedArchive>((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (err, zipFile) => {
@@ -160,11 +153,7 @@ export function extractZip(zipPath: string, targetDir: string): Promise<Extracte
         return;
       }
 
-      // Single settle-once failure path. yauzl surfaces inflate / CRC /
-      // size-validation errors on the per-entry READ stream — with no handler
-      // there, a corrupt archive emitted an uncaught 'error' and this promise
-      // stayed pending forever (import/verify hung, temp dir leaked, and the
-      // checksum layer never even ran).
+      // Single settle-once failure path: an entry that cannot be unpacked ends the whole extraction.
       let settled = false;
       const fail = (error: Error): void => {
         if (settled) return;
@@ -197,27 +186,16 @@ export function extractZip(zipPath: string, targetDir: string): Promise<Extracte
         // File entry - ensure parent directory exists
         fs.mkdir(path.dirname(entryPath), { recursive: true })
           .then(() => {
-            zipFile.openReadStream(entry, (streamErr, readStream) => {
-              if (streamErr || !readStream) {
-                fail(streamErr || new Error(`Failed to read entry: ${entry.fileName}`));
-                return;
-              }
-
-              readStream.on('error', (readErr: Error) => {
-                fail(new Error(`Corrupt entry "${entry.fileName}": ${readErr.message}`));
-              });
-              const write: Promise<unknown> = AUDIO_ENTRY.test(relative)
-                ? writeAudioEntry(readStream, targetDir, relative, entryIndex).then(file => {
-                  audio.set(entry.fileName, [...(audio.get(entry.fileName) ?? []), file]);
-                })
-                : pipeline(readStream, fsSync.createWriteStream(entryPath));
-              write.then(() => {
-                if (!settled) zipFile.readEntry();
-              }).catch((writeErr: Error) => {
-                readStream.destroy();
-                fail(writeErr);
-              });
-            });
+            const write: Promise<{ intact: boolean }> = AUDIO_ENTRY.test(relative)
+              ? writeAudioEntry(zipFile, entry, targetDir, relative, entryIndex).then((written) => {
+                audio.set(entry.fileName, [...(audio.get(entry.fileName) ?? []), written.file]);
+                return written;
+              })
+              : writeZipEntry(zipFile, entry, entryPath);
+            write.then(({ intact }) => {
+              if (!intact) damaged.add(relative);
+              if (!settled) zipFile.readEntry();
+            }).catch((err: Error) => fail(new Error(`Corrupt entry "${entry.fileName}": ${err.message}`, { cause: err })));
           })
           .catch(fail);
       });
@@ -225,7 +203,7 @@ export function extractZip(zipPath: string, targetDir: string): Promise<Extracte
       zipFile.on('end', () => {
         if (!settled) {
           settled = true;
-          resolve({ root: targetDir, audio });
+          resolve({ root: targetDir, audio, damaged });
         }
       });
       zipFile.on('error', fail);

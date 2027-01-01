@@ -62,7 +62,7 @@
     "test:source": "node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/plugins/sdk/__tests__/synth-history-continuous.test.tsx src/main/services/__tests__/stem-model-setup.test.ts",
     "lint": "eslint . --ext .ts,.tsx",
     "pretypecheck": "npm run build:contract",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "cross-env NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit",
     "typecheck:browser": "tsc -p tsconfig.browser.json --noEmit",
     "rebuild:jest": "npm rebuild better-sqlite3",
     "rebuild:electron": "node ./scripts/rebuild-electron.js",

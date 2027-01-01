@@ -435,8 +435,8 @@ export function PerformanceRenderMethods<TBase extends GConstructor<EngineClient
           ? srRes.data.sampleRate
           : 0;
       if (rate <= 0) return filePath;
-      const { ensureFileMatchesSampleRate } = await import('../../main/services/audio-resample');
-      return await ensureFileMatchesSampleRate(filePath, rate);
+      const { previewFileAtRate } = await import('../../main/services/sound-file-for-engine');
+      return await previewFileAtRate(filePath, rate);
     } catch {
       return filePath;
     }

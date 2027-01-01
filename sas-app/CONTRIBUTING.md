@@ -185,7 +185,7 @@ Contributors will be:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under GPL-3.0-only, the [Studio licence](../LICENSE).
+By contributing, you agree that your contributions will be licensed under GPL-3.0-only, the [Lab licence](../LICENSE).
 
 ---
 

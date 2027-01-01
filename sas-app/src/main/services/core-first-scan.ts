@@ -122,6 +122,8 @@ let inFlight: Promise<CoreFirstScanOutcome> | null = null;
 let current: Run | null = null;
 /** S-555 r2: this core start's first scan has ended (any outcome); a new connect (re-arm) clears it. */
 let settled = false;
+/** How many engine starts have armed a first scan: tells one start's pending scan from the next one's. */
+let starts = 0;
 let cancelRun: { run: Run; fn: () => Promise<boolean> } | null = null;
 
 export const FIRST_SCAN_START_TITLE = 'Scanning your plugins for the new engine';
@@ -235,6 +237,11 @@ export type CoreFirstScanPhase = 'pending' | 'running' | 'settled';
 export function coreFirstScanPhase(): CoreFirstScanPhase {
   if (inFlight) return 'running';
   return settled ? 'settled' : 'pending';
+}
+
+/** Which engine start the first scan belongs to. */
+export function coreFirstScanStart(): number {
+  return starts;
 }
 
 /** S-555 r2: the running first scan (never rejects), or null. */
@@ -503,6 +510,7 @@ export function armCoreFirstScan(
   abortCoreFirstScan('a new engine start');
   disarmCoreFirstScan();
   settled = false;
+  starts += 1;
   armedStart = start;
   armedBusy = busy;
   armedAt = Date.now();

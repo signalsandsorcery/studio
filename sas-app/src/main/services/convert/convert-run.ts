@@ -250,7 +250,7 @@ export async function runConvert(projectId: string, mode: ConvertMode, deps: Con
     }
     // S-559: the sampler sounds the Edit copy names: the same read-only clone pass (realpath to read, regular files only,
     // dataless never opened, COPYFILE_EXCL into <tmp>/files), its own file ids, after its own disk preflight.
-    const zoneRequests = collectZoneRequests(edit);
+    const zoneRequests = collectZoneRequests(edit, { userData: deps.userData });
     if (zoneRequests.length > 0) {
       let zoneCross = 0;
       for (const r of zoneRequests) {

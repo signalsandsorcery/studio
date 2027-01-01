@@ -1372,6 +1372,7 @@ export function lowerMatrix(
       ...(layer.altGroupId
         ? { alt_group_id: layer.altGroupId, alt_group_order: layer.altGroupOrder }
         : {}),
+      ...(stem.panel_id ? { panel_id: stem.panel_id } : {}),
       ...(layer.layerKind ? { layer_kind: layer.layerKind } : {}),
       ...(stem.rhythm_stamp ? { rhythm: stem.rhythm_stamp } : {}),
       ...stemSidecars(stem),

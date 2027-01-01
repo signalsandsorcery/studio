@@ -190,6 +190,15 @@ describe('alt-track groups (additive bundle/0 fields)', () => {
     expect(manifest.scenes[0].stems[0].alt_group_order).toBe(0);
   });
 
+  it('emits panel_id for the lanes of one part only (S-316)', () => {
+    const lanes = scene();
+    lanes.stems[0] = { ...lanes.stems[0], panelId: 'p_arp' };
+    const [first, second] = buildBundleManifest(project, [lanes], []).scenes[0].stems;
+    expect(first.panel_id).toBe('p_arp');
+    expect('panel_id' in second).toBe(false);
+    expect(canonicalJson(buildBundleManifest(project, [scene()], []))).not.toContain('panel_id');
+  });
+
   it('alternatives-free manifests keep their pre-feature bundle hash', () => {
     // Same compat property the asset tagging holds: a project that never
     // grouped anything must hash identically to before the fields existed.

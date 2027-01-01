@@ -51,6 +51,10 @@ import {
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
+import type { ExportAudioFacts } from '../../services/arranger/export-audio-facts';
+import { exportJsonOf, isDescribed, readExportSong, type ExportSong } from '../../services/core-arrangement-export-json';
+import { pluginScanCache } from '../../services/plugin-scan-cache';
+import { namedOutputs, parseExportParams } from '../arrangement-export-tools';
 import { clearAway } from '../../services/clear-away';
 import { retryOnBusy } from '../../../shared/retry-fs';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
@@ -619,9 +623,6 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 
 /** How long the end fades when it is still heard at the automatic tail's limit. */
 const CAP_FADE_SECONDS = 0.25;
-/** What an export may be asked for and does not make, in words. */
-const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { score: 'export.json with the score' };
-const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack', 'sasplay', 'ableton']);
 
 /**
  * S-877 (D-694 / D-698): what a stem package is made from that only the arrangement knows: its sections (instance ids,
@@ -719,7 +720,7 @@ function masterSummary(report: MasterReport, preset: string, resampled: Arrangem
 }
 
 function wantedOutputs(params: Record<string, unknown>): Set<string> {
-  const out = new Set<string>(Array.isArray(params.outputs) ? params.outputs.filter((o): o is string => typeof o === 'string') : ['mix', 'master']);
+  const out = new Set<string>(namedOutputs(params.outputs) ?? ['mix', 'master']);
   for (const k of ['stems', 'editableStems', 'ableton', 'stempack'] as const) {
     if (params[k] === true) out.add(k);
     if (params[k] === false) out.delete(k);
@@ -812,15 +813,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   const tgt = targetOr(action);
   if (!tgt.ok) return tgt.fail;
   const { t } = tgt;
-  const wanted = wantedOutputs(params);
-  const doing = [...wanted].filter((k) => CORE_EXPORT_KINDS.has(k));
-  // What was asked for and is not made is named, at the start and in the result: never left out in silence.
-  const notDone = [...wanted].filter((k) => !CORE_EXPORT_KINDS.has(k));
-  if (params.score === true || params.scoreNotes === true) notDone.push('score');
-  const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
-  if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems, the stem package, the playable song and the Ableton hand-off. ${notWritten}`);
-  }
+  const doing = [...wantedOutputs(params)];
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
     return refuse(action, 'EXPORT_RUNNING', `An export is already rendering${running ? ` (job ${running})` : ''}; wait for it or cancel it.`, true, running ? { jobId: running } : {});
@@ -866,18 +859,17 @@ const exportTool: CoreTransportToolHandler = async (params) => {
       release();
       return inside;
     }
-    // J10: the master's options as the legacy tool reads them (the same words for a bad preset, target or rate), and the
-    // audio tool it needs, both before anything renders (after the slot is taken, r3 S-4, and after the folder guards).
+    // J10: the options (the same words for a bad output, preset, target or rate whichever way they come), and the audio
+    // tool the master needs, both before anything renders (after the slot is taken, r3 S-4, and after the folder guards).
     let masterSpec: CoreMasterSpec | null = null;
     let tool: AudioToolCommand | null = null;
+    const parsed = parseExportParams(params, parent);
+    if (!parsed.ok) {
+      release();
+      return invalid(action, parsed.message);
+    }
     if (doing.includes('master')) {
-      const { parseExportParams } = await import('../arrangement-export-tools');
       const { resolveMaster } = await import('../../services/arranger/arrangement-export-plan');
-      const parsed = parseExportParams({ ...params, outputs: [...wanted] }, path.sep);
-      if (!parsed.ok) {
-        release();
-        return invalid(action, parsed.message);
-      }
       masterSpec = { ...resolveMaster(parsed.options), bitDepth: parsed.options.masterBitDepth, sampleRate: parsed.options.sampleRate ?? null };
     }
     const wantsSong = doing.includes('sasplay');
@@ -957,6 +949,22 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
             packTimeline = tl.data;
           }
+          // export.json tells of the song as it is rendered now. Without it the audio is still good, so the export goes on.
+          const startedAt = new Date();
+          const notDone: string[] = [];
+          const warnings: string[] = [];
+          const noJson = (err: unknown): void => {
+            notDone.push('export.json');
+            warnings.push(`export.json was not written: ${err instanceof Error ? err.message : String(err)}`);
+          };
+          let described: ExportSong | null = null;
+          if (params.score === true || params.scoreNotes === true || doing.some((k) => ['mix', 'master', 'stems', 'editableStems'].includes(k))) {
+            try {
+              described = await readExportSong(t, { score: parsed.options.score !== false, notes: parsed.options.scoreNotes === true });
+            } catch (err: unknown) {
+              noJson(err);
+            }
+          }
           // r2 (S-1): the folder is made only now, re-checked against the package open now.
           const insideNow = corePackageWriteRefusal(action, { path: parent });
           if (insideNow) return { ok: false, error: insideNow.message, remediation: insideNow.remediation };
@@ -1018,7 +1026,6 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             for (const { sceneId, ...output } of sceneOutputs(s.data.tracks, (index) => names.fileOf(`Scene ${index + 1} alone`))) outputs.push({ ...output, sceneId, kind: 'stem', label: 'Scene' });
           }
           const isScene = new Set(outputs.flatMap((o) => (o.sceneId === undefined ? [] : [path.resolve(o.path)])));
-          const warnings: string[] = [];
           /** Takes away what was only needed on the way; what another program keeps open is named, and the export stands. */
           const drop = async (paths: Iterable<string>): Promise<void> => {
             for (const file of await clearAway(paths)) warnings.push(`Another program has ${path.basename(file)} open, so it is still in the export's folder. The song does not need it: you can delete it.`);
@@ -1147,7 +1154,6 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
           warnings.push(
-            ...(notWritten ? [notWritten] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
@@ -1172,6 +1178,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // a failed or cancelled master fails the export and leaves no folder, as on the legacy engine.
           let master: ArrangementExportMaster | null = null;
           let masterPeak = 0;
+          let masterReport: MasterReport | null = null;
           if (masterSpec && tool && masterPath && names.mixPath) {
             if (signal.aborted) {
               discard();
@@ -1192,6 +1199,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               reportProgress(P.master, `Mastering (${masterSpec.presetLabel}: ${masterSpec.targetLufs} LUFS, ${masterSpec.ceilingDbtp} dBTP)`);
               const report = await mastering.master(tool, { input, output: masterPath, targetLufs: masterSpec.targetLufs, ceilingDbtp: masterSpec.ceilingDbtp, bitDepth: masterSpec.bitDepth }, signal);
               master = masterSummary(report, masterSpec.presetLabel, resampled);
+              masterReport = report;
               masterPeak = report.output.samplePeakDbfs ?? 0;
               for (const w of report.warnings) warnings.push(`${w.code}: ${w.message}`);
             } catch (err: unknown) {
@@ -1322,6 +1330,28 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             const loud = stemFiles.filter((f) => (f.peakDbfs ?? 0) > 0);
             if (loud.length > 0) warnings.push(`${loud.map((f) => f.label).join(', ')}: louder than 24 bits can hold, so the peaks are cut. Export the stems with 32 bits, or turn ${loud.length === 1 ? 'it' : 'them'} down.`);
           }
+          // What export.json says of the audio is read while the mix and every stem are still there.
+          const kept = new Set(outputs.filter((o) => !o.transient && (o.kind !== 'mix' || doing.includes('mix'))).map((o) => path.resolve(o.path)));
+          const toDescribe = files.filter(isDescribed).filter((f) => f.kind === 'master' || kept.has(path.resolve(f.path)));
+          let audio: ExportAudioFacts | null = null;
+          if (described) {
+            run.phase = 'package';
+            reportProgress(P.pack[1], 'Checking the files');
+            try {
+              audio = await writeInThread('exportAudioFacts', {
+                files: toDescribe.map((f) => f.path),
+                mix: names.mixPath,
+                stems: outputs.filter((o) => o.kind === 'stem' && o.sceneId === undefined).map((o) => o.path),
+                signal,
+              });
+            } catch (err: unknown) {
+              if (signal.aborted) {
+                discard();
+                return { ok: false, error: CANCELLED_RENDER };
+              }
+              noJson(err);
+            }
+          }
           // The Ableton hand-off comes last: it goes into Live's own folder, so nothing after it may fail. (A trial run keeps
           // it inside its export folder.)
           let abletonBundle: string | null = null;
@@ -1376,6 +1406,33 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             discard();
             return { ok: false, error: CANCELLED_RENDER };
           }
+          const staleStemsRendered = stems && stems.ok ? stems.data.rendered : 0;
+          let metadataPath: string | null = null;
+          if (described && audio) {
+            const file = path.join(folder, `${name} - export.json`);
+            try {
+              const json = exportJsonOf({
+                song: described, options: parsed.options, name, folder, startedAt,
+                sampleRate: s.data.sampleRate, lengthSeconds,
+                files: toDescribe.map((f) => {
+                  const { trackKeys, busKeys } = planned.get(path.resolve(f.path)) ?? {};
+                  return { file: f, trackKeys, busKeys };
+                }),
+                audio, tracks: s.data.tracks,
+                master: masterReport && master ? { report: masterReport, preset: master.preset, resampled: master.resampled } : null,
+                planId: s.data.planId ?? '', abletonBundle, staleStemsRendered, warnings,
+                appVersion: await (await import('../../services/ableton-bundle')).bundleAppVersion(),
+                installed: (id) => {
+                  const known = pluginScanCache.peekByClassId(id)?.descriptor;
+                  return known ? { name: known.name, version: known.version || null } : null;
+                },
+              });
+              fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`, { flag: 'wx' });
+              metadataPath = file;
+            } catch (err: unknown) {
+              noJson(err);
+            }
+          }
           // With nothing but the hand-off asked for, its folder is the one to show, and no empty one stays beside it.
           let result = folder;
           if (abletonBundle !== null && files.length === 0 && ownsFolder()) {
@@ -1397,10 +1454,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 master,
                 stempack,
                 ...(song ? { sasplay: { ...song, transitions: transitions?.bridges.size ?? 0 } } : {}),
-                nullTest: null,
-                monoContent: null,
+                nullTest: audio?.nullTest ?? null,
+                monoContent: audio?.monoContent ?? null,
                 abletonBundle,
-                metadataPath: null,
+                metadataPath,
+                staleStemsRendered,
                 notDone,
                 warnings,
               } satisfies ArrangementExportSummary & Record<string, unknown>,
@@ -1414,7 +1472,6 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     const jobId = typeof started.changes?.jobId === 'string' ? started.changes.jobId : null;
     if (!started.success || jobId === null) release();
     else run.jobId = jobId;
-    if (started.success && notWritten) return { ...started, message: `${started.message ?? ''} ${notWritten}`.trim(), changes: { ...started.changes, notDone } };
     return started;
   } catch (err: unknown) {
     release();

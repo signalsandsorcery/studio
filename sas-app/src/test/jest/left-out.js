@@ -14,7 +14,7 @@ const APP = path.resolve(__dirname, '../../..');
 
 /** The missing file, and the test files that load it. */
 const LEFT_OUT = {
-  'errantry-tests-pi/goal-runner/fake-door.ts': ['cli', 'door-proxy', 'drivers', 'goal-runner', 'goal-spec', 'trace']
+  'errantry-tests-pi/goal-runner/fake-door.ts': ['door-proxy', 'drivers', 'goal-runner']
     .map((name) => `errantry-tests-pi/goal-runner/__tests__/${name}.test.ts`),
   'scripts/convert-e1/corpus.ts': ['scripts/__tests__/convert-e1.dry.test.ts'],
   'scripts/feature-census/album-shapes/build.ts': ['scripts/feature-census/__tests__/album-shapes.test.ts'],

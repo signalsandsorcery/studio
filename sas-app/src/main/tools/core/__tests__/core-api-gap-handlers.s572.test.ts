@@ -46,6 +46,8 @@ jest.mock('../../../services/core-project-session', () => ({
   saveCoreProjectAs: (p: string, opts?: { replace?: boolean }) => (opts === undefined ? mockSaveAs(p) : mockSaveAs(p, opts)),
   exportCoreProject: (p: string) => mockExport(p),
 }));
+const mockExportFile = jest.fn<(p: string) => Promise<Record<string, unknown>>>();
+jest.mock('../../../services/project-archive', () => ({ exportProjectArchive: (p: string) => mockExportFile(p) }));
 /** The plugin host's invoke chain, reduced to its core dispatch (the host's own as-is reads answered here). */
 /** Every invoke's (pluginId, method, sceneId): a sceneId repoints the panels' active scene in the real chain. */
 const mockInvokes: Array<{ pluginId: string; method: string; sceneId: string | null | undefined }> = [];
@@ -307,6 +309,18 @@ describe('#233 item 10 follow-up: project_export on a core project runs the core
     expect(await run('project_export', { outputPath: ' ' })).toMatchObject({ success: false, error: 'missing_output_path' });
     expect(mockExport).toHaveBeenCalledTimes(1);
   });
+});
+
+it('project_export: a name that ends in .zip writes one file, and says what is not in it', async () => {
+  mockExport.mockReset();
+  mockExportFile.mockResolvedValueOnce({ success: true, filePath: path.resolve('/m/Song.sasproject.zip'), bytes: 42, notes: ['One sound is kept outside the project.'] });
+  const r = await run('project_export', { outputPath: '/m/Song.sasproject.zip' });
+  expect(mockExportFile).toHaveBeenCalledWith(path.resolve('/m/Song.sasproject.zip'));
+  expect(mockExport).not.toHaveBeenCalled();
+  expect(r).toMatchObject({ success: true, changes: { format: 'zip', bytes: 42, notes: ['One sound is kept outside the project.'], warnings: [] } });
+  expect(r.message).toContain('One sound is kept outside the project.');
+  mockExportFile.mockResolvedValueOnce({ success: false, errorCode: 'EXPORT_EXISTS', error: 'It already exists.' });
+  expect(await run('project_export', { outputPath: '/m/Song.zip' })).toMatchObject({ success: false, error: 'EXPORT_EXISTS' });
 });
 
 it('a name with the earlier ending gets the new one in its place, for an export and a Save As', async () => {

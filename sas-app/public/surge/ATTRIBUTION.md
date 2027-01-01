@@ -1,6 +1,6 @@
 # Surge XT WebAssembly Runtime Attribution
 
-Studio Web optionally loads the **Surge XT Headless** WebAssembly synthesizer at runtime from:
+Web Lab optionally loads the **Surge XT Headless** WebAssembly synthesizer at runtime from:
 
 - Repository: `https://github.com/signalsandsorcery/surge-wasm-headless`
 - Release tag: `wasm-v0.1.0`

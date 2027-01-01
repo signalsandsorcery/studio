@@ -1385,7 +1385,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
     // S-483: open-file requests (queued during launch) now go through the one open path.
     try {
       const { markOpenFileReady, makeCoreOpenFileOpener } = await import('./services/core-open-file');
-      const [{ runExclusiveProjectTransition }, { switchToProjectById }, { coreProjectId }, { promptSaveIfDirty }, { toast }, { REFUSE_LEGACY_IN_CORE_ONLY }] =
+      const [{ runExclusiveProjectTransition }, { switchToProjectById }, { coreProjectId, isProjectArchivePath }, { promptSaveIfDirty }, { toast }, { REFUSE_LEGACY_IN_CORE_ONLY }] =
         await Promise.all([
           import('./services/project-transition-guard'),
           import('./services/project-switch-service'),
@@ -1399,13 +1399,19 @@ app.whenReady().then(() => startupBoundary.run(async () => {
           runExclusive: (label, fn) => runExclusiveProjectTransition('open-file', label, fn),
           promptSave: () => promptSaveIfDirty(mainWindow, 'open'),
           // Re-read N7: the loading overlay is up for the open, as for an open from the Projects list.
-          open: (packagePath, discardUnsaved) =>
-            switchToProjectById(coreProjectId(packagePath), {
+          open: async (packagePath, discardUnsaved) => {
+            const hooks = {
               discardUnsaved,
               broadcastLoadingState: (loading: boolean) => {
                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:loadingState', { loading });
               },
-            }),
+            };
+            if (!isProjectArchivePath(packagePath)) return switchToProjectById(coreProjectId(packagePath), hooks);
+            const { openProjectArchive } = await import('./services/project-archive');
+            const opened = await openProjectArchive(packagePath, hooks);
+            if (opened.success && opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
+            return opened;
+          },
           showError: (message) => toast.error("Couldn't open the project", message, 10000),
           refuseLegacy: () => toast.error("Couldn't open the project", REFUSE_LEGACY_IN_CORE_ONLY, 10000),
         })

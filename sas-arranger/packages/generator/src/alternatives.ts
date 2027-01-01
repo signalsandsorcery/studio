@@ -24,6 +24,13 @@
  * exactly one of them plays per bar and they rotate across sections — the
  * machinery that already exists for tagged groups (pickOneAlternativePerGroup,
  * lowerMatrix's exclusivity repair, duels' `units` knob, the `unit|` prior).
+ * Lanes of one panel are one unit (brain-0.24.0, S-316, Steve's D-125): the
+ * lanes a multi-lane panel made for ONE part (an arpeggiator's voices, a lead
+ * with its harmony) carry the same `panel_id`. They get the same
+ * alt_group_order, so they play together and alternate with the other tracks
+ * of that role as one. When they are the only ones there is nothing to choose
+ * from, so no group is made and all of them play.
+ *
  * Group ids are `auto:<scene_id>:<family>` so features/priors stay stable.
  *
  * Pure and additive: a stem that already carries a tag, a fill, or an asset
@@ -61,10 +68,27 @@ interface Groupable {
   alt_group_order?: number | null;
   layer_kind?: string | null;
   asset_kind?: string | null;
+  panel_id?: string | null;
 }
 
 function eligible(stem: Groupable): boolean {
   return !stem.alt_group_id && !stem.asset_kind && stem.layer_kind !== 'fill';
+}
+
+/**
+ * The unit number of each stem: lanes of one panel share one, every other stem has its own, counted in the given order.
+ * Null when all of them are one unit: nothing alternates.
+ */
+function unitOrders(stems: readonly Groupable[]): number[] | null {
+  const byPanel = new Map<string, number>();
+  let units = 0;
+  const orders = stems.map(({ panel_id }) => {
+    const known = panel_id ? byPanel.get(panel_id) : undefined;
+    if (known !== undefined) return known;
+    if (panel_id) byPanel.set(panel_id, units);
+    return units++;
+  });
+  return units < 2 ? null : orders;
 }
 
 /** Manifest → manifest with implicit groups (deep copy; input untouched). */
@@ -81,10 +105,11 @@ export function implicitAlternatives(manifest: BundleManifest): BundleManifest {
       byFamily.set(family, list);
     }
     for (const [family, stems] of byFamily) {
-      if (stems.length < 2) continue;
+      const orders = unitOrders(stems);
+      if (!orders) continue;
       stems.forEach((stem, i) => {
         stem.alt_group_id = autoGroupId(scene.scene_id, family);
-        stem.alt_group_order = i; // manifest order — the desktop's bake order
+        stem.alt_group_order = orders[i]; // manifest order — the desktop's bake order
       });
     }
   }
@@ -126,11 +151,12 @@ export function implicitAlternativesOnContract<T extends Record<string, any>>(co
     byKey.set(key, list);
   }
   for (const [key, refIds] of byKey) {
-    if (refIds.length < 2) continue;
+    const orders = unitOrders(refIds.map((refId) => refs[refId]));
+    if (!orders) continue;
     const [sceneId, family] = key.split(' ');
     refIds.forEach((refId, i) => {
       refs[refId].alt_group_id = autoGroupId(sceneId, family);
-      refs[refId].alt_group_order = i;
+      refs[refId].alt_group_order = orders[i];
     });
   }
   return out;

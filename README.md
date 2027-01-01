@@ -12,9 +12,9 @@ Lab is part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform f
 
 For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/runepact-contract).
 
-## From Lab to Lab
+## From fixed songs to interactive music
 
-Lab currently exports fixed performances and stems. The first Lab phase keeps the familiar Track Arranger for scene order and adds a dedicated Transitions view for fades and other joins. Define every directed scene pair plus entrances from silence and exits to silence. Interactive export renders the scenes and transitions into a `.sasplay` bundle for Minstrel.
+Lab exports fixed performances and stems. Interactive music comes in two phases. The first keeps the familiar Track Arranger for scene order and adds a dedicated Transitions view for fades and other joins. Define every directed scene pair plus entrances from silence and exits to silence. Interactive export renders the scenes and transitions into a `.sasplay` bundle for Minstrel.
 
 The second phase will let a Lab project hold multiple songs, with transitions between songs and, where authored, direct links between scenes in different songs. [Try Web Lab](https://signalsandsorceryapi.com/lab/) · [Lab overview](https://signalsandsorcery.com/app/)
 

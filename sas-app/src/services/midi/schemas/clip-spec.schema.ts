@@ -84,7 +84,8 @@ export const ClipSpecSchema = z.object({
     allow_nondiatonic: z.boolean().default(false).describe('Allow notes outside the scale'),
     quantize_grid: QuantizeGridSchema.default('1/16').describe('Quantization grid'),
     humanize: z.number().min(0).max(100).default(10).describe('Humanization amount (0-100%)')
-  }).default({}),
+  // Written out: zod 4 takes a default as it is and does not fill in the ones inside.
+  }).default({ density: 3, allow_nondiatonic: false, quantize_grid: '1/16', humanize: 10 }),
   
   notes: z.array(NoteSchema).default([]).describe('Note events'),
   cc: z.array(CCSchema).optional().describe('Control change events'),
@@ -130,7 +131,7 @@ export function validateClipSpec(spec: unknown): {
 
 // Helper to get human-readable validation errors
 export function getValidationErrors(errors: z.ZodError): string[] {
-  return errors.errors.map(err => {
+  return errors.issues.map(err => {
     const path = err.path.join('.');
     return `${path}: ${err.message}`;
   });

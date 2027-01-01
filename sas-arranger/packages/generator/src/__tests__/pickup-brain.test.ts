@@ -40,8 +40,8 @@ function expectLeadsIn(contract: AnyBlock): void {
 }
 
 describe('remix and the pickup bars (S-385)', () => {
-  it('BRAIN_VERSION brain-0.23.0', () => {
-    expect(BRAIN_VERSION).toBe('brain-0.23.0');
+  it('BRAIN_VERSION brain-0.24.0', () => {
+    expect(BRAIN_VERSION).toBe('brain-0.24.0');
   });
 
   it('a BAD verdict on the pickup keeps it, verbatim; its disposition reads keep', () => {

@@ -632,6 +632,21 @@ async function scanInstrumentRead(pluginId: string): Promise<InstrumentDescripto
   }
 }
 
+/** False while the plug-in list is not there yet (the first scan is still to come or running): "not listed" means nothing then. */
+async function scanListReady(): Promise<boolean> {
+  try {
+    const { pluginScanCache } = await import('./plugin-scan-cache');
+    return pluginScanCache.isCacheValid !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** A plug-in the list cannot place yet is not loaded: an instrument would be kept as an effect from then on. */
+function cannotTellYet(plugin: string, trackId: string): PluginError {
+  return new PluginError('ENGINE_ERROR', `Cannot tell yet whether "${plugin}" is an instrument (the plugin list is still loading); try again in a moment`, { trackId, plugin, reason: 'SCAN_NOT_READY', retryable: true });
+}
+
 async function scanFx(pluginId: string): Promise<InstrumentDescriptor | null> {
   const r = await scanFxRead(pluginId);
   return r === 'unknown' ? null : r;
@@ -692,11 +707,13 @@ function summariseArg(a: unknown): unknown {
 
 function asWriteResult(r: BridgeResult<unknown>): CoreWriteResult<unknown> {
   if (r.ok) return { ok: true, data: r.data };
-  // r4 (N4): with no code, only a drop AFTER the send (callMethod's "may already have been applied", a reset or hang-up)
-  // is uncertain; "Not connected" / a refused connect never left this process: definite, nothing applied.
+  // With no code, the client says whether the engine answered: an unanswered request that left this process is uncertain,
+  // one that never left is definite (nothing applied), and an answer without a code is a refusal. The texts are for a
+  // client that does not say.
   const msg = r.error ?? '';
   const code =
     r.errorCode ??
+    (r.unanswered !== undefined ? (r.unanswered === 'unknown' ? 'UNCERTAIN' : 'NOT_CONNECTED') : undefined) ??
     (/may already have been applied|ECONNRESET|socket hang up/i.test(msg) ? 'UNCERTAIN' : /Not connected|ECONNREFUSED/i.test(msg) ? 'NOT_CONNECTED' : 'ENGINE_ERROR');
   const f: CoreWriteFailure = {
     ok: false,
@@ -1060,7 +1077,7 @@ async function beforeLoadRetry(call: CoreHostingCall): Promise<{ scanning: boole
   }
   const keyOf = (): unknown => {
     const phase = scan.coreFirstScanPhase();
-    return phase === 'running' ? scan.coreFirstScanInFlight() : phase === 'pending' ? 'pending' : null;
+    return phase === 'running' ? scan.coreFirstScanInFlight() : phase === 'pending' ? `pending:${scan.coreFirstScanStart()}` : null;
   };
   const key = keyOf();
   if (key === null) {
@@ -1383,9 +1400,16 @@ const getTrackInstrument: CoreHostingHandler = async (call, [trackId]): Promise<
   if (!slot || slot.type !== 'external') return null;
   if (identifierOf(slot) === SIMULACRUM_IDENTIFIER) return null;
   const id = await slotIdentity(doc, track, slot);
-  if (!id) return { pluginId: identifierOf(slot), name: identifierOf(slot), manufacturer: '', type: 'vst3', category: '', missing: true };
+  if (!id) {
+    const missing = await scanListReady();
+    return { pluginId: identifierOf(slot), name: identifierOf(slot), manufacturer: '', type: 'vst3', category: '', ...(missing ? { missing } : {}) };
+  }
   if (isDefaultSimulacrum(id) || isSamplerMarker(id.pluginId)) return null;
-  return (await scanInstrument(id.pluginId)) ?? { pluginId: id.pluginId, name: id.name, manufacturer: '', type: 'vst3', category: '', missing: true };
+  const listed = await scanInstrumentRead(id.pluginId);
+  if (listed !== null && listed !== 'unknown') return listed;
+  // "Missing" only from a list that is there: during the first scan an installed instrument is not listed yet.
+  const missing = listed === null && (await scanListReady());
+  return { pluginId: id.pluginId, name: id.name, manufacturer: '', type: 'vst3', category: '', ...(missing ? { missing } : {}) };
 };
 
 /**
@@ -1523,11 +1547,10 @@ const loadSynthPlugin: CoreHostingHandler = async (call, args) => {
   const isBuiltinSim = DEFAULT_SIMULACRUM_IDS.has(pluginName);
   const listed = isBuiltinSim ? 'instrument' : await scanInstrumentRead(pluginName);
   const fxListed = listed === 'unknown' || listed === null ? await scanFxRead(pluginName) : null;
-  // The scan cannot tell now and the track has an instrument: never risk a second one (one instrument per track).
-  if (listed === 'unknown' && (fxListed === 'unknown' || fxListed === null) && (await instrumentSlot(doc, track))) {
-    throw new PluginError('ENGINE_ERROR', `Cannot tell yet whether "${pluginName}" is an instrument (the plugin list is still loading); try again in a moment`, { trackId: track.id, plugin: pluginName, reason: 'SCAN_NOT_READY', retryable: true });
-  }
-  const asInstrument = listed !== null && listed !== 'unknown';
+  const named = DEFAULT_SURGE_IDS.has(pluginName);
+  const fx = fxListed !== null && fxListed !== 'unknown';
+  if (!named && !fx && (listed === 'unknown' || (listed === null && !(await scanListReady())))) throw cannotTellYet(pluginName, track.id);
+  const asInstrument = (listed !== null && listed !== 'unknown') || (named && !fx);
   if (asInstrument) {
     const inst = await instrumentSlot(doc, track);
     if (inst) {
@@ -2067,6 +2090,7 @@ const loadTrackExternalFx: CoreHostingHandler = async (call, args): Promise<Trac
   if (!fx && (DEFAULT_SIMULACRUM_IDS.has(pluginId) || DEFAULT_SURGE_IDS.has(pluginId) || (await scanInstrument(pluginId)) !== null)) {
     throw new PluginError('VALIDATION_ERROR', `"${pluginId}" is an instrument, not an effect; use setTrackInstrument`, { trackId: track.id, pluginId });
   }
+  if (!fx && ((await scanInstrumentRead(pluginId)) === 'unknown' || !(await scanListReady()))) throw cannotTellYet(pluginId, track.id);
   return hostingWrite(call, 'loadTrackExternalFx', args, async () => {
     const index = await loadExternal(call, track.id, pluginId);
     const now = trackNow(track.id);

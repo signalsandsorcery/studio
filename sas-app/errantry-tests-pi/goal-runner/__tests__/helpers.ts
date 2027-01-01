@@ -68,3 +68,9 @@ export function goalFromDoc(doc: Record<string, unknown>, file = '/virtual/tiny.
   const spec: GoalSpec = parsed.goal;
   return { spec, file, sha256: '0'.repeat(64) };
 }
+
+/** What claude prints: two lines for each answer, and the result when it got that far. */
+export function claudeStream(answers: number, result?: Record<string, unknown>): string {
+  const lines = Array.from({ length: answers }, (_, i) => [1, 2].map(() => ({ type: 'assistant', message: { id: `msg_${i}` } }))).flat();
+  return [{ type: 'system', subtype: 'init' }, ...lines, ...(result ? [{ type: 'result', ...result }] : [])].map((e) => `${JSON.stringify(e)}\n`).join('');
+}

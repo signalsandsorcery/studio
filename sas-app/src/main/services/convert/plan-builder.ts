@@ -48,6 +48,7 @@ import { planOffload } from './data-offload';
 import { BUILTIN_DISPLAY_NAMES, builtinSlot, SAS_NON_FX_TYPES } from './legacy-builtins';
 import { panelBusLabel } from '../../../shared/utils/panel-bus-label';
 import { LOOPS_PLUGIN_ID } from '../loops-plugin-id';
+import { reRootSamplePath } from '../sample-path-reroot';
 import { ANIMATE_KEY, ANIMATE_PLUGIN_ID, ANIMATE_PUSH_STATE_KEY } from '../animate-compiler';
 import { FREEZE_CARRIED, FREEZE_GAIN_DIFFERS, FREEZE_INACTIVE, FREEZE_LIVE, FREEZE_NOT_SYNTH, FREEZE_PLACEMENT, FREEZE_STEM_NOT_CARRIED, freezeIntent, frozenAtOf, V1_FREEZE_HASH, v1ClipGain, type FreezeCarry, type V1FreezeRow } from './freeze-carry';
 import { classifyLane, lanePlaceholder, LANE_EDITED_AFTER_PUSH, LANE_FADE_WITHOUT_PUSH_STATE, parseAnimateBlob, parsePushState, readVolumeLane, sceneShape, type SceneAnimate } from './volume-lanes';
@@ -126,7 +127,7 @@ export function samplerSounds(p: EditJsonPlugin): Array<Record<string, unknown>>
  * runs after B0 (the Edit's meaning comes from the core's one reader). Only absolute paths: anything else is reported
  * by the zone step. The clone pass copies them read-only into <tmp>/files (D-452).
  */
-export function collectZoneRequests(edit: EditJson | null): CloneRequest[] {
+export function collectZoneRequests(edit: EditJson | null, opts: { userData?: string | null } = {}): CloneRequest[] {
   const seen = new Set<string>();
   const out: CloneRequest[] = [];
   for (const t of edit?.tracks ?? []) {
@@ -134,13 +135,23 @@ export function collectZoneRequests(edit: EditJson | null): CloneRequest[] {
       if (attrStr(p.attrs, 'type') !== 'sampler') continue;
       for (const snd of samplerSounds(p)) {
         const src = typeof snd.source === 'string' ? snd.source : '';
-        if (!src.startsWith('/') || seen.has(src)) continue;
+        if (!isSoundFilePath(src) || seen.has(src)) continue;
         seen.add(src);
-        out.push({ key: `zone:${src}`, source: src });
+        out.push({ key: `zone:${src}`, source: soundSource(src, opts.userData) });
       }
     }
   }
   return out;
+}
+
+/** A stored sound's absolute path, of this computer or of the one the project came from (a Windows one included). */
+function isSoundFilePath(p: string): boolean {
+  return p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
+}
+
+/** Where a stored sound is read: as stored, else under this computer's own sample folders, as v1's re-arm finds it. */
+function soundSource(stored: string, userData: string | null | undefined): string {
+  return userData ? reRootSamplePath(stored, userData) : stored;
 }
 
 export interface EditJsonTrack {
@@ -530,7 +541,7 @@ export function panelSamples(store: ReadonlyLegacyStore, projectId: string): Map
     if (!SAMPLER_MARKERS.includes(t.instrument_plugin_id ?? '')) continue;
     const r = store.select<{ value: string }>(`SELECT value FROM plugin_data WHERE project_id = ? AND scope = 'scene' AND scope_id = ? AND key = ? ORDER BY rowid DESC LIMIT 1`, projectId, t.scene_id, `track:${t.id}:samplePath`)[0];
     const v = r ? parseJson(r.value) : null;
-    if (typeof v === 'string' && path.isAbsolute(v)) out.set(t.id, v);
+    if (typeof v === 'string' && isSoundFilePath(v)) out.set(t.id, v);
   }
   return out;
 }
@@ -965,7 +976,7 @@ export function collectCloneRequests(store: ReadonlyLegacyStore, projectId: stri
   // stems, recorder: plugin_data `track:<id>:audio_file_path`, as v1's open restores it), after every other file.
   for (const r of audioContentRenders(store, projectId, opts.userData ?? null).values()) if (r.source) out.push({ key: renderCloneKey(r.trackId), source: r.source });
   // S-686: each sampler-marker row's panel sample (the drum panel's re-arm source), read-only like every source
-  for (const [trackId, source] of panelSamples(store, projectId)) out.push({ key: panelSampleCloneKey(trackId), source });
+  for (const [trackId, source] of panelSamples(store, projectId)) out.push({ key: panelSampleCloneKey(trackId), source: soundSource(source, opts.userData) });
   // Round 3 / D-452: a panel data value naming a file on this Mac is left out of the copy, so its file is never read.
   return out;
 }
@@ -2415,12 +2426,12 @@ function samplerZones(p: EditJsonPlugin, owner: string, inp: PlanInputs, rep: Re
   const why = (name: string, reason: string): void => rep.not('sampler sounds not carried', 1, `${owner}: ${name}: ${reason}`);
   for (const snd of samplerSounds(p)) {
     const src = typeof snd.source === 'string' ? snd.source : '';
-    const name = (typeof snd.name === 'string' && snd.name) || (src ? path.basename(src) : 'sound');
+    const name = (typeof snd.name === 'string' && snd.name) || src.split(/[\\/]/).pop() || 'sound';
     if (src === '') {
       why(name, 'no file');
       continue;
     }
-    if (!src.startsWith('/')) {
+    if (!isSoundFilePath(src)) {
       why(name, 'its source is not a file path');
       continue;
     }

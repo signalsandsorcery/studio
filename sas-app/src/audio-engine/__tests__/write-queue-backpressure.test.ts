@@ -19,7 +19,7 @@ import { captureCoreGenerationGuard, runInCoreGenerationGuard } from '../../main
 import { setCurrentCoreProject } from '../../main/services/core-project-state';
 import { coreState } from '../../main/services/__tests__/fixtures/core-s4-fake-core';
 import * as trial from '../../main/services/trial-core-guards';
-import { EngineClientCore } from '../engine-client-core';
+import { EngineClientCore, MAX_REQUEST_BYTES, requestTooLarge } from '../engine-client-core';
 import type { BridgeResult } from '../bridge-interface';
 
 jest.mock('net', () => {
@@ -322,6 +322,37 @@ describe('write-queue backpressure', () => {
     const inFlightResult = await inFlight;
     expect(inFlightResult.ok).toBe(false);
     expect(inFlightResult.error).toContain('Request timeout');
+  });
+});
+
+describe('a request longer than the engine reads', () => {
+  it('is refused at once, unsent, and the next call still works', async () => {
+    const eng = new TestEngine();
+    await eng.initialize();
+    const sock = currentSocket();
+    const gate = { refused: null, written: jest.fn(), unsent: jest.fn(), replied: jest.fn() };
+    jest.spyOn(trial, 'coreMethodGate').mockReturnValueOnce(gate);
+    // Without the refusal this call would end in RPC_TIMEOUT: the fake engine never answers it.
+    const result = await eng.call('plugin.setRawState', { state: 'A'.repeat(MAX_REQUEST_BYTES) }, 200);
+    expect(result).toMatchObject({
+      ok: false, errorCode: 'REQUEST_TOO_LARGE', retryable: false,
+      error: expect.stringMatching(/too large.*16\.0 MB.*Nothing was changed/), details: { limit: MAX_REQUEST_BYTES },
+    });
+    expect(sock.written).toHaveLength(0);
+    expect(gate.unsent).toHaveBeenCalledTimes(1);
+    expect(gate.written).not.toHaveBeenCalled();
+    const next = eng.call('transport.getState', {}, 500);
+    await settle();
+    respond(sock, writtenId(sock, 0), {});
+    expect((await next).ok).toBe(true);
+    eng.closeSocket();
+  });
+
+  it('counts bytes, not letters, and takes a line of exactly the limit', () => {
+    expect(requestTooLarge('a'.repeat(MAX_REQUEST_BYTES))).toBeNull();
+    expect(requestTooLarge('a'.repeat(MAX_REQUEST_BYTES + 1))).not.toBeNull();
+    expect(requestTooLarge('é'.repeat(MAX_REQUEST_BYTES / 2))).toBeNull();
+    expect(requestTooLarge('é'.repeat(MAX_REQUEST_BYTES / 2 + 1))).not.toBeNull();
   });
 });
 

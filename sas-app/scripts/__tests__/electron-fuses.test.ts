@@ -17,7 +17,7 @@ it('nobody gives the app code from outside, and it loads only the archive it was
     runAsNode: true,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false,
-    enableEmbeddedAsarIntegrityValidation: true,
+    enableEmbeddedAsarIntegrityValidation: true, // Enforced by Electron on macOS and Windows only; on Linux app.asar integrity is not checked by Electron (.deb installs /opt root-owned).
     onlyLoadAppFromAsar: true,
   });
   expect(build.asar).not.toBe(false);

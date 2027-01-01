@@ -148,6 +148,7 @@ export const CORE_AWARE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'project:open',
   'project:save',
   'project:saveAs',
+  'project:exportFile', // writes a file beside the project, never the project
   'undo:undo',
   'undo:redo',
   // S-496 (S6): the scene musical context; the handlers fork to core-scene-ipc.ts on a core project.
@@ -223,6 +224,7 @@ const READ_ONLY_SAFE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'binding:removeProject',
   'project:open',
   'project:saveAs',
+  'project:exportFile', // writes a file beside the project, never the project
   // S-572: Save runs on a read-only document too: its core handler writes nothing there and answers WHY in words
   // (the gate's refusal reached the renderer as the bare code "read_only_project").
   'project:save',

@@ -10,7 +10,7 @@ import * as fs from 'fs';
 export const HEADER_BYTES = 1 << 20;
 
 /** IEEE 754 80-bit extended (AIFF's sampleRate), big endian. */
-function extended80(b: Buffer, at: number): number {
+export function extended80(b: Buffer, at: number): number {
   const exp = ((b[at] as number) & 0x7f) * 256 + (b[at + 1] as number);
   const hi = b.readUInt32BE(at + 2);
   const lo = b.readUInt32BE(at + 6);

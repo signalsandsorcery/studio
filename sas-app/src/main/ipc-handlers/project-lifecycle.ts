@@ -18,7 +18,7 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
 import { endCopy, whileCopying, type SavingState } from '../services/save-as-copy';
-import { isCoreProjectId, isLegacyProjectPath, isSasprojectPath, isWebSongPath, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
+import { isCoreProjectId, isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, isWebSongPath, PROJECT_ARCHIVE_EXTENSION, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 /**
@@ -396,6 +396,41 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     }
   }));
 
+  // The project menu's "Export as One File…" (the tool: project_export with a name that ends in .zip). The open project
+  // stays open where it is, so no transition is held: the engine makes its copy in one call, and the copy is zipped.
+  let exportPending = false;
+  ipcMain.handle('project:exportFile', userIntentHandler('project:exportFile', async () => {
+    if (exportPending) return { success: false, error: 'The project is being exported already.' };
+    exportPending = true;
+    try {
+      const current = getCurrentCoreProject();
+      if (!current) return { success: false, errorCode: 'NO_PROJECT', error: 'No project is open.' };
+      const { sanitizeProjectName } = await import('../services/core-project-session');
+      const ending = `${SASPROJECT_EXTENSION}.${PROJECT_ARCHIVE_EXTENSION}`;
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export Project as One File',
+        defaultPath: path.join(path.dirname(current.path), `${sanitizeProjectName(current.name || 'Untitled')}.${ending}`),
+        filters: [{ name: 'Project file', extensions: [PROJECT_ARCHIVE_EXTENSION] }],
+        properties: [...SAVE_AS_DIALOG_PROPERTIES],
+      });
+      if (picked.canceled || !picked.filePath) return { success: false, cancelled: true, error: 'Export cancelled' };
+      if (getCurrentCoreProject()?.uuid !== current.uuid) return { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed. Check the open project before exporting again.' };
+      // The dialog asked about the exact name it returned. With an ending added it asked about another one.
+      const exact = isProjectArchivePath(picked.filePath);
+      const { exportProjectArchive } = await import('../services/project-archive');
+      const made = await exportProjectArchive(exact ? picked.filePath : `${picked.filePath}.${ending}`, { replace: exact });
+      console.log(`[IPC] project:exportFile → ${made.success ? `${made.bytes ?? '?'} bytes` : `FAILED ${made.errorCode ?? '?'}: ${made.error ?? ''}`}`);
+      return made.success
+        ? { success: true, filePath: made.filePath, warnings: [...(made.notes ?? []), ...(made.warnings ?? []).map((w) => w.message)] }
+        : { success: false, errorCode: made.errorCode, error: made.error };
+    } catch (error: unknown) {
+      console.error('[IPC] ❌ project:exportFile error:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      exportPending = false;
+    }
+  }));
+
   // The Cancel of the window that waits for the copy. It holds nothing and waits for nothing: the Save As it ends does.
   ipcMain.handle('project:cancelSaveAs', async () => {
     const { getSharedEngine } = await import('../../audio-engine/engine-client');
@@ -477,7 +512,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       // type, so directories are selectable) and a song file from the Web; a .sas is listed so the refusal can say why.
       const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Open Project',
-        filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, 'sas', WEB_SONG_EXTENSION] }],
+        filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, PROJECT_ARCHIVE_EXTENSION, 'sas', WEB_SONG_EXTENSION] }],
         properties: ['openFile', 'openDirectory'],
       });
       if (result.canceled || result.filePaths.length === 0) {
@@ -500,6 +535,14 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         DomainEventBus.getInstance().emit(
           makeDomainEvent('project:created', { projectId: opened.projectId, name: opened.projectName }, userEventOptions())
         );
+        const { toast } = await import('../toast-helper');
+        if (opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
+        return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported' as const, warnings: opened.warnings };
+      }
+      if (isProjectArchivePath(sourcePath)) {
+        const { openProjectArchive } = await import('../services/project-archive');
+        const opened = await openProjectArchive(sourcePath, { broadcastLoadingState: switchHooks.broadcastLoadingState, discardUnsaved: gate === 'discarded' });
+        if (!opened.success) return { success: false, errorCode: opened.errorCode, error: opened.error, warnings: [] };
         const { toast } = await import('../toast-helper');
         if (opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
         return { success: true, kind: 'core' as const, projectId: opened.projectId, projectName: opened.projectName, outcome: 'imported' as const, warnings: opened.warnings };

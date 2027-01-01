@@ -365,6 +365,7 @@ describe('typed error mapping (§2.4, §8)', () => {
     ['BLOB_MISSING', 'validation_failed', 'blob_missing', false],
     ['PERSIST_MISMATCH', 'validation_failed', 'persist_mismatch', false],
     ['REPLY_TOO_LARGE', 'validation_failed', 'reply_too_large', false],
+    ['REQUEST_TOO_LARGE', 'validation_failed', 'request_too_large', false],
   ])('%s → %s', (code, category, error, retryable) => {
     const r = coreFailureResult('x', f(code, { seq: 5, kind: 'meta' }));
     expect(r.success).toBe(false);

@@ -14,6 +14,8 @@ import * as path from 'path';
 const mockSwitch = jest.fn();
 const mockOpenWebSong = jest.fn<Promise<Record<string, unknown>>, [string]>();
 jest.mock('../../services/web-song-open', () => ({ openWebSong: (file: string) => mockOpenWebSong(file) }));
+const mockOpenArchive = jest.fn<Promise<Record<string, unknown>>, [string, unknown]>();
+jest.mock('../../services/project-archive', () => ({ openProjectArchive: (file: string, hooks: unknown) => mockOpenArchive(file, hooks) }));
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
@@ -204,6 +206,22 @@ describe('project_open: the core fork', () => {
     expect(r).toMatchObject({ success: false, error: 'web_song_file' });
     expect(r.message).toContain('This file is not a song.');
     expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('a project file opens as a new project, and says what is not in it', async () => {
+    mockOpenArchive.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', projectName: 'Song', projectPath: '/m/Song.sasproject', warnings: ['One sound is missing.'] });
+    const file = path.join(dir, 'Song.sasproject.zip');
+    const r = await project_open.handler({ path: file });
+    expect(mockOpenArchive).toHaveBeenCalledWith(file, { discardUnsaved: false, emitSwitchedEvent: false });
+    expect(r).toMatchObject({ success: true, changes: { projectId: 'core:/m/Song.sasproject', path: '/m/Song.sasproject', outcome: 'imported', warnings: ['One sound is missing.'] } });
+    expect(r.events?.map((e) => e.type)).toEqual(['project:switched']);
+  });
+
+  it.each([['PROJECT_FILE', 'project_file'], ['PROJECT_NOT_FOUND', 'file_not_found'], ['DISK_FULL', 'DISK_FULL']])('a project file that does not open (%s) is refused as %s, in its own words', async (errorCode, error) => {
+    mockOpenArchive.mockResolvedValueOnce({ success: false, errorCode, error: 'The reason.', warnings: [] });
+    const r = await project_open.handler({ path: path.join(dir, 'Song.zip') });
+    expect(r).toMatchObject({ success: false, error });
+    expect(r.message).toContain('The reason.');
   });
 
   it('a busy transition is refused with the busy envelope; nothing opened', async () => {

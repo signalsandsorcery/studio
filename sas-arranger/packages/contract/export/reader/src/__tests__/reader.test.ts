@@ -95,6 +95,11 @@ describe('the schemas the reader knows', () => {
     expect(knownSchemas().map((s) => s.version)).toEqual(['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0']);
     expect(latestKnown().version).toBe('1.5.0');
   });
+
+  it('the package has the version of the newest format it reads', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(pkg.version).toBe(latestKnown().version);
+  });
 });
 
 describe('every example export', () => {

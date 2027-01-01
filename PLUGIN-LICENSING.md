@@ -1,13 +1,13 @@
 # Plugin Licensing
 
-Short version: **Studio is GPL-3.0-only, the plugin SDK and first-party plugins
+Short version: **Lab is GPL-3.0-only, the plugin SDK and first-party plugins
 are MIT, and third-party plugins should use a GPL-compatible license.**
 
 ## The layers
 
 | Layer | License | Why |
 |---|---|---|
-| Signals & Sorcery Studio (`sas-app`) | GPL-3.0-only | See the [Studio licence](LICENSE). Engine components and separate tools retain their own licences. |
+| Signals & Sorcery Lab (`sas-app`) | GPL-3.0-only | See the [Lab licence](LICENSE). Engine components and separate tools retain their own licences. |
 | `@signalsandsorcery/plugin-sdk` | MIT | We own the SDK copyright outright, and MIT lets plugin authors build on it without inheriting GPL obligations for their own code |
 | `sas-ableton-extension` | MIT | A separate program that runs inside Ableton Live. Ableton's SDK is not in this repository and keeps its own licence |
 | First-party plugins (drums, instruments, synths, loops, stems, recorder, chat) | MIT | Same reasoning — they double as reference implementations |

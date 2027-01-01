@@ -124,7 +124,7 @@ function isExportSummary(v: unknown): v is ArrangementExportSummary {
     typeof v.folder === 'string' &&
     Array.isArray(v.files) &&
     v.files.every((f: unknown) => isRecord(f) && typeof f.path === 'string' && typeof f.label === 'string') &&
-    // S-533: the core's export writes no metadata file yet (`metadataPath: null`); its report is still read.
+    // Null when the export has no export.json; its report is still read.
     (typeof v.metadataPath === 'string' || v.metadataPath === null) &&
     Array.isArray(v.warnings) &&
     (v.master === null || isRecord(v.master)) &&

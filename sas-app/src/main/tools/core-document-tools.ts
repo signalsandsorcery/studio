@@ -22,13 +22,13 @@ export const project_document_read: ToolDefinition = {
   description: `Read the open project's document as the new engine holds it (projects made with the new engine only).
 
 WHEN TO USE: To see exactly what the project holds (scenes, tracks, mix, chains, chords, session) after a change, or one scene, track or MIDI clip by id. Replaces db_query on these projects: their truth is the project file, not the database.
-INPUTS: path (optional): scene:<id>, track:<id> or clip:<id>. Omit for a summary (scenes, track ids, session); full=true for the whole document (refused past 256 KiB: read by path then).
+INPUTS: path (optional): scene:<id>, track:<id> or clip:<id>. Omit for a summary (scenes, track ids, session); full=true for the whole document (past 256 KiB the summary comes back with truncated: true: read by path then).
 OUTPUTS: success → { changes: { seq, committed, mode, readOnly, undo, project | scene | track | clip } }. Clip notes are in ticks (ticksPerQuarter 48000).`,
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'scene:<id>, track:<id> or clip:<id>; omit for a summary.' },
-      full: { type: 'boolean', description: 'With no path: the whole document (bounded at 256 KiB).' },
+      full: { type: 'boolean', description: 'With no path: the whole document (past 256 KiB: the summary, truncated: true).' },
     },
     required: [],
   },

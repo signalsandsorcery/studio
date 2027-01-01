@@ -27,7 +27,7 @@ import {
   type NormalizedBrief,
 } from './brief';
 
-export const BRAIN_VERSION = 'brain-0.23.0';
+export const BRAIN_VERSION = 'brain-0.24.0';
 const BLEND_BARS = 4;
 const MAX_TOTAL_BARS = 160;
 
@@ -51,6 +51,8 @@ interface StemRefEntry {
    */
   alt_group_id?: string;
   alt_group_order?: number;
+  /** Lanes of one part share it (brain-0.24.0): a remix of this draft keeps them one unit. */
+  panel_id?: string;
   /** Rhythm stamp (brain-0.20.0): the brain's class/strength for a measured percussive stem. */
   rhythm?: RhythmStamp;
   /** Run-edge sidecars (J14, brain-0.21.0): copied from the manifest stem. */
@@ -164,6 +166,7 @@ function buildStemRefs(
         ...(!isAsset && stem.alt_group_id
           ? { alt_group_id: stem.alt_group_id, alt_group_order: stem.alt_group_order ?? 0 }
           : {}),
+        ...(!isAsset && stem.panel_id ? { panel_id: stem.panel_id } : {}),
         ...(!isAsset && stem.layer_kind === 'fill' ? { layer_kind: 'fill' as const } : {}),
         ...(!isAsset && stem.rhythm_stamp ? { rhythm: stem.rhythm_stamp } : {}),
         ...stemSidecars(stem),

@@ -1,12 +1,12 @@
 # sas-fx-rack
 
-The effects of Studio on the Web: **Delay, Chorus, Filter, Drive, Tremolo, Equalizer, Compressor, Limiter and Reverb**.
+The effects of Web Lab: **Delay, Chorus, Filter, Drive, Tremolo, Equalizer, Compressor, Limiter and Reverb**.
 
 The Web app plays a song with Web Audio. Its effects are computed by a small program of our own. That program is this
 folder: Rust, built as one WebAssembly module, run on the browser's sound thread by an AudioWorklet. A played song and
 an exported file go through the same module.
 
-Studio's first EQ, compressor, limiter and reverb were made of the browser's own nodes. They do not sound like the ones
+Web Lab's first EQ, compressor, limiter and reverb were made of the browser's own nodes. They do not sound like the ones
 here, so a song that has one keeps it until its owner presses "Use the new one". They are not offered for a new effect.
 
 The effects themselves are not written here. They come from [Cantrips](https://github.com/signalsandsorcery/cantrips-audio-dsp),

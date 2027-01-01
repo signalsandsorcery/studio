@@ -104,7 +104,7 @@ Rules `parseGoal` enforces beyond the schema:
 | Driver | Tokens | What it does |
 |---|---|---|
 | `replay` (default) | none | Replays the goal's trace through the door. The CI mode. |
-| `claude-code` | REAL | `claude -p … --output-format json --allowedTools 'Bash(sas:*)' --strict-mcp-config`; a `sas` shim first on PATH pins the real sas to the recording proxy (`--api`), `SAS_RUN_ID` = the run; turns/cost from the JSON result; the claim from its last `SAS-VERDICT:` line. |
+| `claude-code` | REAL | `claude -p … --output-format stream-json --verbose --allowedTools 'Bash(sas:*)' --strict-mcp-config`; a `sas` shim first on PATH pins the real sas to the recording proxy (`--api`), `SAS_RUN_ID` = the run; turns counted from the answers in the stream, cost from its result; at the wall clock claude and everything it started are ended; the claim from its last `SAS-VERDICT:` line. |
 | `agent-sdk` | REAL | M0 stub: the door tool (`sas_door`) is defined; the loop arrives with the brain sidecar (M1). |
 
 `claude-code` and `agent-sdk` refuse to start unless `SAS_GOAL_RUNNER_REAL_TOKENS=1`. Real-token runs happen only on

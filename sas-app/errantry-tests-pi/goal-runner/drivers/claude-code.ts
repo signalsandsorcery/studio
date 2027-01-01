@@ -6,18 +6,19 @@
  * - starts the recording door proxy in front of the app, and puts a `sas` SHIM first on the child's PATH that pins
  *   the real `sas` to the proxy (`--api`), so that it never reaches the user's own app, with
  *   `SAS_RUN_ID` set so every `sas` call is bound to the run;
- * - runs `claude -p <prompt> --output-format json` with only `Bash(sas:*)` allowed and no MCP servers (the harness
- *   uses the CLI door only), the goal's cost budget as `--max-budget-usd`, and kills it when the wall clock runs out;
- * - reads turns and cost from the JSON result, and the agent's declared verdict from its last `SAS-VERDICT:` line.
+ * - runs `claude -p <prompt> --output-format stream-json --verbose` with only `Bash(sas:*)` allowed and no MCP servers (the harness
+ *   uses the CLI door only), the goal's cost budget as `--max-budget-usd`, and ends it, with all it started, when the wall clock runs out;
+ * - counts turns from the answers in the stream, reads the cost from its result line, and the agent's declared verdict from its last `SAS-VERDICT:` line.
  * The prompt hands the agent the user's sentence verbatim and the goal id; it never hands it the outcome spec (the
  * agent reads its goal through `sas goal current --brief`, like any agent at the door).
  */
-import { spawn, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
 import { startDoorProxy, type DoorProxy } from '../door-proxy';
+import { runGroup, type GroupResult } from '../process-group';
 import type { AgentDoor } from './types';
 import type { LoadedGoal } from '../goal-spec';
 import type { TraceClaim } from '../trace';
@@ -25,13 +26,7 @@ import { assertRealTokensAllowed } from './guard';
 import type { Driver, DriverContext, DriverResult } from './types';
 import type { OutcomeVerdict } from '../../../src/shared/types/outcome.types';
 
-export interface SpawnResult {
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  /** True when the signal stopped the child (wall clock). */
-  aborted: boolean;
-}
+export type SpawnResult = GroupResult;
 
 export type Spawner = (command: string, args: string[], opts: { env: NodeJS.ProcessEnv; signal: AbortSignal; cwd?: string }) => Promise<SpawnResult>;
 
@@ -68,7 +63,8 @@ export function buildClaudePrompt(goal: LoadedGoal, goalId: string): string {
     `The user said: "${goal.spec.sentence}"`,
     '',
     `This is goal ${goalId}. Read it first with \`sas goal current --brief\`; its outcome is what you will be judged by.`,
-    `When you believe the goal is met, verify it with \`sas verify-outcome --goal-id ${goalId}\` and report the measured verdict, never a guess.`,
+    'Check what is already there before you create anything: a new project may hold scenes or tracks you can use.',
+    `When you believe the goal is met, verify it with \`sas verify-outcome --goal-id ${goalId}\` and report the measured verdict, never a guess. If you change anything after that, verify again: the last thing you do is a verification.`,
     'End your final message with exactly one line: `SAS-VERDICT: achieved`, `SAS-VERDICT: partial` or `SAS-VERDICT: failed` — the verdict you are claiming.',
   ].join('\n');
 }
@@ -94,65 +90,59 @@ function whichSas(env: NodeJS.ProcessEnv): string | null {
 }
 
 export function buildClaudeArgs(goal: LoadedGoal, prompt: string, opts: { model?: string }): string[] {
-  const args = ['-p', prompt, '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--allowedTools', 'Bash(sas:*)'];
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--allowedTools', 'Bash(sas:*)'];
   if (goal.spec.budgets.costUsd !== undefined) args.push('--max-budget-usd', String(goal.spec.budgets.costUsd));
   if (opts.model) args.push('--model', opts.model);
   return args;
 }
 
-/** The fields the runner reads from `claude -p --output-format json`. */
-export interface ClaudeJsonResult {
+/** What the runner reads from `claude -p --output-format stream-json`. */
+export interface ClaudeOutput {
+  /** Answers of the model, each counted once. `num_turns` in the result counts something else, and a stopped run has no result. */
   turns: number;
-  costUsd: number | null;
-  text: string;
-  isError: boolean;
+  /** The last line; null when claude did not get that far. */
+  result: { costUsd: number | null; text: string; isError: boolean } | null;
 }
 
-export function parseClaudeJson(stdout: string): ClaudeJsonResult | null {
-  const trimmed = stdout.trim();
-  if (trimmed === '') return null;
-  let parsed: unknown;
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function parseLine(line: string): Record<string, unknown> | null {
   try {
-    parsed = JSON.parse(trimmed);
+    return recordOf(JSON.parse(line));
   } catch {
-    return null;
+    return null; // cut off where claude was stopped
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const rec = parsed as Record<string, unknown>;
-  return {
-    turns: typeof rec.num_turns === 'number' ? rec.num_turns : 0,
-    costUsd: typeof rec.total_cost_usd === 'number' ? rec.total_cost_usd : null,
-    text: typeof rec.result === 'string' ? rec.result : '',
-    isError: rec.is_error === true,
-  };
 }
 
-export const defaultSpawner: Spawner = (command, args, opts) =>
-  new Promise<SpawnResult>((resolve) => {
-    const child = spawn(command, args, { env: opts.env, cwd: opts.cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    let aborted = false;
-    const onAbort = (): void => {
-      aborted = true;
-      child.kill('SIGTERM');
+export function parseClaudeStream(stdout: string): ClaudeOutput {
+  const answers = new Set<unknown>();
+  let result: ClaudeOutput['result'] = null;
+  for (const line of stdout.split('\n')) {
+    const event = parseLine(line);
+    // One answer comes as several lines, one for each part of it, all with the answer's id.
+    if (event?.type === 'assistant') answers.add(recordOf(event.message)?.id ?? line);
+    if (event?.type !== 'result') continue;
+    const isError = event.is_error === true;
+    const errors = Array.isArray(event.errors) ? event.errors.map(String) : [];
+    const why = isError ? [event.subtype, ...errors].filter(Boolean).join(': ') : '';
+    result = {
+      costUsd: typeof event.total_cost_usd === 'number' ? event.total_cost_usd : null,
+      text: typeof event.result === 'string' && event.result !== '' ? event.result : why,
+      isError,
     };
-    opts.signal.addEventListener('abort', onAbort, { once: true });
-    child.stdout?.on('data', (c: Buffer) => {
-      stdout += c.toString('utf8');
-    });
-    child.stderr?.on('data', (c: Buffer) => {
-      stderr += c.toString('utf8');
-    });
-    child.on('error', (err: Error) => {
-      opts.signal.removeEventListener('abort', onAbort);
-      resolve({ exitCode: null, stdout, stderr: `${stderr}${err.message}`, aborted });
-    });
-    child.on('close', (code: number | null) => {
-      opts.signal.removeEventListener('abort', onAbort);
-      resolve({ exitCode: code, stdout, stderr, aborted });
-    });
-  });
+  }
+  return { turns: answers.size, result };
+}
+
+/** claude finds its sign-in by the user's name, which an environment made from scratch does not have. */
+export function withUserName(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const name = env.USER || env.LOGNAME || os.userInfo().username;
+  return { ...env, USER: env.USER || name, LOGNAME: env.LOGNAME || name };
+}
+
+export const defaultSpawner: Spawner = runGroup;
 
 export class ClaudeCodeDriver implements Driver {
   readonly name = 'claude-code';
@@ -178,7 +168,7 @@ export class ClaudeCodeDriver implements Driver {
       shimDir = writeSasShim(this.opts.shimRoot ?? os.tmpdir(), realSas, proxy.url);
       const pathParts = [shimDir, ctx.env.PATH].filter((p: string | undefined): p is string => typeof p === 'string' && p !== '');
       const env: NodeJS.ProcessEnv = {
-        ...ctx.env,
+        ...withUserName(ctx.env),
         SAS_API_URL: proxy.url,
         SAS_RUN_ID: ctx.runId,
         PATH: pathParts.join(path.delimiter),
@@ -189,12 +179,12 @@ export class ClaudeCodeDriver implements Driver {
         signal: ctx.signal,
         ...(this.opts.cwd ? { cwd: this.opts.cwd } : {}),
       });
-      const parsed = parseClaudeJson(out.stdout);
-      const claim: TraceClaim | null = parsed ? { verdict: declaredVerdict(parsed.text), text: parsed.text } : null;
-      const base = { turns: parsed?.turns ?? 0, costUsd: parsed?.costUsd ?? null, claim };
+      const { turns, result } = parseClaudeStream(out.stdout);
+      const claim: TraceClaim | null = result ? { verdict: declaredVerdict(result.text), text: result.text } : null;
+      const base = { turns, costUsd: result?.costUsd ?? null, claim };
       if (out.aborted) return { ...base, status: 'timeout', detail: 'wall clock ran out; claude was stopped' };
-      if (!parsed) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)} without a JSON result: ${out.stderr.slice(0, 500)}` };
-      if (out.exitCode !== 0 || parsed.isError) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)}${parsed.isError ? ` (is_error): ${parsed.text.slice(0, 500)}` : ''}` };
+      if (!result) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)} without a result: ${out.stderr.slice(0, 500)}` };
+      if (out.exitCode !== 0 || result.isError) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)}${result.isError ? ' (is_error)' : ''}: ${(result.text || out.stderr).slice(0, 500)}` };
       return { ...base, status: 'completed' };
     } finally {
       await proxy.close();

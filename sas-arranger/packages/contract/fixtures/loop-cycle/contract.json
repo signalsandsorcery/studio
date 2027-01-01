@@ -5,7 +5,7 @@
   "sample_rate": 48000,
   "generator": {
     "name": "sas-arranger-brain",
-    "version": "brain-0.23.0",
+    "version": "brain-0.24.0",
     "seed": 11
   },
   "plan": {

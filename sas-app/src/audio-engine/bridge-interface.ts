@@ -592,6 +592,11 @@ export interface BridgeResult<T = unknown> {
    * the call site.
    */
   details?: unknown;
+  /**
+   * Set when a request ended WITHOUT an answer from the engine: `notSent` it never left this process (nothing was
+   * applied), `unknown` it may have been applied. Absent on every answer, a refusal without a code included.
+   */
+  unanswered?: 'notSent' | 'unknown';
 }
 
 /**

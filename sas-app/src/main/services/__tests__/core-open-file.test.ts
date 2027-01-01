@@ -17,6 +17,12 @@ describe('core open-file router', () => {
     expect(requestOpenFile('/Users/x/Song.sasprojec')).toBe(false);
   });
 
+  it('a project exported as one file is opened too, also under the name a browser gives a second download', () => {
+    expect(requestOpenFile('/Users/x/Song.sasproject.zip')).toBe(true);
+    expect(requestOpenFile('/Users/x/Song.sasproject (1).ZIP')).toBe(true);
+    expect(requestOpenFile('/Users/x/.zip')).toBe(false);
+  });
+
   it('takes the extension in any ASCII case, as the core does (ruled 2026-12-22)', () => {
     expect(requestOpenFile('/Users/x/Song.SASPROJECT')).toBe(true);
     expect(requestOpenFile('/Users/x/Song.SasProject')).toBe(true);

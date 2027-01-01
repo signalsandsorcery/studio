@@ -13,6 +13,7 @@ jest.mock('../arranger/audio-tool-master', () => ({
   // The tool: a WAV beside the file, or its sentence.
   runAudioTool: async (tool: { command: string }, args: string[]) => {
     const [what, , input, , output] = args;
+    if (what === 'convert' && tool.command === 'the-tool') return convert(args);
     if (tool.command !== 'the-tool' || what !== 'decode') throw Error(`asked for ${tool.command} ${what}`);
     decoded.push(input);
     const sound = fs.readFileSync(input, 'utf8');
@@ -22,8 +23,137 @@ jest.mock('../arranger/audio-tool-master', () => ({
   },
 }));
 
-import { soundFileForEngine, withEngineSounds } from '../sound-file-for-engine';
+import { previewFileAtRate, soundFileForEngine, withEngineSounds } from '../sound-file-for-engine';
 import { heldByAnotherProgram } from './fixtures/held-file';
+
+const converted: string[][] = [];
+let convertFails = false;
+function convert(args: string[]): { code: number; stdout: string; stderr: string; timedOut: boolean; aborted: boolean } {
+  converted.push(args);
+  fs.writeFileSync(args[4], convertFails ? 'half' : `converted ${converted.length}`);
+  return { code: convertFails ? 1 : 0, stdout: '{}', stderr: convertFails ? 'no room' : '', timedOut: false, aborted: false };
+}
+
+describe('a sound to audition, at the rate of the device', () => {
+  /** The head of a WAV, with the chunk that engine renders put before the format when `junk` is set. */
+  const wav = (name: string, rate: number, junk = false): string => {
+    const fmt = Buffer.alloc(24);
+    fmt.write('fmt ');
+    fmt.writeUInt32LE(16, 4);
+    fmt.writeUInt16LE(1, 8);
+    fmt.writeUInt16LE(2, 10);
+    fmt.writeUInt32LE(rate, 12);
+    fmt.writeUInt32LE(rate * 4, 16);
+    fmt.writeUInt16LE(4, 20);
+    fmt.writeUInt16LE(16, 22);
+    const before = junk ? Buffer.concat([Buffer.from('JUNK'), Buffer.from([52, 0, 0, 0]), Buffer.alloc(52)]) : Buffer.alloc(0);
+    const file = path.join(userData, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'), before, fmt, Buffer.from('data\0\0\0\0')]));
+    return file;
+  };
+  /** An AIFF written by hand from the format's description; the sound may stand before the format. */
+  const RATES: Record<number, string> = { 44100: '400eac44000000000000', 48000: '400ebb80000000000000', 96000: '400fbb80000000000000' };
+  const aiff = (name: string, rate: number, kind: { type?: string; soundFirst?: boolean } = {}): string => {
+    const chunk = (id: string, body: Buffer): Buffer => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([Buffer.from(id), size, body, Buffer.alloc(body.length % 2)]);
+    };
+    const comm = chunk('COMM', Buffer.concat([Buffer.from([0, 2, 0, 0, 0, 4, 0, 16]), Buffer.from(RATES[rate], 'hex'), ...(kind.type === 'AIFC' ? [Buffer.from('sowt\0\0')] : [])]));
+    const sound = chunk('SSND', Buffer.alloc(200_001)); // an odd length, so a pad byte follows
+    const body = Buffer.concat([Buffer.from(kind.type ?? 'AIFF'), chunk('NAME', Buffer.from('a loop')), ...(kind.soundFirst ? [sound, comm] : [comm, sound])]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(body.length);
+    const file = path.join(userData, name);
+    fs.writeFileSync(file, Buffer.concat([Buffer.from('FORM'), size, body]));
+    return file;
+  };
+  const previews = (): string[] => fs.readdirSync(path.join(userData, 'audio', 'preview'));
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  let quiet: { mockRestore: () => void };
+  beforeEach(() => {
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'previews-'));
+    converted.length = 0;
+    convertFails = false;
+    quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    quiet.mockRestore();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
+  it('a WAV of the same rate is played itself, and nothing is written', async () => {
+    for (const file of [wav('same.wav', 48000), wav('render.wav', 48000, true)]) expect(await previewFileAtRate(file, 48000)).toBe(file);
+    expect(converted).toEqual([]);
+    expect(fs.existsSync(path.join(userData, 'audio'))).toBe(false);
+  });
+
+  it('a WAV of another rate has one copy for each rate and state of the file', async () => {
+    const file = wav('loop.wav', 44100);
+    const [first, same] = await Promise.all([previewFileAtRate(file, 48000), previewFileAtRate(file, 48000)]);
+    expect(path.dirname(first)).toBe(path.join(userData, 'audio', 'preview'));
+    expect([same, await previewFileAtRate(file, 48000), converted.length]).toEqual([first, first, 1]);
+    expect(converted[0].slice(5)).toEqual(['--sample-rate', '48000', '--bit-depth', '32']);
+    expect(await previewFileAtRate(file, 96000)).not.toBe(first);
+    fs.utimesSync(file, old, old);
+    expect(await previewFileAtRate(file, 48000)).not.toBe(first);
+    expect(converted).toHaveLength(3);
+  });
+
+  it.each([
+    ['loop.aiff', {}], ['loop.AIF', {}], ['compressed.aif', { type: 'AIFC' }], ['sound-first.aiff', { soundFirst: true }], ['an-aiff-named.wav', {}],
+  ])('an AIFF of another rate (%s) gets a copy at the rate of the device; one of the same rate is played itself', async (name, kind) => {
+    const file = aiff(name, 44100, kind);
+    expect(await previewFileAtRate(file, 44100)).toBe(file);
+    expect(converted).toEqual([]);
+    const copy = await previewFileAtRate(file, 48000);
+    expect(path.dirname(copy)).toBe(path.join(userData, 'audio', 'preview'));
+    expect(path.extname(copy)).toBe('.wav');
+    expect(converted).toEqual([expect.arrayContaining(['convert', file, '48000'])]);
+  });
+
+  it('a damaged AIFF is played itself: cut in its head, without a format, or only named so', async () => {
+    const whole = fs.readFileSync(aiff('whole.aiff', 44100));
+    const files = { cut: whole.subarray(0, 40), none: Buffer.from('FORM\0\0\0\x04AIFF'), empty: Buffer.alloc(0), text: Buffer.from('not a sound at all, but long enough') };
+    for (const [name, bytes] of Object.entries(files)) {
+      const file = path.join(userData, `${name}.aiff`);
+      fs.writeFileSync(file, bytes);
+      expect(await previewFileAtRate(file, 48000)).toBe(file);
+    }
+    expect(converted).toEqual([]);
+  });
+
+  it('a decoded FLAC keeps its copy, though its time moves with every use', async () => {
+    const file = wav('audio/decoded/abc.wav', 44100);
+    const first = await previewFileAtRate(file, 48000);
+    fs.utimesSync(file, old, old);
+    expect([await previewFileAtRate(file, 48000), converted.length]).toEqual([first, 1]);
+  });
+
+  it('a copy goes when it was not used for a day, and the old folder that projects name is left alone', async () => {
+    const unused = await previewFileAtRate(wav('a.wav', 44100), 48000);
+    const kept = wav('audio/resampled/0123456789ab.wav', 48000);
+    for (const file of [unused, kept]) fs.utimesSync(file, old, old);
+    const next = await previewFileAtRate(wav('b.wav', 44100), 48000);
+    expect(previews()).toEqual([path.basename(next)]);
+    expect(fs.existsSync(kept)).toBe(true);
+  });
+
+  it('when the copy cannot be made the file itself is played, and no half copy passes for a whole one', async () => {
+    const file = wav('full-disk.wav', 44100);
+    convertFails = true;
+    expect(await previewFileAtRate(file, 48000)).toBe(file);
+    convertFails = false;
+    expect(fs.readFileSync(await previewFileAtRate(file, 48000), 'utf8')).toBe('converted 2');
+  });
+
+  it.each([0, -1, NaN])('a device rate of %s, or a file that is no WAV, changes nothing', async (rate) => {
+    const file = wav('any.wav', 44100);
+    expect(await previewFileAtRate(file, rate)).toBe(file);
+    expect(await previewFileAtRate('/x/loop.aiff', 48000)).toBe('/x/loop.aiff');
+  });
+});
 
 describe('a sound file for the engine', () => {
   let hat: string;

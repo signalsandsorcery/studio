@@ -62,6 +62,7 @@ export const CORE_WRITE_CODES = [
   'BLOB_MISSING',
   'PERSIST_MISMATCH',
   'REPLY_TOO_LARGE',
+  'REQUEST_TOO_LARGE',
   'DATA_CONFLICT',
   'WRITER_BUSY',
   'ENGINE_BUSY',
@@ -355,6 +356,7 @@ export const PROJECT_CLOSING_MESSAGE = 'The project is closing; re-run against t
 
 function uncertainFate(r: BridgeResult<unknown>): boolean {
   if (r.errorCode !== undefined) return false;
+  if (r.unanswered !== undefined) return r.unanswered === 'unknown';
   const m = r.error ?? '';
   return /may already have been applied|ECONNRESET|socket hang up/i.test(m);
 }

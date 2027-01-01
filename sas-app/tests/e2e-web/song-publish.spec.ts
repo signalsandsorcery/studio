@@ -90,8 +90,11 @@ async function compose(page: Page, url: string, { signedIn = true, plain = false
 
 async function showTransitions(page: Page): Promise<void> {
   const open = page.getByRole('button', { name: 'Show arranger' });
-  await expect(open.or(page.getByTestId('arrangement-pane')).first()).toBeVisible();
-  if (await open.isVisible()) await open.click();
+  const phone = page.getByTestId('mobile-footer-transitions-btn'); // a phone has its own, in the footer
+  const pane = page.getByTestId('arrangement-pane');
+  await expect(open.or(pane).or(phone).filter({ visible: true }).first()).toBeVisible();
+  if (await phone.isVisible()) await phone.click();
+  else if (!(await pane.isVisible())) await open.click();
   await expect(page.getByTestId('transition-pair')).toHaveCount(2, { timeout: 15_000 });
 }
 
@@ -129,7 +132,9 @@ test('song-publish: without a transition there is nothing to publish yet, and th
   for (const id of synths) expect(await invoke('getTrackSound', [id])).toMatchObject({ instrumentId: usual });
   await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 0 with a transition');
   await expect(publishButton(page)).toBeDisabled();
-  await expect(publishButton(page)).toHaveAttribute('title', 'Generate and select at least 1 transition to publish to Minstrel');
+  // A finger cannot hover: on a phone the same is written under the list.
+  if (process.env.ANDROID_SERIAL) await expect(page.getByTestId('transitions-tab')).toContainText('Generate and select at least 1 transition above to enable publishing.');
+  else await expect(publishButton(page)).toHaveAttribute('title', 'Generate and select at least 1 transition to publish to Minstrel');
   await wayToDrop(page).getByTestId('transition-make').click();
   await expect(publishButton(page)).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId('transition-none').check();
@@ -210,7 +215,7 @@ test('song-publish: a cancelled song is not sent, and a full account is told so 
   await page.getByTestId('publish-start').click();
   await page.getByTestId('publish-cancel').click();
   await expect(page.getByTestId('publish-failed')).toContainText('Publishing was cancelled.');
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByTestId('publish-failed').getByRole('button', { name: 'Back' }).click();
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-failed')).toContainText('Take one down first.', { timeout: 120_000 });
   expect(seen.songs).toHaveLength(0);

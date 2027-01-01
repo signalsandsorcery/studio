@@ -8,55 +8,18 @@
  * `track-sound-read.ts` / `midi-clip-write-service.ts`. The mixin keeps ONLY
  * its host bookkeeping (ownership assert) and delegates the rest here.
  *
- * `reRootSamplePath` (the cross-machine sample-path repair) moved here with
- * it; the instrument mixin re-imports it for the multi-zone sampler path.
+ * `reRootSamplePath` (the cross-machine sample-path repair) lives in
+ * sample-path-reroot.ts, which the project converter shares.
  */
 
-import * as fsSync from 'fs';
-import * as path from 'path';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import type { EngineClient } from '../../audio-engine/engine-client';
-import { getConsistentUserDataPath } from '../../shared/paths';
 import { scheduleProjectSave } from './debounced-project-save';
 import { ensureSampler } from './sampler-ensure';
+import { reRootSamplePath } from './sample-path-reroot';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 
-/**
- * Cross-machine re-root fallback for sample paths. A `.sasproj` restored on a
- * different machine — or a `user-samples/` backup restored to a new userData
- * dir — carries absolute paths under the ORIGINAL machine's data dir. If
- * `samplePath` is missing but lives under a `user-samples/` or `sample-packs/`
- * marker, re-anchor the suffix onto THIS machine's data root and use that when
- * it exists. The single choke point for both the drum-kit and sampler paths;
- * on no match it returns the original (the engine then degrades to silence).
- */
-export function reRootSamplePath(samplePath: string): string {
-  try {
-    if (fsSync.existsSync(samplePath)) return samplePath;
-  } catch {
-    return samplePath;
-  }
-  // Stored paths are cross-machine data: a project written on Windows carries
-  // backslash paths that must still re-root when restored on macOS (and vice
-  // versa). Search a forward-slash copy unconditionally — not platform-gated —
-  // and let path.join re-normalize the suffix for THIS machine.
-  const searchPath = samplePath.replace(/\\/gu, '/');
-  for (const marker of ['/user-samples/', '/sample-packs/']) {
-    const idx = searchPath.indexOf(marker);
-    if (idx === -1) continue;
-    const candidate = path.join(
-      getConsistentUserDataPath(),
-      marker.replace(/\//gu, ''),
-      searchPath.slice(idx + marker.length),
-    );
-    try {
-      if (fsSync.existsSync(candidate)) return candidate;
-    } catch {
-      /* keep trying the next marker */
-    }
-  }
-  return samplePath;
-}
+export { reRootSamplePath };
 
 /** Minimal writer surface of PluginDataService needed for the restore key. */
 export interface SceneDataWriter {

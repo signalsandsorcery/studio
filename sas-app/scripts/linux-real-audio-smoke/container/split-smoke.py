@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One packaged stem split (sas_split_stems -> wait_for_job) in an isolated container: no sound card, no network.
 
-A deterministic 30 s, 48 kHz stereo mix (a 55 Hz bass tone, noise bursts on the beat, a 660 Hz lead) is split by the
+A deterministic 48 kHz stereo mix of 30 s, or of SPLIT_SECONDS, (a 55 Hz bass tone, noise bursts on the beat, a 660 Hz lead) is split by the
 installed app's bundled splitter through its headless API. PASS: the job completes, four stems (vocals, drums, bass,
-other) exist as WAVs of the mix's length, and the stems are not all silent.
+other) exist as WAVs of the mix's length, and the stems are not all silent. The step "speed" says how many seconds the split
+took for each second of the mix, and on which processor: compare two builds on one idle computer only.
 
 python3 split-smoke.py <the .deb>. Prints a JSON verdict as its last line."""
 import json, math, os, signal, struct, subprocess, sys, time, urllib.request, wave
@@ -11,7 +12,7 @@ import json, math, os, signal, struct, subprocess, sys, time, urllib.request, wa
 deb = sys.argv[1]
 USER = "fixture"; HOME = f"/home/{USER}"; UID = int(subprocess.check_output(["id", "-u", USER]).decode())
 RUN = f"/run/user/{UID}"; APP = "/opt/signals-and-sorcery"; DOOR = f"{RUN}/signals-and-sorcery/api.json"
-RATE = 48000; SECONDS = 30
+RATE = 48000; SECONDS = int(os.environ.get("SPLIT_SECONDS", 30))
 verdict = {"mode": "split", "verdict": "FAIL", "steps": []}
 
 
@@ -145,7 +146,7 @@ try:
     if not ok or not job:
         finish(False, "sas_split_stems did not start a job")
     status = None
-    for _ in range(40):
+    for _ in range(40 + 2 * SECONDS):
         ok, w = call("wait_for_job", {"jobId": job, "timeoutSeconds": 30})
         ch = w.get("changes") or {}
         status = ch.get("status")
@@ -154,6 +155,8 @@ try:
     elapsed = round(time.time() - t0, 1)
     result = ch.get("result") or {}
     note("job", status=status, seconds=elapsed, error=ch.get("error"))
+    cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "unknown")
+    note("speed", mixSeconds=SECONDS, secondsPerSecond=round(elapsed / SECONDS, 2), processor=cpu, threads=os.cpu_count())
     if status != "completed":
         finish(False, f"the split job ended {status}: {ch.get('error')}")
     stems = ((result.get("changes") or result).get("stems")) or []

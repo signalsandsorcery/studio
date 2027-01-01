@@ -1,6 +1,6 @@
 import {
   assertCoreOperationCurrent, captureCoreOperationGuard, currentCoreOperationGuard,
-  composeCoreOperationGuards, runInCoreOperationGuard,
+  composeCoreOperationGuards, coreOperationSessionKey, runInCoreOperationGuard,
 } from './core-operation-guard';
 import * as path from 'path';
 import { retryOnBusy } from '../../shared/retry-fs';
@@ -46,6 +46,9 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { TICKS_PER_QUARTER, findCoreScene, findCoreTrack, type CoreDocument, type CoreScene, type CoreTrack } from './core-document';
 import { coreTrackRole } from './core-meta';
 import { coreAltGroupsForScene } from './core-alt-groups';
+import { isRetryableRenderRefusal } from '../../audio-engine/render-sandbox-silenced';
+import { waitForQuietPeriod } from '../../audio-engine/plugin-quiet-period';
+import { getCurrentCoreProject } from './core-project-state';
 import { parseRenderPluginNotices, renderNoticeWarnings, renderPluginWarnings, type CoreRenderPluginNotice, type RenderPurpose } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -77,6 +80,8 @@ export interface CoreExportDeps {
   sampleRate(): Promise<number>;
   /** The app's render lock around a bounce (deck starts refused meanwhile). */
   withRenderLock<T>(kind: RenderLockKind, fn: () => Promise<T>): Promise<T>;
+  /** Wait this many milliseconds (before an export renders once more). */
+  pause(ms: number): Promise<void>;
 }
 
 /** A bounce holds the lock at most this long (track-bounce.ts). */
@@ -103,7 +108,7 @@ async function defaultWithRenderLock<T>(kind: RenderLockKind, fn: () => Promise<
   return lock ? lock.withLock(() => fn(), { kind, timeoutMs: BOUNCE_LOCK_TIMEOUT_MS }) : fn();
 }
 
-const DEFAULT_DEPS: CoreExportDeps = { engine: defaultEngine, sampleRate: defaultSampleRate, withRenderLock: defaultWithRenderLock };
+const DEFAULT_DEPS: CoreExportDeps = { engine: defaultEngine, sampleRate: defaultSampleRate, withRenderLock: defaultWithRenderLock, pause: (ms) => new Promise((r) => setTimeout(r, ms)) };
 let deps: CoreExportDeps = DEFAULT_DEPS;
 
 /** Test seam: replace some dependencies (null: the defaults). */
@@ -116,7 +121,9 @@ export function _setCoreExportDepsForTests(next: Partial<CoreExportDeps> | null)
 export class CoreExportError extends Error {
   constructor(
     public readonly code: 'no_project' | 'scene_not_found' | 'track_not_found' | 'empty_scene' | 'render_failed' | 'no_midi',
-    message: string
+    message: string,
+    /** A plug-in was not ready, or dropped out: the same render can succeed a moment later. */
+    public readonly pluginNotReady = false
   ) {
     super(message);
     this.name = 'CoreExportError';
@@ -220,7 +227,7 @@ async function render(scene: CoreScene, doc: CoreDocument, options: PerformanceD
   if (!r.ok || !r.data) throw new CoreExportError('render_failed', `Render of ${what} failed: ${r.error ?? 'the new engine did not answer'}`);
   const d = r.data;
   if (d.success === false || !d.outputPath) {
-    throw new CoreExportError('render_failed', `Render of ${what} failed: ${d.errorMessage || d.error || 'the new engine reported a failure'}`);
+    throw new CoreExportError('render_failed', `Render of ${what} failed: ${d.errorMessage || d.error || 'the new engine reported a failure'}`, isPluginNotReady(d));
   }
   const fmt = await readWavFormat(d.outputPath);
   const actual = fmt?.sampleRate ?? sampleRate;
@@ -245,6 +252,39 @@ async function render(scene: CoreScene, doc: CoreDocument, options: PerformanceD
     ...(renderWarnings.length > 0 ? { pluginNotices: notices, renderWarnings } : {}),
   };
 }
+
+/** The refusals of a render that a plug-in caused and that pass: S-262, S-299, and the core's own "not ready in time". */
+function isPluginNotReady(d: PerformanceDeckRenderResult): boolean {
+  return isRetryableRenderRefusal(d) || (d.success === false && d.errorCode === 'PLUGINS_NOT_READY' && d.retryable === true);
+}
+
+/** The longest an export waits for plug-ins that are still loading, and the shortest pause before it renders again. */
+const RETRY_WAIT_MAX_MS = 45_000;
+const RETRY_PAUSE_MS = 2_000;
+
+/**
+ * S-300: an export someone asked for renders ONCE more when a plug-in was not ready: after the plug-ins had their time
+ * to load, and a short pause in any case. `work` runs again from its start, so it renders the project as it is then. A
+ * plug-in that fails again is the error the user reads. Every other failure, and a project closed meanwhile, ends it at once.
+ */
+async function retryOnceWhenPluginsReady<T>(work: () => Promise<T>, onWait?: () => void): Promise<T> {
+  const project = coreOperationSessionKey(getCurrentCoreProject());
+  try {
+    return await work();
+  } catch (err: unknown) {
+    if (!(err instanceof CoreExportError) || !err.pluginNotReady) throw err;
+    console.log(`[coreExport] ${err.message} Waiting for the plug-ins, then rendering once more.`);
+    onWait?.();
+    await deps.pause(RETRY_PAUSE_MS);
+    await waitForQuietPeriod({ maxWaitMs: RETRY_WAIT_MAX_MS, sleep: deps.pause });
+    assertCoreOperationCurrent();
+    if (coreOperationSessionKey(getCurrentCoreProject()) !== project) throw err;
+    return work();
+  }
+}
+
+/** What an export's progress says while it waits for plug-ins. */
+export const WAITING_FOR_PLUGINS = 'A plug-in was not ready. Waiting, then rendering once more…';
 
 function shapeOf(scene: CoreScene, doc: CoreDocument): Pick<PerformanceDeckRenderOptions, 'bpm' | 'loopBars' | 'timeSigNumerator' | 'timeSigDenominator'> {
   return { bpm: doc.project.tempo, loopBars: scene.lengthBars, timeSigNumerator: scene.meter.num, timeSigDenominator: scene.meter.den };
@@ -424,7 +464,7 @@ export async function coreExportSceneToFile(
   beforeCommit?: () => void
 ): Promise<CoreRender & { sceneName: string; levelDb: number; outputBytes: number }> {
   onStep?.(15, 'Rendering scene…');
-  const r = await coreRenderSceneForExport(sceneId, excludeTrackIds);
+  const r = await retryOnceWhenPluginsReady(() => coreRenderSceneForExport(sceneId, excludeTrackIds), () => onStep?.(20, WAITING_FOR_PLUGINS));
   onStep?.(85, 'Copying WAV to output path…');
   let levelFailed: CoreExportFileError | null = null;
   try {
@@ -517,6 +557,11 @@ export async function coreBounceTrack(trackId: string, { lockHeld = false }: { l
     );
   const r = lockHeld ? await bounce() : await deps.withRenderLock('track-bounce-export', bounce);
   return { ...r, trackName: track.name, sceneId: scene.id, sceneName: scene.name };
+}
+
+/** A track's bounce for a file someone asked for: once more when a plug-in was not ready. The render lock is free meanwhile. */
+export function coreExportTrack(trackId: string, onWait?: () => void): ReturnType<typeof coreBounceTrack> {
+  return retryOnceWhenPluginsReady(() => coreBounceTrack(trackId), onWait);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

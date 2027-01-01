@@ -21,6 +21,12 @@ const mockOpenWebSong = jest.fn<(...args: unknown[]) => Promise<Record<string, u
 const mockToastWarning = jest.fn();
 jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: jest.fn() }));
 jest.mock('../../services/web-song-open', () => ({ openWebSong: (...args: unknown[]) => mockOpenWebSong(...args) }));
+const mockOpenArchive = jest.fn<(...a: unknown[]) => Promise<Record<string, unknown>>>();
+const mockExportArchive = jest.fn<(...a: unknown[]) => Promise<Record<string, unknown>>>();
+jest.mock('../../services/project-archive', () => ({
+  openProjectArchive: (...args: unknown[]) => mockOpenArchive(...args),
+  exportProjectArchive: (...args: unknown[]) => mockExportArchive(...args),
+}));
 jest.mock('../../toast-helper', () => ({ toast: { warning: (...args: unknown[]) => mockToastWarning(...args) } }));
 jest.mock('electron', () => ({
   ipcMain: { handle: jest.fn((ch: string, fn: Handler) => handlers.set(ch, fn)) },
@@ -138,7 +144,7 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: true, filePaths: [] } as never);
     await call('project:open');
     expect(dialog.showOpenDialog).toHaveBeenCalledWith(win, {
-      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Lab Project', extensions: ['sasproject', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
+      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Lab Project', extensions: ['sasproject', 'zip', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
     });
   });
 
@@ -280,7 +286,7 @@ describe('core projects', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [pkg] } as never);
     const r = await call('project:open');
     expect((dialog.showOpenDialog as jest.Mock).mock.calls[0][1]).toMatchObject({
-      filters: [{ extensions: ['sasproject', 'sas', 'sasplay'] }],
+      filters: [{ extensions: ['sasproject', 'zip', 'sas', 'sasplay'] }],
       properties: ['openFile', 'openDirectory'],
     });
     expect(switchToProjectById).toHaveBeenCalledWith(`core:${pkg}`, expect.anything());
@@ -305,6 +311,17 @@ describe('core projects', () => {
     mockOpenWebSong.mockResolvedValueOnce({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.' });
     expect(await call('project:open')).toEqual({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.', warnings: [] });
     expect(win.webContents.send).not.toHaveBeenCalledWith('project:reset');
+  });
+
+  it('project:open: a project file becomes a new project; what is missing and a refusal are told', async () => {
+    const file = path.join(scratch, 'Song.sasproject (1).zip');
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [file] } as never);
+    mockOpenArchive.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', projectName: 'Song', warnings: ['One sound is missing.'] });
+    expect(await call('project:open')).toMatchObject({ success: true, kind: 'core', projectId: 'core:/m/Song.sasproject', outcome: 'imported', warnings: ['One sound is missing.'] });
+    expect(mockOpenArchive).toHaveBeenCalledWith(file, expect.objectContaining({ discardUnsaved: false }));
+    expect(mockToastWarning).toHaveBeenCalledWith('Opened as a new project', 'One sound is missing.', expect.any(Number));
+    mockOpenArchive.mockResolvedValueOnce({ success: false, errorCode: 'PROJECT_FILE', error: 'This zip file is not a project.', warnings: [] });
+    expect(await call('project:open')).toEqual({ success: false, errorCode: 'PROJECT_FILE', error: 'This zip file is not a project.', warnings: [] });
   });
 
   it('non-core folder refuses before any legacy document read', async () => {
@@ -435,6 +452,34 @@ describe('core projects', () => {
     expect(await call('project:saveAs', core.id)).toMatchObject({
       success: true, documentPath: '/m/B.sasproject', projectId: 'core:/m/B.sasproject', bindingRevision: currentBindingRevision(),
     });
+  });
+
+  it('exportFile: writes the file where the dialog said, and replaces only a name the dialog asked about', async () => {
+    setCurrentCoreProject(core);
+    mockExportArchive.mockReset();
+    (dialog.showSaveDialog as jest.Mock)
+      .mockResolvedValueOnce({ canceled: true } as never)
+      .mockResolvedValueOnce({ canceled: false, filePath: '/m/Song.sasproject.zip' } as never)
+      .mockResolvedValueOnce({ canceled: false, filePath: '/m/Song' } as never);
+    expect(await call('project:exportFile')).toMatchObject({ success: false, cancelled: true });
+    expect(mockExportArchive).not.toHaveBeenCalled();
+    mockExportArchive.mockResolvedValueOnce({ success: true, filePath: '/m/Song.sasproject.zip', bytes: 9, notes: ['One sound is outside.'], warnings: [{ message: 'An edit is pending.' }] });
+    expect(await call('project:exportFile')).toEqual({ success: true, filePath: '/m/Song.sasproject.zip', warnings: ['One sound is outside.', 'An edit is pending.'] });
+    expect(mockExportArchive).toHaveBeenLastCalledWith('/m/Song.sasproject.zip', { replace: true });
+    mockExportArchive.mockResolvedValueOnce({ success: false, errorCode: 'EXPORT_EXISTS', error: 'It already exists.' });
+    expect(await call('project:exportFile')).toEqual({ success: false, errorCode: 'EXPORT_EXISTS', error: 'It already exists.' });
+    expect(mockExportArchive).toHaveBeenLastCalledWith('/m/Song.sasproject.zip', { replace: false });
+  });
+
+  it('exportFile: another project opened behind the dialog is not exported under this one\'s name', async () => {
+    setCurrentCoreProject(core);
+    mockExportArchive.mockReset();
+    (dialog.showSaveDialog as jest.Mock).mockImplementationOnce(async () => {
+      setCurrentCoreProject({ ...core, uuid: 'another' });
+      return { canceled: false, filePath: '/m/Song.zip' };
+    });
+    expect(await call('project:exportFile')).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(mockExportArchive).not.toHaveBeenCalled();
   });
 
   it('saveAs: a stale sender cannot open a picker for a different project', async () => {

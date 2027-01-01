@@ -1,8 +1,8 @@
 # Changelog — @signalsandsorcery/plugin-sdk
 
 Versions below are SDK **contract** versions (`PLUGIN_SDK_VERSION`), which the
-npm package version now tracks 1:1 (they historically diverged; converged at
-2.49.0). This file starts at 2.46.0 — earlier history lives in git log.
+npm package shares in its first two numbers. The third number of the package
+counts publishes of the same contract, so it can be higher. This file starts at 2.46.0 — earlier history lives in git log.
 
 ## Next — My sounds, and alternatives say when they wait
 
