@@ -21,7 +21,6 @@ import type {
   GeneratorTrackState,
   GroupRenderContext,
   ResolvedTrackGroup,
-  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   StopGeneratingButton,
@@ -34,6 +33,7 @@ import {
   promptEnterToGenerate,
   useRegenerateGuard,
   useSceneRecord,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   PAD_DURATION_MODES,

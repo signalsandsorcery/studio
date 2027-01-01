@@ -40,7 +40,6 @@ import type {
   GroupRenderContext,
   PanelSoundAdapter,
   ResolvedTrackGroup,
-  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   StopGeneratingButton,
@@ -50,6 +49,7 @@ import {
   ConfirmDialog,
   GroupCollapseChevron,
   useRegenerateGuard,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import { buildBassSystemPrompt } from './src/bass-system-prompt';
 import { generateBassline, BASS_MAX_TRACKS } from './src/bass-generation';

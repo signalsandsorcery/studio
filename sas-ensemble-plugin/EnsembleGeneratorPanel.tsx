@@ -26,7 +26,6 @@ import type {
   GeneratorTrackState,
   GroupRenderContext,
   ResolvedTrackGroup,
-  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   StopGeneratingButton,
@@ -49,6 +48,7 @@ import {
   styleForInstrumentation,
   type EnsembleInstrumentation,
   type EnsembleStyle,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   ENSEMBLE_CONFIG_KEY,
