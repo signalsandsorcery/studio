@@ -604,8 +604,8 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           host={host}
           open={importOpen}
           onClose={() => setImportOpen(false)}
-          onImported={(handle) => {
-            void handleImportedTrack(handle);
+          onImported={(handle, edit) => {
+            void handleImportedTrack(handle, edit);
           }}
           onPortTrack={host.readImportableTrackMidi ? handlePortTrack : undefined}
           testIdPrefix={`${identity.familyKey}-import`}

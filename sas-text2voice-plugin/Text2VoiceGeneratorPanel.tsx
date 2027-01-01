@@ -1205,7 +1205,7 @@ function createText2VoiceAdapter(host: PluginHost): GeneratorPanelAdapter<Text2V
       'Text2Voice composes through its own schema-forced call; this prompt is unused.',
     parseNotesResponse: () => null,
     onTrackCreated: async (handle, ctx) => {
-      await stampText2VoiceAnchor(host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
+      await stampText2VoiceAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
     generation: { generate: generateText2Voice },
     groupExtensions: [

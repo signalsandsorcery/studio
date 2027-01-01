@@ -181,6 +181,8 @@ interface FillRowState {
     role: string;
     sourceTrackDbId: string;
     muted: boolean;
+    /** Another fill has its turn in this loop, when the host tells turns. */
+    waiting?: boolean;
   }>;
   /** A member lost its source groove track and no same-role replacement exists. */
   orphaned: boolean;
@@ -278,12 +280,12 @@ export function DrumGeneratorPanel({
   // and re-persists it so a scene reopen keeps the restored sound.
   const soundEdits = useSoundEdits();
   const applyDrumSound = useCallback(
-    async (trackId: string, descriptor: unknown): Promise<void> => {
+    async (trackId: string, descriptor: unknown, writer: PluginHost = host): Promise<void> => {
       const samplePath = descriptor as string;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      await soundEdits.run(dbId, () => host.setTrackDrumKit(trackId, { samplePath }));
+      await soundEdits.run(dbId, () => writer.setTrackDrumKit(trackId, { samplePath }));
       if (activeSceneId) {
-        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath)).catch(() => {});
+        soundEdits.run(dbId, () => writer.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath)).catch(() => {});
         // Fills borrowing this track's sound follow it (fire-and-forget —
         // the primary swap never waits on a fill).
         void applyFillSoundFollow(host, activeSceneId, dbId, samplePath);
@@ -292,12 +294,14 @@ export function DrumGeneratorPanel({
     },
     [host, activeSceneId, soundEdits],
   );
-  // Persist the per-track history to project scene-data so it survives reopen.
+  // Persist the per-track history to project scene-data so it survives reopen; with the host of the edit it is part of.
+  const historyWriter = useRef<PluginHost | null>(null);
   const persistSoundHistory = useCallback(
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
+      const writer = historyWriter.current ?? host;
+      soundEdits.run(dbId, () => writer.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
     },
     [host, activeSceneId, soundEdits],
   );
@@ -523,6 +527,7 @@ export function DrumGeneratorPanel({
             solo: info.soloed,
             volume: info.volume,
             pan: info.pan,
+            ...(typeof info.waiting === 'boolean' ? { waiting: info.waiting } : {}),
             ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
           };
           hasMidi = info.hasMidi;
@@ -639,6 +644,7 @@ export function DrumGeneratorPanel({
             role: m.meta.role,
             sourceTrackDbId,
             muted: ts.runtimeState.muted,
+            waiting: ts.runtimeState.waiting,
           });
         }
         if (members.length > 0) {
@@ -1036,38 +1042,39 @@ export function DrumGeneratorPanel({
       if (!isConnected) { host.showToast('warning', 'Systems not connected'); return; }
       if (tracks.length + fillMemberCountRef.current >= MAX_TRACKS) { host.showToast('warning', 'Track limit reached'); return; }
       if (!host.readImportableTrackMidi) return;
-      let handle: PluginTrackHandle | null = null;
+      const created: PluginTrackHandle[] = [];
       try {
-        handle = await host.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
-        if (notes.length > 0) {
-          const mc = await host.getMusicalContext();
-          await host.writeMidiClip(handle.id, {
-            startTime: 0,
-            endTime: panelClipEndSeconds(mc),
-            tempo: mc.bpm,
-            notes,
-          });
-        }
+        const mc = notes.length > 0 ? await host.getMusicalContext() : null;
         // Role-matched kit via the same resolver the generate/shuffle paths use.
         const role = sel.role ?? '';
-        if (role) {
-          try { await host.setTrackRole(handle.id, role); } catch { /* non-fatal */ }
-          const picked = await kitResolver.pick(role);
-          if (picked) {
-            await applyDrumSound(handle.id, picked);
-            soundHistory.record(handle.id, picked, sampleNameForDisplay(picked));
+        const picked = role ? await kitResolver.pick(role) : null;
+        await inOneEdit(host, async (edit) => {
+          const made = await edit.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
+          created.push(made);
+          // The rows are not loaded yet: without this the sound would be kept under the engine's id.
+          engineToDbIdRef.current.set(made.id, made.dbId);
+          if (mc) await edit.writeMidiClip(made.id, { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes });
+          if (role) {
+            try { await edit.setTrackRole(made.id, role); } catch { /* non-fatal */ }
           }
-        }
+          if (picked) {
+            await applyDrumSound(made.id, picked, edit);
+            historyWriter.current = edit;
+            soundHistory.record(made.id, picked, sampleNameForDisplay(picked));
+            historyWriter.current = null;
+            await soundEdits.run(made.dbId, async () => undefined); // both are written
+          }
+        });
         host.showToast('success', 'Imported to drums', notes.length ? `${sel.trackName} → drums` : `${sel.trackName} (no MIDI yet)`);
         await loadTracks(true);
       } catch (err: unknown) {
-        if (handle) { try { await host.deleteTrack(handle.id); } catch { /* best effort */ } }
+        for (const { id } of created) { try { await host.deleteTrack(id); } catch { /* best effort */ } }
         host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
       }
     },
-    [host, activeSceneId, isConnected, tracks.length, kitResolver, applyDrumSound, soundHistory, loadTracks],
+    [host, activeSceneId, isConnected, tracks, kitResolver, applyDrumSound, soundHistory, soundEdits, loadTracks],
   );
 
   // Apply the crossfade volume automation: origin fades out, target fades in
@@ -1694,7 +1701,7 @@ export function DrumGeneratorPanel({
   }, [host, activeSceneId, loadTracks]);
 
   // Fill ● indicators ride the engine's own trackStateChanged push — the
-  // per-loop rotation flips ENGINE mutes without any mutations broadcast
+  // turn of a fill changes without any mutations broadcast
   // (deliberate; see alt-track-playback-service).
   useEffect(() => {
     if (typeof host.onTrackStateChange !== 'function') return;
@@ -1703,10 +1710,10 @@ export function DrumGeneratorPanel({
         let changed = false;
         const next = prev.map(f => {
           const idx = f.members.findIndex(m => m.handle.id === trackId);
-          if (idx === -1 || f.members[idx].muted === state.muted) return f;
+          if (idx === -1 || (f.members[idx].muted === state.muted && f.members[idx].waiting === state.waiting)) return f;
           changed = true;
           const members = [...f.members];
-          members[idx] = { ...members[idx], muted: state.muted };
+          members[idx] = { ...members[idx], muted: state.muted, waiting: state.waiting };
           return { ...f, members };
         });
         return changed ? next : prev;
@@ -2854,7 +2861,7 @@ export function DrumGeneratorPanel({
   );
 
   function renderFillRow(fill: FillRowState): React.ReactElement {
-    const audible = fill.members.some(m => !m.muted);
+    const audible = fill.members.some(m => !m.muted && !m.waiting);
     const promptOpen = fillPromptOpenFor === fill.fillId;
     return (
       <div

@@ -308,3 +308,22 @@ describe('Stop, while fills are made', () => {
     expect([generateWithLLM.mock.calls.length, fns.createTrack?.mock.calls.length ?? 0, told(fns, 'error')]).toEqual([asked, 0, 1]);
   });
 });
+
+describe('The light of a fill', () => {
+  it('is on for the one whose turn it is, and moves with the turn', async () => {
+    const listeners: ((id: string, state: unknown) => void)[] = [];
+    const info = (id: string) => ({ id, name: id, muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: true, ...(id === 't1' ? {} : { waiting: id !== 'f1' }) });
+    const { host } = makeHost({
+      ...GROOVE, getTrackInfo: async (id: string) => info(id),
+      getPluginTracks: async () => [handle('t1'), handle('f1'), handle('f2')],
+      getAllSceneData: async () => ({ 'track:db-f1:fill': fill('one', 'kick'), 'track:db-f2:fill': { ...fill('two', 'kick'), unitOrder: 1 } }),
+      onTrackStateChange: (listener: (id: string, state: unknown) => void) => { listeners.push(listener); return () => undefined; },
+    });
+    await renderPanel(host);
+    const lit = (): boolean[] => ['one', 'two'].map((id) => container.querySelector(`[data-testid="drum-fill-row-${id}"] [title="Plays this loop pass"]`) !== null);
+    expect(lit()).toEqual([true, false]);
+    const tell = (id: string, waiting: boolean): void => listeners.forEach((listener) => listener(id, { id, muted: false, solo: false, volume: 0.75, pan: 0, waiting }));
+    await act(async () => { tell('f1', true); tell('f2', false); });
+    expect(lit()).toEqual([false, true]);
+  });
+});

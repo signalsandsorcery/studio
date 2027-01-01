@@ -499,6 +499,8 @@ export interface TrackCreatedContext {
    * that ignore it keep behaving identically for all three.
    */
   origin: 'add' | 'import' | 'port';
+  /** The host to write with: what is written with it is one Undo step with the track itself. */
+  host: PluginHost;
 }
 
 export interface GeneratorPanelAdapter<M = unknown> {
