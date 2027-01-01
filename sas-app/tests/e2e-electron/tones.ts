@@ -124,6 +124,9 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
 
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
+  // What an earlier test has left: a category with one sound in it gives the dice nothing to choose from.
+  const { packs } = await tool(page, 'user_sample_list', { kind, nonce: Math.random() }) as { packs: { packId: string }[] };
+  for (const { packId } of packs) await tool(page, 'user_sample_remove', { packId });
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
   const own = Math.random(); // less than a hertz: a file that is there already is not imported again
   mkdirSync(join(folder, role), { recursive: true });

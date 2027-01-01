@@ -5,6 +5,7 @@ import type { ElectronApplication } from '@playwright/test';
 import type { AbletonArrangementManifest, AbletonExportManifest } from '../../src/shared/types/ableton-export.types';
 import { sliderToDb } from '../../src/shared/utils/volume-conversion';
 import { expect, test } from './fixtures/electron-fixture';
+import { openPanel } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
 import { allow, readWav, settled, tool } from './tones';
@@ -30,7 +31,8 @@ test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
     const bundles = (): string[] => existsSync(root) ? readdirSync(root).sort() : [];
     const read = <T>(folder: string, name: string): T => JSON.parse(readFileSync(join(root, folder, name), 'utf8')) as T;
 
-    // One scene, with the button in its row.
+    // One scene, with the button in its row. Just after a load the Chords open over the scenes.
+    await openPanel(page, 'scenes');
     await page.getByTestId(new RegExp(`-export-ableton-btn-${song.scenes.A}$`)).first().click();
     await expect(page.getByText('Sent to Ableton', { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('1 track ready. In Ableton: right-click a scene → Import S&S scene.')).toBeVisible();

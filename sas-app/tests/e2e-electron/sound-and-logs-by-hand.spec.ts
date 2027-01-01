@@ -83,7 +83,7 @@ test.describe('Sound and logs in Settings, in a disposable desktop profile', () 
       await page.getByTestId('settings-diagnostics-save').click();
       await expect(page.getByTestId('settings-diagnostics-note')).toContainText(path);
       const inside = zipNames(path);
-      expect(inside.some(name => name.endsWith('core-20260101T000000Z-4242.log'))).toBe(true);
+      expect(inside.some(name => /core-20260101T000000Z-4242\.log(\.gz)?$/.test(name)), 'the log, which Studio packs when it is old').toBe(true);
       expect(inside.includes('names.json'), 'what the scrambled words were').toBe(names);
       unzip(path, out);
       await expect(page.getByTestId('settings-diagnostics-include-names'), 'the tick is for one report').not.toBeChecked();

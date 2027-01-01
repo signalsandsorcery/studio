@@ -28,7 +28,6 @@
     "core-lifecycle",
     "dropped-files",
     "duck-follows-kicks",
-    "edit-history",
     "ended-by-force",
     "export-by-hand",
     "export-failures",
@@ -142,6 +141,7 @@
   "timing": [
     "changed-while-playing",
     "cli-ui-parity/track-order",
+    "edit-history",
     "evening",
     "every-transition",
     "first-key",
@@ -171,6 +171,7 @@
     "song-by-hand",
     "sound-by-hand",
     "take-place",
+    "voice-form-by-hand",
     "window-entries"
   ],
   "own": {

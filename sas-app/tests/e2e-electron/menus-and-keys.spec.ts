@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { APP_DISPLAY_NAME } from '../../src/shared/constants/app-display-name';
 import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studio-page';
 import { arrangement, arrangeSong, box } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
@@ -10,7 +11,7 @@ import { choose, compose, heard, master, panel, PARTS, silent, tool } from './to
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
 /** What the system does by itself; Studio only names it. */
-const BY_THE_SYSTEM = !MAC ? [WINDOWS ? 'Exit' : 'Quit', 'Minimize', 'Zoom', 'Close', 'Toggle Full Screen'] : ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
+const BY_THE_SYSTEM = !MAC ? [WINDOWS ? 'Exit' : 'Quit', 'Minimize', 'Zoom', 'Close', 'Toggle Full Screen'] : [`About ${APP_DISPLAY_NAME}`, 'Services', `Hide ${APP_DISPLAY_NAME}`, 'Hide Others', 'Show All', `Quit ${APP_DISPLAY_NAME}`, 'Bring All to Front', 'Zoom',
   'Close Window', 'Minimize', 'Toggle Full Screen'] // window-entries.spec.ts chooses these three
 const HERE = ['Export Song for the Player…', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
   ...(WINDOWS ? [] : ['Stop Recording']), // recorder.spec.ts presses it
