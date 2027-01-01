@@ -51,7 +51,11 @@ async function compose(page: Page, url: string, viewport?: { width: number; heig
       await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [0, 4, 8, 12].map((startBeat) => ({ pitch: 40 + 3 * index, velocity: 110, startBeat, durationBeats: 2 })) }], scene);
     }
   }, SYNTH);
-  if (viewport) await page.getByTestId('mobile-footer-transitions-btn').tap();
+  if (viewport) {
+    // The cursor in a field that nobody touched would open the phone's keyboard over this button.
+    await expect(page.getByTestId('contract-description-input')).not.toBeFocused();
+    await page.getByTestId('mobile-footer-transitions-btn').tap();
+  }
   else {
     const open = page.getByRole('button', { name: 'Show arranger' });
     await expect(open.or(page.getByTestId('arrangement-pane')).first()).toBeVisible();

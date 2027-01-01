@@ -23,6 +23,20 @@ it.each([
   expect(document.activeElement?.id).toBe(holds);
 });
 
+it('on a phone the field is brought into sight, and the keyboard stays away until it is touched', () => {
+  const before = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ matches: query === '(hover: none) and (pointer: coarse)' })) as unknown as typeof window.matchMedia;
+  try {
+    const into = at('field').scrollIntoView = jest.fn();
+    offerCursor(() => at('field'), 400);
+    jest.advanceTimersByTime(400);
+    expect(into).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(document.body);
+  } finally {
+    window.matchMedia = before;
+  }
+});
+
 describe('a field that another scroll carries off again', () => {
   /** The field moves for half a second. Returns how often it was brought into sight. */
   const shown = (since?: () => void): number => {

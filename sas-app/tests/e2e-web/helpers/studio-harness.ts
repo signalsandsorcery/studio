@@ -71,7 +71,7 @@ export async function studioStarted(page: Page): Promise<void> {
 export async function dismissProjectModal(page: Page): Promise<void> {
   const modal = page.getByTestId('project-binding-modal');
   const appeared = await modal
-    .waitFor({ state: 'visible', timeout: 4000 })
+    .waitFor({ state: 'visible', timeout: process.env.ANDROID_SERIAL ? 15_000 : 4000 })
     .then(() => true)
     .catch(() => false);
   if (!appeared) return;

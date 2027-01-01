@@ -79,6 +79,7 @@ test('phone-journey: on 412 by 915 a scene is described, its parts are made, mix
     const was = (await beat.innerText()).trim();
     await beat.tap();
     const options = page.getByTestId('chord-picker-1').locator('[data-testid^="chord-option-"]');
+    await expect(options.first()).toBeVisible();
     const picked = (await options.allInnerTexts()).map((one) => one.trim()).find((one) => one[0] !== was[0])!;
     await fits(page);
     await page.getByTestId(`chord-option-${picked}`).tap();

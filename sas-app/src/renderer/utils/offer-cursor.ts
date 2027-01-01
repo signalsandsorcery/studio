@@ -30,6 +30,8 @@ export function showField(input: HTMLElement): void {
 /**
  * Puts the cursor into a field without being asked, a little later (the field is still opening). Not when the musician
  * has gone elsewhere since, writes in another field or works in the Arranger: the next key would land in this field.
+ * Where a finger is all there is, the cursor would open the keyboard over half the page, with Play and Transitions under
+ * it: there the field is only brought into sight.
  */
 export function offerCursor(field: () => HTMLElement | null, afterMs: number): void {
   const before = document.activeElement;
@@ -38,6 +40,8 @@ export function offerCursor(field: () => HTMLElement | null, afterMs: number): v
     const nobody = !now || now === document.body;
     if (!nobody && (now !== before || isTextField(now) || now.closest(ARRANGEMENT_PANE))) return;
     const input = field();
-    if (input) showField(input);
+    if (!input) return;
+    if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) input.scrollIntoView?.({ block: 'nearest' });
+    else showField(input);
   }, afterMs);
 }
