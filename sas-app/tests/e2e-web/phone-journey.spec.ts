@@ -395,7 +395,7 @@ test('phone-journey: on 360 by 800 a hidden sound, every effect of the rack, the
     const menu = page.getByTitle('Project options', { exact: true });
     await menu.tap();
     const { name, bytes: buffer } = await savedBy(page, () => page.getByTestId('project-menu-export-sasplay').tap());
-    expect(name).toMatch(/\.sasplay$/);
+    expect(name).toMatch(/\.sasplay( \(\d+\))?$/); // Android numbers the second of a name, after all of it
     await menu.tap();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('project-menu-import-sasplay').tap()]);
     await chooser.setFiles({ name: 'from-my-phone.sasplay', mimeType: 'application/zip', buffer });

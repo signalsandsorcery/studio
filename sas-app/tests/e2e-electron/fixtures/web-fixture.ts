@@ -86,7 +86,7 @@ export async function savedBy(page: Page, press: () => Promise<void>): Promise<{
   }
   const device = (await _android.devices({ port: Number(process.env.ANDROID_ADB_SERVER_PORT ?? 5037) })).find((one) => one.serial() === serial)!;
   const folder = '/sdcard/Download';
-  const names = async (): Promise<string[]> => String(await device.shell(`ls ${folder}`)).split('\n').map((name) => name.trim()).filter((name) => name && !name.endsWith('.crdownload'));
+  const names = async (): Promise<string[]> => String(await device.shell(`ls -1 ${folder}`)).split('\n').map((name) => name.trim().replace(/\\ /g, ' ')).filter((name) => name && !name.endsWith('.crdownload'));
   const before = await names();
   await press();
   let name: string | undefined;
