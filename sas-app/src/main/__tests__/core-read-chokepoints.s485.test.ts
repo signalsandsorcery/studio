@@ -235,12 +235,12 @@ describe('Trial 1 r4: the contract apply on a core project (through the IPC gate
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       // S-600: deck:setBPM (the example here before) is core-aware now; a DB-writing channel is still refused
-      const refusal = coreIpcRefusal('ableton:exportScene');
+      const refusal = coreIpcRefusal('reconcile:surface');
       expect(refusal).not.toBeNull();
-      expect(logCoreIpcRefusal('ableton:exportScene', refusal!, 1_000)).toBe(true);
-      expect(logCoreIpcRefusal('ableton:exportScene', refusal!, 2_000)).toBe(false);
-      expect(logCoreIpcRefusal('ableton:exportScene', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
-      expect(warn.mock.calls[0]?.[0]).toMatch(/ableton:exportScene refused on a core project: unsupported_in_core_project/);
+      expect(logCoreIpcRefusal('reconcile:surface', refusal!, 1_000)).toBe(true);
+      expect(logCoreIpcRefusal('reconcile:surface', refusal!, 2_000)).toBe(false);
+      expect(logCoreIpcRefusal('reconcile:surface', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/reconcile:surface refused on a core project: unsupported_in_core_project/);
     } finally {
       warn.mockRestore();
     }

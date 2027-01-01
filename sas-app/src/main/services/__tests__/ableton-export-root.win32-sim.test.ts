@@ -11,7 +11,7 @@ import * as path from 'path';
 import {
   ABLETON_EXPORT_ROOT,
   getAbletonExtensionsDataRoot,
-} from '../ableton-export-service';
+} from '../ableton-bundle';
 
 describe('getAbletonExtensionsDataRoot', () => {
   it('uses %APPDATA%\\Ableton on win32', () => {
