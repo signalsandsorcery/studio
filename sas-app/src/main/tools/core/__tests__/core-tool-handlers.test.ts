@@ -27,6 +27,7 @@ import { FakeCore, installFakeCore, uninstallFakeCore } from '../../../services/
 import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { undo as uiUndo, canUndo, canRedo, captureBefore } from '../../../services/undo-service';
 import { coreScenes } from '../../../services/core-document';
+import { sas_inspect_project } from '../../inspect-tools';
 
 let fake: FakeCore;
 const registry = ToolRegistry.getInstance();
@@ -164,6 +165,9 @@ describe('scenes (scene.insert / remove / rename / setLength / setMeter, mix.set
     expect(insp.changes?.musical_context).toEqual(expect.objectContaining({ key: 'C major', chords: ['C:maj', 'F:maj', 'G:maj'] }));
     const it2 = await run('sas_inspect_track', { trackId: IDS.lead2 });
     expect(it2.changes?.track).toEqual(expect.objectContaining({ id: IDS.lead2, muted: true }));
+    expect((await sas_inspect_project.handler({})).changes?.scenes).toEqual([
+      { id: IDS.verse, name: 'Verse' }, { id: IDS.chorus, name: 'Chorus' }, { id: IDS.transition, name: 'Verse to Chorus' },
+    ]);
     expect(((await run('sas_inspect_project_summary')).changes?.scenes as unknown[]).length).toBe(3);
     expect(((await run('dsl_list_tracks')).changes?.count)).toBe(5);
     expect(fake.submits()).toEqual([]);
