@@ -31,7 +31,8 @@ import type { AnchorMixPlan, AnchorMixSceneTrack } from '../../shared/types/anch
 import { AccordionSection } from './AccordionSection';
 import { MasterStrip } from './MasterStrip';
 import { MasterFxDrawer } from './MasterFxDrawer';
-import { useMasterMonitor } from '../hooks/useMasterMonitor';
+import { useArrangementPlaying, useMasterMonitor } from '../hooks/useMasterMonitor';
+import { holdThreeGlyphs } from '../glyphs/three-glyph-bridge';
 import { useConnection } from '../contexts/ConnectionContext';
 import { useAppSelector } from '../store/hooks';
 import type { AudioTrack } from '../../shared/types/audio-track.types';
@@ -260,6 +261,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const [isPlaying, setIsPlaying] = useState(false);
   const anyDeckPlaying = deckContext.leftDeck.isPlaying || Boolean(deckState?.isPlaying) || isPlaying;
   const masterMonitor = useMasterMonitor({ playing: anyDeckPlaying, visible: visible && deckId === 'left' });
+  const arrangementPlaying = useArrangementPlaying();
+  const soundFirst = anyDeckPlaying || arrangementPlaying || Boolean(deckState?.isPlayLoading);
+  React.useLayoutEffect(() => {
+    holdThreeGlyphs(soundFirst);
+    return () => holdThreeGlyphs(false);
+  }, [soundFirst]);
   const [masterFxDrawerOpen, setMasterFxDrawerOpen] = useState(false);
   const showMasterStrip = deckId === 'left' && masterMonitor.available;
 

@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { CompiledLabGlyph } from './glyph-compiler';
 import { getCachedGlyphBadgeDataUrl } from './glyph-renderer';
 import {
+  areThreeGlyphsHeld,
   canUseThreeGlyphEngine,
   getThreeGlyphDataUrlCached,
   requestThreeGlyphDataUrl,
@@ -49,15 +50,14 @@ export const SceneCardGlyphBadge: React.FC<SceneCardGlyphBadgeProps> = React.mem
       setThreeUrl(immediate);
       return undefined;
     }
-    let cancelled = false;
-    void requestThreeGlyphDataUrl(glyph, bakePx).then((url) => {
-      if (!cancelled && url) {
+    if (areThreeGlyphsHeld()) setThreeUrl(null); // not the glyph from before for as long as the sound plays
+    const unwanted = new AbortController();
+    void requestThreeGlyphDataUrl(glyph, bakePx, unwanted.signal).then((url) => {
+      if (!unwanted.signal.aborted && url) {
         setThreeUrl(url);
       }
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => unwanted.abort();
   }, [useThree, glyph, bakePx]);
 
   const fallback2DDataUrl = useMemo(

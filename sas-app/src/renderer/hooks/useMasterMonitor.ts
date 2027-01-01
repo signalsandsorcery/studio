@@ -98,7 +98,7 @@ export function useDocumentVisible(): boolean {
 }
 
 /** S-228: the arrangement owns playback (compose-activity, set by the arrangement editor). */
-function useArrangementPlaying(): boolean {
+export function useArrangementPlaying(): boolean {
   const [playing, setPlaying] = useState<boolean>(isArrangementPlaying());
   useEffect(() => {
     setPlaying(isArrangementPlaying());
