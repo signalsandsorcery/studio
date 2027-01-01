@@ -1,7 +1,9 @@
 {
   "first": [
+    "account-and-settings",
     "agent-changes",
     "alternatives",
+    "animate-by-hand",
     "app-care",
     "arranger-follows",
     "arranger-tools",
@@ -32,6 +34,7 @@
     "freeze-stale",
     "generated-tools",
     "history-cut",
+    "library-by-hand",
     "library-tools",
     "match-levels",
     "mixer",

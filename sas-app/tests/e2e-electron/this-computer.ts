@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from '@playwright/test';
@@ -29,6 +29,13 @@ export function engineFolder(): string {
   appFolder(); // refuses a home that is not disposable
   if (MAC) return join(homedir(), 'Library/Application Support/sas-core');
   return WINDOWS ? join(homedir(), 'AppData/Local/signals-and-sorcery/sas-core') : join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'sas-core');
+}
+
+/** This account may not read the file, or it may again. Windows has rights in the place of modes. */
+export function setReadable(file: string, readable: boolean): void {
+  if (!WINDOWS) return chmodSync(file, readable ? 0o644 : 0o000);
+  const everyone = '*S-1-1-0';
+  execFileSync('icacls', [file, ...(readable ? ['/remove:d', everyone] : ['/deny', `${everyone}:(RD)`])], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
 export type Process = { kind: string; pid: number; mb: number; cpuSeconds: number; handles: number };

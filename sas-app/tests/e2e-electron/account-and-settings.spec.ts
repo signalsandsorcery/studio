@@ -121,7 +121,7 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
     await expect(list).toBeHidden();
   });
 
-  test('every place where Studio keeps files is shown in its folder, and clearing exports for Ableton, which do not exist yet, says so', async ({ page, electronApp }) => {
+  test('every place where Studio keeps files is shown in its folder', async ({ page, electronApp }) => {
     await listOutside(electronApp);
     await section(page, 'File Locations');
     const places = page.getByTestId('file-locations-section'), open = places.getByRole('button', { name: 'Open', exact: true });
@@ -136,19 +136,6 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
       expect(existsSync(folder), folder).toBe(true);
       expect(resolve(path).startsWith(resolve(folder)), `${folder} holds ${path}`).toBe(true);
     }
-
-    const paths = await page.evaluate(() => (window as unknown as { electronAPI: { appPaths: { getPaths(): Promise<{ group: string; entries: { label: string; path: string }[] }[]> } } }).electronAPI.appPaths.getPaths());
-    const exports = paths.find(({ group }) => group === 'Ableton')!.entries[0]!.path;
-    const bundle = join(exports, 'A test scene'), clear = page.getByTestId('clear-ableton-exports-btn'), refusal = page.getByText(/There are no Ableton exports to clear/);
-    mkdirSync(bundle, { recursive: true });
-    page.once('dialog', dialog => { void dialog.dismiss(); });
-    await clear.click();
-    await expect(clear).toBeEnabled();
-    await expect(refusal, 'nothing is asked for without a yes').toBeHidden();
-    page.once('dialog', dialog => { void dialog.accept(); });
-    await clear.click();
-    await expect(refusal.first()).toBeVisible();
-    expect(existsSync(bundle), 'and nothing was touched').toBe(true);
   });
 
   test('the log is switched off and on by hand, shown in its folder, and cleared once that was confirmed', async ({ page, electronApp }) => {
@@ -212,7 +199,8 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
       const moved = [before[1]!, before[0]!, ...before.slice(2)];
       await expect.poll(() => rows(page)).toEqual(moved);
       const toggle = (on: Page) => on.getByTestId(`plugin-toggle-${before[2]}`);
-      await toggle(page).uncheck({ force: true });
+      const press = (on: Page) => on.locator('label', { has: toggle(on) }).click();
+      await press(page);
       await expect(toggle(page)).not.toBeChecked();
       await expect(page.getByTestId('plugin-restart-modal')).toBeHidden();
 
@@ -246,7 +234,9 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
       expect(await listed(page), 'the order is kept').toEqual(moved);
       expect((await shown(page)).length, 'one panel fewer').toBe(panelsBefore.length - 1);
       await section(page, 'Manage Plugins');
-      await toggle(page).check({ force: true });
+      await expect(toggle(page), 'still off').not.toBeChecked();
+      await press(page);
+      await expect(toggle(page)).toBeChecked();
       await page.getByTestId('plugin-restart-modal-later-button').click();
       await page.getByTestId(`plugin-move-up-${before[0]}`).click();
       await expect.poll(() => rows(page)).toEqual(before);

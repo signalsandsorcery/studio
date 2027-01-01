@@ -1,10 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { openPanel, project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, PARTS, tool, twoSaves, type Studio } from './tones';
+import { compose, damageSong, PARTS, tool, twoSaves, type Studio } from './tones';
 
 /** The last save of a project is damaged: Studio opens the one before it, and says so to the musician and to an agent. */
 
@@ -25,7 +25,7 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
     const last = manifest();
     const before = JSON.parse(readFileSync(join(path, 'manifest.prev.json'), 'utf8')) as { generation: number; savedAt: string };
     expect(before.generation).toBeLessThan(last.generation);
-    writeFileSync(join(path, 'project.json'), `${readFileSync(join(path, 'project.json'), 'utf8')} `);
+    damageSong(path);
 
     const opened = await page.evaluate((folder) => (window as unknown as Studio).electronAPI.tools.execute('project_open', { path: folder, nonce: Math.random() }), path);
     console.log('MEASURED older save', JSON.stringify({ last: last.generation, before: before.generation, answer: opened.result }));
@@ -56,11 +56,25 @@ test.describe('A project whose last save is damaged, in a disposable desktop pro
       await tool(page, 'project_save', { nonce: Math.random() });
     }
     await tool(page, 'project_close', {});
-    writeFileSync(join(path, 'project.json'), `${readFileSync(join(path, 'project.json'), 'utf8')} `);
+    damageSong(path);
     const opened = await page.evaluate((folder) => (window as unknown as Studio).electronAPI.tools.execute('project_open', { path: folder, nonce: Math.random() }), path);
     expect(opened.result?.changes?.warnings).toEqual([expect.stringMatching(SAID)]);
     // It can be worked on.
     await tool(page, 'dsl_track_rename', { trackId: ids[0], name: 'Name after it' });
     await tool(page, 'project_save', { nonce: Math.random() });
+  });
+
+  test('only the first of its two copies is damaged: the last save opens, whole and without a word', async ({ page }, info) => {
+    const { ids } = await compose(page, (name) => info.outputPath(name), [PARTS[0]]);
+    const { path } = await project(page) as unknown as { path: string };
+    await twoSaves(page, ids[0]!);
+    await tool(page, 'project_close', {});
+    const { whole, second } = damageSong(path, 'first');
+    test.skip(!second, 'This engine keeps no second copy yet');
+    const opened = await tool(page, 'project_open', { path, nonce: Math.random() });
+    expect(opened.warnings).toEqual([]);
+    expect(readFileSync(join(path, 'project.json'), 'utf8'), 'mended on the disk').toBe(whole);
+    await openPanel(page, 'synths');
+    await expect(page.getByTestId('accordion-section-synths').getByTestId('sdk-track-row').first()).toContainText('Name of the last save');
   });
 });

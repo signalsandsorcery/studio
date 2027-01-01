@@ -314,6 +314,7 @@ export async function removePlugin(pluginId: string): Promise<void> {
   }
 
   fs.rmSync(resolved, { recursive: true, force: true });
+  await registry.remove(pluginId);
   console.log(`[PluginLoader] Removed plugin directory: ${resolved}`);
 }
 

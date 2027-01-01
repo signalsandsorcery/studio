@@ -1,4 +1,6 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { needsRecording } from './this-computer';
@@ -209,4 +211,13 @@ export async function twoSaves(page: Page, trackId: string): Promise<void> {
   await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the older save' });
   await tool(page, 'project_save', { nonce: Math.random() });
   await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the last save' });
+}
+
+/** Damages the song file of a closed project. The engine keeps a second copy, named by its contents, and mends the first from it: `both` damages that too. */
+export function damageSong(project: string, which: 'both' | 'first' = 'both'): { damaged: string; whole: string; second: boolean } {
+  const file = join(project, 'project.json'), whole = readFileSync(file, 'utf8'), damaged = `${whole} `;
+  const copy = join(project, '.commit/prev', createHash('sha256').update(whole).digest('hex')), second = existsSync(copy);
+  writeFileSync(file, damaged);
+  if (second && which === 'both') writeFileSync(copy, damaged);
+  return { damaged, whole, second };
 }

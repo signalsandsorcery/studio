@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { existsSync } from 'node:fs';
 import { editHistoryFlows, removingTheOpenProject, sceneEditsUndoAndBranch } from '../flows/edit-history';
-import { standsStill } from '../flows/studio-page';
+import { openPanel, standsStill } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 
 // The same assertions as ../e2e-web/edit-history-flow.spec.ts, through the real
@@ -153,8 +153,8 @@ test.describe('Edit history in a disposable desktop profile', () => {
     for (const [name, slider, values] of sliders) {
       await test.step(name, async () => {
         await expect(slider).toHaveCount(1);
-        // One panel is open at a time, and it is Synths so far.
-        if (name === 'Animate amount') await page.getByRole('button', { name: /^Animate — / }).click();
+        // One panel is open at a time.
+        await openPanel(page, name === 'Animate amount' ? 'animate' : 'synths');
         await slider.scrollIntoViewIfNeeded();
         await expect(slider).toHaveValue('0.5');
         // The edit before the press: a second Undo must reach it, so nothing of the press is left outside its step.

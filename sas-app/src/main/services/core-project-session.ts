@@ -671,13 +671,14 @@ export const openMayWorkLater = (errorCode: string | undefined): boolean => erro
 /**
  * A file of a project that is there but cannot be read now. That is no damage, and never a reason to take an older one.
  * Null: it is not there, or it was read and its content is wrong. `lasts`: what helps when trying again does not;
- * not for a held file, which Windows does not let anybody move.
+ * not for a held file, which Windows does not let anybody move. `waited`: it has been so for two seconds. Windows also
+ * says "no access" of a file that is just being deleted or looked through; what lasts is a right that is missing.
  */
-function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult | null {
+function cannotBeRead(what: string, err: unknown, waited: boolean, lasts = ''): PreflightResult | null {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (!code || code === 'ENOENT' || code === 'ENOTDIR') return null;
   const refused = code === 'EACCES' || code === 'EPERM';
-  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && process.platform === 'win32')) {
+  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && !waited && process.platform === 'win32')) {
     return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}. Nothing was changed. Close the other program, a sync or backup program for example, or restart the computer. Then try again.` };
   }
   const why = refused ? 'this account is not allowed to read it' : `its drive or network folder does not answer (${code})`;
@@ -692,6 +693,7 @@ async function preflightOpenTargetWaiting(packagePath: string, home: string): Pr
     await new Promise((resolve) => setTimeout(resolve, ms));
     target = preflightOpenTarget(packagePath, home);
   }
+  if (!target.ok && target.errorCode === 'FILE_HELD') target = preflightOpenTarget(packagePath, home, true);
   return target;
 }
 
@@ -729,7 +731,7 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
 }
 
 /** The target of an open: a `.sasproject` folder (the extension in any ASCII case) with a readable manifest, not cloud-synced. */
-export function preflightOpenTarget(packagePath: string, home: string): PreflightResult {
+export function preflightOpenTarget(packagePath: string, home: string, waited = false): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
@@ -737,19 +739,19 @@ export function preflightOpenTarget(packagePath: string, home: string): Prefligh
   try {
     st = fs.statSync(packagePath);
   } catch (err) {
-    return cannotBeRead('the project folder', err) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
+    return cannotBeRead('the project folder', err, waited) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
   }
   if (!st.isDirectory()) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   let manifest: unknown;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.json'), 'utf8')) as unknown;
   } catch (err) {
-    const held = cannotBeRead('the project\'s file manifest.json', err, " If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before.");
+    const held = cannotBeRead('the project\'s file manifest.json', err, waited, " If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before.");
     if (held) return held;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.prev.json'), 'utf8')) as unknown;
     } catch (older) {
-      return cannotBeRead('the project\'s file manifest.prev.json', older) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
+      return cannotBeRead('the project\'s file manifest.prev.json', older, waited) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
     }
   }
   const schema = typeof manifest === 'object' && manifest !== null ? (manifest as { schema?: unknown }).schema : undefined;

@@ -1,9 +1,10 @@
-import { chmodSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { setReadable } from './this-computer';
 import { compose, PARTS } from './tones';
 
 /** A project that cannot be read now: the page says why and what to do, the open song stays open, and later the same project opens. */
@@ -27,6 +28,8 @@ test.describe('A project that cannot be read for a moment, in a disposable deskt
     await compose(page, fileFor, [PARTS[0]]);
     const first = await now(page);
     await menu(page, 'New Project...');
+    await page.getByRole('textbox', { name: 'Project Name' }).fill(`Second ${Date.now()}`);
+    await page.getByRole('button', { name: 'Create Project' }).click();
     await expect.poll(() => now(page).catch(() => first)).not.toBe(first);
     return [first, await now(page)];
   };
@@ -75,13 +78,13 @@ test.describe('A project that cannot be read for a moment, in a disposable deskt
     const [first, second] = await twoSongs(page, (name) => info.outputPath(name));
     const file = join(first, 'manifest.json');
     const before = readFileSync(file, 'utf8');
-    chmodSync(file, 0o000);
+    setReadable(file, false);
     try {
       await open(page, electronApp, first);
       await whole(page, "The project's file manifest.json could not be read: this account is not allowed to read it. Nothing was changed. Give yourself the right to read it, then try again.");
       expect(await now(page), 'the open song stays open').toBe(second);
     } finally {
-      chmodSync(file, 0o644);
+      setReadable(file, true);
     }
     expect(readFileSync(file, 'utf8'), 'it is as it was').toBe(before);
     await open(page, electronApp, first);

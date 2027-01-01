@@ -10,7 +10,10 @@ test.describe('Panels beside the open arranger, in a disposable desktop profile'
 
   test('a panel is scrolled to, opened and used', async ({ page, electronApp }, info) => {
     test.setTimeout(90_000);
-    expect(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getContentSize())).toEqual([1525, 960]);
+    const { size: [width, height], screen } = await electronApp.evaluate(({ BrowserWindow, screen }) => ({ size: BrowserWindow.getAllWindows()[0]!.getContentSize() as [number, number], screen: screen.getPrimaryDisplay().workArea }));
+    // A scaled screen rounds by a few points.
+    expect(Math.abs(width - Math.min(1525, screen.width)), `${width} on ${JSON.stringify(screen)}`).toBeLessThanOrEqual(4);
+    expect(Math.abs(height - Math.min(960, screen.height)), `${height} on ${JSON.stringify(screen)}`).toBeLessThanOrEqual(4);
     // Setting a scene's length clears its chords, and without chords no panel opens.
     await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B'], 'page', async () => {
       await tool(page, 'set_musical_context', { key: 'C major', chords: 'C - F' });

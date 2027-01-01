@@ -336,6 +336,18 @@ describe('openCoreProject: the order (core mode)', () => {
     }
   }, 20_000);
 
+  (process.platform === 'win32' ? it : it.skip)('a manifest that this account may not read: after the wait the right is named, not another program', async () => {
+    const [picked, real] = pkg('Mine.sasproject', 'u-1', 'Mine');
+    const file = path.join(real, 'manifest.json'), everyone = '*S-1-1-0';
+    execFileSync('icacls', [file, '/deny', `${everyone}:(RD)`], { stdio: 'ignore' });
+    try {
+      h = harness([]);
+      expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: false, errorCode: 'FILE_UNREADABLE', error: expect.stringContaining('this account is not allowed to read it') });
+    } finally {
+      execFileSync('icacls', [file, '/remove:d', everyone], { stdio: 'ignore' });
+    }
+  }, 20_000);
+
   it('core to core: closes the open core project (its commit event), cleans up, no engine swap', async () => {
     const [a, ra] = pkg('A.sasproject', 'u-a');
     const [b, rb] = pkg('B.sasproject', 'u-b');
