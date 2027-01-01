@@ -32,7 +32,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { getKnownEngineSampleRate } from './engine-sample-rate';
 import { findCoreScene, findCoreTrack, type CoreDocument } from './core-document';
 import { notPlayedCause, notPlayedWords, type NotPlayedCause } from './layers-not-played';
-import { noteLayerSeconds } from './core-arrangement-ahead';
+import { layerPace, noteLayerSeconds } from './core-arrangement-ahead';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, readCoreArrangement, songEndQn, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
 import { toEveryPage, type Broadcast } from './arrangement-page-events';
@@ -623,8 +623,11 @@ export interface RenderCoreStemsOptions {
   lagWaitMs?: number;
   /** r3 (red team S-5): checked before each layer; once aborted no further layer is sent. */
   signal?: AbortSignal;
-  /** The layer to render next, of those that are left; null ends here. Without it they come in the order given. */
-  next?: (left: readonly CoreLayer[]) => Promise<CoreLayer | null>;
+  /**
+   * The layer to render next, of those that are left; null ends here. Without it they come in the order given. One that
+   * was sent before may still be on its way: `settled` waits until all of those are in the song.
+   */
+  next?: (left: readonly CoreLayer[], settled: () => Promise<void>) => Promise<CoreLayer | null>;
 }
 
 export interface CoreLayer { sceneId: string; trackId: string }
@@ -660,9 +663,14 @@ export function _resetCoreSessionStemsForTests(): void {
   unreadStems.clear();
 }
 
+/** While a layer takes less than this, the next one is asked for before it is done. */
+const OVERLAP_BELOW_SECONDS = 0.5;
+
 /**
- * Render and register each layer's stem, one at a time (the core queues renders; one keeps the order plain). Each
- * layer's options come from the document as it stands when that layer is sent (r2, B1).
+ * Render and register each layer's stem, in order. The engine makes the sound of a layer in one thread and puts its files
+ * in the song in another, and the files take longer: so, as long as layers are short, the next one is asked for while the
+ * last is put away. With long ones it would only keep a jump waiting. Each layer's options come from the document as it
+ * stands when that layer is sent (r2, B1).
  */
 export async function renderCoreStems(
   layers: ReadonlyArray<{ sceneId: string; trackId: string }>,
@@ -670,67 +678,80 @@ export async function renderCoreStems(
 ): Promise<CoreStemRenderOutcome> {
   const out: CoreStemRenderOutcome = { registered: [], failed: [], pluginNotices: [] };
   const engine = await coreTransportEngine();
-  let done = 0;
-  const left: CoreLayer[] = [...layers];
-  while (left.length > 0) {
-    if (opts.signal?.aborted) {
-      out.aborted = true;
-      break;
-    }
-    const l = opts.next ? await opts.next(left) : left[0];
-    if (!l) {
-      out.left = left;
-      break;
-    }
-    if (opts.signal?.aborted) continue;
-    left.splice(left.indexOf(l), 1);
+  let [done, ended] = [0, 0];
+  const renderOne = async (l: CoreLayer): Promise<void> => {
     const began = performance.now();
-    {
-      const cur = await currentDocFor(opts.projectId, opts.lagWaitMs ?? STEM_VIEW_LAG_WAIT_MS);
-      const options = cur.ok ? coreStemRenderOptions(cur.doc, l.sceneId, l.trackId) : null;
-      if (!cur.ok) {
-        out.failed.push({ ...l, errorCode: cur.errorCode, error: cur.error });
-      } else if (!options) {
-        out.failed.push({ ...l, errorCode: 'NOT_FOUND', error: `the scene ${l.sceneId} is not in the document` });
-      } else {
-        try {
-          // The device rate once the app has read it (a stem at another rate is the core's SAMPLE_RATE_MISMATCH);
-          // unknown, the core renders at its own device rate.
-          const sampleRate = getKnownEngineSampleRate();
-          const r = await engine.sceneRenderOnly(l.sceneId, sampleRate !== null ? { ...options, sampleRate } : options, { kind: 'stem', sceneId: l.sceneId, trackId: l.trackId, recipe: CORE_STEM_RECIPE });
-          const d = rec(r.data);
-          const reg = rec(d?.registered);
-          if (r.ok && d?.success === true && reg) {
-            const regPath = strOrNull(reg.path);
-            out.registered.push({ ...l, path: regPath });
-            if (regPath !== null) {
-              let m = sessionStems.get(opts.projectId);
-              if (!m) sessionStems.set(opts.projectId, (m = new Map()));
-              // A layer that rings past its scene is drawn by its first round, where the engine names it.
-              m.set(`${l.sceneId}\u0000${l.trackId}`, strOrNull(reg.cold) ?? regPath);
-            }
-            const notices = parseRenderPluginNotices(d.pluginNotices);
-            for (const n of notices) out.pluginNotices.push({ ...l, ...n });
-            const unread = unreadStems.get(opts.projectId) ?? new Map<string, { sceneId: string; trackId: string }>();
-            if (notices.some((n) => n.code === PLUGIN_STATE_NOT_READ_CODE)) unread.set(`${l.sceneId}\u0000${l.trackId}`, { sceneId: l.sceneId, trackId: l.trackId });
-            else unread.delete(`${l.sceneId}\u0000${l.trackId}`);
-            unreadStems.set(opts.projectId, unread);
-          } else if (!r.ok) {
-            out.failed.push({ ...l, errorCode: r.errorCode ?? 'ENGINE_ERROR', error: r.error ?? 'scene.renderOnly failed' });
-          } else {
-            // r2 (NIT-1): the core's own reason for a render it did not register (`registerError`).
-            const why =
-              strOrNull(d?.registerError) ?? strOrNull(d?.errorMessage) ?? strOrNull(d?.error) ?? (d?.success === true ? 'the core rendered but registered nothing' : 'the render failed');
-            out.failed.push({ ...l, errorCode: strOrNull(d?.errorCode) ?? (d?.success === true ? 'NOT_REGISTERED' : 'RENDER_FAILED'), error: why });
+    const cur = await currentDocFor(opts.projectId, opts.lagWaitMs ?? STEM_VIEW_LAG_WAIT_MS);
+    const options = cur.ok ? coreStemRenderOptions(cur.doc, l.sceneId, l.trackId) : null;
+    if (!cur.ok) {
+      out.failed.push({ ...l, errorCode: cur.errorCode, error: cur.error });
+    } else if (!options) {
+      out.failed.push({ ...l, errorCode: 'NOT_FOUND', error: `the scene ${l.sceneId} is not in the document` });
+    } else {
+      try {
+        // The device rate once the app has read it (a stem at another rate is the core's SAMPLE_RATE_MISMATCH);
+        // unknown, the core renders at its own device rate.
+        const sampleRate = getKnownEngineSampleRate();
+        const r = await engine.sceneRenderOnly(l.sceneId, sampleRate !== null ? { ...options, sampleRate } : options, { kind: 'stem', sceneId: l.sceneId, trackId: l.trackId, recipe: CORE_STEM_RECIPE });
+        const d = rec(r.data);
+        const reg = rec(d?.registered);
+        if (r.ok && d?.success === true && reg) {
+          const regPath = strOrNull(reg.path);
+          out.registered.push({ ...l, path: regPath });
+          if (regPath !== null) {
+            let m = sessionStems.get(opts.projectId);
+            if (!m) sessionStems.set(opts.projectId, (m = new Map()));
+            // A layer that rings past its scene is drawn by its first round, where the engine names it.
+            m.set(`${l.sceneId}\u0000${l.trackId}`, strOrNull(reg.cold) ?? regPath);
           }
-        } catch (err: unknown) {
-          out.failed.push({ ...l, errorCode: 'ENGINE_ERROR', error: err instanceof Error ? err.message : String(err) });
+          const notices = parseRenderPluginNotices(d.pluginNotices);
+          for (const n of notices) out.pluginNotices.push({ ...l, ...n });
+          const unread = unreadStems.get(opts.projectId) ?? new Map<string, { sceneId: string; trackId: string }>();
+          if (notices.some((n) => n.code === PLUGIN_STATE_NOT_READ_CODE)) unread.set(`${l.sceneId}\u0000${l.trackId}`, { sceneId: l.sceneId, trackId: l.trackId });
+          else unread.delete(`${l.sceneId}\u0000${l.trackId}`);
+          unreadStems.set(opts.projectId, unread);
+        } else if (!r.ok) {
+          out.failed.push({ ...l, errorCode: r.errorCode ?? 'ENGINE_ERROR', error: r.error ?? 'scene.renderOnly failed' });
+        } else {
+          // r2 (NIT-1): the core's own reason for a render it did not register (`registerError`).
+          const why =
+            strOrNull(d?.registerError) ?? strOrNull(d?.errorMessage) ?? strOrNull(d?.error) ?? (d?.success === true ? 'the core rendered but registered nothing' : 'the render failed');
+          out.failed.push({ ...l, errorCode: strOrNull(d?.errorCode) ?? (d?.success === true ? 'NOT_REGISTERED' : 'RENDER_FAILED'), error: why });
         }
+      } catch (err: unknown) {
+        out.failed.push({ ...l, errorCode: 'ENGINE_ERROR', error: err instanceof Error ? err.message : String(err) });
       }
     }
-    noteLayerSeconds((performance.now() - began) / 1000);
+    noteLayerSeconds((performance.now() - Math.max(began, ended)) / 1000);
+    ended = performance.now();
     done += 1;
     opts.onProgress?.(done, layers.length);
+  };
+  const left: CoreLayer[] = [...layers];
+  const running = new Set<Promise<void>>();
+  try {
+    while (left.length > 0) {
+      if (opts.signal?.aborted) {
+        out.aborted = true;
+        break;
+      }
+      if (running.size >= ((layerPace()?.usual ?? Infinity) < OVERLAP_BELOW_SECONDS ? 2 : 1)) {
+        await Promise.race(running);
+        continue;
+      }
+      const l = opts.next ? await opts.next(left, async () => { await Promise.all(running); }) : left[0];
+      if (!l) {
+        out.left = left;
+        break;
+      }
+      if (opts.signal?.aborted) continue;
+      left.splice(left.indexOf(l), 1);
+      const one: Promise<void> = renderOne(l).finally(() => running.delete(one));
+      running.add(one);
+    }
+    await Promise.all(running);
+  } finally {
+    await Promise.allSettled(running);
   }
   return out;
 }

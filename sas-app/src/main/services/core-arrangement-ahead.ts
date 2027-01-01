@@ -33,13 +33,19 @@ export function inOrderHeard<L extends AheadLayer>(layers: readonly L[], { secti
   return layers.map((layer) => ({ layer, due: due.get(layer.trackId) ?? Infinity })).sort((a, b) => (a.due === b.due ? 0 : a.due - b.due));
 }
 
-/** For the new plan and its files, and how much longer than the slowest of the last layers one may take. */
-const [LEAD_SECONDS, SLOWER] = [1.5, 2];
+/** How long the last layers took: the slowest of them, and all of them on average. */
+export interface Pace { slowest: number; usual: number }
 
-/** Whether each of these, rendered one after the other at `layerSeconds` a layer, is there before it is heard. */
-export function readyInTime(ordered: readonly Due<AheadLayer>[], layerSeconds: number | null): boolean {
-  if (layerSeconds === null) return ordered.length === 0;
-  return ordered.every(({ due }, i) => LEAD_SECONDS + (i + 1) * layerSeconds * SLOWER <= due);
+/** For the new plan and its files; how much longer than the slowest of the last layers one may take, and than the usual one all of them. */
+const [LEAD_SECONDS, SLOWER, SLOWER_ON_AVERAGE] = [1.5, 2, 1.5];
+
+/**
+ * Whether each of these, rendered one after the other, is there before it is heard. A single slow layer is made up for by
+ * the others, so it counts once: counted for each of hundreds of layers, it kept a long song waiting for seconds.
+ */
+export function readyInTime(ordered: readonly Due<AheadLayer>[], pace: Pace | null): boolean {
+  if (pace === null) return ordered.length === 0;
+  return ordered.every(({ due }, i) => LEAD_SECONDS + pace.slowest * SLOWER + i * pace.usual * SLOWER_ON_AVERAGE <= due);
 }
 
 let lately: number[] = [];
@@ -49,8 +55,10 @@ export function noteLayerSeconds(seconds: number): void {
   lately = [...lately.slice(-7), seconds];
 }
 
-/** The slowest of the last layers; null before the first. */
-export const layerSeconds = (): number | null => (lately.length > 0 ? Math.max(...lately) : null);
+/** The pace of the last eight layers; null before the first. */
+export const layerPace = (): Pace | null => (lately.length > 0
+  ? { slowest: Math.max(...lately), usual: lately.reduce((sum, one) => sum + one, 0) / lately.length }
+  : null);
 
 /** Where the Play that waits for its layers begins; null: none waits. */
 let waiting: { from: number } | null = null;
