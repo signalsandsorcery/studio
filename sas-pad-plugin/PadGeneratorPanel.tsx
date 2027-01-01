@@ -382,7 +382,7 @@ function createPadGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<PadV
     // (patches / duration / pattern / voicing / rests) exist BEFORE the first
     // generation — never make the user burn a generation to reach a control.
     onTrackCreated: async (handle, ctx) => {
-      await stampPadAnchor(host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
+      await stampPadAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
     applyPortedTrackSound: async (handle: PluginTrackHandle) => {
       try {

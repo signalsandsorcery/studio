@@ -1,5 +1,5 @@
 /**
- * The Contract section's Preview button on Desktop: the chords an agent writes with set_musical_context are played
+ * The Chords section's Preview button on Desktop: the chords an agent writes with set_musical_context are played
  * as sound, measured at the page's output. The steps and assertions are the shared flow; this file is Desktop's
  * adapter. The sample it plays is pinned by src/renderer/services/__tests__/chord-preview-sample.test.ts.
  */

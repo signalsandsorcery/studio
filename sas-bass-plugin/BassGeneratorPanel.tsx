@@ -320,7 +320,7 @@ function createBassGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<Bas
     // nothing to anchor, and the first generation builds the real group.
     onTrackCreated: async (handle: PluginTrackHandle, ctx) => {
       if (ctx.origin === 'add') return;
-      await stampBassAnchor(host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
+      await stampBassAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
     // The core passes the scene meter (SDK 2.50.0) — non-4/4 scenes append
     // the bass meter rules; 4/4 stays byte-identical. Roles are unused (bass

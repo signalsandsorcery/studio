@@ -41,7 +41,7 @@ const stored = async (page: Page) => {
 
 /**
  * Start from a new project with one scene and no tracks, the deck stopped. A tempo, key, chord progression and genre
- * set from outside the page's controls are what the Contract section shows, at once and without a reload, and what
+ * set from outside the page's controls are what the Chords section shows, at once and without a reload, and what
  * the document holds. Once the scene has a track its key and chords are locked: the page says so and changes
  * nothing.
  */

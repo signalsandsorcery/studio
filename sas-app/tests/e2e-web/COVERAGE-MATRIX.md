@@ -57,7 +57,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 
 | What | Test file | Test |
 | --- | --- | --- |
-| Only the Web panels | `web-profile.spec.ts` | the page has Scenes, Contract, Drums and Synths |
+| Only the Web panels | `web-profile.spec.ts` | the page has Scenes, Chords, Drums and Synths |
 | 3,369 sounds in 24 categories | `web-synth-presets.spec.ts` | Simulacrum has 3,369 presets |
 | Multi-Synth Switcher, User Preset CRUD and Undo | `web-synth-presets.spec.ts` | Multi-Synth Switcher & Universal Category/Preset CRUD Browser |
 | Favorites, Hide and Reset | `desktop-window.spec.ts` | with the mouse a musician |

@@ -164,7 +164,7 @@ export function importErrorFor(filePath: string, errors: readonly string[], sole
 export function leftReasonTag(reason: LeftReason): string | null {
   switch (reason) {
     case 'no-scene': return 'no scene';
-    case 'no-contract': return 'no contract';
+    case 'no-contract': return 'no chord progression';
     case 'not-connected': return 'not connected';
     case 'track-limit': return 'track limit';
     case 'scene-changed': return 'scene changed';
@@ -185,7 +185,7 @@ export function leftReasonHint(
     case 'no-scene':
       return `No scene is selected: select a scene, then ${place}.`;
     case 'no-contract':
-      return `This scene has no contract yet: generate one, then ${place}.`;
+      return `This scene has no chord progression yet: first, create one, then ${place}.`;
     case 'not-connected':
       return `Systems are not connected: ${place} once they reconnect.`;
     case 'track-limit':

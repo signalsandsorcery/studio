@@ -620,7 +620,7 @@ export function LoopsPanel({
       return;
     }
     if (!sceneContext?.hasContract) {
-      host.showToast('info', 'Generate a contract first', 'This scene needs a contract before loops can be added.');
+      host.showToast('info', 'First, create a chord progression', 'This scene needs chords before loops can be added.');
       onOpenContract?.();
       return;
     }
@@ -847,7 +847,7 @@ export function LoopsPanel({
     const blockedReason: string | null = !activeSceneId
       ? 'no scene is selected'
       : needsContract
-        ? 'this scene has no contract yet'
+        ? 'this scene has no chord progression yet'
         : !isConnected
           ? 'systems are not connected'
           : tracks.length >= MAX_TRACKS
@@ -873,7 +873,7 @@ export function LoopsPanel({
             title={!activeSceneId
               ? 'Copy loops from another scene: select a scene first'
               : needsContract
-                ? 'Copy loops from another scene: generate a contract for this scene first'
+                ? 'Copy loops from another scene: first, create a chord progression for this scene'
                 : 'Copy loops from another scene into this scene'}
             className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border transition-colors ${
               !activeSceneId || needsContract
@@ -926,7 +926,7 @@ export function LoopsPanel({
                 return;
               }
               if (needsContract) {
-                host.showToast('info', 'Generate a contract first', 'This scene needs a contract before loops can be added.');
+                host.showToast('info', 'First, create a chord progression', 'This scene needs chords before loops can be added.');
                 onOpenContract?.();
                 return;
               }
@@ -1676,7 +1676,7 @@ export function LoopsPanel({
           onClick={() => onOpenContract?.()}
           className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -1711,7 +1711,7 @@ export function LoopsPanel({
     <div data-testid="sample-section" className="p-2 space-y-2">
       {noContract && (
         <div data-testid="no-contract-notice-sample" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its loops play, and new loops wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its loops play, and new loops wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}

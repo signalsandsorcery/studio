@@ -125,8 +125,9 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
+  const own = Math.random(); // less than a hertz: a file that is there already is not imported again
   mkdirSync(join(folder, role), { recursive: true });
-  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz, 0.1, 1));
+  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz + own, 0.1, 1));
   const { scanId, groups } = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as unknown as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
   await tool(page, 'user_sample_import', { scanId, packName: `Own ${kind}`, folderRoles: Object.fromEntries(groups.map((group) => [group.sourceFolder, group.suggestedRole])) });
 }
@@ -150,7 +151,7 @@ export async function compose(page: Page, fileFor: (name: string) => string, par
     await panel(page, plugin, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 16, velocity: 100 }] });
     ids.push(id);
   }
-  // A project that was just made opens its Contract section half a second later, over the panel a flow has opened.
+  // A project that was just made opens its Chords section half a second later, over the panel a flow has opened.
   await page.reload();
   await apiReady(page);
   return { sceneId, ids };

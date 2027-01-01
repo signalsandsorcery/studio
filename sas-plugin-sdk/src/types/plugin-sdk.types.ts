@@ -829,7 +829,7 @@ export interface PluginUIProps {
   sceneContext?: PluginSceneContext | null;
   /** Callback to open the scene selector (Scenes accordion section). */
   onSelectScene?: (() => void) | null;
-  /** Callback to open the contract/chords section (for "Generate a Contract" CTA). */
+  /** Callback to open the contract/chords section (for "First, create a chord progression" CTA). */
   onOpenContract?: (() => void) | null;
   /** Callback to expand this plugin's own accordion section. */
   onExpandSelf?: (() => void) | null;

@@ -520,7 +520,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
             type="text"
             value={genre || ''}
             readOnly
-            placeholder="Set by contract prompt"
+            placeholder="Set by the scene's description"
             data-testid="genre-input"
             aria-label="Genre"
             className="flex-1 min-w-0 px-1 py-0.5 text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 cursor-default opacity-75"

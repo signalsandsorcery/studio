@@ -26,7 +26,7 @@ export interface ImportTrackModalProps {
   /** Close handler (Escape, backdrop, Cancel, or after a successful import). */
   onClose: () => void;
   /** Fired after a successful import with the new track handle. */
-  onImported: (handle: PluginTrackHandle) => void;
+  onImported: (handle: PluginTrackHandle, edit: PluginHost) => void;
   /** Optional modal title (default names the whole-track import). */
   title?: string;
   /** data-testid prefix so each panel's modal is addressable in tests. */
@@ -55,7 +55,7 @@ export function ImportTrackModal({
   open,
   onClose,
   onImported,
-  title = 'Import track from scene (must match contract)',
+  title = 'Import track from scene (the chords must match)',
   testIdPrefix = 'import-track',
   mode = 'track',
   onPick,

@@ -750,45 +750,43 @@ export function InstrumentGeneratorPanel({
       if (tracks.length >= MAX_TRACKS) { host.showToast('warning', 'Track limit reached'); return; }
       if (availableCategories.length === 0) { host.showToast('warning', 'Empty library', 'No instruments found in the installed pack.'); return; }
       if (!host.readImportableTrackMidi) return;
-      let handle: PluginTrackHandle | null = null;
+      const created: PluginTrackHandle[] = [];
       try {
-        handle = await host.createTrack({ name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
-        if (notes.length > 0) {
-          const mc = await host.getMusicalContext();
-          await host.writeMidiClip(handle.id, {
-            startTime: 0,
-            endTime: panelClipEndSeconds(mc),
-            tempo: mc.bpm,
-            notes,
-          });
-        }
+        const mc = notes.length > 0 ? await host.getMusicalContext() : null;
         // Map the ported role to a real instrument category (same fallback the
         // generate path uses when the LLM names an unknown category).
         const requested = sel.role ?? '';
         const chosenCategory = availableCategories.includes(requested) ? requested : (availableCategories[0] ?? '');
-        if (chosenCategory) {
-          try { await host.setTrackRole(handle.id, chosenCategory); } catch { /* non-fatal */ }
+        const picked = library && chosenCategory ? pickInstrument(library, chosenCategory) : null;
+        await inOneEdit(host, async (edit) => {
+          const made = await edit.createTrack({ name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)) });
+          created.push(made);
           // The rows are not loaded yet: without this the sound's history would be kept under the engine's id, and lost.
-          const dbId = handle.dbId;
-          engineToDbIdRef.current.set(handle.id, dbId);
-          host.setSceneData(activeSceneId, `track:${dbId}:category`, chosenCategory).catch(() => {});
-          const picked = library ? pickInstrument(library, chosenCategory) : null;
+          engineToDbIdRef.current.set(made.id, made.dbId);
+          if (mc) await edit.writeMidiClip(made.id, { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes });
+          if (chosenCategory) {
+            try { await edit.setTrackRole(made.id, chosenCategory); } catch { /* non-fatal */ }
+            await edit.setSceneData(activeSceneId, `track:${made.dbId}:category`, chosenCategory).catch(() => {});
+          }
           if (picked) {
             const descriptor = { displayName: picked.displayName, instrumentId: picked.instrumentId, zones: picked.zones };
-            await applyInstrumentSound(handle.id, descriptor);
-            soundHistory.record(handle.id, descriptor, picked.displayName);
+            await applyInstrumentSound(made.id, descriptor, edit);
+            historyWriter.current = edit;
+            soundHistory.record(made.id, descriptor, picked.displayName);
+            historyWriter.current = null;
+            await soundEdits.run(made.dbId, async () => undefined); // it is written
           }
-        }
+        });
         host.showToast('success', 'Imported to instrument', notes.length ? `${sel.trackName} → instrument` : `${sel.trackName} (no MIDI yet)`);
         await loadTracks();
       } catch (err: unknown) {
-        if (handle) { try { await host.deleteTrack(handle.id); } catch { /* best effort */ } }
+        for (const { id } of created) { try { await host.deleteTrack(id); } catch { /* best effort */ } }
         host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
       }
     },
-    [host, activeSceneId, isConnected, tracks, availableCategories, library, applyInstrumentSound, soundHistory, loadTracks, refuseWithoutLibrary],
+    [host, activeSceneId, isConnected, tracks, availableCategories, library, applyInstrumentSound, soundHistory, soundEdits, loadTracks, refuseWithoutLibrary],
   );
 
   // Apply the crossfade volume automation: origin fades out, target fades in
@@ -1071,7 +1069,7 @@ export function InstrumentGeneratorPanel({
 
   // --- Header content: "+ Add" button rendered up in the accordion strip.
   // Mirrors drum-generator's pattern. When no contract exists the button
-  // bounces the user to the Contract section instead of trying to add a
+  // bounces the user to the Chords section instead of trying to add a
   // track (which would generate nothing useful without contract context).
   useEffect(() => {
     if (!onHeaderContent) return;
@@ -1138,7 +1136,7 @@ export function InstrumentGeneratorPanel({
             }`}
             title={
               !activeSceneId ? 'Select a scene first'
-                : needsContract ? 'Generate a contract first'
+                : needsContract ? 'First, create a chord progression'
                 : availableCategories.length === 0 ? 'Empty instrument library'
                 : tracks.length >= MAX_TRACKS ? `Track limit (${MAX_TRACKS}) reached`
                 : 'Create a new instrument track'
@@ -1761,7 +1759,7 @@ export function InstrumentGeneratorPanel({
           onClick={() => onOpenContract?.()}
           className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -1807,7 +1805,7 @@ export function InstrumentGeneratorPanel({
       )}
       {noContract && (
         <div data-testid="no-contract-notice-instrument" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}

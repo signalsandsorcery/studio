@@ -151,7 +151,7 @@ export async function generatePads(
   const qnPerBar = panelQuarterNotesPerBar(musical);
   if (musical.chordProgression.length === 0) {
     throw new Error(
-      'No chords found — generate a scene contract first (pads voice the scene\'s chord progression).'
+      'No chords found. First, create a chord progression (pads voice the scene\'s chord progression).'
     );
   }
 

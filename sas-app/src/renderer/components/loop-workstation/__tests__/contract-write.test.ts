@@ -34,7 +34,7 @@ describe('writeContractWhole', () => {
 
   it.each([
     ['answers a failure', async () => ({ success: false, error: 'Scene or retry epoch unavailable.' }), 'Scene or retry epoch unavailable.'],
-    ['answers nothing', async () => undefined, 'The contract description was not saved.'],
+    ['answers nothing', async () => undefined, 'The description of the scene was not saved.'],
     ['throws', async () => { throw new Error('The project document is not loaded yet.'); }, 'The project document is not loaded yet.'],
   ])('a prompt that %s takes the music step back, once, and says why', async (_name, prompt, error) => {
     const d = doors({ prompt });

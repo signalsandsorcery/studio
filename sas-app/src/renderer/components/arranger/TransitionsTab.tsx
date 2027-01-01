@@ -381,7 +381,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                 <div className="w-full text-left text-[11px] text-sas-muted/90 bg-sas-bg/60 border border-sas-border/80 rounded-md px-3.5 py-2.5 space-y-1.5 mb-4">
                   <div className="flex items-start gap-2">
                     <span className="text-sas-accent font-bold">1.</span>
-                    <span>Set a scene contract in <strong className="text-sas-text font-normal">Chords</strong></span>
+                    <span>Create a chord progression in <strong className="text-sas-text font-normal">Chords</strong></span>
                   </div>
                   <div className="flex items-start gap-2">
                     <span className="text-sas-accent font-bold">2.</span>

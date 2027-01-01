@@ -133,7 +133,7 @@ describe('summarizeLoad', () => {
   it('a duplicate that could not be placed says it was already there', () => {
     const t = summarizeLoad(outcome({ left: [{ name: 'a.wav', duplicate: true }], leftReason: 'no-contract' }), MAX);
     expect(t.title).toBe('a.wav is already in your library');
-    expect(t.message).toMatch(/no contract/);
+    expect(t.message).toMatch(/no chord progression/);
   });
 
   it('old host (no sample ids): an info toast pointing at + Library', () => {

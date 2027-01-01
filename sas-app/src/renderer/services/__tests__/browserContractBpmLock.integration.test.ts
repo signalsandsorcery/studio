@@ -1,4 +1,4 @@
-// The tempo lock through the page API of the Web, as the Contract section uses it.
+// The tempo lock through the page API of the Web, as the Chords section uses it.
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';

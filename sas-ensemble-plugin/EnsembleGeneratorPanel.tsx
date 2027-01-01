@@ -392,7 +392,7 @@ function createEnsembleGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter
     // controls (instrumentation / style / voices) are visible BEFORE the
     // first generation — configure first, generate once (the arp pattern).
     onTrackCreated: async (handle, ctx) => {
-      await stampEnsembleAnchor(host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
+      await stampEnsembleAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
     // The core's generic path wants a system prompt; the real generation goes
     // through generateEnsemble (schema-forced tools call), so this is only a
