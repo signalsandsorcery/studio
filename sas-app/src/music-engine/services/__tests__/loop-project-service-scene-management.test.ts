@@ -4,6 +4,7 @@
  * Tests for creating and switching between scenes
  */
 
+import { coreContractViewFields } from '../core-scene-contract-view';
 import { LoopProjectService } from '../loop-project-service';
 import { createLoopProject } from '../../models/LoopProject';
 
@@ -371,5 +372,17 @@ describe('LoopProjectService - Scene Management', () => {
       expect(() => service.updateSceneBars('nonexistent', 8)).not.toThrow();
       expect(project.scenes[0].bars).toBe(4);
     });
+  });
+
+  test('a description that was just saved stays when this model read the scene before the save', () => {
+    const project = createLoopProject('Test Project');
+    (service as any).currentProject = project;
+    const [scene] = project.scenes;
+    scene.coreContract = { authority: 'core', session: 's', status: 'absent', prompt: null };
+    service.updateSceneContractPrompt(scene.id, 'a dark bossa');
+    service.updateSceneContractPrompt('nonexistent', 'other');
+    expect(scene.contractPrompt).toBe('a dark bossa');
+    // The page takes an authoritative view before its own copy.
+    expect(coreContractViewFields(scene).contractPrompt).toBe('a dark bossa');
   });
 });
