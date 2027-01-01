@@ -1,7 +1,7 @@
 /** The page is loaded again or closed in the same moment as the last change, also with a second tab on the song: the change is in the song. */
 import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { apiReady, openPanel, tracks } from '../flows/studio-page';
+import { apiReady, openPanel, project, tracks } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio } from './helpers/studio-harness';
 
@@ -275,4 +275,33 @@ test('leaving at once: tempo, length, chords, scenes, tracks, effects and the ar
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('late-write'))), 'nothing is left waiting').toEqual([]);
   // WebKit refuses what a page still waits for when it goes, sometimes in these words and without a line of ours. Every change is there all the same.
   if (browserName === 'webkit') diagnostics.pageErrors.splice(0, Infinity, ...diagnostics.pageErrors.filter((text) => !/^(InvalidStateError: )?Context is stopped\.?$/.test(text)));
+});
+
+test('leaving at once: the last value chosen in an effect\'s window is there after a reload, for a panel and for a track @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(120_000);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const synth = '@signalsandsorcery/synth-generator';
+  const call = (method: string, ...args: unknown[]): Promise<unknown> => page.evaluate(([plugin, name, given]) =>
+    (window as unknown as { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(plugin, name, given),
+  [synth, method, args] as const);
+  const { active_scene_id: scene } = await project(page);
+  const { id } = await call('createTrack', { name: 'Low', meta: { presetId: 'bass-sub-sine' } }) as { id: string };
+  await call('loadPanelBusFx', scene, 'web-delay');
+  await call('loadTrackExternalFx', id, 'web-delay');
+  const length = page.getByTestId('web-fx-editor').getByRole('combobox', { name: 'Length' });
+  for (const [show, about] of [['showPanelBusFxEditor', scene], ['showTrackExternalFxEditor', id]] as const) {
+    await call(show, about, 0);
+    await expect(length.locator('option:checked')).toHaveText('1/8 dotted');
+    // Three choices and the reload in one go: none of them can be stored before the page is left.
+    await Promise.all([page.waitForNavigation(), length.evaluate((select: HTMLSelectElement) => {
+      for (const label of ['1/4', '1/32', '1/16 triplet']) {
+        select.value = [...select.options].find((option) => option.text === label)!.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      window.location.reload();
+    })]);
+    await apiReady(page);
+    await call(show, about, 0);
+    await expect(length.locator('option:checked'), show).toHaveText('1/16 triplet');
+  }
 });

@@ -147,7 +147,7 @@ describe('recording IPC refuses in words, the code in errorCode', () => {
 
   it('every gate refusal carries words in `error` (never the bare code)', () => {
     setCurrentCoreProject(coreState());
-    const r = coreIpcRefusal('ableton:exportScene');
+    const r = coreIpcRefusal('reconcile:surface');
     expect(r?.errorCode).toBe('unsupported_in_core_project');
     expect(r?.error).toBe(r?.message);
     expect(r?.error).not.toBe('unsupported_in_core_project');

@@ -176,13 +176,22 @@ function subjectOf(song: SongNow, path: string, args: Args): string {
 const unstored = new Map<string, { key: string; before: string }>();
 const markStored = (song: SongNow, note: Pick<Note, 'path' | 'args'>): string =>
   (unstored.size > 0 ? unstored.get(subjectOf(song, note.path, note.args))?.before : undefined) ?? mark(song, note);
-/** The song is stored with all that was made, or a full storage took it back. */
-export function songIsStored(): void {
+/** What is still noted follows what the song has now. */
+function markAgain(song: SongNow): void {
+  for (const [key, note] of noted) {
+    const before = markStored(song, note);
+    if (before !== note.before) keep(key, { ...note, before });
+  }
+}
+/** The song is stored with all that was made, or a full storage took it back. Without steps that waited, it is the store of an edit whose own note is still there: its end marks the others. */
+export function songIsStored(song: SongNow): void {
+  if (unstored.size === 0) return;
   for (const { key } of unstored.values()) {
     localStorage.removeItem(key);
     noted.delete(key);
   }
   unstored.clear();
+  markAgain(song);
 }
 
 /** Edits that a panel has not asked for yet, by what they change. */
@@ -247,11 +256,7 @@ export function holdLateEdit(song: SongNow, path: string, args: unknown[]): ((ma
       localStorage.removeItem(key);
       noted.delete(key);
     }
-    // What is still noted now follows this edit.
-    for (const [other, note] of noted) {
-      const before = markStored(song, note);
-      if (before !== note.before) keep(other, { ...note, before });
-    }
+    markAgain(song);
   };
   return Object.assign(done, key ? { ids: idsOf(key) } : {});
 }
@@ -337,7 +342,7 @@ export function keepLateEdits(api: object, song: SongNow, behind?: Behind): void
     const { area, name } = call(path);
     if (typeof area?.[name] === 'function') raw.set(path, area[name].bind(area));
   }
-  song.plugins.setOnStored(songIsStored);
+  song.plugins.setOnStored(() => songIsStored(song));
   (api as { noteEdit?: unknown }).noteEdit = (path: string, args: unknown[]) => noteEditSoon(song, path, args);
   let ready: Promise<void> | null = null;
   if (Object.keys(localStorage).some((name) => name.startsWith(prefix))) {

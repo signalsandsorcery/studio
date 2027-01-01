@@ -33,9 +33,11 @@ export interface FxChainPlace {
   /**
    * Change the chain as one Undo step. `change` gets the chain when its turn to save comes, so two edits made at once are
    * both kept. Values with one `drag` that follow each other quickly, or in one press, join. Answers the saved chain, or
-   * null when `change` made none.
+   * null when `change` made none. `stored` is called in the same turn as the song is stored: a page can go before the answer comes.
    */
-  save: (change: FxChange, label: string, drag?: string, press?: string) => Promise<{ success: boolean; chain?: PanelFx[] | null; error?: string }>;
+  save: (change: FxChange, label: string, drag?: string, press?: string, stored?: () => void) => Promise<{ success: boolean; chain?: PanelFx[] | null; error?: string }>;
+  /** Note one value of the open controls until it is saved, as the `set` call of the same knob is: the page can go first. */
+  hold?: (set: readonly [index: number, knob: number, value: number]) => (made: boolean) => void;
 }
 
 export const refusedFxCall = (method: string, code: string, message: string): PluginErrorIpcEnvelope =>
@@ -67,10 +69,22 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
     showFxEditor({
       read,
       set: async (key, value, press) => {
-        const saved = await place.save(
-          (now) => (now[index]?.pluginId === id ? setPanelFxParam(now, index, key, value) : null),
-          'Change effect', `${index}\u0000${key}`, press);
-        return saved.success && Boolean(saved.chain);
+        const done = place.hold?.([index, webFxSpec(id)?.params.findIndex((p) => p.key === key) ?? -1, value]);
+        let settled = false;
+        const settle = (made: boolean): void => {
+          if (!settled) done?.(made);
+          settled = true;
+        };
+        let made = false;
+        try {
+          const saved = await place.save(
+            (now) => (now[index]?.pluginId === id ? setPanelFxParam(now, index, key, value) : null),
+            'Change effect', `${index}\u0000${key}`, press, () => settle(true));
+          made = saved.success && Boolean(saved.chain);
+          return made;
+        } finally {
+          settle(made);
+        }
       },
       renew: async () => {
         const saved = await place.save((now) => (now[index]?.pluginId === id ? renewPanelFx(now, index) : null), 'Use the new effect');

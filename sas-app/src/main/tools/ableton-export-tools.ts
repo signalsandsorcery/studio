@@ -1,7 +1,6 @@
 /**
- * Ableton-export tools (Phase 4.4) — agent twins of the `ableton:export*`
- * IPC handlers, sharing the service-level glue (`abletonBundlePath` +
- * `runLockedAbletonExport`) so both surfaces run the identical flow.
+ * Ableton-export tools — agent twins of the `ableton:export*` IPC handlers:
+ * both surfaces run `sendToAbleton` (services/ableton-core-export.ts).
  *
  * Exports run minutes (per-track offline renders under the render lock), so
  * both tools follow the async-job contract: the call returns a jobId
@@ -48,7 +47,7 @@ export const ableton_export_scene: ToolDefinition = {
 
 ASYNC: returns a jobId immediately (renders run under the engine render lock and can take minutes). Poll get_job_status or block on wait_for_job.
 INPUTS: scene (string selector, required).
-OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }.`,
+OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }. warnings name what was not sent: a muted track's audio, bus effects, a track that could not be rendered.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -63,7 +62,6 @@ OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }.
     if (!sceneCheck.ok) return sceneCheck.errorResult;
 
     const projectId = projectCheck.project.id;
-    const projectName = projectCheck.project.name ?? 'Project';
 
     return startAsyncJob(
       {
@@ -74,24 +72,13 @@ OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }.
         resultLabel: 'Ableton scene bundle',
       },
       async (reportProgress): Promise<WorkflowOutcome<Record<string, unknown>>> => {
-        reportProgress(5, 'Preparing bundle folder…');
-        const {
-          abletonBundlePath,
-          runLockedAbletonExport,
-          exportSceneToAbletonBundle,
-        } = await import('../services/ableton-export-service');
-        const bundleDir = await abletonBundlePath(`${projectName} - ${sceneCheck.sceneName}`);
-        const result = await runLockedAbletonExport((deps) =>
-          exportSceneToAbletonBundle(deps, {
-            projectId,
-            sceneId: sceneCheck.sceneId,
-            outputDir: bundleDir,
-          }),
-        );
+        reportProgress(5, 'Preparing the export…');
+        const { sendToAbleton } = await import('../services/ableton-core-export');
+        const result = await sendToAbleton(sceneCheck.sceneId, (detail, done) => reportProgress(5 + Math.round(90 * done), detail));
         if (!result.success) {
           return { ok: false, error: result.error ?? 'Ableton export failed' };
         }
-        await emitExportCompleted('scene', result.outputDir ?? bundleDir);
+        await emitExportCompleted('scene', result.outputDir ?? '');
         return {
           ok: true,
           data: {
@@ -120,7 +107,7 @@ export const ableton_export_project: ToolDefinition = {
 
 ASYNC: returns a jobId immediately; whole-project exports can run several minutes. Poll get_job_status or block on wait_for_job.
 INPUTS: none (operates on the bound project).
-OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }.`,
+OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }. warnings name what was not sent: a muted track's audio, bus effects, a track that could not be rendered.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const projectCheck = await requireProjectAsync('ableton_export_project');
@@ -138,20 +125,13 @@ OUTPUTS (terminal job payload): { outputDir, sceneCount, trackCount, warnings }.
         resultLabel: 'Ableton project bundle',
       },
       async (reportProgress): Promise<WorkflowOutcome<Record<string, unknown>>> => {
-        reportProgress(5, 'Preparing bundle folder…');
-        const {
-          abletonBundlePath,
-          runLockedAbletonExport,
-          exportProjectToAbletonBundle,
-        } = await import('../services/ableton-export-service');
-        const bundleDir = await abletonBundlePath(projectName);
-        const result = await runLockedAbletonExport((deps) =>
-          exportProjectToAbletonBundle(deps, { projectId, outputDir: bundleDir }),
-        );
+        reportProgress(5, 'Preparing the export…');
+        const { sendToAbleton } = await import('../services/ableton-core-export');
+        const result = await sendToAbleton(null, (detail, done) => reportProgress(5 + Math.round(90 * done), detail));
         if (!result.success) {
           return { ok: false, error: result.error ?? 'Ableton export failed' };
         }
-        await emitExportCompleted('project', result.outputDir ?? bundleDir);
+        await emitExportCompleted('project', result.outputDir ?? '');
         return {
           ok: true,
           data: {
@@ -190,7 +170,7 @@ OUTPUTS: success → { changes: { removed, exportRoot } } and an ableton:exports
       // (app-paths-core.clearAbletonExports over the real fs) — extraction
       // parity by construction.
       const { clearAbletonExports } = await import('../ipc-handlers/app-paths-core');
-      const { ABLETON_EXPORT_ROOT } = await import('../services/ableton-export-service');
+      const { ABLETON_EXPORT_ROOT } = await import('../services/ableton-bundle');
       const fs = await import('fs');
       const result = clearAbletonExports(ABLETON_EXPORT_ROOT, fs);
       if (!result.success) {

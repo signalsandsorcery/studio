@@ -75,6 +75,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Track and panel effects are heard | `panel-effects.spec.ts` | a track's own effects are heard |
 | The delay keeps to the tempo, in the sound | `rack-effects.spec.ts` | a delay keeps to a note length |
 | All 14 lengths of the delay, by the list | `desktop-window.spec.ts` | with the mouse a musician |
+| The last value set in an effect's window, before a reload at once | `leave-at-once.spec.ts` | the last value chosen in an effect's window |
 | Equalizer, compressor, limiter, reverb | `rack-effects.spec.ts` | the equalizer, compressor, limiter and reverb |
 | Chorus, filter, drive, tremolo, delay | `rack-effects.spec.ts` | each of the five |
 
@@ -91,7 +92,6 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 
 ## Not covered
 
-- **Known fault:** the last change in an effect's window can be lost when the page is reloaded at once. The window saves directly (`browserFxCalls.ts`), so `browserLateWrites.ts` does not note the change. Seen after a quick run of changes; nine single changes were all kept.
 - Cancel while a project is being saved is not pressed by any test.
 - The eight other time signatures are not chosen by the list.
 - Real sign-in, the live gateway and the real music site are not reached from here.

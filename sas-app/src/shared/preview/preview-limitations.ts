@@ -223,10 +223,10 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     id: 'ableton',
     kind: 'not-yet',
     title: 'Ableton Live hand-off',
-    text: 'Sending scenes or the arrangement to Ableton Live is not available yet. Export audio instead.',
+    text: 'A cloud mix cannot be sent to Ableton Live yet. Scenes, the whole project and the arrangement on this computer can.',
     decision: 'D-671',
     inApp: true,
-    tools: ['ableton_export_scene', 'ableton_export_project', 'ableton_clear_exports', 'arranger_export_ableton'],
+    tools: ['arranger_export_ableton'],
   },
   {
     id: 'parameter-sweeps',
