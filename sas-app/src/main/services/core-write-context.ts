@@ -41,6 +41,8 @@ import {
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
 import { fadesThatFollow } from './core-fade-timing';
 import { nameCoreEdit, nameCoreStep, noteCoreGroupWrite } from './core-step-labels';
+import { coreAppDataClient } from './core-app-data';
+import type { SetAsideRestored } from '../../shared/types/set-aside';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
 import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
@@ -340,4 +342,31 @@ export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: s
   const caughtUp = await awaitCoreSeq(r.data.seq);
   if (before && caughtUp) await (await import('./scene-after-undo')).keepSceneSelected(before);
   return { ok: true, data: { ...r.data, caughtUp } };
+}
+
+/** What Undo calls the step that brought set-aside edits back. */
+export const BRING_BACK_STEP = 'Bring back set-aside edits';
+
+/** Bring back edits that an open set aside, in the current context; waits (bounded) for the store to show them. */
+export async function bringBackSetAside(saved: string, seqs: readonly number[]): Promise<CoreWriteResult<SetAsideRestored & { seq: number | null; caughtUp: boolean }>> {
+  type Back = SetAsideRestored & { seq: number | null; caughtUp: boolean };
+  const moved = projectMoved<Back>();
+  if (moved) return moved;
+  const current = captureReadbackOwner();
+  const r = await inCoreWriteLane(() => coreAppDataClient().setAsideRestore(saved, seqs, { actor: coreWriteOptions().actor }));
+  assertCoreMutationContinuation();
+  if (!r.ok) {
+    if (current()) await resyncIfUncertain(r);
+    return r;
+  }
+  const { openEpoch, ...back } = r.data;
+  if (back.seq === null) return { ok: true, data: { ...back, caughtUp: true } };
+  if (!current()) {
+    note(back.seq);
+    return { ok: true, data: { ...back, caughtUp: false } };
+  }
+  learnReply(back.seq, openEpoch);
+  nameCoreStep(back.seq, BRING_BACK_STEP);
+  note(back.seq);
+  return { ok: true, data: { ...back, caughtUp: await awaitCoreSeq(back.seq) } };
 }

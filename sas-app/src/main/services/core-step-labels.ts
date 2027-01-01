@@ -54,6 +54,30 @@ const EDITS: Readonly<Record<string, string>> = {
   'mix.setVolumeAutomation': 'Change volume curve',
   'arrangement.insert': 'Start arrangement',
 };
+/** What an edit is called when only its command is known, not the track or scene it was made on. */
+const WITHOUT_ITS_PLACE: Readonly<Record<string, string>> = {
+  'mix.setLevel': 'Change volume',
+  'mix.setPan': 'Change pan',
+  'mix.setMute': 'Mute',
+  'mix.setSolo': 'Solo',
+  'meta.patch': 'Change details',
+  'entity.setData': 'Change details',
+  'slot.setEnabled': 'Switch plug-in',
+  'slot.setParams': 'Change sound',
+  'plugin.setStateRef': 'Change sound',
+  'plugin.foldStateRef': 'Change sound',
+  'sampler.setZones': 'Change sound',
+  'slot.insert': 'Add plug-in',
+  'slot.remove': 'Delete plug-in',
+  'slot.move': 'Move plug-in',
+  'bus.insert': 'Add bus',
+  'bus.remove': 'Delete bus',
+  'intent.batch': 'Several changes at once',
+  'intent.undo': 'Undo',
+  'intent.redo': 'Redo',
+};
+export const nameOfCommand = (command: string): string => WITHOUT_ITS_PLACE[command] ?? EDITS[command] ?? 'Another change';
+
 /** The bookkeeping that travels with an edit and does not change what the musician did. */
 const BESIDE = new Set(['meta.patch', 'entity.setData']);
 

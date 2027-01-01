@@ -38,6 +38,8 @@ import { assertCoreOperationCurrent } from './core-operation-guard';
 import { createHash } from 'crypto';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { coreWriteFailure, readOnlyRefusal, refuse, type CoreWriteResult } from './core-intents';
+import { parseSetAsideList, parseSetAsideRestore } from './core-set-aside';
+import type { SetAsideList, SetAsideRestored } from '../../shared/types/set-aside';
 import { parseCoreIdentity, type CoreIdentity } from './core-identity';
 
 /** The core-only app-data methods the engine client forwards (engine-mixins/scene-project-midi.ts allow-lists them). */
@@ -49,6 +51,8 @@ export const CORE_APP_DATA_METHODS = [
   'pluginData.put',
   'project.resolveIdentity',
   'project.emptyTrash',
+  'project.setAside.list',
+  'project.setAside.restore',
   'data.put',
   'data.get',
   // S-652: the goal ledger's methods (sent by main/services/goals/core-goal-ledger.ts through the same forwarder).
@@ -230,6 +234,10 @@ export interface CoreAppDataClient {
   resolveIdentity(keep: boolean, opts: { actor: string }): Promise<CoreWriteResult<ResolveIdentityReply>>;
   /** S-527: deletes the package's whole trash; call it only after the user confirmed (D-400). */
   emptyTrash(): Promise<CoreWriteResult<EmptyTrashReply>>;
+  /** The edits that an open set aside, and which of them can come back now. */
+  setAsideList(): Promise<CoreWriteResult<SetAsideList>>;
+  /** Run these edits again as one new step. Sent by core-write-context.ts `bringBackSetAside`, which knows the lane and the Undo. */
+  setAsideRestore(saved: string, seqs: readonly number[], opts: { actor: string }): Promise<CoreWriteResult<SetAsideRestored & { seq: number | null; openEpoch?: string }>>;
   /** S-655: put one value in the package's `data/` store (`data.put`); its ref keeps it alive once a value names it. */
   dataPut(value: unknown): Promise<CoreWriteResult<DataPutReply>>;
   /** S-655: read values by ref (`data.get`, at most {@link DATA_GET_REFS_MAX}). */
@@ -241,7 +249,7 @@ export function makeCoreAppDataClient(getEngine: () => Promise<CoreAppDataEngine
     try {
       const engine = await getEngine();
       assertCoreOperationCurrent();
-      const received = method === 'data.put' ? beginCoreMutation(method, params) : undefined;
+      const received = method === 'data.put' || method === 'project.setAside.restore' ? beginCoreMutation(method, params) : undefined;
       const reply = parse(await engine.coreAppDataCall(method, params));
       received?.(reply);
       assertCoreMutationContinuation();
@@ -276,6 +284,12 @@ export function makeCoreAppDataClient(getEngine: () => Promise<CoreAppDataEngine
       const ro = readOnlyRefusal<EmptyTrashReply>();
       if (ro) return ro;
       return call('project.emptyTrash', { confirm: true }, parseEmptyTrashReply);
+    },
+    setAsideList: () => call('project.setAside.list', {}, parseSetAsideList),
+    async setAsideRestore(saved, seqs, opts) {
+      const ro = readOnlyRefusal<SetAsideRestored & { seq: number | null }>();
+      if (ro) return ro;
+      return call('project.setAside.restore', { saved, seqs: [...seqs], actor: opts.actor }, parseSetAsideRestore);
     },
     async dataPut(value): Promise<CoreWriteResult<DataPutReply>> {
       const ro = readOnlyRefusal<DataPutReply>();

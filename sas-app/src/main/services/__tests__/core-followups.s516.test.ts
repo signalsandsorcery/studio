@@ -82,7 +82,7 @@ describe('3. the notices, in the user\'s words', () => {
     expect(noticeBanner({ kind: 'setAside', seq: 4, saved: SAVED, why: 'w', skipped: [4, 6, 9] })).toEqual({
       severity: 'warning',
       title: 'Some edits set aside',
-      message: "3 edits from the last session could not be restored on open and were set aside; the rest were kept. They are kept in the project's trash until you empty it.",
+      message: "3 edits from the last session could not be restored on open and were set aside; the rest were kept. They are kept in the project's trash until you empty it. Once the file is there again, \"Bring back set-aside edits...\" in the project menu puts them back.",
       sticky: false,
     });
     expect(noticeBanner({ kind: 'setAside', seq: 4, saved: null, why: 'w', skipped: [4] })?.message).toBe(
@@ -96,7 +96,7 @@ describe('3. the notices, in the user\'s words', () => {
     expect(b).toEqual({
       severity: 'warning',
       title: 'Audio file missing',
-      message: "An audio file this project uses is missing on disk (Pad.wav), so 1 edit that uses it was set aside. They are kept in the project's trash until you empty it.",
+      message: "An audio file this project uses is missing on disk (Pad.wav), so 1 edit that uses it was set aside. They are kept in the project's trash until you empty it. Once the file is there again, \"Bring back set-aside edits...\" in the project menu puts them back.",
       sticky: false,
     });
     const hash = 'a'.repeat(64);

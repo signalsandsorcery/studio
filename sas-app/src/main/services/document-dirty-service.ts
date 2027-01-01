@@ -199,6 +199,7 @@ export const DIRTY_EVENTS: ReadonlySet<string> = new Set<string>([
   'track:audio-clip-changed',
   'track:renamed',
   'undo:applied',
+  'project:edits-restored',
   'track:role-changed',
   // Alt-group MEMBERSHIP persists (tracks.alt_group_id/order → .sasproj)
   'track:alt-group-changed',
