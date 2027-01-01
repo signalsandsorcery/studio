@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { accountService } from './account-service';
 import { arrangeSong } from './arranged';
@@ -17,6 +17,8 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
   test('each row has its own spinner, a second one is made meanwhile, one button makes all, and none of them is lost', async ({ page, electronApp }, info) => {
     test.setTimeout(300_000);
     await allow(electronApp);
+    const folder = await electronApp.evaluate(({ app }) => app.getPath('appData')).then((data) => path.join(data, 'signals-and-sorcery', 'song-transitions'));
+    const before = existsSync(folder) ? readdirSync(folder) : []; // songs of other tests in the same profile
     await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C'], 'tool');
     await tool(page, 'set_musical_context', { bpm: 120 });
     const service = await accountService(electronApp);
@@ -79,9 +81,8 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
     expect(service.transitions.slice(2).map(({ request }) => request.type)).toContain('filter-sweep');
 
     // None was lost on the way to the disk, and each has its sound there and a place in the song.
-    const folder = await electronApp.evaluate(({ app }) => app.getPath('appData')).then((data) => path.join(data, 'signals-and-sorcery', 'song-transitions'));
     const files = readdirSync(folder);
-    const lists = files.filter((name) => name.endsWith('.json')).map((name) => Object.values((JSON.parse(readFileSync(path.join(folder, name), 'utf8')) as Kept).pairs));
+    const lists = files.filter((name) => name.endsWith('.json') && !before.includes(name)).map((name) => Object.values((JSON.parse(readFileSync(path.join(folder, name), 'utf8')) as Kept).pairs));
     expect(lists, 'one project').toHaveLength(1);
     expect(lists[0]!.map((way) => way.all.length).sort()).toEqual([1, 1, 1, 1, 2, 2]);
     for (const { id } of lists[0]!.flatMap((way) => way.all)) expect(files).toContain(`${id}.wav`);
