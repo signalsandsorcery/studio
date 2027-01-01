@@ -246,7 +246,8 @@ export function registerMasterMonitorHandlers(): void {
   // pickers use — no separate scan, no separate filtering rules.
   ipcMain.handle('masterMonitor:listAvailableFx', async () => {
     try {
-      return { fx: await pluginScanCache.getAvailableFx() };
+      const { list, notReady } = await pluginScanCache.getAvailableFxStatus();
+      return { fx: list, notReady };
     } catch (error) {
       return { fx: [], error: errorText(error) };
     }
