@@ -67,6 +67,9 @@ export async function exerciseMusicalContext(page: Page, host: MusicalContextHos
   await expect(page.getByTestId('sdk-track-row-wrapper'), 'the track is a row').toHaveCount(1);
   const shuffle = page.getByTestId('key-shuffle-button').first();
   await expect(shuffle, 'the shuffle says the key is locked').toHaveAttribute('title', 'Remove all tracks to unlock');
+  // A track made from outside opens its own panel, and only one is open at a time: the section is opened again.
+  const section = page.getByTestId('accordion-header-chords').first();
+  if (await section.getAttribute('aria-expanded') !== 'true') await section.click();
   await shuffle.click();
   await expect(toast(page, 'Key & Chords Locked'), 'and says why when pressed').toBeVisible();
   expect(await shown(page), 'nothing changed on the page').toEqual(rest);

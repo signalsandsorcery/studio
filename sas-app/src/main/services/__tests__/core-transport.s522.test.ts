@@ -648,6 +648,23 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     for (const end of await lastHalfSecond((all) => all - 1)) expect(end[23_999]).toBe(0.5);
   }, 20_000);
 
+  it('just after an open, a sound that plays only where it is placed gets its stem too: the export waits for the engine', async () => {
+    const first = await H.arrangement_export({ path: dir, name: 'All', outputs: ['editableStems'] });
+    await job((first.changes as { jobId?: string }).jobId);
+    const keys = (): string[] => {
+      const start = fake.calls.filter((c) => c.method === 'arrangement.renderStart').at(-1);
+      return (start!.params.outputs as Array<{ trackKeys?: string[] }>).flatMap((o) => o.trackKeys ?? []).sort();
+    };
+    const all = keys();
+    expect(all.length).toBeGreaterThan(1);
+
+    fake.placedAlone = splitTrackKey(all[0]!)!.trackId;
+    fake.loadingReads = 12;
+    const again = await H.arrangement_export({ path: dir, name: 'Opened', outputs: ['editableStems'] });
+    expect((await job((again.changes as { jobId?: string }).jobId)).status).toBe('completed');
+    expect(keys()).toEqual(all);
+  }, 30_000);
+
   it('editable stems: each layer alone, before its bus when it has one (preBus)', async () => {
     const r = await H.arrangement_export({ path: dir, name: 'Ed', outputs: ['mix', 'editableStems'] });
     const j = await job((r.changes as { jobId?: string }).jobId);

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -7,6 +6,7 @@ import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { enginePid } from './engine-call';
 import { isolated } from './isolated-profile';
+import { goOn, hold, unzip, zipNames } from './this-computer';
 import { allow, compose, panel, PARTS, pitchOf, readWav, tool, type Studio } from './tones';
 
 /** What a musician takes out of Studio on Desktop: the song, one track and the notes of a scene, read back from the files. */
@@ -90,16 +90,16 @@ test.describe('Exports in a disposable desktop profile', () => {
     await expect(page.getByTestId('export-destination')).toHaveValue(/Signals/);
     const folder = await page.getByTestId('export-destination').inputValue();
     expect(folder, 'inside this disposable profile').toContain((await electronApp.evaluate(() => process.env.HOME!)).replace(/^\/private/, ''));
-    process.kill(enginePid(), 'SIGSTOP'); // the export is still running when the scene is opened
+    hold(enginePid()); // the export is still running when the scene is opened
     try {
       await page.getByTestId('export-start').click();
       await expect(page.getByTestId('export-running')).toBeVisible();
       const opened = tool(page, 'scene_activate', { sceneId: scenes.A });
       await page.waitForTimeout(500);
       await expect(page.getByTestId('export-running')).toBeVisible();
-      process.kill(enginePid(), 'SIGCONT');
+      goOn(enginePid());
       await opened;
-    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    } finally { goOn(enginePid()); }
     await expect.poll(async () => (await project(page)).active_scene_id).toBe(scenes.A);
     await expect(page.getByTestId('export-done')).toContainText('Exported 2 files', { timeout: 60_000 });
     const loudness = await page.getByTestId('export-report-lufsI').locator('td').allTextContents();
@@ -121,14 +121,14 @@ test.describe('Exports in a disposable desktop profile', () => {
     mkdirSync(folder, { recursive: true });
     await page.getByTestId('arrangement-export').click();
     await page.getByTestId('export-destination').fill(folder);
-    process.kill(enginePid(), 'SIGSTOP');
+    hold(enginePid());
     let opened;
     try {
       await page.getByTestId('export-start').click();
       await expect(page.getByTestId('export-running')).toBeVisible();
       opened = page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject());
       await page.waitForTimeout(500);
-    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    } finally { goOn(enginePid()); }
     expect((await opened).success).toBe(true);
     const failed = page.getByTestId('export-failed');
     await expect(failed).toBeVisible({ timeout: 20_000 });
@@ -153,9 +153,9 @@ test.describe('Exports in a disposable desktop profile', () => {
     await panel(page, SYNTH, sceneId, 'writeMidiClip', id!, { notes: part.map(note => ({ ...note, velocity: 100 })) });
     const zip = info.outputPath('notes.zip');
     expect((await tool(page, 'export_midi_bundle', { output: zip })).trackCount).toBe(2);
-    const files = execFileSync('/usr/bin/unzip', ['-Z1', zip], { encoding: 'utf8' }).trim().split('\n');
+    const files = zipNames(zip);
     const synth = files.find(name => /synth/i.test(name) && name.endsWith('.mid'))!;
-    execFileSync('/usr/bin/unzip', ['-q', zip, '-d', info.outputPath('notes')]);
+    unzip(zip, info.outputPath('notes'));
     expect(notesOf(readFileSync(info.outputPath('notes', synth)))).toEqual(part.map(({ pitch, startBeat }) => ({ pitch, at: startBeat })));
 
     // A file that is there is kept, unless the tool is told to replace it.

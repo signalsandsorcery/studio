@@ -610,6 +610,11 @@ export class AudioEngineManager {
     return promise;
   }
 
+  /** On its way back is not stopped: the page asks again soon after a start, and after a stop only with its next poll. */
+  private notRunning(): AudioEngineStatus {
+    return { status: this.pendingRestart ? 'starting' : 'stopped' };
+  }
+
   /** S-481 N5: cancel a pending restart (stop()); its awaiting callers get the reason. */
   private cancelPendingRestart(reason: string): void {
     const pending = this.pendingRestart;
@@ -963,6 +968,7 @@ export class AudioEngineManager {
           // the bound project (the fresh engine comes up with an empty Edit).
           this.recovering = true;
           void this.scheduleRestart(2000);
+          this.lastStatus = this.notRunning();
         } else if (!this.intentionalStop && exitKind !== 'clean') {
           // S-481 (ruling B2): the budget is spent: say so, and where the core's crash log is.
           const error = `${this.describeCoreExit(profile, exitKind, code, signal, exitedPid)}; gave up after ${this.maxRestartAttempts} restarts`;
@@ -1550,7 +1556,9 @@ export class AudioEngineManager {
     const stopped = this.stop();
     const epoch = this.windowsStartEpoch;
     void stopped.then(() => {
-      if (this.windowsStartEpoch === epoch) void this.scheduleRestart(2000);
+      if (this.windowsStartEpoch !== epoch) return;
+      void this.scheduleRestart(2000);
+      this.lastStatus = this.notRunning();
     }, (error: unknown) => console.error('[AudioEngineManager] Windows restart refused:', error));
   }
 
@@ -1567,7 +1575,7 @@ export class AudioEngineManager {
       const windows = this.windowsProcess;
       if (!this.isRunning()) {
         if (windows) return; // the owner resolves the terminal result after teardown
-        this.lastStatus = { status: 'stopped' };
+        if (this.lastStatus.status !== 'starting') this.lastStatus = this.notRunning();
         this.notifyHealthTick({ alive: false });
         return;
       }
@@ -2017,7 +2025,7 @@ export class AudioEngineManager {
     // Also kill any orphaned process on the port (from previous sessions)
     await this.killProcessOnPort();
 
-    this.lastStatus = { status: 'stopped' };
+    this.lastStatus = this.notRunning();
     console.log('[AudioEngineManager] Audio engine stopped');
   }
 

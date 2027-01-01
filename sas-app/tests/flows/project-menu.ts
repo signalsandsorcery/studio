@@ -17,3 +17,11 @@ export async function expectProjectTitle(page: Page, title: string) {
   await expect(page.getByText('Current Project', { exact: true }).locator('..')).toContainText(title);
   await menu.click();
 }
+
+/** The dialog that asks for the name of a new project. */
+export async function nameNewProject(page: Page, name: string) {
+  const dialog = page.getByTestId('new-project-modal');
+  await dialog.getByTestId('new-project-name-input').fill(name);
+  await dialog.getByRole('button', { name: 'Create Project' }).click();
+  await expect(dialog).toHaveCount(0);
+}

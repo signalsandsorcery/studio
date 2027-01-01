@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures/electron-fixture';
 import { arrangeSong } from './arranged';
+import { smallDisk } from './small-disk';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
+import { WINDOWS } from './this-computer';
 import { readWav, tool } from './tones';
 
 const files = (dir: string): string[] => existsSync(dir)
@@ -11,7 +12,7 @@ const files = (dir: string): string[] => existsSync(dir)
 
 /** The Export dialog as a musician uses it: what it says at the end is what is on disk. */
 test.describe('The Export dialog, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('every kind of file, then at once another export; a full disk is told, a folder that is gone is made again', async ({ page }, info) => {
@@ -32,7 +33,7 @@ test.describe('The Export dialog, in a disposable desktop profile', () => {
     await expect(page.getByTestId('export-resampled')).toContainText('48000 → 44100 Hz');
     const listed = await page.getByTestId('export-files').locator('[title]').evaluateAll(rows => rows.map(row => row.getAttribute('title')!));
     const first = wavs(dir);
-    expect(listed.map(name => name.split('/').pop()).sort(), 'the list is what is on disk').toEqual(first.map(name => name.split('/').pop()).sort());
+    expect(listed.map(name => name.split(/[\\/]/).pop()).sort(), 'the list is what is on disk').toEqual(first.map(name => name.split(/[\\/]/).pop()).sort());
     for (const file of first) {
       const { left, rate } = readWav(file);
       expect([file, rate]).toEqual([file, file.includes('Master') ? 44100 : 48000]);
@@ -52,10 +53,8 @@ test.describe('The Export dialog, in a disposable desktop profile', () => {
     expect(wavs(dir)).toEqual(expect.arrayContaining(first));
 
     await page.getByRole('button', { name: 'Export again' }).click();
-    const disk = info.outputPath('disk'), image = info.outputPath('small');
-    mkdirSync(disk);
-    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '1m', '-fs', 'HFS+', '-volname', 'Small', image]);
-    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', disk, `${image}.dmg`]);
+    if (!WINDOWS) { // Windows makes a small disk only for an administrator
+    const disk = info.outputPath('disk'), small = smallDisk(disk, info.outputPath('small'), '1m');
     try {
       writeFileSync(join(disk, 'other'), Buffer.alloc(500_000));
       await to.fill(disk);
@@ -63,7 +62,8 @@ test.describe('The Export dialog, in a disposable desktop profile', () => {
       await expect(failed).toContainText(/^Not enough free disk space to export this arrangement/, { timeout: 60_000 });
       expect(wavs(disk)).toEqual([]);
       await failed.getByRole('button', { name: 'Back' }).click();
-    } finally { execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', disk]); }
+    } finally { small.remove(); }
+    }
 
     // A folder that is not there any more is made again, and the same dialog goes on.
     const gone = info.outputPath('gone');

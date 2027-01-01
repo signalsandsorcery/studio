@@ -4,20 +4,22 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { openPanel, project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { MAC } from './this-computer';
 import { compose, heard, panel, PARTS, play, readWav, recordTheEngine, tool } from './tones';
 
 /** Close Window, Minimize and Toggle Full Screen, chosen in the menu bar while the song plays and while it is recorded. */
 
 const RECORDER = '@signalsandsorcery/recorder';
-/** What macOS sends to the window when the entry is chosen. A test cannot press it: `click()` of such an entry does nothing. */
+/** What macOS sends to the window when the entry is chosen. A test cannot press it there: `click()` of such an entry does nothing. */
 const SENDS = { close: 'performClose:', minimize: 'performMiniaturize:', togglefullscreen: 'toggleFullScreen:' } as const;
-const choose = (app: ElectronApplication, role: keyof typeof SENDS) => app.evaluate(({ app, BrowserWindow, Menu }, [role, action]) => {
-  const item = Menu.getApplicationMenu()!.items.flatMap(menu => menu.submenu?.items ?? []).find(item => item.role?.toLowerCase() === role);
+const choose = (app: ElectronApplication, role: keyof typeof SENDS) => app.evaluate(({ app, BrowserWindow, Menu }, [role, action, mac]) => {
+  const item = Menu.getApplicationMenu()!.items.flatMap(menu => menu.submenu?.items ?? []).find(item => item.role?.toLowerCase() === role || (!mac && role === 'close' && item.label === 'Close'));
   if (!item?.enabled || !item.visible) throw Error(`${role} cannot be chosen`);
+  if (!mac) { const window = BrowserWindow.getAllWindows()[0]!; item.click({}, window, window.webContents); return; }
   app.focus({ steal: true });
   BrowserWindow.getAllWindows()[0]!.focus();
   Menu.sendActionToFirstResponder(action!);
-}, [role, SENDS[role]] as const);
+}, [role, SENDS[role], MAC] as const);
 const windowIs = (app: ElectronApplication, what: 'isVisible' | 'isMinimized' | 'isFullScreen', yes: boolean) =>
   expect.poll(() => app.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what), `${what} becomes ${yes}`).toBe(yes);
 const back = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.restore(); });
@@ -35,7 +37,7 @@ async function around(app: ElectronApplication, page: Page, meanwhile: (where: s
 }
 
 test.describe('The window entries of the menu bar while Studio works', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
   test.beforeAll(() => { process.env.SAS_ENGINE_SIMULATED_INPUT = '0'; });
   test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; });
@@ -50,6 +52,13 @@ test.describe('The window entries of the menu bar while Studio works', () => {
       expect(Math.abs(level - usual), `heard ${where}`).toBeLessThan(0.5);
       expect(low, `without a gap ${where}`).toBeGreaterThan(usual - 3);
     });
+    if (!MAC) { // the window is the app: closing it ends Studio, and the song with it
+      await tool(page, 'project_save', {});
+      const app = electronApp.process();
+      await choose(electronApp, 'close').catch(() => undefined);
+      await expect.poll(() => app.exitCode, { timeout: 30_000, message: 'Studio ends' }).toBe(0);
+      return;
+    }
     await choose(electronApp, 'close'); await windowIs(electronApp, 'isVisible', false);
     await page.waitForTimeout(300);
     expect((await heard(page, 1.5)).level, 'a closed window is silent').toBeLessThan(-60);

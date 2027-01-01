@@ -80,6 +80,7 @@ import {
   coreStemCounts,
   coreTransportEngine,
   cueCoreArrangement,
+  loadedCoreArrangement,
   layersNeedingStems,
   layersNotPlayed,
   layersWithUnreadSettings,
@@ -903,7 +904,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // r3 (S-5): a Cancel during the stems phase ends the job here: no renderStart, no folder.
           if (signal.aborted) return { ok: false, error: CANCELLED_STEMS };
           if (stems && !stems.ok) return { ok: false, error: stems.error, remediation: remediationFor(stems.errorCode, stems.error, stems.retryable) };
-          const s = await cueCoreArrangement(t.arrangementId);
+          const s = await loadedCoreArrangement(t.arrangementId, signal);
+          if (signal.aborted) return { ok: false, error: CANCELLED_STEMS };
           if (!s.ok) return { ok: false, error: s.error, remediation: remediationFor(s.errorCode, s.error, s.retryable) };
           const need = layersNeedingStems(s.data);
           if (!renderStale && need.length > 0) {

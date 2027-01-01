@@ -49,7 +49,7 @@ test.describe('The words of a song', () => {
 
     await page.getByTestId(`lyrics-lock-${verse}-0`).click();
     await is(['Listen', 'The rain is over', 'The road is dry', 'I am going home'], [0, 2], 'a second lock');
-    await page.keyboard.press('Meta+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await is(['Listen', 'The rain is over', 'The road is dry', 'I am going home'], [2], 'Undo takes the second lock back');
     await page.getByTestId('lyrics-undo').click();
     await is(['The rain is over', 'The road is dry', 'I am going home'], [1], 'then the new line');

@@ -5,6 +5,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong, listenToBars, type Song } from './arranged';
 import { isolated } from './isolated-profile';
+import { engineFolder } from './this-computer';
 import { panel, tone, tool, type Studio } from './tones';
 
 /** What is played changes while the arranger is open and the song runs: it is heard at the next pass, and the song does not stop. */
@@ -120,7 +121,7 @@ test.describe('The open arranger in a disposable desktop profile', () => {
   test('Stop, leaving the arranger or closing the project while an edit renders: nothing plays by itself, and no part of a file stays', async ({ page }, info) => {
     const song = await arrangeSong(page, name => info.outputPath(name), ['A'], 'tool');
     const { path } = await project(page) as unknown as { path: string };
-    const cache = join(path.split('/Music/')[0]!, 'Library/Application Support/sas-core/render-cache-core');
+    const cache = join(engineFolder(), 'render-cache-core');
     const parts = () => readdirSync(cache).filter(name => name.includes('.tmp'));
     const files = () => (readdirSync(path, { recursive: true }) as string[]).map(name => ({ name, at: statSync(join(path, name), { throwIfNoEntry: false }) }))
       .filter(({ at }) => at?.isFile()).map(({ name, at }) => `${name} ${at!.size} ${at!.mtimeMs}`).sort();

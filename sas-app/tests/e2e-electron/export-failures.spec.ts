@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
+import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
+import { WINDOWS } from './this-computer';
 import { allow, readWav, type Studio } from './tones';
 
 /** An export that cannot be finished says why in plain words, and leaves no half file under the name it was given. */
@@ -32,11 +33,13 @@ async function ended(page: Page, started: Answer): Promise<End> {
 const files = (dir: string): string[] => existsSync(dir)
   ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && !entry.parentPath.includes('.fseventsd')).map(entry => entry.name).sort()
   : [];
+/** Takes a folder away. Windows keeps one while a file in it is open; the caller tries again. */
+const take = (dir: string): void => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* it is in use */ } };
 /** No code, path or system word that a musician cannot use. */
 const PLAIN = /^(?!.*(ENOENT|ENOSPC|EACCES|mkdtemp|REPLY_SHAPE|receipt|\d{6,} bytes))/s;
 
 test.describe('Exports that cannot be finished, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(120_000);
 
   test('a taken name, a full disk, a folder that goes away and a cancel leave no half file', async ({ page, electronApp }, info) => {
@@ -50,9 +53,8 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
     const arranged = (dir: string) => ({ outputs: ['mix', 'stems'], path: dir, name: 'x', tail: '0' });
 
     // A disk of one megabyte, made for this test, with room for less than one of the files.
-    const disk = folder('disk'), image = info.outputPath('small');
-    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '1m', '-fs', 'HFS+', '-volname', 'Small', image]);
-    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', disk, `${image}.dmg`]);
+    if (!WINDOWS) { // Windows makes a small disk only for an administrator
+    const disk = folder('disk'), small = smallDisk(disk, info.outputPath('small'), '1m');
     try {
       writeFileSync(join(disk, 'other'), Buffer.alloc(500_000));
       writeFileSync(join(disk, 'x.wav'), 'earlier');
@@ -64,7 +66,8 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
         expect(readFileSync(join(disk, 'x.wav'), 'utf8'), `${tool} leaves the earlier file whole`).toBe('earlier');
       }
     } finally {
-      execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', disk]);
+      small.remove();
+    }
     }
 
     for (const [tool, params] of single) {
@@ -81,8 +84,8 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
       for (let round = 0; round < 12 && gone.status !== 'failed'; round++) {
         const away = folder(`${tool} away ${round}`);
         const started = await call(page, tool, params(away)); // it has made sure of the folder and runs now
-        const taking = setInterval(() => rmSync(away, { recursive: true, force: true }), 1);
-        rmSync(away, { recursive: true, force: true });
+        const taking = setInterval(() => take(away), 1);
+        take(away);
         gone = await ended(page, started).finally(() => clearInterval(taking));
       }
       expect(gone, tool).toMatchObject({ status: 'failed', error: expect.stringMatching(/^The folder for this file is not there any more/) });
@@ -96,7 +99,7 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
       await act(dir, started.result?.changes?.jobId);
       return { dir, end: await ended(page, started) };
     };
-    const lost = await during('song away', dir => rmSync(dir, { recursive: true, force: true }));
+    const lost = await during('song away', async dir => { await expect.poll(() => { take(dir); return existsSync(dir); }).toBe(false); });
     expect(lost.end).toMatchObject({ status: 'failed', error: expect.stringMatching(/^The folder for this export was taken away/) });
     expect(existsSync(lost.dir)).toBe(false);
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { WINDOWS } from './this-computer';
 import { allow, compose, flac, heard, panel, PARTS, pitchOf, play, tone, tool, type Studio } from './tones';
 
 /** An agent with the files of a musician on Desktop: their own sounds as a library, and samples for one project. Heard, or read from the disk. */
@@ -162,8 +163,8 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
     writeFileSync(file, 'Snow\n'); // by someone else
     expect((await tool(page, 'fs_read_file', { path: file })).content).toBe('Snow\n');
     const { matches } = await tool(page, 'fs_search', { rootPath: info.outputPath(), namePattern: '*.txt' }) as { matches: { path: string }[] };
-    expect(matches.map(({ path }) => path.split('/').at(-1))).toEqual(['words.txt']);
-    await tool(page, 'shell_exec', { command: '/bin/cp', args: [file, copy] });
+    expect(matches.map(({ path }) => path.split(/[\\/]/).at(-1))).toEqual(['words.txt']);
+    await tool(page, 'shell_exec', WINDOWS ? { command: process.execPath, args: ['-e', 'fs.copyFileSync(...process.argv.slice(1))', file, copy] } : { command: '/bin/cp', args: [file, copy] });
     expect(existsSync(copy) && readFileSync(copy, 'utf8')).toBe('Snow\n');
   });
 });

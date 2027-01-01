@@ -6,6 +6,7 @@ import { arrangeSong } from './arranged';
 import { engine, enginePid } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
+import { end, hold } from './this-computer';
 import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEngine, tool } from './tones';
 
 /** The audio engine ends by itself while it works: what is heard, what the musician reads, what is on disk, and how soon it goes on. */
@@ -25,7 +26,7 @@ const said = (page: Page): Promise<string[]> => page.evaluate(() => (window as u
 async function endEngine(page: Page): Promise<{ engineMs: number; songMs: number }> {
   const pid = enginePid(), from = Date.now();
   expect(pid).toBeGreaterThan(1);
-  process.kill(pid, 'SIGKILL');
+  end(pid);
   await expect.poll(() => { const other = enginePid(); return other > 1 && other !== pid; }, { timeout: 30_000, intervals: [50] }).toBe(true);
   const engineMs = Date.now() - from;
   await expect.poll(async () => (await said(page)).some(words => words.includes('Press Play to continue.')), { timeout: 30_000, intervals: [50] }).toBe(true);
@@ -67,7 +68,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     let ended = 0, last = 0;
     while (ended < 8 && !(await gaveUp())) {
       const pid = enginePid();
-      if (pid > 1 && pid !== last && (ended === 0 || (await back()) >= ended)) { process.kill(last = pid, 'SIGKILL'); ended++; }
+      if (pid > 1 && pid !== last && (ended === 0 || (await back()) >= ended)) { end(last = pid); ended++; }
       await page.waitForTimeout(100);
       if (ended >= 4) await page.waitForTimeout(1_000);
     }
@@ -89,7 +90,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await page.getByTestId('arrangement-export').click();
     const files = () => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
     await page.getByTestId('export-destination').fill(folder);
-    process.kill(enginePid(), 'SIGSTOP');
+    hold(enginePid());
     await page.getByTestId('export-start').click();
     await expect(page.getByTestId('export-running')).toBeVisible();
     await page.waitForTimeout(600);
@@ -151,13 +152,13 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await tool(page, 'scene_set_bars', { sceneId, barLength: 32 });
     const filePath = info.outputPath('songs/Scene.wav');
     await electronApp.evaluate(({ dialog }, [path]) => {
-      (process.getBuiltinModule('node:fs') as typeof import('node:fs')).mkdirSync(path!.replace(/\/[^/]*$/, ''), { recursive: true });
+      (process.getBuiltinModule('node:fs') as typeof import('node:fs')).mkdirSync(path!.replace(/[\\/][^\\/]*$/, ''), { recursive: true });
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path! })) as typeof dialog.showSaveDialog;
     }, [filePath]);
     await openPanel(page, 'scenes');
     await listen(page);
     const button = page.locator(`[data-testid$="-export-audio-btn-${sceneId}"]`);
-    process.kill(enginePid(), 'SIGSTOP'); // a render takes less than a moment: this one is asked for and never made
+    hold(enginePid()); // a render takes less than a moment: this one is asked for and never made
     await button.click();
     await page.waitForTimeout(600);
     const took = await endEngine(page);
@@ -191,7 +192,7 @@ test.describe('The plug-in host ends while a knob is turned, in a disposable des
     await tool(page, 'fx_set_param', { track: 'Lead', pluginIndex: 0, paramIndex: knob.index, value: turned });
     for (let times = 0; times < 2; times++) {
       const { pid } = await engine('plugin.getHostState');
-      process.kill(pid, 'SIGKILL');
+      end(pid);
       await expect.poll(async () => { const state = await engine('plugin.getHostState'); return state.state === 'up' && state.pid !== pid; }, { timeout: 20_000, intervals: [20] }).toBe(true);
     }
     // Lost or not, the page and the tool say what is true.

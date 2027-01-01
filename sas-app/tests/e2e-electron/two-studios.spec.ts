@@ -25,12 +25,14 @@ test.describe('A second Studio on one computer, in disposable desktop profiles',
 
     // Beside the first one's home: the engine's socket below it has room for about 100 characters.
     const home = join(process.env.HOME!, '../two');
-    for (const folder of ['tmp', 'data']) mkdirSync(join(home, folder), { recursive: true });
+    for (const folder of ['tmp', 'data', 'run']) mkdirSync(join(home, folder), { recursive: true, mode: 0o700 });
     const second = await electron.launch({
       args: [join(__dirname, '../../dist/main/index.js')],
       env: {
         ...process.env as Record<string, string>, NODE_ENV: 'production', ELECTRON_DISABLE_SINGLE_INSTANCE: 'true',
         HOME: home, CFFIXED_USER_HOME: home, TMPDIR: join(home, 'tmp'), ELECTRON_USER_DATA_PATH: join(home, 'data'),
+        // Linux keeps an app's folders where these say, whatever HOME is.
+        ...process.platform === 'linux' && Object.fromEntries([['CONFIG_HOME', 'config'], ['CACHE_HOME', 'cache'], ['DATA_HOME', 'data'], ['STATE_HOME', 'state'], ['RUNTIME_DIR', 'run']].map(([name, folder]) => [`XDG_${name}`, join(home, folder!)])),
         SAS_API_PORT: String(Number(process.env.SAS_API_PORT) + 40), SAS_AUDIO_ENGINE_PORT: String(Number(process.env.SAS_AUDIO_ENGINE_PORT) + 40),
       },
     });
