@@ -55,7 +55,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git@github.com:shiehn/sas-chat-plugin.git"
+    "url": "git+https://github.com/signalsandsorcery/studio.git",
+    "directory": "sas-chat-plugin"
   },
   "author": "Signals & Sorcery",
   "license": "MIT",
