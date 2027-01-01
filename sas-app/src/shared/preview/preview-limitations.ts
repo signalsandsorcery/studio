@@ -74,7 +74,7 @@ export const RECORDING_WINDOWS_SUBTITLE = 'coming in a later build';
 
 /** D-878: what the recording controls that are still off say while recording itself is on. */
 export const RECORDING_EXTRAS_MESSAGE =
-  'This recording control is not available yet: input gain, auto-set input gain and latency calibration are coming in a later update. Recording itself works.';
+  'This recording control is not available yet: input gain and auto-set input gain are coming in a later update. Recording itself works.';
 
 /** D-878: what a recording surface says while recording is on but no project is open. */
 export const RECORDING_NO_PROJECT_MESSAGE = 'Open a project to record: recording works in an open project.';
@@ -150,8 +150,8 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     now: {
       title: 'Some recording features',
       text:
-        'Recording works on macOS and Linux, and is coming to Windows in a later build. Input gain, auto-set input ' +
-        'gain and latency calibration are not available yet.',
+        'Recording works on macOS and Linux, and is coming to Windows in a later build. Input gain and auto-set ' +
+        'input gain are not available yet.',
     },
     decision: 'D-714',
     inApp: true,
