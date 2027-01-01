@@ -256,6 +256,17 @@ async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** To make, copy or name a song in the account. A window waits for it with Cancel switched off, so the wait has an end. */
+async function askForSong(path: string, method: 'POST' | 'PATCH', title: string): Promise<StudioProjectDetail> {
+  const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(SONG_ANSWER_MS) : undefined;
+  try {
+    return await studioFetch<StudioProjectDetail>(path, { method, body: jsonToSend({ title }), ...(signal && { signal }) });
+  } catch (error) {
+    throw signal?.aborted ? Error('The service did not answer. Try again.') : error;
+  }
+}
+const SONG_ANSWER_MS = 15_000;
+
 interface StudioProjectMeta {
   id: string;
   user_id?: string;
@@ -2605,10 +2616,7 @@ function createBrowserElectronAPI() {
     }
     const targetTitle = cutText((desiredTitle ?? existingRec.name ?? 'Untitled Studio Project').trim(), 200) || 'Untitled Studio Project';
     try {
-      const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
-        method: 'POST',
-        body: jsonToSend({ title: targetTitle }),
-      });
+      const created = await askForSong('/v1/studio/projects', 'POST', targetTitle);
       const meta = created?.meta;
       const newId = meta?.id ?? created?.projectId ?? created?.id;
       if (!newId) throw Error('Missing project ID from server');
@@ -3018,10 +3026,7 @@ function createBrowserElectronAPI() {
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
           try {
-            const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
-              method: 'POST',
-              body: jsonToSend({ title: name }),
-            });
+            const created = await askForSong('/v1/studio/projects', 'POST', name);
             const meta = created?.meta;
             const id = meta?.id ?? created?.projectId ?? created?.id;
             if (!id) throw Error('Missing project ID from server');
@@ -3245,10 +3250,7 @@ function createBrowserElectronAPI() {
         // Signed-in SaaS Save As: create a real cloud project copy (no ZIP download).
         if (hdr.Authorization) {
           try {
-            const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
-              method: 'POST',
-              body: jsonToSend({ title: projectName }),
-            });
+            const created = await askForSong('/v1/studio/projects', 'POST', projectName);
             const meta = created?.meta;
             const newId = meta?.id ?? created?.projectId ?? created?.id;
             if (!newId) throw Error('Missing project ID from server');
@@ -3368,10 +3370,7 @@ function createBrowserElectronAPI() {
         const hdr = await getAuthHeader();
         if (hdr.Authorization && !isLocalOnlyProject(projectId)) {
           try {
-            await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(projectId)}`, {
-              method: 'PATCH',
-              body: jsonToSend({ title: trimmed }),
-            });
+            await askForSong(`/v1/studio/projects/${encodeURIComponent(projectId)}`, 'PATCH', trimmed);
           } catch (err) {
             if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
               const rehomed = await rehomeCloudProjectForCurrentUser(projectId, hdr, trimmed);
