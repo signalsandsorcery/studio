@@ -19,6 +19,12 @@ jest.mock('../../services/project-archive', () => ({ openProjectArchive: (file: 
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
+const mockCopyHere = jest.fn();
+jest.mock('../../services/cloud-project', () => ({
+  copyProjectHereAndOpen: (...a: unknown[]) => mockCopyHere(...a), cloudProjectFacts: async () => ({ savedAt: null, localCopies: mockLocalCopies() }),
+}));
+const mockLocalCopies = jest.fn();
+
 const mockCore = { value: null as null | { id: string; path: string; name: string; mode: string; readOnlyWhy: string | null; notices?: { kind: string }[] } };
 jest.mock('../../services/core-project-state', () => ({ getCurrentCoreProject: () => mockCore.value }));
 
@@ -161,6 +167,23 @@ describe('project_open: the core fork', () => {
     const r = await project_open.handler({ path: path.join(pkg, 'project.json') });
     expect(r.success).toBe(true);
     expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false, discardUnsaved: false });
+  });
+
+  it('a project in a cloud folder is refused with the way on; copyToLocal copies it and opens the copy', async () => {
+    const refusal = { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: 'This project is in a cloud-synced folder.' };
+    mockSwitch.mockResolvedValueOnce(refusal);
+    mockLocalCopies.mockReturnValueOnce([{ path: '/m/Mine.sasproject', savedAt: null }]);
+    const r = await project_open.handler({ path: pkg });
+    expect(r).toMatchObject({ success: false, error: 'project_cloud_synced', changes: { localCopies: [{ path: '/m/Mine.sasproject' }] } });
+    expect(r.message).toContain('open /m/Mine.sasproject to go on with it');
+    expect(r.message).toContain('copyToLocal: true');
+    expect(mockCopyHere).not.toHaveBeenCalled();
+    mockSwitch.mockResolvedValueOnce(refusal);
+    mockCopyHere.mockResolvedValueOnce({ success: true, projectId: 'core:/m/New.sasproject', projectPath: '/m/New.sasproject' });
+    expect(await project_open.handler({ path: pkg, copyToLocal: true })).toMatchObject({ success: true, changes: { outcome: 'copied', projectId: 'core:/m/New.sasproject', path: '/m/New.sasproject' } });
+    mockCopyHere.mockClear();
+    expect(await project_open.handler({ path: pkg, copyToLocal: true })).toMatchObject({ success: true, changes: { outcome: 'switched' } });
+    expect(mockCopyHere).not.toHaveBeenCalled();
   });
 
   it('a failed core open answers its error; nothing imported', async () => {

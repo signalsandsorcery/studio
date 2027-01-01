@@ -11,6 +11,10 @@ describe('ProjectLoadingOverlay', () => {
     cleanup();
     render(<ProjectLoadingOverlay visible={true} saving />);
     expect(screen.getByText(/^Saving the project in its new place\./)).toBeTruthy();
+    cleanup();
+    render(<ProjectLoadingOverlay visible={true} saving here progress={{ doneBytes: 1e6, totalBytes: 4e6 }} />);
+    expect(screen.getByText(/^Copying the project to this computer\./)).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Copying' })).toBeTruthy();
   });
 
   it('does not render when visible is false', () => {

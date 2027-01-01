@@ -1406,7 +1406,13 @@ app.whenReady().then(() => startupBoundary.run(async () => {
                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:loadingState', { loading });
               },
             };
-            if (!isProjectArchivePath(packagePath)) return switchToProjectById(coreProjectId(packagePath), hooks);
+            if (!isProjectArchivePath(packagePath)) {
+              if (!mainWindow || mainWindow.isDestroyed()) return switchToProjectById(coreProjectId(packagePath), hooks);
+              const { openForPerson } = await import('./services/cloud-project');
+              return openForPerson(mainWindow, packagePath, hooks, (state) => {
+                if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:loadingState', state);
+              });
+            }
             const { openProjectArchive } = await import('./services/project-archive');
             const opened = await openProjectArchive(packagePath, hooks);
             if (opened.success && opened.warnings.length > 0) toast.warning('Opened as a new project', opened.warnings.join('\n'), 20_000);
