@@ -174,6 +174,13 @@ test.describe('Second thoughts, by hand, in a disposable desktop profile', () =>
       await page.getByTestId('new-project-cancel-button').click();
       await expect(page.getByTestId('new-project-cancel-button')).toHaveCount(0);
       expect((await project(page)).id, 'the project stays').toBe(open);
+      // With none open there is the list, and a new one can be begun and left there too.
+      await tool(page, 'project_close', {});
+      await page.getByTestId('project-selector-new-btn').click();
+      await page.getByTestId('project-selector-new-name-input').fill('Not this one');
+      await page.getByTestId('project-selector-new-back').click();
+      await expect(page.getByTestId('project-selector-new-form')).toHaveCount(0);
+      await expect(page.getByTestId('project-selector-new-btn')).toBeVisible();
     } finally {
       await service.close();
     }

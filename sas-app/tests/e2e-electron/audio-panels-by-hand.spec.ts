@@ -73,6 +73,16 @@ test.describe('Each audio panel by hand, in a disposable desktop profile', () =>
       await panel.getByTestId('fx-button').click();
       await expect(panel.getByTestId('fx-drawer')).toHaveCount(0);
 
+      // Its beat one is put later, and back.
+      const align = panel.getByTestId('offset-scrubber-track');
+      await align.scrollIntoViewIfNeeded();
+      const beats = (await align.boundingBox())!;
+      await page.mouse.click(beats.x + beats.width * 0.75, beats.y + beats.height / 2);
+      await expect(align).not.toHaveAttribute('aria-valuenow', '0');
+      await panel.getByTestId('offset-scrubber-reset').click();
+      await expect(align).toHaveAttribute('aria-valuenow', '0');
+      await expect(panel.getByTestId('offset-scrubber-reset')).toBeDisabled();
+
       // Trim: the window is dragged to a later place of the recording, and committed.
       await panel.getByTestId('trim-edit-button').click();
       const readout = panel.getByTestId('trim-editor-readout');

@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { openPanel, apiReady } from '../flows/studio-page';
 import { accountService } from './account-service';
 import { expect, test } from './fixtures/electron-fixture';
@@ -94,6 +95,12 @@ test.describe('The form of a sung layer, by hand, in a disposable desktop profil
       await expect(at('lyric-context-body')).toContainText('My notebook');
       await panel.locator('[data-testid^="text2voice-lyric-remove-"]').click();
       await expect(at('lyric-context-body')).not.toContainText('My notebook');
+      writeFileSync(info.outputPath('Harbour.txt'), 'The harbour sleeps.');
+      await electronApp.evaluate(({ dialog }, picked) => {
+        dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
+      }, info.outputPath('Harbour.txt'));
+      await at('lyric-choose-file').click();
+      await expect(at('lyric-context-body')).toContainText('Harbour');
       await at('voice-manager-toggle').click();
       await expect(panel.locator('[data-testid^="text2voice-install-"]').first(), 'offered, not loaded').toBeVisible();
       await at('voice-manager-toggle').click();
