@@ -13,7 +13,7 @@ type Web = { electronAPI: { projectBinding: {
   }): Saved;
 } } };
 
-test('musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', async ({ page }) => {
+test('musical-context: a tempo, key, chords and genre set through the page API are what the Chords section shows; a track locks the key @web', async ({ page }) => {
   const web = await openNewProject(page, 'Context');
   await exerciseMusicalContext(page, {
     setContext: async ({ bpm, key, chords, genre }) => {

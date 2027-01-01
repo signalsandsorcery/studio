@@ -19,7 +19,7 @@ interface SceneTabProps {
   onSelectScene?: () => void;
   /** Whether the active scene has a generated contract */
   hasContract?: boolean;
-  /** Callback when "GENERATE A CONTRACT" CTA is clicked (source variant only) */
+  /** Callback when "FIRST, CREATE A CHORD PROGRESSION" CTA is clicked (source variant only) */
   onGenerateContract?: () => void;
   /** Short musical context summary (e.g., "D min · 85 BPM") shown after scene name */
   contractSummary?: string;
@@ -109,7 +109,7 @@ export const SceneTab: React.FC<SceneTabProps> = ({
           }}
         >
           <span className="text-[10px] uppercase tracking-wider animate-cta-pulse">
-            GENERATE A CONTRACT
+            FIRST, CREATE A CHORD PROGRESSION
           </span>
           {sceneGlyph && (
             <LabSceneGlyphDock

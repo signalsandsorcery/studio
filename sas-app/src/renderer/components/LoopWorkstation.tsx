@@ -416,7 +416,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Transition-as-scene (Migration 073): Create Transition modal visibility.
   const [isTransitionModalOpen, setIsTransitionModalOpen] = useState(false);
   const sceneEditOwner = useRef<object>({});
-  /** The scene the Add Scene control is making active right now (its switch opens the Contract section). */
+  /** The scene the Add Scene control is making active right now (its switch opens the Chords section). */
   const addedSceneId = useRef<string | null>(null);
   React.useLayoutEffect(() => {
     setIsTransitionModalOpen(false);
@@ -2470,7 +2470,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           });
         }
 
-        // Auto-open Contract panel for new project's default scene (no contract yet)
+        // Auto-open Chords panel for new project's default scene (no contract yet)
         const cp = scene.chord_progression;
         const sceneHasContract = !!(scene.genre || scene.contract_prompt) && !!(cp?.chords?.length);
         if (!sceneHasContract) {
@@ -2796,12 +2796,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (sceneEditOwner.current !== owner) return;
 
         // While the deck plays, making the new scene active would switch what is heard: it is listed and nothing
-        // else changes. (The Contract section stays as it is too: its input belongs to the active scene.)
+        // else changes. (The Chords section stays as it is too: its input belongs to the active scene.)
         if (!createdScene?.id || (deckId ? deckContextRef.current.getDeck(deckId)?.isPlaying : isPlaying)) return;
 
         // Stopped: the new scene becomes the active one the way a click on it does. Setting only the deck's scene
         // did not last: the project's active scene stayed, the deck followed it back, and the Contract input
-        // then wrote to the previous scene. The switch opens the Contract section when it has finished (a
+        // then wrote to the previous scene. The switch opens the Chords section when it has finished (a
         // scene without a contract), so the section never opens onto a scene the switch did not reach.
         addedSceneId.current = createdScene.id;
         try {
@@ -3046,7 +3046,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             wasPending: isPlaying
           });
         }
-        // Auto-open Contract panel if the newly selected scene has no contract yet.
+        // Auto-open Chords panel if the newly selected scene has no contract yet.
         // This guides the user to describe a mood before adding tracks.
         // (A scene Add Scene has just made is not in this render's project yet, and has no contract.)
         const switchedScene = project?.scenes?.find(s => s.id === sceneId);
@@ -3923,8 +3923,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (fillMode === 'locked') {
       if (window.toast) {
         window.toast.warning(
-          'Contract Locked',
-          'Delete all tracks in this scene to change the contract',
+          'Chords Locked',
+          'Delete all tracks in this scene to change the chords',
           5000
         );
       }
@@ -3999,7 +3999,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const askedMeter = result.effectiveTimeSignature ?? sceneMeter;
         if (askedBars !== sceneBars || askedMeter !== sceneMeter) {
           window.toast?.warning(
-            'Contract Locked',
+            'Chords Locked',
             `The description asks for ${askedBars} bars in ${askedMeter}; this scene's tracks keep it at ${sceneBars} bars in ${sceneMeter}. Nothing was changed.`,
             6000
           );
@@ -4101,7 +4101,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (parameters.bpm !== currentTempo && window.toast) {
           window.toast.info(
             'BPM Locked',
-            `Contract suggested ${parameters.bpm} BPM but using ${currentTempo} BPM (set by another scene). All scenes share one tempo.`
+            `The description suggested ${parameters.bpm} BPM but using ${currentTempo} BPM (set by another scene). All scenes share one tempo.`
           );
         }
       } else {
@@ -4120,7 +4120,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           if (parameters.bpm !== project?.tempo && window.toast) {
             window.toast.info(
               'BPM Locked',
-              `Contract suggested ${parameters.bpm} BPM but keeping ${project?.tempo ?? 'current'} BPM. All scenes share one tempo — delete other scenes to change it.`
+              `The description suggested ${parameters.bpm} BPM but keeping ${project?.tempo ?? 'current'} BPM. All scenes share one tempo — delete other scenes to change it.`
             );
           }
         } else if (project && parameters.bpm !== project.tempo) {
@@ -4173,9 +4173,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (written.outcome === 'refused') {
         console.warn('[LoopWorkstation] Contract not saved:', written.error, { undone: written.undone });
         const message = written.undone
-          ? `The contract was not saved and the scene is as it was. ${written.error}`
-          : `The contract description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
-        window.toast?.error('Contract Not Saved', message);
+          ? `The chords were not saved and the scene is as it was. ${written.error}`
+          : `The description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
+        window.toast?.error('Chords Not Saved', message);
         showContractFailure(plainError(message));
         return;
       }
@@ -4252,7 +4252,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // Show success toast with generated parameters
       if (window.toast) {
         const displayBpm = bpmIsLocked ? (project?.tempo ?? parameters.bpm) : parameters.bpm;
-        window.toast.success('Contract Generated', describedWords({ parameters, usedDefaults: result.usedDefaults }, {
+        window.toast.success('Chords Generated', describedWords({ parameters, usedDefaults: result.usedDefaults }, {
           bpm: displayBpm,
           ...(effectiveBars !== sceneBars ? { bars: effectiveBars } : {}),
           ...(effectiveMeter !== sceneMeter ? { meter: effectiveMeter } : {}),
@@ -4555,10 +4555,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             }
             className="flex-auto min-h-0 flex flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-28 sm:pb-0"
           >
-          {/* Contract Section (formerly Chords) */}
+          {/* Chords */}
         <AccordionSection
           id="chords"
-          title="Contract"
+          title="Chords"
           isExpanded={isExpanded('chords')}
           onToggle={(id) => toggleSection(id as AccordionSectionId)}
           testId="accordion-section-chords"
@@ -4590,7 +4590,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             <div data-testid="contract-regenerating" className="p-4">
               <SorceryProgressBar
                 isLoading={true}
-                statusText="GENERATING CONTRACT..."
+                statusText="GENERATING CHORDS..."
                 initialProgress={contractProgressByScene.get(contractProgressSceneId!) ?? 0}
                 onProgressChange={(p: number): void => {
                   if (contractProgressSceneId) {
@@ -4606,7 +4606,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               className="flex items-center gap-2 p-2 min-w-0 bg-sas-panel-alt rounded-sm border border-sas-border"
               onClick={() => {
                 if (contractFillMode(getActiveScene(), getActiveSceneTracks().length) === 'locked') {
-                  window.toast?.warning('Contract Locked', 'Delete all tracks in this scene to change the contract');
+                  window.toast?.warning('Chords Locked', 'Delete all tracks in this scene to change the chords');
                 }
               }}
             >
@@ -4634,7 +4634,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   }
                 }}
                 aria-label="Describe your scene"
-                placeholder={contractUnavailable ? `Contract description unavailable (${activeContractView?.status})` : 'Describe your scene (e.g. dark drum & bass, 174 BPM)'}
+                placeholder={contractUnavailable ? `The description is unavailable (${activeContractView?.status})` : 'Describe your scene so we can create a chord progression e.x (Dark hiphop beat in E minor)'}
                 disabled={contractInputLocked || contractUnavailable}
                 data-testid="contract-description-input"
                 className={`scroll-mt-10 scroll-mb-11 flex-1 min-w-0 px-2 py-1.5 sm:py-1 text-base sm:text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none ${
@@ -5128,7 +5128,7 @@ const BulkAddButton: React.FC<BulkAddButtonProps> = ({ onClick, isDisabled, disa
         ? 'text-sas-muted/50 border-sas-border/50 cursor-not-allowed'
         : 'text-sas-muted hover:text-sas-accent border-sas-border hover:border-sas-accent'
     }`}
-    title={disabledReason || 'Generate a full arrangement from your contract'}
+    title={disabledReason || 'Generate a full arrangement from your chords'}
   >
     Compose
   </button>

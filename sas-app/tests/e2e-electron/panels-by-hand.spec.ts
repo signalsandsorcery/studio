@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { unzip } from '../flows/midi-files';
 import { pull } from '../flows/mixer';
@@ -7,7 +6,7 @@ import { apiReady, openPanel } from '../flows/studio-page';
 import { accountService } from './account-service';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, compose, master, play, silent, tone, tool, type Studio } from './tones';
+import { allow, compose, master, ownLibrary, play, silent, type Studio, tool } from './tones';
 
 /**
  * Every panel that makes a part from a description, by hand: an empty one gets its first layer, a description and a
@@ -45,15 +44,6 @@ const PANELS: Panel[] = [
   { section: 'instruments', add: 'add-instrument-track-button', label: 'Instrument', voices: 1, prompt: byId('sdk-prompt-input'), generate: byId('sdk-generate-button'), choices: {}, copy: 'Instrument 1-copy', library: 'instruments', dice: ['sdk-shuffle-button'], files: false },
   { section: 'text2voice', first: '+ New Text2Voice Layer', add: 'add-text2voice-track-button', label: 'Voice', voices: 3, prompt: byId('text2voice-text'), generate: byId('text2voice-generate'), choices: { 'text2voice-voice-count': '3' }, group: { mute: 'Mute group', solo: 'Solo group', remove: 'Delete reading' }, dice: [], files: false },
 ];
-
-/** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
-async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
-  const role = kind === 'drums' ? 'Kicks' : 'Keys';
-  mkdirSync(join(folder, role), { recursive: true });
-  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz, 0.1, 1));
-  const { scanId, groups } = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as unknown as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
-  await tool(page, 'user_sample_import', { scanId, packName: `Own ${kind}`, folderRoles: Object.fromEntries(groups.map((group) => [group.sourceFolder, group.suggestedRole])) });
-}
 
 /** The loudest moment of some seconds, a whole turn of the scene by default: a voice of a layer may rest for bars. */
 const loud = async (page: Page, seconds = 8): Promise<number> => {

@@ -46,7 +46,7 @@ export async function exerciseTransportTools(page: Page, host: TransportHost) {
 
 /**
  * Add Scene while the deck plays: the scene is listed, and what is heard does not change (the playing scene stays the
- * active one and the Contract section stays as it was). Start from a new project with one empty scene.
+ * active one and the Chords section stays as it was). Start from a new project with one empty scene.
  */
 export async function exerciseAddSceneWhilePlaying(page: Page, host: TransportHost) {
   const scenes = page.locator('[data-testid$="-scene"][data-scene-id]');
@@ -73,7 +73,7 @@ export async function exerciseAddSceneWhilePlaying(page: Page, host: TransportHo
   await expect(activeScene, 'the first scene is still the one marked playing').toHaveAttribute('data-scene-id', first);
   await expect(activeScene).toHaveAttribute('data-playing', 'true');
   expect((await project(page)).active_scene_id, 'the document\u2019s active scene is the playing one').toBe(first);
-  expect(await contract.getAttribute('aria-expanded'), 'the Contract section is as it was').toBe(contractOpen);
+  expect(await contract.getAttribute('aria-expanded'), 'the Chords section is as it was').toBe(contractOpen);
   await host.stop();
   await expect.poll(() => host.playing(), 'the engine stops').toBe(false);
 }

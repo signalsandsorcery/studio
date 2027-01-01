@@ -478,7 +478,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           onClick={() => onOpenContract?.()}
           className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -555,7 +555,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
     <div data-testid={`${identity.familyKey}-section`} className="relative p-2 space-y-2">
       {contractView === 'notice' && (
         <div data-testid={`no-contract-notice-${identity.familyKey}`} className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}
@@ -604,8 +604,8 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           host={host}
           open={importOpen}
           onClose={() => setImportOpen(false)}
-          onImported={(handle) => {
-            void handleImportedTrack(handle);
+          onImported={(handle, edit) => {
+            void handleImportedTrack(handle, edit);
           }}
           onPortTrack={host.readImportableTrackMidi ? handlePortTrack : undefined}
           testIdPrefix={`${identity.familyKey}-import`}

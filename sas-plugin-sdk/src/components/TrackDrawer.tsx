@@ -552,7 +552,7 @@ export function TrackDrawer({
             data-testid="sdk-drawer-import-sound"
             onClick={onImportSound}
             className="w-full px-2 py-1.5 text-[11px] rounded-sm border border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent transition-colors"
-            title="Copy a sound from a track in another scene (ignores contract)"
+            title="Copy a sound from a track in another scene (whatever its chords)"
           >
             ⇪ {importSoundLabel ?? 'Import Sound'}
           </button>

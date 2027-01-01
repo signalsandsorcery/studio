@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { CREATION_WAITS, creationWaits, holdCreation, useCreationWaits, StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
+import { inOneEdit, LoadOrder, CREATION_WAITS, creationWaits, holdCreation, useCreationWaits, StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter, nextFriendlyTrackName } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -181,6 +181,8 @@ interface FillRowState {
     role: string;
     sourceTrackDbId: string;
     muted: boolean;
+    /** Another fill has its turn in this loop, when the host tells turns. */
+    waiting?: boolean;
   }>;
   /** A member lost its source groove track and no same-role replacement exists. */
   orphaned: boolean;
@@ -278,12 +280,12 @@ export function DrumGeneratorPanel({
   // and re-persists it so a scene reopen keeps the restored sound.
   const soundEdits = useSoundEdits();
   const applyDrumSound = useCallback(
-    async (trackId: string, descriptor: unknown): Promise<void> => {
+    async (trackId: string, descriptor: unknown, writer: PluginHost = host): Promise<void> => {
       const samplePath = descriptor as string;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      await soundEdits.run(dbId, () => host.setTrackDrumKit(trackId, { samplePath }));
+      await soundEdits.run(dbId, () => writer.setTrackDrumKit(trackId, { samplePath }));
       if (activeSceneId) {
-        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath)).catch(() => {});
+        soundEdits.run(dbId, () => writer.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath)).catch(() => {});
         // Fills borrowing this track's sound follow it (fire-and-forget —
         // the primary swap never waits on a fill).
         void applyFillSoundFollow(host, activeSceneId, dbId, samplePath);
@@ -292,12 +294,14 @@ export function DrumGeneratorPanel({
     },
     [host, activeSceneId, soundEdits],
   );
-  // Persist the per-track history to project scene-data so it survives reopen.
+  // Persist the per-track history to project scene-data so it survives reopen; with the host of the edit it is part of.
+  const historyWriter = useRef<PluginHost | null>(null);
   const persistSoundHistory = useCallback(
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
+      const writer = historyWriter.current ?? host;
+      soundEdits.run(dbId, () => writer.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
     },
     [host, activeSceneId, soundEdits],
   );
@@ -453,6 +457,7 @@ export function DrumGeneratorPanel({
     }),
   );
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
   /** The rows as they were when the scene went away. The same scene can be back a moment later; another one drops them. */
   const leftRowsRef = useRef<{ sceneId: string; rows: DrumTrackState[] } | null>(null);
   const rowsNowRef = useRef(tracks);
@@ -486,7 +491,8 @@ export function DrumGeneratorPanel({
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
     if (!incremental) setIsLoadingTracks(true);
     const promptShown = promptDrafts.beginLoad();
@@ -521,6 +527,7 @@ export function DrumGeneratorPanel({
             solo: info.soloed,
             volume: info.volume,
             pan: info.pan,
+            ...(typeof info.waiting === 'boolean' ? { waiting: info.waiting } : {}),
             ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
           };
           hasMidi = info.hasMidi;
@@ -590,6 +597,7 @@ export function DrumGeneratorPanel({
         });
       }
       if (isStale()) return;
+      load.shows();
       // Carry forward the in-memory piano-roll edit buffer (editNotes/Bars/Bpm)
       // for tracks that still exist, matched by stable DB UUID. loadTracks
       // rebuilds every track with editNotes:[], but editLoadStartedRef is a
@@ -636,6 +644,7 @@ export function DrumGeneratorPanel({
             role: m.meta.role,
             sourceTrackDbId,
             muted: ts.runtimeState.muted,
+            waiting: ts.runtimeState.waiting,
           });
         }
         if (members.length > 0) {
@@ -694,7 +703,7 @@ export function DrumGeneratorPanel({
       }
       // Group crossfade members (normal tracks linked by a shared groupId in
       // scene-data) into pairs; the render layer excludes their standalone rows.
-      if (tracksLoadedForSceneRef.current === sceneAtStart) {
+      if (!isStale()) {
         setCrossfadePairsMeta(parseCrossfadePairs(sceneData));
         setFadesMeta(parseFades(sceneData));
         // The host routes a panel's tracks into its scene bus only inside a
@@ -710,7 +719,7 @@ export function DrumGeneratorPanel({
       // panel wasn't looking (agent role change / track delete), re-resolve so
       // suppressed hits restore and sampler openEnded flags follow the current
       // roles. Scenes without a signature are left completely untouched.
-      if (tracksLoadedForSceneRef.current === sceneAtStart) {
+      if (!isStale()) {
         const storedSig = sceneData[HAT_GROUP_SIG_KEY];
         if (typeof storedSig === 'string' && storedSig.length > 0) {
           const currentSig = computeHatGroupSig(
@@ -1033,38 +1042,39 @@ export function DrumGeneratorPanel({
       if (!isConnected) { host.showToast('warning', 'Systems not connected'); return; }
       if (tracks.length + fillMemberCountRef.current >= MAX_TRACKS) { host.showToast('warning', 'Track limit reached'); return; }
       if (!host.readImportableTrackMidi) return;
-      let handle: PluginTrackHandle | null = null;
+      const created: PluginTrackHandle[] = [];
       try {
-        handle = await host.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
-        if (notes.length > 0) {
-          const mc = await host.getMusicalContext();
-          await host.writeMidiClip(handle.id, {
-            startTime: 0,
-            endTime: panelClipEndSeconds(mc),
-            tempo: mc.bpm,
-            notes,
-          });
-        }
+        const mc = notes.length > 0 ? await host.getMusicalContext() : null;
         // Role-matched kit via the same resolver the generate/shuffle paths use.
         const role = sel.role ?? '';
-        if (role) {
-          try { await host.setTrackRole(handle.id, role); } catch { /* non-fatal */ }
-          const picked = await kitResolver.pick(role);
-          if (picked) {
-            await applyDrumSound(handle.id, picked);
-            soundHistory.record(handle.id, picked, sampleNameForDisplay(picked));
+        const picked = role ? await kitResolver.pick(role) : null;
+        await inOneEdit(host, async (edit) => {
+          const made = await edit.createTrack({ name: nextFriendlyTrackName('Drums', tracks.map((t) => t.handle.name)) });
+          created.push(made);
+          // The rows are not loaded yet: without this the sound would be kept under the engine's id.
+          engineToDbIdRef.current.set(made.id, made.dbId);
+          if (mc) await edit.writeMidiClip(made.id, { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes });
+          if (role) {
+            try { await edit.setTrackRole(made.id, role); } catch { /* non-fatal */ }
           }
-        }
+          if (picked) {
+            await applyDrumSound(made.id, picked, edit);
+            historyWriter.current = edit;
+            soundHistory.record(made.id, picked, sampleNameForDisplay(picked));
+            historyWriter.current = null;
+            await soundEdits.run(made.dbId, async () => undefined); // both are written
+          }
+        });
         host.showToast('success', 'Imported to drums', notes.length ? `${sel.trackName} → drums` : `${sel.trackName} (no MIDI yet)`);
         await loadTracks(true);
       } catch (err: unknown) {
-        if (handle) { try { await host.deleteTrack(handle.id); } catch { /* best effort */ } }
+        for (const { id } of created) { try { await host.deleteTrack(id); } catch { /* best effort */ } }
         host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
       }
     },
-    [host, activeSceneId, isConnected, tracks.length, kitResolver, applyDrumSound, soundHistory, loadTracks],
+    [host, activeSceneId, isConnected, tracks, kitResolver, applyDrumSound, soundHistory, soundEdits, loadTracks],
   );
 
   // Apply the crossfade volume automation: origin fades out, target fades in
@@ -1168,49 +1178,51 @@ export function DrumGeneratorPanel({
           notes,
         };
 
-        // 2. Create the two layer tracks (drum tracks have no synth; sampler below).
-        const top = await runHost.createTrack({ name: `drum-${Date.now()}-xf-o` });
-        created.push(top);
-        const bottom = await runHost.createTrack({ name: `drum-${Date.now()}-xf-t` });
-        created.push(bottom);
-        if (role) {
-          await host.setTrackRole(top.id, role).catch(() => {});
-          await host.setTrackRole(bottom.id, role).catch(() => {});
-        }
+        await inOneEdit(host, async (edit) => {
+          // 2. Create the two layer tracks (drum tracks have no synth; sampler below).
+          const top = await edit.createTrack({ name: `drum-${Date.now()}-xf-o` });
+          created.push(top);
+          const bottom = await edit.createTrack({ name: `drum-${Date.now()}-xf-t` });
+          created.push(bottom);
+          if (role) {
+            await edit.setTrackRole(top.id, role).catch(() => {});
+            await edit.setTrackRole(bottom.id, role).catch(() => {});
+          }
 
-        // 3. SAME MIDI on both layers.
-        await runHost.writeMidiClip(top.id, clip);
-        await runHost.writeMidiClip(bottom.id, clip);
+          // 3. SAME MIDI on both layers.
+          await edit.writeMidiClip(top.id, clip);
+          await edit.writeMidiClip(bottom.id, clip);
 
-        // 4. Copy each source kit sample onto its layer (exact sound; persist by
-        // the NEW track's dbId — engineToDbIdRef isn't populated until reload).
-        const copyDrumSound = async (newTrack: PluginTrackHandle, sourceDbId: string): Promise<string> => {
-          if (!host.getTrackSound) return 'default';
-          const snap = await host.getTrackSound(sourceDbId);
-          if (!snap || snap.kind !== 'sample') return 'default';
-          await host.setTrackDrumKit(newTrack.id, { samplePath: snap.samplePath });
-          await host.setSceneData(scene, `track:${newTrack.dbId}:samplePath`, snap.samplePath).catch(() => {});
-          return snap.label;
-        };
-        const originLabel = await copyDrumSound(top, origin.dbId);
-        const targetLabel = await copyDrumSound(bottom, target.dbId);
+          // 4. Copy each source kit sample onto its layer (exact sound; persist by
+          // the NEW track's dbId — engineToDbIdRef isn't populated until reload).
+          const copyDrumSound = async (newTrack: PluginTrackHandle, sourceDbId: string): Promise<string> => {
+            if (!edit.getTrackSound) return 'default';
+            const snap = await edit.getTrackSound(sourceDbId);
+            if (!snap || snap.kind !== 'sample') return 'default';
+            await edit.setTrackDrumKit(newTrack.id, { samplePath: snap.samplePath });
+            await edit.setSceneData(scene, `track:${newTrack.dbId}:samplePath`, snap.samplePath).catch(() => {});
+            return snap.label;
+          };
+          const originLabel = await copyDrumSound(top, origin.dbId);
+          const targetLabel = await copyDrumSound(bottom, target.dbId);
 
-        // 5. Crossfade volume automation (origin fades out, target fades in
-        // across the loop; equal-power, crossover at the centered slider).
-        await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, panelMeter(mc));
+          // 5. Crossfade volume automation (origin fades out, target fades in
+          // across the loop; equal-power, crossover at the centered slider).
+          await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, panelMeter(mc), edit);
 
-        // 6. Persist the pairing.
-        const groupId = top.dbId;
-        const originMeta: CrossfadeMeta = {
-          groupId, slot: 'origin', partnerDbId: bottom.dbId, sourceTrackDbId: origin.dbId,
-          sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originLabel, sliderPos: 0.5,
-        };
-        const targetMeta: CrossfadeMeta = {
-          groupId, slot: 'target', partnerDbId: top.dbId, sourceTrackDbId: target.dbId,
-          sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetLabel, sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
-        await host.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+          // 6. Persist the pairing.
+          const groupId = top.dbId;
+          const originMeta: CrossfadeMeta = {
+            groupId, slot: 'origin', partnerDbId: bottom.dbId, sourceTrackDbId: origin.dbId,
+            sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originLabel, sliderPos: 0.5,
+          };
+          const targetMeta: CrossfadeMeta = {
+            groupId, slot: 'target', partnerDbId: top.dbId, sourceTrackDbId: target.dbId,
+            sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetLabel, sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
+          await edit.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+        }, runHost);
 
         await loadTracks(true);
         host.showToast('success', 'Crossfade created', `${origin.name} → ${target.name}`);
@@ -1280,40 +1292,42 @@ export function DrumGeneratorPanel({
         const notes = await host.postProcessMidi(flattened, { quantize: false, removeOverlaps: true });
         const clip: MidiClipData = { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes };
 
-        // 2. Create ONE track (drum tracks have no synth; sampler below).
-        const track = await runHost.createTrack({ name: `drum-${Date.now()}-fade-${direction}` });
-        created.push(track);
-        if (role) await host.setTrackRole(track.id, role).catch(() => {});
+        await inOneEdit(host, async (edit) => {
+          // 2. Create ONE track (drum tracks have no synth; sampler below).
+          const track = await edit.createTrack({ name: `drum-${Date.now()}-fade-${direction}` });
+          created.push(track);
+          if (role) await edit.setTrackRole(track.id, role).catch(() => {});
 
-        // 3. MIDI.
-        await runHost.writeMidiClip(track.id, clip);
+          // 3. MIDI.
+          await edit.writeMidiClip(track.id, clip);
 
-        // 4. Copy the source kit sample (persist by the NEW track's dbId).
-        let soundLabel = 'default';
-        if (host.getTrackSound) {
-          const snap = await host.getTrackSound(selection.dbId);
-          if (snap && snap.kind === 'sample') {
-            await host.setTrackDrumKit(track.id, { samplePath: snap.samplePath });
-            await host.setSceneData(scene, `track:${track.dbId}:samplePath`, snap.samplePath).catch(() => {});
-            soundLabel = snap.label;
+          // 4. Copy the source kit sample (persist by the NEW track's dbId).
+          let soundLabel = 'default';
+          if (edit.getTrackSound) {
+            const snap = await edit.getTrackSound(selection.dbId);
+            if (snap && snap.kind === 'sample') {
+              await edit.setTrackDrumKit(track.id, { samplePath: snap.samplePath });
+              await edit.setSceneData(scene, `track:${track.dbId}:samplePath`, snap.samplePath).catch(() => {});
+              soundLabel = snap.label;
+            }
           }
-        }
 
-        // 5. One-sided volume curve (centered slider).
-        await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, panelMeter(mc));
-        appliedFadeAutomationRef.current.add(track.id);
+          // 5. One-sided volume curve (centered slider).
+          await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, panelMeter(mc), edit);
+          appliedFadeAutomationRef.current.add(track.id);
 
-        // 6. Persist the fade metadata.
-        const meta: FadeMeta = {
-          direction,
-          gesture,
-          sourceTrackDbId: selection.dbId,
-          sourceSceneId,
-          sourceName: selection.name,
-          soundLabel,
-          sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+          // 6. Persist the fade metadata.
+          const meta: FadeMeta = {
+            direction,
+            gesture,
+            sourceTrackDbId: selection.dbId,
+            sourceSceneId,
+            sourceName: selection.name,
+            soundLabel,
+            sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+        }, runHost);
 
         await loadTracks(true);
         host.showToast('success', direction === 'in' ? 'Fade in created' : 'Fade out created', selection.name);
@@ -1687,7 +1701,7 @@ export function DrumGeneratorPanel({
   }, [host, activeSceneId, loadTracks]);
 
   // Fill ● indicators ride the engine's own trackStateChanged push — the
-  // per-loop rotation flips ENGINE mutes without any mutations broadcast
+  // turn of a fill changes without any mutations broadcast
   // (deliberate; see alt-track-playback-service).
   useEffect(() => {
     if (typeof host.onTrackStateChange !== 'function') return;
@@ -1696,10 +1710,10 @@ export function DrumGeneratorPanel({
         let changed = false;
         const next = prev.map(f => {
           const idx = f.members.findIndex(m => m.handle.id === trackId);
-          if (idx === -1 || f.members[idx].muted === state.muted) return f;
+          if (idx === -1 || (f.members[idx].muted === state.muted && f.members[idx].waiting === state.waiting)) return f;
           changed = true;
           const members = [...f.members];
-          members[idx] = { ...members[idx], muted: state.muted };
+          members[idx] = { ...members[idx], muted: state.muted, waiting: state.waiting };
           return { ...f, members };
         });
         return changed ? next : prev;
@@ -2523,7 +2537,7 @@ export function DrumGeneratorPanel({
           onClick={() => onOpenContract?.()}
           className="min-h-[36px] sm:min-h-0 px-4 py-1.5 rounded-md border border-sas-border bg-sas-panel text-sas-text text-xs font-medium hover:border-sas-accent hover:text-sas-accent shadow-sm transition-colors"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -2599,7 +2613,7 @@ export function DrumGeneratorPanel({
     <div data-testid="drum-section" className="p-2 space-y-2">
       {noContract && (
         <div data-testid="no-contract-notice-drum" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}
@@ -2847,7 +2861,7 @@ export function DrumGeneratorPanel({
   );
 
   function renderFillRow(fill: FillRowState): React.ReactElement {
-    const audible = fill.members.some(m => !m.muted);
+    const audible = fill.members.some(m => !m.muted && !m.waiting);
     const promptOpen = fillPromptOpenFor === fill.fillId;
     return (
       <div

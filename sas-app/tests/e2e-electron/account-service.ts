@@ -18,7 +18,7 @@ export interface AccountService {
   refused: string[];
   /** The next transition gets this answer in place of a sound. */
   answerOnce(status: number, json: object): void;
-  /** From now on a transition waits for its answer. The function that comes back lets it go. */
+  /** From now on a transition, and what the model writes, waits for its answer. The function that comes back lets it go. */
   hold(): () => void;
   close(): Promise<void>;
 }
@@ -32,10 +32,12 @@ const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined>
 
 const USAGE = { tier: 'free', tier_display_name: 'Free', daily_used: 200, daily_limit: 100_000, daily_remaining: 99_800, monthly_used: 200, monthly_limit: 1_000_000, monthly_remaining: 999_800 };
 const PROGRESSION = ['i', 'iv', 'VI', 'V7', 'i', 'iv', 'VII', 'V7'];
-/** What the model answers to a description: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. To anything else: eight notes to a bar of four, for any part. */
+/** What the model answers to a description: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. To a drum fill: four strokes in its last bar for the first sound of the kit. To anything else: eight notes to a bar of four, for any part. */
 function modelAnswer(asked: string, turn: number): object {
+  const kit = /role MUST be one of: ([^.,\\]+)/.exec(asked)?.[1];
   const bars = /EXACTLY (\d+) (?:bar-cells|chords)/.exec(asked)?.[1];
-  const content = bars
+  const content = kit ? { name: `Roll ${turn + 1}`, lengthBars: 1, parts: [{ role: kit, notes: [12, 13, 14, 15].map((startBeat) => ({ pitch: 60, startBeat, durationBeats: 1, velocity: 100 })) }] }
+    : bars
     ? { reasoning: 'as described', genre: 'bossa', key: 'Bb minor', bpm: 97, progression: Array.from({ length: Number(bars) }, (_, bar) => PROGRESSION[(bar + turn) % 8]).join(' | ') }
     : { role: 'lead', notes: Array.from({ length: 16 }, (_, i) => ({ pitch: 48 + (i % 4), velocity: 110, startBeat: i, durationBeats: 0.9 })) };
   return { id: `answer-${turn}`, choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(content) }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 },
@@ -72,6 +74,7 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       service.transitions.push({ request, context });
       return { status: 200, json };
     }
+    if (pathname === '/v1/gemini/chat/completions') await held;
     if (pathname === '/v1/gemini/chat/completions') return { status: 200, json: modelAnswer(String(body), turn++) };
     // Arps, pads, ensembles and readings are asked for as a call of a tool.
     if (pathname.endsWith(':streamGenerateContent')) {

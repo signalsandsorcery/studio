@@ -3,7 +3,7 @@
  *
  * A scene can hold a panel's tracks without a contract: an agent's tool added them, or an older or converted project
  * carries them. Those tracks play, so the panel must still list them (mute, solo, level, delete); only generating new
- * ones waits for a contract. The "Generate a Contract" placeholder therefore replaces the panel only when there is
+ * ones waits for a contract. The "First, create a chord progression" placeholder therefore replaces the panel only when there is
  * nothing to list.
  *
  * - `'placeholder'`: no contract and no tracks: the placeholder alone.

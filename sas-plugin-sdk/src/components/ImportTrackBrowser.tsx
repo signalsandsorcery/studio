@@ -45,7 +45,7 @@ export interface ImportTrackBrowserProps {
    */
   mode?: 'track' | 'sound';
   /** Fired after a successful whole-track import with the new track handle. */
-  onImported?: (handle: PluginTrackHandle) => void;
+  onImported?: (handle: PluginTrackHandle, edit: PluginHost) => void;
   /** Sound-mode pick handler — required when `mode='sound'`. */
   onPick?: (sel: ImportTrackBrowserSelection) => void | Promise<void>;
   /**
@@ -161,8 +161,9 @@ export function ImportTrackBrowser({
       if (!track.importable || !host.importTrack) return;
       setImportingTrackId(track.trackId);
       try {
-        const handle = await host.importTrack({ sourceSceneId, sourceTrackId: track.trackId });
-        onImported?.(handle);
+        const edit = host.asOneUndoStep?.() ?? host; // what the panel adds to the copy is one Undo step with it
+        const handle = await edit.importTrack!({ sourceSceneId, sourceTrackId: track.trackId });
+        onImported?.(handle, edit);
         onCommit?.();
       } catch (err: unknown) {
         host.showToast?.('error', err instanceof Error ? err.message : 'Import failed');

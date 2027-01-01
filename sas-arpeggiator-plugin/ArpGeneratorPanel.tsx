@@ -376,7 +376,7 @@ function createArpGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<ArpV
     // Every newborn track is anchored as a voice-group of ONE so the header
     // controls (voices / rate / split) are visible BEFORE the first generation.
     onTrackCreated: async (handle, ctx) => {
-      await stampArpAnchor(host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
+      await stampArpAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
     // The core's generic path wants a system prompt; the real generation goes
     // through generateArp (schema-forced tools call), so this is only a sane

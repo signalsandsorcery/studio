@@ -48,6 +48,7 @@ let mockAnySolo = false;
 let mockRow: { drawerOpen: boolean; onToggleFxDrawer: () => void } | null = null;
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: (props: typeof mockRow) => {
     mockRow = props;
     return <div data-testid="track-row" />;
@@ -599,7 +600,7 @@ describe('no contract', () => {
     const host = makeHost();
     await mount(host, { context: noContract });
     fireEvent.click(screen.getByTestId('add-sample-button'));
-    expect(host.showToast).toHaveBeenCalledWith('info', 'Generate a contract first', expect.any(String));
+    expect(host.showToast).toHaveBeenCalledWith('info', 'First, create a chord progression', expect.any(String));
   });
 
   it('shows the placeholder when the scene has no loops', async () => {

@@ -19,6 +19,7 @@ import { storeSoon, type StoreSoon } from '../store-soon';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type {
   PluginUIProps,
+  PluginHost,
   PluginTrackHandle,
   PluginTrackRuntimeState,
   PluginMidiNote,
@@ -42,6 +43,7 @@ import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
 import { copyTrackFxBestEffort } from './fx-copy';
+import { LoadOrder } from './scene-record';
 import { panelClipEndSeconds, panelQuarterNotesPerBar } from './meter';
 import {
   parseTrackGroups,
@@ -138,7 +140,7 @@ export interface GeneratorPanelCore {
    * reloads. Group families depend on it: the copied group meta still names
    * the SOURCE scene's anchor. @since SDK 2.68.0
    */
-  handleImportedTrack(handle: PluginTrackHandle): Promise<void>;
+  handleImportedTrack(handle: PluginTrackHandle, edit?: PluginHost): Promise<void>;
 
   // Transition machinery
   transition: TransitionOps;
@@ -315,6 +317,7 @@ export function useGeneratorPanelCore({
   // Stale-scene guard: clear on real scene transitions so the gap between
   // scene switch and load completion shows empty, not the prior scene's tracks.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
 
   // "The track set changed" → the shell's panel bus re-read (S-027 S8, gap
   // G1). One channel for the panel's lifetime: stable, so listing it in
@@ -393,7 +396,8 @@ export function useGeneratorPanelCore({
       }
       tracksLoadedForSceneRef.current = sceneAtStart;
 
-      const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+      const load = loads.begin();
+      const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
       // Only show "Loading tracks..." when there are no tracks yet.
       if (!incremental) setIsLoadingTracks(true);
@@ -499,6 +503,7 @@ export function useGeneratorPanelCore({
           );
         }
         if (isStale()) return;
+        load.shows();
         // Carry forward the in-memory piano-roll edit buffer AND the drawer's
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
@@ -702,7 +707,8 @@ export function useGeneratorPanelCore({
     setIsAddingTrack(true);
     const before = document.activeElement;
     try {
-      const handle = await host.createTrack({
+      const edit = host.asOneUndoStep?.() ?? host; // the track and its stamp are one Undo step
+      const handle = await edit.createTrack({
         name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
         ...adapter.createTrackOptions(),
       });
@@ -712,7 +718,7 @@ export function useGeneratorPanelCore({
       // stamped group metas resolve before the user interacts with the row.
       if (adapter.onTrackCreated) {
         try {
-          await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'add' });
+          await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'add', host: edit });
         } catch (err: unknown) {
           console.warn(`[${logTag}] onTrackCreated failed (non-fatal):`, err);
         }
@@ -806,7 +812,7 @@ export function useGeneratorPanelCore({
         // Same stamping hook as Add Track (loadTracks below resolves metas).
         if (adapter.onTrackCreated) {
           try {
-            await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'port' });
+            await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'port', host });
           } catch {
             /* non-fatal — the ported track lands as a plain row */
           }
@@ -842,17 +848,17 @@ export function useGeneratorPanelCore({
   // voice) resolves to an incomplete one. Re-stamping in `onTrackCreated` is
   // what makes the copy a well-formed group of its own.
   const handleImportedTrack = useCallback(
-    async (handle: PluginTrackHandle): Promise<void> => {
+    async (handle: PluginTrackHandle, edit: PluginHost = host): Promise<void> => {
       if (adapter.onTrackCreated && activeSceneId) {
         try {
-          await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'import' });
+          await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'import', host: edit });
         } catch (err: unknown) {
           console.warn(`[${logTag}] onTrackCreated failed (non-fatal):`, err);
         }
       }
       await loadTracks(true);
     },
-    [adapter, activeSceneId, loadTracks, logTag],
+    [host, adapter, activeSceneId, loadTracks, logTag],
   );
 
   // NOTE: handleSoundImportPickFor lives BELOW makeServices — it broadcasts to

@@ -100,13 +100,13 @@ export function createSurgeSoundAdapter(
   host: PluginHost,
   overrides: SurgeSoundAdapterOverrides = {},
 ): PanelSoundAdapter {
-  const apply = async (trackId: string, descriptor: unknown, fromHistory: boolean): Promise<void> => {
+  const apply = async (trackId: string, descriptor: unknown, fromHistory: boolean, writer: PluginHost = host): Promise<void> => {
     const sound = descriptor as SynthSoundDescriptor | null;
     if (typeof sound?.state !== 'string' || sound.state.length === 0) {
       throw new Error('The preset does not contain an instrument state.');
     }
     const { state, stateType, instrumentId } = sound;
-    const inst = await getInstrument(host, trackId);
+    const inst = await getInstrument(writer, trackId);
     if (!inst || (fromHistory && !inst.instrumentId && host.getProjectId?.()?.startsWith('core:'))) {
       throw new Error('The track has no identifiable instrument for this preset.');
     }
@@ -121,8 +121,8 @@ export function createSurgeSoundAdapter(
     }
     // Restore through the setter matching how the sound was captured. Absent
     // stateType ⇒ ValueTree (history recorded before the raw/ValueTree split).
-    if (stateType === 'raw') await host.setRawPluginState(trackId, inst.index, state);
-    else await host.setPluginState(trackId, inst.index, state);
+    if (stateType === 'raw') await writer.setRawPluginState(trackId, inst.index, state);
+    else await writer.setPluginState(trackId, inst.index, state);
   };
   const applySound = (trackId: string, descriptor: unknown): Promise<void> => apply(trackId, descriptor, false);
   return {
@@ -143,17 +143,17 @@ export function createSurgeSoundAdapter(
         },
       };
     },
-    copySnapshot: async (trackId: string, snap: TrackSoundSnapshot) => {
+    copySnapshot: async (trackId: string, snap: TrackSoundSnapshot, writer: PluginHost = host) => {
       if (snap.kind !== 'preset') return 'default';
       // A new track has the host's built-in synth. A sound of another instrument (a saved song's Surge XT) needs that one
       // first: its state means nothing to any other. The same instrument already there is left alone.
-      if (snap.instrument) await host.setTrackInstrument(trackId, snap.instrument.pluginId);
-      await applySound(trackId, { state: snap.state, stateType: snap.stateType });
+      if (snap.instrument) await writer.setTrackInstrument(trackId, snap.instrument.pluginId);
+      await apply(trackId, { state: snap.state, stateType: snap.stateType }, false, writer);
       // Persist the copy as the track's durable preset identity — getTrackSound
       // reads it, and the transition drift re-sync compares identities (an
       // unpersisted copy reads as "no sound" and gets re-pushed every load).
       // Absent stateType ⇒ ValueTree (same fallback applySound uses).
-      await host
+      await writer
         .persistTrackPresetState?.(trackId, {
           state: snap.state,
           stateType: snap.stateType ?? 'valuetree',

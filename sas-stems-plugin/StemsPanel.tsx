@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SoundWaves } from './SoundWaves';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
-import { nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
+import { LoadOrder, nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
 
 // ============================================================================
@@ -95,6 +95,7 @@ export function StemsPanel({
   // renders the OLD scene's audio rows. Clear on real scene transitions
   // so the gap is empty, not stale.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
   const loadTracks = useCallback(async (): Promise<void> => {
     // Snapshot the scene this load is for. Each subsequent await is a
     // chance for `activeSceneId` to change or for a newer loadTracks to
@@ -121,7 +122,8 @@ export function StemsPanel({
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
     setIsLoadingTracks(true);
     try {
@@ -208,6 +210,7 @@ export function StemsPanel({
         });
       }
       if (isStale()) return;
+      load.shows();
       // A load that comes from a tool's change leaves open drawers open, and a track at work at work.
       setTracks(prev => trackStates.map(t => {
         const shown = prev.find(p => p.handle.id === t.handle.id);
@@ -740,7 +743,7 @@ export function StemsPanel({
           onClick={() => onOpenContract?.()}
           className="text-sas-muted text-xs hover:text-sas-accent transition-colors underline underline-offset-2"
         >
-          Generate a Contract
+          First, create a chord progression
         </button>
       </div>
     );
@@ -750,7 +753,7 @@ export function StemsPanel({
     <div data-testid="audio-section" className="p-2 space-y-2">
       {noContract && (
         <div data-testid="no-contract-notice-audio" className="text-xs text-sas-muted text-center py-1">
-          This scene has no contract: its tracks play, and new ones wait for a contract (in a new scene, or once these
+          This scene has no chord progression: its tracks play, and new ones wait for one (in a new scene, or once these
           tracks are gone).
         </div>
       )}

@@ -36,6 +36,7 @@ const mockPromptDrafts = {
 };
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: (props: Record<string, any>) => {
     mockRowProps.push(props);
     return require('react').createElement('div', { 'data-testid': 'track-row' });

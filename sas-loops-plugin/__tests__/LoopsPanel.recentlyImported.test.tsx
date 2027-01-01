@@ -21,6 +21,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => <div data-testid="track-row" />,
   ImportTrackModal: () => null,
   TransitionDesigner: () => <div data-testid="transition-designer" />,
@@ -504,7 +505,7 @@ describe('"From disk" when nothing could be placed: open + Library on Recently i
     expect(screen.getByTestId('no-contract-placeholder-sample')).toBeTruthy();
 
     await act(async () => { fireEvent.click(within(recentRow('lib:a.wav')).getByTestId('recent-import-add')); });
-    expect(lastToast(host)[1]).toBe('Generate a contract first');
+    expect(lastToast(host)[1]).toBe('First, create a chord progression');
     expect(host.createSampleTrack).not.toHaveBeenCalled();
     expect(onOpenContract).toHaveBeenCalledTimes(2);
   });

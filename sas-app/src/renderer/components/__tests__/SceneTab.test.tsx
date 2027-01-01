@@ -50,12 +50,12 @@ describe('SceneTab', () => {
       expect(screen.queryByText('SELECT A SCENE')).toBeNull();
     });
 
-    it('renders "GENERATE A CONTRACT" CTA when scene selected but no contract', () => {
+    it('renders "FIRST, CREATE A CHORD PROGRESSION" CTA when scene selected but no contract', () => {
       const onGenerateContract = jest.fn();
       render(
         <SceneTab variant="source" sourceSceneName="my-scene" hasContract={false} onGenerateContract={onGenerateContract} />
       );
-      expect(screen.getByText('GENERATE A CONTRACT')).toBeTruthy();
+      expect(screen.getByText('FIRST, CREATE A CHORD PROGRESSION')).toBeTruthy();
       expect(screen.queryByText('SELECTED SCENE:')).toBeNull();
     });
 
@@ -91,7 +91,7 @@ describe('SceneTab', () => {
         <SceneTab variant="source" sourceSceneName="my-scene" hasContract={true} onGenerateContract={jest.fn()} />
       );
       expect(screen.getByText('SELECTED SCENE:')).toBeTruthy();
-      expect(screen.queryByText('GENERATE A CONTRACT')).toBeNull();
+      expect(screen.queryByText('FIRST, CREATE A CHORD PROGRESSION')).toBeNull();
     });
 
     it('falls back to "SELECTED SCENE:" when no onGenerateContract callback', () => {
@@ -99,7 +99,7 @@ describe('SceneTab', () => {
         <SceneTab variant="source" sourceSceneName="my-scene" hasContract={false} />
       );
       expect(screen.getByText('SELECTED SCENE:')).toBeTruthy();
-      expect(screen.queryByText('GENERATE A CONTRACT')).toBeNull();
+      expect(screen.queryByText('FIRST, CREATE A CHORD PROGRESSION')).toBeNull();
     });
 
     it('renders contractSummary next to scene name when provided', () => {

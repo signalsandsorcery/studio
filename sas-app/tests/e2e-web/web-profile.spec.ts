@@ -16,7 +16,7 @@ type Lab = { electronAPI: {
 const panels = (page: Page): Promise<string[]> => page.locator('[data-testid^="accordion-section-"]').evaluateAll((all) =>
   all.map((panel) => panel.getAttribute('data-testid')!.replace('accordion-section-', '')));
 
-test('web-profile: the page has Scenes, Contract, Drums and Synths, and only Animate and the Recorder to turn on @web', async ({ page, webLabUrl }) => {
+test('web-profile: the page has Scenes, Chords, Drums and Synths, and only Animate and the Recorder to turn on @web', async ({ page, webLabUrl }) => {
   await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
   await expect.poll(() => panels(page), { timeout: 20_000 }).toEqual(SHOWN);
   const listed = await page.evaluate(() => (window as unknown as Lab).electronAPI.pluginManager.list());

@@ -114,7 +114,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['loop-markers', 'loop-markers: brackets dragged on the bar track loop only those bars, and a double-click clears them @web', [
     'pluginHost:writeMidiClip', 'scene.setLoopRange',
   ]],
-  ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', [
+  ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Chords section shows; a track locks the key @web', [
     'projectBinding.saveSceneGenre',
   ]],
   ['note-audition', 'a drawn note is heard at once and ends within a second; a muted track and a resize stay silent @web', [

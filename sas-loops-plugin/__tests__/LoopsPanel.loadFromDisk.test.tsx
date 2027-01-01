@@ -18,6 +18,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => <div data-testid="track-row" />,
   ImportTrackModal: () => null,
   TransitionDesigner: () => <div data-testid="transition-designer" />,
@@ -372,7 +373,7 @@ describe('LoopsPanel "From disk": blocked states import only and say why', () =>
 
     expect(host.importSamples).toHaveBeenCalledTimes(1);
     expect(host.createSampleTrack).not.toHaveBeenCalled();
-    expect(lastToast(host)[2]).toMatch(/no contract yet/);
+    expect(lastToast(host)[2]).toMatch(/no chord progression yet/);
     expect(onOpenContract).toHaveBeenCalled();
   });
 
@@ -448,7 +449,7 @@ describe('LoopsPanel "+ Library": blocked states say why', () => {
     const host = makeHost();
     render(<Harness host={host} context={{ ...sceneContext, hasContract: false }} onOpenContract={onOpenContract as unknown as () => void} />);
     await act(async () => { fireEvent.click(await screen.findByTestId('add-sample-button')); });
-    expect(host.showToast).toHaveBeenCalledWith('info', 'Generate a contract first', expect.any(String));
+    expect(host.showToast).toHaveBeenCalledWith('info', 'First, create a chord progression', expect.any(String));
     expect(onOpenContract).toHaveBeenCalled();
   });
 });

@@ -38,10 +38,12 @@ export interface SongPublishing {
   /** `retryAfter`: seconds the song site asks to wait before the next question. */
   state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number }>>;
   takeDown(id: string): Promise<ArrangementIpcReply<true>>;
+  /** Shows a published song with the Glyphs that its scenes have in the project now. Its sound, link and plays stay. `reset`: with the site's own ones. */
+  updateGlyphs(id: string, reset?: boolean): Promise<ArrangementIpcReply<{ scenes: number }>>;
 }
 
 /** The same through Desktop's bridge, which carries no signal: `stop` ends the one that is being made. */
-export interface SongPublishBridge extends Pick<SongPublishing, 'context' | 'state' | 'takeDown'> {
+export interface SongPublishBridge extends Pick<SongPublishing, 'context' | 'state' | 'takeDown' | 'updateGlyphs'> {
   start(request: SongPublishRequest): ReturnType<SongPublishing['publish']>;
   stop(): Promise<void>;
   onProgress(callback: (progress: { percent: number; message: string }) => void): () => void;

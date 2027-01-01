@@ -163,7 +163,7 @@ export interface PanelSoundAdapter {
    * REQUIRED or the transition drift-resync never converges). Returns the
    * applied label. Used by crossfade/fade copy + drift-resync.
    */
-  copySnapshot(trackId: string, snap: TrackSoundSnapshot): Promise<string>;
+  copySnapshot(trackId: string, snap: TrackSoundSnapshot, writer?: PluginHost): Promise<string>;
   /**
    * Convert a host.getTrackSound snapshot into this family's sound-history
    * descriptor (synth: `{state, stateType}`). Used by the drawer's sound
@@ -443,6 +443,8 @@ export interface PanelTransitionGroupAdapter {
     transitionSceneId: string,
     copies: Array<{ newDbId: string; member: VerbatimFadeMember }>,
     newAnchorDbId: string,
+    /** What to write with: the copies, their fades and these are one Undo step. */
+    writer: PluginHost,
   ): Promise<void>;
   /** Scene-data key suffixes to delete per member on rollback/delete (bass: ['bassVoice']). */
   cleanupKeySuffixes: string[];
@@ -497,6 +499,8 @@ export interface TrackCreatedContext {
    * that ignore it keep behaving identically for all three.
    */
   origin: 'add' | 'import' | 'port';
+  /** The host to write with: what is written with it is one Undo step with the track itself. */
+  host: PluginHost;
 }
 
 export interface GeneratorPanelAdapter<M = unknown> {

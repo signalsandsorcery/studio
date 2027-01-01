@@ -106,8 +106,8 @@ export const composeSceneWorkflow: WorkflowDefinition = {
     //
     // The synth/stems/loops panels short-circuit on
     // !sceneContext.hasContract (see SynthGeneratorPanel.tsx:924) and render
-    // "Generate a Contract" instead of the freshly-composed tracks. The UI's
-    // own "Generate a Contract" button calls generateContractFromPrompt,
+    // "First, create a chord progression" instead of the freshly-composed tracks. The UI's
+    // own "First, create a chord progression" button calls generateContractFromPrompt,
     // which extracts genre + key + chord progression + bpm via one Gemini
     // call. We run the same path here so compose_scene is a complete
     // composite — agents calling it shouldn't need to know about contracts.
@@ -117,7 +117,7 @@ export const composeSceneWorkflow: WorkflowDefinition = {
     //    contract_prompt = description so the panel un-gates and tracks
     //    render with the random key/chords createSceneWithEngine seeded.
     //  - Empty description                 → skip contract generation
-    //    entirely; panel will still show "Generate a Contract" (user
+    //    entirely; panel will still show "First, create a chord progression" (user
     //    invoked compose_scene without intent text, which is unusual).
     {
       id: 'create_scene',
@@ -591,7 +591,7 @@ async function buildComposeFailureRemediation(
 /**
  * Drive the synth-generator panel's "COMPOSING…" spinner + per-track
  * progress bars from the workflow. Without these emits the panel only
- * sees the final mutation broadcast and shows the "Generate a Contract"
+ * sees the final mutation broadcast and shows the "First, create a chord progression"
  * placeholder until that fires (and even then, no spinner during the
  * ~60s MIDI-generation window).
  *
@@ -612,7 +612,7 @@ function emitComposeProgressToPanel(sceneId: string, event: ComposeProgressEvent
 /**
  * Run the contract-extraction LLM call and persist the result to the new
  * scene. Mirrors the IPC handler at setup-handlers.ts:7180-7229 which the
- * UI's "Generate a Contract" button uses, so the resulting scene state is
+ * UI's "First, create a chord progression" button uses, so the resulting scene state is
  * indistinguishable from a UI-driven flow.
  *
  * Never throws — the workflow's success doesn't depend on the contract.
