@@ -1,4 +1,4 @@
-# What the page tests cover: Studio Web in a desktop window
+# What the page tests cover: Studio Web in a desktop window and on a phone
 
 Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the management repository (S-1393). `coverageMatrix.test.ts` fails when a test named here is gone. It can't tell whether a test is good.
 
@@ -90,6 +90,32 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Publish, with the Glyphs | `song-publish.spec.ts` | the song goes to the music site |
 | Take down | `song-publish.spec.ts` | the song goes to the music site |
 
+## On a phone
+
+Real touches at 412x915 and 360x800. After each step nothing is wider than the screen. The last two rows use a mouse in a narrow window.
+
+| What | Test file | Test |
+| --- | --- | --- |
+| A description, 2, 4 and 16 bars, the meter, a chord for one beat | `phone-journey.spec.ts` | on 412 by 915 a scene |
+| Parts made in Drums and Synths | `phone-journey.spec.ts` | on 412 by 915 a scene |
+| Octave up and down, pan to one side and back, Mute: in the notes and in the sound | `phone-journey.spec.ts` | on 412 by 915 a scene |
+| Another sound, and a favourite | `phone-journey.spec.ts` | on 412 by 915 a scene |
+| An effect on the master, there after a reload | `phone-journey.spec.ts` | on 412 by 915 a scene |
+| A panel's delay, its length | `phone-journey.spec.ts` | on 360 by 800 an effect, a deleted part |
+| Delete a part, Undo and Redo | `phone-journey.spec.ts` | on 360 by 800 an effect, a deleted part |
+| The Glyph's large view | `phone-journey.spec.ts` | on 360 by 800 an effect, a deleted part |
+| About | `phone-journey.spec.ts` | on 360 by 800 an effect, a deleted part |
+| New song, and back to the one before | `phone-journey.spec.ts` | on 360 by 800 an effect, a deleted part |
+| Duplicate, add, delete and rename a scene | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| Rename the song | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| All four kinds of transition, and Listen | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| Publish and take down | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| Play in the middle; the master meter moves | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
+| A waiting scene, bar by bar; freeze, then play | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
+| A transition after Save As | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
+| The second scene keeps the tempo | `mobile-synth-and-bpm-lock.spec.ts` | locked BPM on 2nd contract |
+| What a finger has to hit is big enough | `phone-panels.spec.ts` | what a finger has to hit |
+
 ## Not covered
 
 - Cancel while a project is being saved is not pressed by any test.
@@ -97,3 +123,4 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 - Real sign-in, the live gateway and the real music site are not reached from here.
 - Firefox and WebKit were not run for `desktop-window.spec.ts`.
 - These specs test partly or only values they make themselves, so nothing above relies on them: `fx-chain-tools`, `fx-rack-edit`, `fx-error-recovery`, `error-recovery`, `sample-track-params`, `composite-producer-loop`.
+- On a phone: `.sasplay` out and in, hiding sounds, the scene's level, Anchor Mix and the other effects have no test by touch. No test here runs on a real phone.

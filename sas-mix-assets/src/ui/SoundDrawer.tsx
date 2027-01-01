@@ -1,10 +1,10 @@
 /**
  * Sound drawer for a MIDI asset row — the "pick your own sound" affordance.
  *
- * Lists the engine's scanned VST3/AU synths (plus the default Surge XT) and
+ * Lists the engine's scanned VST3/AU synths (plus the built-in synth) and
  * loads the chosen one via `host.setTrackInstrument`; "Edit sound" opens the
  * current instrument's native editor. Deliberately minimal — the row's 🎲
- * covers Surge preset rotation; this drawer is for switching to a rompler /
+ * covers preset rotation; this drawer is for switching to a rompler /
  * other synth entirely.
  */
 
@@ -19,12 +19,12 @@ export interface SoundDrawerProps {
   onInstrumentChanged: (name: string) => void;
 }
 
-const SURGE_DEFAULT_LABEL = 'Surge XT (default)';
+const BUILT_IN_LABEL = 'Built-in synth';
 
 export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
   const { host, trackId, onInstrumentChanged } = props;
   const [instruments, setInstruments] = useState<InstrumentDescriptor[] | null>(null);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [current, setCurrent] = useState<{ pluginId: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -32,13 +32,12 @@ export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const [available, current] = await Promise.all([
-          host.getAvailableInstruments(),
-          host.getTrackInstrument(trackId),
-        ]);
+        // First what the track has: it is known while the list of plug-ins is still being made.
+        const loaded = await host.getTrackInstrument(trackId);
         if (cancelled) return;
-        setInstruments(available.filter((i) => !i.missing));
-        setCurrentId(current?.pluginId ?? null);
+        setCurrent(loaded);
+        const available = await host.getAvailableInstruments();
+        if (!cancelled) setInstruments(available.filter((i) => !i.missing));
       } catch (err: unknown) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
@@ -53,7 +52,7 @@ export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
     void (async () => {
       try {
         await host.setTrackInstrument(trackId, inst.pluginId);
-        setCurrentId(inst.pluginId);
+        setCurrent(inst);
         onInstrumentChanged(inst.name);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : String(err));
@@ -67,16 +66,21 @@ export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
     <div style={styles.soundDrawer} data-testid="mix-assets-sound-drawer">
       <div style={styles.soundDrawerHeader}>
         <span style={{ color: palette.textDim }}>
-          {currentId === null ? SURGE_DEFAULT_LABEL : 'Custom instrument'}
+          {current?.name ?? BUILT_IN_LABEL}
         </span>
-        <button
-          type="button"
-          style={styles.iconButton}
-          title="Open the instrument's native editor to pick / tweak the sound"
-          onClick={() => void host.showInstrumentEditor(trackId).catch(() => {})}
-        >
-          Edit sound
-        </button>
+        {/* Only a plug-in has a window of its own; the dice choose the built-in synth's sound. */}
+        {current && (
+          <button
+            type="button"
+            style={styles.iconButton}
+            title="Open the instrument's own window to pick / tweak the sound"
+            onClick={() => {
+              host.showInstrumentEditor(trackId).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+            }}
+          >
+            Edit sound
+          </button>
+        )}
       </div>
       {error && <div style={styles.errorBar}>{error}</div>}
       {instruments === null && !error && (
@@ -84,7 +88,7 @@ export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
       )}
       {instruments !== null && instruments.length === 0 && (
         <div style={{ color: palette.textFaint, padding: '4px 0' }}>
-          No VST3/AU synths found — the default Surge XT is always available.
+          No VST3/AU synths found — the built-in one is always there.
         </div>
       )}
       {instruments !== null && instruments.length > 0 && (
@@ -95,7 +99,7 @@ export function SoundDrawer(props: SoundDrawerProps): React.ReactElement {
               type="button"
               style={{
                 ...styles.soundItem,
-                ...(inst.pluginId === currentId ? styles.iconButtonActive : {}),
+                ...(inst.pluginId === current?.pluginId ? styles.iconButtonActive : {}),
                 ...(busyId === inst.pluginId ? styles.iconButtonDisabled : {}),
               }}
               disabled={busyId !== null}

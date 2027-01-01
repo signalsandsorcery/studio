@@ -66,7 +66,7 @@ export function AssetRow(props: AssetRowProps): React.ReactElement {
         {props.active && (
           <span
             style={styles.activeDot}
-            title="Plays this rotation — same-kind assets round-robin, one at a time (advances on stop)"
+            title="Plays now — sounds of one kind take turns, the next each time the scene goes round"
           >
             ●
           </span>
@@ -79,7 +79,7 @@ export function AssetRow(props: AssetRowProps): React.ReactElement {
           }}
           title={meta.samplePath ?? undefined}
         >
-          {meta.sampleName ?? (isMidi ? 'Surge XT — default patch' : 'no sample — shuffle to assign')}
+          {meta.sampleName ?? (isMidi ? 'Built-in synth, first sound' : 'no sample — shuffle to assign')}
         </span>
 
         {meta.kind === 'riser' && meta.truncated && (
@@ -122,7 +122,7 @@ export function AssetRow(props: AssetRowProps): React.ReactElement {
             meta.locked
               ? 'Locked — unlock to shuffle'
               : isMidi
-                ? 'Shuffle to another synth preset (Surge XT only)'
+                ? 'Shuffle to another sound of the built-in synth'
                 : 'Shuffle to another sample'
           }
           onClick={props.onShuffle}

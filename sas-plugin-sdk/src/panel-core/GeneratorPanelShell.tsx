@@ -269,6 +269,8 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
   const notifyBusTracksChanged = panelBus.notifyTracksChanged;
   useEffect(() => onTracksChanged(notifyBusTracksChanged), [onTracksChanged, notifyBusTracksChanged]);
   const { identity, features } = adapter;
+  // One layer of "Pads" is a pad; one of "Bass" is a bass.
+  const layerLabel = identity.familyLabel.replace(/([^s])s$/, '$1');
   const createWaits = useCreationWaits(host);
   // Alt-group collapse is view-local (a glance-level affordance, not document
   // state) — unlike the generic CollapsibleGroup, which persists per group
@@ -881,7 +883,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                     <span className="text-xs text-sas-muted truncate">
                       {identity.familyKey === 'drums'
                         ? 'No drum layers yet — add kicks, snares, hats, or percussion.'
-                        : `No ${identity.familyLabel.toLowerCase().replace(/s$/, '')} layers yet — add a layer to compose over your scene chords.`}
+                        : `No ${layerLabel.toLowerCase()} layers yet — add a layer to compose over your scene chords.`}
                     </span>
                   </div>
                   <button
@@ -896,7 +898,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                     }}
                     className="shrink-0 px-3 py-1 rounded-sm bg-sas-accent/15 border border-sas-accent/60 text-sas-accent hover:bg-sas-accent hover:text-sas-bg text-xs font-medium transition-colors disabled:opacity-50"
                   >
-                    + New {identity.familyLabel.replace(/s$/, '')} Layer
+                    + New {layerLabel} Layer
                   </button>
                 </div>
                 <div
@@ -909,7 +911,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                       <path d="M12 6.5 L13.6 10.4 L17.5 12 L13.6 13.6 L12 17.5 L10.4 13.6 L6.5 12 L10.4 10.4 Z" stroke="currentColor" strokeWidth="1.1" fill="currentColor" fillOpacity="0.16" />
                     </svg>
                     <div className="font-display tracking-wide text-base text-sas-text">
-                      No {identity.familyLabel.toLowerCase().replace(/s$/, '')} layers yet
+                      No {layerLabel.toLowerCase()} layers yet
                     </div>
                     <div className="text-xs text-sas-muted leading-relaxed max-w-xs">
                       {identity.familyKey === 'drums'
@@ -939,8 +941,8 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                     )}
                     <span>
                       {isAddingTrack
-                        ? `Adding ${identity.familyLabel.replace(/s$/, '')} Layer…`
-                        : `+ Add ${identity.familyLabel.replace(/s$/, '')} Layer`}
+                        ? `Adding ${layerLabel} Layer…`
+                        : `+ Add ${layerLabel} Layer`}
                     </span>
                   </button>
                 </div>
@@ -983,8 +985,8 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                     )}
                     <span>
                       {isAddingTrack
-                        ? `Adding ${identity.familyLabel.replace(/s$/, '')} Layer…`
-                        : `+ Add Another ${identity.familyLabel.replace(/s$/, '')} Layer`}
+                        ? `Adding ${layerLabel} Layer…`
+                        : `+ Add Another ${layerLabel} Layer`}
                     </span>
                   </button>
                 </div>

@@ -33,7 +33,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { nextFriendlyTrackName, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -694,7 +694,7 @@ export function InstrumentGeneratorPanel({
       // After generation the sampler is loaded with a random instrument
       // from the LLM-chosen category via host.setTrackInstrumentSampler.
       const handle = await host.createTrack({
-        name: `instrument-${Date.now()}`,
+        name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)),
       });
       setTracks(prev => [...prev, {
         handle,
@@ -730,7 +730,7 @@ export function InstrumentGeneratorPanel({
       isAddingTrackRef.current = false;
       setIsAddingTrack(false);
     }
-  }, [host, tracks.length, isConnected, isAuthenticated, availableCategories, onExpandSelf, panelBus.notifyTracksChanged]);
+  }, [host, tracks, isConnected, isAuthenticated, availableCategories, onExpandSelf, panelBus.notifyTracksChanged]);
 
   // Cross-panel import ("re-sound a part on a sampled instrument"): pull a MIDI
   // part out of a track owned by ANOTHER panel in THIS scene and play it on a
@@ -747,7 +747,7 @@ export function InstrumentGeneratorPanel({
       if (!host.readImportableTrackMidi) return;
       let handle: PluginTrackHandle | null = null;
       try {
-        handle = await host.createTrack({ name: `instrument-${Date.now()}` });
+        handle = await host.createTrack({ name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
         if (notes.length > 0) {
@@ -783,7 +783,7 @@ export function InstrumentGeneratorPanel({
         host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
       }
     },
-    [host, activeSceneId, isConnected, tracks.length, availableCategories, library, applyInstrumentSound, soundHistory, loadTracks, refuseWithoutLibrary],
+    [host, activeSceneId, isConnected, tracks, availableCategories, library, applyInstrumentSound, soundHistory, loadTracks, refuseWithoutLibrary],
   );
 
   // Apply the crossfade volume automation: origin fades out, target fades in

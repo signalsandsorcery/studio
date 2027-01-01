@@ -69,7 +69,7 @@ function makeSetup(opts: { trackCount?: number; members?: ReturnType<typeof make
   const services = {
     host,
     activeSceneId: 'scene-1',
-    tracks: Array.from({ length: opts.trackCount ?? 3 }, (_, i) => ({ handle: { id: `t${i}`, dbId: `d${i}` } })),
+    tracks: Array.from({ length: opts.trackCount ?? 3 }, (_, i) => ({ handle: { id: `t${i}`, dbId: `d${i}`, name: `Bass ${i + 1}` } })),
     trackDataKey: (dbId: string, suffix: string) => `track:${dbId}:${suffix}`,
     reloadTracks: jest.fn(async () => {}),
   } as any;

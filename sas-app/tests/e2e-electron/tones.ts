@@ -72,7 +72,7 @@ export const choose = (app: ElectronApplication, label: string): Promise<void> =
 export const allow = (app: ElectronApplication): Promise<void> => app.evaluate(({ dialog }) => {
   dialog.showMessageBox = (async (...args: unknown[]) => {
     const buttons = ((args.length > 1 ? args[1] : args[0]) as { buttons?: string[] }).buttons ?? [];
-    return { response: buttons.indexOf('Allow'), checkboxChecked: false };
+    return { response: buttons.findIndex((name) => name === 'Allow' || name === 'OK'), checkboxChecked: false };
   }) as typeof dialog.showMessageBox;
 });
 

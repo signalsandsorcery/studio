@@ -29,7 +29,7 @@ import type {
   PluginMidiNote,
   ResolvedTrackGroup,
 } from '@signalsandsorcery/plugin-sdk';
-import { panelClipEndSeconds } from '@signalsandsorcery/plugin-sdk';
+import { nextFriendlyTrackName, panelClipEndSeconds } from '@signalsandsorcery/plugin-sdk';
 import { BASS_VOICE_META_KEY, type BassVoiceMeta } from './bass-voice-meta';
 import { BASS_MAX_TRACKS } from './bass-generation';
 
@@ -65,7 +65,7 @@ export async function copyBassVoice({
   const nextVoiceIndex = group.members.reduce((m, x) => Math.max(m, x.meta.voiceIndex), -1) + 1;
 
   const handle = await host.createTrack({
-    name: `bass-${Date.now()}-v${nextVoiceIndex}`,
+    name: nextFriendlyTrackName('Bass', services.tracks.map((t) => t.handle.name)),
     loadSynth: true,
   });
   try {

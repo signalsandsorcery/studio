@@ -260,8 +260,8 @@ export interface GenerationServices {
   trackDataKey(dbId: string, suffix: string): string;
   /** Latch a track as piano-roll-loaded (post-generation seeding). */
   markEditLoaded(trackId: string): void;
-  /** Create a family track (adapter options + `<prefix>-<ts><suffix>` name). */
-  createFamilyTrack(nameSuffix?: string): Promise<PluginTrackHandle>;
+  /** Create a family track (adapter options, and the next free name, such as "Arp 2"). */
+  createFamilyTrack(): Promise<PluginTrackHandle>;
   /** Resolved groups for a registered group extension. */
   resolvedGroups<M>(metaKey: string): ResolvedTrackGroup<M, GeneratorTrackState>[];
   /**

@@ -165,6 +165,9 @@ export function Prompt2AudioPanel({
     void loadTracks();
   }, [loadTracks]);
 
+  // Undo, Redo and a tool change the tracks from outside the panel.
+  useEffect(() => host.onAfterAgentMutation?.(() => void loadTracks()), [host, loadTracks]);
+
   useEffect(() => {
     if (typeof host.onTrackStateChange !== 'function') return;
     return host.onTrackStateChange((trackId, state) => {
@@ -290,9 +293,10 @@ export function Prompt2AudioPanel({
   };
 
   const handleDelete = async (row: AudioTrackRow): Promise<void> => {
-    await host.deleteTrack(row.handle.id);
+    const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+    await edit.deleteTrack(row.handle.id);
     if (activeSceneId) {
-      await host.deleteSceneData(activeSceneId, trackMetaKey(row.handle.dbId)).catch(() => undefined);
+      await edit.deleteSceneData(activeSceneId, trackMetaKey(row.handle.dbId)).catch(() => undefined);
     }
     setRows((prev) => prev.filter((r) => r.handle.id !== row.handle.id));
   };

@@ -4,7 +4,7 @@
  * Mix Assets panel: a per-project palette of one-shot mix assets in three
  * fixed kinds (hits / risers / shots) across TWO families:
  *
- * - MIDI (top section): instrument tracks (Surge XT default, user-swappable
+ * - MIDI (top section): instrument tracks (built-in synth, user-swappable
  *   to any rompler/synth) carrying one DETERMINISTIC root note — hit on the
  *   downbeat, riser held across the last bar, shot at a chosen offset. No
  *   LLM: the pitch doubles the scene's first bass note (else key/chord root).
@@ -14,7 +14,7 @@
  *   shots (misc FX one-shots incl. user-imported audio).
  *
  * Sounds rotate per scene for arrangement variety (samples for audio rows,
- * Surge presets for MIDI rows); a per-track lock pins the current sound. At
+ * synth presets for MIDI rows); a per-track lock pins the current sound. At
  * arranger push these tracks freeze like any other layer (VST FX baked in)
  * and their stems are tagged with the asset kind read from this plugin's
  * scene data.
@@ -89,16 +89,6 @@ export {
   maxShotOffsetBeats,
   type PlacementContext,
 } from './src/placement';
-export {
-  ROUND_ROBIN_KEY,
-  advanceActive,
-  asActiveByKind,
-  mutePlan,
-  normalizeActive,
-  sameActive,
-  type ActiveByKind,
-  type RoundRobinMember,
-} from './src/round-robin';
 export {
   buildMidiHitNotes,
   buildMidiRiserNotes,

@@ -11,7 +11,7 @@ import { MixAssetsPanel } from '../../MixAssetsPanel';
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 type Note = { pitch: number; startBeat: number; durationBeats: number };
-interface Track { id: string; dbId: string; name: string; scene: string; sound: string | null; restored?: boolean; notes: Note[]; muted: boolean }
+interface Track { id: string; dbId: string; name: string; scene: string; sound: string | null; restored?: boolean; notes: Note[]; muted: boolean; group?: string }
 
 /** Seconds a file lasts, by its name; two seconds for any other. */
 const LASTS: Record<string, number> = { 'long.wav': 30 };
@@ -34,8 +34,9 @@ class Studio {
   bass: Note[] | null = null;
   refuse = new Set<string>();
   private made = 0;
-  private stops = new Set<(e: { type: string }) => void>();
   private agents = new Set<() => void>();
+  private rows = new Set<(id: string, state: { muted: boolean; waiting?: boolean }) => void>();
+  private rounds = 0;
 
   private find(id: string): Track {
     const t = this.tracks.find((one) => one.id === id);
@@ -73,6 +74,11 @@ class Studio {
     setTrackDrumKit: async (id: string, kit: { samplePath: string; restore?: boolean }) => { this.may('drumKit'); Object.assign(this.find(id), { sound: kit.samplePath, restored: kit.restore === true }); },
     writeMidiClip: async (id: string, clip: { notes: Note[] }) => { this.may('clip'); this.find(id).notes = clip.notes; },
     setTrackMute: async (id: string, muted: boolean) => { this.may('mute'); this.find(id).muted = muted; },
+    getTrackInfo: async (id: string) => this.state(this.find(id)),
+    groupTrackAlternatives: async (ids: string[]) => {
+      const group = ids.map((id) => this.find(id).group).find(Boolean) ?? `group-${ids[0]}`;
+      for (const id of ids) this.find(id).group = group;
+    },
     shufflePreset: async (id: string, exclude: string[]) => {
       if (this.find(id).sound === 'My rompler') throw new Error('Preset shuffle applies to Surge XT only');
       const left = this.presets.filter((p) => !exclude.includes(p));
@@ -98,16 +104,22 @@ class Studio {
     getTrackExternalFx: async () => [],
     getAvailableFx: async () => [],
     isAnySoloActive: async () => false,
-    onTrackStateChange: () => () => undefined,
-    onTransportEvent: (fn: (e: { type: string }) => void) => { this.stops.add(fn); return () => this.stops.delete(fn); },
+    onTrackStateChange: (fn: (id: string, state: { muted: boolean; waiting?: boolean }) => void) => { this.rows.add(fn); return () => this.rows.delete(fn); },
     onAfterAgentMutation: (fn: () => void) => { this.agents.add(fn); return () => this.agents.delete(fn); },
   } as unknown as PluginHost;
 
-  transport(type: string): void { for (const fn of [...this.stops]) fn({ type }); }
+  /** Another alternative has the turn. The host's own doing: no mute, and nothing written. */
+  private waits(t: Track): boolean {
+    const group = this.tracks.filter((one) => t.group && one.group === t.group && !one.muted);
+    return group.length > 1 && group[this.rounds % group.length] !== t;
+  }
+  private state(t: Track): { muted: boolean; waiting?: boolean } { return { muted: t.muted, ...(t.group ? { waiting: this.waits(t) } : {}) }; }
+  /** The scene goes round once more. */
+  round(): void { this.rounds++; for (const t of this.tracks) for (const fn of [...this.rows]) fn(t.id, this.state(t)); }
   agentWasHere(): void { for (const fn of [...this.agents]) fn(); }
   track(name: string, scene = this.scene): Track { return this.tracks.find((t) => t.name === name && t.scene === scene)!; }
-  /** The tracks of the scene that sound: a sound, notes, and no mute. */
-  heard(): string[] { return this.tracks.filter((t) => t.scene === this.scene && t.sound && t.notes.length > 0 && !t.muted).map((t) => t.name); }
+  /** The tracks of the scene that sound: a sound, notes, no mute, and their turn. */
+  heard(): string[] { return this.tracks.filter((t) => t.scene === this.scene && t.sound && t.notes.length > 0 && !t.muted && !this.waits(t)).map((t) => t.name); }
 }
 
 const row = (name: string) => screen.getByTestId(`mix-asset-row-${name}`);
@@ -239,29 +251,53 @@ describe('adding a sound from the library', () => {
 });
 
 describe('one sound of a kind at a time', () => {
-  it('a new hit has another sample and takes over; each stop hands on to the next', async () => {
+  const marked = (...names: string[]) => names.filter((name) => row(name).textContent!.includes('●'));
+
+  it('a new hit has another sample; the two take turns as the scene goes round, and no mute is written for it', async () => {
     const { s } = await open();
     await add('hit', 'Hit 1');
     await add('hit', 'Hit 2');
+    await addMidi('hit', 'MIDI Hit 1');
+    await add('riser', 'Riser 1');
     expect(s.track('Hit 2').sound).not.toBe(s.track('Hit 1').sound);
-    await waitFor(() => expect(s.heard()).toEqual(['Hit 2']));
-    act(() => s.transport('play'));
-    expect(s.heard()).toEqual(['Hit 2']);
-    act(() => s.transport('stop'));
-    await waitFor(() => expect(s.heard()).toEqual(['Hit 1']));
-    expect(row('Hit 1')).toHaveTextContent('●');
-    expect(row('Hit 2')).not.toHaveTextContent('●');
+    const names = ['Hit 1', 'Hit 2', 'MIDI Hit 1', 'Riser 1'];
+    for (const turn of ['Hit 2', 'MIDI Hit 1', 'Hit 1']) {
+      act(() => s.round());
+      expect(s.heard()).toEqual(expect.arrayContaining([turn, 'Riser 1']));
+      expect([s.heard().length, marked(...names).sort()]).toEqual([2, s.heard().sort()]);
+    }
+    expect(s.tracks.filter((t) => t.muted)).toEqual([]);
   });
 
-  it('a note track and a sample of one kind take turns too, and the turn is kept for the next visit', async () => {
+  it('two quick presses make two rows, each with a number of its own', async () => {
+    const { s } = await open();
+    fireEvent.click(screen.getByTestId('mix-assets-add-midi-hit'));
+    fireEvent.click(screen.getByTestId('mix-assets-add-midi-hit'));
+    await screen.findByTestId('mix-asset-row-MIDI Hit 2');
+    expect(s.tracks.map((t) => t.name)).toEqual(['MIDI Hit 1', 'MIDI Hit 2']);
+    await waitFor(() => expect(s.track('MIDI Hit 2').group).toBe(s.track('MIDI Hit 1').group));
+    expect(s.track('MIDI Hit 1').group).toBeTruthy();
+  });
+
+  it('a project in which the panel muted the rows that waited has them as alternatives, once', async () => {
     const { s, close } = await open();
-    await addMidi('hit', 'MIDI Hit 1');
     await add('hit', 'Hit 1');
-    await waitFor(() => expect(s.heard()).toEqual(['Hit 1']));
+    await add('hit', 'Hit 2');
     close();
-    s.tracks.forEach((t) => { t.muted = false; }); // the engine keeps no mute of a reopened project
+    Object.assign(s.track('Hit 1'), { group: undefined, muted: true });
+    s.track('Hit 2').group = undefined;
+    s.data.verse.roundRobin = { hit: s.track('Hit 2').dbId };
+    s.agentWasHere();
     await open(s);
-    await waitFor(() => expect(s.heard()).toEqual(['Hit 1']));
+    await waitFor(() => expect(s.data.verse.roundRobin).toBeUndefined());
+    expect(s.tracks.map((t) => [t.muted, t.group])).toEqual([[false, s.tracks[0].group], [false, s.tracks[0].group]]);
+    expect(s.tracks[0].group).toBeTruthy();
+    // An Undo of it stays undone.
+    Object.assign(s.track('Hit 1'), { group: undefined, muted: true });
+    s.data.verse.roundRobin = { hit: s.track('Hit 2').dbId };
+    s.agentWasHere();
+    await waitFor(() => expect(within(row('Hit 1')).getByRole('button', { name: 'M' })).toHaveAttribute('title', 'Unmute'));
+    expect(s.data.verse.roundRobin).toBeDefined();
   });
 
   it('Mute is heard at once; one the app refuses shows as it is', async () => {

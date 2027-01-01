@@ -87,11 +87,11 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-it('makes a texture from the words: it is muted at first, can be moved in time, and is the same after reopening', async () => {
+it('makes a texture from the words: it is heard at once, can be moved in time, and is the same after reopening', async () => {
   await studio.texture('rain on glass');
-  expect([studio.asked, studio.heard(), studio.offsets()]).toEqual([['rain on glass'], [], 1]);
+  expect([studio.asked, studio.heard(), studio.offsets()]).toEqual([['rain on glass'], [expect.anything()], 1]);
   await studio.press('audio-mute-button');
-  expect(studio.heard()).toHaveLength(1);
+  expect(studio.heard()).toEqual([]);
   await studio.wordsSaved();
   await studio.close();
   await studio.open(Panel);
@@ -148,7 +148,6 @@ it('mute and solo go back when the engine refuses, and a deleted track takes its
   expect(Object.values(studio.data)).toEqual(['choir']);
   await studio.enter('audio-description-input', 'choir, low');
   const button = (what: string): HTMLElement => studio.at(`audio-${what}-button`);
-  await studio.press(button('mute'));
   studio.refuse.add('setTrackMute').add('setTrackSolo');
   await studio.press(button('mute'));
   await studio.press(button('solo'));

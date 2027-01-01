@@ -3,7 +3,7 @@
  *
  * TWO FAMILIES, one divider between them:
  *
- * MIDI (top) — Hits / Risers / Shots as ordinary instrument tracks (Surge XT
+ * MIDI (top) — Hits / Risers / Shots as ordinary instrument tracks (the built-in synth
  * by default; the user swaps in a rompler / any synth via the 🎹 drawer)
  * carrying one DETERMINISTIC root note — no LLM anywhere:
  *
@@ -13,7 +13,7 @@
  *   midi riser → the root held across the LAST BAR of the loop
  *   midi shot  → the root, quarter note at a user-chosen beat offset
  *
- * The 🎲 on a MIDI row rotates the Surge preset through the same
+ * The 🎲 on a MIDI row rotates the synth preset through the same
  * exclude-history model the audio rows use for samples.
  *
  * Audio samples (bottom) — the original one-shot sampler rows:
@@ -28,12 +28,10 @@
  * palette. The per-row Lock pins a sound against every rotation path so it
  * repeats verbatim while the user auditions FX presets on the track.
  *
- * ROUND ROBIN (playback): only ONE member per kind is audible at a time —
- * MIDI and audio of the same kind share the pool (a MIDI hit and a sample
- * hit never stack). The active member advances one step on every transport
- * stop and is enforced with ENGINE-only mutes; the DB muted column is left
- * alone so the arranger push still receives every variant (the cloud brain
- * already places at most one asset of a kind at a time).
+ * TURNS (playback): only ONE member per kind is audible at a time — MIDI and
+ * audio of the same kind together (a MIDI hit and a sample hit never stack).
+ * They are a group of ALTERNATIVES of the host, which gives each its turn as
+ * the scene goes round, without a write to the project.
  *
  * LONG PATTERNS: scenes of 16+ bars place hits on the downbeat AND the loop
  * midpoint (the second phrase's downbeat), for both families.
@@ -43,7 +41,7 @@
  * (see src/mix-asset-meta.ts). Scene duplication copies these keys verbatim
  * with the SOURCE dbIds; the load path repairs that (pair stale metas with
  * orphaned clones per kind AND family, keep locked sounds, rotate unlocked
- * ones — samples for audio rows, Surge presets for MIDI rows).
+ * ones — samples for audio rows, synth presets for MIDI rows).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -94,16 +92,6 @@ import {
 } from './src/midi-placement';
 import { deriveRootPitch } from './src/root-pitch';
 import { basename } from './src/paths';
-import {
-  ROUND_ROBIN_KEY,
-  advanceActive,
-  asActiveByKind,
-  mutePlan,
-  normalizeActive,
-  sameActive,
-  type ActiveByKind,
-  type RoundRobinMember,
-} from './src/round-robin';
 import { asHistory, buildExcludeSet, historyKey, recordHistory } from './src/rotation';
 import { createAssetResolver, type AssetResolver } from './src/asset-resolver';
 import { AssetRow } from './src/ui/AssetRow';
@@ -114,12 +102,14 @@ interface MemberState {
   meta: MixAssetMeta;
 }
 
+/** Scene data of a project from before the host gave alternatives their turns: whose turn it was, by kind. */
+const OLD_TURNS_KEY = 'roundRobin';
 const DURATION_CACHE_KEY = 'durationCache';
 const DURATION_CACHE_CAP = 200;
 /** Riser pick attempts before settling for a too-long sample. */
 const RISER_PICK_ATTEMPTS = 5;
 
-/** Semantic bias for the MIDI rows' Surge preset rotation, per kind. */
+/** Semantic bias for the MIDI rows' preset rotation, per kind. */
 const MIDI_PRESET_DESCRIPTION: Record<MixAssetKind, string> = {
   hit: 'impact hit one-shot stab',
   riser: 'riser build-up sweep',
@@ -136,7 +126,7 @@ function isPresetPoolExhausted(err: unknown): boolean {
   return /no presets available/iu.test(err instanceof Error ? err.message : String(err));
 }
 
-/** shufflePreset refused: a non-Surge instrument is loaded on the track. */
+/** shufflePreset refused: another instrument is loaded on the track. */
 function isPresetIncompatible(err: unknown): boolean {
   return /preset shuffle applies/iu.test(err instanceof Error ? err.message : String(err));
 }
@@ -164,11 +154,6 @@ function memberOrder(a: MemberState, b: MemberState): number {
   return a.meta.slotIndex - b.meta.slotIndex;
 }
 
-/** The round-robin view of a member list (kind pool spans BOTH families). */
-function asRoundRobinMembers(memberList: readonly MemberState[]): RoundRobinMember[] {
-  return memberList.map((m) => ({ dbId: m.handle.dbId, kind: m.meta.kind }));
-}
-
 export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   const { host, activeSceneId, sceneContext } = props;
 
@@ -182,10 +167,8 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   const [soundOpenDbId, setSoundOpenDbId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addMenuKind, setAddMenuKind] = useState<MixAssetKind | null>(null);
-  /** Round robin: which member of each kind plays this rotation. */
-  const [active, setActive] = useState<ActiveByKind>({});
-  const activeRef = useRef<ActiveByKind>({});
-  activeRef.current = active;
+  /** The rows that wait while another sound of their kind has its turn. */
+  const [waiting, setWaiting] = useState<Record<string, boolean>>({});
 
   const panelBus = usePanelBus(host, activeSceneId);
   const anySolo = useAnySolo(host);
@@ -218,7 +201,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   const durationCacheRef = useRef<Record<string, number> | null>(null);
 
   const probeDuration = useCallback(
-    async (samplePath: string): Promise<number | null> => {
+    async (samplePath: string, to: PluginHost = host): Promise<number | null> => {
       if (typeof host.getAudioFileInfo !== 'function') return null;
       if (!durationCacheRef.current) {
         try {
@@ -236,7 +219,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         cache[samplePath] = info.durationSeconds;
         const keys = Object.keys(cache);
         if (keys.length > DURATION_CACHE_CAP) delete cache[keys[0]];
-        host.setProjectData(DURATION_CACHE_KEY, cache).catch(() => {});
+        to.setProjectData(DURATION_CACHE_KEY, cache).catch(() => {});
         return info.durationSeconds;
       } catch (err) {
         console.warn('[MixAssets] duration probe failed:', err);
@@ -262,10 +245,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   );
 
   const pushHistory = useCallback(
-    (kindKey: string, soundName: string): Promise<void> =>
+    (kindKey: string, soundName: string, to: PluginHost = host): Promise<void> =>
       inTurn(host, historyKey(kindKey), async () => {
         const next = recordHistory(await getHistory(kindKey), soundName);
-        await host.setProjectData(historyKey(kindKey), next).catch(() => {});
+        await to.setProjectData(historyKey(kindKey), next).catch(() => {});
       }),
     [host, getHistory],
   );
@@ -278,6 +261,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       handle: PluginTrackHandle,
       meta: MixAssetMeta,
       context: MusicalContext,
+      to: PluginHost = host,
     ): Promise<boolean> => {
       const ctx = placementContext(context);
       if (mediumOf(meta) === 'midi') {
@@ -291,7 +275,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         } else {
           midiNotes = buildMidiShotNotes(ctx, pitch, meta.offsetBeats ?? 0);
         }
-        await host.writeMidiClip(handle.id, buildClip(ctx, midiNotes));
+        await to.writeMidiClip(handle.id, buildClip(ctx, midiNotes));
         return false; // MIDI placements are never end-alignment-truncated
       }
       let truncated = false;
@@ -305,7 +289,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       } else {
         notes = buildShotNotes(ctx, meta.offsetBeats ?? 0);
       }
-      await host.writeMidiClip(handle.id, buildClip(ctx, notes));
+      await to.writeMidiClip(handle.id, buildClip(ctx, notes));
       return truncated;
     },
     [host],
@@ -331,10 +315,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
 
   /** Changes some of a row's settings, on the page and in the scene, and leaves the others as they are now. */
   const changeMember = useCallback(
-    async (sceneId: string, member: MemberState, some: Partial<MixAssetMeta>): Promise<void> => {
+    async (sceneId: string, member: MemberState, some: Partial<MixAssetMeta>, to: PluginHost = host): Promise<void> => {
       const next = { ...metaNow(member), ...some };
       updateMember(member.handle.dbId, some);
-      await host.setSceneData(sceneId, metaKeyFor(member.handle.dbId), next);
+      await to.setSceneData(sceneId, metaKeyFor(member.handle.dbId), next);
     },
     [host, metaNow, updateMember],
   );
@@ -350,9 +334,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       samplePath: string,
       context: MusicalContext,
       sceneId: string,
+      to: PluginHost = host,
     ): Promise<MixAssetMeta> => {
-      const duration = await probeDuration(samplePath);
-      await host.setTrackDrumKit(handle.id, { samplePath });
+      const duration = await probeDuration(samplePath, to);
+      await to.setTrackDrumKit(handle.id, { samplePath });
       const sample: Partial<MixAssetMeta> = {
         samplePath,
         sampleName: basename(samplePath),
@@ -360,18 +345,18 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         truncated: false,
         appliedInSceneId: sceneId,
       };
-      sample.truncated = await writePlacement(handle, { ...now(), ...sample }, context);
+      sample.truncated = await writePlacement(handle, { ...now(), ...sample }, context, to);
       const nextMeta = { ...now(), ...sample };
       updateMember(handle.dbId, sample);
-      await host.setSceneData(sceneId, metaKeyFor(handle.dbId), nextMeta);
-      await pushHistory(nextMeta.kind, samplePath);
+      await to.setSceneData(sceneId, metaKeyFor(handle.dbId), nextMeta);
+      await pushHistory(nextMeta.kind, samplePath, to);
       return nextMeta;
     },
     [host, probeDuration, writePlacement, pushHistory, updateMember],
   );
 
   // ---------------------------------------------------------------------
-  // MIDI rows: Surge preset rotation — the 🎲 for the MIDI family. Same
+  // MIDI rows: preset rotation — the 🎲 for the MIDI family. Same
   // exclude-history cycle as samples (history ∪ scene same-kind ∪ current;
   // wipe the deck on exhaustion). Throws INCOMPATIBLE-flavored errors
   // through to the caller when a custom instrument is loaded.
@@ -381,6 +366,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       handle: PluginTrackHandle,
       meta: MixAssetMeta,
       currentMembers: MemberState[],
+      to: PluginHost = host,
     ): Promise<string | null> => {
       const kindKey = `midi:${meta.kind}`;
       const sceneSameKind = currentMembers
@@ -395,7 +381,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       const history = await getHistory(kindKey);
       let result;
       try {
-        result = await host.shufflePreset(
+        result = await to.shufflePreset(
           handle.id,
           Array.from(buildExcludeSet(history, sceneSameKind, meta.sampleName)),
           options,
@@ -404,14 +390,14 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         if (!isPresetPoolExhausted(err)) throw err;
         // Deck exhausted — clear the kind's preset history and retry with
         // scene-local excludes only (sample-rotation precedent).
-        host.setProjectData(historyKey(kindKey), []).catch(() => {});
-        result = await host.shufflePreset(
+        to.setProjectData(historyKey(kindKey), []).catch(() => {});
+        result = await to.shufflePreset(
           handle.id,
           Array.from(buildExcludeSet([], sceneSameKind, meta.sampleName)),
           options,
         );
       }
-      await pushHistory(kindKey, result.presetName);
+      await pushHistory(kindKey, result.presetName, to);
       return result.presetName;
     },
     [host, getHistory, pushHistory],
@@ -475,42 +461,47 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   );
 
   // ---------------------------------------------------------------------
-  // Round robin: only ONE member per kind is audible; MIDI and audio of the
-  // same kind share the pool. Enforced via ENGINE-only mutes (never the DB
-  // muted column — the arranger push must keep seeing every variant) and
-  // advanced one step on every transport STOP, so the next playthrough
-  // starts with the next asset already in place.
+  // One sound of a kind at a time: the rows of a kind, MIDI and audio together, are ALTERNATIVES of each other. The
+  // host gives each its turn as the scene goes round, without a write to the project, and the Arranger and the exports
+  // know all of them.
   // ---------------------------------------------------------------------
-  const applyRoundRobin = useCallback(
-    (activeMap: ActiveByKind, memberList: readonly MemberState[]): void => {
-      const plan = mutePlan(activeMap, asRoundRobinMembers(memberList));
-      setMuted((prev) => ({ ...prev, ...plan }));
-      for (const m of memberList) {
-        host
-          .setTrackMute(m.handle.id, plan[m.handle.dbId] ?? false)
-          .catch((err: unknown) => console.warn('[MixAssets] round-robin mute failed:', err));
+
+  /**
+   * A project from before the host did this: the panel itself muted the rows that waited. Their turns are the host's
+   * now, and those mutes go. One Undo step, when the scene is opened and not again: an Undo of it stays undone.
+   */
+  const handOverTurns = useCallback(
+    async (sceneId: string, list: readonly MemberState[]): Promise<void> => {
+      if (!host.groupTrackAlternatives) return;
+      const edit = host.asOneUndoStep?.() ?? host;
+      for (const kind of MIX_ASSET_KINDS) {
+        const ids = list.filter((m) => m.meta.kind === kind).map((m) => m.handle.id);
+        if (ids.length < 2) continue;
+        await edit.groupTrackAlternatives!(ids);
+        for (const id of ids) await edit.setTrackMute(id, false);
       }
+      await edit.deleteSceneData(sceneId, OLD_TURNS_KEY);
     },
     [host],
-  );
-
-  const setActiveAndEnforce = useCallback(
-    (next: ActiveByKind, memberList: readonly MemberState[], sceneId: string): void => {
-      activeRef.current = next;
-      setActive(next);
-      host
-        .setSceneData(sceneId, ROUND_ROBIN_KEY, next)
-        .catch((err: unknown) => console.warn('[MixAssets] round-robin persist failed:', err));
-      applyRoundRobin(next, memberList);
-    },
-    [host, applyRoundRobin],
   );
 
   // ---------------------------------------------------------------------
   // Load: tracks + scene data → repair duplication → re-arm samplers.
   // ---------------------------------------------------------------------
 
-  const reload = useCallback(async (): Promise<void> => {
+  /** Each row's own mute, and whether another of its kind has the turn. */
+  const readTurns = useCallback(
+    async (list: readonly MemberState[]): Promise<void> => {
+      const states = await Promise.all(list.map((m) => host.getTrackInfo(m.handle.id).catch(() => null)));
+      const of = (what: 'muted' | 'waiting'): Record<string, boolean> =>
+        Object.fromEntries(list.map((m, i) => [m.handle.dbId, states[i]?.[what] === true]));
+      setMuted(of('muted'));
+      setWaiting(of('waiting'));
+    },
+    [host],
+  );
+
+  const reload = useCallback(async (opened = false): Promise<void> => {
     if (!activeSceneId) {
       setMembers([]);
       setMc(null);
@@ -565,7 +556,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
               await host.setSceneData(activeSceneId, metaKeyFor(handle.dbId), nextMeta);
             }
           } else if (pairing.rotate && mediumOf(nextMeta) === 'midi') {
-            // Unlocked MIDI clone → rotate to a fresh Surge preset; a custom
+            // Unlocked MIDI clone → rotate to a fresh preset; a custom
             // instrument or empty pool keeps the cloned sound (the clip's
             // notes were duplicated correctly — no rewrite needed).
             try {
@@ -621,18 +612,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       setMembers(next);
       setLoadError(null);
 
-      // Round robin: restore the active map (repairing stale dbIds from
-      // duplication/deletion) and enforce the one-per-kind mutes.
-      const stored = asActiveByKind(sceneData[ROUND_ROBIN_KEY]);
-      const { active: normalized, changed } = normalizeActive(stored, asRoundRobinMembers(next));
-      activeRef.current = normalized;
-      setActive(normalized);
-      if (changed) {
-        host
-          .setSceneData(activeSceneId, ROUND_ROBIN_KEY, normalized)
-          .catch((err: unknown) => console.warn('[MixAssets] round-robin persist failed:', err));
+      if (opened && sceneData[OLD_TURNS_KEY] !== undefined) {
+        await handOverTurns(activeSceneId, next).catch((err: unknown) =>
+          console.warn('[MixAssets] the turns stay as they were:', err));
       }
-      applyRoundRobin(normalized, next);
+      await readTurns(next);
 
       const sizes = await resolver.getPoolSizes();
       setPoolEmpty(sizes.hit + sizes.riser + sizes.shot === 0);
@@ -641,7 +625,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       console.warn('[MixAssetsPanel] reload failed:', err);
       setLoadError(message);
     }
-  }, [host, activeSceneId, resolver, pickWithRotation, applySample, shuffleMidiPreset, applyRoundRobin]);
+  }, [host, activeSceneId, resolver, pickWithRotation, applySample, shuffleMidiPreset, handOverTurns, readTurns]);
 
   useEffect(() => {
     setMembers([]);
@@ -649,9 +633,8 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     setFxOpenDbId(null);
     setSoundOpenDbId(null);
     setAddMenuKind(null);
-    setActive({});
-    activeRef.current = {};
-    void reload();
+    setWaiting({});
+    void reload(true);
   }, [reload]);
 
   // Agent parity: re-read after agent mutations touching this scene.
@@ -661,20 +644,13 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     return unsubscribe;
   }, [host, reload]);
 
-  // Round robin advance: one step per transport STOP (not play — flipping
-  // mutes just after the downbeat would chop the ringing hit), so the next
-  // playthrough starts with the next asset already enforced.
-  useEffect(() => {
-    if (!activeSceneId || typeof host.onTransportEvent !== 'function') return;
-    const unsubscribe = host.onTransportEvent((event) => {
-      if (event.type !== 'stop') return;
-      const memberList = membersRef.current;
-      const next = advanceActive(activeRef.current, asRoundRobinMembers(memberList));
-      if (sameActive(next, activeRef.current)) return;
-      setActiveAndEnforce(next, memberList, activeSceneId);
-    });
-    return unsubscribe;
-  }, [host, activeSceneId, setActiveAndEnforce]);
+  // A mute from elsewhere, and whose turn it is.
+  useEffect(() => host.onTrackStateChange((trackId, state) => {
+    const dbId = membersRef.current.find((m) => m.handle.id === trackId)?.handle.dbId;
+    if (!dbId) return;
+    setMuted((prev) => ({ ...prev, [dbId]: state.muted }));
+    setWaiting((prev) => ({ ...prev, [dbId]: state.waiting === true }));
+  }), [host]);
 
   // The musician changed the scene's tempo, length or meter: read it again, and the effect below moves the notes.
   const geometry = sceneContext
@@ -789,7 +765,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         }
         // In the row's turn: a beat typed meanwhile is written after this, or known to it.
         await inTurn(host, `row:${member.handle.dbId}`, () =>
-          applySample(member.handle, () => metaNow(member), picked, mc, activeSceneId));
+          applySample(member.handle, () => metaNow(member), picked, mc, activeSceneId, host.asOneUndoStep?.() ?? host));
       }));
     },
     [mc, activeSceneId, withBusy, pickWithRotation, shuffleMidiPreset, applySample, changeMember, metaNow, host, resolver],
@@ -843,22 +819,14 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         );
         if (!ok) return;
         await withBusy(member.handle.dbId, async () => {
-          await host.deleteTrack(member.handle.id);
-          await host.deleteSceneData(activeSceneId, metaKeyFor(member.handle.dbId));
+          const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+          await edit.deleteTrack(member.handle.id);
+          await edit.deleteSceneData(activeSceneId, metaKeyFor(member.handle.dbId));
           setMembers((prev) => prev.filter((m) => m.handle.dbId !== member.handle.dbId));
-          // If the deleted member held the active slot, hand it to the next.
-          const remaining = membersRef.current.filter(
-            (m) => m.handle.dbId !== member.handle.dbId,
-          );
-          const { active: nextActive, changed } = normalizeActive(
-            activeRef.current,
-            asRoundRobinMembers(remaining),
-          );
-          if (changed) setActiveAndEnforce(nextActive, remaining, activeSceneId);
         });
       })();
     },
-    [host, activeSceneId, withBusy, setActiveAndEnforce],
+    [host, activeSceneId, withBusy],
   );
 
   /** MIDI rows: a new instrument was loaded — remember its display name. */
@@ -883,14 +851,15 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       void withBusy(member.handle.dbId, () =>
         inTurn(host, `row:${member.handle.dbId}`, async () => {
           const wanted = metaNow(member);
+          const edit = host.asOneUndoStep?.() ?? host; // the note and the beat the row shows are one Undo step
           try {
-            await writePlacement(member.handle, wanted, mc);
+            await writePlacement(member.handle, wanted, mc, edit);
           } catch (err: unknown) {
             // It still plays where it was, unless another beat was typed meanwhile.
             if (metaNow(member).offsetBeats === clamped) updateMember(member.handle.dbId, { offsetBeats: before });
             throw err;
           }
-          await changeMember(activeSceneId, member, {});
+          await changeMember(activeSceneId, member, {}, edit);
         }));
     },
     [mc, activeSceneId, updateMember, changeMember, metaNow, withBusy, writePlacement, host],
@@ -901,11 +870,22 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   // ---------------------------------------------------------------------
   /** A new track that could not be finished would be silent, and listed only when the scene is opened again. */
   const takeOut = useCallback(
-    async (handle: PluginTrackHandle, sceneId: string): Promise<void> => {
-      await host.deleteTrack(handle.id).catch(() => undefined);
-      await host.deleteSceneData(sceneId, metaKeyFor(handle.dbId)).catch(() => undefined);
+    async (handle: PluginTrackHandle, sceneId: string, edit: PluginHost): Promise<void> => {
+      await edit.deleteTrack(handle.id).catch(() => undefined);
+      await edit.deleteSceneData(sceneId, metaKeyFor(handle.dbId)).catch(() => undefined);
     },
-    [host],
+    [],
+  );
+
+  /** A new row takes turns with those of its kind that are there. */
+  const takesTurns = useCallback(
+    async (handle: PluginTrackHandle, kind: MixAssetKind, edit: PluginHost): Promise<void> => {
+      const others = membersRef.current
+        .filter((m) => m.meta.kind === kind && m.handle.dbId !== handle.dbId)
+        .map((m) => m.handle.id);
+      if (others.length > 0) await edit.groupTrackAlternatives?.([...others, handle.id]);
+    },
+    [],
   );
 
   const addAsset = useCallback(
@@ -914,6 +894,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       if (!mc || !activeSceneId) return;
       void (async () => {
         let made: PluginTrackHandle | null = null;
+        const edit = host.asOneUndoStep?.() ?? host; // one new row is one Undo step
         try {
           let importedPath: string | null = null;
           if (source === 'import') {
@@ -926,61 +907,63 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             importedPath = await host.importFile(src, `${Date.now()}-${basename(src)}`);
           }
 
-          const current = membersRef.current;
-          const kindCount = current.filter(
-            (m) => m.meta.kind === kind && mediumOf(m.meta) === 'audio',
-          ).length;
-          const slotIndex = current.reduce((max, m) => Math.max(max, m.meta.slotIndex), -1) + 1;
-          const handle = await host.createTrack({
-            name: `${trackPrefixFor(kind, 'audio')} ${kindCount + 1}`,
-            role: 'fx',
+          // Two quick presses: the second row is made when the first is there, with a number and an Undo step of its own.
+          await inTurn(host, 'add', async () => {
+            const current = membersRef.current;
+            const kindCount = current.filter(
+              (m) => m.meta.kind === kind && mediumOf(m.meta) === 'audio',
+            ).length;
+            const slotIndex = current.reduce((max, m) => Math.max(max, m.meta.slotIndex), -1) + 1;
+            const handle = await edit.createTrack({
+              name: `${trackPrefixFor(kind, 'audio')} ${kindCount + 1}`,
+              role: 'fx',
+            });
+            made = handle;
+
+            let meta: MixAssetMeta = {
+              version: 1,
+              kind,
+              slotIndex,
+              samplePath: null,
+              sampleName: null,
+              locked: false,
+              source,
+              ...(kind === 'shot' ? { offsetBeats: 0 } : {}),
+              appliedInSceneId: activeSceneId,
+            };
+            await edit.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
+
+            const samplePath =
+              importedPath ?? (await pickWithRotation(kind, null, mc, current));
+            if (samplePath) {
+              const blank = meta;
+              meta = await applySample(handle, () => blank, samplePath, mc, activeSceneId, edit);
+            } else if (source === 'library') {
+              host.showToast(
+                'warning',
+                'Mix Assets',
+                'No samples available for this kind yet — download the drum pack or import one.',
+              );
+            }
+            await takesTurns(handle, kind, edit);
+            const withNew = (list: readonly MemberState[]): MemberState[] =>
+              [...list.filter((m) => m.handle.dbId !== handle.dbId), { handle, meta }].sort(memberOrder);
+            membersRef.current = withNew(membersRef.current);
+            setMembers(withNew);
+            await readTurns(membersRef.current);
           });
-          made = handle;
-
-          let meta: MixAssetMeta = {
-            version: 1,
-            kind,
-            slotIndex,
-            samplePath: null,
-            sampleName: null,
-            locked: false,
-            source,
-            ...(kind === 'shot' ? { offsetBeats: 0 } : {}),
-            appliedInSceneId: activeSceneId,
-          };
-          await host.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
-
-          const samplePath =
-            importedPath ?? (await pickWithRotation(kind, null, mc, current));
-          if (samplePath) {
-            const blank = meta;
-            meta = await applySample(handle, () => blank, samplePath, mc, activeSceneId);
-          } else if (source === 'library') {
-            host.showToast(
-              'warning',
-              'Mix Assets',
-              'No samples available for this kind yet — download the drum pack or import one.',
-            );
-          }
-          setMembers((prev) => [...prev, { handle, meta }].sort(memberOrder));
-          // The freshly added asset takes the active slot so it's audible now.
-          setActiveAndEnforce(
-            { ...activeRef.current, [kind]: handle.dbId },
-            [...membersRef.current, { handle, meta }],
-            activeSceneId,
-          );
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
-          if (made) await takeOut(made, activeSceneId);
+          if (made) await takeOut(made, activeSceneId, edit);
         }
       })();
     },
-    [mc, activeSceneId, host, pickWithRotation, applySample, setActiveAndEnforce, takeOut],
+    [mc, activeSceneId, host, pickWithRotation, applySample, takesTurns, readTurns, takeOut],
   );
 
   /**
-   * Add a MIDI asset: an ordinary instrument track (Surge XT by default —
+   * Add a MIDI asset: an ordinary instrument track (the built-in synth by default —
    * the user swaps in their preferred rompler/synth via 🎹) with ONE
    * deterministic root note. No LLM: the pitch doubles the scene's first
    * bass note, falling back to the key/chord root in the bass octave.
@@ -990,68 +973,70 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       if (!mc || !activeSceneId) return;
       void (async () => {
         let made: PluginTrackHandle | null = null;
+        const edit = host.asOneUndoStep?.() ?? host; // one new row is one Undo step
         try {
-          const current = membersRef.current;
-          const kindCount = current.filter(
-            (m) => m.meta.kind === kind && mediumOf(m.meta) === 'midi',
-          ).length;
-          const slotIndex = current.reduce((max, m) => Math.max(max, m.meta.slotIndex), -1) + 1;
-          const handle = await host.createTrack({
-            name: `${trackPrefixFor(kind, 'midi')} ${kindCount + 1}`,
-            role: 'fx',
-            loadSynth: true,
-            synthName: 'Surge XT',
-          });
-          made = handle;
-          // setTrackRole (unlike createTrack's role option) also stamps the
-          // layer family — 'fx' keeps these neutral in transitions, matching
-          // the audio rows.
-          await host.setTrackRole(handle.id, 'fx').catch(() => {});
+          // Two quick presses: the second row is made when the first is there, with a number and an Undo step of its own.
+          await inTurn(host, 'add', async () => {
+            const current = membersRef.current;
+            const kindCount = current.filter(
+              (m) => m.meta.kind === kind && mediumOf(m.meta) === 'midi',
+            ).length;
+            const slotIndex = current.reduce((max, m) => Math.max(max, m.meta.slotIndex), -1) + 1;
+            const handle = await edit.createTrack({
+              name: `${trackPrefixFor(kind, 'midi')} ${kindCount + 1}`,
+              role: 'fx',
+              loadSynth: true, // the host's built-in synth
+            });
+            made = handle;
+            // setTrackRole (unlike createTrack's role option) also stamps the
+            // layer family — 'fx' keeps these neutral in transitions, matching
+            // the audio rows.
+            await edit.setTrackRole(handle.id, 'fx').catch(() => {});
 
-          const rootPitch = await deriveRootPitch(host, mc);
-          let meta: MixAssetMeta = {
-            version: 1,
-            kind,
-            medium: 'midi',
-            slotIndex,
-            samplePath: null,
-            sampleName: null,
-            locked: false,
-            source: 'library',
-            rootPitch,
-            ...(kind === 'shot' ? { offsetBeats: 0 } : {}),
-            appliedInSceneId: activeSceneId,
-          };
-          await host.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
-          await writePlacement(handle, meta, mc);
+            const rootPitch = await deriveRootPitch(host, mc);
+            let meta: MixAssetMeta = {
+              version: 1,
+              kind,
+              medium: 'midi',
+              slotIndex,
+              samplePath: null,
+              sampleName: null,
+              locked: false,
+              source: 'library',
+              rootPitch,
+              ...(kind === 'shot' ? { offsetBeats: 0 } : {}),
+              appliedInSceneId: activeSceneId,
+            };
+            await edit.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
+            await writePlacement(handle, meta, mc, edit);
 
-          // Parity with the audio add: land on a rotated preset, not the
-          // naked default patch. Failure is fine — default Surge it is.
-          try {
-            const presetName = await shuffleMidiPreset(handle, meta, current);
-            if (presetName) {
-              meta = { ...meta, sampleName: presetName };
-              await host.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
+            // Parity with the audio add: land on a rotated preset, not the
+            // naked default patch. Failure is fine — the default patch it is.
+            try {
+              const presetName = await shuffleMidiPreset(handle, meta, current, edit);
+              if (presetName) {
+                meta = { ...meta, sampleName: presetName };
+                await edit.setSceneData(activeSceneId, metaKeyFor(handle.dbId), meta);
+              }
+            } catch {
+              /* keep the default patch */
             }
-          } catch {
-            /* keep the default patch */
-          }
 
-          setMembers((prev) => [...prev, { handle, meta }].sort(memberOrder));
-          // The freshly added asset takes the active slot so it's audible now.
-          setActiveAndEnforce(
-            { ...activeRef.current, [kind]: handle.dbId },
-            [...membersRef.current, { handle, meta }],
-            activeSceneId,
-          );
+            await takesTurns(handle, kind, edit);
+            const withNew = (list: readonly MemberState[]): MemberState[] =>
+              [...list.filter((m) => m.handle.dbId !== handle.dbId), { handle, meta }].sort(memberOrder);
+            membersRef.current = withNew(membersRef.current);
+            setMembers(withNew);
+            await readTurns(membersRef.current);
+          });
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
-          if (made) await takeOut(made, activeSceneId);
+          if (made) await takeOut(made, activeSceneId, edit);
         }
       })();
     },
-    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, setActiveAndEnforce, takeOut],
+    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, takesTurns, readTurns, takeOut],
   );
 
   const handleShuffleAll = useCallback(
@@ -1113,7 +1098,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             trackId={member.handle.id}
             trackName={member.handle.name}
             meta={member.meta}
-            active={active[member.meta.kind] === member.handle.dbId}
+            active={!muted[member.handle.dbId] && !waiting[member.handle.dbId]}
             muted={Boolean(muted[member.handle.dbId])}
             busy={Boolean(busy[member.handle.dbId])}
             previewing={previewingDbId === member.handle.dbId}

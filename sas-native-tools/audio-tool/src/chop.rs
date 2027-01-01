@@ -146,8 +146,9 @@ pub struct TrimPlan {
 /// [`onset::pick_peaks`]) lists the attacks; the downbeat is the FIRST attack whose strength is
 /// at least half the strongest one, so a faint lead-in noise does not start the cut. The attack
 /// sample is the detector's attack estimate (3/4 into the peak frame, see
-/// [`onset::attack_sample`]), rounded to a sample. With no attack, the downbeat
-/// is frame 0. The cut then starts there and lasts exactly `bars * meter` beats at the
+/// [`onset::attack_sample`]), rounded to a sample. A sound that stops dead (a hum cut off at
+/// the file's end) is an onset for the detector too, but not an attack: see [`starts_sound`].
+/// With no attack, the downbeat is frame 0. The cut then starts there and lasts exactly `bars * meter` beats at the
 /// REQUESTED bpm (the app tiles the chunk on its own grid); if the input ends first the cut is
 /// padded with silence, so the length is always exact. `detected_bpm` is the `analyze` tempo
 /// estimate, reported for the app's cue logic, not used for the cut.
@@ -160,18 +161,22 @@ pub fn plan_trim(buf: &Buffer, bpm: f64, bars: u32, meter: u32) -> TrimPlan {
     let (env, frame_rate) = env.finish();
     let duration = buf.frames() as f64 / f64::from(buf.sample_rate);
     let detected_bpm = tempo::estimate_bpm(&env, frame_rate, duration);
-    let picks = onset::pick_peaks(&env, frame_rate);
-    let strongest = picks.iter().map(|o| o.strength).fold(0.0f64, f64::max);
-    let start = picks
-        .iter()
-        .find(|o| o.strength >= 0.5 * strongest)
-        .map(|o| {
-            let attack = onset::attack_sample(o.frame, hop, frame_len);
-            (attack.round() as usize).min(buf.frames().saturating_sub(1))
-        })
-        .unwrap_or(0);
     let beats = bars * meter;
     let spb = samples_per_beat(bpm, buf.sample_rate);
+    let attacks: Vec<(usize, f64)> = onset::pick_peaks(&env, frame_rate)
+        .iter()
+        .map(|o| {
+            let attack = onset::attack_sample(o.frame, hop, frame_len);
+            let at = (attack.round() as usize).min(buf.frames().saturating_sub(1));
+            (at, o.strength)
+        })
+        .filter(|(at, _)| starts_sound(buf, *at, spb.round() as usize))
+        .collect();
+    let strongest = attacks.iter().map(|a| a.1).fold(0.0f64, f64::max);
+    let start = attacks
+        .iter()
+        .find(|a| a.1 >= 0.5 * strongest)
+        .map_or(0, |a| a.0);
     let length = beats_to_frames(f64::from(beats), bpm, buf.sample_rate);
     let output_beats: Vec<usize> = (0..beats)
         .map(|k| (f64::from(k) * spb).round() as usize)
@@ -188,6 +193,20 @@ pub fn plan_trim(buf: &Buffer, bpm: f64, bars: u32, meter: u32) -> TrimPlan {
         output_beats,
         input_beats,
     }
+}
+
+/// Whether sound goes on after the onset at `at`: the `span` frames after it hold at least a
+/// tenth (-10 dB) of the energy of the `span` frames before it. Frames past the input's end are
+/// silence. An attack adds sound; where a sound stops, next to nothing follows, and a cut that
+/// starts there would be a loop of silence.
+fn starts_sound(buf: &Buffer, at: usize, span: usize) -> bool {
+    let energy = |from: usize, to: usize| -> f64 {
+        buf.data[from * buf.channels..to.min(buf.frames()) * buf.channels]
+            .iter()
+            .map(|s| f64::from(*s).powi(2))
+            .sum()
+    };
+    energy(at, at + span) >= 0.1 * energy(at.saturating_sub(span), at)
 }
 
 /// Time-varying highpass sweep: an RBJ Audio EQ Cookbook highpass biquad (Q = 1/sqrt 2,
