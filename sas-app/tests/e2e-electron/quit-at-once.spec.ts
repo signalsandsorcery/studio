@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { apiReady, openPanel, project } from '../flows/studio-page';
+import { resetDisposableDir } from './fixtures/disposable-dir';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { allow, compose, PARTS, tool } from './tones';
@@ -22,6 +23,8 @@ async function start(): Promise<{ app: ElectronApplication; page: Page }> {
 test.describe('Quit at once, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(170_000);
+  // Its folder is one that the tests after it may empty.
+  test.beforeAll(async () => { if (process.env.LAB_DATA_DIR) await resetDisposableDir(process.env.LAB_DATA_DIR); });
 
   // eslint-disable-next-line no-empty-pattern -- Playwright wants the braces
   test('the last words, note and name are kept, however soon Quit comes', async ({}, info) => {
