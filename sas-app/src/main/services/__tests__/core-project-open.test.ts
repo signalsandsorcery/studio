@@ -550,6 +550,22 @@ describe('modes, notices and banners (S2, S3)', () => {
     expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ readOnly: false, notices: [{ kind: 'fellBack', banner: { message } }] });
   });
 
+  it('an engine that writes the older save again while it opens: the time said is the older save\'s, not that of the open', async () => {
+    const [picked, real] = pkg('W.sasproject', 'u-w');
+    const file = path.join(real, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const save = (name: string, generation: number, savedAt: string): void => fs.writeFileSync(path.join(real, name), JSON.stringify({ ...manifest, generation, savedAt }));
+    save('manifest.prev.json', 4, '2026-11-04T16:05:00Z');
+    save('manifest.json', 5, '2026-11-05T10:00:00Z');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: () => { save('manifest.json', 6, '2026-12-31T12:00:00Z'); return openReply(real, { notices: [{ kind: 'fellBack', generation: 6 }] }); } },
+      { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true });
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ notices: [{ kind: 'fellBack', notice: { savedAt: '2026-11-04T16:05:00Z' } }] });
+  });
+
   it('the files of the damaged save, when the engine kept them: said with for how long, and a button shows their folder', async () => {
     const [picked, real] = pkg('K.sasproject', 'u-k');
     const notice = { kind: 'fellBack', generation: 2, keptAside: ['trash/project.json.1798160000', 'trash/manifest.json.1798160000'] };
