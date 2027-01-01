@@ -110,5 +110,7 @@ need("the song is not on the disk", os.path.isdir(song["path"]))
 
 need("the second start failed", sas("start", "--no-window")["started"] is True)
 need("the song is not listed after a new start", "Command Smoke" in json.dumps(sas("list_projects")))
+began = time.time()
 need("the second quit failed", sas("quit")["running"] is False)
+need("a quit soon after the start, with no song open, waits for something", time.time() - began < 15)
 finish()
