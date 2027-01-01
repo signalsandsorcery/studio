@@ -3263,6 +3263,14 @@ export interface SceneAudioTrackSummary {
    * @since SDK 3.25.0
    */
   soundSignature?: string;
+  /**
+   * How long the track's audio is, in seconds: from the start of its first
+   * clip to the end of its last, at the speed it plays. It can be shorter or
+   * longer than the scene. Absent when the host does not know it, or when the
+   * track has no audio yet.
+   * @since SDK 3.25.0
+   */
+  durationSec?: number;
 }
 
 /**

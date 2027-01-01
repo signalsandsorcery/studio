@@ -356,7 +356,7 @@ backbeat of a drum loop. Read-only and not ownership-gated: any track of the pro
 | Method | Description |
 |--------|-------------|
 | `readTrackOnsets?(trackDbId, { maxCount? })` | `{ source: 'audio', sampleRate, durationSec, bpm, onsets: [{ timeSec, beat, strength }], truncated }` for one pass of the track's scene loop, as heard; `null` with no project, an unknown track, or nothing to measure |
-| `listSceneAudioTracks?()` | The active scene's sample and audio tracks, `[{ dbId, name, kind: 'sample' \| 'audio', pluginId?, category?, tags?, description?, soundSignature? }]`, which `listSceneTracks()` (MIDI tracks only) leaves out. Feature-check with `hasSceneAudioTracks`. While `soundSignature` is the same, what you read with `readTrackOnsets` still holds |
+| `listSceneAudioTracks?()` | The active scene's sample and audio tracks, `[{ dbId, name, kind: 'sample' \| 'audio', pluginId?, category?, tags?, description?, soundSignature?, durationSec? }]`, which `listSceneTracks()` (MIDI tracks only) leaves out. Feature-check with `hasSceneAudioTracks`. While `soundSignature` is the same, what you read with `readTrackOnsets` still holds |
 
 - Time starts at the scene's first downbeat; `beat` is quarter-notes at `bpm`. The host has already
   applied the clip's offset and stretch, so `beat` lines up with your MIDI.

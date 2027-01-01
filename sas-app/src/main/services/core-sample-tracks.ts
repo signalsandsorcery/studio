@@ -239,6 +239,14 @@ const getSampleTrackInfo: CoreHostingHandler = async (_call, [dbId]) => {
   };
 };
 
+/** From the start of the track's first clip to the end of its last, in seconds, as the document has them: no file is opened. */
+function audioSecondsOf(track: CoreTrack): number | null {
+  const clips = track.audioClips.filter((clip) => clip.rate > 0 && clip.lengthFrames > 0);
+  if (clips.length === 0) return null;
+  const from = Math.min(...clips.map((clip) => clip.startFrames / clip.rate));
+  return Math.max(...clips.map((clip) => (clip.startFrames + clip.lengthFrames) / clip.rate)) - from;
+}
+
 /** The legacy listSceneAudioTracks: the sample and audio tracks of the ACTIVE scene, or of the one named; any panel's, read-only. */
 const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<SceneAudioTrackSummary[]> => {
   const doc = activeCoreDocument()?.doc;
@@ -254,6 +262,8 @@ const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<
     const owner = kit.ownerOf(t);
     const rec = coreSampleRecord(t);
     const soundSignature = trackSoundSignature(t, scene, doc.project.tempo, null);
+    const durationSec = audioSecondsOf(t);
+    const length = durationSec === null ? {} : { durationSec };
     if (rec) {
       const s = safeSample(lib, rec.sampleId);
       samples.push({
@@ -264,10 +274,11 @@ const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<
         ...(s?.category ? { category: s.category } : {}),
         ...(s?.tags && s.tags.length > 0 ? { tags: s.tags } : {}),
         soundSignature,
+        ...length,
       });
     } else {
       // No description: the parsed document keeps no audio clip meta yet (`app.description`, ADR 0006 D23).
-      audio.push({ dbId: t.id, name: t.name, kind: 'audio', ...(owner ? { pluginId: owner } : {}), soundSignature });
+      audio.push({ dbId: t.id, name: t.name, kind: 'audio', ...(owner ? { pluginId: owner } : {}), soundSignature, ...length });
     }
   }
   // Legacy order: sample tracks first, then audio tracks (each in the scene's order here).

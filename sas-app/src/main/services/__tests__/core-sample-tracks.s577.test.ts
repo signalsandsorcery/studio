@@ -230,7 +230,21 @@ describe('createSampleTrack', () => {
     expect(await run('sas-synth', 'getSampleTrackInfo', [h.id])).toEqual({ sampleId: 'smp-break', fileName: 'break-loop.wav', bpm: 120, key: 'A minor' });
     expect(await run(LOOPS, 'getSampleTrackInfo', ['no-such-track'])).toBeNull();
     const audio = (await run('sas-synth', 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[];
-    expect(audio).toEqual([{ dbId: h.id, name: 'Break', kind: 'sample', pluginId: LOOPS, category: 'drums', tags: ['break'], soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
+    expect(audio).toEqual([{ dbId: h.id, name: 'Break', kind: 'sample', pluginId: LOOPS, category: 'drums', tags: ['break'], soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/), durationSec: expect.any(Number) }]);
+    // From the first clip's start to the last one's end, whatever the rate of each; nothing at all without audio.
+    const clips = trackOf(h.id)!.audioClips;
+    const one = clips[0]!;
+    expect(audio[0]?.durationSec).toBeCloseTo(one.lengthFrames / one.rate, 9);
+    const secondsWith = async (...next: Array<Partial<typeof one>>): Promise<number | undefined> => {
+      const kept = clips.splice(0, clips.length, ...next.map((change) => ({ ...one, ...change })));
+      try {
+        return ((await run('sas-synth', 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[])[0]?.durationSec;
+      } finally {
+        clips.splice(0, clips.length, ...kept);
+      }
+    };
+    expect(await secondsWith({ rate: 48000, startFrames: 48000, lengthFrames: 48000 }, { rate: 44100, startFrames: 88200, lengthFrames: 88200 })).toBeCloseTo(3, 9);
+    expect(await secondsWith()).toBeUndefined();
     // By the scene's id: this one, and one that has none.
     expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.verse])).toEqual(audio);
     expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.chorus])).toEqual([]);
@@ -403,7 +417,7 @@ describe('writeAudioClip', () => {
     await run(LOOPS, 'writeAudioClip', [h.id, takePath]);
     expect(trackOf(h.id)!.audioClips.length).toBe(1);
     const audio = (await run(LOOPS, 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[];
-    expect(audio).toEqual([{ dbId: h.id, name: 'Take', kind: 'audio', pluginId: LOOPS, soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
+    expect(audio).toEqual([{ dbId: h.id, name: 'Take', kind: 'audio', pluginId: LOOPS, soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/), durationSec: expect.any(Number) }]);
     // The same sound keeps its signature, and another file on the same track has another one.
     const signature = async (): Promise<string | undefined> => ((await run(LOOPS, 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[])[0]?.soundSignature;
     expect(await signature()).toBe(audio[0]?.soundSignature);
