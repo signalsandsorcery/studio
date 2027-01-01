@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expectProjectTitle, nameNewProject, projectCommand } from '../flows/project-menu';
 import { apiReady, openPanel, project } from '../flows/studio-page';
@@ -160,20 +160,22 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     const list = page.locator('.project-selector');
     await projectCommand(page, 'Switch Project...');
     await page.screenshot({ path: info.outputPath('list.png') });
-    await expect(list.locator('.project-selector-row')).toHaveCount(1);
+    const row = (name: string): Locator => list.locator('.project-selector-row').filter({ has: page.getByText(name, { exact: true }) });
+    const name = basename(first).replace('.sasproject', '');
+    await expect(row(name)).toHaveCount(1);
+    await expect(row('Second song'), 'the open song is not in the list').toHaveCount(0);
     await list.getByRole('button', { name: 'Cancel' }).click();
     await expect(list).toHaveCount(0);
     await expectProjectTitle(page, 'Second song');
     await projectCommand(page, 'Switch Project...');
-    await list.locator('.project-selector-row-btn').click();
+    await row(name).locator('.project-selector-row-btn').click();
     await expect(list).toHaveCount(0, { timeout: 60_000 });
     await expect.poll(async () => (await project(page) as unknown as { path: string }).path).toBe(first);
     expect(Math.abs(await level() - live), 'this song is heard').toBeLessThan(1);
     // Taken off the list: its folder stays.
     await projectCommand(page, 'Switch Project...');
     await list.getByRole('button', { name: 'Remove Second song from the list' }).click();
-    await expect(list.locator('.project-selector-row')).toHaveCount(0);
-    await expect(list).toContainText('No other projects available.');
+    await expect(row('Second song')).toHaveCount(0);
     await list.getByRole('button', { name: 'Close' }).click();
     expect(existsSync(first)).toBe(true);
     expect(readdirSync(join(first, '..')).some((name) => name.startsWith('Second song'))).toBe(true);

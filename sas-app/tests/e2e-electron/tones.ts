@@ -125,8 +125,9 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
+  const own = Math.random(); // less than a hertz: a file that is there already is not imported again
   mkdirSync(join(folder, role), { recursive: true });
-  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz, 0.1, 1));
+  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz + own, 0.1, 1));
   const { scanId, groups } = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as unknown as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
   await tool(page, 'user_sample_import', { scanId, packName: `Own ${kind}`, folderRoles: Object.fromEntries(groups.map((group) => [group.sourceFolder, group.suggestedRole])) });
 }
