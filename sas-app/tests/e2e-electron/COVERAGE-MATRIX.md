@@ -24,7 +24,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | A save that another program stops: the notice, until a save succeeds | `held-save.spec.ts` | the page says that the song is not saved yet | all |
 | A project that does not open | `failed-open.spec.ts` | the project that was open comes back | all |
 | Open Project with a pick inside a project, or the folder that holds only it | `open-from-inside.spec.ts` | a file or folder in it opens it | all |
-| A project in a cloud folder: Cancel, a copy on this computer, the copy made before | `cloud-folder-project.spec.ts` | is copied here and opened with one press | all |
+| A project in a cloud folder: Cancel, while the open song plays on, a copy on this computer, the copy made before | `cloud-folder-project.spec.ts` | is copied here and opened with one press | all |
 | A song of the Web (`.sasplay`) opens as a project | `web-song.spec.ts` | opens as a new project | all |
 | Undo and Redo, thirty edits | `undo-everything.spec.ts` | thirty mixed edits | all |
 | Undo and Redo of scenes | `edit-history.spec.ts` | scene edits undo and branch | all |
@@ -142,6 +142,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Stems from other programs (WAV and FLAC, 44.1, 48 and 96 kHz, 16 and 24 bits) to a song with transitions | `stems-to-song.spec.ts` | stems from the disk sound as they are | all |
 | Several transitions at the same time, one button for all, one of two stopped | `transitions-at-once.spec.ts` | each row has its own spinner | all |
 | Inpaint, which is proposed first, with the chords on both sides; the preview bar: play, seek, mute | `inpaint-by-hand.spec.ts` | Inpaint is the default | all |
+| Intros & Outros: a fade asks for nothing; an intro and an outro made by hand are in the song file and heard in the player | `song-ends.spec.ts` | fades ask for nothing | all |
 | Drum fill, riser, filter sweep and breakdown, after Save As, a part made anew and Freeze | `every-transition.spec.ts` | after Save As, a part made anew and Freeze | all |
 | Loops: pairs, and six kinds of fade | `transitions-by-hand.spec.ts` | Loops: rows are paired | all |
 | Synths and Bass: a bridge, a group that goes | `transitions-by-hand.spec.ts` | Synths and Bass: a bridge the model writes | all |
