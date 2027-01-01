@@ -135,7 +135,8 @@ test.describe('Alternatives in a disposable desktop profile', () => {
     await button.click();
     await expect(button, 'nothing is left to put in order').toBeDisabled();
     expect(await listen('button'), 'in order again').toEqual([480, 600, 720]);
-    await tool(page, 'arrangement_undo', {});
+    await page.getByTestId('assign-takes-undo').click();
+    await expect(button, 'there is something to put in order again').toBeEnabled();
     expect(await listen('undone'), 'Undo gives the choice back').toEqual([480, 720, 720]);
   });
 });
