@@ -100,7 +100,7 @@ import {
   type CoreNoticeNames,
   type CorePlaybackIssue,
 } from './core-playback-notices';
-import { CHILD_DIED_GATHER_MS, EDITOR_EVENT_NAMES, childDiedBanner, editorEventStep } from './core-editor-notices';
+import { CHILD_DIED_GATHER_MS, EDITOR_EVENT_NAMES, childDiedBanner, editorEventStep, isMasterMonitorEvent } from './core-editor-notices';
 import { emptyTrashDoneText, emptyTrashQuestion, emptyTrashRefusalText, readCoreSetAside, readCoreTrashTotals, setAsideText, trashSizeText, type CoreSetAsideSummary, type CoreTrashTotals } from './core-trash';
 import {
   coreEngineStartGeneration,
@@ -1213,10 +1213,11 @@ function tellEngineNotice(d: CoreProjectSessionDeps, n: CoreProjectNotice, opts:
 /**
  * S-536: a plugin window of the open core project could not open (`pluginEditorUnavailable`: told at once), or
  * closed because the plugin host went down (`pluginEditorClosed {childDied}`: the windows of one restart in one
- * toast). Every other close says nothing. Nothing with no core project open (D-418: the C++ engine sends neither).
+ * toast). Every other close says nothing. Nothing with no core project open (D-418: the C++ engine sends neither), but
+ * for the master monitor chain, which is there without a project.
  */
 function onEditorEvent(d: CoreProjectSessionDeps, name: string, params: Record<string, unknown>): void {
-  if (!getCurrentCoreProject()) return;
+  if (!getCurrentCoreProject() && !isMasterMonitorEvent(params)) return;
   const step = editorEventStep(name, params, heldNoticeNames(d));
   if (step.kind === 'toast') {
     toastBanner(d, step.banner);
