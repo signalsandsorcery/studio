@@ -17,7 +17,7 @@
  *     live chain whose load cannot even be queued (an exhausted attempt counter or an invalid slot bitmap, never
  *     expected) stays wanted and silent, named once by `pluginChainLoadUnavailable {slotId, ownerId}` (live_chains.rs,
  *     its first slot). Held like `pluginStateUnreadable` until a `pluginResolved`, the slot leaves, or the project closes.
- *   - D-420 / S-514: a sampler zone over the wire budget, or whose memory macOS refused, is silent live and full in
+ *   - D-420 / S-514: a sampler zone over the wire budget, or whose memory the operating system refused, is silent live and full in
  *     renders: `zoneOverBudget {reason: "budget" | "refused", zones: [{trackId, slotId, sample, reason}],
  *     unwiredBytes, budget}` (core `s514-zones` 639f2b1, play.rs), once per change of the set; an empty set when
  *     every zone plays again.
@@ -430,7 +430,7 @@ function zoneBanner(n: CoreProjectNotice, zones: readonly ZoneRef[], names: Core
     n.reason === 'refused'
       ? howToRaise
         ? `the operating system refused the memory to keep ${many ? 'their' : 'its'} samples ready${limit !== null ? ` (its memory-lock limit is ${megabytes(limit)})` : ''}`
-        : `macOS refused the memory to keep ${many ? 'their' : 'its'} samples ready`
+        : `the operating system refused the memory to keep ${many ? 'their' : 'its'} samples ready`
       : `the project's samples are over the playback memory budget (${megabytes(n.budget)})`;
   const fix = howToRaise ? ` To play ${many ? 'them' : 'it'} live, ${howToRaise}, then quit and reopen ${APP_DISPLAY_NAME}.` : '';
   return {
@@ -763,7 +763,7 @@ function runtimeStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, n
         banner: {
           severity: 'warning',
           title: 'Some audio not kept ready',
-          message: `macOS refused the memory to keep ${k === 1 ? 'an audio file' : `${k} audio files`} ready for playback, so ${k === 1 ? 'it' : 'they'} may not play live. Close other apps to free memory, then reopen the project. Renders still include everything.`,
+          message: `The operating system refused the memory to keep ${k === 1 ? 'an audio file' : `${k} audio files`} ready for playback, so ${k === 1 ? 'it' : 'they'} may not play live. Close other apps to free memory, then reopen the project. Renders still include everything.`,
           sticky: false,
         },
       });

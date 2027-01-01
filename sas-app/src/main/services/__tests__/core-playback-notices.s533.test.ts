@@ -164,7 +164,7 @@ describe('the words, naming the track and the plugin from the held document', ()
       { kind: 'zoneOverBudget', reason: 'refused', zones: [...zones, { trackId: IDS.lead, slotId: 'other-sampler', sample: 'audio/cc.wav', reason: 'refused' }], unwiredBytes: 9, budget: 1 },
       names
     );
-    expect(two?.toast?.message).toBe(`The samplers on "Drums" and "Synth Lead" won't play live: macOS refused the memory to keep their samples ready. Renders and bounces still include them.`);
+    expect(two?.toast?.message).toBe(`The samplers on "Drums" and "Synth Lead" won't play live: the operating system refused the memory to keep their samples ready. Renders and bounces still include them.`);
   });
 
   it('dedupes per state change: the same state is not told again, a changed one is, an empty zone set clears', () => {
