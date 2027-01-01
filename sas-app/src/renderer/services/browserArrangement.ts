@@ -107,9 +107,36 @@ const [RENEW_MS, RENEW_TRIES] = [150, 3];
 /** So many earlier makings of the song may ring at once. */
 const MOST_LEFT = 4;
 
-export function copyArrangement(doc: ArrangementDoc, projectId: string): ArrangementDoc {
+export function copyArrangement(doc: ArrangementDoc, projectId: string, name?: string): ArrangementDoc {
   const isAuto = String(doc.id).startsWith('auto-');
-  return { ...doc, projectId, id: asArrangementId(isAuto ? `auto-${projectId}` : crypto.randomUUID()) };
+  if (!isAuto) {
+    return { ...doc, projectId, id: asArrangementId(crypto.randomUUID()) };
+  }
+  const nextId = `auto-${projectId}`;
+  const oldPrefix = `${String(doc.id)}:`;
+  const nextPrefix = `${nextId}:`;
+  const remap = <T extends string>(key: T): T =>
+    (key.startsWith(oldPrefix) ? `${nextPrefix}${key.slice(oldPrefix.length)}` : key) as T;
+  const instances = Object.fromEntries(
+    Object.entries(doc.instances).map(([k, inst]) => {
+      const id = remap(k as typeof inst.id);
+      return [id, { ...inst, id, variantId: remap(inst.variantId) }];
+    }),
+  ) as ArrangementDoc['instances'];
+  const variants = Object.fromEntries(
+    Object.entries(doc.variants).map(([k, variant]) => {
+      const id = remap(k as typeof variant.id);
+      return [id, { ...variant, id }];
+    }),
+  ) as ArrangementDoc['variants'];
+  return {
+    ...doc,
+    projectId,
+    id: asArrangementId(nextId),
+    ...(name ? { name } : {}),
+    instances,
+    variants,
+  };
 }
 
 class BrowserArrangement {

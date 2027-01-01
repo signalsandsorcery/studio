@@ -17,13 +17,20 @@ const owned = (page: Page, sceneId: string) => page.evaluate(async ([plugin, sce
 const calls = async (app: ElectronApplication, name: string) => (await standIn(app)).calls.filter(call => call === name).length;
 const THREE = ['Take 1 · chunk 1', 'Take 2 · chunk 2', 'Take 3 · chunk 3'];
 
+/** Studio shows what a tool made or opened, in place of the panel that was open. That can come a moment later. */
+const openForGood = (page: Page): Promise<void> => expect(async () => {
+  await openPanel(page, 'recorder');
+  await page.waitForTimeout(2_500);
+  await expect(page.getByTestId('accordion-section-recorder').locator('[aria-expanded]').first()).toHaveAttribute('aria-expanded', 'true', { timeout: 100 });
+}).toPass({ timeout: 30_000 });
+
 /** A scene of one bar, two seconds long, with the Recorder open and an input to record from. */
 async function studio(page: Page, app: ElectronApplication, folder: string, parts: Parameters<typeof compose>[2] = [], fileFor = (name: string) => name): Promise<{ sceneId: string }> {
   await standInInput(app, folder);
   expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
   const { sceneId } = await compose(page, fileFor, parts);
   await tool(page, 'scene_set_bars', { sceneId, barLength: 1 });
-  await openPanel(page, 'recorder');
+  await openForGood(page);
   return { sceneId };
 }
 
@@ -44,6 +51,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
     await tool(page, 'scene_activate', { sceneId });
+    await openForGood(page);
     await threePasses(page, electronApp);
     await expect.poll(() => takes(page)).toEqual(THREE);
     expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
@@ -110,7 +118,15 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER);
     await openPanel(page, 'recorder');
     await record();
-    const windows = (shown: boolean) => electronApp.evaluate(({ BrowserWindow }, on) => { for (const w of BrowserWindow.getAllWindows()) if (on) w.showInactive(); else w.hide(); }, shown);
+    const windows = async (shown: boolean) => {
+      await electronApp.evaluate(({ BrowserWindow }, on) => { for (const w of BrowserWindow.getAllWindows()) if (on) w.showInactive(); else w.hide(); }, shown);
+      // On Linux the test driver keeps the page visible in a hidden window; without it the page is told (tried in Electron 45).
+      if (process.platform === 'linux') await page.evaluate((hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, !shown);
+    };
     await windows(false);
     await expect.poll(() => page.evaluate(() => document.hidden)).toBe(true);
     await page.waitForTimeout(4_000);
@@ -159,6 +175,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'), [PARTS[0]], name => info.outputPath(name));
     const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
     await tool(page, 'scene_activate', { sceneId });
+    await openForGood(page);
     const cut = async (times: number) => {
       const before = await calls(electronApp, 'boundary');
       await recorder(page).getByTestId('recorder-record-button').click();
@@ -173,13 +190,14 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual(THREE.slice(0, 2));
     await expect(page.getByText('Your recording was added')).toBeVisible();
 
+    await openForGood(page);
     await cut(1);
     const on = (enabled: boolean) => page.evaluate(([id, value]) => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id as string, value as boolean), [RECORDER, enabled] as const);
     expect((await on(false)).success).toBe(true);
     await expect(recorder(page)).toHaveCount(0);
     await expect.poll(() => calls(electronApp, 'stop'), 'the recording ends with its panel').toBe(2);
     expect((await on(true)).success).toBe(true);
-    await openPanel(page, 'recorder');
+    await openForGood(page);
     await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual([...THREE.slice(0, 2), 'Take 3 · chunk 1', 'Take 4 · chunk 2']);
     expect(await owned(page, other)).toEqual([]);
     await expect(page.getByTestId('accordion-section-recorder'), 'none waits, and none is there twice').toContainText('No recorded takes are waiting.');

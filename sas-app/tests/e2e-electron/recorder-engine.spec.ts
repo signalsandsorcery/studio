@@ -151,9 +151,10 @@ test.describe('The Recorder with the engine\'s own recording', () => {
       // Studio does not quit under a running take, so a failure above ends it too.
       await tool(page, 'recording_stop', {}).catch(() => undefined);
     }
-    await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => rows(page).count(), 'five seconds of a loop of two').toBeGreaterThanOrEqual(3);
     const count = await rows(page).count();
-    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/[5-9] s long.* 0 waiting/);
+    // A take whose parts are all on tracks leaves the list of waiting ones as soon as the project is saved.
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/ 0 waiting|No recorded takes are waiting/);
     await reopen(page, sceneId);
     await openPanel(page, 'recorder');
     await expect(rows(page), 'and is kept').toHaveCount(count);

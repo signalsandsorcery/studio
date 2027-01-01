@@ -131,7 +131,7 @@ export function ArrangerCover({
               composer keeps working offline.
             </p>
             <p
-              className="text-sas-muted/60 text-[10px] break-all mb-5"
+              className="text-sas-muted/75 text-[10px] break-all mb-5"
               title={url}
             >
               {url}

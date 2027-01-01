@@ -902,7 +902,7 @@ export function LoopsPanel({
               diskBusy
                 ? 'bg-sas-accent/10 border-sas-accent/40 text-sas-accent cursor-wait'
                 : blockedReason
-                  ? 'bg-sas-panel border-sas-border text-sas-muted/50 hover:text-sas-muted'
+                  ? 'bg-sas-panel border-sas-border text-sas-muted/75 hover:text-sas-muted'
                   : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
             }`}
           >
@@ -1478,7 +1478,7 @@ export function LoopsPanel({
               <span className="truncate text-sas-text">{sample.filename}</span>
               {item.isNew && renderNewBadge(sample.id)}
             </div>
-            <div className="flex gap-1 text-[10px] text-sas-muted/60">
+            <div className="flex gap-1 text-[10px] text-sas-muted/75">
               {sample.bpm != null && <span>{sample.bpm} BPM</span>}
               {sample.keyTonic != null && (
                 <span>{sample.keyTonic}{sample.keyMode ? ` ${sample.keyMode}` : ''}</span>
@@ -1565,7 +1565,7 @@ export function LoopsPanel({
                             <span className="truncate text-sas-text">{sample.filename}</span>
                             {renderNewBadge(sample.id)}
                           </div>
-                          <div className="flex gap-1 text-[10px] text-sas-muted/60">
+                          <div className="flex gap-1 text-[10px] text-sas-muted/75">
                             {sample.bpm != null && <span>{sample.bpm} BPM</span>}
                             {sample.keyTonic != null && (
                               <span>{sample.keyTonic}{sample.keyMode ? ` ${sample.keyMode}` : ''}</span>
@@ -1587,7 +1587,7 @@ export function LoopsPanel({
             {/* Other BPM section */}
             {otherSamples.length > 0 && (
               <>
-                <div className="text-[10px] text-sas-muted/60 uppercase tracking-wide px-2 pt-2 pb-0.5 font-medium border-t border-sas-border mt-1">
+                <div className="text-[10px] text-sas-muted/75 uppercase tracking-wide px-2 pt-2 pb-0.5 font-medium border-t border-sas-border mt-1">
                   Other BPM — will auto-stretch to {projectBpm}
                 </div>
                 {otherSamples.map((sample: PluginSampleInfo) => {
@@ -1607,13 +1607,13 @@ export function LoopsPanel({
                         disabled={isStretching}
                         className="flex-1 min-w-0 text-left flex items-center gap-2"
                       >
-                        <SoundWaves size={14} className="text-sas-muted/40 flex-shrink-0" />
+                        <SoundWaves size={14} className="text-sas-muted/75 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="truncate text-sas-muted">{sample.filename}</span>
                             {renderNewBadge(sample.id)}
                           </div>
-                          <div className="flex gap-1 text-[10px] text-sas-muted/40">
+                          <div className="flex gap-1 text-[10px] text-sas-muted/75">
                             {sample.bpm != null && <span>{sample.bpm} BPM</span>}
                             {sample.keyTonic != null && (
                               <span>{sample.keyTonic}{sample.keyMode ? ` ${sample.keyMode}` : ''}</span>
@@ -1621,7 +1621,7 @@ export function LoopsPanel({
                           </div>
                         </div>
                         {sample.category && (
-                          <span className="text-[10px] px-1 py-0.5 rounded bg-sas-panel text-sas-muted/40 flex-shrink-0">
+                          <span className="text-[10px] px-1 py-0.5 rounded bg-sas-panel text-sas-muted/75 flex-shrink-0">
                             {sample.category}
                           </span>
                         )}
@@ -1908,10 +1908,10 @@ export function LoopsPanel({
                   </span>
                 )}
                 {track.sample.bpm != null && (
-                  <span className="text-[10px] text-sas-muted/60 flex-shrink-0">{track.sample.bpm} BPM</span>
+                  <span className="text-[10px] text-sas-muted/75 flex-shrink-0">{track.sample.bpm} BPM</span>
                 )}
                 {track.sample.keyTonic != null && (
-                  <span className="text-[10px] text-sas-muted/60 flex-shrink-0">
+                  <span className="text-[10px] text-sas-muted/75 flex-shrink-0">
                     {track.sample.keyTonic}{track.sample.keyMode ? ` ${track.sample.keyMode}` : ''}
                   </span>
                 )}

@@ -28,6 +28,7 @@
 
 import { storeSoon, type StoreSoon } from '../store-soon';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAvailableFx } from './useAvailableFx';
 import type {
   InstrumentDescriptor,
   PanelBusFxEntry,
@@ -188,10 +189,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
   }, [meter]);
   const [sidechain, setSidechain] = useState<PanelBusSidechainState | null>(null);
   const [motion, setMotion] = useState<PanelBusMotionState | null>(null);
-  const [availableFx, setAvailableFx] = useState<InstrumentDescriptor[]>([]);
-  const [fxLoading, setFxLoading] = useState(false);
   const [fxPickerOpen, setFxPickerOpen] = useState(false);
-  const fxLoadedRef = useRef(false);
+  const { availableFx, fxLoading, refreshFx } = useAvailableFx(host, supported && fxPickerOpen);
   // One recovering reader per surface, created per (host, scene) and disposed
   // on scene change / unmount. Disposal is the stale-scene guard: a slow read
   // for the PREVIOUS scene can never clobber the current scene's state.
@@ -421,41 +420,6 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     };
   }, [pushSupported, supported, activeSceneId, bus?.engaged, host, setLevels]);
 
-  const loadFxList = useCallback(
-    async (opts: { force?: boolean; rescan?: boolean }): Promise<void> => {
-      if (!supported || !host.getAvailableFx) return;
-      if (fxLoadedRef.current && !opts.force && !opts.rescan) return;
-      setFxLoading(true);
-      try {
-        // A user-initiated rescan re-walks the plugin directories AND clears
-        // the engine's failed-probe blacklist (host.rescanAvailableFx), so a
-        // plugin installed mid-session or blacklisted by an earlier crash
-        // reappears with no restart. The lazy first-open path just reads the
-        // cache. Fall back to getAvailableFx on pre-2.40 hosts.
-        const list =
-          opts.rescan && host.rescanAvailableFx
-            ? await host.rescanAvailableFx()
-            : await host.getAvailableFx();
-        setAvailableFx(list);
-        // Empty while the first scan still runs: asked again when the picker opens next.
-        fxLoadedRef.current = list.length > 0;
-      } catch {
-        // Scan unavailable — the picker shows its empty state.
-      } finally {
-        setFxLoading(false);
-      }
-    },
-    [host, supported]
-  );
-
-  const openPicker = useCallback(
-    (open: boolean): void => {
-      setFxPickerOpen(open);
-      if (open) void loadFxList({}); // lazy-load on first open (cache read)
-    },
-    [loadFxList]
-  );
-
   // One wrapper for every mutation: host call → state reload. Errors surface
   // via the host's platform toast (renderer-plugin-host.handlePlatformError);
   // the strip just re-reads whatever state is true afterwards.
@@ -512,8 +476,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     availableFx,
     fxLoading,
     fxPickerOpen,
-    setFxPickerOpen: openPicker,
-    refreshFx: () => void loadFxList({ rescan: true }),
+    setFxPickerOpen,
+    refreshFx,
     reload,
     notifyTracksChanged,
     onVolumeChange: (volumeDb: number) =>

@@ -897,7 +897,7 @@ function Text2VoiceGroupRow({
                 setText(e.target.value);
               }}
               onBlur={() => void (view === 'song' ? saveSectionLines() : persist({ text }))}
-              className="w-full resize-y bg-sas-panel border border-sas-border rounded-sm px-2 py-1.5 text-xs leading-relaxed text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
+              className="w-full resize-y bg-sas-panel border border-sas-border rounded-sm px-2 py-1.5 text-xs leading-relaxed text-sas-text placeholder:text-sas-muted/60 focus:border-sas-accent focus:outline-none"
               data-testid="text2voice-text"
             />
             {/* ✍ writes INTO the box above: prompt and rhyme are parameters of
@@ -910,7 +910,7 @@ function Text2VoiceGroupRow({
                 maxLength={500}
                 onChange={(e) => setTopic(e.target.value)}
                 onBlur={() => void persist({ topic })}
-                className="flex-1 bg-sas-panel border border-sas-border rounded-sm px-2 py-1 text-[11px] text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
+                className="flex-1 bg-sas-panel border border-sas-border rounded-sm px-2 py-1 text-[11px] text-sas-text placeholder:text-sas-muted/60 focus:border-sas-accent focus:outline-none"
                 data-testid="text2voice-topic"
               />
               <select

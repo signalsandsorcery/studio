@@ -516,7 +516,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
         {onRemove && !plugin.builtIn && (
           <button
             onClick={() => onRemove(plugin.id, plugin.displayName)}
-            className="text-[10px] text-sas-danger/60 hover:text-sas-text transition-colors"
+            className="text-[10px] text-sas-danger hover:text-sas-text transition-colors"
             title="Remove plugin"
             data-testid={`plugin-remove-${plugin.id}`}
           >

@@ -104,7 +104,24 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const recorded = useRef<RecordingPlace | null>(null);
   /** False once the panel is closed: a recording that ends then has no list to go to. */
   const open = useRef(true);
-  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const keepForLater = useCallback((...takes: Parameters<typeof holdTakes>): void => {
+    holdTakes(...takes);
+    host.showToast('info', 'Your recording is kept', 'Open the Recorder in the scene it was made in, and it is added there.');
+  }, [host]);
+  /**
+   * The last takes, when they were refused. A Recorder that is switched off loses its host first and closes a moment
+   * later, so a refusal can be the first sign of it: if the panel closes right after, they wait as others do.
+   */
+  const refusedLast = useRef<{ at: number; takes: Parameters<typeof holdTakes> } | null>(null);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      const last = refusedLast.current;
+      refusedLast.current = null;
+      if (last && Date.now() - last.at < 1000) keepForLater(...last.takes);
+    };
+  }, [keepForLater]);
 
   // Phase 8.10 — live input level polled at ~30Hz so the recorder
   // panel itself can show a meter + scrolling waveform without forcing
@@ -281,10 +298,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const placeTakes = useCallback(
     async (place: RecordingPlace, chunks: RecordingChunkFinalizedEvent[], from = 0): Promise<number> => {
       const elsewhere = (): boolean => !open.current || projectOf(host) !== place.projectId || host.getActiveSceneId() !== place.sceneId;
-      const wait = (next: number): void => {
-        holdTakes(place, chunks, next);
-        host.showToast('info', 'Your recording is kept', 'Open the Recorder in the scene it was made in, and it is added there.');
-      };
+      const wait = (next: number): void => keepForLater(place, chunks, next);
+      refusedLast.current = null;
       if (elsewhere()) { wait(from); return 0; }
 
       // Read the platform's calibrated round-trip latency offset ONCE
@@ -308,8 +323,10 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       const newTakes: Take[] = [];
       const edit = host.asOneUndoStep?.() ?? host; // one recording is one Undo step, with all its takes
 
+      let refused: number | null = null; // the first of the last takes, when they were refused
+
       for (let i = from; i < chunks.length; i++) {
-        if (elsewhere()) { wait(i); break; }
+        if (elsewhere()) { wait(refused ?? i); refused = null; break; }
         const event = chunks[i];
         const label = buildTakeLabel(firstNumber + i - from, i); // engines count their chunks from 0 or from 1
         try {
@@ -348,7 +365,10 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
             drawerOpen: false,
             offsetSamples: takeOffset,
           });
+          refused = null;
         } catch (err: unknown) {
+          // Without an answer the take may be on its track: waiting, it would come twice.
+          refused = (err as { code?: string } | null)?.code === 'TIMEOUT' ? null : refused ?? i;
           const msg = err instanceof Error ? err.message : String(err);
           console.error(
             `[RecorderPanel] Failed to attach take for chunk ${event.chunkIndex}:`,
@@ -357,6 +377,9 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
           setError(msg);
         }
       }
+
+      if (refused !== null && elsewhere()) wait(refused);
+      else if (refused !== null) refusedLast.current = { at: Date.now(), takes: [place, chunks, refused] };
 
       if (newTakes.length > 0) {
         // The recording's own file goes once its takes are on their tracks: from here on a take is the project's file.
@@ -387,7 +410,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       }
       return newTakes.length;
     },
-    [host]
+    [host, keepForLater]
   );
 
   /**
@@ -871,7 +894,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
       {/* Platform input device readout (read-only — configured in Audio Routing) */}
       {!noPlatformInput && (
-        <div className="text-[10px] text-sas-muted/60" data-testid="recorder-input-readout">
+        <div className="text-[10px] text-sas-muted/75" data-testid="recorder-input-readout">
           Input: {platformInput.label}
         </div>
       )}

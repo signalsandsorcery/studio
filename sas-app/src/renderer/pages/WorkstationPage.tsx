@@ -64,6 +64,8 @@ const WorkstationPage: React.FC = () => {
   const [projectSelectorMode, setProjectSelectorMode] = useState<'switch' | 'bind'>('switch');
   const [projectNameModalMode, setProjectNameModalMode] = useState<'create' | 'rename' | null>(null);
   const [projectNameSubmitting, setProjectNameSubmitting] = useState(false);
+  const namingRef = useRef(false);
+  namingRef.current = projectNameSubmitting;
   const [projectNameError, setProjectNameError] = useState<string | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
@@ -210,6 +212,8 @@ const WorkstationPage: React.FC = () => {
       setSettingsInitialSection(undefined);
       setShowProjectMenu(false);
       setShowProjectSelector(false);
+      // A name that is being saved keeps its window: it would go on unseen, and its answer too.
+      if (namingRef.current) return;
       setProjectNameModalMode(null);
       setProjectNameError(null);
     };

@@ -407,7 +407,7 @@ describe('EngineDiagnosticsPanel', () => {
 
       const stressSpan = screen.getByText('low');
       // jsdom normalizes hex to rgb
-      expect(stressSpan.style.color).toBe('rgb(74, 222, 128)');
+      expect(stressSpan.style.color).toBe('rgb(106, 242, 197)');
     });
 
     it('should use yellow color for "medium" stress level', async () => {
@@ -422,7 +422,7 @@ describe('EngineDiagnosticsPanel', () => {
       });
 
       const stressSpan = screen.getByText('medium');
-      expect(stressSpan.style.color).toBe('rgb(250, 204, 21)');
+      expect(stressSpan.style.color).toBe('rgb(242, 192, 116)');
     });
 
     it('should use orange color for "high" stress level', async () => {
@@ -437,7 +437,7 @@ describe('EngineDiagnosticsPanel', () => {
       });
 
       const stressSpan = screen.getByText('high');
-      expect(stressSpan.style.color).toBe('rgb(251, 146, 60)');
+      expect(stressSpan.style.color).toBe('rgb(224, 169, 88)');
     });
 
     it('should use red color for "critical" stress level', async () => {
@@ -452,7 +452,7 @@ describe('EngineDiagnosticsPanel', () => {
       });
 
       const stressSpan = screen.getByText('critical');
-      expect(stressSpan.style.color).toBe('rgb(239, 68, 68)');
+      expect(stressSpan.style.color).toBe('rgb(255, 92, 122)');
     });
 
     it('should apply stress color to CPU percentage in button summary', async () => {
@@ -469,7 +469,7 @@ describe('EngineDiagnosticsPanel', () => {
       // The button contains a span with [HIGH] and CPU%
       const button = screen.getByText(/Engine Diagnostics/).closest('button');
       const summarySpan = button?.querySelector('span');
-      expect(summarySpan?.style.color).toBe('rgb(251, 146, 60)');
+      expect(summarySpan?.style.color).toBe('rgb(224, 169, 88)');
     });
   });
 });

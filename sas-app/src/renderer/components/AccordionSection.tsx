@@ -179,7 +179,7 @@ export function AccordionSection({
               {title}
             </span>
             {subtitle && !isExpanded && (
-              <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0 hidden sm:inline">
+              <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/75 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0 hidden sm:inline">
                 — {subtitle}
               </span>
             )}

@@ -605,7 +605,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                       <div
                         key={`empty-${barIndex}-${i}`}
                         data-group-start={groupStartSlots.has(beatIndex) ? 'true' : undefined}
-                        className={`flex-1 text-center bg-sas-bg border border-sas-border rounded-sm ${cellPadClass} py-0.5 text-xs text-sas-muted/50 min-w-0${
+                        className={`flex-1 text-center bg-sas-bg border border-sas-border rounded-sm ${cellPadClass} py-0.5 text-xs text-sas-muted/75 min-w-0${
                           groupStartSlots.has(beatIndex) ? ' ml-1' : ''
                         }`}
                       >

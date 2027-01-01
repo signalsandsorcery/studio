@@ -52,10 +52,10 @@ interface HealthMetricsResponse {
 // ============================================
 
 const STRESS_COLORS: Record<StressLevel, string> = {
-  low: '#4ade80',
-  medium: '#facc15',
-  high: '#fb923c',
-  critical: '#ef4444',
+  low: '#6AF2C5',
+  medium: '#F2C074',
+  high: '#E0A958',
+  critical: '#FF5C7A',
 };
 
 const TREND_ARROWS: Record<CpuTrend, string> = {
@@ -120,7 +120,7 @@ export const EngineDiagnosticsPanel: React.FC = () => {
           padding: '4px 8px',
           background: 'transparent',
           border: 'none',
-          color: '#999',
+          color: '#AAB8C7',
           cursor: 'pointer',
           textAlign: 'left',
           fontSize: '11px',
@@ -136,9 +136,9 @@ export const EngineDiagnosticsPanel: React.FC = () => {
       </button>
 
       {isOpen && (
-        <div style={{ padding: '4px 8px 8px', color: '#ccc' }}>
+        <div style={{ padding: '4px 8px 8px', color: '#F7FFFB' }}>
           {!metrics ? (
-            <div style={{ color: '#666' }}>No metrics available (engine not connected)</div>
+            <div style={{ color: '#AAB8C7' }}>No metrics available (engine not connected)</div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 16px' }}>
               {/* CPU */}
@@ -158,7 +158,7 @@ export const EngineDiagnosticsPanel: React.FC = () => {
               <div>
                 Xruns: {metrics.xrunCount}
                 {metrics.xrunsSinceLastQuery > 0 && (
-                  <span style={{ color: '#ef4444' }}> (+{metrics.xrunsSinceLastQuery})</span>
+                  <span style={{ color: '#FF5C7A' }}> (+{metrics.xrunsSinceLastQuery})</span>
                 )}
               </div>
               <div>Xrun rate: {(data?.xrunRate ?? 0).toFixed(1)}/min</div>

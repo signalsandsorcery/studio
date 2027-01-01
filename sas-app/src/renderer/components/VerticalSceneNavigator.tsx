@@ -12,7 +12,7 @@
  */
 
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
-import { Boxes, Download, Loader2, Snowflake } from 'lucide-react';
+import { Anchor, Boxes, Download, Loader2, Snowflake } from 'lucide-react';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { Scene } from '../../music-engine/models/LoopProject';
 import { compileLabSceneGlyph, type CompiledLabGlyph } from '../glyphs/glyph-compiler';
@@ -25,9 +25,6 @@ import { noteEdit } from '../utils/note-edit';
 import { SceneLevelStrip } from './scene-level/SceneLevelStrip';
 import { isComposingKey } from '../services/edit-command-router';
 import type { SceneMeterStore } from './scene-level/scene-meter-store';
-
-/** Color used for transition scenes (matches the legacy transitions table). */
-const TRANSITION_COLOR = '#9333EA';
 
 /**
  * Resolve a scene's display label by id (for transition from/to subtitles).
@@ -105,6 +102,9 @@ interface VerticalSceneNavigatorProps {
   noSelectionText?: string;
   /** Whether to show the Add Scene button (default: true, hide on right deck) */
   showAddButton?: boolean;
+  /** Puts Anchor Mix beside Add Scene. */
+  onAnchorMix?: () => void;
+  anchorMixDisabled?: boolean;
   /** Global project tempo (BPM) for dual BPM display */
   projectTempo?: number;
   /** Scene ID where tracks are pending load (deferred during playback) */
@@ -190,7 +190,7 @@ function CurrentPlayingSceneBox({
         <div className="scene-picker-item-content">
           <div className="flex flex-col flex-1 min-w-0">
             {/* Display name (or placeholder if not set) */}
-            <span className={`text-sm font-medium truncate text-sas-accent ${!scene.displayName ? 'text-sas-muted/50 italic' : ''}`}>
+            <span className={`text-sm font-medium truncate text-sas-accent ${!scene.displayName ? 'text-sas-muted/75 italic' : ''}`}>
               {scene.displayName || 'Scene Name'}
             </span>
             {/* Key + Bars + BPM */}
@@ -238,6 +238,8 @@ export function VerticalSceneNavigator({
   headerLabel = 'Now Playing',
   noSelectionText = 'No scene playing',
   showAddButton = true,
+  onAnchorMix,
+  anchorMixDisabled = false,
   projectTempo,
   loadingSceneId = null,
   sceneLoopRanges,
@@ -546,7 +548,7 @@ export function VerticalSceneNavigator({
                       text-sm font-medium bg-transparent border-none outline-none
                       focus:ring-1 focus:ring-sas-accent/50 rounded px-0.5 -mx-0.5
                       ${isActive ? 'text-sas-accent' : 'text-sas-text max-sm:pointer-events-none'}
-                      placeholder:text-sas-muted/50 placeholder:italic
+                      placeholder:text-sas-muted/60 placeholder:italic
                     `}
                     style={{
                       // Auto-size width: use character count with min/max constraints
@@ -615,8 +617,7 @@ export function VerticalSceneNavigator({
                   {isTransition && (
                     <span
                       data-testid={`${testIdPrefix}-transition-badge`}
-                      className="inline-flex items-center self-start text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-sm mt-0.5 mb-0.5"
-                      style={{ backgroundColor: 'rgba(147,51,234,0.15)', color: TRANSITION_COLOR }}
+                      className="inline-flex items-center self-start text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-sm mt-0.5 mb-0.5 bg-sas-brass/10 text-sas-brass"
                       title={`Transition: ${transitionFrom} → ${transitionTo}`}
                     >
                       ⇄ Transition
@@ -636,9 +637,8 @@ export function VerticalSceneNavigator({
                   {/* Bottom row: transition flow (from → to), or Key + Bars + BPM */}
                   {isTransition ? (
                     <span
-                      className="text-xs truncate"
+                      className="text-xs text-sas-text truncate"
                       data-testid={`${testIdPrefix}-transition-subtitle`}
-                      style={{ color: TRANSITION_COLOR }}
                     >
                       {transitionFrom} → {transitionTo}
                       <span className="text-sas-muted">{' • '}{scene.bars || 4} bars</span>
@@ -953,6 +953,12 @@ export function VerticalSceneNavigator({
             </svg>
             <span>Add Scene</span>
           </button>
+          {onAnchorMix && (
+            <button type="button" data-testid={`${testIdPrefix}-anchor-mix-btn`} className="scene-picker-add-btn min-h-[36px] disabled:opacity-40" disabled={anchorMixDisabled} onClick={onAnchorMix} title="Anchor Mix: set a reference track to a target peak and move every fader with it">
+              <Anchor className="w-4 h-4" />
+              <span>Anchor Mix</span>
+            </button>
+          )}
         </div>
       )}
 

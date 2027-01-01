@@ -174,7 +174,7 @@ function EnsembleVoiceGroupRow({
           placeholder="Describe the ensemble…"
           onChange={(e) => ctx.handlers.promptChange(anchorTrack.handle.id, e.target.value)}
           onKeyDown={promptEnterToGenerate(regenerate.request, generateDisabled)}
-          className="flex-1 min-w-[140px] sm:min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
+          className="flex-1 min-w-[140px] sm:min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/60 focus:border-sas-accent focus:outline-none"
           data-testid="ensemble-group-prompt"
         />
         <select

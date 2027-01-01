@@ -55,6 +55,7 @@ import {
 import { altGroupsFromTracks, type AltTrackMeta } from './alt-tracks';
 import { createTracksChangedChannel } from './tracks-changed';
 import { EditBufferClock, editBuffersToRefresh, sameEditBuffer } from './edit-buffer';
+import { whenScanned } from '../hooks/when-scanned';
 import { findRevealTrackId } from './reveal';
 import type {
   GeneratorPanelAdapter,
@@ -1817,29 +1818,37 @@ export function useGeneratorPanelCore({
     [host],
   );
 
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
+  const loadInstruments = useCallback((): void => {
+    setInstrumentsLoading(true);
+    whenScanned(() => host.getAvailableInstruments(), () => unmounted.current)
+      .then(setAvailableInstruments)
+      .catch(() => {})
+      .finally(() => {
+        setInstrumentsLoading(false);
+      });
+  }, [host]);
+
   // Tab-strip clicks: switch the active tab, keeping the drawer open.
   const handleTabChange = useCallback(
     (trackId: string, tab: DrawerTab): void => {
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, drawerOpen: true, drawerTab: tab } : t)));
       if (tab === 'pick' && availableInstruments.length === 0 && !instrumentsLoading) {
         // Lazy-load available instruments the first time the Pick tab opens.
-        setInstrumentsLoading(true);
-        host
-          .getAvailableInstruments()
-          .then((instruments: InstrumentDescriptor[]) => {
-            setAvailableInstruments(instruments);
-          })
-          .catch(() => {})
-          .finally(() => {
-            setInstrumentsLoading(false);
-          });
+        loadInstruments();
       } else if (tab === 'edit' && !editLoadStartedRef.current.has(trackId)) {
         // Lazy-load the track's MIDI the first time the Edit tab opens.
         editLoadStartedRef.current.add(trackId);
         void loadEditNotes(trackId);
       }
     },
-    [host, availableInstruments.length, instrumentsLoading, loadEditNotes],
+    [loadInstruments, availableInstruments.length, instrumentsLoading, loadEditNotes],
   );
 
   // --- Agent auto-reveal (SDK 3.20.0) -------------------------------------
@@ -1978,19 +1987,6 @@ export function useGeneratorPanelCore({
       prev.map((t: GeneratorTrackState) => (t.handle.id === trackId ? { ...t, editorStage: false } : t)),
     );
   }, []);
-
-  const handleRefreshInstruments = useCallback((): void => {
-    setInstrumentsLoading(true);
-    host
-      .getAvailableInstruments()
-      .then((instruments: InstrumentDescriptor[]) => {
-        setAvailableInstruments(instruments);
-      })
-      .catch(() => {})
-      .finally(() => {
-        setInstrumentsLoading(false);
-      });
-  }, [host]);
 
   const onAuditionNote = useCallback(
     (trackId: string, pitch: number, velocity: number, ms: number): void => {
@@ -2238,7 +2234,7 @@ export function useGeneratorPanelCore({
     handleInstrumentSelect,
     handleShowEditor,
     handleBackToInstruments,
-    handleRefreshInstruments,
+    handleRefreshInstruments: loadInstruments,
     onAuditionNote,
     makeServices,
     setGroupMute,

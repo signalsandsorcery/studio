@@ -60,6 +60,7 @@ test.describe('Each generator panel by hand, in a disposable desktop profile', (
 
   for (const { section, first, add, label, voices, prompt, generate, choices, group, copy, library, dice, files } of PANELS) {
     test(`${label}: from an empty panel to a part, and every button of it is heard`, async ({ page, electronApp }, info) => {
+      test.skip(section === 'text2voice' && process.platform === 'linux', 'Linux has no speech of its own: Studio says so, and makes no voice');
       const service = await accountService(electronApp);
       const zip = info.outputPath('parts.zip');
       await electronApp.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog; }, zip);

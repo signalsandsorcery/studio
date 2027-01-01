@@ -400,7 +400,7 @@ export function TrackDrawer({
         {strip}
         {currentSound && (
           <span
-            className="text-[10px] text-sas-muted/60 truncate px-0.5"
+            className="text-[10px] text-sas-muted/75 truncate px-0.5"
             title={currentSound}
           >
             {currentSound}
@@ -576,7 +576,7 @@ export function TrackDrawer({
         {header}
         {history.length === 0 ? (
           <div
-            className="text-xs text-sas-muted/60 text-center py-3"
+            className="text-xs text-sas-muted/75 text-center py-3"
             data-testid="sdk-history-empty"
           >
             No sounds yet — shuffle to build history.
@@ -608,13 +608,13 @@ export function TrackDrawer({
                       isCurrent
                         ? `border-sas-accent bg-sas-accent/20 text-sas-accent${retryCurrentSound ? '' : ' cursor-default'}`
                         : isHidden
-                          ? 'border-sas-border/50 bg-sas-panel text-sas-muted/45 line-through hover:border-sas-border'
+                          ? 'border-sas-border/50 bg-sas-panel text-sas-muted/75 line-through hover:border-sas-border'
                           : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                     }`}
                     title={isCurrent && !retryCurrentSound ? 'Current sound' : `Restore: ${entry.label}`}
                   >
                     <span className="truncate">{entry.label}</span>
-                    <span className="text-[10px] text-sas-muted/60 flex-shrink-0 ml-2 no-underline">
+                    <span className="text-[10px] text-sas-muted/75 flex-shrink-0 ml-2 no-underline">
                       {isCurrent ? (
                         retryCurrentSound ? (
                           <>
@@ -645,7 +645,7 @@ export function TrackDrawer({
                       className={`flex-shrink-0 px-1 py-0.5 text-sm leading-none transition-colors ${
                         isFav
                           ? 'text-sas-brass'
-                          : 'text-sas-muted/40 hover:text-sas-brass'
+                          : 'text-sas-muted/75 hover:text-sas-brass'
                       }`}
                       aria-label={isFav ? 'Unfavorite' : 'Favorite'}
                       title={
@@ -674,7 +674,7 @@ export function TrackDrawer({
                       className={`flex-shrink-0 px-1 py-0.5 text-xs leading-none rounded-sm transition-colors ${
                         isHidden
                           ? 'text-sas-danger bg-sas-danger/15 border border-sas-danger/40'
-                          : 'text-sas-muted/35 hover:text-sas-danger'
+                          : 'text-sas-muted/75 hover:text-sas-danger'
                       }`}
                     >
                       🚫
@@ -797,7 +797,7 @@ export function TrackDrawer({
 
       {/* Instrument grid */}
       {isLoading && instruments.length === 0 ? (
-        <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
+        <div className="text-xs text-sas-muted/75 text-center py-3">Scanning plugins...</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {/* Permanent entry of the default instrument — always available */}
@@ -814,7 +814,7 @@ export function TrackDrawer({
             <span className="text-xs font-medium truncate w-full">
               {isDefaultSelected && '✓ '}{defaultName}
             </span>
-            <span className="text-[9px] text-sas-muted/50 truncate w-full">Default</span>
+            <span className="text-[9px] text-sas-muted/75 truncate w-full">Default</span>
           </button>
           {/* Scanned instruments */}
           {filtered.map((inst: InstrumentDescriptor) => {
@@ -836,14 +836,14 @@ export function TrackDrawer({
                   {selected && '✓ '}
                   {inst.name}
                 </span>
-                <span className="text-[9px] text-sas-muted/50 truncate w-full">
+                <span className="text-[9px] text-sas-muted/75 truncate w-full">
                   {inst.manufacturer || (inst.type ?? '').toUpperCase()}
                 </span>
               </button>
             );
           })}
           {filtered.length === 0 && (
-            <div className="col-span-2 text-xs text-sas-muted/60 text-center py-2">
+            <div className="col-span-2 text-xs text-sas-muted/75 text-center py-2">
               {search.trim() ? 'No matches' : 'No other plugins found'}
             </div>
           )}

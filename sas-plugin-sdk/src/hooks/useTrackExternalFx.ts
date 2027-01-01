@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAvailableFx } from './useAvailableFx';
 import type {
   InstrumentDescriptor,
   PluginHost,
@@ -47,14 +48,12 @@ export function useTrackExternalFx(host: PluginHost, trackId: string): UseTrackE
   const supported = typeof host.getTrackExternalFx === 'function';
   const reorderSupported = supported && typeof host.moveTrackExternalFx === 'function';
   const [fx, setFx] = useState<TrackExternalFxEntry[] | null>(null);
-  const [availableFx, setAvailableFx] = useState<InstrumentDescriptor[]>([]);
-  const [fxLoading, setFxLoading] = useState(false);
   // Open by default: this section IS the drawer's FX tab, and the tab is only
   // mounted once the user has deliberately opened a drawer on it. Hiding the
   // picker behind a toggle made "add an FX" a two-click dive; the Synth tab
   // never did that. The FX +/▴ button survives purely as a collapse control.
   const [pickerOpen, setPickerOpen] = useState(true);
-  const fxLoadedRef = useRef(false);
+  const { availableFx, fxLoading, refreshFx } = useAvailableFx(host, supported && pickerOpen);
   // Stale-track guard: a slow read for the PREVIOUS track must not clobber
   // the current track's list (same shape as usePanelBus's scene guard).
   const loadSeqRef = useRef(0);
@@ -74,51 +73,18 @@ export function useTrackExternalFx(host: PluginHost, trackId: string): UseTrackE
     }
   }, [host, trackId, supported]);
 
-  const loadFxList = useCallback(
-    async (opts: { force?: boolean; rescan?: boolean }): Promise<void> => {
-      if (!supported || !host.getAvailableFx) return;
-      if (fxLoadedRef.current && !opts.force && !opts.rescan) return;
-      setFxLoading(true);
-      try {
-        // A user-initiated rescan re-walks the plugin directories AND clears
-        // the engine's failed-probe blacklist (host.rescanAvailableFx), so a
-        // plugin installed mid-session or blacklisted by an earlier crash
-        // reappears with no restart. The lazy first-open path just reads the
-        // cache. Fall back to getAvailableFx on pre-2.40 hosts.
-        const list =
-          opts.rescan && host.rescanAvailableFx
-            ? await host.rescanAvailableFx()
-            : await host.getAvailableFx();
-        setAvailableFx(list);
-        // Empty while the first scan still runs: asked again when the picker opens next.
-        fxLoadedRef.current = list.length > 0;
-      } catch {
-        // Scan unavailable — the picker shows its empty state.
-      } finally {
-        setFxLoading(false);
-      }
-    },
-    [host, supported]
-  );
-
   useEffect(() => {
     setFx(null);
     setPickerOpen(true);
     void reload();
-    // The picker is open from the start, so its descriptors have to arrive
-    // with it — the toggle is no longer the trigger. Still a cache read
-    // (`fxLoadedRef` short-circuits repeats), and the section only mounts
-    // when a drawer is actually open on the FX tab.
-    void loadFxList({});
-  }, [reload, loadFxList]);
+  }, [reload]);
 
-  const openPicker = useCallback(
-    (open: boolean): void => {
-      setPickerOpen(open);
-      if (open) void loadFxList({}); // lazy-load on first open (cache read)
-    },
-    [loadFxList]
-  );
+  // Undo, Redo and the tools change a track's effects too, and so does the song that has just been loaded.
+  useEffect(() => {
+    const again = (): void => void reload();
+    const stops = [host.onAfterAgentMutation?.(again), host.onEngineReady?.(again)];
+    return () => stops.forEach((stop) => stop?.());
+  }, [host, reload]);
 
   const mutate = useCallback(
     (fn: (() => Promise<void>) | undefined): void => {
@@ -142,8 +108,8 @@ export function useTrackExternalFx(host: PluginHost, trackId: string): UseTrackE
     availableFx,
     fxLoading,
     pickerOpen,
-    setPickerOpen: openPicker,
-    refreshFx: () => void loadFxList({ rescan: true }),
+    setPickerOpen,
+    refreshFx,
     reload,
     onAddFx: (pluginId: string) =>
       mutate(host.loadTrackExternalFx && (async () => {
