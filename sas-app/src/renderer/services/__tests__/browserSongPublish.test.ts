@@ -14,9 +14,9 @@ describe('the sections as the player’s scenes', () => {
   it('begin where they are heard, the pickup with the first and the tail with the last', () => {
     const pieces = songPieces(plan([marker('a', 'Verse 1', 1), marker('b', 'Drop 1', 9, '3/4'), marker('a', 'Bridge', 15)]), 500_000);
     expect(pieces).toEqual([
-      { name: 'Verse', enter: 'a', leave: 'a', start: 0, end: 9 * RATE / 2, bar: 2 * RATE },
-      { name: 'Drop', enter: 'b', leave: 'b', start: 9 * RATE / 2, end: 15 * RATE / 2, bar: 1.5 * RATE },
-      { name: 'Bridge', enter: 'a', leave: 'a', start: 15 * RATE / 2, end: 500_000, bar: 2 * RATE },
+      { name: 'Verse', enter: 'a', leave: 'a', start: 0, end: 9 * RATE / 2, bar: 2 * RATE, meter: { num: 4, den: 4 } },
+      { name: 'Drop', enter: 'b', leave: 'b', start: 9 * RATE / 2, end: 15 * RATE / 2, bar: 1.5 * RATE, meter: { num: 3, den: 4 } },
+      { name: 'Bridge', enter: 'a', leave: 'a', start: 15 * RATE / 2, end: 500_000, bar: 2 * RATE, meter: { num: 4, den: 4 } },
     ]);
   });
 });

@@ -36,6 +36,7 @@ export interface SongPiece {
   end: number;
   /** One of its bars, in frames: not always a whole number. */
   bar: number;
+  meter: { num: number; den: number };
   /** The scene that begins where this piece begins, and the one that ends where it ends. Without: in the middle of a scene. */
   enter?: string;
   leave?: string;
@@ -361,7 +362,8 @@ export async function writeRunepactV1PlayerSong(
   options: RunepactV1SongOptions = {},
   pace: (share: number) => Promise<void> | void = () => undefined,
 ): Promise<PlayerSong> {
-  const tempo = Math.max(1, Math.min(999, Math.round(song.bpm)));
+  const milliBpm = Math.max(1_000, Math.min(999_000, Math.round(song.bpm * 1000)));
+  const tempo = milliBpm / 1000;
   const { bridges = NO_BRIDGES } = song;
   const pieces = fitPieces(song.pieces, bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
@@ -429,8 +431,8 @@ export async function writeRunepactV1PlayerSong(
     return {
       id: scene.id,
       title: scene.name,
-      milliBpm: tempo * 1000,
-      meter: { numerator: 4, denominator: 4 },
+      milliBpm,
+      meter: { numerator: pieces[index].meter.num, denominator: pieces[index].meter.den },
       lengthTicks: scene.ticks,
       safeLoopSpan: { startTick: stayStartTick, endTick: stayEndTick },
       expression: characters[index].expression,
