@@ -201,12 +201,14 @@ async function getOfflineModule(): Promise<SurgeEmscriptenModule> {
         throw new Error('Surge XT offline module did not export a factory.');
       }
       offlineStagedAssets.clear();
-      return ns.default({
-        instantiateWasm(imports, done) {
-          const instance = new WebAssembly.Instance(wasmModule, imports);
-          done(instance, wasmModule);
-          return instance.exports;
-        },
+      // Not `new WebAssembly.Instance`: in the page itself, older versions of Chrome (113 on Android 14) refuse that for a module of this size.
+      return new Promise<SurgeEmscriptenModule>((resolve, reject) => {
+        ns.default({
+          instantiateWasm(imports, done) {
+            void WebAssembly.instantiate(wasmModule, imports).then((instance) => done(instance, wasmModule)).catch(reject);
+            return {};
+          },
+        }).then(resolve, reject);
       });
     })().catch((err: unknown) => {
       offlineModPromise = null;

@@ -261,6 +261,9 @@ export type CoreArrangementCreateResult =
   | { ok: true; arrangementId: string; created: boolean; seq: number | null; instanceCount: number }
   | { ok: false; errorCode: string; error: string; retryable: boolean };
 
+/** How long "Start arrangement" waits for a save that is under way. */
+const SAVE_WAIT_MS = 30_000;
+
 /**
  * The core counterpart of the workspace's `createArrangement`: the project's ONE arrangement (S-105), added by
  * `intent.submit {command: 'arrangement.insert', params: {arrangementId, doc}}`. `seed` (default true) is "Start
@@ -290,7 +293,13 @@ export async function createCoreArrangement(
   if (activeCoreDocument()?.state.id !== active.state.id) {
     return { ok: false, errorCode: 'PROJECT_CHANGED_WHILE_WAITING', error: 'The project changed before the arrangement was made; nothing was added.', retryable: false };
   }
-  const r = await submitCoreIntents([{ command: 'arrangement.insert', params: { arrangementId, doc } }]);
+  const insert = () => submitCoreIntents([{ command: 'arrangement.insert', params: { arrangementId, doc } }]);
+  let r = await insert();
+  // A slow disk is still at the save before this one: nothing was added, and the same request goes through once that is done.
+  for (const until = Date.now() + SAVE_WAIT_MS; !r.ok && r.errorCode === 'WRITER_BUSY' && Date.now() < until; r = await insert()) {
+    await new Promise((next) => setTimeout(next, 250));
+    if (activeCoreDocument()?.state.id !== active.state.id) break;
+  }
   if (!r.ok) return { ok: false, errorCode: r.errorCode, error: r.error, retryable: r.retryable };
   return { ok: true, arrangementId, created: true, seq: r.data.seq, instanceCount: Object.keys(doc.instances ?? {}).length };
 }

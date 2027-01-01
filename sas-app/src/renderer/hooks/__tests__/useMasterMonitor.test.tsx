@@ -60,7 +60,7 @@ const getStatus = jest.fn<() => Promise<Status>>();
 const listFx = jest.fn<() => Promise<Listed>>();
 const applyPersisted = jest.fn<() => Promise<Applied>>();
 const getLevels = jest.fn(async () => ({ leftDb: -120, rightDb: -120, active: false }));
-const listAvailableFx = jest.fn(async () => ({ fx: [] }));
+const listAvailableFx = jest.fn<() => Promise<{ fx: unknown[]; notReady?: boolean }>>(async () => ({ fx: [] }));
 const captureState = jest.fn(async () => ({ success: true }));
 
 let projectLoadedListeners: Array<() => void> = [];
@@ -293,5 +293,19 @@ describe('useMasterMonitor — lifecycle', () => {
     expect(getStatus).toHaveBeenCalledTimes(1);
     expect(offProjectLoaded).toHaveBeenCalledTimes(1);
     expect(offChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('opened while the plug-ins are still scanned, the list of effects comes when that is done, and is not asked for after', async () => {
+    getStatus.mockResolvedValue(STATUS_LOADED);
+    listFx.mockResolvedValue(LIST_VSX);
+    const found = { pluginId: 'gain', name: 'Gain' };
+    listAvailableFx.mockResolvedValueOnce({ fx: [], notReady: true }).mockResolvedValueOnce({ fx: [], notReady: true }).mockResolvedValueOnce({ fx: [found], notReady: false });
+    const { result } = renderHook(() => useMasterMonitor({ playing: false }));
+    await advance(0);
+    expect(result.current).toMatchObject({ availableFx: [], fxLoading: true });
+    await advance(5000);
+    expect(result.current).toMatchObject({ availableFx: [found], fxLoading: false });
+    await advance(20_000);
+    expect(listAvailableFx).toHaveBeenCalledTimes(3);
   });
 });

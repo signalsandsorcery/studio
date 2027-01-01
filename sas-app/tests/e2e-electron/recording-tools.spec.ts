@@ -56,8 +56,10 @@ async function refusedTake(page: Page, app: ElectronApplication, info: TestInfo)
   const sings = async (): Promise<void> => {
     await expect.poll(async () => ((await tool(page, 'recording_tracks', { nonce: Math.random() })).tracks as { name: string; recordedClips: number }[]).filter(({ name }) => name === 'Take').map(({ recordedClips }) => recordedClips), 'it is on its track').toEqual([1]);
     await tool(page, 'dsl_track_mute', { trackId: synth, mute: true });
-    if ((await heard(page)).level < -60) await play(page);
-    expect(Math.abs((await heard(page)).level - plain), 'and is heard as it was played').toBeLessThan(2);
+    // The take is shorter than the loop: a whole turn is listened to.
+    const loudest = async (): Promise<number> => Math.max(...(await heard(page, 8)).quarters);
+    if (await loudest() < -60) await play(page);
+    expect(Math.abs(await loudest() - plain), 'and is heard as it was played').toBeLessThan(2);
   };
   return { path, song, open, addTo, refusal, sings, noMoreChanges: /^read_only/i.test(result?.error ?? '') };
 }
@@ -126,6 +128,38 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await reopen(page, sceneId);
     await play(page);
     expect(Math.abs((await heard(page)).level - alone), 'the song keeps the take').toBeLessThan(1);
+  });
+
+  test('without an input the panel leads to where one is chosen; a take that waits is put down by hand, after a question', async ({ page, electronApp }, info) => {
+    needsRecording();
+    await allow(electronApp);
+    expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
+    await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await openPanel(page, 'recorder');
+    const toSettings = page.getByTestId('recorder-open-audio-settings');
+    if (await toSettings.isVisible()) {
+      await toSettings.click();
+      await expect(page.getByTestId('audio-routing-input-select')).toBeVisible();
+      await page.getByTestId('audio-routing-input-select').selectOption('simulated-input');
+      await page.getByTestId('settings-done').click();
+    }
+    await openPanel(page, 'recorder');
+    await expect(page.getByTestId('recorder-record-button')).toBeEnabled();
+    await play(page);
+    await tool(page, 'recording_start', {});
+    await page.waitForTimeout(2000);
+    const { sessionId } = await tool(page, 'recording_stop', {}) as { sessionId: string };
+    await page.getByTestId('pending-takes-refresh').click();
+    const take = page.getByTestId(`pending-take-${sessionId}`);
+    await expect(take).toBeVisible();
+    await page.getByTestId(`pending-take-discard-${sessionId}`).click();
+    const question = page.getByRole('dialog').filter({ hasText: 'Discard this take?' });
+    await question.getByRole('button', { name: /^(Cancel|Keep)/ }).click();
+    await expect(take, 'asked and kept').toBeVisible();
+    await page.getByTestId(`pending-take-discard-${sessionId}`).click();
+    await question.getByRole('button', { name: /^Discard/ }).click();
+    await expect(take).toHaveCount(0);
+    expect(JSON.stringify((await tool(page, 'recording_sessions', { nonce: Math.random() })).sessions), 'nothing waits for it').not.toContain(sessionId);
   });
 
   test('a take that a closed folder does not take, and the project takes no more changes: Save As… keeps the song, and the take is added to the copy', async ({ page, electronApp }, info) => {

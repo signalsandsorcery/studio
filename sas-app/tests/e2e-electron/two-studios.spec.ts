@@ -1,9 +1,10 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { _electron as electron, type Page } from '@playwright/test';
 import { apiReady } from '../flows/studio-page';
+import { getRuntimeDir } from '../../src/shared/paths';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { compose, master, PARTS, tool } from './tones';
@@ -55,7 +56,12 @@ test.describe('A second Studio on one computer, in disposable desktop profiles',
       for (const [who, each] of [['first', page], ['second', other]] as const) await expect.poll(() => master(each), `the ${who} is heard`).toBeGreaterThan(-60);
 
       const assistant = new Client({ name: 'two-studios', version: '1.0.0' });
-      await assistant.connect(new SSEClientTransport(new URL(`http://127.0.0.1:${port}/sse`)));
+      const at = new URL(`http://127.0.0.1:${port}/sse`);
+      await expect(new Client({ name: 'two-studios', version: '1.0.0' }).connect(new SSEClientTransport(at)), 'the port asks for the key').rejects.toThrow('401');
+      // The key stands in the first Studio's own folder, where an assistant reads it.
+      const { token } = JSON.parse(readFileSync(join(getRuntimeDir(), 'mcp.json'), 'utf8')) as { token: string };
+      const headers = { Authorization: `Bearer ${token}` };
+      await assistant.connect(new SSEClientTransport(at, { requestInit: { headers }, eventSourceInit: { fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, ...headers } }) } }));
       const answer = await assistant.callTool({ name: 'sas_run', arguments: { action: 'scene_create', params: { name: 'By an assistant' } } });
       await assistant.close();
       expect(answer.isError ?? false, JSON.stringify(answer.content)).toBe(false);

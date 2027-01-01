@@ -365,14 +365,14 @@ describe('S-082 polish', () => {
     await waitFor(() => expect(api.renderStale).toHaveBeenCalledTimes(1));
   });
 
-  it('a loop cleared by a rebuild says so and un-marks the instance', async () => {
+  it('a loop that ends after the arrangement is cleared, which says so and un-marks the instance', async () => {
     currentView = viewOf({ arrangeMode: true, loopInstanceId: 's1' });
     render(<ArrangementPane boundProjectId="p1" />);
     await screen.findByTestId('arrangement-mode');
     act(() => {
-      emit('arrangement:playback-event', { type: 'loop-cleared', instanceId: 's1', reason: 'instance-removed' });
+      emit('arrangement:playback-event', { type: 'loop-cleared' });
     });
-    expect(screen.getByTestId('arrangement-notice').textContent).toContain('the looped section is no longer in the arrangement');
+    expect(screen.getByTestId('arrangement-notice').textContent).toContain('Looping stopped: the arrangement now ends before the loop does.');
   });
 });
 
