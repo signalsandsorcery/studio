@@ -17,6 +17,9 @@ test.describe('Calibrate', () => {
   test.beforeAll(() => { process.env.SAS_ENGINE_SIMULATED_INPUT = String(DELAY); });
   test.afterAll(() => { if (asked === undefined) delete process.env.SAS_ENGINE_SIMULATED_INPUT; else process.env.SAS_ENGINE_SIMULATED_INPUT = asked; });
 
+  // The next test's takes would be moved by what was measured here.
+  test.afterEach(({ page }) => tool(page, 'input_set_latency', { samples: 0 }));
+
   test('measures the way from the output to the input to the frame, saves it, and refuses while music plays', async ({ page }, info) => {
     needsRecording();
     await compose(page, name => info.outputPath(name), [PARTS[0]]);
