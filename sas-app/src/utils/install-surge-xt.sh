@@ -138,7 +138,7 @@ fi
 echo "Running installer (you may need to enter your password)..."
 
 # Install the package
-if run_with_admin "installer -pkg '$PKG_PATH' -target /" "Signals & Sorcery Studio needs to install Surge XT synthesizer"; then
+if run_with_admin "installer -pkg '$PKG_PATH' -target /" "Signals & Sorcery Lab needs to install Surge XT synthesizer"; then
     hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
 
     echo "Verifying installation..."

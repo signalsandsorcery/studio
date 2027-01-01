@@ -2,7 +2,7 @@
 
 /** Said wherever somebody tries. */
 export const DESKTOP_PROJECT_MESSAGE =
-  "This is a Desktop project. It can use plug-ins installed on that computer, so it can't be opened in Studio Web. Studio Web opens .sasplay files.";
+  "This is a Desktop project. It can use plug-ins installed on that computer, so it can't be opened in Web Lab. Web Lab opens .sasplay files.";
 
 const PROJECT_NAME = /\.(sas|sasproj|sasproject|saspack)$/i;
 export const hasDesktopProjectName = (fileName: string | undefined): boolean => PROJECT_NAME.test(fileName ?? '');

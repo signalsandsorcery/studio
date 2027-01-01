@@ -65,7 +65,7 @@ it('the first copy has the port; the second says that another copy of Studio has
   await second.stop();
   expect(fs.readFileSync(file, 'utf8')).toBe("the first copy's");
   expect(toolPortNotice(toolPortStatus())).toBe(
-    `Another copy of Studio on this computer has the tool port (${port}). Assistants set to it work in that one.`,
+    `Another copy of Lab on this computer has the tool port (${port}). Assistants set to it work in that one.`,
   );
 });
 
@@ -76,7 +76,7 @@ it('a port held by some other program is not called a copy of Studio', async () 
   await expect(openToolPort(new SasMcpServer({ port }))).rejects.toThrow('EADDRINUSE');
   expect(toolPortStatus()).toEqual({ state: 'taken', port, byStudio: false });
   expect(toolPortNotice(toolPortStatus())).toBe(
-    `Another program on this computer has the tool port (${port}). Assistants set to it cannot reach Studio.`,
+    `Another program on this computer has the tool port (${port}). Assistants set to it cannot reach Lab.`,
   );
 });
 

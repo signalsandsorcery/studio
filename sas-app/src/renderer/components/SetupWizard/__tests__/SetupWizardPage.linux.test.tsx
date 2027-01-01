@@ -43,7 +43,7 @@ it('distinguishes an IPC rejection from a successful check with no synth install
   checkSurgeXt.mockRejectedValueOnce(new Error('Status IPC disconnected'));
   fireEvent.click(checkAgain());
 
-  expect((await screen.findByRole('alert')).textContent).toContain('Studio could not check for Surge XT');
+  expect((await screen.findByRole('alert')).textContent).toContain('Lab could not check for Surge XT');
   expect(screen.queryByRole('heading', { name: 'Install Surge XT' })).toBeNull();
   await act(async () => fireEvent.click(checkAgain()));
   expect(screen.getByRole('heading', { name: 'Install Surge XT' })).toBeTruthy();

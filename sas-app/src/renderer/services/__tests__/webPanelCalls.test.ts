@@ -86,7 +86,7 @@ describe('a panel call Web has not built', () => {
     for (const method of [...WEB_REFUSED_CALLS, 'noSuchCall', 'listNoSuchThings', 'constructor']) {
       const refusal = decodePluginErrorFromIpc(await api.pluginHost.invoke(PLUGIN, method, [], 'scene-1'));
       expect({ method, code: refusal?.code }).toEqual({ method, code: 'UNSUPPORTED_ON_WEB' });
-      expect(refusal?.message).toMatch(/\S: not available in Web Studio\./);
+      expect(refusal?.message).toMatch(/\S: not available in Web Lab\./);
       expect(refusal?.details?.method).toBe(method);
     }
   });
@@ -105,13 +105,13 @@ describe('a panel call Web has not built', () => {
         return { success: false, message: e.message, error: undefined };
       });
       expect({ method, success: answer.success }).toEqual({ method, success: false });
-      expect(`${answer.message ?? ''} ${answer.error ?? ''}`).toContain('not available in Web Studio');
+      expect(`${answer.message ?? ''} ${answer.error ?? ''}`).toContain('not available in Web Lab');
       expect(WEB_UNSUPPORTED_CALLS).toContain(method);
       expect(WEB_REFUSED_CALLS).not.toContain(method);
     }
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toContain('Removing the built-in synth: not available in Web Studio. Use the desktop app.');
+    expect(toasts).toContain('Removing the built-in synth: not available in Web Lab. Use the desktop app.');
   });
 
   it('is in one list only, and an allowed "nothing" says why', async () => {
@@ -156,6 +156,6 @@ describe('a panel call Web has not built', () => {
     await expect(host.readTrackOnsets('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toEqual(['Sample tracks: not available in Web Studio. Use the desktop app.']);
+    expect(toasts).toEqual(['Sample tracks: not available in Web Lab. Use the desktop app.']);
   });
 });

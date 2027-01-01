@@ -19,13 +19,7 @@ A [Signals & Sorcery](https://signalsandsorcery.com) plugin for browsing, import
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-loops-plugin
-```
-
-Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/loops/`.
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 ## Capabilities
 

@@ -17,7 +17,7 @@ export interface UnsupportedOnWeb {
 
 /** The refusal's words for `feature`. */
 export function unsupportedOnWebMessage(feature: string): string {
-  return `${feature}: not available in Web Studio. Use the desktop app.`;
+  return `${feature}: not available in Web Lab. Use the desktop app.`;
 }
 
 /** The refusal for `feature`, as a value. */

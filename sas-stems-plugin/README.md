@@ -18,13 +18,7 @@ A [Signals & Sorcery](https://signalsandsorcery.com) plugin for generating AI au
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-stems-plugin
-```
-
-Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/stems/`.
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 ## Development
 

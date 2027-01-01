@@ -292,11 +292,11 @@ function unresolvedWhy(
   }
   switch (code) {
     case 'notInScanRecord':
-      return { why: `wasn't found on ${SYSTEM_WORDS.thisComputer}`, cure: 'Install it and start Studio again' };
+      return { why: `wasn't found on ${SYSTEM_WORDS.thisComputer}`, cure: 'Install it and start Lab again' };
     case 'scanRecordAbsent':
-      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, cure: 'Start Studio again' };
+      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, cure: 'Start Lab again' };
     case 'scanRecordInvalid':
-      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, cure: 'Start Studio again' };
+      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, cure: 'Start Lab again' };
     case 'ambiguous':
       return { why: 'matches more than one installed copy of the plugin' };
     default:
@@ -668,7 +668,7 @@ function notCompiledSentence(item: Record<string, unknown>, names: CoreNoticeNam
       const s = str(item.slotId) && names ? names.slot(str(item.slotId) as string) : null;
       const owner = s?.owner ?? trackName(item.ownerId);
       const fx = str(item.builtin) ?? 'built-in effect';
-      return `The built-in ${fx}${owner ? ` on ${owner}` : ''} is from an older version of Studio and isn't played any more, so the sound passes through it.`;
+      return `The built-in ${fx}${owner ? ` on ${owner}` : ''} is from an older version of Lab and isn't played any more, so the sound passes through it.`;
     }
     case 'streamed': {
       const owner = trackName(item.trackId);
@@ -745,7 +745,7 @@ function runtimeStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, n
           banner: {
             severity: 'info',
             title: 'Large song',
-            message: "This song has more audio than Studio can keep ready in this computer's memory. All of it plays, but a scene may start late. Exports are not affected.",
+            message: "This song has more audio than Lab can keep ready in this computer's memory. All of it plays, but a scene may start late. Exports are not affected.",
             sticky: false,
           },
         }),
@@ -1637,7 +1637,7 @@ function builtinNotRenderedSentence(slotId: string, ownerId: string | null, name
   const ownerTrack = ownerId && names ? names.track(ownerId) : null;
   const owner = s?.owner ?? (ownerTrack ? quoted(ownerTrack) : null);
   const what = s ? `The built-in ${quoted(s.plugin)}` : 'A built-in effect';
-  return `${what}${owner ? ` on ${owner}` : ''} is from an older version of Studio and isn't played any more, so the sound passed through it, as it does live.`;
+  return `${what}${owner ? ` on ${owner}` : ''} is from an older version of Lab and isn't played any more, so the sound passed through it, as it does live.`;
 }
 
 function clipsUnheardBanner(slotId: string, trackId: string | null, names: CoreNoticeNames | null): CoreProjectBanner {

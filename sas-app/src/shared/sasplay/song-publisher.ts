@@ -32,7 +32,7 @@ const WORDS = {
   busy: 'The music site could not check the song just now, so it was not published. Try again in a minute.',
   refused: 'The music site did not accept the song, so it was not published. Please report this.',
   title: 'The music site does not take this title. Choose another one.',
-  unclear: 'The music site gave an answer that Studio does not know. Look at your songs on the site before you publish again.',
+  unclear: 'The music site gave an answer that Lab does not know. Look at your songs on the site before you publish again.',
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
   notAsked: 'The music site could not be asked about this song just now.',
   notTakenDown: 'The song was not taken down. Try again in a moment.',

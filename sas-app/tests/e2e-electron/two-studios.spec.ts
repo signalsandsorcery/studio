@@ -49,7 +49,7 @@ test.describe('A second Studio on one computer, in disposable desktop profiles',
       await compose(other, name => info.outputPath(`second ${name}`), [PARTS[0]]);
       await other.getByRole('button', { name: 'Settings', exact: true }).click();
       await other.getByRole('button', { name: 'AI Agent Workflows' }).click();
-      await expect(other.getByRole('dialog', { name: 'Settings' }).getByText(`Another copy of Studio on this computer has the tool port (${port})`).first()).toBeVisible();
+      await expect(other.getByRole('dialog', { name: 'Settings' }).getByText(`Another copy of Lab on this computer has the tool port (${port})`).first()).toBeVisible();
       await other.keyboard.press('Escape');
 
       await Promise.all([page, other].map(each => tool(each, 'dsl_play', {})));

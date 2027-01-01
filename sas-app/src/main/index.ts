@@ -1807,7 +1807,7 @@ async function prepareExit(restarting = false): Promise<boolean> {
     if (restarting && (!canRestart || !servicesClean)) {
       // The session is already torn down. Do not turn this into a cancelled quit.
       try {
-        dialog.showErrorBox('Studio could not restart', 'Studio could not confirm that all changes were saved and shutdown completed. Check your project when you reopen Studio.');
+        dialog.showErrorBox('Lab could not restart', 'Lab could not confirm that all changes were saved and shutdown completed. Check your project when you reopen Lab.');
       } finally { finishOrdinaryExit(); }
       return false;
     }

@@ -17,8 +17,6 @@ export interface SceneRenderConfigLimiter {
   ceiling_dbfs: number;
   /**
    * Fraction of the ceiling below which samples pass through unchanged.
-   * Mirrors `wav-normalize.ts:SOFT_KNEE_FACTOR` so the audible character
-   * matches the transition pipeline's master limiter.
    */
   soft_knee: number;
 }

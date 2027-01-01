@@ -50,7 +50,7 @@ package_arch_dmg() {
     local create_dmg_ok=false
     if npx create-dmg "${src_dir}/Signals & Sorcery.app" dist/ \
         --overwrite \
-        --dmg-title="Signals & Sorcery Studio"; then
+        --dmg-title="Signals & Sorcery Lab"; then
         create_dmg_ok=true
     else
         echo "❌ create-dmg failed; partial output is not a release artifact"
@@ -66,7 +66,7 @@ package_arch_dmg() {
     else
         echo "⚠️  create-dmg did not produce a DMG for ${arch}; falling back to hdiutil…"
         if hdiutil create \
-            -volname "Signals & Sorcery Studio" \
+            -volname "Signals & Sorcery Lab" \
             -srcfolder "${src_dir}/Signals & Sorcery.app" \
             -ov -format UDZO \
             "$out_dmg"; then

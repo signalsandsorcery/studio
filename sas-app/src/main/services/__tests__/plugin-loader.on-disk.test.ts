@@ -82,7 +82,7 @@ it('keeps every plugin that can\'t run in the list, with its reason, and never t
   await loadAllPlugins();
   const said = Object.fromEntries(list().map(([id, status, error]) => [id, `${status}: ${error}`]));
   expect(Object.keys(said).sort()).toEqual(['broken-json', 'linked', 'no-ui', 'no-version', 'not-built', 'other-id', 'throws']);
-  expect(said.linked).toBe('failed: This is a link to another folder, and Studio does not follow it. Copy the folder here instead.');
+  expect(said.linked).toBe('failed: This is a link to another folder, and Lab does not follow it. Copy the folder here instead.');
   expect(said['not-built']).toMatch(/^failed: Plugin entry point not found: .*index\.js$/);
   expect(said.throws).toMatch(/^failed: .*no luck$/);
   expect(said['no-ui']).toMatch(/^failed: .*getUIComponent\(\)/);
@@ -161,7 +161,7 @@ it('lists and loads the agent skills of an active plugin, refuses bad ones aloud
   expect(loader.readSkill('humming')?.body).toBe('Hum first.');
   expect(loader.readSkill('built-in-one')?.body.trim()).toBe('ours');
   expect(loader.getIssues().map(({ reason }) => reason)).toEqual([
-    "knows: the action 'hum' of getSkills() can't be called: Studio has no way yet to run an action that a plugin brings",
+    "knows: the action 'hum' of getSkills() can't be called: Lab has no way yet to run an action that a plugin brings",
     expect.stringMatching(/^knows: 'acting'.*hum/), expect.stringMatching(/^knows: 'Bad Name'/), expect.stringMatching(/^knows: 'lost'.*nowhere/),
   ]);
   await contributeAgentSkills('other', { getSkills: () => [{ id: 'go', description: 'x', inputSchema: { type: 'object' } }], getAgentSkills: () => [{ name: 'going', description: 'x', body: 'Call {{action:go}}.' }] }, ['plugin:other:go']);

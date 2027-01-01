@@ -85,8 +85,8 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
   ['tool_search --query "<terms>"', 'Search for tools (incl. hidden ones) by topic'],
   ['help [action]', 'Show usage for a specific action'],
   ['health', 'Check that the API is reachable'],
-  ['start [--no-window]', 'Start Studio and wait until it can work; without a window nothing is shown or asked'],
-  ['quit [--discard-unsaved]', 'Quit Studio as its menu does; the open song is kept. Refused while its last changes could not be saved, unless they may go'],
+  ['start [--no-window]', 'Start Lab and wait until it can work; without a window nothing is shown or asked'],
+  ['quit [--discard-unsaved]', 'Quit Lab as its menu does; the open song is kept. Refused while its last changes could not be saved, unless they may go'],
   ['command add|remove|status', 'Windows: put sas on your PATH, take it off, or say which sas runs'],
   ['status', 'Say what runs: API, engine, database, sign-in, project'],
   ['events stream [--filter <name>]', 'Stream typed domain events (SSE); with a filter, those with it in their name'],
@@ -97,7 +97,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
 ];
 
 function topLevelHelp(): string {
-  return `${PROGRAM} — Signals & Sorcery Studio CLI
+  return `${PROGRAM} — Signals & Sorcery Lab CLI
 
 USAGE
 ${COMMANDS.map(([usage, does]) => `  ${PROGRAM} ${usage.padEnd(32)}${does}`).join('\n')}
@@ -110,9 +110,9 @@ GLOBAL FLAGS
   --human             The answer as text to read; without it, it is JSON
   --pretty            Indent JSON output (default: compact, pipe-friendly)
   --quiet             Suppress error messages on stderr
-  --api <url>         Override API base URL (default $SAS_API_URL, or where Studio listens)
+  --api <url>         Override API base URL (default $SAS_API_URL, or where Lab listens)
   -h, --help          Show this help
-  --version           Show Studio's version
+  --version           Show Lab's version
 
 DISCOVERY
   list-actions shows the curated default surface. Many tools (deck control,

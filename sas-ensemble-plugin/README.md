@@ -63,13 +63,7 @@ Prompt hints work too: "french horns and flutes" routes to Winds (a french horn 
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-ensemble-plugin
-```
-
-Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/ensemble-generator/`.
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 ## Capabilities
 

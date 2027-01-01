@@ -1,29 +1,14 @@
 # Security policy
 
-## Reporting a vulnerability
+Please do not open a public issue for a security problem. The [security policy of Signals & Sorcery](https://github.com/signalsandsorcery/.github/blob/main/SECURITY.md)
+says how to report it privately, what to send, and when you get an answer. It holds for this repository too.
 
-If you believe you've found a security vulnerability in Signals & Sorcery — the desktop app, the gateway, or any of the subprojects — please **do not file a public GitHub issue**. We don't want unfixed security details published before users have a chance to update.
+## In this repository
 
-Instead, use **GitHub's private vulnerability reporting** for this repository:
+In scope: all first-party code here (the desktop app, the browser version, the gateway, the native tools, the panels and their SDK), and
+anything in the build or release scripts that could put foreign code into an installer.
 
-- Go to the **Security** tab of the repo.
-- Click **Report a vulnerability**.
-- Describe what you found, how to reproduce it, and the impact you observed. Include version/commit info if possible.
+Out of scope: faults of a dependency, which its own project should hear of first (tell us if Lab makes it worse), anything that needs
+somebody at the unlocked computer, and a scanner's finding without an effect that you can show.
 
-We aim to acknowledge reports within 5 working days and to publish a fix within 30 days for high-impact issues. Lower-impact issues may be batched into a regular release.
-
-## Scope
-
-In scope:
-- Vulnerabilities in any first-party code in this repository, including the desktop app (`sas-app`), gateway (`sas-gateway`), Rust audio tools (`sas-native-tools`), stem splitter (`sas-stem-splitter`), and plugin SDK (`sas-plugin-sdk`).
-- Issues in our build/release pipeline that could let an attacker inject code into a published binary.
-- Authentication, authorization, or token-budget bypasses in `sas-gateway`.
-
-Out of scope:
-- Vulnerabilities in upstream dependencies — please report those to the upstream project. We will pick up patches via dependency bumps.
-- Issues that require physical access to a user's machine (the desktop app trusts its host).
-- Findings from automated scanners with no demonstrated impact.
-
-## Coordinated disclosure
-
-We're happy to credit reporters in the changelog and the relevant fix commit, with your permission. If you'd prefer to remain anonymous, just tell us when you report.
+If you wish, the changelog and the fix name you.

@@ -18,13 +18,7 @@ A [Signals & Sorcery](https://signalsandsorcery.com) plugin for loop-aware micro
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-recorder-plugin
-```
-
-Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/recorder/`.
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 ## Capabilities
 

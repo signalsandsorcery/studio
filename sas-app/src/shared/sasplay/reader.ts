@@ -89,13 +89,13 @@ export type ParseSasplayResult =
 // project.json) is a different kind of file, not a broken project. Name it so the user is not sent looking for a
 // missing project.json.
 export const PLAYABLE_SONG_MESSAGE =
-  'This file is a playable song for the player, not a Studio project, so Studio cannot open it.';
+  'This file is a playable song for the player, not a Lab project, so Lab cannot open it.';
 
 /** What the user reads, with the fault for whoever has to find it. */
 const damaged = (fault: string): { ok: false; error: string } => ({ ok: false, error: `This song file is damaged, so it was not opened. (${fault})` });
 const repacked = (fault: string): { ok: false; error: string } =>
   ({ ok: false, error: `Another program packed this song file again, so it cannot be read. Open the original file. (${fault})` });
-const notASong = (fault: string): { ok: false; error: string } => ({ ok: false, error: `This file is not a song saved by Studio. (${fault})` });
+const notASong = (fault: string): { ok: false; error: string } => ({ ok: false, error: `This file is not a song saved by Lab. (${fault})` });
 
 function isPlayableSongManifest(raw: string | undefined): boolean {
   if (!raw) return false;
@@ -362,7 +362,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
   const projectName =
     typeof parsedProject.name === 'string' && parsedProject.name.trim()
       ? parsedProject.name.trim()
-      : 'Imported Studio Project';
+      : 'Imported Lab Project';
   const bpm = clampEngineBpm(parsedProject.bpm);
   const beatsPerBar = Math.round(
     clamp(typeof parsedProject.beatsPerBar === 'number' ? parsedProject.beatsPerBar : 4, 1, 32, 4),

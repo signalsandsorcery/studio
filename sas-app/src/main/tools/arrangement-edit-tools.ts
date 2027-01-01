@@ -912,7 +912,7 @@ function engineSilent(action: string): OperationResult {
 function notPlayed(action: string, type: string, plays: readonly string[]): OperationResult {
   const label = TREATMENT_SPECS[type as keyof typeof TREATMENT_SPECS].label;
   const reason = `${label} is not available yet: this engine does not play it.`;
-  const remediation = mkRemediation('unsupported_value', { reason, fix: plays.length > 0 ? `Use one it plays: ${plays.join(', ')}.` : 'Update Studio.' });
+  const remediation = mkRemediation('unsupported_value', { reason, fix: plays.length > 0 ? `Use one it plays: ${plays.join(', ')}.` : 'Update Lab.' });
   return { success: false, action, message: reason, error: 'treatment_not_played', remediation };
 }
 

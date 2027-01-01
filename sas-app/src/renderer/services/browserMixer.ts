@@ -61,7 +61,7 @@ function tellShapesMissing(): void {
   shapesMissing = true;
   window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: {
     pluginId: 'studio', type: 'warning', title: 'Ducking, Motion and fades are not heard',
-    message: 'This part of Studio could not be loaded. Check your internet connection: they come back by themselves.',
+    message: 'This part of Lab could not be loaded. Check your internet connection: they come back by themselves.',
   } }));
 }
 

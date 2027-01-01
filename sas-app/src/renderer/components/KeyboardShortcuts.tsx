@@ -99,7 +99,7 @@ const KeyboardShortcuts: React.FC = () => {
         <div className="px-6 py-4 border-b border-sas-border/80 flex items-center justify-between flex-shrink-0">
           <div>
             <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-0.5">
-              ✦ Studio Controls
+              ✦ Lab Controls
             </div>
             <h2 className="text-lg sm:text-xl font-display tracking-wide text-sas-text">Keyboard Shortcuts</h2>
           </div>

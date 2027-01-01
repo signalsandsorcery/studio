@@ -47,7 +47,10 @@ test('the Windows publish and the manifest/docs writes take their temporary dirs
     ['release-platform-windows.js', ['studio-windows-publish-']],
     ['release-manifest-coordination.js', ['release-manifest-', 'release-docs-']],
   ]) {
-    const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const script = path.join(__dirname, '..', file);
+    // The public repository leaves the Windows publish out (README, "Installer builds"): nothing to read there.
+    if (file === 'release-platform-windows.js' && !fs.existsSync(script)) continue;
+    const source = fs.readFileSync(script, 'utf8');
     for (const prefix of prefixes) assert.match(source, new RegExp(`longTempDir\\('${prefix}'\\)`), `${file}: ${prefix}`);
     assert.doesNotMatch(source, /mkdtemp(Sync)?\(path\.join\(os\.tmpdir\(\)/, `${file} creates a temp dir under the raw tmpdir`);
   }

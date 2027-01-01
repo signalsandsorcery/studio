@@ -21,7 +21,7 @@ export function tellWhenAnotherTabPlays(engine: Pick<BrowserAudioEngine, 'getSta
       asked = false;
       window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: {
         pluginId: 'studio', type: 'warning', title: 'Two tabs are playing',
-        message: 'Studio plays in another tab too, so you hear both. Stop one of them.',
+        message: 'Lab plays in another tab too, so you hear both. Stop one of them.',
       } }));
     }
   };

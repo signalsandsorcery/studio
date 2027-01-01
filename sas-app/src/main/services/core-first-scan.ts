@@ -104,7 +104,7 @@ const ALIVE_POLL_MS = 2000;
 export const PENDING_CAP_MS = 30_000;
 
 /** What a list says that is empty because the plug-ins are still being looked for. */
-export const STILL_LOOKING = 'Studio is still looking for plug-ins.';
+export const STILL_LOOKING = 'Lab is still looking for plug-ins.';
 
 /**
  * One first-scan run. `abort` settles it at once (outcome `failed`, toast taken away) and leaves its hung request

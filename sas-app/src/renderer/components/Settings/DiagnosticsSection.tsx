@@ -48,7 +48,7 @@ export const DiagnosticsSection: React.FC = () => {
       if (!api) return;
       const r = await api.setMode(mode);
       setState(r.state);
-      setNote(r.ok ? null : 'Saved. It applies the next time Studio starts.');
+      setNote(r.ok ? null : 'Saved. It applies the next time Lab starts.');
     },
     [api]
   );

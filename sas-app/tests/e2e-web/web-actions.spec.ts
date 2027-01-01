@@ -215,7 +215,7 @@ test('the instrument picker offers the synths Web has, and another one is refuse
   await expect.poll(sound, 'the picked synth is on the track').toMatchObject({ instrumentId: 'web-synth' });
   const was = await sound();
   for (const [method, args] of [['setTrackInstrument', ['Diva']], ['loadSynthPlugin', ['Diva']], ['setSynthParameters', [{ Cutoff: 1 }]]] as const) {
-    await expect(plugin(method, [id, ...args]), method).rejects.toThrow('not available in Web Studio');
+    await expect(plugin(method, [id, ...args]), method).rejects.toThrow('not available in Web Lab');
     expect(await sound(), method).toEqual(was);
   }
   await play(page);

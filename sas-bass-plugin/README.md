@@ -24,13 +24,7 @@ A [Signals & Sorcery](https://signalsandsorcery.com) plugin dedicated to electro
 
 ## Install
 
-From within Signals & Sorcery: **Settings > Manage Plugins > Add Plugin** and enter:
-
-```
-https://github.com/shiehn/sas-bass-plugin
-```
-
-Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/bass-generator/`.
+This panel comes with Lab: there is nothing to install. To change it, [build Lab from source](../README.md#compile-from-source).
 
 ## Capabilities
 

@@ -18,8 +18,7 @@ import * as path from 'path';
 import { applyMasteringChain } from '../wav-mastering';
 
 // -----------------------------------------------------------------------------
-// Tiny WAV builders — same shape as wav-normalize.test.ts so behavior is
-// directly comparable. Limited to the cases this primitive actually needs.
+// Tiny WAV builders, limited to the cases this primitive actually needs.
 // -----------------------------------------------------------------------------
 
 function buildVanillaWav(opts: {

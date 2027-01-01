@@ -336,7 +336,7 @@ export interface TransitionLane {
    * chop→concat and BEFORE mixing. Absent/empty ≡ legacy behavior (frozen
    * plans render identically). When ANY lane in the plan carries processors,
    * the renderer switches the final mix from amplitude-averaging to
-   * equal-power summing (see wav-mix `mode`). Validated by
+   * equal-power summing. Validated by
    * `validateLaneProcessors` in transition-plan-validator.
    */
   processors?: LaneProcessor[];

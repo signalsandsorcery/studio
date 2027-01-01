@@ -164,7 +164,7 @@ describe('Web: a track names its instrument and its sound', () => {
     ];
     for (const [method, args, feature] of refused) {
       await expect(call(method, args)).rejects.toMatchObject({
-        name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${feature}: not available in Web Studio`),
+        name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${feature}: not available in Web Lab`),
       });
     }
     for (const method of ['loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'setTrackInstrument']) {

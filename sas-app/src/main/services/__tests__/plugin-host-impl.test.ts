@@ -721,7 +721,7 @@ describe('PluginHostImpl', () => {
       cache.isCacheValid = false;
       try {
         await expect(host.getAvailableInstruments()).rejects.toMatchObject({
-          message: 'Studio is still looking for plug-ins. Open the list again in a moment.',
+          message: 'Lab is still looking for plug-ins. Open the list again in a moment.',
           details: { reason: 'PLUGIN_SCAN_IN_PROGRESS', retryable: true },
         });
         cache.isCacheValid = true;

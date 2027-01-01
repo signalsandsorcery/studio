@@ -26,7 +26,7 @@ const TIMEOUT_MS = 60_000;
 /** The module this page was built with: the pinned one, or one that was built from the same source on another computer. */
 const SHA256 = process.env.LOOP_ENGINE_SHA256 || pin.sha256;
 
-const NOT_LOADED = 'the part of Studio that reads and fits loops could not be loaded. Check your internet connection and try again';
+const NOT_LOADED = 'the part of Lab that reads and fits loops could not be loaded. Check your internet connection and try again';
 
 async function loadModule(): Promise<WebAssembly.Module> {
   const reply = await fetch(`${FOLDER}loop_web.wasm?v=${SHA256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })

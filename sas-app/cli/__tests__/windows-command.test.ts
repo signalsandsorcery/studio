@@ -30,7 +30,7 @@ it('says its version without Studio running', async () => {
   } finally { write.mockRestore(); }
 });
 
-(process.platform === 'win32' ? describe : describe.skip)('an installed Studio', () => {
+(process.platform === 'win32' ? describe : describe.skip)('an installed Lab', () => {
   const key = `Software\\sas-command-test-${process.pid}`;
   let top: string, studio: string, bin: string;
   const shell = path.join(process.env.SystemRoot ?? '', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -101,7 +101,7 @@ it('says its version without Studio running', async () => {
 
   it('says why when it cannot, and changes nothing', async () => {
     await expect(windowsCommand(['add'], studio, `${key}\\nowhere`)).rejects.toThrow("The PATH was not changed: the user's environment cannot be opened");
-    await expect(windowsCommand(['add'], process.execPath, key)).rejects.toThrow('does not belong to an installed Studio');
+    await expect(windowsCommand(['add'], process.execPath, key)).rejects.toThrow('does not belong to an installed Lab');
     for (const words of [[], ['put'], ['toString'], ['add', 'twice']]) await expect(windowsCommand(words, studio, key)).rejects.toThrow('add, remove or status');
     expect(text()).toBe('none');
   }, 60_000);

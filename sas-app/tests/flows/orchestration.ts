@@ -130,9 +130,10 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
 
   // The musician's own Add Scene with the deck stopped: the scene is listed, never announced, and it becomes the
   // active one, with the Chords section open on it (its input describes the active scene).
-  const announced = await toast(page, 'Scene created').count();
   const added = await addSceneStopped(page);
-  expect(await toast(page, 'Scene created').count(), 'the musician\u2019s own scene is not announced').toBe(announced);
+  // The notice of the agent's scene may still be there, or go in the meantime.
+  const announced = await toast(page, 'Scene created').locator('xpath=following-sibling::p').allTextContents();
+  expect(announced.filter(name => name !== 'Verse'), 'the musician\u2019s own scene is not announced').toEqual([]);
 
   // The contract belongs to the new scene, and it is written whole: a description typed into the focused input,
   // straight after the switch, is asked for that scene and no other, and its key, chords, genre and prompt all

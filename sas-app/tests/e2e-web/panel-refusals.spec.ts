@@ -31,6 +31,6 @@ test('panel-refusals: every panel opens quietly, and an unbuilt call says so @we
 
   // A call Web still refuses says so in words.
   await page.evaluate((synth) => (window as unknown as Host).electronAPI.pluginHost.invoke(synth, 'splitStems', []), SYNTH)
-    .then((answer) => expect(JSON.stringify(answer)).toContain('Stem splitting: not available in Web Studio'));
+    .then((answer) => expect(JSON.stringify(answer)).toContain('Stem splitting: not available in Web Lab'));
   expect(problems).toEqual([]);
 });

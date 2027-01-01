@@ -2,7 +2,7 @@
   "name": "signals-and-sorcery",
   "version": "6.0.5",
   "private": true,
-  "description": "Signals & Sorcery Studio - an AI-driven desktop music workstation with its own native audio engine",
+  "description": "Signals & Sorcery Lab - an AI-driven desktop music workstation with its own native audio engine",
   "main": "./dist/main/main-entry.js",
   "bin": {
     "sas": "./dist/cli/sas.js"
@@ -352,7 +352,7 @@
       "entitlementsInherit": "build/entitlements.mac.plist",
       "identity": "Stephen Hiehn (PD2P7M9P57)",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Signals & Sorcery Studio uses your microphone to record vocal takes, sing along to your loops, and capture line-in audio through the Recorder plugin."
+        "NSMicrophoneUsageDescription": "Signals & Sorcery Lab uses your microphone to record vocal takes, sing along to your loops, and capture line-in audio through the Recorder plugin."
       },
       "target": [
         {

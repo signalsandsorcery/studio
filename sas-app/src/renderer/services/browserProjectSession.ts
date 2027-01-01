@@ -6,7 +6,7 @@ export const activeProjectKey = browserStorageKey('sas-browser-active-project');
 const revisionKey = browserStorageKey('sas-browser-writer-revision');
 /** The project the browser opens next: a page that is still current shows this one. */
 export const activeProjectId = (): string => localStorage.getItem(activeProjectKey) || 'browser-default';
-const stale = 'This project changed in another tab. Reload Studio before editing.';
+const stale = 'This project changed in another tab. Reload Lab before editing.';
 
 // Use the same IndexedDB fence even when only one tab exposes Web Locks.
 // No project data is mirrored into this database. A write that cannot
@@ -23,7 +23,7 @@ function exclusive<T>(apply: () => T): Promise<T> {
     request.onerror = () => reject(request.error);
     request.onblocked = () => {
       blocked = true;
-      reject(Error('Project storage is busy. Close other Studio tabs.'));
+      reject(Error('Project storage is busy. Close other Lab tabs.'));
     };
     request.onsuccess = () => {
       const db = request.result;

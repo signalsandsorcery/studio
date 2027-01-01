@@ -43,7 +43,7 @@ export async function contributeAgentSkills(pluginId: string, plugin: Pick<Gener
     const { AGENT_SKILL_LIMITS, resolveAgentSkillActionTokens, validatePluginAgentSkill } = await import('@signalsandsorcery/plugin-sdk');
     const actions = plugin.getSkills?.().map(({ id }) => id) ?? [];
     const actionIds = actions.filter((id) => tools.includes(`plugin:${pluginId}:${id}`));
-    for (const id of actions) if (!actionIds.includes(id)) refuse(`the action '${id}' of getSkills() can't be called: Studio has no way yet to run an action that a plugin brings`);
+    for (const id of actions) if (!actionIds.includes(id)) refuse(`the action '${id}' of getSkills() can't be called: Lab has no way yet to run an action that a plugin brings`);
     for (const skill of plugin.getAgentSkills?.() ?? []) {
       const problems = validatePluginAgentSkill(skill, { actionIds });
       if (skills.length >= AGENT_SKILL_LIMITS.maxSkillsPerPlugin) problems.push(`'${skill.name}': more than ${AGENT_SKILL_LIMITS.maxSkillsPerPlugin} skills`);

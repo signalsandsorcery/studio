@@ -18,7 +18,7 @@ async function entriesOf(library: PresetLibrary, category: string): Promise<Arra
   try {
     all = await library.getCategories();
   } catch {
-    throw new PluginError('ENGINE_ERROR', 'The synth preset library is not installed. Restart Studio to install it.', {
+    throw new PluginError('ENGINE_ERROR', 'The synth preset library is not installed. Restart Lab to install it.', {
       reason: 'PRESETS_NOT_INSTALLED',
     });
   }

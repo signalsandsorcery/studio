@@ -22,7 +22,7 @@ test('unsupported-on-web: Ableton exports and sample-pack downloads refuse with 
     };
   });
   for (const [name, reply] of Object.entries(replies)) {
-    expect(reply, name).toMatchObject({ success: false, unsupported: true, errorCode: 'UNSUPPORTED_ON_WEB', error: expect.stringMatching(/Web Studio/) });
+    expect(reply, name).toMatchObject({ success: false, unsupported: true, errorCode: 'UNSUPPORTED_ON_WEB', error: expect.stringMatching(/Web Lab/) });
     expect(String(reply.error), name).not.toMatch(/Unknown error/);
   }
   await assertNoErrorBoundary(page);

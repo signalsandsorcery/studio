@@ -397,7 +397,7 @@ describe('S-563: every core notice kind has words or a reason', () => {
     const step = applyPlaybackNotice([], { kind: 'notCompiled', items }, names());
     expect(step?.issues).toEqual([]);
     expect(step?.toast?.message).toBe(
-      '"Diva" on "Bass" isn\'t loaded, so its notes are silent. The built-in reverb on "Bass" is from an older version of Studio and isn\'t played any more, so the sound passes through it. A sample in the sampler on "Bass" is too large to keep in memory, so its notes are silent. And 1 more. Renders sound the same as live playback.'
+      '"Diva" on "Bass" isn\'t loaded, so its notes are silent. The built-in reverb on "Bass" is from an older version of Lab and isn\'t played any more, so the sound passes through it. A sample in the sampler on "Bass" is too large to keep in memory, so its notes are silent. And 1 more. Renders sound the same as live playback.'
     );
     expect(applyPlaybackNotice([], { kind: 'notCompiled', items: [items[0]] }, names())?.toast?.message).toMatch(/so its notes are silent\. Renders sound the same as live playback\.$/);
     // S-605: S-593 streams long clips; an older core's `streamedClip` item has no words of its own any more.

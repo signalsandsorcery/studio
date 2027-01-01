@@ -61,7 +61,7 @@ describe('Browser mode Add Scene UI flow (Scene 2 visibility + selection)', () =
       const activeSceneId = st.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
       return {
         id: 'browser-default',
-        name: 'Untitled Studio Project',
+        name: 'Untitled Lab Project',
         tempo: st.bpm ?? 120,
         activeSceneId,
         active_scene_id: activeSceneId,

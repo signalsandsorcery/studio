@@ -117,7 +117,7 @@ export class ApiClient {
   /** Asks Studio to quit; it answers before it does, and refuses while changes are not saved unless they may go. */
   async quit(discardUnsaved = false): Promise<{ pid: number; dropped?: unknown }> {
     const { data } = await this.request<ApiEnvelope<{ pid: number; dropped?: unknown }>>('/api/v1/quit', { method: 'POST', ...(discardUnsaved ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ discardUnsaved }) } : {}) });
-    if (!data) throw new Error('Studio did not say that it quits.');
+    if (!data) throw new Error('Lab did not say that it quits.');
     return data;
   }
 
@@ -143,7 +143,7 @@ export class ApiClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ goal }),
     });
-    if (!data) throw new Error('Studio did not answer with a plan.');
+    if (!data) throw new Error('Lab did not answer with a plan.');
     return data;
   }
 

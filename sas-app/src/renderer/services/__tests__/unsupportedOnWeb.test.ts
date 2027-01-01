@@ -11,7 +11,7 @@ describe('unsupportedOnWeb: the one Web refusal', () => {
       unsupported: true,
       errorCode: UNSUPPORTED_ON_WEB,
       feature: 'WAV export',
-      error: 'WAV export: not available in Web Studio. Use the desktop app.',
+      error: 'WAV export: not available in Web Lab. Use the desktop app.',
     });
     expect(isUnsupportedOnWeb(r)).toBe(true);
     expect(isUnsupportedOnWeb({ success: false, error: 'x' })).toBe(false);

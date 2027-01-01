@@ -117,7 +117,7 @@ export function callbackPage(kind: 'ok' | 'bad' | 'warn', title: string, lines: 
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><link rel="icon" type="image/svg+xml" href="${FAVICON}"><style>${PAGE_STYLE}</style></head><body><div class="${kind}">${icon}</div><h1>${escapeHtml(title)}</h1>${body}${close}</body></html>`;
 }
 
-const APP = 'Signals & Sorcery Studio';
+const APP = 'Signals & Sorcery Lab';
 /** The browser page for a callback that does not belong to the active flow. */
 export function latePage(reason: LateCallbackReason | 'completed'): { status: number; html: string } {
   switch (reason) {

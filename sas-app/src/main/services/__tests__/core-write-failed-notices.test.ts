@@ -37,7 +37,7 @@ describe('changes that cannot be saved', () => {
     const failed = { kind: 'writeFailed', op: 'append', why: 'append intents.jsonl: Input/output error (os error 5)', unsaved: [{ seq: 1, command: 'scene.create' }] };
     expect(noticeBanner(failed as never)!.message).toMatch(/^The project's folder can't be written\./);
     expect(noticeBanner({ ...failed, driveGone: true, retryable: true } as never)!.message)
-      .toBe('The drive or folder with this project was not there when a change was to be written. Your last change is still here, but not saved. Connect the drive again, or put the folder back where it was: Studio tries to save every few seconds. Until then nothing more can be changed here.');
+      .toBe('The drive or folder with this project was not there when a change was to be written. Your last change is still here, but not saved. Connect the drive again, or put the folder back where it was: Lab tries to save every few seconds. Until then nothing more can be changed here.');
     expect(['darwin', 'win32'].map((on) => mayBeDriveGoneText(failed.why, on as NodeJS.Platform))).toEqual([true, false]);
     expect(mayBeDriveGoneText('write: Permission denied (os error 13)', 'darwin')).toBe(false);
     expect(mayBeDriveGoneText('/stick/Song.sasproject: the package folder was moved, renamed or replaced since it was opened: reopen it where it is now', 'win32')).toBe(true);

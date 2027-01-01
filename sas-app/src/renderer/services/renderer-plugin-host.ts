@@ -341,7 +341,7 @@ export class RendererPluginHost implements PluginHost {
       const now = Date.now();
       if (now - (platformToastShownAt.get(message) ?? -Infinity) < UNSUPPORTED_TOAST_THROTTLE_MS) return;
       platformToastShownAt.set(message, now);
-      this.showToast('warning', 'Not in Web Studio', message);
+      this.showToast('warning', 'Not in Web Lab', message);
       return;
     }
     if (code !== 'LLM_BUDGET_EXCEEDED' && code !== 'NOT_AUTHENTICATED' && code !== 'LLM_UNAVAILABLE') return;

@@ -92,7 +92,7 @@ async function runImport(context: Ctx): Promise<void> {
     if (catalog.length === 0) {
       await showMessage(
         context,
-        `No S&S bundle found.\n\nExport a scene from Signals & Sorcery Studio first (it writes into this extension's storage), then run this again.\n\nLooked in:\n${roots.join("\n") || "(no storage directory available)"}`,
+        `No S&S bundle found.\n\nExport a scene from Signals & Sorcery Lab first (it writes into this extension's storage), then run this again.\n\nLooked in:\n${roots.join("\n") || "(no storage directory available)"}`,
       );
       return;
     }
@@ -202,7 +202,7 @@ async function runArrangementImport(context: Ctx): Promise<void> {
     if (!entry) {
       await showMessage(
         context,
-        `No S&S mix bundle found.\n\nIn Signals & Sorcery Studio: open the arrangement, press "Export…", tick "Ableton hand-off" and export — then run this again. (A cloud mix: the Arranger panel's "→ ABLETON".)\n\nLooked in:\n${roots.join("\n") || "(no storage directory available)"}`,
+        `No S&S mix bundle found.\n\nIn Signals & Sorcery Lab: open the arrangement, press "Export…", tick "Ableton hand-off" and export — then run this again. (A cloud mix: the Arranger panel's "→ ABLETON".)\n\nLooked in:\n${roots.join("\n") || "(no storage directory available)"}`,
       );
       return;
     }

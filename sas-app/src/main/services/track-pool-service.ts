@@ -45,7 +45,7 @@ function shortReason(reason: string | null): string {
 }
 
 export function poolNoticeFor(reason: string | null): { title: string; message: string } {
-  return { title: POOL_GAVE_UP_TITLE, message: `The built-in synth couldn't be loaded: ${shortReason(reason)}. Quit Studio and open it again.` };
+  return { title: POOL_GAVE_UP_TITLE, message: `The built-in synth couldn't be loaded: ${shortReason(reason)}. Quit Lab and open it again.` };
 }
 
 /** The answer to a rescan that did not find a Surge XT that loads. Only songs made with it need it. */

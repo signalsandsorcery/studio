@@ -1496,7 +1496,7 @@ export function corePushGateDeps(): PushGateDeps {
 // binding was detached. Only a fresh client may begin a different session.
 const unresolvedDepartures = new WeakSet<CoreProjectClient>();
 const closingClients = new WeakMap<CoreProjectClient, Promise<void>>();
-const departureUnknown = 'Studio could not verify that the previous project closed. Restart Studio and check the original project before switching.';
+const departureUnknown = 'Lab could not verify that the previous project closed. Restart Lab and check the original project before switching.';
 
 /** `chosen`: whoever closes has said that the changes that are not saved may go, so nobody is told once more. */
 async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false, chosen = false): Promise<CoreCloseResult> {

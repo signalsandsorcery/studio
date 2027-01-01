@@ -108,12 +108,12 @@ describe('the words, naming the track and the plugin from the held document', ()
       severity: 'warning',
       title: 'Plugin missing',
       message:
-        `"TAL-BassLine-101" on "Bass" wasn't found on this Mac, so it is bypassed: the sound passes through without it, live and in renders. Install it and start Studio again to bring it back.`,
+        `"TAL-BassLine-101" on "Bass" wasn't found on this Mac, so it is bypassed: the sound passes through without it, live and in renders. Install it and start Lab again to bring it back.`,
       sticky: false,
     });
     expect(step?.issues.map((i) => i.key)).toEqual([`pluginNotResolved:${IDS.slotBassSynth}`]);
     const say = (code: string, reason = ''): string => applyPlaybackNotice([], { ...n, code, reason }, names)?.toast?.message ?? '';
-    expect(say('scanRecordAbsent')).toMatch(/can't be found yet: plugins haven't been scanned on this Mac, so it is bypassed.*Start Studio again/);
+    expect(say('scanRecordAbsent')).toMatch(/can't be found yet: plugins haven't been scanned on this Mac, so it is bypassed.*Start Lab again/);
     expect(say('scanRecordInvalid')).toMatch(/this Mac's plugin list can't be read/);
     expect(say('ambiguous')).toMatch(/matches more than one installed copy of the plugin, so it is bypassed: the sound passes through without it, live and in renders\.$/);
     expect(say('somethingNew', 'the child refused it')).toMatch(/couldn't be loaded \(the child refused it\), so it is bypassed/);
@@ -218,7 +218,7 @@ describe('the words, naming the track and the plugin from the held document', ()
     expect(parsed).toHaveLength(2);
     expect(parseRenderPluginNotices(undefined)).toEqual([]);
     expect(renderPluginWarnings(parsed, names)).toEqual([
-      `PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" can't be found yet: plugins haven't been scanned on this Mac, so the render played it bypassed, as live playback does. Start Studio again, then render again to include it.`,
+      `PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" can't be found yet: plugins haven't been scanned on this Mac, so the render played it bypassed, as live playback does. Start Lab again, then render again to include it.`,
     ]);
   });
 });

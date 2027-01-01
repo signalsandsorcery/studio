@@ -16,7 +16,7 @@ export const CLOSES_AFTER_MS = 2000;
 export const OPENS_WITHIN_MS = 1000;
 /** A prepared take that has not started by then never will. */
 export const HELD_FOR_MS = 10_000;
-const NOT_OPEN = 'The input was not open after a second. If your computer asks whether Studio may use it, allow it. Otherwise check it in Settings, Audio In / Out. Then record again.';
+const NOT_OPEN = 'The input was not open after a second. If your computer asks whether Lab may use it, allow it. Otherwise check it in Settings, Audio In / Out. Then record again.';
 
 let command = false;
 let meter = false;

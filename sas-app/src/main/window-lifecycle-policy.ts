@@ -173,7 +173,7 @@ export function makeRestartRequest(prepare: () => Promise<boolean>, commit: () =
       terminal = true;
       commit();
       return { success: true };
-    }).catch(() => ({ success: false, message: 'Studio could not restart.' }))
+    }).catch(() => ({ success: false, message: 'Lab could not restart.' }))
       .finally(() => { pending = undefined; });
     return pending;
   };

@@ -259,10 +259,10 @@ describe('the sweep of audio nothing names', () => {
 it('hears a tempo at the fit when the engine did not load at the import, and says so in words when it still does not', async () => {
   const { add, call, engine } = setup();
   const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-  engine.bpm.mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'))
-    .mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'));
+  engine.bpm.mockRejectedValueOnce(new Error('the part of Lab that fits loops could not be loaded'))
+    .mockRejectedValueOnce(new Error('the part of Lab that fits loops could not be loaded'));
   const { samples: [{ id }] } = await add(file('groove.wav', wav(2)));
-  await expect(call('fitSampleToScene', id)).rejects.toThrow('The loop was not fitted: the part of Studio that fits loops could not be loaded.');
+  await expect(call('fitSampleToScene', id)).rejects.toThrow('The loop was not fitted: the part of Lab that fits loops could not be loaded.');
   await call('fitSampleToScene', id);
   expect(await call('getSamples')).toMatchObject([{ bpm: 98 }]);
   quiet.mockRestore();

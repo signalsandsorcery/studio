@@ -129,7 +129,7 @@ describe('LoopbackCallbackHost (S-610)', () => {
     const res = await get(port, '/callback?code=c-late&state=state-A');
     expect(res.status).toBe(410);
     expect(res.body).toContain('This sign-in link expired');
-    expect(res.body).toContain('Return to Signals &#38; Sorcery Studio');
+    expect(res.body).toContain('Return to Signals &#38; Sorcery Lab');
     expect(exchange).not.toHaveBeenCalled();
     expect(late).toEqual(['expired']);
   });

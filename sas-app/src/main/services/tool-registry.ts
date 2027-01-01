@@ -422,7 +422,7 @@ export class ToolRegistry {
       }
       return {
         success: false, action: name, message: noInput, error: 'consent_denied',
-        remediation: mkRemediation('consent_denied', { reason: noInput, fix: 'Do not retry; start Studio without this setting to record.', retryable: false }),
+        remediation: mkRemediation('consent_denied', { reason: noInput, fix: 'Do not retry; start Lab without this setting to record.', retryable: false }),
       };
     }
 
@@ -610,8 +610,8 @@ export class ToolRegistry {
       const answer = await executeHandler();
       // The handler only knows that it was not allowed. Nobody said no: there was no window to ask in.
       const result = !answer.success && answer.error === 'consent_denied' && consentScope.nobodyAsked
-        ? { ...answer, message: `'${name}' needs approval, but no one could be asked (Studio has no window open). Nothing was run.`,
-          remediation: mkRemediation('approval_required', { reason: 'Studio has no window open to ask in.', retryable: false }) }
+        ? { ...answer, message: `'${name}' needs approval, but no one could be asked (Lab has no window open). Nothing was run.`,
+          remediation: mkRemediation('approval_required', { reason: 'Lab has no window open to ask in.', retryable: false }) }
         : answer;
       // Async-job tools (startAsyncJob contract) return `{ changes: { jobId } }`
       // immediately; their declared events are emitted onto the bus at job
