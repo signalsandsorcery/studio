@@ -30,9 +30,9 @@ These built-in plugins serve as reference implementations:
 
 | Plugin | Type | Description | Source |
 |--------|------|-------------|--------|
-| Synth Generator | `midi` | AI-powered MIDI generation with Surge XT presets | [sas-synth-plugin](https://github.com/shiehn/sas-synth-plugin) |
-| Loops | `sample` | Audio loop / sample library browser with time-stretching | [sas-loops-plugin](https://github.com/shiehn/sas-loops-plugin) |
-| Stems | `audio` | AI audio-from-text generation with optional stem splitting | [sas-stems-plugin](https://github.com/shiehn/sas-stems-plugin) |
+| Synth Generator | `midi` | AI-powered MIDI generation with Surge XT presets | [sas-synth-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-synth-plugin) |
+| Loops | `sample` | Audio loop / sample library browser with time-stretching | [sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin) |
+| Stems | `audio` | AI audio-from-text generation with optional stem splitting | [sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin) |
 
 ## What's in the SDK
 
@@ -572,9 +572,9 @@ All errors are `PluginError` instances with a typed `code` property:
 ## The Signals & Sorcery Ecosystem
 
 - **[Signals & Sorcery](https://signalsandsorcery.com)** — the flagship AI music production workstation
-- **[sas-synth-plugin](https://github.com/shiehn/sas-synth-plugin)** — AI MIDI generation with Surge XT
-- **[sas-loops-plugin](https://github.com/shiehn/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
-- **[sas-stems-plugin](https://github.com/shiehn/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
+- **[sas-synth-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-synth-plugin)** — AI MIDI generation with Surge XT
+- **[sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
+- **[sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
 - **[DeclarAgent](https://github.com/shiehn/DeclarAgent)** — Declarative agent + MCP transport for S&S
 
 <p align="center">

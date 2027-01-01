@@ -35,14 +35,14 @@ Or clone manually into `~/.signals-and-sorcery/plugins/@signalsandsorcery/synth-
 
 ## Development
 
-Built with the [@signalsandsorcery/plugin-sdk](https://github.com/shiehn/sas-plugin-sdk). See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
+Built with the [@signalsandsorcery/plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk). See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
 
 ## The Signals & Sorcery Ecosystem
 
 - **[Signals & Sorcery](https://signalsandsorcery.com)** — the flagship AI music production workstation
-- **[sas-plugin-sdk](https://github.com/shiehn/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
-- **[sas-loops-plugin](https://github.com/shiehn/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
-- **[sas-stems-plugin](https://github.com/shiehn/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
+- **[sas-plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
+- **[sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
+- **[sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
 - **[DeclarAgent](https://github.com/shiehn/DeclarAgent)** — Declarative agent + MCP transport for S&S
 
 <p align="center">

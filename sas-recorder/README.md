@@ -63,7 +63,7 @@ Built against `@signalsandsorcery/plugin-sdk` ≥ 2.1.0. SDK 2.1.0 added the `au
 
 ## Development
 
-Built with the [@signalsandsorcery/plugin-sdk](https://github.com/shiehn/sas-plugin-sdk). See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
+Built with the [@signalsandsorcery/plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk). See the [Plugin SDK docs](https://signalsandsorcery.com/plugin-sdk/) for the full API reference.
 
 ```bash
 npm install
@@ -75,11 +75,11 @@ npm run build      # tsup → dist/index.{js,mjs,d.ts}
 ## The Signals & Sorcery Ecosystem
 
 - **[Signals & Sorcery](https://signalsandsorcery.com)** — the flagship AI music production workstation
-- **[sas-plugin-sdk](https://github.com/shiehn/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
-- **[sas-synth-plugin](https://github.com/shiehn/sas-synth-plugin)** — AI MIDI generation with Surge XT
-- **[sas-loops-plugin](https://github.com/shiehn/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
-- **[sas-stems-plugin](https://github.com/shiehn/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
-- **[sas-chat-plugin](https://github.com/shiehn/sas-chat-plugin)** — Natural-language scene assistant
+- **[sas-plugin-sdk](https://github.com/signalsandsorcery/studio/tree/main/sas-plugin-sdk)** — TypeScript SDK for building generator plugins
+- **[sas-synth-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-synth-plugin)** — AI MIDI generation with Surge XT
+- **[sas-loops-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-loops-plugin)** — Audio loop / sample library browser with time-stretching
+- **[sas-stems-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-stems-plugin)** — AI audio-from-text generation with stem splitting
+- **[sas-chat-plugin](https://github.com/signalsandsorcery/studio/tree/main/sas-chat-plugin)** — Natural-language scene assistant
 - **[DeclarAgent](https://github.com/shiehn/DeclarAgent)** — Declarative agent + MCP transport for S&S
 
 <p align="center">
