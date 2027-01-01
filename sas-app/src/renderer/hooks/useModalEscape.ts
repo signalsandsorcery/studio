@@ -1,11 +1,12 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 /**
  * Closes a modal when Escape is pressed or the global `closeModals` event fires,
  * unless `disabled` is true (e.g. while an export, publish, or commit is actively running).
+ * It listens from the moment the modal is seen: an effect after the paint misses a key that is pressed at once.
  */
 export function useModalEscape(open: boolean, onClose: () => void, disabled = false): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || disabled) return undefined;
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.isComposing || e.keyCode === 229) return;
