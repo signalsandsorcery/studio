@@ -1,6 +1,6 @@
 # `sas`, the command line of Studio
 
-This is the `sas` that Studio installs, on the Mac, on Windows and with the `.deb`: `cli/sas.ts`, built with
+This is the `sas` that Studio installs, on the Mac, on Windows and on Linux: `cli/sas.ts`, built with
 `npm run build:cli` to `dist/cli/sas.js`. The app's hints and next steps, the examples of its tools, `host.getCliPaths()`
 and the tests all mean this one.
 
@@ -26,7 +26,15 @@ its Studio; from a source tree name the program with `--app` or `SAS_APP`.
 
 ### The command itself, on Linux
 
-The `.deb` package puts `sas` in `/usr/bin`, and takes it away when it is removed. The AppImage does not bring it.
+The `.deb` package puts `sas` in `/usr/bin`, and takes it away when it is removed.
+
+The AppImage is the command itself when its first word is `sas`, or when it is called through a link of that name
+(`src/main/appimage-command.ts`). It needs no display and no Node.js:
+
+```bash
+./<the file>.AppImage sas status
+ln -s /full/path/to/<the file>.AppImage ~/.local/bin/sas   # once; again when a new version has another file name
+```
 
 ### The command itself, on Windows
 

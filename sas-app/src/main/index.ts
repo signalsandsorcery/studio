@@ -17,6 +17,8 @@ import { store, initializeSettingsStore } from './config-store';
 export { store } from './config-store';
 import * as dotenv from 'dotenv';
 import { CrashLogger } from './crash-logger';
+import { refuseStart } from './appimage-sandbox-guard';
+import { startupFailureWords } from './startup-failure-words';
 import { surgeManager } from './surge-manager';
 import { logger } from '../utils/logger';
 import { initializeLogging, getLogPath, getLogsDirectory, isLoggingEnabled } from './logger';
@@ -151,8 +153,13 @@ const systemEnd = sessionEnd(async () => {
     await flushPendingProjectSave();
   }
 }, (message, error) => console.warn(message, error));
+let engineDidNotStart = false;
 const startupBoundary = new StartupFailureBoundary(
-  code => app.exit(code),
+  // A packaged app has no terminal: without words it would only close again. A development run ends at once.
+  code => {
+    if (!app.isPackaged) { app.exit(code); return; }
+    void refuseStart(startupFailureWords(engineDidNotStart, crashLogger.getLogsDirectory())).catch(() => app.exit(code));
+  },
   error => console.error('[Main] Fatal startup failure:', error),
 );
 
@@ -1365,6 +1372,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
         throw new Error('The engine core is missing; there is no other engine to start');
       }
     } catch (audioEngineError) {
+      engineDidNotStart = true;
       console.error('[Main] Error starting audio engine:', audioEngineError);
       crashLogger.log('error', 'Error starting audio engine:', audioEngineError);
       throw audioEngineError;

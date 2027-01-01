@@ -97,6 +97,19 @@ test.describe('Sounds by dice, in a disposable desktop profile', () => {
     await expect.poll(async () => await patch(page, sceneId, id) === was, 'back').toBe(true);
     await expect(badge).toContainText(label.trim());
 
+    // Undo takes back a throw, and Redo throws the same again; the name goes with the sound.
+    const undoRedo = (which: 'undo' | 'redo') => page.evaluate((w) => (window as unknown as { electronAPI: { undo: Record<string, () => Promise<{ ok: boolean }>> } }).electronAPI.undo[w]!(), which);
+    const old = { patch: await patch(page, sceneId, id), label: (await badge.textContent())!.trim() };
+    await page.waitForTimeout(2500); // edits close together are one step
+    const again2 = await thrown('sdk-shuffle-button');
+    const fresh = await patch(page, sceneId, id);
+    expect(await undoRedo('undo')).toMatchObject({ ok: true });
+    await expect.poll(async () => await patch(page, sceneId, id) === old.patch, 'Undo').toBe(true);
+    await expect(badge, 'the name of what is heard').toHaveText(old.label);
+    expect(await undoRedo('redo')).toMatchObject({ ok: true });
+    await expect.poll(async () => await patch(page, sceneId, id) === fresh, 'Redo').toBe(true);
+    await expect(badge).toContainText(again2);
+
     // Another song: the favourite is one press away, and it is the same patch.
     const second = await compose(page, (name) => info.outputPath(name), []);
     const other = await withBell(page, second.sceneId, bells[1]!.id);
