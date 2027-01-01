@@ -120,8 +120,10 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await record();
     const windows = async (shown: boolean) => {
       await electronApp.evaluate(({ BrowserWindow }, on) => { for (const w of BrowserWindow.getAllWindows()) if (on) w.showInactive(); else w.hide(); }, shown);
-      // On Linux the test driver keeps the page visible in a hidden window; without it the page is told (tried in Electron 45).
-      if (process.platform === 'linux') await page.evaluate((hidden) => {
+      // The test driver keeps the page visible in a hidden window; without it the page is told (tried in Electron 45).
+      await page.waitForTimeout(500);
+      await page.evaluate((hidden) => {
+        if (document.hidden === hidden) return;
         Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
         document.dispatchEvent(new Event('visibilitychange'));

@@ -37,9 +37,12 @@ async function refusedTake(page: Page, app: ElectronApplication, info: TestInfo)
   /** By hand: the take, its track in the scene, Add. */
   const addTo = async (): Promise<void> => {
     await expect(add, 'it waits under "Recorded takes"').toHaveText('Add to track');
-    await add.click();
-    await page.getByTestId('pending-take-track-select').selectOption({ label: 'Mix · Take' });
-    await page.getByTestId('pending-take-add-confirm').click();
+    // The list is read again when the project changes, and a choice that was open then is made again.
+    await expect(async () => {
+      await add.click({ timeout: 2_000 });
+      await page.getByTestId('pending-take-track-select').selectOption({ label: 'Mix · Take' }, { timeout: 2_000 });
+      await page.getByTestId('pending-take-add-confirm').click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
   };
   const sounds = `${path}/audio`;
   mkdirSync(sounds, { recursive: true });

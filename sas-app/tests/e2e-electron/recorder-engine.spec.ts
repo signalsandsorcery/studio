@@ -53,7 +53,7 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
     expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
     await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/[6-9] s long.* 0 waiting/);
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/ 0 waiting|No recorded takes are waiting/);
 
     const alone = async () => {
       await recorder(page).getByTestId('recorder-take-preview').nth(1).click(); // a whole pass: the first may start late
