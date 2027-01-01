@@ -21,7 +21,7 @@ const THREE = ['Take 1 · chunk 1', 'Take 2 · chunk 2', 'Take 3 · chunk 3'];
 const openForGood = (page: Page): Promise<void> => expect(async () => {
   await openPanel(page, 'recorder');
   await page.waitForTimeout(2_500);
-  await expect(page.getByTestId('accordion-header-recorder')).toHaveAttribute('aria-expanded', 'true', { timeout: 100 });
+  await expect(page.getByTestId('accordion-section-recorder').locator('[aria-expanded]').first()).toHaveAttribute('aria-expanded', 'true', { timeout: 100 });
 }).toPass({ timeout: 30_000 });
 
 /** A scene of one bar, two seconds long, with the Recorder open and an input to record from. */
@@ -175,6 +175,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'), [PARTS[0]], name => info.outputPath(name));
     const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
     await tool(page, 'scene_activate', { sceneId });
+    await openForGood(page);
     const cut = async (times: number) => {
       const before = await calls(electronApp, 'boundary');
       await recorder(page).getByTestId('recorder-record-button').click();
@@ -189,13 +190,14 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual(THREE.slice(0, 2));
     await expect(page.getByText('Your recording was added')).toBeVisible();
 
+    await openForGood(page);
     await cut(1);
     const on = (enabled: boolean) => page.evaluate(([id, value]) => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id as string, value as boolean), [RECORDER, enabled] as const);
     expect((await on(false)).success).toBe(true);
     await expect(recorder(page)).toHaveCount(0);
     await expect.poll(() => calls(electronApp, 'stop'), 'the recording ends with its panel').toBe(2);
     expect((await on(true)).success).toBe(true);
-    await openPanel(page, 'recorder');
+    await openForGood(page);
     await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual([...THREE.slice(0, 2), 'Take 3 · chunk 1', 'Take 4 · chunk 2']);
     expect(await owned(page, other)).toEqual([]);
     await expect(page.getByTestId('accordion-section-recorder'), 'none waits, and none is there twice').toContainText('No recorded takes are waiting.');

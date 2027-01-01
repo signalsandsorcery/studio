@@ -42,7 +42,7 @@ test.describe('A sound changed under a playing song', () => {
     // The meter gives the loudest since it was last read, so while a tone plays the time between two reads that heard it
     // is a block of the engine or two. A longer time is silence. Each change is louder, so that it is seen to arrive.
     const { changes, usual } = await page.evaluate(async ({ plugin, scene, track, all }) => {
-      const { masterMonitor, pluginHost } = (window as unknown as Api).electronAPI;
+      const { arrangement, masterMonitor, pluginHost } = (window as unknown as Api).electronAPI;
       /** Reads until `done`, or for that many ms: the loudest, and the longest time without a sound. */
       const listen = async (ms: number, done: (level: number) => boolean = () => false) => {
         const begun = performance.now();
@@ -69,11 +69,14 @@ test.describe('A sound changed under a playing song', () => {
       const usual = before.silent;
       const changes: { before: number; after: number; ms: number; silent: number; late: number }[] = [];
       for (const clip of all) {
+        // From the top each time: the tone's file is over after twenty seconds, for a high note sooner.
+        await arrangement.seek(0);
+        await listen(300);
+        before = await listen(1500);
         void pluginHost.invoke(plugin, 'writeMidiClip', [track, clip], scene);
         const change = await listen(12_000, level => level > before.loudest + 0.5);
         const after = await listen(1500); // longer than the tones take to beat against each other
         changes.push({ before: before.loudest, after: after.loudest, ms: Math.round(change.took), silent: Math.max(change.silent, after.silent), late: Math.max(change.late, after.late) });
-        before = after;
       }
       return { changes, usual };
     }, { plugin: SYNTH, scene, track, all: [2, 3, 4, 5].map(chord) });
