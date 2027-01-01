@@ -112,6 +112,27 @@ export class RpcTimeoutError extends Error {
   }
 }
 
+/** The engine's longest request line, without its line break (`crates/wire` `MAX_LINE_BYTES`). */
+export const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+/** A request too long for the engine: refused here, so nothing of it was sent and nothing was changed. */
+export const REQUEST_TOO_LARGE = 'REQUEST_TOO_LARGE';
+
+/**
+ * The engine discards a longer line and answers it without the request's id, so the caller would wait out its whole
+ * time and could not tell whether the change was made.
+ */
+export function requestTooLarge(line: string): EngineResponse['error'] | null {
+  if (line.length * 3 <= MAX_REQUEST_BYTES) return null; // UTF-8 takes at most 3 bytes per UTF-16 unit
+  const bytes = Buffer.byteLength(line, 'utf8');
+  if (bytes <= MAX_REQUEST_BYTES) return null;
+  const mb = (n: number): string => `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return {
+    code: -32600,
+    message: `This is too large to send to the audio engine: ${mb(bytes)}, and at most ${mb(MAX_REQUEST_BYTES)} fits. Nothing was changed.`,
+    data: { errorCode: REQUEST_TOO_LARGE, retryable: false, details: { bytes, limit: MAX_REQUEST_BYTES } },
+  };
+}
+
 /** What the bridge reads of a JSON-RPC error's `data` (the engine's typed refusal). */
 interface EngineErrorData {
   errorCode?: unknown;
@@ -967,6 +988,15 @@ export class EngineClientCore {
       const corr = core ? currentRequestCorr() : undefined;
       if (corr !== undefined) request.corr = corr;
 
+      const line = JSON.stringify(request);
+      const tooLarge = requestTooLarge(line);
+      if (tooLarge) {
+        gate.unsent();
+        if (core) appDiag('rpc', 'warn', 'rpc.tooLarge', { method, id, bytes: Buffer.byteLength(line, 'utf8') }, corr);
+        resolve({ jsonrpc: '2.0', id, error: tooLarge });
+        return;
+      }
+
       const timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
         const expired = new RpcTimeoutError(method, timeoutMs);
@@ -1001,9 +1031,8 @@ export class EngineClientCore {
 
       this.pendingRequests.set(id, { resolve: instrumentedResolve, reject, timeout, method });
 
-      const requestStr = JSON.stringify(request) + '\n';
       traceRpcSend(method, params, id); // S-918: off unless SAS_TRACE_SCENE_SWITCH=1
-      this.enqueueWrite(id, requestStr).then(() => gate.written(), (writeError: Error) => {
+      this.enqueueWrite(id, line + '\n').then(() => gate.written(), (writeError: Error) => {
         gate.unsent();
         if (!this.pendingRequests.has(id)) return; // timeout or shutdown already settled it
         traceRpcReply(method, id, { ok: false, code: 'WRITE_FAILED', message: writeError.message }, performance.now() - startTime);

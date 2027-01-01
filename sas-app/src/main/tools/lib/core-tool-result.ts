@@ -24,7 +24,8 @@
  *                         `details.why: handoff` → error `playback_handoff`, S-675)
  *   RPC_TIMEOUT         → engine_unreachable, NOT retryable: the write may have applied (verify first)
  *   METHOD_NOT_FOUND    → engine_feature_unavailable
- *   BLOB_MISSING / PERSIST_MISMATCH / REPLY_TOO_LARGE / DATA_CONFLICT / INVALID_PARAMS / ID_IN_USE → validation_failed
+ *   BLOB_MISSING / PERSIST_MISMATCH / REPLY_TOO_LARGE / REQUEST_TOO_LARGE / DATA_CONFLICT / INVALID_PARAMS / ID_IN_USE →
+ *                         validation_failed
  *   S-504 (D31):
  *   COPY_TOO_LARGE      → unsupported_value `copy_too_large`, NOT retryable (nothing was copied; the words say why)
  *   COPY_TIMEOUT        → engine_unreachable `copy_timeout`, NOT retryable as the same work (nothing was copied)
