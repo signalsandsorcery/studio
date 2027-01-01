@@ -82,13 +82,14 @@ export async function soundFileForEngine(file: string): Promise<string> {
 }
 
 /**
- * The file to audition at the device's `rate`. The engine's preview player plays frame for frame, so a WAV of another
- * rate would sound too fast or too slow: it gets a copy at the device's rate. Any trouble gives the file itself.
+ * The file to audition at the device's `rate`. The engine's preview player plays frame for frame, so a sound of
+ * another rate would be too fast or too slow: it gets a copy at the device's rate. Any trouble gives the file itself.
  */
 export async function previewFileAtRate(file: string, rate: number): Promise<string> {
-  if (!Number.isFinite(rate) || rate <= 0 || path.extname(file).toLowerCase() !== '.wav') return file;
-  const { readWavSampleRate } = await import('./audio-resample');
-  const own = readWavSampleRate(file);
+  if (!Number.isFinite(rate) || rate <= 0 || !['.wav', '.aiff', '.aif'].includes(path.extname(file).toLowerCase())) return file;
+  const { readAiffSampleRate, readWavSampleRate } = await import('./audio-resample');
+  // What is in the file counts, as for the engine and the tool: an AIFF may be named .wav.
+  const own = readWavSampleRate(file) ?? readAiffSampleRate(file);
   if (own === undefined || own === rate) return file;
   try {
     return (await keptCopy(file, previewDir(), `\0${rate}`, (output) => writeAtRate(file, output, rate))) ?? file;

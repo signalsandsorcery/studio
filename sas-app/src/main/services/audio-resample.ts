@@ -24,6 +24,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getConsistentUserDataPath } from '../../shared/paths';
+import { extended80 } from './convert/audio-header';
 import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
 
 /** Sidecar written next to every cache entry: `<hash>.json`. */
@@ -58,6 +59,40 @@ export function readWavSampleRate(filePath: string): number | undefined {
     const n = fs.readSync(fd, buf, 0, HEADER_PROBE_BYTES, 0);
     const rate = readWavChunks(buf.subarray(0, n)).sampleRate;
     return typeof rate === 'number' && rate > 0 ? rate : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+/** More chunks than any sound file has: a damaged one is not read for ever. */
+const MAX_AIFF_CHUNKS = 1000;
+
+/**
+ * Sample rate from the `COMM` chunk of an AIFF or AIFF-C file. That chunk may stand after the sound, so the walk goes
+ * from chunk head to chunk head and never reads the sound. Undefined when the file is none or names no rate.
+ */
+export function readAiffSampleRate(filePath: string): number | undefined {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const head = Buffer.alloc(12);
+    if (fs.readSync(fd, head, 0, 12, 0) < 12 || head.toString('latin1', 0, 4) !== 'FORM' || !['AIFF', 'AIFC'].includes(head.toString('latin1', 8, 12))) return undefined;
+    // A chunk's name and size, and as much of COMM as holds the rate: channels (2), frames (4), bits (2), rate (10).
+    const chunk = Buffer.alloc(8 + 18);
+    for (let at = 12, i = 0; i < MAX_AIFF_CHUNKS; i++) {
+      const n = fs.readSync(fd, chunk, 0, chunk.length, at);
+      if (n < 8) return undefined;
+      const size = chunk.readUInt32BE(4);
+      if (chunk.toString('latin1', 0, 4) === 'COMM') {
+        if (n < chunk.length || size < 18) return undefined;
+        const rate = extended80(chunk, 16);
+        return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+      }
+      at += 8 + size + (size % 2);
+    }
+    return undefined;
   } catch {
     return undefined;
   } finally {

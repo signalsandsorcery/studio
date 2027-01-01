@@ -52,6 +52,23 @@ describe('a sound to audition, at the rate of the device', () => {
     fs.writeFileSync(file, Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'), before, fmt, Buffer.from('data\0\0\0\0')]));
     return file;
   };
+  /** An AIFF written by hand from the format's description; the sound may stand before the format. */
+  const RATES: Record<number, string> = { 44100: '400eac44000000000000', 48000: '400ebb80000000000000', 96000: '400fbb80000000000000' };
+  const aiff = (name: string, rate: number, kind: { type?: string; soundFirst?: boolean } = {}): string => {
+    const chunk = (id: string, body: Buffer): Buffer => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([Buffer.from(id), size, body, Buffer.alloc(body.length % 2)]);
+    };
+    const comm = chunk('COMM', Buffer.concat([Buffer.from([0, 2, 0, 0, 0, 4, 0, 16]), Buffer.from(RATES[rate], 'hex'), ...(kind.type === 'AIFC' ? [Buffer.from('sowt\0\0')] : [])]));
+    const sound = chunk('SSND', Buffer.alloc(200_001)); // an odd length, so a pad byte follows
+    const body = Buffer.concat([Buffer.from(kind.type ?? 'AIFF'), chunk('NAME', Buffer.from('a loop')), ...(kind.soundFirst ? [sound, comm] : [comm, sound])]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(body.length);
+    const file = path.join(userData, name);
+    fs.writeFileSync(file, Buffer.concat([Buffer.from('FORM'), size, body]));
+    return file;
+  };
   const previews = (): string[] => fs.readdirSync(path.join(userData, 'audio', 'preview'));
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
   let quiet: { mockRestore: () => void };
@@ -82,6 +99,29 @@ describe('a sound to audition, at the rate of the device', () => {
     fs.utimesSync(file, old, old);
     expect(await previewFileAtRate(file, 48000)).not.toBe(first);
     expect(converted).toHaveLength(3);
+  });
+
+  it.each([
+    ['loop.aiff', {}], ['loop.AIF', {}], ['compressed.aif', { type: 'AIFC' }], ['sound-first.aiff', { soundFirst: true }], ['an-aiff-named.wav', {}],
+  ])('an AIFF of another rate (%s) gets a copy at the rate of the device; one of the same rate is played itself', async (name, kind) => {
+    const file = aiff(name, 44100, kind);
+    expect(await previewFileAtRate(file, 44100)).toBe(file);
+    expect(converted).toEqual([]);
+    const copy = await previewFileAtRate(file, 48000);
+    expect(path.dirname(copy)).toBe(path.join(userData, 'audio', 'preview'));
+    expect(path.extname(copy)).toBe('.wav');
+    expect(converted).toEqual([expect.arrayContaining(['convert', file, '48000'])]);
+  });
+
+  it('a damaged AIFF is played itself: cut in its head, without a format, or only named so', async () => {
+    const whole = fs.readFileSync(aiff('whole.aiff', 44100));
+    const files = { cut: whole.subarray(0, 40), none: Buffer.from('FORM\0\0\0\x04AIFF'), empty: Buffer.alloc(0), text: Buffer.from('not a sound at all, but long enough') };
+    for (const [name, bytes] of Object.entries(files)) {
+      const file = path.join(userData, `${name}.aiff`);
+      fs.writeFileSync(file, bytes);
+      expect(await previewFileAtRate(file, 48000)).toBe(file);
+    }
+    expect(converted).toEqual([]);
   });
 
   it('a decoded FLAC keeps its copy, though its time moves with every use', async () => {
