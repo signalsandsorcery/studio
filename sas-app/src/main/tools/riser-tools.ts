@@ -46,7 +46,7 @@ const dsl_place_riser: ToolDefinition = {
   description: `Place an FX one-shot (riser / sweep / downlifter / impact / sub-drop) on a new audio track in the active scene, timed to END exactly at the scene boundary — so the build resolves ON the next drop. endAtBar retimes it (e.g. impact ON bar 1: endAtBar=1 lands the hit at the top).
 
 WHEN TO USE: "add a riser", "build into the drop", "put an impact on the downbeat", "sweep out of this section". The sample comes from the library's FX one-shots (v3 drum pack ships risers/downlifters/impacts/sub-drops/sweeps); description refines the pick ("long white-noise uplifter", "808 sub drop").
-WHEN NOT TO USE: For a generated riser matched to key/BPM use audio_texture_generate (async, Lyria). For filter-sweeping an EXISTING track use dsl_sweep or dsl_bus_motion.
+WHEN NOT TO USE: For a generated riser matched to key/BPM use audio_texture_generate (async, Lyria). For filter-sweeping an EXISTING track use dsl_animate_add (type dj-filter or riser); for a whole panel use dsl_bus_motion (preset sweep-up or sweep-down).
 INPUTS: role = riser | sweep | downlifter | impact | sub-drop (default riser — sets the search flavor and the default timing). description (optional) — free-text pick refinement, overrides the role's default query. endAtBar (optional) — the 1-BASED bar the one-shot should finish at the START of; default = the scene end (loops seamlessly into the next pass/scene).
 OUTPUTS: success → { changes: { trackId, trackName, sample, startSeconds, endsAtSeconds, endsAt } } + track:created event. Failure → 'no_project_bound', 'sample_lib_not_indexed' / 'track_not_found' (no matching FX one-shot — install the v3 drum pack or import_samples), 'clarification_needed', 'engine_unreachable'.`,
   inputSchema: {
