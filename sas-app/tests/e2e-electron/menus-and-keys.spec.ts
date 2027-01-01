@@ -10,7 +10,7 @@ import { choose, compose, heard, master, panel, PARTS, silent, tool } from './to
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
 /** What the system does by itself; Studio only names it. */
-const BY_THE_SYSTEM = !MAC ? ['Exit', 'Minimize', 'Zoom', 'Close', 'Toggle Full Screen'] : ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
+const BY_THE_SYSTEM = !MAC ? [WINDOWS ? 'Exit' : 'Quit', 'Minimize', 'Zoom', 'Close', 'Toggle Full Screen'] : ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
   'Close Window', 'Minimize', 'Toggle Full Screen'] // window-entries.spec.ts chooses these three
 const HERE = ['Export Song for the Player…', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
   ...(WINDOWS ? [] : ['Stop Recording']), // recorder.spec.ts presses it
@@ -20,7 +20,7 @@ const windowIs = (app: ElectronApplication, what: 'isVisible' | 'isMinimized' | 
   app.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what);
 
 test.describe('Menus and keys in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform === 'linux', 'Dedicated isolated native runner on macOS or Windows required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('the menu bar holds what is tried here and nothing else; Undo, Redo and the text commands do what they say', async ({ page, electronApp }, info) => {

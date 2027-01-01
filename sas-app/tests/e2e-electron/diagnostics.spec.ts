@@ -6,18 +6,20 @@ import type { Page } from '@playwright/test';
 import { inAppPreviewLimitations, PREVIEW_SETTINGS_SECTION } from '../../src/shared/preview/preview-limitations';
 import { project, SYNTH } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
+import { diagLogRoot } from '../../src/main/services/diagnostics/diag-common';
+import { appFolder } from './this-computer';
 import { isolated } from './isolated-profile';
 import { standIn, standInInput } from './stand-in-input';
 import { compose, panel, PARTS, tool, type Studio } from './tones';
 
 /** Settings, Diagnostics: the bundle a musician hands over holds what the engine did, and none of their names unless they say so. */
 test.describe('Diagnostics in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform === 'linux', 'Dedicated isolated native runner on macOS or Windows required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
 
   const NAMES = ['Zanzibarlied', 'Quittenscene', 'Mirabellenspur', 'Holunderdatei', 'Lindenwort'];
 
   test('the bundle holds each call of a verbose hour and no name or folder; with the tick it holds them', async ({ page, electronApp }, info) => {
-    test.skip(process.platform !== 'darwin', 'An engine built for tests keeps its logs in its own folder here');
+    test.skip(process.platform !== 'darwin' && process.env.SAS_CORE_LAB === '1', 'An engine built for tests keeps its logs in its own folder here');
     test.setTimeout(100_000);
     page.setDefaultTimeout(10_000);
     const [song, scene, track, file, words] = NAMES as [string, string, string, string, string];
@@ -49,7 +51,7 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
 
     // The engine writes no name of its own accord. What a plug-in says goes into the log as it is, so one that names the
     // song and its folder stands in here.
-    const logs = join(process.env.HOME!, 'Library/Logs/Signals & Sorcery/host');
+    const logs = join(diagLogRoot(process.env.HOME!, process.platform, appFolder()), 'host');
     appendFileSync(join(logs, readdirSync(logs).find(name => name.endsWith('.log'))!),
       `${JSON.stringify({ level: 'warn', area: 'plugin', comp: 'host', msg: 'plugin.stderr', fields: { text: `cannot save ${song}` } })}\n${JSON.stringify({ msg: 'x', fields: { at: path } })}\ntorn ${track}\n`);
 

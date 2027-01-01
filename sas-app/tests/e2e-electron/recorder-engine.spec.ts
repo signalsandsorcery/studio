@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project } from '../flows/studio-page';
+import { appFolder, WINDOWS } from './this-computer';
+import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
@@ -169,20 +170,20 @@ test.describe('The Recorder with the engine\'s own recording', () => {
 
 /** The place for recordings is a small volume of its own, made for this test in its own home folder. */
 test.describe('The Recorder with little free disk space', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required: Windows makes a small disk only for an administrator');
+  test.skip(!isolated || WINDOWS, 'Dedicated isolated native runner on macOS or Linux required: Windows makes a small disk only for an administrator');
   test.setTimeout(90_000);
   const home = process.env.HOME ?? '';
-  const place = join(home, 'Library/Application Support/signals-and-sorcery/recordings');
+  const place = isolated ? join(appFolder(), 'recordings') : '';
+  let small: ReturnType<typeof smallDisk> | undefined;
   test.beforeAll(() => {
     if (process.env.CFFIXED_USER_HOME !== home) throw new Error('not a disposable home');
     process.env.SAS_ENGINE_SIMULATED_INPUT = '0';
     mkdirSync(place, { recursive: true });
-    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '900m', '-type', 'SPARSE', '-fs', 'APFS', '-volname', 'Recordings', join(home, 'small')]);
-    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', place, join(home, 'small.sparseimage')]);
+    small = smallDisk(place, join(home, 'small'), '900m');
   });
   test.afterAll(() => {
     delete process.env.SAS_ENGINE_SIMULATED_INPUT;
-    execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', place]);
+    small?.remove();
   });
 
   test('a recording does not begin, says how much space it needs, and leaves nothing behind', async ({ page }, info) => {

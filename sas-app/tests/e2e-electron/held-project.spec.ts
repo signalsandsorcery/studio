@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { nameNewProject } from '../flows/project-menu';
 import { project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
@@ -28,8 +29,7 @@ test.describe('A project that cannot be read for a moment, in a disposable deskt
     await compose(page, fileFor, [PARTS[0]]);
     const first = await now(page);
     await menu(page, 'New Project...');
-    await page.getByRole('textbox', { name: 'Project Name' }).fill(`Second ${Date.now()}`);
-    await page.getByRole('button', { name: 'Create Project' }).click();
+    await nameNewProject(page, 'Second Song');
     await expect.poll(() => now(page).catch(() => first)).not.toBe(first);
     return [first, await now(page)];
   };

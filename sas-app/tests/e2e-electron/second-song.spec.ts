@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { nameNewProject } from '../flows/project-menu';
 import { openPanel, project, standsStill, SYNTH, tracks } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
@@ -33,7 +34,10 @@ async function begin(page: Page, name: string): Promise<Song> {
   // With no song open the app asks for one, and its own New button begins the first.
   const chooser = page.getByTestId('project-binding-modal');
   if (await chooser.isVisible()) await chooser.getByRole('button', { name: /new project/i }).click();
-  else await menu(page, 'New Project...');
+  else {
+    await menu(page, 'New Project...');
+    await nameNewProject(page, name);
+  }
   await expect.poll(async () => { const path = (await now(page))?.path; return !!path && path !== before; }).toBe(true);
   const { path, active_scene_id: sceneId } = (await now(page))!;
   // A new length takes the chords away, so it comes first.

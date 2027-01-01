@@ -8,9 +8,10 @@ import { compose, heard, PARTS, play, readWav, reopen, tool } from './tones';
 /**
  * A plug-in effect by hand on a track, on a panel's bus and on the Master: found, added, bypassed, moved, removed, heard
  * and kept. It scans the plug-ins of the computer it runs on, so it runs only where STUDIO_PLUGIN_FLOWS=1 asks for that.
+ * STUDIO_TEST_EFFECT names another effect: one that is silent with its first two knobs (or its only one) at nought.
  */
 
-const NAME = 'Surge XT Effects';
+const NAME = process.env.STUDIO_TEST_EFFECT ?? 'Surge XT Effects';
 type Knob = { currentValue: number };
 
 /** The chips of a chain, in the order of the signal. */
@@ -46,7 +47,7 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
         await expect(place.getByTestId(`${kind}-fx-add-button`)).toBeVisible();
       };
       const slots = async (): Promise<number[]> => ((await tool(page, 'fx_list_plugins', params)).plugins as { index: number; name: string }[]).filter(({ name }) => name === NAME).map(({ index }) => index);
-      /** The Dry and the Wet level of each effect, in the order of the signal. */
+      /** The first two knobs of each effect, in the order of the signal: the Dry and the Wet level of Surge's. */
       const levels = async (): Promise<number[][]> => {
         const all: number[][] = [];
         for (const pluginIndex of await slots()) all.push(((await tool(page, 'fx_list_params', { ...params, pluginIndex })).parameters as Knob[]).slice(0, 2).map(({ currentValue }) => currentValue));
@@ -61,9 +62,10 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
       await place.getByTestId(`${kind}-fx-add-button`).click();
       await add(place, kind);
       expect(await level(), 'heard through the effect').toBeGreaterThan(plain - 6);
-      const [slot] = await slots();
-      for (const paramIndex of [0, 1]) await tool(page, 'fx_set_param', { ...params, pluginIndex: slot, paramIndex, value: 0 });
-      expect(await level(), 'both its levels down: silence').toBeLessThan(-90);
+      const [slot] = await slots(), [fresh] = await levels(), nought = fresh!.map(() => 0);
+      expect(fresh).not.toEqual(nought);
+      for (const paramIndex of nought.keys()) await tool(page, 'fx_set_param', { ...params, pluginIndex: slot, paramIndex, value: 0 });
+      expect(await level(), 'its knobs at nought: silence').toBeLessThan(-90);
       await press(chips(place, kind), 'toggle');
       await expect(chips(place, kind)).toHaveAttribute('title', /bypassed/);
       expect(await level(), 'bypassed: the plain tone').toBeCloseTo(plain, 0);
@@ -73,15 +75,15 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
 
       // A second one comes behind it; dragged onto the first, it is in front.
       await add(place, kind);
-      await expect.poll(levels).toEqual([[0, 0], [0, 1]]);
+      await expect.poll(levels).toEqual([nought, fresh]);
       await chips(place, kind).nth(1).dragTo(chips(place, kind).nth(0));
-      await expect.poll(levels, 'moved').toEqual([[0, 1], [0, 0]]);
+      await expect.poll(levels, 'moved').toEqual([fresh, nought]);
 
       await play(page);
       await reopen(page, sceneId);
       await open();
       await expect(chips(place, kind)).toHaveCount(2);
-      expect(await levels(), 'saved in this order').toEqual([[0, 1], [0, 0]]);
+      expect(await levels(), 'saved in this order').toEqual([fresh, nought]);
       await play(page);
       expect(await level(), 'the second one is silent').toBeLessThan(-90);
 
@@ -90,7 +92,7 @@ test.describe('Effects by hand in a disposable desktop profile', () => {
       expect(await level(), 'the silent one is gone').toBeGreaterThan(plain - 6);
       await page.getByTitle(/^Undo/).first().click();
       await expect(chips(place, kind), 'Undo brings it back').toHaveCount(2);
-      expect(await levels()).toEqual([[0, 1], [0, 0]]);
+      expect(await levels()).toEqual([fresh, nought]);
       expect(await level(), 'and it is silent again').toBeLessThan(-90);
     });
   }

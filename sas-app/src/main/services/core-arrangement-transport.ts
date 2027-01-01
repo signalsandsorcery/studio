@@ -508,6 +508,24 @@ export function cueCoreArrangement(arrangementId: string): Promise<CoreTransport
   return inLoopTurn(() => cue(arrangementId));
 }
 
+/** How long an export waits for the engine to have an arrangement's sounds ready. */
+const READY_WITHIN_MS = 120_000;
+
+/**
+ * The cued arrangement with all of its layers. While the engine still reads the files and makes the placed sounds, as just after
+ * an open, a hit that plays only where it is placed is no track of the plan yet, and an export's list of stems would miss it.
+ */
+export async function loadedCoreArrangement(arrangementId: string, signal?: AbortSignal): Promise<CoreTransportResult<CoreArrangementState>> {
+  const until = Date.now() + READY_WITHIN_MS;
+  let s = await cueCoreArrangement(arrangementId);
+  while (s.ok && s.data.stemsLoading && !signal?.aborted) {
+    if (Date.now() > until) return { ok: false, errorCode: 'STEMS_LOADING', error: 'The sounds of the arrangement are still being read from the disk. Nothing was exported. Try again in a moment.', retryable: true };
+    await new Promise((next) => setTimeout(next, 100));
+    s = await coreArrangementState();
+  }
+  return s;
+}
+
 async function cue(arrangementId: string): Promise<CoreTransportResult<CoreArrangementState>> {
   const before = await coreArrangementState();
   if (!before.ok) return before;

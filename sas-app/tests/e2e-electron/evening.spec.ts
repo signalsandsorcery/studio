@@ -29,7 +29,7 @@ async function look(app: ElectronApplication, page: Page, minute: number, round:
 }
 
 test.describe('A whole evening in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform === 'linux', 'Dedicated isolated native runner on macOS or Windows required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout((MINUTES + 4) * 60_000);
 
   test('making, changing, undoing, exporting and switching songs for a long time leaves the app and the song as they were', async ({ page, electronApp }, info) => {

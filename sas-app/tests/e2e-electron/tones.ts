@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -206,18 +205,21 @@ export function flac(file: string, hertz: number): string {
   return file;
 }
 
+/**
+ * The song file of the last save is damaged, and so is the second copy the engine keeps of it: with that copy whole, the
+ * engine puts the file back and there is nothing to tell. Answers what the damaged song file holds.
+ */
+export function damageLastSave(path: string): string {
+  const { files } = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8')) as { files: Record<string, { sha256: string }> };
+  const song = join(path, 'project.json');
+  const damaged = `${readFileSync(song, 'utf8')} `;
+  for (const file of [song, join(path, '.commit/prev', files['project.json']!.sha256)]) if (existsSync(file)) writeFileSync(file, damaged);
+  return damaged;
+}
+
 /** Two saves with different songs: the second one is the close's, since a save and a close without an edit between hold the same song. */
 export async function twoSaves(page: Page, trackId: string): Promise<void> {
   await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the older save' });
   await tool(page, 'project_save', { nonce: Math.random() });
   await tool(page, 'dsl_track_rename', { trackId, name: 'Name of the last save' });
-}
-
-/** Damages the song file of a closed project. The engine keeps a second copy, named by its contents, and mends the first from it: `both` damages that too. */
-export function damageSong(project: string, which: 'both' | 'first' = 'both'): { damaged: string; whole: string; second: boolean } {
-  const file = join(project, 'project.json'), whole = readFileSync(file, 'utf8'), damaged = `${whole} `;
-  const copy = join(project, '.commit/prev', createHash('sha256').update(whole).digest('hex')), second = existsSync(copy);
-  writeFileSync(file, damaged);
-  if (second && which === 'both') writeFileSync(copy, damaged);
-  return { damaged, whole, second };
 }

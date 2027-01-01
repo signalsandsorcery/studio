@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { dropNotesForRoom, holdLateEdit, keepLateEdits, pageIsLeaving, redoLateEdits, watchPageLeaving, type SongNow } from '../browserLateWrites';
+import { dropNotesForRoom, holdLateEdit, keepLateEdits, pageIsLeaving, redoLateEdits, songIsStored, watchPageLeaving, type SongNow } from '../browserLateWrites';
 
 interface Track { id: string; pluginId: string; name: string; volume: number }
 let bpm = 120;
@@ -290,6 +290,17 @@ describe('browserLateWrites', () => {
       expect(await start(() => true)).toEqual({ made: [], again: 0, shown: true });
       expect(await start(() => false)).toMatchObject({ made: ['setSceneData'] });
     });
+  });
+
+  it('keeps the last of some quick changes when the one before it is stored just as the page goes', async () => {
+    const before = hold(panel('setTrackVolume', 't', -6));
+    tracks = [{ ...tracks[0]!, volume: -6 }];
+    (before as (made: boolean, waits: boolean) => void)(true, true); // made, and stored a moment later
+    hold(panel('setTrackVolume', 't', -9));
+    leave();
+    songIsStored(song);
+    expect(localStorage).toHaveLength(1);
+    expect(await redo()).toEqual([['setTrackVolume', 't', -9]]);
   });
 
   it('knows when the page is leaving', () => {

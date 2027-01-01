@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import { LibraryIndex } from '../../library/library-index';

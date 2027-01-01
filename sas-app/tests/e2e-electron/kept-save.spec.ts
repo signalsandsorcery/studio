@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { project } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, damageSong, PARTS, tool, twoSaves, type Studio } from './tones';
+import { compose, damageLastSave, PARTS, tool, twoSaves, type Studio } from './tones';
 
 /** The last save of a project is damaged: its files are kept, and the notice shows the folder they are in. */
 test.describe('The files of a damaged last save, in a disposable desktop profile', () => {
@@ -16,7 +16,7 @@ test.describe('The files of a damaged last save, in a disposable desktop profile
     await twoSaves(page, ids[0]!);
     await tool(page, 'project_close', {});
     const newest = readFileSync(join(path, 'manifest.json'), 'utf8');
-    const { damaged } = damageSong(path);
+    const damaged = damageLastSave(path);
 
     // The real call would open a window of the file manager on whoever sits here: only that call is answered here.
     await electronApp.evaluate(({ shell }) => {

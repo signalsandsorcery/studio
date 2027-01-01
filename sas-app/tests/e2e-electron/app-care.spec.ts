@@ -43,7 +43,7 @@ test.describe('What keeps the app in order, by tools and by the window', () => {
     const next = readFileSync(log, 'utf8').split('\n', 1)[0]!;
     await page.evaluate(() => (window as unknown as Api).electronAPI.logging.clear());
     if (next.length > 20) expect(readFileSync(log, 'utf8'), 'emptied by the window').not.toContain(next);
-    if (!MAC) return; // an engine built for tests keeps its logs in its own folder here, and a bundle without logs is refused
+    if (!MAC && process.env.SAS_CORE_LAB === '1') return; // an engine built for tests keeps its logs in its own folder here, and a bundle without logs is refused
     const { path } = await tool(page, 'diagnostics_save_bundle', {}) as { path: string };
     expect(existsSync(path)).toBe(true);
     expect(readFileSync(path).subarray(0, 2).toString()).toBe('PK');

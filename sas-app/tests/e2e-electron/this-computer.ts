@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from '@playwright/test';
@@ -24,11 +24,12 @@ export function appFolder(): string {
   return join(roaming, 'signals-and-sorcery');
 }
 
-/** Where the engine keeps what is its own, in the disposable home. */
-export function engineFolder(): string {
+/** Where the engine keeps what is its own, in the disposable home. Linux has one place for what can be made again and one for its lists. */
+export function engineFolder(what: 'renders' | 'lists' = 'renders'): string {
   appFolder(); // refuses a home that is not disposable
   if (MAC) return join(homedir(), 'Library/Application Support/sas-core');
-  return WINDOWS ? join(homedir(), 'AppData/Local/signals-and-sorcery/sas-core') : join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'sas-core');
+  if (WINDOWS) return join(homedir(), 'AppData/Local/signals-and-sorcery/sas-core');
+  return join(what === 'lists' ? process.env.XDG_STATE_HOME || join(homedir(), '.local/state') : process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'sas-core');
 }
 
 /** This account may not read the file, or it may again. Windows has rights in the place of modes. */
@@ -37,6 +38,9 @@ export function setReadable(file: string, readable: boolean): void {
   const everyone = '*S-1-1-0';
   execFileSync('icacls', [file, ...(readable ? ['/remove:d', everyone] : ['/deny', `${everyone}:(RD)`])], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
+
+/** macOS has it in /usr/sbin, most Linux systems in /usr/bin. */
+const LSOF = ['/usr/sbin/lsof', '/usr/bin/lsof'].find(existsSync) ?? 'lsof';
 
 export type Process = { kind: string; pid: number; mb: number; cpuSeconds: number; handles: number };
 /** The app and every process under it. */
@@ -59,8 +63,8 @@ export function processes(root: number): Process[] {
   const all = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,rss=,time=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
     .map(line => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+([\d:.]+)\s+(.*)$/.exec(line)).filter(match => match !== null)
     .map(([, pid, parent, rss, time, command]) => ({ pid: Number(pid), parent: Number(parent), mb: Number(rss) / 1024, cpuSeconds: time!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0), command: command!, name: command!.split(' ')[0]!.split('/').pop()!, handles: 0 }));
-  return under(all).filter(({ command }) => !/^\/(bin\/ps|usr\/sbin\/lsof)/.test(command)).map(({ pid, mb, cpuSeconds, command, name, handles }) => {
-    try { handles = execFileSync('/usr/sbin/lsof', ['-n', '-P', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').length - 2; } catch { /* it is gone */ }
+  return under(all).filter(({ command }) => !/^\S*\/(ps|lsof) /.test(command)).map(({ pid, mb, cpuSeconds, command, name, handles }) => {
+    try { handles = execFileSync(LSOF, ['-n', '-P', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').length - 2; } catch { /* it is gone */ }
     return { kind: kindOf(pid, command, name), pid, mb: Math.round(mb), cpuSeconds: Math.round(cpuSeconds * 100) / 100, handles };
   });
 }
@@ -73,7 +77,10 @@ export function listenerOf(port: string | number | undefined): number {
     const line = execFileSync(join(SYSTEM, 'netstat.exe'), ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).split('\n').map(one => one.trim().split(/\s+/)).find(([, at, from]) => at === `127.0.0.1:${port}` && from === '0.0.0.0:0');
     return Number(line?.at(-1) ?? 0);
   }
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
+  try { return Number(execFileSync(LSOF, ['-nPt', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch (error) {
+    if ((error as { status?: number }).status === 1) return 0; // nobody listens there
+    throw error;
+  }
 }
 
 /** 0 and 1 are never meant: the first is the test itself, or everything it started. */

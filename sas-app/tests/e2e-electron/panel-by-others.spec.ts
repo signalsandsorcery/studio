@@ -47,7 +47,7 @@ async function openIt(page: Page): Promise<void> {
 }
 
 test.describe('A panel made by somebody else', () => {
-  test.skip(!isolated || process.platform === 'linux', 'Dedicated isolated native runner on macOS or Windows required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
   test('loads, is shown, makes a track, brings its skill, and is there again after a restart; one that can\'t load says why', async ({ electronApp }, info) => {
