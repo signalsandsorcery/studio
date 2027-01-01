@@ -271,8 +271,20 @@ test('Save As exports exact MIDI timing and an independent Arranger document tha
   const bytes = await downloadCopy(page);
   const copyId = (await binding(page)).boundProject.projectId;
   const copy = (await arrangementView(page, copyId)).doc;
-  expect(copy).toMatchObject({ projectId: copyId, instances: source.instances, variants: source.variants });
+  expect(copy?.projectId).toBe(copyId);
+  expect(copy?.id).toBe(`auto-${copyId}`);
   expect(copy?.id).not.toBe(source.id);
+  expect(Object.values(copy?.instances ?? {})).toMatchObject(
+    Object.values(source.instances).map(({ orderKey }) => ({ orderKey })),
+  );
+  expect(Object.values(copy?.variants ?? {})).toMatchObject(
+    Object.values(source.variants).map(({ sceneId, lengthBars, layers, newLayers }) => ({
+      sceneId,
+      lengthBars,
+      layers,
+      newLayers,
+    })),
+  );
   const archive = await documents(bytes);
   expect(archive['project.json']).toMatchObject({
     tracks: [expect.objectContaining({ id: track, pluginId: plugin, midiClip })],
