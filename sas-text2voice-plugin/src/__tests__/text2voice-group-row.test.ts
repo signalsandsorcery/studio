@@ -43,7 +43,7 @@ jest.mock('../text2voice-generation', () => ({
     await host.setSceneData(scene, key('text2voiceWords'), { phrase: config.text, syllables: config.text.split(' '), source: 'quote' });
     const tracks = await host.getPluginTracks();
     for (let i = 0; i < config.voiceCount; i++) {
-      const at = tracks[i] ?? (await services.createFamilyTrack(`-v${i}`));
+      const at = tracks[i] ?? (await services.createFamilyTrack());
       await host.writeMidiClip(at.id, { startTime: 0, endTime: 8, tempo: 120, notes: [{ ...note, channel: 0 }] });
       await host.setSceneData(scene, `track:${at.dbId}:text2voiceVoice`, { groupId: 'db-1', voiceIndex: i, label: ['lead', 'alto', 'tenor', 'bass'][i] });
     }

@@ -163,7 +163,7 @@ export interface PanelSoundAdapter {
    * REQUIRED or the transition drift-resync never converges). Returns the
    * applied label. Used by crossfade/fade copy + drift-resync.
    */
-  copySnapshot(trackId: string, snap: TrackSoundSnapshot): Promise<string>;
+  copySnapshot(trackId: string, snap: TrackSoundSnapshot, writer?: PluginHost): Promise<string>;
   /**
    * Convert a host.getTrackSound snapshot into this family's sound-history
    * descriptor (synth: `{state, stateType}`). Used by the drawer's sound
@@ -260,8 +260,8 @@ export interface GenerationServices {
   trackDataKey(dbId: string, suffix: string): string;
   /** Latch a track as piano-roll-loaded (post-generation seeding). */
   markEditLoaded(trackId: string): void;
-  /** Create a family track (adapter options + `<prefix>-<ts><suffix>` name). */
-  createFamilyTrack(nameSuffix?: string): Promise<PluginTrackHandle>;
+  /** Create a family track (adapter options, and the next free name, such as "Arp 2"). */
+  createFamilyTrack(): Promise<PluginTrackHandle>;
   /** Resolved groups for a registered group extension. */
   resolvedGroups<M>(metaKey: string): ResolvedTrackGroup<M, GeneratorTrackState>[];
   /**
@@ -443,6 +443,8 @@ export interface PanelTransitionGroupAdapter {
     transitionSceneId: string,
     copies: Array<{ newDbId: string; member: VerbatimFadeMember }>,
     newAnchorDbId: string,
+    /** What to write with: the copies, their fades and these are one Undo step. */
+    writer: PluginHost,
   ): Promise<void>;
   /** Scene-data key suffixes to delete per member on rollback/delete (bass: ['bassVoice']). */
   cleanupKeySuffixes: string[];

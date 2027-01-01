@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SoundWaves } from './SoundWaves';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
-import { StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
+import { LoadOrder, nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
 
 // ============================================================================
@@ -83,7 +83,7 @@ export function StemsPanel({
   const [stemSplitterAvailable, setStemSplitterAvailable] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   /** Descriptions that are typed but not saved yet, by track: each is saved half a second after the last key. */
-  const unsavedWords = useRef<Record<string, { timer: NodeJS.Timeout; save: () => void }>>({});
+  const unsavedWords = useRef<Record<string, { words: string; timer: NodeJS.Timeout; save: () => void }>>({});
   /** Maps engine track ID → stable DB UUID for plugin_data key construction */
   const engineToDbIdRef = useRef<Map<string, string>>(new Map());
 
@@ -95,6 +95,7 @@ export function StemsPanel({
   // renders the OLD scene's audio rows. Clear on real scene transitions
   // so the gap is empty, not stale.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
   const loadTracks = useCallback(async (): Promise<void> => {
     // Snapshot the scene this load is for. Each subsequent await is a
     // chance for `activeSceneId` to change or for a newer loadTracks to
@@ -121,7 +122,8 @@ export function StemsPanel({
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
 
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
 
     setIsLoadingTracks(true);
     try {
@@ -162,9 +164,9 @@ export function StemsPanel({
 
         // Use stable DB UUID for plugin_data keys (engine IDs change on project reload)
         const descKey = `track:${handle.dbId}:description`;
-        const description = typeof descriptions[descKey] === 'string'
-          ? descriptions[descKey] as string
-          : '';
+        // Words typed a moment ago are not saved yet: they are the newer ones.
+        const description = unsavedWords.current[handle.id]?.words
+          ?? (typeof descriptions[descKey] === 'string' ? descriptions[descKey] as string : '');
 
         // Cue points + offset (Migration 060). Both are best-effort —
         // returning null/0 when not yet stored is the expected default
@@ -208,7 +210,12 @@ export function StemsPanel({
         });
       }
       if (isStale()) return;
-      setTracks(trackStates);
+      load.shows();
+      // A load that comes from a tool's change leaves open drawers open, and a track at work at work.
+      setTracks(prev => trackStates.map(t => {
+        const shown = prev.find(p => p.handle.id === t.handle.id);
+        return shown ? { ...t, fxDrawerOpen: shown.fxDrawerOpen, trimDrawerOpen: shown.trimDrawerOpen, isGenerating: shown.isGenerating, isSplitting: shown.isSplitting } : t;
+      }));
     } catch (error: unknown) {
       console.error('[StemsPanel] Failed to load tracks:', error);
     } finally {
@@ -308,7 +315,7 @@ export function StemsPanel({
     if (tracks.length >= MAX_TRACKS) return;
 
     try {
-      const handle = await host.createTrack({ name: `audio-${Date.now()}` });
+      const handle = await host.createTrack({ name: nextFriendlyTrackName('Audio', tracks.map((t) => t.handle.name)) });
       const newTrack: AudioTrackState = {
         handle,
         description: '',
@@ -336,7 +343,7 @@ export function StemsPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to create track', msg);
     }
-  }, [host, activeSceneId, isConnected, isAuthenticated, tracks.length, onExpandSelf]);
+  }, [host, activeSceneId, isConnected, isAuthenticated, tracks, onExpandSelf]);
 
   // ─── Delete track ────────────────────────────────────────────────
   const generationStops = useGenerationStops(host);
@@ -374,7 +381,7 @@ export function StemsPanel({
         host.setSceneData(activeSceneId, `track:${dbId}:description`, description).catch(() => {});
       }
     };
-    unsavedWords.current[trackId] = { timer: setTimeout(save, 500), save };
+    unsavedWords.current[trackId] = { words: description, timer: setTimeout(save, 500), save };
   }, [host, activeSceneId]);
 
   // ─── Generate audio ──────────────────────────────────────────────
@@ -395,13 +402,10 @@ export function StemsPanel({
       const result = await run.host.generateAudioTexture({ prompt: track.description });
       // Write generated audio to the track
       await run.host.writeAudioClip(trackId, result.filePath);
-      // Set default volume to match other track types
-      await host.setTrackVolume(trackId, 0.75);
-      // Mute newly generated tracks by default — matches the synth generator
-      // (SynthGeneratorPanel.handleGenerate) so a fresh texture doesn't blast
-      // out while the user is still setting up. The M button un-mutes when the
-      // user is ready to audition. Optimistic local update below mirrors it.
-      await host.setTrackMute(trackId, true).catch(() => {});
+      // The first sound starts at the volume of other track types and is heard at once, as a new part of every other
+      // panel is. One made again keeps the musician's own mix.
+      const first = !track.rawFilePath;
+      if (first) await host.setTrackVolume(trackId, 0.75);
 
       // Persist cue points so the OffsetScrubber can render tick marks +
       // drive snap-to-beat. The new clip's bar 1 lands at sample 0 by
@@ -460,7 +464,7 @@ export function StemsPanel({
           ? {
               ...t,
               isGenerating: false,
-              runtimeState: { ...t.runtimeState, volume: 0.75, muted: true },
+              runtimeState: first ? { ...t.runtimeState, volume: 0.75 } : t.runtimeState,
               cuePoints: result.cuePoints,
               offsetSamples: 0,
               rawFilePath,

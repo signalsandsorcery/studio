@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { heard, panel, play, settled, silent, tool } from './tones';
+import { heard, panel, play, quarters, settled, sideWav, silent, tool } from './tones';
 
 /*
  * Transitions and risers on Desktop, heard at the master output. One scene's loop is on the left only and the other's
@@ -12,46 +12,10 @@ import { heard, panel, play, settled, silent, tool } from './tones';
  */
 
 const LOOPS = '@signalsandsorcery/loops';
-const RATE = 48_000;
 type Api = { electronAPI: {
   binding: { newProject(): Promise<{ success: boolean }> };
-  masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number }> };
-  deck: { getPhase(deck: string): Promise<{ data?: { phase: number } }> };
   undo: { undo(): Promise<{ ok: boolean; label?: string }> };
 } };
-
-/** A steady tone on one side only, or on both: a stereo 16-bit WAV. */
-function sideWav(seconds: number, left: number, right: number): Buffer {
-  const frames = Math.round(RATE * seconds);
-  const b = Buffer.alloc(44 + frames * 4);
-  b.write('RIFF', 0); b.writeUInt32LE(36 + frames * 4, 4); b.write('WAVEfmt ', 8);
-  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);
-  b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34);
-  b.write('data', 36); b.writeUInt32LE(frames * 4, 40);
-  for (let i = 0; i < frames; i++) {
-    const s = 32767 * Math.sin((2 * Math.PI * 480 * i) / RATE);
-    b.writeInt16LE(Math.round(s * left), 44 + i * 4);
-    b.writeInt16LE(Math.round(s * right), 46 + i * 4);
-  }
-  return b;
-}
-
-/** The loudest of each side in each quarter of the scene's loop, over two passes, in dB. */
-const quarters = (page: Page, seconds: number) => page.evaluate(async time => {
-  const { masterMonitor, deck } = (window as unknown as Api).electronAPI;
-  const out = Array.from({ length: 4 }, () => ({ left: -120, right: -120 }));
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  for (const end = performance.now() + time; performance.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
-    const phase = (await deck.getPhase('loop-a')).data?.phase ?? 0;
-    // The first half of a quarter still holds the peak of the one before it.
-    if ((phase * 4) % 1 < 0.5) continue;
-    const { leftDb, rightDb } = await masterMonitor.getLevels();
-    const quarter = out[Math.min(3, Math.floor(phase * 4))]!;
-    quarter.left = Math.max(quarter.left, leftDb);
-    quarter.right = Math.max(quarter.right, rightDb);
-  }
-  return out;
-}, seconds * 2000);
 
 /** A tool that answers with a job: wait until the job is done. */
 async function job(page: Page, name: string, params: Record<string, unknown>): Promise<void> {

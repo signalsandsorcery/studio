@@ -129,7 +129,9 @@ it('🔗 All: one shuffle changes every voice to the same sound; without it only
 
 it('M and S are for all voices', async () => {
   await generate();
-  expect(s.heard()).toEqual([]); // a new ensemble waits for you, muted
+  expect(s.heard()).toHaveLength(5); // heard at once
+  await s.press(s.all('button[title="Mute group"]')[0]);
+  expect(s.heard()).toEqual([]);
   await s.press(s.all('button[title="Mute group"]')[0]);
   expect(s.heard()).toHaveLength(5);
   const other = s.put('drums');

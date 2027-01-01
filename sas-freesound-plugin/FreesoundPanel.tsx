@@ -509,12 +509,16 @@ export const FreesoundPanel: React.FC<PluginUIProps> = ({ host, activeSceneId })
     void reloadMembers();
   }, [reloadMembers]);
 
+  // Undo, Redo and a tool change the tracks from outside the panel.
+  useEffect(() => host.onAfterAgentMutation?.(() => void reloadMembers()), [host, reloadMembers]);
+
   const removeMember = useCallback(
     async (row: MemberRow): Promise<void> => {
       if (!activeSceneId) return;
       try {
-        await host.deleteTrack(row.handle.id);
-        await host.deleteSceneData(activeSceneId, metaKeyFor(row.handle.dbId));
+        const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+        await edit.deleteTrack(row.handle.id);
+        await edit.deleteSceneData(activeSceneId, metaKeyFor(row.handle.dbId));
         setMembers((prev) => prev.filter((m) => m.handle.dbId !== row.handle.dbId));
       } catch (err: unknown) {
         host.showToast('error', 'Delete failed', err instanceof Error ? err.message : String(err));

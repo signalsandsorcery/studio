@@ -71,6 +71,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'arrangement:publish:state': { tools: ['list_published_songs'], kind: 'read' },
   'arrangement:publish:start': { tools: ['publish_song'], kind: 'mutating' },
   'arrangement:publish:takeDown': { tools: ['take_down_song'], kind: 'mutating' },
+  'arrangement:publish:updateGlyphs': { tools: ['update_song_glyphs'], kind: 'mutating' },
   'arrangement:getView': { tools: ['arrangement_get', 'arrangement_status'], kind: 'read' },
   'arrangement:applyOps': {
     tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_instance', 'arrangement_move_row', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],

@@ -18,6 +18,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => <div data-testid="track-row" />,
   ImportTrackModal: () => null,
   TransitionDesigner: () => <div data-testid="transition-designer" />,

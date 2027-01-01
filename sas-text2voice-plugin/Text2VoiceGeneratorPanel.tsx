@@ -583,12 +583,13 @@ function Text2VoiceGroupRow({
     const plan = planVoiceDelete(voiceRefs, target);
     void ctx.deleteGroup(plan.members, plan.cleanupKeySuffixes);
   };
-  const handleVoiceDelete = (member: (typeof group.members)[number]): void => {
+  const handleVoiceDelete = async (member: (typeof group.members)[number]): Promise<void> => {
     if (member.meta.voiceIndex !== 0) {
-      // One voice fewer from now on: the next run would else bring it back.
+      // One voice fewer from now on: the next run would else bring it back. Written before the track goes, so that the
+      // deletion is the last Undo step and one Undo brings the voice back.
       const left = normalizeVoiceCount(group.members.length - 1);
       setVoiceCount(left);
-      void persist({ voiceCount: left });
+      await persist({ voiceCount: left }).catch(() => {});
     }
     runVoiceDelete({ dbId: member.dbId, engineId: member.track.handle.id, voiceIndex: member.meta.voiceIndex });
   };
@@ -666,7 +667,8 @@ function Text2VoiceGroupRow({
             data-testid="text2voice-melody-source"
           >
             <option value="">Compose melody</option>
-            {sceneTracks.map((t) => (
+            {/* Not its own voices: a reading cannot be the tune it is sung to. */}
+            {sceneTracks.filter((t) => !group.members.some((m) => m.dbId === t.dbId)).map((t) => (
               <option key={t.dbId} value={t.dbId}>
                 Sing: {t.name}
               </option>
@@ -1127,7 +1129,7 @@ function Text2VoiceGroupRow({
                 onPromptChange: undefined,
                 onGenerate: undefined,
                 onCopy: undefined,
-                onDelete: () => handleVoiceDelete(m),
+                onDelete: () => void handleVoiceDelete(m),
                 ...(m.meta.voiceIndex === 0
                   ? { deleteConfirm: { title: 'Delete reading?', message: readingMessage } }
                   : {}),

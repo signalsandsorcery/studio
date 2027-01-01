@@ -624,7 +624,7 @@ export async function generateText2Voice(
     let createDone = 0;
     if (createTotal > 0) loopStep('create-tracks', 'CREATING VOICE LANES', 0, createTotal, 15, 5);
     for (const bucketIndex of plan.createBucketIndexes) {
-      const handle = await services.createFamilyTrack(`-v${bucketIndex}`);
+      const handle = await services.createFamilyTrack();
       created.push(handle);
       lanes.push({ dbId: handle.dbId, engineId: handle.id, voiceIndex: bucketIndex });
       loopStep('create-tracks', 'CREATING VOICE LANES', ++createDone, createTotal, 15, 5);

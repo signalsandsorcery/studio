@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { changeSceneData, inTurn, keepChangedSince } from '../scene-record';
+import type { PluginHost } from '../../types/plugin-sdk.types';
+import { changeSceneData, inOneEdit, inTurn, keepChangedSince, LoadOrder } from '../scene-record';
 
 /** A scene that answers after a moment, as the app does. */
 function scene(first: Record<string, unknown>) {
@@ -44,5 +45,32 @@ describe('the settings after a run', () => {
     expect(keepChangedSince(null, before, after)).toEqual(after);
     expect(keepChangedSince(before, before, after)).toEqual(after);
     expect(keepChangedSince({ ...before, rate: '1/4' }, before, after)).toEqual({ voices: 3, rate: '1/4', split: 'none' });
+  });
+});
+
+describe('one change of a panel made with several writes', () => {
+  it('two at the same time are written one after the other, each in a step of its own', async () => {
+    const written: string[] = [];
+    let steps = 0;
+    const host = { asOneUndoStep: () => { const step = ++steps; return { setTrackMute: async (id: string) => { await Promise.resolve(); written.push(`${step}:${id}`); } }; } } as unknown as PluginHost;
+    await Promise.all(['a', 'b'].map((name) => inOneEdit(host, async (edit) => { await edit.setTrackMute(`${name}1`, true); await edit.setTrackMute(`${name}2`, true); })));
+    expect(written).toEqual(['1:a1', '1:a2', '2:b1', '2:b2']);
+  });
+  it('one that fails lets the next one through', async () => {
+    const host = {} as PluginHost;
+    const failed = inOneEdit(host, async () => { throw Error('refused'); });
+    const next = inOneEdit(host, async (edit) => edit === host);
+    await expect(failed).rejects.toThrow('refused');
+    await expect(next).resolves.toBe(true);
+  });
+});
+
+describe('the order of loads', () => {
+  it('a load that began before one that is shown is overtaken, and no other', () => {
+    const loads = new LoadOrder();
+    const [first, second] = [loads.begin(), loads.begin()];
+    expect([first.overtaken(), second.overtaken()]).toEqual([false, false]);
+    second.shows();
+    expect([first.overtaken(), second.overtaken(), loads.begin().overtaken()]).toEqual([true, false, false]);
   });
 });

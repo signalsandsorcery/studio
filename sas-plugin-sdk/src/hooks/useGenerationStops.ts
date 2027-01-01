@@ -45,16 +45,18 @@ function runFor(host: PluginHost, trackId: string | undefined, signal: AbortSign
       throw error;
     }
   };
-  const own: Partial<PluginHost> = {
-    generateWithLLM: (request) => ask(host.generateWithLLM(request, options)),
-    generateWithLLMTools: (request) => ask(host.generateWithLLMTools(request, options)),
-    generateAudioTexture: (request) => ask(host.generateAudioTexture(request, options)),
-    createTrack: async (...args) => { goOn(); return host.createTrack(...args); },
-    writeMidiClip: async (...args) => { commit(); return host.writeMidiClip(...args); },
-    writeAudioClip: async (...args) => { commit(); return host.writeAudioClip(...args); },
-  };
+  /** `to` with the checks of this run; what it makes for one Undo step has them as well. */
+  const checked = (to: PluginHost): PluginHost => Object.create(to, Object.getOwnPropertyDescriptors({
+    generateWithLLM: (request) => ask(to.generateWithLLM(request, options)),
+    generateWithLLMTools: (request) => ask(to.generateWithLLMTools(request, options)),
+    generateAudioTexture: (request) => ask(to.generateAudioTexture(request, options)),
+    createTrack: async (...args) => { goOn(); return to.createTrack(...args); },
+    writeMidiClip: async (...args) => { commit(); return to.writeMidiClip(...args); },
+    writeAudioClip: async (...args) => { commit(); return to.writeAudioClip(...args); },
+    asOneUndoStep: () => checked(to.asOneUndoStep?.() ?? to),
+  } satisfies Partial<PluginHost>)) as PluginHost;
   return {
-    host: Object.create(host, Object.getOwnPropertyDescriptors(own)) as PluginHost,
+    host: checked(host),
     commit,
     stopAsked: () => stopped || signal.aborted,
     wasStopped: (error) => {

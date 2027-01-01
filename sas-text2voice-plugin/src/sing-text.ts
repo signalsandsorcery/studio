@@ -29,6 +29,7 @@ import type {
 import {
   changeSceneData,
   newTrackState,
+  nextFriendlyTrackName,
   parseTrackGroups,
   resolveTrackGroups,
   trackDataKey,
@@ -57,7 +58,7 @@ import {
 export const RENDER_VOCAL_LINE_SKILL_ID = 'render_vocal_line';
 
 /** The panel's track name prefix (Text2VoiceGeneratorPanel adapter identity). */
-const TRACK_NAME_PREFIX = 'voice';
+const TRACK_LABEL = 'Voice';
 
 const NEW_READING_DEFAULTS: Text2VoiceConfig = {
   text: '',
@@ -235,6 +236,7 @@ async function headlessServices(
   const parsed = parseTrackGroups<Text2VoiceMeta>(sceneData, text2voiceGroupSpec);
   const groups = resolveTrackGroups(parsed, tracks, (t) => t.handle.dbId, { isComplete: text2voiceGroupIsComplete }).resolved;
   const byEngine = new Map(handles.map((h) => [h.id, h.dbId]));
+  const names = handles.map((t) => t.name);
   const services: GenerationServices = {
     host,
     activeSceneId: sceneId,
@@ -247,8 +249,11 @@ async function headlessServices(
     engineToDbId: (id) => byEngine.get(id) ?? id,
     trackDataKey,
     markEditLoaded: () => {},
-    createFamilyTrack: (nameSuffix = '') =>
-      host.createTrack({ name: `${TRACK_NAME_PREFIX}-${Date.now()}${nameSuffix}`, loadSynth: false }),
+    createFamilyTrack: () => {
+      const name = nextFriendlyTrackName(TRACK_LABEL, names);
+      names.push(name);
+      return host.createTrack({ name, loadSynth: false });
+    },
     resolvedGroups: <M,>(metaKey: string) =>
       (metaKey === TEXT2VOICE_VOICE_META_KEY ? groups : []) as unknown as ResolvedTrackGroup<M, GeneratorTrackState>[],
     sound: silentSoundAdapter,
@@ -290,7 +295,7 @@ export async function singText(host: PluginHost, input: SingTextInput): Promise<
     const anchorDbId = await anchorOf(h, sceneId, hit.dbId);
     anchor = handles.find((t) => t.dbId === anchorDbId) ?? hit;
   } else {
-    anchor = await h.createTrack({ name: `${TRACK_NAME_PREFIX}-${Date.now()}`, loadSynth: false });
+    anchor = await h.createTrack({ name: nextFriendlyTrackName(TRACK_LABEL, (await h.getPluginTracks()).map((t) => t.name)), loadSynth: false });
     created = true;
     await stampText2VoiceAnchor(h, sceneId, trackDataKey, anchor.dbId);
   }

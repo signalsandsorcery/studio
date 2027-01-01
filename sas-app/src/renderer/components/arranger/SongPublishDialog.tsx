@@ -60,6 +60,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const [states, setStates] = useState<Record<string, { words: string; unasked: boolean }>>({});
   /** The song whose Take down asks once more. */
   const [asking, setAsking] = useState<string | null>(null);
+  /** What became of a song's Glyphs, and the song whose Glyphs are being sent. */
+  const [glyphs, setGlyphs] = useState<{ id: string; words?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [transitions, setTransitions] = useState(0);
   const stop = useRef<AbortController | null>(null);
@@ -139,12 +141,22 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const takeDown = async (id: string): Promise<void> => {
     setAsking(null);
     setProblem(null);
+    setGlyphs(null);
     const reply = await publishing.takeDown(id);
     if (!mounted.current) return;
     if (!reply.ok) setProblem(plainError(reply.error, 'The song was not taken down. Try again.'));
     else setPhase((now) => (now.kind === 'done' && now.song.id === id ? { kind: 'form' } : now));
     if (reply.ok && reply.userMessage) setProblem(reply.userMessage);
     void load();
+  };
+
+  const updateGlyphs = async ({ id, title: name }: PublishedSong): Promise<void> => {
+    setProblem(null);
+    setGlyphs({ id });
+    const reply = await publishing.updateGlyphs(id);
+    if (!mounted.current) return;
+    setGlyphs(reply.ok ? { id, words: `“${name}” shows the Glyphs of this project now. Its sound and its link stay as they are.` } : null);
+    if (!reply.ok) setProblem(plainError(reply.error, 'The Glyphs were not updated. Try again.'));
   };
 
   const linkField = useRef<HTMLInputElement>(null);
@@ -272,8 +284,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             <span className={LABEL}>Published from this project</span>
             <ul>
               {songs.map((song) => (
-                <li key={song.id} className="flex items-center gap-2 py-1 text-[11px] text-sas-text">
-                  <a className="truncate flex-1 underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
+                <li key={song.id} className="flex flex-wrap items-center gap-2 py-1 text-[11px] text-sas-text">
+                  <a className="truncate flex-1 basis-40 underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
                   <span className="text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed === null ? 'see the site' : song.listed ? 'everybody' : 'link only'}</span>
                   {asking === song.id ? (
                     <>
@@ -282,11 +294,15 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
                       <button className={BUTTON} onClick={(): void => setAsking(null)}>Keep it</button>
                     </>
                   ) : (
-                    <button className={BUTTON} data-testid="publish-take-down" aria-label={`Take down ${song.title}`} onClick={(): void => setAsking(song.id)}>Take down</button>
+                    <>
+                      <button className={BUTTON} data-testid="publish-update-glyphs" aria-label={`Update the Glyphs of ${song.title}`} title="Shows the song with the Glyphs that its scenes have now. Nothing is uploaded again." disabled={glyphs !== null && !glyphs.words} onClick={(): void => void updateGlyphs(song)}>{glyphs?.id === song.id && !glyphs.words ? 'Updating…' : 'Update Glyphs'}</button>
+                      <button className={BUTTON} data-testid="publish-take-down" aria-label={`Take down ${song.title}`} onClick={(): void => setAsking(song.id)}>Take down</button>
+                    </>
                   )}
                 </li>
               ))}
             </ul>
+            <p className="text-[11px] text-sas-muted" role="status" data-testid="publish-glyphs-state">{glyphs?.words ?? ''}</p>
           </div>
         )}
       </div>

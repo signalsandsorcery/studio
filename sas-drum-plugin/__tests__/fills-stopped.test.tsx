@@ -124,7 +124,7 @@ function makeHost(overrides: Record<string, AnyFn> = {}): { host: PluginHost; fn
   }
   const host = new Proxy(fns, {
     get(target, prop) {
-      if (typeof prop !== 'string' || prop === 'then' || prop === 'toJSON' || prop.startsWith('$$')) {
+      if (typeof prop !== 'string' || prop === 'then' || prop === 'toJSON' || prop === 'inThisScene' || prop === 'asOneUndoStep' || prop.startsWith('$$')) {
         return undefined;
       }
       if (!(prop in target)) {

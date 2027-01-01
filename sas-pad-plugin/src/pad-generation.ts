@@ -322,7 +322,7 @@ export async function generatePads(
     let createDone = 0;
     if (createTotal > 0) loopStep('create-tracks', 'CREATING PAD TRACKS', 0, createTotal, 60, 10);
     for (const bucketIndex of plan.createBucketIndexes) {
-      const handle = await services.createFamilyTrack(`-v${bucketIndex}`);
+      const handle = await services.createFamilyTrack();
       created.push(handle);
       memberByBucket.set(bucketIndex, { engineId: handle.id, dbId: handle.dbId, isNew: true });
       loopStep('create-tracks', 'CREATING PAD TRACKS', ++createDone, createTotal, 60, 10);

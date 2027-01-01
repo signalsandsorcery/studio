@@ -40,6 +40,10 @@ const WORDS = {
   notThere: 'The music site has no song of yours with this id.',
   notListed: 'It could not be added to the list of your published songs here. Keep its link.',
   stillListed: 'The song is taken down. It could not be taken from the list here just now.',
+  glyphsNotMade: 'The Glyphs of the scenes could not be made, so the song keeps the ones it has.',
+  glyphsNotTaken: 'The music site did not take the Glyphs, so the song keeps the ones it has. Try again in a moment.',
+  glyphsNotTold: 'The music site did not answer, so it is not known whether the Glyphs were updated. Check your connection, then update them again.',
+  otherProject: 'This song was not published from this project on this computer, so it does not get the Glyphs of this project.',
   notChanged: 'The song is published, but the site did not take its title or who may see it. Change them on the site.',
 };
 
@@ -66,6 +70,8 @@ export interface SongToPublish {
   length(): Promise<{ seconds: number; transitions: number }>;
   /** The player's file. `changed`: the music around a transition is not what it was made from. */
   make(progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs?: readonly unknown[] }>;
+  /** The Glyphs of the scenes that the song plays, as they are now. */
+  glyphs(): Promise<readonly unknown[]>;
 }
 
 export interface SongPublisherHost {
@@ -120,6 +126,9 @@ const together = (...notes: (string | false | undefined)[]): { userMessage?: str
 
 /** What a server takes as one header. A longer one may be refused, and the song with it. */
 const GLYPH_HEADER_LIMIT = 14_000;
+
+/** The site takes no more at once. */
+const MOST_GLYPHS = 32;
 
 /** The Glyphs of the scenes as a header, from the first scene on: as many as fit, and how many are left out. */
 export function glyphHeader(glyphs: readonly unknown[]): { text: string; left: number } {
@@ -205,11 +214,41 @@ export class SongPublisher implements SongPublishing {
     }
   };
 
+  updateGlyphs: SongPublishing['updateGlyphs'] = async (id, reset = false) => {
+    const read = await this.host.song();
+    if (!read.ok) return read;
+    if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
+    const { songs, songsUnread } = await this.songs(read.data.projectId);
+    if (!reset && !songsUnread && !songs.some((song) => song.id === id)) return fail(WORDS.otherProject, 'song_not_found');
+    let sceneGlyphs: readonly unknown[] | null = null;
+    if (!reset) {
+      const made = await read.data.glyphs().catch((error: unknown) => {
+        console.warn('[publish] the Glyphs could not be made', error);
+        return [];
+      });
+      if (!made.length) return fail(WORDS.glyphsNotMade, 'NO_GLYPHS');
+      sceneGlyphs = made.slice(0, MOST_GLYPHS);
+    }
+    try {
+      const response = await this.ask(id, 'PATCH', { sceneGlyphs });
+      if (response.status === 401) return fail(WORDS.signIn, 'SIGNED_OUT');
+      // Another account's song is answered with 403.
+      if (response.status === 403 || response.status === 404) return fail(WORDS.notThere, 'song_not_found');
+      const { scenes } = await bodyOf(response);
+      // A site that does not know Glyphs takes the request and changes nothing: the song it answers with tells.
+      const shown = Array.isArray(scenes) && scenes.some((scene: { glyph?: unknown } | null) => scene?.glyph);
+      if (!response.ok || (!reset && !shown)) return fail(WORDS.glyphsNotTaken, 'NOT_TAKEN');
+      return { ok: true, data: { scenes: sceneGlyphs?.length ?? 0 } };
+    } catch {
+      return fail(WORDS.glyphsNotTold, 'CONNECTION');
+    }
+  };
+
   /** About one song. On a dead line it fails after a few seconds, whatever the host waits for: also the sign-in is asked for there. */
-  private ask(id: string, method: 'GET' | 'DELETE'): Promise<Response> {
+  private ask(id: string, method: 'GET' | 'DELETE' | 'PATCH', values?: object): Promise<Response> {
     const signal = AbortSignal.timeout(this.answerMs);
     const late = new Promise<never>((_, no) => { signal.addEventListener('abort', () => no(signal.reason as Error), { once: true }); });
-    return Promise.race([this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method, signal }), late]);
+    return Promise.race([this.host.request(`/v1/songs/${encodeURIComponent(id)}`, { method, signal, ...(values && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) }) }), late]);
   }
 
   private async songs(projectId: string): Promise<{ songs: PublishedSong[]; songsUnread?: true }> {

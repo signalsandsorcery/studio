@@ -4293,7 +4293,9 @@ function createBrowserElectronAPI() {
           const readBefore = () => ({
             removal: edit === 'deleteTrack' || edit === 'removeTrack' ? trackAsIs() : null,
             renaming: renameLabel ? trackAsIs() : null,
-            sounding: trackSound.beforeChange(pluginId, edit, callArgs),
+            sounding: edit === 'updateTrack' && isPageUndoStep(undoStep)
+              ? undefined
+              : trackSound.beforeChange(pluginId, edit, callArgs),
             mixing: beforeTrackMix(plugins, edit, callArgs[0]),
           });
           let before: ReturnType<typeof readBefore> | undefined;

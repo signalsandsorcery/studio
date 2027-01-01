@@ -115,7 +115,8 @@ export function createPadTransitionGroupAdapter(host: PluginHost): PanelTransiti
     async writeGroupMetas(
       transitionSceneId: string,
       copies: Array<{ newDbId: string; member: VerbatimFadeMember }>,
-      newAnchorDbId: string
+      newAnchorDbId: string,
+      writer: PluginHost,
     ): Promise<void> {
       for (const { newDbId, member } of copies) {
         const src = member.familyMeta as PadVoiceMeta | undefined;
@@ -124,7 +125,7 @@ export function createPadTransitionGroupAdapter(host: PluginHost): PanelTransiti
           voiceIndex: member.memberIndex,
           label: src?.label ?? member.memberLabel ?? '',
         };
-        await host.setSceneData(transitionSceneId, `track:${newDbId}:${PAD_VOICE_META_KEY}`, meta);
+        await writer.setSceneData(transitionSceneId, `track:${newDbId}:${PAD_VOICE_META_KEY}`, meta);
       }
     },
 

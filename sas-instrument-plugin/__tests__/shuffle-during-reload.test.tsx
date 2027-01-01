@@ -40,6 +40,7 @@ const mockPromptDrafts = {
 };
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: (props: Row) => { mockRow = props; return null; },
   useSoundEdits: () => mockSoundEdits,
   useGenerationStops: () => ({ begin: jest.fn(), stop: jest.fn() }),

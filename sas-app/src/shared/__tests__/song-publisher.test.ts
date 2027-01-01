@@ -6,7 +6,7 @@ import { MOST_SONG_BYTES, MOST_SONG_SECONDS } from '../types/song-publish.types'
 const ID = 'abcdefghij012345';
 const publish = async (answer: object): Promise<string> => {
   const publisher = new SongPublisher({
-    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', glyphs: async () => [], length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
     signedIn: async () => true, online: () => true, origin: () => 'https://service.test',
     request: async () => Response.json({ id: ID, ...answer }, { status: 201 }),
     list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
@@ -39,7 +39,7 @@ describe('the list of published songs', () => {
   const older = ['olderolderolder1', 'olderolderolder2'].map((id) => ({ id, title: id, link: `https://music.test/s/${id}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: true }));
   let text: string | null, aside: string[], reads: () => void, site: { title: string; visibility: string } | null, status: number, gone: boolean;
   const make = (): SongPublisher => new SongPublisher({
-    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Project', length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Project', glyphs: async () => [], length: async () => ({ seconds: 1, transitions: 0 }), make: async () => ({ bytes: new Uint8Array(3), seconds: 1, changed: false }) } }),
     signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
     request: async (_, init) => {
       const headers = new Headers(init.headers);
@@ -145,11 +145,62 @@ describe('how a published song is', () => {
   });
 });
 
+describe('the Glyphs of a published song', () => {
+  const GLYPHS = [{ id: 's1', name: 'Dawn', camelotKey: '8A' }, { id: 's2', name: 'Dusk', camelotKey: '9B' }];
+  const answered = (body: object): Response => Response.json({ id: ID, scenes: [{ id: 's1', name: 'Dawn', ...body }] });
+  let sent: { path: string; method?: string; body: unknown }[], answer: () => Response | Promise<Response>, made: () => readonly unknown[], own: string | null;
+  const publisher = (answerMs?: number): SongPublisher => new SongPublisher({
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', glyphs: async () => made(), length: async () => ({ seconds: 1, transitions: 0 }), make: async () => { throw Error('no song is made for its Glyphs'); } } }),
+    signedIn: async () => true, online: () => true, origin: () => 'https://music.test',
+    request: async (path, init) => { sent.push({ path, method: init.method, body: JSON.parse(init.body as string) }); return answer(); },
+    list: { read: async () => own, write: async () => { throw Error('the list stays as it is'); }, putAside: async () => undefined },
+  }, answerMs);
+
+  beforeEach(() => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    [sent, answer, made, own] = [[], () => answered({ glyph: {} }), () => GLYPHS, JSON.stringify([{ id: ID, title: 'Song', link: `https://music.test/s/${ID}`, publishedAt: '2026-01-01T00:00:00.000Z', listed: true }])];
+  });
+
+  it('are the ones that its scenes have now; nothing else of the song is sent', async () => {
+    expect(await publisher().updateGlyphs(ID)).toEqual({ ok: true, data: { scenes: 2 } });
+    expect(sent).toEqual([{ path: `/v1/songs/${ID}`, method: 'PATCH', body: { sceneGlyphs: GLYPHS } }]);
+  });
+
+  it('can be given back to the site, also for a song of another project', async () => {
+    own = null;
+    answer = () => answered({});
+    expect(await publisher().updateGlyphs(ID, true)).toEqual({ ok: true, data: { scenes: 0 } });
+    expect(sent.map(({ body }) => body)).toEqual([{ sceneGlyphs: null }]);
+  });
+
+  it('are not put on a song of another project, and none are sent when they could not be made', async () => {
+    expect(await publisher().updateGlyphs('zzzzzzzzzz012345')).toMatchObject({ ok: false, errorCode: 'song_not_found' });
+    for (const broken of [() => [], () => { throw Error('no scenes'); }]) {
+      made = broken;
+      expect(await publisher().updateGlyphs(ID)).toMatchObject({ ok: false, errorCode: 'NO_GLYPHS' });
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it.each<[string, () => Response | Promise<Response>, string]>([
+    ['a site that knows no Glyphs and changes nothing', () => answered({}), 'NOT_TAKEN'],
+    ['a refusal', () => Response.json({}, { status: 422 }), 'NOT_TAKEN'],
+    ['the song of another account', () => Response.json({}, { status: 403 }), 'song_not_found'],
+    ['a song that is gone', () => Response.json({}, { status: 404 }), 'song_not_found'],
+    ['a sign-in that is over', () => Response.json({}, { status: 401 }), 'SIGNED_OUT'],
+    ['a broken line', () => { throw Error('offline'); }, 'CONNECTION'],
+    ['no answer', () => new Promise<Response>(() => undefined), 'CONNECTION'],
+  ])('are not said to be updated after %s', async (_, given, errorCode) => {
+    answer = given;
+    expect(await publisher(50).updateGlyphs(ID)).toMatchObject({ ok: false, errorCode });
+  });
+});
+
 describe('size and duration limits', () => {
   const publisherFor = (plannedSeconds: number, make: () => Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean }>) => {
     const request = jest.fn(async () => Response.json({ id: ID }, { status: 201 }));
     const publisher = new SongPublisher({
-      song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', length: async () => ({ seconds: plannedSeconds, transitions: 0 }), make } }),
+      song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', glyphs: async () => [], length: async () => ({ seconds: plannedSeconds, transitions: 0 }), make } }),
       signedIn: async () => true, online: () => true, origin: () => 'https://service.test', request,
       list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
     });

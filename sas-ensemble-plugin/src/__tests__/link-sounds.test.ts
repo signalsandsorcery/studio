@@ -211,6 +211,7 @@ function makeHarness(opts: {
     return 'Warm Saw';
   });
 
+  let voicesMade = 0; // the anchor is voice 0
   const services = {
     host: host as never,
     activeSceneId: 'scene-1',
@@ -222,7 +223,7 @@ function makeHarness(opts: {
     engineToDbId: (id: string) => id,
     trackDataKey: (dbId: string, suffix: string) => `track:${dbId}:${suffix}`,
     markEditLoaded: jest.fn(),
-    createFamilyTrack: jest.fn(async (suffix = '') => ({
+    createFamilyTrack: jest.fn(async (suffix = `-v${++voicesMade}`) => ({
       id: `eng-new${suffix}`,
       name: `ensemble${suffix}`,
       dbId: `db-new${suffix}`,

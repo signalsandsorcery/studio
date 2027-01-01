@@ -263,6 +263,7 @@ describe('handleCreateVerbatimGroupFade', () => {
         { newDbId: 'db-new-2', member: MEMBERS[1] },
       ],
       'db-new-1',
+      host,
     );
     expect(loadTracks).toHaveBeenCalledWith(true);
   });

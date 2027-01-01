@@ -210,7 +210,8 @@ export async function generateAudioTexture(
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(request),
+      // The service takes whole tempos from 60 to 200; what comes back is fitted to the scene's own tempo.
+      body: JSON.stringify({ ...request, bpm: Math.min(200, Math.max(60, Math.round(request.bpm))) }),
       signal: stopped ? AbortSignal.any([controller.signal, stopped]) : controller.signal,
       // @ts-expect-error - undici types not fully compatible with fetch types
       dispatcher: httpAgent,

@@ -33,7 +33,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { inOneEdit, LoadOrder, nextFriendlyTrackName, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -201,6 +201,7 @@ export function InstrumentGeneratorPanel({
   // second loadTracks fired by onEngineReady) can no-op the stale pass.
   // Mirrors DrumGeneratorPanel.tracksLoadedForSceneRef.
   const tracksLoadedForSceneRef = useRef<string | null>(null);
+  const loads = useRef(new LoadOrder()).current;
 
   // --- Sound history (↩ back-arrow + drawer "History" tab) --------------
   // An instrument "sound" is its { displayName, zones }. Re-applying loads it
@@ -208,14 +209,14 @@ export function InstrumentGeneratorPanel({
   // existing shuffle, which relies on the engine's saved sampler state).
   const soundEdits = useSoundEdits();
   const loadSampler = useCallback(
-    (trackId: string, name: string, zones: ResolvedInstrument['zones']): Promise<void> =>
-      soundEdits.run(engineToDbIdRef.current.get(trackId) ?? trackId, () => host.setTrackInstrumentSampler(trackId, { name, zones })),
+    (trackId: string, name: string, zones: ResolvedInstrument['zones'], writer: PluginHost = host): Promise<void> =>
+      soundEdits.run(engineToDbIdRef.current.get(trackId) ?? trackId, () => writer.setTrackInstrumentSampler(trackId, { name, zones })),
     [host, soundEdits],
   );
   const applyInstrumentSound = useCallback(
-    async (trackId: string, descriptor: unknown): Promise<void> => {
+    async (trackId: string, descriptor: unknown, writer?: PluginHost): Promise<void> => {
       const d = descriptor as { displayName: string; instrumentId: string | null; zones: ResolvedInstrument['zones'] };
-      await loadSampler(trackId, d.displayName, d.zones);
+      await loadSampler(trackId, d.displayName, d.zones, writer);
       setTracks((prev) => prev.map((t) => (
         t.handle.id === trackId
           ? { ...t, loadedInstrumentId: d.instrumentId, loadedInstrumentName: d.displayName }
@@ -224,12 +225,14 @@ export function InstrumentGeneratorPanel({
     },
     [loadSampler],
   );
-  // Persist the per-track history to project scene-data so it survives reopen.
+  // Persist the per-track history to project scene-data so it survives reopen; with the host of the edit it is part of.
+  const historyWriter = useRef<PluginHost | null>(null);
   const persistSoundHistory = useCallback(
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
+      const writer = historyWriter.current ?? host;
+      soundEdits.run(dbId, () => writer.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
     },
     [host, activeSceneId, soundEdits],
   );
@@ -410,7 +413,8 @@ export function InstrumentGeneratorPanel({
     // would else save a history that holds only the new sound.
     if (tracksLoadedForSceneRef.current !== sceneAtStart && left.length === 0) soundHistory.reset();
     tracksLoadedForSceneRef.current = sceneAtStart;
-    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const load = loads.begin();
+    const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart || load.overtaken();
     const promptShown = promptDrafts.beginLoad();
     const soundChanged = soundEdits.beginLoad();
     try {
@@ -494,6 +498,7 @@ export function InstrumentGeneratorPanel({
         });
       }
       if (isStale()) return;
+      load.shows();
       // Carry forward the in-memory piano-roll edit buffer (editNotes/Bars/Bpm)
       // for tracks that still exist, matched by stable DB UUID. loadTracks
       // rebuilds every track with editNotes:[], but editLoadStartedRef is a
@@ -560,7 +565,7 @@ export function InstrumentGeneratorPanel({
       }
       // Group crossfade members (normal tracks linked by a shared groupId in
       // scene-data) into pairs; the render layer excludes their standalone rows.
-      if (tracksLoadedForSceneRef.current === sceneAtStart) {
+      if (!isStale()) {
         setCrossfadePairsMeta(parseCrossfadePairs(sceneData));
         setFadesMeta(parseFades(sceneData));
         // The track set just changed (scene load, engine ready, agent mutation,
@@ -694,7 +699,7 @@ export function InstrumentGeneratorPanel({
       // After generation the sampler is loaded with a random instrument
       // from the LLM-chosen category via host.setTrackInstrumentSampler.
       const handle = await host.createTrack({
-        name: `instrument-${Date.now()}`,
+        name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)),
       });
       setTracks(prev => [...prev, {
         handle,
@@ -730,7 +735,7 @@ export function InstrumentGeneratorPanel({
       isAddingTrackRef.current = false;
       setIsAddingTrack(false);
     }
-  }, [host, tracks.length, isConnected, isAuthenticated, availableCategories, onExpandSelf, panelBus.notifyTracksChanged]);
+  }, [host, tracks, isConnected, isAuthenticated, availableCategories, onExpandSelf, panelBus.notifyTracksChanged]);
 
   // Cross-panel import ("re-sound a part on a sampled instrument"): pull a MIDI
   // part out of a track owned by ANOTHER panel in THIS scene and play it on a
@@ -747,7 +752,7 @@ export function InstrumentGeneratorPanel({
       if (!host.readImportableTrackMidi) return;
       let handle: PluginTrackHandle | null = null;
       try {
-        handle = await host.createTrack({ name: `instrument-${Date.now()}` });
+        handle = await host.createTrack({ name: nextFriendlyTrackName('Instrument', tracks.map((t) => t.handle.name)) });
         const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
         const notes = midi.clips[0]?.notes ?? [];
         if (notes.length > 0) {
@@ -783,7 +788,7 @@ export function InstrumentGeneratorPanel({
         host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
       }
     },
-    [host, activeSceneId, isConnected, tracks.length, availableCategories, library, applyInstrumentSound, soundHistory, loadTracks, refuseWithoutLibrary],
+    [host, activeSceneId, isConnected, tracks, availableCategories, library, applyInstrumentSound, soundHistory, loadTracks, refuseWithoutLibrary],
   );
 
   // Apply the crossfade volume automation: origin fades out, target fades in
@@ -885,56 +890,60 @@ export function InstrumentGeneratorPanel({
           notes,
         };
 
-        // 2. Create the two layer tracks (sampler loaded from the source below).
-        const top = await runHost.createTrack({ name: `instrument-${Date.now()}-xf-o` });
-        created.push(top);
-        const bottom = await runHost.createTrack({ name: `instrument-${Date.now()}-xf-t` });
-        created.push(bottom);
-        if (role) {
-          await host.setTrackRole(top.id, role).catch(() => {});
-          await host.setTrackRole(bottom.id, role).catch(() => {});
-        }
+        await inOneEdit(host, async (edit) => {
+          // 2. Create the two layer tracks (sampler loaded from the source below).
+          const top = await edit.createTrack({ name: `instrument-${Date.now()}-xf-o` });
+          created.push(top);
+          const bottom = await edit.createTrack({ name: `instrument-${Date.now()}-xf-t` });
+          created.push(bottom);
+          if (role) {
+            await edit.setTrackRole(top.id, role).catch(() => {});
+            await edit.setTrackRole(bottom.id, role).catch(() => {});
+          }
 
-        // 3. SAME MIDI on both layers.
-        await runHost.writeMidiClip(top.id, clip);
-        await runHost.writeMidiClip(bottom.id, clip);
+          // 3. SAME MIDI on both layers.
+          await edit.writeMidiClip(top.id, clip);
+          await edit.writeMidiClip(bottom.id, clip);
 
-        // 4. Copy each source sampler (zones) onto its layer (exact sound).
-        // Record the copy into the layer's sound history: the persisted history
-        // is the layer's only durable identity (getTrackSound reads it), and the
-        // drift re-sync effect compares identities — an unrecorded copy reads as
-        // "no sound" forever and re-copies on every run. Seed the engine→db map
-        // first: the layer was created this instant, so loadTracks hasn't mapped
-        // it yet and persistSoundHistory would otherwise key by engine id.
-        const copyInstrumentSound = async (layer: { id: string; dbId: string }, sourceDbId: string): Promise<string> => {
-          if (!host.getTrackSound) return 'default';
-          const snap = await host.getTrackSound(sourceDbId);
-          if (!snap || snap.kind !== 'instrument') return 'default';
-          const descriptor = { displayName: snap.displayName, instrumentId: snap.instrumentId, zones: snap.zones };
-          await applyInstrumentSound(layer.id, descriptor);
-          engineToDbIdRef.current.set(layer.id, layer.dbId);
-          soundHistory.record(layer.id, descriptor, snap.label);
-          return snap.label;
-        };
-        const originLabel = await copyInstrumentSound(top, origin.dbId);
-        const targetLabel = await copyInstrumentSound(bottom, target.dbId);
+          // 4. Copy each source sampler (zones) onto its layer (exact sound).
+          // Record the copy into the layer's sound history: the persisted history
+          // is the layer's only durable identity (getTrackSound reads it), and the
+          // drift re-sync effect compares identities — an unrecorded copy reads as
+          // "no sound" forever and re-copies on every run. Seed the engine→db map
+          // first: the layer was created this instant, so loadTracks hasn't mapped
+          // it yet and persistSoundHistory would otherwise key by engine id.
+          const copyInstrumentSound = async (layer: { id: string; dbId: string }, sourceDbId: string): Promise<string> => {
+            if (!edit.getTrackSound) return 'default';
+            const snap = await edit.getTrackSound(sourceDbId);
+            if (!snap || snap.kind !== 'instrument') return 'default';
+            const descriptor = { displayName: snap.displayName, instrumentId: snap.instrumentId, zones: snap.zones };
+            await applyInstrumentSound(layer.id, descriptor, edit);
+            engineToDbIdRef.current.set(layer.id, layer.dbId);
+            historyWriter.current = edit;
+            soundHistory.record(layer.id, descriptor, snap.label);
+            historyWriter.current = null;
+            return snap.label;
+          };
+          const originLabel = await copyInstrumentSound(top, origin.dbId);
+          const targetLabel = await copyInstrumentSound(bottom, target.dbId);
 
-        // 5. Crossfade volume automation (origin fades out, target fades in
-        // across the loop; equal-power, crossover at the centered slider).
-        await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, panelMeter(mc));
+          // 5. Crossfade volume automation (origin fades out, target fades in
+          // across the loop; equal-power, crossover at the centered slider).
+          await applyCrossfadeAutomation(top.id, bottom.id, mc.bars, mc.bpm, 0.5, panelMeter(mc), edit);
 
-        // 6. Persist the pairing.
-        const groupId = top.dbId;
-        const originMeta: CrossfadeMeta = {
-          groupId, slot: 'origin', partnerDbId: bottom.dbId, sourceTrackDbId: origin.dbId,
-          sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originLabel, sliderPos: 0.5,
-        };
-        const targetMeta: CrossfadeMeta = {
-          groupId, slot: 'target', partnerDbId: top.dbId, sourceTrackDbId: target.dbId,
-          sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetLabel, sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
-        await host.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+          // 6. Persist the pairing.
+          const groupId = top.dbId;
+          const originMeta: CrossfadeMeta = {
+            groupId, slot: 'origin', partnerDbId: bottom.dbId, sourceTrackDbId: origin.dbId,
+            sourceSceneId: fromSceneId, sourceName: origin.name, soundLabel: originLabel, sliderPos: 0.5,
+          };
+          const targetMeta: CrossfadeMeta = {
+            groupId, slot: 'target', partnerDbId: top.dbId, sourceTrackDbId: target.dbId,
+            sourceSceneId: toSceneId, sourceName: target.name, soundLabel: targetLabel, sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${top.dbId}:crossfade`, originMeta);
+          await edit.setSceneData(scene, `track:${bottom.dbId}:crossfade`, targetMeta);
+        }, runHost);
 
         await loadTracks();
         host.showToast('success', 'Crossfade created', `${origin.name} → ${target.name}`);
@@ -1003,44 +1012,48 @@ export function InstrumentGeneratorPanel({
         const notes = await host.postProcessMidi(parsed.notes, { quantize: false, removeOverlaps: false });
         const clip: MidiClipData = { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes };
 
-        // 2. Create ONE track (sampler loaded from the source below).
-        const track = await runHost.createTrack({ name: `instrument-${Date.now()}-fade-${direction}` });
-        created.push(track);
-        if (role) await host.setTrackRole(track.id, role).catch(() => {});
+        await inOneEdit(host, async (edit) => {
+          // 2. Create ONE track (sampler loaded from the source below).
+          const track = await edit.createTrack({ name: `instrument-${Date.now()}-fade-${direction}` });
+          created.push(track);
+          if (role) await edit.setTrackRole(track.id, role).catch(() => {});
 
-        // 3. MIDI.
-        await runHost.writeMidiClip(track.id, clip);
+          // 3. MIDI.
+          await edit.writeMidiClip(track.id, clip);
 
-        // 4. Copy the source sampler (zones). Record it as the layer's history
-        // entry — the persisted history is the layer's durable identity, and the
-        // drift re-sync compares identities (unrecorded ⇒ re-copies every run).
-        let soundLabel = 'default';
-        if (host.getTrackSound) {
-          const snap = await host.getTrackSound(selection.dbId);
-          if (snap && snap.kind === 'instrument') {
-            const descriptor = { displayName: snap.displayName, instrumentId: snap.instrumentId, zones: snap.zones };
-            await applyInstrumentSound(track.id, descriptor);
-            engineToDbIdRef.current.set(track.id, track.dbId);
-            soundHistory.record(track.id, descriptor, snap.label);
-            soundLabel = snap.label;
+          // 4. Copy the source sampler (zones). Record it as the layer's history
+          // entry — the persisted history is the layer's durable identity, and the
+          // drift re-sync compares identities (unrecorded ⇒ re-copies every run).
+          let soundLabel = 'default';
+          if (edit.getTrackSound) {
+            const snap = await edit.getTrackSound(selection.dbId);
+            if (snap && snap.kind === 'instrument') {
+              const descriptor = { displayName: snap.displayName, instrumentId: snap.instrumentId, zones: snap.zones };
+              await applyInstrumentSound(track.id, descriptor, edit);
+              engineToDbIdRef.current.set(track.id, track.dbId);
+              historyWriter.current = edit;
+              soundHistory.record(track.id, descriptor, snap.label);
+              historyWriter.current = null;
+              soundLabel = snap.label;
+            }
           }
-        }
 
-        // 5. One-sided volume curve (centered slider).
-        await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, panelMeter(mc));
-        appliedFadeAutomationRef.current.add(track.id);
+          // 5. One-sided volume curve (centered slider).
+          await applyFadeAutomation(track.id, direction, mc.bars, mc.bpm, 0.5, gesture, panelMeter(mc), edit);
+          appliedFadeAutomationRef.current.add(track.id);
 
-        // 6. Persist the fade metadata.
-        const meta: FadeMeta = {
-          direction,
-          gesture,
-          sourceTrackDbId: selection.dbId,
-          sourceSceneId,
-          sourceName: selection.name,
-          soundLabel,
-          sliderPos: 0.5,
-        };
-        await host.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+          // 6. Persist the fade metadata.
+          const meta: FadeMeta = {
+            direction,
+            gesture,
+            sourceTrackDbId: selection.dbId,
+            sourceSceneId,
+            sourceName: selection.name,
+            soundLabel,
+            sliderPos: 0.5,
+          };
+          await edit.setSceneData(scene, `track:${track.dbId}:fade`, meta);
+        }, runHost);
 
         await loadTracks();
         host.showToast('success', direction === 'in' ? 'Fade in created' : 'Fade out created', selection.name);

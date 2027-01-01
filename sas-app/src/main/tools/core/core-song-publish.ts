@@ -84,6 +84,7 @@ export const coreSongPublishHost: SongPublisherHost = {
     const timeline = read.data;
     const song = coreTransitionSong(t, timeline);
     const songSeconds = (song.sections[song.sections.length - 1]?.end ?? 0) / RATE;
+    const glyphs = (): ReturnType<typeof publishedCoreSceneGlyphs> => publishedCoreSceneGlyphs(t.doc, timeline.sections);
     return { ok: true, data: {
       // The id in the package: its folder may be moved. Copies outside the app share the list, which harms nobody.
       projectId: t.place?.uuid ?? t.projectId, name: getCurrentCoreProject()?.name ?? 'Song',
@@ -91,12 +92,13 @@ export const coreSongPublishHost: SongPublisherHost = {
         const { count, frames } = await coreSongTransitions.chosen(song);
         return { seconds: songSeconds + frames / RATE, transitions: count };
       },
+      glyphs,
       make: async (progress, signal) => {
         const { bridges, inSong, changed } = await coreSongTransitions.bridges(song);
         // Refuses what the player cannot carry before anything is rendered.
         checkPlayerSong(timeline, bridges);
         // The scenes as they are now. A song without its Glyphs is still a song.
-        const sceneGlyphs = await publishedCoreSceneGlyphs(t.doc, timeline.sections).catch((error: unknown) => {
+        const sceneGlyphs = await glyphs().catch((error: unknown) => {
           console.warn('[publish] the scene Glyphs could not be made', error);
           return undefined;
         });
@@ -198,5 +200,17 @@ const takeDown: Handler = async (params) => {
   return { success: true, action, message: [`${song ? `“${song.title}”` : 'The song'} is taken down. Its link does not work any more.`, ...(reply.userMessage ? [reply.userMessage] : [])].join(' '), changes: { removed: id } };
 };
 
+const updateGlyphs: Handler = async (params) => {
+  const action = 'update_song_glyphs';
+  const id = typeof params.id === 'string' ? params.id.trim() : '';
+  if (!id) return refused(action, 'validation_failed', 'Pass id: the id of a published song, from list_published_songs.');
+  const reset = params.reset === true;
+  const reply = await coreSongPublisher.updateGlyphs(id, reset);
+  if (!reply.ok) return refused(action, reply.errorCode ?? 'not_updated', reply.error);
+  const { scenes } = reply.data;
+  const shown = reset ? 'The music site shows its own Glyphs for the song again.' : `The song shows the Glyphs of ${scenes === 1 ? 'its scene' : `its ${scenes} scenes`} as they are in the project now.`;
+  return { success: true, action, message: `${shown} Its sound and its link stay as they are.`, changes: { id, scenes, reset } };
+};
+
 /** Spread into CORE_TOOL_HANDLERS. */
-export const CORE_SONG_PUBLISH_TOOL_HANDLERS: Readonly<Record<string, Handler>> = { publish_song: publish, list_published_songs: list, take_down_song: takeDown };
+export const CORE_SONG_PUBLISH_TOOL_HANDLERS: Readonly<Record<string, Handler>> = { publish_song: publish, list_published_songs: list, take_down_song: takeDown, update_song_glyphs: updateGlyphs };

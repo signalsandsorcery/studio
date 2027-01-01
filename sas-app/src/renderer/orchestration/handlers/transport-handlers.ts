@@ -9,7 +9,7 @@ export const handleBpmChanged: Handler<'bpm:changed'> = (event, ctx) => {
   ctx.toast({
     type: 'info',
     title: 'Tempo',
-    message: `${Math.round(event.payload.bpm)} BPM`,
+    message: `${Number(event.payload.bpm.toFixed(2))} BPM`,
   });
 };
 

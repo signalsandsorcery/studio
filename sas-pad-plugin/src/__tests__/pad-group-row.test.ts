@@ -111,7 +111,9 @@ it('words that name the number of patches also set the control, so the next chan
 
 it('M and S are for all patches', async () => {
   await generate();
-  expect(s.heard()).toEqual([]); // new pads wait for you, muted
+  expect(s.heard()).toHaveLength(2); // heard at once
+  await s.press(s.all('button[title="Mute group"]')[0]);
+  expect(s.heard()).toEqual([]);
   await s.press(s.all('button[title="Mute group"]')[0]);
   expect(s.heard()).toHaveLength(2);
   const other = s.put('drums');
