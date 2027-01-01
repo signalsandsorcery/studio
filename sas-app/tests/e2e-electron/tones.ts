@@ -17,6 +17,7 @@ export type Studio = { electronAPI: {
   masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number; active: boolean }> };
   undo: { undo(): Promise<{ ok: boolean; label?: string; error?: string }> };
 } };
+type Phase = { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } };
 const RATE = 48_000;
 
 export async function tool(page: Page, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -88,6 +89,39 @@ export function tone(hertz: number, amplitude: number, seconds = 20): Buffer {
   return b;
 }
 
+/** A steady tone on one side only, or on both: a stereo 16-bit WAV. */
+export function sideWav(seconds: number, left: number, right: number): Buffer {
+  const frames = Math.round(RATE * seconds);
+  const b = Buffer.alloc(44 + frames * 4);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + frames * 4, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);
+  b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    const s = 32767 * Math.sin((2 * Math.PI * 480 * i) / RATE);
+    b.writeInt16LE(Math.round(s * left), 44 + i * 4);
+    b.writeInt16LE(Math.round(s * right), 46 + i * 4);
+  }
+  return b;
+}
+
+/** The loudest of each side in each quarter of the scene's loop, over two passes, in dB. */
+export const quarters = (page: Page, seconds: number) => page.evaluate(async time => {
+  const { masterMonitor, deck } = (window as unknown as Studio & Phase).electronAPI;
+  const out = Array.from({ length: 4 }, () => ({ left: -120, right: -120 }));
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  for (const end = performance.now() + time; performance.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
+    const phase = (await deck.getPhase('loop-a')).data?.phase ?? 0;
+    // The first half of a quarter still holds the peak of the one before it.
+    if ((phase * 4) % 1 < 0.5) continue;
+    const { leftDb, rightDb } = await masterMonitor.getLevels();
+    const quarter = out[Math.min(3, Math.floor(phase * 4))]!;
+    quarter.left = Math.max(quarter.left, leftDb);
+    quarter.right = Math.max(quarter.right, rightDb);
+  }
+  return out;
+}, seconds * 2000);
+
 export const PARTS = [['synth', 480, 0.1], ['bass', 120, 0.025]] as const;
 
 /** A new project with one described scene and the given parts, each a steady tone; quiet enough that +6 dB does not clip. */
@@ -144,7 +178,7 @@ export type Heard = { level: number; left: number; right: number; low: number; s
  * a tenth of the time (a reading of -120 while it plays is a meter with nothing new), `swing` how far the sides part.
  */
 export const heard = (page: Page, seconds = 2): Promise<Heard> => page.evaluate(async time => {
-  const { masterMonitor, deck } = (window as unknown as Studio & { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } }).electronAPI;
+  const { masterMonitor, deck } = (window as unknown as Studio & Phase).electronAPI;
   const at = (values: number[], part: number) => values.length ? [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * part)]! : -120;
   const all: number[] = [], left: number[] = [], right: number[] = [], quarters: number[][] = [[], [], [], []];
   let swing = 0;

@@ -240,9 +240,9 @@ export function makeCorePanelDataStorage(writer?: CoreEntityDataWriter): PanelDa
         panelKey: (name: string) => string;
         portedSynthHistory?: boolean;
       }> = [];
-      // S4: the document's entries plus every key the writer holds an unanswered value for (read-your-writes).
+      // S4: the document's entries plus every key the writer knows and the document does not show yet (read-your-writes).
       const keysOf = (target: DataTarget, data: Record<string, unknown>): string[] => [
-        ...new Set([...entriesOf(data, caller.pluginId), ...w.localKeys(target).filter((k) => k.startsWith(prefix))]),
+        ...new Set([...entriesOf(data, caller.pluginId), ...w.localKeys(target, doc.seq).filter((k) => k.startsWith(prefix))]),
       ];
       if (scope.kind === 'project') {
         const t: DataTarget = { kind: 'project' };

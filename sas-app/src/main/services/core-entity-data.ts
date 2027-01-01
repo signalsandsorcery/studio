@@ -67,6 +67,8 @@ export interface EntityDataWriterDeps {
 
 interface Slot {
   lastEdit?: number;
+  /** Where in the project's history the core put the latest answered value. */
+  answeredAt?: number;
   failed?: boolean;
   target: DataTarget;
   key: string;
@@ -199,11 +201,14 @@ export class CoreEntityDataWriter {
     return this.localValue(target, key);
   }
 
-  /** S4: every key the writer holds an unanswered value for, on one target. */
-  localKeys(target: DataTarget): string[] {
+  /**
+   * Every key of one target that a document at `seq` may not show yet: its value is not answered, or was answered after
+   * that. The document follows the core's answer by a moment, and a panel that reads in it is to find what it wrote.
+   */
+  localKeys(target: DataTarget, seq: number): string[] {
     const prefix = `${targetKey(target)}\u0000`;
     const out: string[] = [];
-    for (const [id, s] of this.slots) if (id.startsWith(prefix) && (s.hasWaiting || s.inFlight)) out.push(s.key);
+    for (const [id, s] of this.slots) if (id.startsWith(prefix) && (s.hasWaiting || s.inFlight || (s.answeredAt ?? 0) > seq)) out.push(s.key);
     return out;
   }
 
@@ -321,6 +326,7 @@ export class CoreEntityDataWriter {
         );
       });
       if (r.ok) {
+        if (r.data.seq !== null) slot.answeredAt = r.data.seq;
         if (stepName !== undefined && slot.undo && r.data.seq !== null) nameCoreStep(r.data.seq, stepName);
         return { ok: true, ref: r.data.ref };
       }

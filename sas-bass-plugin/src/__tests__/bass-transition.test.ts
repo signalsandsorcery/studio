@@ -138,7 +138,8 @@ describe('expandSubject', () => {
 describe('writeGroupMetas', () => {
   it('writes one bassVoice meta per copy sharing the NEW anchor groupId, partition/label round-tripped', async () => {
     const state = makeState();
-    const adapter = createBassTransitionGroupAdapter(mockHost(state));
+    const host = mockHost(state);
+    const adapter = createBassTransitionGroupAdapter(host);
     const members = await adapter.expandSubject(SCENE, 'g1-v0');
 
     await adapter.writeGroupMetas(
@@ -148,6 +149,7 @@ describe('writeGroupMetas', () => {
         { newDbId: 'copy-b', member: members[1] },
       ],
       'copy-a',
+      host,
     );
 
     expect(state.written).toEqual([

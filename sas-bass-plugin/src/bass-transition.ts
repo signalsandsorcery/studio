@@ -117,6 +117,7 @@ export function createBassTransitionGroupAdapter(host: PluginHost): PanelTransit
       transitionSceneId: string,
       copies: Array<{ newDbId: string; member: VerbatimFadeMember }>,
       newAnchorDbId: string,
+      writer: PluginHost,
     ): Promise<void> {
       for (const { newDbId, member } of copies) {
         const src = member.familyMeta as BassVoiceMeta | undefined;
@@ -126,7 +127,7 @@ export function createBassTransitionGroupAdapter(host: PluginHost): PanelTransit
           partition: src?.partition ?? 'single',
           label: src?.label ?? member.memberLabel ?? '',
         };
-        await host.setSceneData(transitionSceneId, `track:${newDbId}:${BASS_VOICE_META_KEY}`, meta);
+        await writer.setSceneData(transitionSceneId, `track:${newDbId}:${BASS_VOICE_META_KEY}`, meta);
       }
     },
 

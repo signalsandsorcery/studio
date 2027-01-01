@@ -240,10 +240,11 @@ export function TransitionDesigner({
       const exSet = new Set(excludeRef.current ?? []);
       const originIds = origin.filter((t) => !exSet.has(t.dbId)).map((t) => t.dbId);
       const targetIds = target.filter((t) => !exSet.has(t.dbId)).map((t) => t.dbId);
-      const [po, pt] = padPair(
+      const { originOrder, targetOrder } = normalizeSlots(
         reconcileSlots(draft?.originOrder, originIds),
         reconcileSlots(draft?.targetOrder, targetIds),
       );
+      const [po, pt] = padPair(originOrder, targetOrder);
       setOriginSlots(po);
       setTargetSlots(pt);
       setRowEffects(draft?.rowEffects ?? {});
@@ -268,10 +269,12 @@ export function TransitionDesigner({
   // crossfade/fade (excludeSourceDbIds grew) and append any newly-added tracks.
   useEffect(() => {
     if (load.status !== 'ready') return;
-    const [po, pt] = padPair(
+    // A row that is made leaves nothing behind, not even an empty line.
+    const { originOrder, targetOrder } = normalizeSlots(
       reconcileSlots(originSlotsRef.current, originPool.map((t) => t.dbId)),
       reconcileSlots(targetSlotsRef.current, targetPool.map((t) => t.dbId)),
     );
+    const [po, pt] = padPair(originOrder, targetOrder);
     if (!slotsEqual(po, originSlotsRef.current)) setOriginSlots(po);
     if (!slotsEqual(pt, targetSlotsRef.current)) setTargetSlots(pt);
   }, [originPool, targetPool, load.status]);

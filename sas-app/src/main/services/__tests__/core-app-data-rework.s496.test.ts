@@ -317,6 +317,19 @@ describe('S2: the close flush', () => {
 });
 
 describe('S4: read-your-writes in getAll and during retries', () => {
+  it('getAll includes a key that is answered, while the document held does not show it yet', async () => {
+    const { w } = writer();
+    const storage = makeCorePanelDataStorage(w);
+    const caller = { pluginId: '@p/a', actor: 'plugin:@p/a' };
+    const scope = { kind: 'scene' as const, sceneId: IDS.verse };
+    await peekCoreDocumentStore()!.whenAtLeast(0);
+    const store = peekCoreDocumentStore()!;
+    jest.spyOn(store, 'getDocument').mockReturnValue(store.getDocument());
+    await storage.set(caller, scope, 'answered', 'kept');
+    await w.drain();
+    expect(await storage.getAll(caller, scope)).toEqual({ answered: 'kept' });
+  });
+
   it('getAll includes a key set moments ago (still in the writer), and a value sleeping in a busy retry', async () => {
     jest.useFakeTimers();
     const { w } = writer();

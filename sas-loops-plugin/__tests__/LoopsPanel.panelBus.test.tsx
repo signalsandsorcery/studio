@@ -48,6 +48,7 @@ let mockAnySolo = false;
 let mockRow: { drawerOpen: boolean; onToggleFxDrawer: () => void } | null = null;
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: (props: typeof mockRow) => {
     mockRow = props;
     return <div data-testid="track-row" />;

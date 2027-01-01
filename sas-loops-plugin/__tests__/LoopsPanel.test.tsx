@@ -17,6 +17,7 @@ import type { PluginHost, PluginTrackHandle, PluginSampleInfo } from '@signalsan
 
 // Mock the SDK package used by LoopsPanel — only the runtime exports.
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
+  LoadOrder: class { begin = (): object => ({ overtaken: () => false, shows: () => undefined }); },
   TrackRow: () => <div data-testid="track-row" />,
   ImportTrackModal: () => null,
   TransitionDesigner: () => <div data-testid="transition-designer" />,
