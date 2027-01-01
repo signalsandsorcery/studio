@@ -142,33 +142,32 @@ pub struct TrimPlan {
 
 /// Plan a bar-aligned trim of `buf` to `bars` bars of `meter` beats at `bpm`.
 ///
-/// Downbeat: the onset detector of `onset` (spectral flux, [`tempo::OnsetEnvelope`] +
-/// [`onset::pick_peaks`]) lists the attacks; the downbeat is the FIRST attack whose strength is
-/// at least half the strongest one, so a faint lead-in noise does not start the cut. The attack
-/// sample is the detector's attack estimate (3/4 into the peak frame, see
-/// [`onset::attack_sample`]), rounded to a sample. A sound that stops dead (a hum cut off at
-/// the file's end) is an onset for the detector too, but not an attack: see [`starts_sound`].
+/// Downbeat: the detector of `onset` ([`onset::Onsets`]) lists the attacks; the downbeat is the FIRST
+/// attack whose strength is at least half the strongest one, so a faint lead-in noise does not start the
+/// cut. A sound that stops dead in the middle of the file is an onset for the detector too, but not an
+/// attack: see [`starts_sound`].
 /// With no attack, the downbeat is frame 0. The cut then starts there and lasts exactly `bars * meter` beats at the
 /// REQUESTED bpm (the app tiles the chunk on its own grid); if the input ends first the cut is
 /// padded with silence, so the length is always exact. `detected_bpm` is the `analyze` tempo
 /// estimate, reported for the app's cue logic, not used for the cut.
 pub fn plan_trim(buf: &Buffer, bpm: f64, bars: u32, meter: u32) -> TrimPlan {
     let mut env = tempo::OnsetEnvelope::new(buf.sample_rate);
+    let mut onsets = onset::Onsets::new(buf.sample_rate);
     for f in buf.data.chunks_exact(buf.channels) {
         env.push(audio::mono_of(f));
+        onsets.push(audio::mono_of(f));
     }
-    let (hop, frame_len) = (env.hop(), env.frame_len());
     let (env, frame_rate) = env.finish();
     let duration = buf.frames() as f64 / f64::from(buf.sample_rate);
     let detected_bpm = tempo::estimate_bpm(&env, frame_rate, duration);
     let beats = bars * meter;
     let spb = samples_per_beat(bpm, buf.sample_rate);
-    let attacks: Vec<(usize, f64)> = onset::pick_peaks(&env, frame_rate)
+    let attacks: Vec<(usize, f64)> = onsets
+        .finish()
         .iter()
         .map(|o| {
-            let attack = onset::attack_sample(o.frame, hop, frame_len);
-            let at = (attack.round() as usize).min(buf.frames().saturating_sub(1));
-            (at, o.strength)
+            let at = (o.frame as usize).min(buf.frames().saturating_sub(1));
+            (at, f64::from(o.strength))
         })
         .filter(|(at, _)| starts_sound(buf, *at, spb.round() as usize))
         .collect();
