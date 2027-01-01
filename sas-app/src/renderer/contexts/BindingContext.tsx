@@ -44,6 +44,8 @@ export interface BoundProjectInfo {
   pluginHost?: { severity: 'error' | 'warning' | 'info'; title: string; message: string; restartHelps: boolean } | null;
   /** S-527: the project menu's "Empty set-aside edits…" for a core project (null/absent: not offered). */
   emptyTrash?: { available: boolean; text: string } | null;
+  /** Edits an open set aside are in the project's trash: the project menu offers to bring them back. */
+  setAside?: boolean;
 }
 
 /**
@@ -132,6 +134,7 @@ export function sameBoundProject(a: BoundProjectInfo | null, b: BoundProjectInfo
     (a.playback?.message ?? null) === (b.playback?.message ?? null) &&
     (a.pluginHost?.message ?? null) === (b.pluginHost?.message ?? null) &&
     (a.pluginHost?.restartHelps ?? null) === (b.pluginHost?.restartHelps ?? null) &&
+    (a.setAside ?? false) === (b.setAside ?? false) &&
     (a.emptyTrash?.available ?? null) === (b.emptyTrash?.available ?? null) &&
     (a.emptyTrash?.text ?? null) === (b.emptyTrash?.text ?? null)
   );
@@ -194,6 +197,7 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
                 playback: result.boundProject.playback ?? null,
                 pluginHost: result.boundProject.pluginHost ?? null,
                 emptyTrash: result.boundProject.emptyTrash ?? null,
+                setAside: Boolean(result.boundProject.setAside),
               }
             : {}),
         } : null;

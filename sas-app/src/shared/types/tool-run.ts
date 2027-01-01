@@ -1,3 +1,5 @@
+import type { SetAsideList, SetAsideRestored } from './set-aside';
+
 /** What a tool answers. */
 export interface ToolAnswer<Changes = Record<string, unknown>> {
   success: boolean;
@@ -35,6 +37,8 @@ export type JobAnswer = {
  * where it reads. A tool that is not here is read with a look at each value.
  */
 export type ToolChanges = {
+  project_set_aside_list: SetAsideList;
+  project_set_aside_restore: SetAsideRestored;
   get_job_status: JobAnswer;
   /** `result`: what the job's own tool answered. */
   wait_for_job: JobAnswer & { result?: unknown; stillWaiting?: true; elapsedMs: number };

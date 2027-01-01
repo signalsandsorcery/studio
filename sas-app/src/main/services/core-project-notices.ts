@@ -38,6 +38,8 @@ import { lastPathPart } from '../../shared/path-name';
 
 export type CoreBannerSeverity = 'error' | 'warning' | 'info';
 
+/** The project menu's list of them, and its button. */
+const BRING_BACK_LABEL = '"Bring back set-aside edits..."';
 /** S-527: the project menu's action that empties a core project's trash (the core's `project.emptyTrash`). */
 export const EMPTY_TRASH_ACTION_LABEL = '"Empty set-aside edits..."';
 
@@ -92,7 +94,7 @@ function edits(n: number): string {
 /** Where the set-aside edits went: the trash file (`saved`), or nowhere (a read-only open cuts nothing). */
 function setAsideWhere(saved: unknown): string {
   return typeof saved === 'string' && saved !== ''
-    ? "They are kept in the project's trash until you empty it."
+    ? `They are kept in the project's trash until you empty it. Once the file is there again, ${BRING_BACK_LABEL} in the project menu puts them back.`
     : 'Nothing was removed from the project: put the file back and reopen it to restore them.';
 }
 
@@ -408,7 +410,7 @@ function checkpointDeferredBanner(n: CoreProjectNotice): CoreProjectBanner {
     return {
       severity: 'info',
       title: 'Set-aside edits are now final',
-      message: `The edits set aside when this project opened are now final: ${where} until you empty the trash (${EMPTY_TRASH_ACTION_LABEL} in the project menu).`,
+      message: `The edits set aside when this project opened are now final: ${where} until you empty the trash (${EMPTY_TRASH_ACTION_LABEL} in the project menu). Once the missing file is there again, ${BRING_BACK_LABEL} puts them back.`,
       sticky: false,
       details: refusalDetails(n),
     };

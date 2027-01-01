@@ -185,6 +185,8 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'user_redo',
   // S4's own (core only: hidden and refused on legacy projects)
   'project_document_read',
+  'project_set_aside_list',
+  'project_set_aside_restore',
   'project_intent_log',
   // P4a (S-871, D-679): the undo steps from intent.history
   'sas_history_list',
@@ -441,6 +443,7 @@ export const CORE_ROUTED_READS: ReadonlySet<string> = new Set([
   'deck_get_state',
   'sas_deck_snapshot',
   'project_document_read',
+  'project_set_aside_list',
   'project_intent_log',
   'sas_history_list',
   'sas_inspect_history',
@@ -543,6 +546,8 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
 /** S4's new tools: they exist for core projects only (legacy listings and executions never see them). */
 export const CORE_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'project_document_read',
+  'project_set_aside_list',
+  'project_set_aside_restore',
   'project_intent_log',
   // S-573: buttons of new-engine projects with no legacy tool of the same name (core-ui-parity-tools.ts)
   'scene_generate_contract',

@@ -6,6 +6,7 @@ import KeyboardShortcuts from '../components/KeyboardShortcuts';
 import Settings from '../components/Settings';
 import { ProjectBindingModal } from '../components/ProjectBindingModal';
 import { ProjectSelector } from '../components/ProjectSelector';
+import { SetAsideModal } from '../components/SetAsideModal';
 import { ProjectNameModal } from '../components/ProjectNameModal';
 import { AbletonExportProgressBanner } from '../components/AbletonExportProgressBanner';
 import { abletonSent } from '../utils/ableton-sent';
@@ -60,6 +61,7 @@ const WorkstationPage: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<string | undefined>(undefined);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
+  const [showSetAside, setShowSetAside] = useState(false);
   const [showProjectSelector, setShowProjectSelector] = useState(false);
   const [projectSelectorMode, setProjectSelectorMode] = useState<'switch' | 'bind'>('switch');
   const [projectNameModalMode, setProjectNameModalMode] = useState<'create' | 'rename' | null>(null);
@@ -485,6 +487,8 @@ const WorkstationPage: React.FC = () => {
     }
   };
 
+  const closeSetAside = useCallback((): void => setShowSetAside(false), []);
+
   // a core project's "Empty set-aside edits…": main asks the confirm (naming files and bytes) and
   // empties the trash only on a yes; every refusal comes back in words.
   const handleEmptyCoreTrash = async (): Promise<void> => {
@@ -625,6 +629,7 @@ const WorkstationPage: React.FC = () => {
           </div>
         </div>
       )}
+      {showSetAside && boundProject?.kind === 'core' && <SetAsideModal key={boundProject.projectId} onClose={closeSetAside} />}
       <ProjectNameModal
         isOpen={projectNameModalMode !== null}
         mode={projectNameModalMode ?? 'create'}
@@ -832,6 +837,16 @@ const WorkstationPage: React.FC = () => {
                       title="The whole project, its sounds included, as one file to keep or send"
                     >
                       Export as One File...
+                    </button>
+                  )}
+                  {boundProject?.kind === 'core' && boundProject.setAside && (
+                    <button
+                      onClick={(): void => { setShowProjectMenu(false); setShowSetAside(true); }}
+                      data-testid="project-menu-set-aside"
+                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                      title="Edits that were set aside because a file was missing: see them, and bring them back"
+                    >
+                      Bring back set-aside edits...
                     </button>
                   )}
                   {/* core projects only, and only when something is set aside or the trash is large. */}

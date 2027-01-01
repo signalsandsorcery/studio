@@ -288,6 +288,12 @@ export type UndoAppliedEvent = BaseDomainEvent<
   { direction: 'undo' | 'redo'; label?: string }
 >;
 
+/** Edits that an open had set aside were brought back, in one step. Emitted by project_set_aside_restore. */
+export type ProjectEditsRestoredEvent = BaseDomainEvent<
+  'project:edits-restored',
+  { edits: number }
+>;
+
 /**
  * A track was routed to a different audio output device (dual-deck / DJ
  * routing). `trackId` is the engine track id. Emitted by track_set_output.
@@ -824,6 +830,7 @@ export type DomainEvent =
   | ProjectDeletedEvent
   | ProjectSavedEvent
   | ProjectExportedEvent
+  | ProjectEditsRestoredEvent
   | ProjectClosedEvent
   | CoreDocumentChangedEvent
   | AudioRoutingAppliedEvent

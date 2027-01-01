@@ -1529,7 +1529,7 @@ describe('S-516: the open\'s N-c notices, the deck copies kept as scenes, and th
     expect(r.success).toBe(true);
     expect(h.toasts.map((t) => t.title)).toEqual(['Audio file missing', 'Deck copy kept as a scene']);
     expect(h.toasts[0].message).toBe(
-      "An audio file this project uses is missing on disk (Kick Loop.wav), so 2 edits that use it were set aside. They are kept in the project's trash until you empty it."
+      "An audio file this project uses is missing on disk (Kick Loop.wav), so 2 edits that use it were set aside. They are kept in the project's trash until you empty it. Once the file is there again, \"Bring back set-aside edits...\" in the project menu puts them back."
     );
     expect(h.toasts[1].message).toBe('"Verse (deck)" was kept as a scene because an arrangement uses it.');
     const cur = getCurrentCoreProject();

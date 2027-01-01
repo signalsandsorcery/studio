@@ -79,6 +79,9 @@ export const CORE_APP_DATA_WIRE_METHODS: ReadonlySet<string> = new Set([
   'project.resolveIdentity',
   // S-527: the trash's only remover, on the user's confirm (D-400).
   'project.emptyTrash',
+  // What an open set aside, listed and brought back; the files of what comes back are hashed first.
+  'project.setAside.list',
+  'project.setAside.restore',
   // S-655: D27/D30 content-addressed values; a large base64 field of an entity data value is its own blob
   // (core-data-blobs.ts), named by a `data/<sha>.json` ref inside the value.
   'data.put',
@@ -457,7 +460,7 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
     if (!CORE_APP_DATA_WIRE_METHODS.has(method)) {
       return { ok: false, errorCode: 'INVALID_PARAMS', error: `${method} is not a core app-data method` };
     }
-    const timeout = method === 'project.resolveIdentity' || method === 'project.emptyTrash' ? PROJECT_IO_TIMEOUT_MS : CORE_INTENT_TIMEOUT_MS;
+    const timeout = method.startsWith('project.') ? PROJECT_IO_TIMEOUT_MS : CORE_INTENT_TIMEOUT_MS;
     return this.callMethod<unknown>(method, params, 0, timeout);
   }
 

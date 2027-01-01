@@ -55,6 +55,7 @@ import { CORE_SONG_TRANSITION_TOOL_HANDLERS } from './core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from './core-transport-handlers';
 import { CORE_EDITOR_TOOL_HANDLERS } from './core-editor-handlers';
 import { CORE_API_GAP_TOOL_HANDLERS } from './core-api-gap-handlers';
+import { CORE_SET_ASIDE_TOOL_HANDLERS } from './core-set-aside-handlers';
 import { CORE_SAMPLE_TOOL_HANDLERS } from './core-sample-handlers';
 import { CORE_CLIP_EDIT_TOOL_HANDLERS } from './core-clip-edit-handlers';
 import { CORE_ANIMATE_TOOL_HANDLERS } from './core-animate-handlers';
@@ -1269,6 +1270,7 @@ export const CORE_TOOL_HANDLERS: Readonly<Record<string, CoreToolHandler>> = {
   ...CORE_PANEL_GROUP_TOOL_HANDLERS,
   // S-572 (D-475): Save / Save As, a track's effects, a panel bus's effects (core-api-gap-handlers.ts)
   ...CORE_API_GAP_TOOL_HANDLERS,
+  ...CORE_SET_ASIDE_TOOL_HANDLERS,
   // S-573 (D-475): the contract submit, a panel's add-track, the kit picker, scene_add_track, the bus strip
   ...CORE_UI_PARITY_TOOL_HANDLERS,
   // S-649: scene_duplicate (scene.duplicate, last in its deck) and scene_move_track (one track.move)

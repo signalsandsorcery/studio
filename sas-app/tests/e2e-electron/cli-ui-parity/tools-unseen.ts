@@ -106,6 +106,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'create_project', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine', 'project_export',
     'project_save', 'project_switch', 'project_verify_backup', 'sas_project_notes_write',
   ]],
+  ['set-aside-edits', 'a sound that was missing is there again: what needs it is brought back from the project menu, and one Undo takes it out', [
+    'project_set_aside_restore',
+  ]],
   ['library-tools', 'a folder of ${kind} becomes a library by tools, a track plays from it, and it is backed up, removed and brought back', [
     'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample', 'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'user_sample_backup', 'user_sample_import', 'user_sample_purge_removed', 'user_sample_put_back', 'user_sample_remove', 'user_sample_restore', 'user_sample_scan',
   ]],

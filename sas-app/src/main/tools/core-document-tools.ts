@@ -60,4 +60,43 @@ OUTPUTS: success → { changes: { entries: [{ seq, actor, command, group, at, sc
   },
 };
 
-export const coreDocumentTools: ToolDefinition[] = [project_document_read, project_intent_log];
+export const project_set_aside_list: ToolDefinition = {
+  name: 'project_set_aside_list',
+  readOnly: true,
+  deferLoading: true,
+  cli: { command: 'project set-aside', examples: ['sas run project_set_aside_list'] },
+  description: `List the edits that were set aside when the open project was opened because a file they need was missing, and say which of them can come back now. Nothing changes.
+
+WHEN TO USE: "some edits were set aside, where are they?", "can I get my lost recording back?", and always before project_set_aside_restore.
+INPUTS: none.
+OUTPUTS: success → { changes: { sets: [{ saved, edits: [{ seq, at, what, canRestore, why?, reason?, needs }], forgotten }], unread, writable, restorable } }. reason says why an edit stays aside. needs: the edits of the same set that must come back with it. A missing sound comes back when the user imports the same file again. Edits of the arrangement are not listed.`,
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  async handler(): Promise<OperationResult> {
+    return onlyOnCore('project_set_aside_list');
+  },
+};
+
+export const project_set_aside_restore: ToolDefinition = {
+  name: 'project_set_aside_restore',
+  deferLoading: true,
+  emits: ['project:edits-restored'],
+  cli: { command: 'project bring-back', examples: ['sas run project_set_aside_restore'] },
+  description: `Bring back edits that were set aside when the project was opened. They are made again as one new step, which one Undo takes out again. Newer work on the same thing always stays as it is.
+
+WHEN TO USE: The user asks for the set-aside edits back. Call project_set_aside_list first and tell them what can come back.
+INPUTS: saved (optional) and seqs (optional): one set of the list and the edits in it. Without them every edit that can come back does, one step for each set.
+OUTPUTS: success → { changes: { restored: [seq], kept: [{ seq, why, reason }] } }. kept: what stays aside, and why.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      saved: { type: 'string', description: 'The set, as project_set_aside_list names it. Needed with seqs.' },
+      seqs: { type: 'array', items: { type: 'number' }, description: 'The edits of that set (their seq). Omit for all that can come back.' },
+    },
+    required: [],
+  },
+  async handler(): Promise<OperationResult> {
+    return onlyOnCore('project_set_aside_restore');
+  },
+};
+
+export const coreDocumentTools: ToolDefinition[] = [project_document_read, project_intent_log, project_set_aside_list, project_set_aside_restore];
