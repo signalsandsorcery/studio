@@ -70,11 +70,18 @@ test.describe('The open arranger in a disposable desktop profile', () => {
     await panel(page, SYNTH, song.scenes.A!, 'setTrackInstrumentSampler', song.tracks.A!, { name: 'softer', zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
     expect(edited[0]! - (await heard('a softer sound'))[0]!, 'a quarter of the level').toBeCloseTo(12, 0);
 
-    // A dragged note: many writes, one change of files at the end.
+    // A dragged note: many writes, one change of files at the end. A write that took as long as Studio waits for the next one may bring one more.
     await page.evaluate(() => { (window as unknown as { changes: number }).changes = 0; });
-    for (let startBeat = 0; startBeat < 20; startBeat++) await notes(page, song, [{ startBeat: startBeat % 8, velocity: 100 }]);
+    let pauses = 0;
+    for (let startBeat = 0; startBeat < 20; startBeat++) {
+      const begun = performance.now();
+      await notes(page, song, [{ startBeat: startBeat % 8, velocity: 100 }]);
+      if (startBeat > 0 && performance.now() - begun > 250) pauses++;
+    }
     expect(sounds(await heard('a dragged note')), 'where it was let go').toBe('---x----');
-    expect(await page.evaluate(() => (window as unknown as { changes: number }).changes)).toBe(1);
+    const changes = await page.evaluate(() => (window as unknown as { changes: number }).changes);
+    expect(changes).toBeGreaterThanOrEqual(1);
+    expect(changes, `after ${pauses} long writes`).toBeLessThanOrEqual(1 + pauses);
 
     await tool(page, 'scene_set_bars', { sceneId: song.scenes.A!, barLength: 1 });
     expect(sounds(await heard('one bar')), 'the shorter scene comes round twice in its section').toBe('---x---x');

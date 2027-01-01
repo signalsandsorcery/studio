@@ -26,6 +26,9 @@ const bodyOf = async (message: IncomingMessage): Promise<Buffer> => {
 };
 const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined> => Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)]));
 
+/** Reads as a token of the account, for a day. */
+const signedIn = `x.${Buffer.from(JSON.stringify({ sub: 'ann', exp: Math.floor(Date.now() / 1000) + 86_400 })).toString('base64url')}.y`;
+
 /** Starts it, signs the app in, and sends there whatever the app asks of the world outside this computer. */
 export async function accountService(app: ElectronApplication): Promise<AccountService> {
   let once: { status: number; json: object } | undefined, held: Promise<void> | undefined;
@@ -41,7 +44,9 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
   const answer = async (message: IncomingMessage): Promise<{ status: number; json: object }> => {
     const { pathname } = new URL(message.url!, 'http://service');
     const body = await bodyOf(message), headers = plain(message.headers);
-    if (pathname === '/v1/me') return { status: 200, json: { email: 'ann of the band' } };
+    if (pathname === '/v1/me') return { status: 200, json: { id: 'ann', clerk_user_id: 'ann', email: 'ann of the band', plan: 'free', status: 'active' } };
+    // What the browser comes back with is changed for this once.
+    if (pathname === '/oauth/token') return { status: 200, json: { id_token: signedIn } };
     if (pathname === '/v1/lyria/transitions') {
       await held;
       if (once) { const mine = once; once = undefined; return mine; }

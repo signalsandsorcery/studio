@@ -13,6 +13,7 @@ import React from 'react';
 import { useBinding, BindingState, BoundProjectInfo } from '../contexts/BindingContext';
 import { ProjectSelector } from './ProjectSelector';
 import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 /**
  * Modal mode based on binding state
@@ -153,9 +154,12 @@ export function ProjectBindingModal({
       return null;
   }
 
+  // The window has no frame on Windows and Linux: its own buttons, and signing in, stay in reach above the list.
+  const underTitleBar = isBrowserShimActive(window.electronAPI) ? '' : ' !top-10';
+
   return (
     // S-609: ui_view_state lists this test id in `modals` (the Project Selector / engine-down step).
-    <div className="binding-modal-overlay" data-testid="project-binding-modal" data-mode={mode} role="dialog" aria-modal="true" aria-label={mode === 'select' ? 'Select a project' : 'Audio engine not connected'}>
+    <div className={`binding-modal-overlay${underTitleBar}`} data-testid="project-binding-modal" data-mode={mode} role="dialog" aria-modal="true" aria-label={mode === 'select' ? 'Select a project' : 'Audio engine not connected'}>
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
