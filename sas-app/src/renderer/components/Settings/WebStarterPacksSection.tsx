@@ -31,20 +31,22 @@ function describePack(pack: WebStarterPackSummary): string {
 export const WebStarterPacksSection: React.FC = () => {
   const [packs, setPacks] = useState<WebStarterPackSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Why there is no list, as opposed to an empty one. */
+  const [listError, setListError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
-    setLoading(true);
     try {
       const res = (await window.electronAPI.invoke('web-starter-packs:list')) as {
         success?: boolean;
         packs?: WebStarterPackSummary[];
       };
       setPacks(Array.isArray(res?.packs) ? res.packs : []);
+      setListError(null);
     } catch (err) {
-      setError(plainError(err, 'The starter packs could not be listed. Try again.'));
+      setListError(plainError(err, 'The starter packs could not be listed. Try again.'));
     } finally {
       setLoading(false);
     }
@@ -53,6 +55,11 @@ export const WebStarterPacksSection: React.FC = () => {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const askAgain = (): void => {
+    setLoading(true);
+    void reload();
+  };
 
   const handleDownload = useCallback(
     async (pack: WebStarterPackSummary): Promise<void> => {
@@ -99,11 +106,11 @@ export const WebStarterPacksSection: React.FC = () => {
 
   return (
     <div className="p-3.5 bg-sas-panel border border-sas-border/90 rounded-md" data-testid="web-starter-packs-section">
-      <div className="flex items-center justify-between gap-2 mb-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
         <p className="text-xs font-semibold text-sas-text uppercase tracking-wider">Starter Packs</p>
         {packs.length > 0 && (
           <span className="text-[10px] font-mono text-sas-brass">
-            {packs.filter((p) => p.installed).length}/{packs.length} cached
+            {packs.filter((p) => p.installed).length}/{packs.length} installed
           </span>
         )}
       </div>
@@ -114,6 +121,18 @@ export const WebStarterPacksSection: React.FC = () => {
         <div className="py-3 flex items-center gap-2 text-xs text-sas-muted">
           <ArcaneSpinner size="xs" />
           <span>Loading…</span>
+        </div>
+      ) : packs.length === 0 && listError ? (
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 text-xs">
+          <p className="min-w-[9rem] flex-1 text-sas-danger" role="alert" data-testid="web-starter-packs-list-error">{listError}</p>
+          <button
+            type="button"
+            onClick={askAgain}
+            data-testid="web-starter-packs-retry"
+            className="shrink-0 min-h-[36px] sm:min-h-0 px-2.5 py-1 text-[11px] font-mono font-medium rounded border border-sas-accent/70 bg-sas-accent/10 text-sas-accent hover:bg-sas-accent hover:text-sas-bg transition-colors"
+          >
+            Try again
+          </button>
         </div>
       ) : packs.length === 0 ? (
         <p className="text-xs text-sas-muted" data-testid="web-starter-packs-empty">
@@ -126,14 +145,14 @@ export const WebStarterPacksSection: React.FC = () => {
             return (
               <div
                 key={pack.packId}
-                className={`flex items-center justify-between gap-3 p-2.5 rounded border text-xs transition-colors ${
+                className={`flex flex-wrap items-center justify-end gap-x-3 gap-y-2 p-2.5 rounded border text-xs transition-colors ${
                   pack.installed
                     ? 'bg-sas-accent/5 border-sas-accent/35'
                     : 'bg-sas-bg/65 border-sas-border/80 hover:border-sas-border'
                 }`}
                 data-testid={`web-starter-pack-${pack.packId}`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[9rem] flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-medium text-sas-text">{pack.displayName}</span>
                     {pack.installed && (
@@ -178,12 +197,12 @@ export const WebStarterPacksSection: React.FC = () => {
         </div>
       )}
       {status && (
-        <p className="text-[11px] font-mono text-sas-accent mt-2" data-testid="web-starter-packs-status">
+        <p className="text-[11px] font-mono text-sas-accent mt-2" role="status" data-testid="web-starter-packs-status">
           ✦ {status}
         </p>
       )}
       {error && (
-        <p className="text-[11px] text-sas-danger mt-2" data-testid="web-starter-packs-error">
+        <p className="text-[11px] text-sas-danger mt-2" role="alert" data-testid="web-starter-packs-error">
           {error}
         </p>
       )}

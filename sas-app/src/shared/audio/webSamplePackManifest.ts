@@ -256,6 +256,8 @@ export const DEFAULT_WEB_PACKS_INDEX_URL = `${PACK_BASE_URL.replace(/\/+$/, '')}
 export interface FetchWebSamplePackIndexOptions {
   fetcher?: (url: string) => Promise<Response>;
   maxBytes?: number;
+  /** Called when no list came: no connection, a server in trouble, or an answer that is no list. Not for a 404: that server has none. */
+  onNoAnswer?: () => void;
 }
 
 /**
@@ -281,10 +283,12 @@ export async function fetchWebSamplePackIndex(
   try {
     res = await doFetch(url);
   } catch {
+    options?.onNoAnswer?.();
     return [];
   }
 
   if (!res || !res.ok || typeof res.json !== 'function') {
+    if (res?.status !== 404) options?.onNoAnswer?.();
     return [];
   }
 
@@ -292,6 +296,7 @@ export async function fetchWebSamplePackIndex(
   try {
     parsed = await res.json();
   } catch {
+    options?.onNoAnswer?.();
     return [];
   }
 
@@ -302,6 +307,7 @@ export async function fetchWebSamplePackIndex(
       : null;
 
   if (!candidates) {
+    options?.onNoAnswer?.();
     return [];
   }
 

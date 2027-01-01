@@ -95,5 +95,29 @@ describe('WebStarterPacksSection', () => {
     invokeMock.mockResolvedValueOnce({ success: true, packs: [] });
     render(<WebStarterPacksSection />);
     expect(await screen.findByTestId('web-starter-packs-empty')).toBeTruthy();
+    expect(screen.queryByTestId('web-starter-packs-retry')).toBeNull();
+  });
+
+  it('says that the list did not arrive, not that there is none, and asks again on a press', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('The list of starter packs did not arrive. Check your connection and try again.'));
+    render(<WebStarterPacksSection />);
+    expect((await screen.findByRole('alert')).textContent).toBe('The list of starter packs did not arrive. Check your connection and try again.');
+    expect(screen.queryByTestId('web-starter-packs-empty')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Starter Drums')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the list in its place while it is read again after a download', async () => {
+    render(<WebStarterPacksSection />);
+    const row = await screen.findByTestId('web-starter-pack-starter-loops');
+    let answer = (_: unknown): void => undefined;
+    invokeMock.mockImplementationOnce(async () => ({ success: true })).mockImplementationOnce(() => new Promise((done) => { answer = done; }));
+    fireEvent.click(screen.getByTestId('web-starter-pack-download-starter-loops'));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(3));
+    expect(screen.getByTestId('web-starter-pack-starter-loops')).toBe(row);
+    answer({ success: true, packs: makePacks(new Set(['starter-loops'])) });
+    expect(await screen.findByTestId('web-starter-pack-remove-starter-loops')).toBeTruthy();
   });
 });

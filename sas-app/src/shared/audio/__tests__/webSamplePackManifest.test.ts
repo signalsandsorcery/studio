@@ -127,6 +127,22 @@ describe('webSamplePackManifest GCS alignment', () => {
       expect(await fetchWebSamplePackIndex(undefined, { fetcher: fetcherBadJson })).toEqual([]);
     });
 
+    it('tells a list that did not come from a server that has none', async () => {
+      const json = (body: unknown, ok = true, status = 200) => async () => mockJsonResponse(body, ok, status);
+      const html = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('<'); } }) as unknown as Response;
+      const silent = async (fetcher: (url: string) => Promise<Response>): Promise<boolean> => {
+        const onNoAnswer = jest.fn();
+        expect(await fetchWebSamplePackIndex(undefined, { fetcher, onNoAnswer })).toEqual([]);
+        return onNoAnswer.mock.calls.length === 1;
+      };
+      expect(await silent(async () => { throw new Error('offline'); })).toBe(true);
+      expect(await silent(json({}, false, 503))).toBe(true);
+      expect(await silent(html)).toBe(true);
+      expect(await silent(json({ nothing: 1 }))).toBe(true);
+      expect(await silent(json({}, false, 404))).toBe(false);
+      expect(await silent(json([]))).toBe(false);
+    });
+
     it('rejects unsafe index URLs without invoking fetch', async () => {
       const fetcher = jest.fn(async () => mockJsonResponse([validDrums]));
       expect(await fetchWebSamplePackIndex('javascript:alert(1)', { fetcher })).toEqual([]);

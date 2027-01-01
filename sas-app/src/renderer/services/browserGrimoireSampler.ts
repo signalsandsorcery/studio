@@ -130,15 +130,19 @@ function registerCatalogPacks(packs: readonly WebSamplePackManifest[], registerV
 }
 
 /** Fetches starter pack metadata (`packs.json`) only; never downloads audio bundles. */
+/** The packs this server offers, or the last list that came. Throws when there is neither: no answer is not "none offered". */
 export async function refreshStarterPackCatalog(force = false): Promise<WebSamplePackManifest[]> {
   if (!force && catalog.size > 0) return starterPackCatalog();
+  let answered = true;
   const came = await fetchWebSamplePackIndex(base + 'packs.json', {
+    onNoAnswer: () => { answered = false; },
     fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
   });
   if (came.length > 0) keepList(came);
   const packs = came.length > 0 ? came : keptList();
   const registerVoices = typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined';
   registerCatalogPacks(packs, registerVoices, came.length > 0);
+  if (!answered && catalog.size === 0) throw Error('The list of starter packs did not arrive. Check your connection and try again.');
   return starterPackCatalog();
 }
 

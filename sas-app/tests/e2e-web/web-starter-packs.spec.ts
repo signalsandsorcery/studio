@@ -5,6 +5,7 @@
  * - Downloading Drums fetches ONLY the Drums bundle and marks it Installed
  * - Removing Loops removes it and clears the starter loop from getSamples()
  * - On a phone every button is big enough for a finger, and a tap downloads and removes a pack
+ * - When the list does not arrive, the page says so, and Try again brings it, on the narrowest phone too
  * - Zero console/page errors
  */
 import { createHash } from 'node:crypto';
@@ -189,5 +190,36 @@ test('web-starter-packs: on a phone, by touch @web', async ({ browser, webLabUrl
 
   await assertNoErrorBoundary(page);
   await errors.assertClean();
+  await context.close();
+});
+
+test('web-starter-packs: a list that did not arrive is asked for again @web', async ({ browser, webLabUrl }) => {
+  const context = await browser.newContext({ baseURL: webLabUrl, viewport: { width: 320, height: 640 }, hasTouch: true });
+  const page = await context.newPage();
+  await servePacks(page);
+  let down = true;
+  await page.route('**/lab/sampler/packs.json', (route) => (down ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
+  await launchStudio(page, { viewport: { width: 320, height: 640 }, e2eTestMode: true });
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Sample Library' }).click();
+  const section = page.getByTestId('web-starter-packs-section');
+  await expect(section.getByRole('alert')).toHaveText('The list of starter packs did not arrive. Check your connection and try again.');
+  await expect(page.getByTestId('web-starter-packs-empty')).toHaveCount(0);
+
+  const again = section.getByRole('button', { name: 'Try again' });
+  await again.scrollIntoViewIfNeeded();
+  const box = await again.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(36);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  down = false;
+  await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(section.getByRole('button')).toHaveCount(3);
+  await expect(section.getByRole('alert')).toHaveCount(0);
+  // The words have room: the button stands below them here.
+  const words = await section.getByText('Drum', { exact: false }).last().boundingBox();
+  expect(words!.width).toBeGreaterThanOrEqual(140);
+  expect(await section.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+
+  await assertNoErrorBoundary(page);
   await context.close();
 });
