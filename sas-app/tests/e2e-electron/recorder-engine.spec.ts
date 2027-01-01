@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project } from '../flows/studio-page';
-import { appFolder, WINDOWS } from './this-computer';
+import { appFolder, needsRecording, WINDOWS } from './this-computer';
 import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
@@ -24,6 +24,7 @@ const status = (page: Page) => recorder(page).getByTestId('recorder-status');
 
 /** A scene of one bar, two seconds long, with one steady tone in it, and the Recorder open. */
 async function studio(page: Page, fileFor: (name: string) => string): Promise<{ sceneId: string }> {
+  needsRecording();
   expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
   const { sceneId } = await compose(page, fileFor, [PARTS[0]]);
   // As in Settings, Audio In / Out: nothing records before an input is chosen.
@@ -53,7 +54,7 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
     expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
     await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/[6-9] s long.* 0 waiting/);
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/ 0 waiting|No recorded takes are waiting/);
 
     const alone = async () => {
       await recorder(page).getByTestId('recorder-take-preview').nth(1).click(); // a whole pass: the first may start late

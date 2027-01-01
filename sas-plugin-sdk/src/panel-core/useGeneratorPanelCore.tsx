@@ -43,7 +43,7 @@ import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
 import { copyTrackFxBestEffort } from './fx-copy';
-import { LoadOrder } from './scene-record';
+import { inOneEdit, LoadOrder } from './scene-record';
 import { panelClipEndSeconds, panelQuarterNotesPerBar } from './meter';
 import {
   parseTrackGroups,
@@ -238,6 +238,7 @@ export interface GeneratorPanelCore {
   deleteGroup(
     members: Array<{ engineId: string; dbId: string }>,
     cleanupKeySuffixes: string[],
+    edit?: PluginHost,
   ): Promise<void>;
 }
 
@@ -614,23 +615,38 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, adoptAndLoad]);
 
+  // Undo gives a track its sound back, but the list of the sounds it had is no part of a step: find the sound in it, so
+  // that the row names what is heard.
+  const followSounds = useCallback(async (): Promise<void> => {
+    for (const { handle: { id, dbId } } of tracksRef.current) {
+      if (soundHistory.list(id).entries.length < 2) continue;
+      const soundChanged = soundEdits.beginLoad();
+      const now = await adapter.sound.captureSoundDescriptor(id).catch(() => null);
+      if (now && !soundChanged(dbId)) soundHistory.follow(id, now.descriptor);
+    }
+  }, [adapter, soundHistory, soundEdits]);
+
   // --- Re-adopt tracks after agent/CLI tool mutations --------------------
   // Debounced 500ms so a burst of tool calls coalesces into one reload.
   useEffect(() => {
     if (typeof host.onAfterAgentMutation !== 'function') return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsub = host.onAfterAgentMutation(() => {
+    let undone = false;
+    const unsub = host.onAfterAgentMutation((change) => {
+      undone ||= change?.undone === true;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        loadTracks(true);
+        const follow = undone;
+        undone = false;
+        void loadTracks(true).then(() => (follow ? followSounds() : undefined));
       }, 500);
     });
     return () => {
       unsub?.();
       if (timer) clearTimeout(timer);
     };
-  }, [host, loadTracks]);
+  }, [host, loadTracks, followSounds]);
 
   // --- Subscribe to real-time track state changes -----------------------
   useEffect(() => {
@@ -773,67 +789,72 @@ export function useGeneratorPanelCore({
         return;
       }
       if (!host.readImportableTrackMidi) return;
-      let handle: PluginTrackHandle | null = null;
-      try {
-        handle = await host.createTrack({
-          name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
-          ...adapter.createTrackOptions(),
-        });
-        if (sel.role) {
-          try {
-            await host.setTrackRole(handle.id, sel.role);
-          } catch {
-            /* non-fatal: MIDI still ports */
-          }
-        }
-        const midi = await host.readImportableTrackMidi(sel.sourceTrackDbId);
-        const notes = midi.clips[0]?.notes ?? [];
-        if (notes.length > 0) {
-          const mc = await host.getMusicalContext();
-          await host.writeMidiClip(handle.id, {
-            startTime: 0,
-            endTime: panelClipEndSeconds(mc),
-            tempo: mc.bpm,
-            notes,
+      // One action, one Undo: the track, its notes, its sound, its effects and its mark in a group.
+      const ported = await inOneEdit(host, async (edit) => {
+        let handle: PluginTrackHandle | null = null;
+        try {
+          handle = await edit.createTrack({
+            name: nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), tracks.map((t) => t.handle.name)),
+            ...adapter.createTrackOptions(),
           });
-        }
-        // Family sound step (adapter owns non-fatality). It gets the SOURCE
-        // selector too, so a family whose instrument can host the source's
-        // patch may inherit it rather than pick a fresh one.
-        await adapter.applyPortedTrackSound(handle, sel.role, {
-          trackDbId: sel.sourceTrackDbId,
-          trackName: sel.trackName,
-        });
-        // The source's FX chain travels with the part too — external inserts
-        // rebuilt with their states. Best-effort: a third-party plugin missing
-        // from this machine warns instead of failing the port; hosts without
-        // copyTrackFxFrom (pre-2.41) no-op.
-        await copyTrackFxBestEffort(host, handle.id, sel.sourceTrackDbId);
-        // Same stamping hook as Add Track (loadTracks below resolves metas).
-        if (adapter.onTrackCreated) {
-          try {
-            await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'port', host });
-          } catch {
-            /* non-fatal — the ported track lands as a plain row */
+          if (sel.role) {
+            try {
+              await edit.setTrackRole(handle.id, sel.role);
+            } catch {
+              /* non-fatal: MIDI still ports */
+            }
           }
-        }
-        host.showToast(
-          'success',
-          `Imported to ${identity.familyKey}`,
-          notes.length ? `${sel.trackName} → ${identity.familyKey}` : `${sel.trackName} (no MIDI yet)`,
-        );
-        await loadTracks(true);
-      } catch (err: unknown) {
-        // Roll back the half-made track we created (we own it).
-        if (handle) {
-          try {
-            await host.deleteTrack(handle.id);
-          } catch {
-            /* best effort */
+          const midi = await edit.readImportableTrackMidi!(sel.sourceTrackDbId);
+          const notes = midi.clips[0]?.notes ?? [];
+          if (notes.length > 0) {
+            const mc = await edit.getMusicalContext();
+            await edit.writeMidiClip(handle.id, {
+              startTime: 0,
+              endTime: panelClipEndSeconds(mc),
+              tempo: mc.bpm,
+              notes,
+            });
           }
+          // Family sound step (adapter owns non-fatality). It gets the SOURCE
+          // selector too, so a family whose instrument can host the source's
+          // patch may inherit it rather than pick a fresh one.
+          await adapter.applyPortedTrackSound(handle, sel.role, {
+            trackDbId: sel.sourceTrackDbId,
+            trackName: sel.trackName,
+          }, edit);
+          // The source's FX chain travels with the part too — external inserts
+          // rebuilt with their states. Best-effort: a third-party plugin missing
+          // from this machine warns instead of failing the port; hosts without
+          // copyTrackFxFrom (pre-2.41) no-op.
+          await copyTrackFxBestEffort(edit, handle.id, sel.sourceTrackDbId);
+          // Same stamping hook as Add Track (loadTracks below resolves metas).
+          if (adapter.onTrackCreated) {
+            try {
+              await adapter.onTrackCreated(handle, { activeSceneId, trackDataKey, origin: 'port', host: edit });
+            } catch {
+              /* non-fatal — the ported track lands as a plain row */
+            }
+          }
+          host.showToast(
+            'success',
+            `Imported to ${identity.familyKey}`,
+            notes.length ? `${sel.trackName} → ${identity.familyKey}` : `${sel.trackName} (no MIDI yet)`,
+          );
+          return true;
+        } catch (err: unknown) {
+          // Roll back the half-made track we created (we own it).
+          if (handle) {
+            try {
+              await edit.deleteTrack(handle.id);
+            } catch {
+              /* best effort */
+            }
+          }
+          host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
+          return false;
         }
-        host.showToast('error', 'Import failed', err instanceof Error ? err.message : String(err));
-      }
+      });
+      if (ported) await loadTracks(true);
     },
     [host, adapter, identity, activeSceneId, isConnected, tracks.length, loadTracks],
   );
@@ -2076,8 +2097,8 @@ export function useGeneratorPanelCore({
     async (
       members: Array<{ engineId: string; dbId: string }>,
       cleanupKeySuffixes: string[],
+      edit: PluginHost = host.asOneUndoStep?.() ?? host, // one deletion is one Undo step
     ): Promise<void> => {
-      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       for (const { engineId } of members) generationStops.stop(engineId);
       for (const member of members) {
         try {
@@ -2085,6 +2106,7 @@ export function useGeneratorPanelCore({
         } catch {
           /* best effort */
         }
+        promptDrafts.forget(member.dbId);
         if (activeSceneId) {
           for (const suffix of cleanupKeySuffixes) {
             await edit.deleteSceneData(activeSceneId, trackDataKey(member.dbId, suffix)).catch(() => {});
@@ -2095,7 +2117,7 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.filter((t) => !gone.has(t.handle.id)));
       await loadTracks(true);
     },
-    [host, activeSceneId, loadTracks, generationStops],
+    [host, activeSceneId, loadTracks, generationStops, promptDrafts],
   );
 
   // --- Bundled per-track handlers (group render contexts + shell rows) -----

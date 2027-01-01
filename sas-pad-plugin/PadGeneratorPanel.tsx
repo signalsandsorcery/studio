@@ -33,6 +33,7 @@ import {
   promptEnterToGenerate,
   useRegenerateGuard,
   useSceneRecord,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   PAD_DURATION_MODES,
@@ -102,11 +103,12 @@ function PadVoiceGroupRow({
   // surgery failure so the stack is never left half-re-pointed with the patch
   // already gone.
   const handlePatchDelete = (member: (typeof group.members)[number]): void => {
-    void (async () => {
+    void inOneEdit(host, async (edit) => {
       try {
         if (scene) {
           await prepareVoiceRemoval({
             host,
+            edit,
             sceneId: scene,
             keyFor: ctx.services.trackDataKey,
             members: group.members.map((gm) => ({ dbId: gm.dbId, meta: gm.meta })),
@@ -123,9 +125,10 @@ function PadVoiceGroupRow({
       }
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
-        [PAD_VOICE_META_KEY, PAD_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi']
+        [PAD_VOICE_META_KEY, PAD_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi'],
+        edit,
       );
-    })();
+    });
   };
 
   const memberEngineIds = group.members.map((m) => m.track.handle.id);
@@ -272,6 +275,7 @@ function PadVoiceGroupRow({
           data-group-tool
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"
+          aria-pressed={allMuted}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
               ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
@@ -284,6 +288,7 @@ function PadVoiceGroupRow({
           data-group-tool
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySolo)}
           title="Solo group"
+          aria-pressed={anySolo}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySolo
               ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'
@@ -381,9 +386,9 @@ function createPadGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<PadV
     onTrackCreated: async (handle, ctx) => {
       await stampPadAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
-    applyPortedTrackSound: async (handle: PluginTrackHandle) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, _source, edit = host) => {
       try {
-        await host.shufflePreset(handle.id);
+        await edit.shufflePreset(handle.id);
       } catch {
         /* non-fatal */
       }

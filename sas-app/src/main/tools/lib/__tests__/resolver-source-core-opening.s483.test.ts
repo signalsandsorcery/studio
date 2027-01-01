@@ -26,3 +26,12 @@ describe('resolver gate during a core open (S-483 S-A)', () => {
     }
   });
 });
+
+describe('a tool that only reads the open document', () => {
+  it.each(['ableton_export_scene', 'ableton_export_project'])('%s is not refused on a project of the engine', (action) => {
+    setCurrentCoreProject({ id: 'core:x', uuid: 'x', name: 'X' } as never);
+    expect(coreResolverRefusal(action)).toBeNull();
+    expect(coreBoundProjectFor(action)).not.toMatchObject({ errorResult: { error: 'unsupported_in_core_project' } });
+    expect(coreBoundProjectFor('another_tool')).toMatchObject({ errorResult: { error: 'unsupported_in_core_project' } });
+  });
+});

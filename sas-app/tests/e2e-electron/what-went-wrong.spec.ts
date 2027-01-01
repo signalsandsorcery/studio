@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { engine } from './engine-call';
 import { isolated } from './isolated-profile';
+import { setClosed } from './this-computer';
 import { compose, PARTS, tool } from './tones';
 
 /** What Desktop says when something goes wrong: in words that tell what happened and what to do, without a code. */
@@ -18,7 +19,7 @@ test.describe('What goes wrong is said in words, in a disposable desktop profile
   test('a scene that cannot be written to the chosen folder', async ({ page, electronApp }, info) => {
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const folder = info.outputPath('closed');
-    mkdirSync(folder); chmodSync(folder, 0o555);
+    mkdirSync(folder); setClosed(folder, true);
     await electronApp.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog;
     }, join(folder, 'Mix.wav'));
@@ -30,7 +31,7 @@ test.describe('What goes wrong is said in words, in a disposable desktop profile
       await expect(words).toContainText(/folder/i, { timeout: 30_000 });
       expect(await words.textContent()).not.toMatch(CODE);
       expect(readdirSync(folder)).toEqual([]);
-    } finally { chmodSync(folder, 0o755); }
+    } finally { setClosed(folder, false); }
   });
 
   test('changes a plug-in lost in a crash are told once, by its name and its track\'s', async ({ page, electronApp }, info) => {

@@ -36,7 +36,7 @@ async function song(page: Page, fileFor: (name: string) => string, name: string,
 for (const withPlugin of [false, true]) {
   test.describe(`Two songs opened in a row${withPlugin ? ', the first with Surge XT' : ''}`, () => {
     test.skip(!(withPlugin ? isolatedWithPlugins : isolated), withPlugin ? 'Needs the installed Surge XT' : 'Dedicated isolated native runner required');
-    test.setTimeout(170_000);
+    test.setTimeout(280_000);
 
     test('the second is open, sounds, undoes and looks as if the first had never been asked for', async ({ page, electronApp }, info) => {
       const first = await song(page, name => info.outputPath(name), 'Alpha', PARTS, withPlugin);

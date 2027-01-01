@@ -149,4 +149,42 @@ describe('a song that is published', () => {
     expect(glyphsLost('%E0%A4%A')).toEqual(['all: the header cannot be read']);
     expect(() => sent(song(provenance), { 'x-song-glyphs': encodeURIComponent('[{}]') })).toThrow('not its Glyphs');
   });
+  it('accepts Runepact 1.x playable archives and refuses unknown required extensions or hash mismatches', () => {
+    const v1Archive = (overrideManifest: Record<string, unknown> = {}, audioBody = 'flac-bytes'): Buffer => {
+      const digest = sha256(audioBody);
+      const manifest = {
+        protocolVersion: '1.1.0',
+        workId: 'open-work',
+        entryNode: 'verse',
+        extensionsUsed: ['vendor.future.visuals.v1'],
+        nodes: [
+          {
+            id: 'verse',
+            milliBpm: 120000,
+            lengthTicks: 3840,
+            realizations: [
+              {
+                kind: 'baked-audio',
+                busLayout: 'stereo-master',
+                sampleRateHz: 48000,
+                assets: [{ assetId: 'clip-verse', uri: 'audio/verse.flac', codec: 'flac', firstSample: 0, frameCount: 48000, sha256: digest, chunkSha256: [digest] }],
+              },
+            ],
+          },
+        ],
+        edges: [],
+        ...overrideManifest,
+      };
+      return Buffer.concat([['manifest.json', JSON.stringify(manifest)], ['audio/verse.flac', audioBody], ['aux/extra.bin', 'ignored']].map(([name, text]) => {
+        const head = Buffer.alloc(30);
+        head.writeUInt32LE(0x04034b50, 0); head.writeUInt32LE(Buffer.byteLength(text!), 18); head.writeUInt32LE(Buffer.byteLength(text!), 22); head.writeUInt16LE(name!.length, 26);
+        return Buffer.concat([head, Buffer.from(name! + text!)]);
+      }).concat(Buffer.alloc(22)));
+    };
+    expect(sent(v1Archive())).toBe('taken');
+    expect(sent(v1Archive({ extensionsRequired: ['future.neural.v2'] }))).toBe('422 UNSUPPORTED_REQUIRED_EXTENSION');
+    expect(sent(v1Archive({ protocolVersion: '2.0.0' }))).toBe('422 UNSUPPORTED_PROTOCOL_VERSION');
+    expect(sent(v1Archive({ nodes: [{ id: 'verse', realizations: [{ kind: 'baked-audio', assets: [{ assetId: 'c', uri: 'audio/verse.flac', codec: 'flac', firstSample: 0, frameCount: 1, sha256: sha256('flac-bytes'), chunkSha256: ['0'.repeat(64)] }] }] }] }))).toBe('422 CHUNK_HASH_MISMATCH');
+    expect(sent(v1Archive({ nodes: [{ id: 'verse', realizations: [{ kind: 'baked-audio', assets: [{ assetId: 'c', uri: 'audio/verse.flac', codec: 'flac', firstSample: 0, frameCount: 1, sha256: '0'.repeat(64) }] }] }] }))).toBe('422 MEMBER_HASH_MISMATCH');
+  });
 });

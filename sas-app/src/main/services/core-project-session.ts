@@ -309,6 +309,8 @@ export interface CoreCloseResult {
   errorCode?: string;
   /** False when the close's commit did not land; true for a clean close; absent when not known. */
   saved?: boolean;
+  /** The engine closed and named nothing that failed, as it does after a clean close. It says so in words when a save did not land, but this is no proof. */
+  acknowledged?: true;
   /** The words told for an unsaved close (the same the toast and project_get_status `lastClose` carry). */
   message?: string;
   /** #233 item 10: the close's save warnings (present only when the core sent any). */
@@ -671,13 +673,14 @@ export const openMayWorkLater = (errorCode: string | undefined): boolean => erro
 /**
  * A file of a project that is there but cannot be read now. That is no damage, and never a reason to take an older one.
  * Null: it is not there, or it was read and its content is wrong. `lasts`: what helps when trying again does not;
- * not for a held file, which Windows does not let anybody move.
+ * not for a held file, which Windows does not let anybody move. `waited`: it has been so for two seconds. Windows also
+ * says "no access" of a file that is just being deleted or looked through; what lasts is a right that is missing.
  */
-function cannotBeRead(what: string, err: unknown, lasts = ''): PreflightResult | null {
+function cannotBeRead(what: string, err: unknown, waited: boolean, lasts = ''): PreflightResult | null {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (!code || code === 'ENOENT' || code === 'ENOTDIR') return null;
   const refused = code === 'EACCES' || code === 'EPERM';
-  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && process.platform === 'win32')) {
+  if (code === 'EBUSY' || code === 'ETXTBSY' || (refused && !waited && process.platform === 'win32')) {
     return { ok: false, errorCode: 'FILE_HELD', error: `Another program is using ${what}. Nothing was changed. Close the other program, a sync or backup program for example, or restart the computer. Then try again.` };
   }
   const why = refused ? 'this account is not allowed to read it' : `its drive or network folder does not answer (${code})`;
@@ -692,6 +695,7 @@ async function preflightOpenTargetWaiting(packagePath: string, home: string): Pr
     await new Promise((resolve) => setTimeout(resolve, ms));
     target = preflightOpenTarget(packagePath, home);
   }
+  if (!target.ok && target.errorCode === 'FILE_HELD') target = preflightOpenTarget(packagePath, home, true);
   return target;
 }
 
@@ -729,7 +733,7 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
 }
 
 /** The target of an open: a `.sasproject` folder (the extension in any ASCII case) with a readable manifest, not cloud-synced. */
-export function preflightOpenTarget(packagePath: string, home: string): PreflightResult {
+export function preflightOpenTarget(packagePath: string, home: string, waited = false): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
   if (cloud) return { ok: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
@@ -737,19 +741,19 @@ export function preflightOpenTarget(packagePath: string, home: string): Prefligh
   try {
     st = fs.statSync(packagePath);
   } catch (err) {
-    return cannotBeRead('the project folder', err) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
+    return cannotBeRead('the project folder', err, waited) ?? { ok: false, errorCode: 'PROJECT_NOT_FOUND', error: 'That project folder does not exist (it may have been moved or deleted).' };
   }
   if (!st.isDirectory()) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   let manifest: unknown;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.json'), 'utf8')) as unknown;
   } catch (err) {
-    const held = cannotBeRead('the project\'s file manifest.json', err, " If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before.");
+    const held = cannotBeRead('the project\'s file manifest.json', err, waited, " If it stays like this, move that file out of the project's folder and keep it: the project then opens with its save before.");
     if (held) return held;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(packagePath, 'manifest.prev.json'), 'utf8')) as unknown;
     } catch (older) {
-      return cannotBeRead('the project\'s file manifest.prev.json', older) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
+      return cannotBeRead('the project\'s file manifest.prev.json', older, waited) ?? { ok: false, errorCode: 'NOT_A_PACKAGE', error: 'That folder has no readable project manifest.' };
     }
   }
   const schema = typeof manifest === 'object' && manifest !== null ? (manifest as { schema?: unknown }).schema : undefined;
@@ -786,17 +790,21 @@ function keepNotices(prev: readonly CoreProjectNotice[], add: readonly CoreProje
   return all.length > MAX_KEPT_NOTICES ? all.slice(all.length - MAX_KEPT_NOTICES) : all;
 }
 
-/** When this save of a package was made, by its number: null when neither manifest is that save. Never throws. */
-function savedAtOf(packagePath: string, generation: number): string | null {
-  for (const name of ['manifest.json', 'manifest.prev.json']) {
+/**
+ * When each save of a package was made, by its number, as its manifests say it now: read before the open. An engine that
+ * goes back to the save before writes it again at once, under a new number and with the time of the open; that number is
+ * not among these, and the save it was made from is the one before. Never throws.
+ */
+function savesOf(packagePath: string): (generation: number) => string | null {
+  const [last, before] = ['manifest.json', 'manifest.prev.json'].map((name) => {
     try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(packagePath, name), 'utf8')) as { generation?: unknown; savedAt?: unknown };
-      if (manifest.generation === generation && typeof manifest.savedAt === 'string') return manifest.savedAt;
+      const { generation, savedAt } = JSON.parse(fs.readFileSync(path.join(packagePath, name), 'utf8')) as { generation?: unknown; savedAt?: unknown };
+      return typeof savedAt === 'string' ? { generation, savedAt } : null;
     } catch {
-      // The damaged one, or none: the other may be it.
+      return null; // the damaged one, or none: the other may be it
     }
-  }
-  return null;
+  });
+  return (generation) => [last, before].find((save) => save?.generation === generation)?.savedAt ?? before?.savedAt ?? null;
 }
 
 /** One place on the page for "can't be saved" and "saved now": the later one replaces the earlier. */
@@ -1394,12 +1402,13 @@ function afterIdentity(d: CoreProjectSessionDeps, state: CoreProjectState, inter
 async function retryOpenInPlace(d: CoreProjectSessionDeps, packagePath: string, epoch: number): Promise<CoreOpenResult> {
   checkNotQuitting('the busy retry');
   const stale = (): boolean => quitting || epoch !== busyEpoch || getCurrentCoreProject()?.path !== packagePath;
+  const saves = savesOf(packagePath);
   const again = await d.client.open(packagePath);
   // Re-read NS3: a user open, new, close or save-as moved the epoch while the RPC ran: the result is discarded
   // without a close or a clear (the newer project is theirs).
   if (stale()) return { success: false, errorCode: 'SUPERSEDED', error: 'a newer project action replaced this retry' };
   if (!again.ok) return { success: false, errorCode: again.errorCode, error: again.error };
-  return adopt(d, again.data, { emitSwitchedEvent: false }, { quiet: true, stillCurrent: () => !stale() });
+  return adopt(d, again.data, { emitSwitchedEvent: false }, { quiet: true, stillCurrent: () => !stale(), saves });
 }
 
 async function askWhichCopy(d: CoreProjectSessionDeps, state: CoreProjectState, identity: CoreIdentity): Promise<void> {
@@ -1602,7 +1611,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
     return { success: false, error: outcome ? 'The previous project’s save could not be verified.' : departureUnknown, ...told };
   }
   // Never upgrade an acknowledgement or conflicting evidence into proof of a save.
-  return { success: true, ...(!uncertain && outcome?.saved === true ? { saved: true } : {}), ...told };
+  return { success: true, ...(!uncertain && outcome?.saved === true ? { saved: true } : {}), ...(!uncertain && outcome?.saved === null ? { acknowledged: true as const } : {}), ...told };
 }
 
 /**
@@ -1638,7 +1647,7 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
     });
   }
   const closed = await closeNow(d, opts?.timeoutMs, opts?.requireReceipt);
-  if (opts?.requireReceipt && stillPending && closed.saved === true) return { ...closed, saved: undefined };
+  if (opts?.requireReceipt && stillPending && (closed.saved === true || closed.acknowledged)) return { ...closed, saved: undefined, acknowledged: undefined };
   return closed;
 }
 
@@ -1694,7 +1703,7 @@ async function adopt(
   d: CoreProjectSessionDeps,
   reply: CoreOpenReply,
   hooks?: CoreOpenHooks,
-  how: { quiet?: boolean; stillCurrent?: () => boolean } = {}
+  how: { quiet?: boolean; stillCurrent?: () => boolean; saves?: (generation: number) => string | null } = {}
 ): Promise<CoreOpenResult> {
   const superseded: CoreOpenResult = { success: false, errorCode: 'SUPERSEDED', error: 'a newer project action replaced this open' };
   if (how.stillCurrent && !how.stillCurrent()) return superseded;
@@ -1757,7 +1766,7 @@ async function adopt(
     // S-504 (D31 B2): only when the core sent one, so a core before track B leaves the state as it was.
     ...((head.data.openEpoch ?? reply.openEpoch) !== undefined ? { openEpoch: head.data.openEpoch ?? reply.openEpoch } : {}),
     committed: reply.committed,
-    notices: keepNotices([], withSnapshotRefusal([...(insideStudio(pkg) ? [{ kind: 'insideStudio' }] : []), ...reply.notices].map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), (generation) => savedAtOf(pkg, generation)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
+    notices: keepNotices([], withSnapshotRefusal([...(insideStudio(pkg) ? [{ kind: 'insideStudio' }] : []), ...reply.notices].map((n) => withKeptFolder(withLaterEdits(withSaveTime(withConvertedSceneNames(n, (sid) => d.sceneName?.(sid) ?? null), how.saves ?? savesOf(pkg)), reply.replayed), path.join(pkg, 'trash'))), head.data.refused)),
     setAside: readSetAsideOf(d, pkg),
     // S-533: the busy retry reopens the package in place, and the core does not send its playback notices again.
     ...(prior?.path === pkg && prior.playbackIssues && prior.playbackIssues.length > 0 ? { playbackIssues: prior.playbackIssues } : {}),
@@ -1848,9 +1857,10 @@ async function rollBack(
     if (outgoing?.kind === 'core') {
       // Core to core: the engine never changed.
       earlyPlaybackNotices = []; // S-533: the failed open's notices are not the outgoing project's
+      const saves = savesOf(outgoing.path);
       const again = await d.client.open(outgoing.path);
       checkNotQuitting('adopting the reopened project');
-      const back = again.ok ? await adopt(d, again.data, hooks) : { success: false, error: again.error };
+      const back = again.ok ? await adopt(d, again.data, hooks, { saves }) : { success: false, error: again.error };
       restored = back.success;
       note = restored ? ` "${outgoing.name}" was reopened.` : ` "${outgoing.name}" could not be reopened (${back.error ?? 'unknown error'}); open it from Projects.`;
     }
@@ -1972,6 +1982,7 @@ async function establish(
       earlyPlaybackNotices = [];
       attachEvents(d);
       const send = (): Promise<CoreCallResult<CoreOpenReply>> => (how.create ? d.client.create(packagePath, how.name, how.scene) : d.client.open(packagePath));
+      const saves = savesOf(packagePath);
       let opened = await send();
       if (!opened.ok && opened.errorCode === 'ENGINE_BUSY' && outgoing?.kind === 'core') {
         // N3: the core's switch barrier was still draining the close; wait it out ONCE (not a retry loop on close).
@@ -1990,7 +2001,7 @@ async function establish(
         return { success: false, errorCode: 'APP_QUITTING', error: 'The app is quitting.' };
       }
       // 5. Adopt (a failed snapshot closes the package again, then rolls back).
-      const adopted = await adopt(d, opened.data, hooks);
+      const adopted = await adopt(d, opened.data, hooks, { saves });
       if (!adopted.success) {
         return await rollBack(d, outgoing, { errorCode: adopted.errorCode ?? 'OPEN_FAILED', error: adopted.error ?? 'The project did not open.' }, hooks);
       }

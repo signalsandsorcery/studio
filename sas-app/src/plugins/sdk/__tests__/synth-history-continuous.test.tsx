@@ -39,7 +39,10 @@ function lane(snapshot?: { history: TrackSoundHistory; live: string }) {
     const gain = Buffer.from(live, 'base64').readFloatLE(0);
     return floats(0, gain, -gain, 0);
   };
+  const heard = new Set<(change?: { undone?: boolean }) => void>();
   const mocks = {
+    onAfterAgentMutation: (listener: (change?: { undone?: boolean }) => void) => { heard.add(listener); return () => heard.delete(listener); },
+    getRawPluginState: jest.fn(async () => live),
     adoptSceneTracks: jest.fn(async () => {}),
     getPluginTracks: jest.fn(async () => [{ id: TRACK, dbId: 'db-fixture', name: 'Generated synth' }]),
     getTrackInfo: jest.fn(async () => ({ muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: true })),
@@ -98,7 +101,10 @@ function lane(snapshot?: { history: TrackSoundHistory; live: string }) {
     />;
   }
   return {
-    Drawer, mocks, output: () => fingerprint(frozenPcm ?? livePcm()), liveState: () => live,
+    Drawer, mocks,
+    /** Something else than the panel gave the track this sound. */
+    changed: (state: string, undone: boolean) => { live = state; heard.forEach((listener) => listener({ undone })); },
+    output: () => fingerprint(frozenPcm ?? livePcm()), liveState: () => live,
     snapshot: () => {
       if (!history) throw new Error('The panel did not persist a History snapshot');
       return { history: JSON.parse(JSON.stringify(history)) as TrackSoundHistory, live };
@@ -186,4 +192,24 @@ it('opens a ported, already-unfrozen track and refuses both opaque raw rows with
   expect(imported.mocks.setRawPluginState).not.toHaveBeenCalled();
   expect(imported.mocks.setPluginState).not.toHaveBeenCalled();
   expect(imported.mocks.setSceneData).not.toHaveBeenCalled();
+});
+
+it('names the sound that Undo and Redo gave the track, and reads no sound after any other change', async () => {
+  const descriptors = presets.map(({ label, state, stateType, instrumentId }) => ({ label, descriptor: { state, stateType, instrumentId } }));
+  const scene = lane({ history: { cursor: 1, entries: descriptors }, live: presets[1].state });
+  render(<scene.Drawer initialTab="history" />);
+  expect((await entry('Preset B')).getAttribute('aria-current')).toBe('true');
+  for (const index of [0, 1]) {
+    scene.changed(presets[index].state, true);
+    await waitFor(async () => expect((await entry(presets[index].label)).getAttribute('aria-current')).toBe('true'), { timeout: 3000 });
+    expect(scene.snapshot().history).toEqual({ cursor: index, entries: descriptors });
+  }
+  const reads = scene.mocks.getRawPluginState.mock.calls.length, loads = scene.mocks.getAllSceneData.mock.calls.length;
+  scene.changed(presets[1].state, false);
+  await waitFor(() => expect(scene.mocks.getAllSceneData.mock.calls.length).toBeGreaterThan(loads), { timeout: 3000 });
+  // A sound that is not in the list leaves the list alone.
+  scene.changed(floats(0.1).toString('base64'), true);
+  await waitFor(() => expect(scene.mocks.getRawPluginState.mock.calls.length).toBe(reads + 1), { timeout: 3000 });
+  expect(scene.snapshot().history.cursor).toBe(1);
+  expect(scene.mocks.setRawPluginState).not.toHaveBeenCalled();
 });

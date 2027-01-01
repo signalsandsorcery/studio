@@ -5,7 +5,7 @@
 import { createHash } from 'crypto';
 import { describe, expect, it, jest } from '@jest/globals';
 import { encodeFlac } from '../audio/flac';
-import { fitPieces, writePlayerSong, type SongBridges, type SongPiece } from '../sasplay/player-song';
+import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type SongBridges, type SongPiece } from '../sasplay/player-song';
 
 jest.setTimeout(60_000);
 
@@ -352,5 +352,31 @@ describe('the pieces of a song', () => {
   });
   it('names that come again are counted, and an empty name gets one', () => {
     expect(names(inBars(['Verse', 'Verse (2)', 'Verse', ' ']))).toEqual(['Verse', 'Verse (2)', 'Verse (3)', 'Scene 4']);
+  });
+});
+
+describe('Runepact 1.0 open protocol player song', () => {
+  it('writes a 4-layer Runepact 1.0.0 Stored-ZIP container with progressive chunk hashes and fallback ladders', async () => {
+    const pieces = scenes(['Intro', 'Chorus', 'Outro'], 1);
+    const frames = pieces[pieces.length - 1].end;
+    const channels = sound(frames + 5000, beats);
+    const made = await writeRunepactV1PlayerSong(
+      { channels, pieces, frames, bpm: 120 },
+      { workId: 'solstice-lab', title: 'Solstice Lab', extensionsUsed: ['runepact.visual_glyphs.v1'] },
+    );
+    const files = unzip(made.bytes);
+    expect([...files.keys()][0]).toBe('manifest.json');
+    const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+    expect(manifest.protocolVersion).toBe('1.0.0');
+    expect(manifest.workId).toBe('solstice-lab');
+    expect(manifest.nodes).toHaveLength(3);
+    expect(manifest.edges).toHaveLength(12);
+    for (const node of manifest.nodes) {
+      const asset = node.realizations[0].assets[0];
+      const flacBytes = files.get(asset.uri)!;
+      expect(flacBytes).toBeDefined();
+      expect(createHash('sha256').update(flacBytes).digest('hex')).toBe(asset.sha256);
+      expect(asset.chunkSha256).toEqual([asset.sha256]);
+    }
   });
 });

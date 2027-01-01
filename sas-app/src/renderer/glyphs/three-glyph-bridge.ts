@@ -69,7 +69,39 @@ export function getThreeGlyphDataUrlCached(glyph: CompiledLabGlyph, size = 128):
   return threeDataUrlCache.get(makeCacheKey(glyph, size)) ?? null;
 }
 
-export async function requestThreeGlyphDataUrl(glyph: CompiledLabGlyph, size = 128): Promise<string> {
+let held = false;
+let release: () => void = () => undefined;
+let free: Promise<void> = Promise.resolve();
+let last: Promise<unknown> = Promise.resolve();
+
+/**
+ * While sound plays no new 3D picture is drawn: a WebGL context and its shaders can stop the whole page for most of a
+ * second (on Windows, through Direct3D). The flat drawing stands in, and what was asked for meanwhile is drawn afterwards.
+ */
+export function holdThreeGlyphs(hold: boolean): void {
+  if (hold === held) return;
+  held = hold;
+  if (hold) free = new Promise(resolve => { release = resolve; });
+  else release();
+}
+
+export function areThreeGlyphsHeld(): boolean {
+  return held;
+}
+
+/** One at a time, so that a Play between two pictures holds the second. Empty when nobody wants it any more. */
+export function requestThreeGlyphDataUrl(glyph: CompiledLabGlyph, size = 128, signal?: AbortSignal): Promise<string> {
+  const hit = threeDataUrlCache.get(makeCacheKey(glyph, size));
+  if (hit) return Promise.resolve(hit);
+  const mine = last.then(async () => {
+    while (held && !signal?.aborted) await free;
+    return signal?.aborted ? '' : bake(glyph, size);
+  });
+  last = mine.catch(() => undefined);
+  return mine;
+}
+
+async function bake(glyph: CompiledLabGlyph, size: number): Promise<string> {
   const key = makeCacheKey(glyph, size);
   const hit = threeDataUrlCache.get(key);
   if (hit) return hit;

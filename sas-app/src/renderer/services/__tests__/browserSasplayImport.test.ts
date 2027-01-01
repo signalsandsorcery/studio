@@ -176,8 +176,15 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(res.error).toBe(PLAYABLE_SONG_MESSAGE);
     expect(res.error).not.toMatch(/project\.json/);
 
-    // Not a song: a manifest without an integer proposalVersion keeps the old refusal.
-    for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', 'not-json']) {
+    const v1OpenSong = buildZipEntries([
+      { name: 'manifest.json', payload: JSON.stringify({ protocolVersion: '1.0.0', workId: 'dawn', entryNode: 'a', nodes: [{ id: 'a' }], edges: [] }) },
+      { name: 'audio/clip-a.flac', payload: 'fLaC' },
+    ]);
+    const v1Res = parseSasplayZip(v1OpenSong);
+    expect(v1Res).toEqual({ ok: false, code: 'PLAYABLE_SONG', error: PLAYABLE_SONG_MESSAGE });
+
+    // Not a song: a manifest without an integer proposalVersion or 1.x protocolVersion+nodes keeps the old refusal.
+    for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', '{"protocolVersion":"2.0.0","nodes":[]}', 'not-json']) {
       const other = parseSasplayZip(buildSingleEntryZip('manifest.json', manifest));
       expect(other).toEqual({ ok: false, error: 'This file is not a song saved by Studio. (no project.json)' });
     }

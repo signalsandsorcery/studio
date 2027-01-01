@@ -21,6 +21,13 @@ describe('changes of one entry of a scene', () => {
     expect(host.data.row).toEqual({ a: 2, b: 2 });
   });
 
+  it('is read with the host and written with the one of the Undo step it is a part of', async () => {
+    const host = { ...scene({ row: { a: 1 } }), onAfterAgentMutation: () => () => {} };
+    const step: unknown[] = [];
+    await changeSceneData(host, 'verse', 'row', (stored) => ({ ...(stored as object), b: 2 }), { setSceneData: async (_scene, _key, value) => { step.push(value); } });
+    expect([step, host.data.row]).toEqual([[{ a: 1, b: 2 }], { a: 1 }]);
+  });
+
   it('one that fails tells who asked, and the next is made all the same', async () => {
     const host = {};
     const done: string[] = [];

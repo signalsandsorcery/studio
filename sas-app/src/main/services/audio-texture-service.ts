@@ -28,6 +28,7 @@ import {
   CuePointsSchema,
   type CuePoints,
 } from '../../shared/types/audio-cue-points.types';
+import { barsToQn, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { concatenateWavs } from '../utils/wav-concat';
 import { readWavInfo } from '../utils/wav-internals';
 import { limitReached, neverSignedIn, refusalOf, signInExpired } from './ai-refusal';
@@ -59,6 +60,20 @@ export interface ChunkPlan {
   repeatCount: number;
 }
 
+const meterOr44 = (timeSignature: string | undefined): string | undefined => (tryParseTimeSignature(timeSignature) ? timeSignature : undefined);
+
+/**
+ * The bars and the quarter notes in each, as the audio tool counts them: whole numbers only. Of a metre whose bar ends on
+ * half a quarter note (7/8), two bars are one of the tool's.
+ */
+export function barsForTheTool(bars: number, timeSignature: string | undefined): { bars: number; meter: number } {
+  const meter = barsToQn(1, meterOr44(timeSignature));
+  for (const together of [1, 2, 4]) {
+    if (Number.isInteger(meter * together) && bars % together === 0) return { bars: bars / together, meter: meter * together };
+  }
+  return { bars: Math.max(1, Math.round(bars * meter)), meter: 1 };
+}
+
 /**
  * Pick the largest allowed bar count that BOTH (a) fits inside the
  * Lyria 28 s budget at this BPM and (b) divides `targetBars` evenly.
@@ -66,16 +81,15 @@ export interface ChunkPlan {
  * practice that means BPM ≲ 17, which is below any realistic scene
  * tempo.
  */
-export function computeLyriaChunkBars(targetBars: number, bpm: number): ChunkPlan {
+export function computeLyriaChunkBars(targetBars: number, bpm: number, timeSignature?: string): ChunkPlan {
   if (!Number.isFinite(targetBars) || targetBars <= 0) {
     throw new Error(`computeLyriaChunkBars: targetBars must be positive, got ${targetBars}`);
   }
   if (!Number.isFinite(bpm) || bpm <= 0) {
     throw new Error(`computeLyriaChunkBars: bpm must be positive, got ${bpm}`);
   }
-  // 4 beats/bar in 4/4: bar duration in seconds = (4 * 60) / bpm = 240 / bpm.
-  // Max bars in MAX_LYRIA_SECONDS at this BPM = floor(MAX_LYRIA_SECONDS * bpm / 240).
-  const chunkBarsCeiling = Math.floor((MAX_LYRIA_SECONDS * bpm) / 240);
+  // A bar of 4/4 lasts (4 * 60) / bpm seconds, one of 3/4 three quarters of that.
+  const chunkBarsCeiling = Math.floor((MAX_LYRIA_SECONDS * bpm) / (60 * barsToQn(1, meterOr44(timeSignature))));
   let chunkBars = 0;
   for (const candidate of ALLOWED_CHUNK_BARS) {
     if (candidate <= targetBars && candidate <= chunkBarsCeiling) {
@@ -699,7 +713,7 @@ export async function generateAndSaveAudioTexture(
 
     // Process the audio (downbeat detection + bar-aligned trimming)
     const chunkBars = request.bar_count || 4;
-    const meter = 4; // Hardcoded 4/4 time signature
+    const tool = barsForTheTool(chunkBars, request.time_sig);
     // Default targetBars to chunkBars to preserve legacy single-chunk behavior
     // for any caller that doesn't pass `targetBars`.
     const effectiveTargetBars = targetBars && targetBars > chunkBars ? targetBars : chunkBars;
@@ -716,8 +730,8 @@ export async function generateAndSaveAudioTexture(
       rawFilePath,
       chunkFilePath,
       request.bpm,
-      chunkBars,
-      meter
+      tool.bars,
+      tool.meter
     );
 
     console.log('[AudioTexture] Processing result:', {
@@ -729,7 +743,7 @@ export async function generateAndSaveAudioTexture(
       chunkBars,
       targetBars: effectiveTargetBars,
       repeatCount,
-      meter,
+      timeSignature: request.time_sig,
     });
 
     if (!processResult.success) {

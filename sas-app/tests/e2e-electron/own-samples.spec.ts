@@ -48,6 +48,8 @@ test.describe('Own samples in a disposable desktop profile', () => {
     await panel(page, INSTRUMENTS, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] });
     const before = await pitch(page, id);
 
+    // The offer to import is there while one has no sounds of one's own: those of an earlier test go.
+    for (const { packId } of await packs(page)) await page.evaluate((id) => (window as unknown as App).electronAPI.invoke('user-samples:remove-pack', id), packId);
     await page.reload();
     await apiReady(page);
     await openPanel(page, 'instruments');

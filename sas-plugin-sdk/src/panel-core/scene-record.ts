@@ -42,10 +42,10 @@ export class LoadOrder {
 
 const lineOf = (sceneId: string, key: string): string => `${sceneId}\n${key}`;
 
-/** Changes one entry of a scene: `change` gets what is stored when its turn comes, and gives what is kept instead. */
-export function changeSceneData(host: Store, sceneId: string, key: string, change: (stored: unknown) => unknown): Promise<void> {
+/** Changes one entry of a scene: `change` gets what is stored when its turn comes, and gives what is kept instead. `writer` is the host of an Undo step (`inOneEdit`), when it is a part of one. */
+export function changeSceneData(host: Store, sceneId: string, key: string, change: (stored: unknown) => unknown, writer: Pick<PluginHost, 'setSceneData'> = host): Promise<void> {
   return inTurn(host, lineOf(sceneId, key), async () => {
-    await host.setSceneData(sceneId, key, change(await host.getSceneData(sceneId, key).catch(() => null)));
+    await writer.setSceneData(sceneId, key, change(await host.getSceneData(sceneId, key).catch(() => null)));
   });
 }
 

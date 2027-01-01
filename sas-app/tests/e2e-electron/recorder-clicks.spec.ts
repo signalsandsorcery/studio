@@ -72,8 +72,9 @@ async function clicking(page: Page, fileFor: (name: string) => string, bars = 1)
  * The input hears the engine without any delay here, so a take that begins some frames after the scene lacks just those.
  * The take's offset is where it begins; that this is true is seen by its clicks, which lie on the song's own.
  *
- * Measured on 25 December 2026: 7,168 frames (149 ms), nearly all of it from the call that starts the take. The scene is
- * started first, because a take that begins before it is not told its place. So a sound on the very first beat is lost.
+ * Measured on 25 December 2026: 7,168 frames (149 ms), nearly all of it from the call that starts the take, with an engine
+ * that does not say where the scene began in a take. There the scene is started first, and a sound on the very first beat is
+ * lost. With an engine that says it, the take is started first, and nothing is missing.
  */
 const LOST_AT_MOST = RATE / 5;
 test.describe('The first beat of a take', () => {
@@ -133,14 +134,18 @@ test.describe('The first beat of a take', () => {
   });
 
   test('a sound on the first beat is on the take', async ({ page, electronApp }, info) => {
-    test.fail(true, 'Known: a take begins up to a fifth of a second after its scene. When this passes, take this line away.');
     await allow(electronApp);
     const { sceneId } = await clicking(page, name => info.outputPath(name), 2);
     await openPanel(page, 'recorder');
+    const { takeFirst } = await panel(page, RECORDER, sceneId, 'prepareTrackRecording') as { takeFirst?: boolean };
+    await panel(page, RECORDER, sceneId, 'stopTrackRecording');
+    console.log(`MEASURED the take starts ${takeFirst ? 'before' : 'after'} its scene`);
+    test.fail(!takeFirst, 'Known with an engine that does not say where the scene began in a take: it begins up to a fifth of a second late.');
     const { id, missing } = await take(page, sceneId);
     const heard = await clicks(page, id, info.outputPath('take.wav'));
     console.log(`MEASURED first take: ${missing} frames are missing, its first click is at ${heard[0]?.ms.toFixed(1)} ms`);
     expect(heard[0]!.ms).toBeLessThan(NEAR);
+    if (takeFirst) expect(missing, 'the take ran before its scene').toBeLessThanOrEqual(0);
   });
 
   test('how long the input takes to open', async ({ page }, info) => {
@@ -153,7 +158,7 @@ test.describe('The first beat of a take', () => {
           const { invoke } = (window as unknown as Studio).electronAPI.pluginHost, from = performance.now();
           return { answer: await invoke(plugin!, 'prepareTrackRecording', [], scene!), ms: performance.now() - from };
         }, [RECORDER, sceneId]);
-        expect(answer).toEqual({ active: true });
+        expect(answer).toMatchObject({ active: true });
         took[input]!.push(ms);
       }
       await close(page, sceneId);

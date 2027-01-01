@@ -18,10 +18,16 @@ export interface SavedSoundHistory {
 /** Entries kept per track; favorites are never dropped. */
 export const SOUND_HISTORY_MAX = 24;
 
+/** The same whatever the order of its keys: a song file gives them back in another order than they were saved in. */
+function inOrder(_key: string, value: unknown): unknown {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+}
+
 function sameDescriptor(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   try {
-    return JSON.stringify(a) === JSON.stringify(b);
+    return JSON.stringify(a, inOrder) === JSON.stringify(b, inOrder);
   } catch {
     return false;
   }
@@ -51,4 +57,13 @@ export function withSound<H extends SavedSoundHistory>(
     entries.splice(oldest, 1);
   }
   return { entries, cursor: entries.length - 1 };
+}
+
+/** The history with its cursor at this sound, the newest when it is there twice; the same object when it is there already, or not listed. */
+export function atSound<H extends SavedSoundHistory>(history: H, descriptor: unknown): H | SavedSoundHistory {
+  const at = (index: number): boolean => index >= 0 && index < history.entries.length && sameDescriptor(history.entries[index].descriptor, descriptor);
+  if (at(history.cursor)) return history;
+  let cursor = history.entries.length - 1;
+  while (cursor >= 0 && !at(cursor)) cursor -= 1;
+  return cursor < 0 ? history : { entries: history.entries, cursor };
 }

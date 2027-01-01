@@ -189,7 +189,60 @@ function provenanceIssue(record: unknown, stored: boolean): string | null {
 }
 
 type Pin = Manifest['assets'][string] & { codec?: string; chunks?: [sha256: string, firstSample: number, bytes: number][] };
-type SongManifest = Manifest & { proposalVersion?: number; provenance?: unknown; edits?: { treatments?: { overlapAsset?: string }[] } };
+type SongManifest = Manifest & {
+  proposalVersion?: number;
+  protocolVersion?: string;
+  extensionsRequired?: unknown[];
+  nodes?: { id?: string; milliBpm?: number; lengthTicks?: number; realizations?: Record<string, unknown>[] }[];
+  edges?: { id?: string; from?: string; to?: string; realizations?: Record<string, unknown>[] }[];
+  provenance?: unknown;
+  edits?: { treatments?: { overlapAsset?: string }[] };
+};
+
+function checkRunepactV1OpenSong(manifest: SongManifest, files: Map<string, Buffer>, refused: (code: string, message: string) => never): SongManifest {
+  const names = [...files.keys()];
+  if (names[0] !== 'manifest.json') refused('ARCHIVE_NOT_IN_PLAY_ORDER', 'manifest.json must be first');
+  const reqExt = manifest.extensionsRequired ?? [];
+  if (!Array.isArray(reqExt)) refused('ARCHIVE_MALFORMED', 'extensionsRequired must be a list');
+  if (reqExt.length > 0) refused('UNSUPPORTED_REQUIRED_EXTENSION', String(reqExt[0]));
+  const nodes = manifest.nodes ?? [];
+  if (!Array.isArray(nodes) || nodes.length === 0) refused('INVALID_GRAPH_TOPOLOGY', 'nodes must be non-empty');
+  const checkLadder = (ladder: unknown, owner: string): void => {
+    if (!Array.isArray(ladder) || ladder.length === 0) refused('INVALID_REALIZATION_LADDER', `${owner} ladder empty`);
+    for (const rung of ladder) {
+      if (!isObject(rung) || rung.kind !== 'baked-audio') continue;
+      const assets = rung.assets;
+      if (!Array.isArray(assets) || assets.length === 0) refused('INVALID_BAKED_AUDIO_BINDING', `${owner} assets empty`);
+      for (const asset of assets) {
+        if (!isObject(asset) || typeof asset.uri !== 'string' || typeof asset.sha256 !== 'string') refused('INVALID_BAKED_AUDIO_BINDING', `${owner} asset malformed`);
+        if (asset.codec === 'flac' && Number(asset.firstSample ?? 0) % 4096 !== 0) refused('INVALID_BAKED_AUDIO_BINDING', `${owner} misaligned FLAC firstSample`);
+        const sound = files.get(asset.uri) ?? refused('ARCHIVE_MALFORMED', `${asset.uri} is missing`);
+        if (sha256(sound) !== asset.sha256.toLowerCase()) refused('MEMBER_HASH_MISMATCH', asset.uri);
+        if (Array.isArray(asset.chunkSha256) && asset.chunkSha256.length > 0) {
+          const chunkBytes = 1 << 20;
+          const expected = [];
+          for (let off = 0; off < sound.length; off += chunkBytes) expected.push(sha256(sound.subarray(off, off + chunkBytes)));
+          if (expected.length !== asset.chunkSha256.length || expected.some((h, i) => h !== String(asset.chunkSha256![i]).toLowerCase())) {
+            refused('CHUNK_HASH_MISMATCH', asset.uri);
+          }
+        }
+        if ('provenance' in asset) {
+          const issue = provenanceIssue(asset.provenance, false);
+          if (issue) refused('PROVENANCE_INVALID', `${asset.uri}: ${issue}`);
+        }
+      }
+    }
+  };
+  for (const node of nodes) {
+    if (!isObject(node) || typeof node.id !== 'string' || !node.id || node.id === 'SILENCE') refused('INVALID_GRAPH_TOPOLOGY', 'invalid node id');
+    checkLadder(node.realizations, `node ${node.id}`);
+  }
+  for (const edge of manifest.edges ?? []) {
+    if (!isObject(edge) || typeof edge.id !== 'string' || !edge.id) refused('INVALID_GRAPH_TOPOLOGY', 'invalid edge id');
+    checkLadder(edge.realizations, `edge ${edge.id}`);
+  }
+  return manifest;
+}
 
 /** The rules of a song file about its sounds and how the generated ones were made. Not the whole check: song-on-the-site.spec.ts asks the real one. */
 export function checkSongFile(bytes: Buffer): SongManifest {
@@ -198,6 +251,10 @@ export function checkSongFile(bytes: Buffer): SongManifest {
   try { song = readSong(bytes); } catch { return refused('ARCHIVE_MALFORMED', 'the file cannot be read'); }
   const { files } = song;
   const manifest = song.manifest as SongManifest;
+  if (typeof manifest.protocolVersion === 'string') {
+    if (!/^1\.\d+(?:\.\d+)?$/.test(manifest.protocolVersion)) refused('UNSUPPORTED_PROTOCOL_VERSION', `protocolVersion ${manifest.protocolVersion}`);
+    return checkRunepactV1OpenSong(manifest, files, refused);
+  }
   if (manifest.proposalVersion !== 2 && manifest.proposalVersion !== 3) refused('UNSUPPORTED_FORMAT_VERSION', `version ${manifest.proposalVersion}`);
   const large = manifest.requiredFeatures.includes('large-archive-v1');
   const wrong = (message: string): never => refused('PROVENANCE_INVALID', message);

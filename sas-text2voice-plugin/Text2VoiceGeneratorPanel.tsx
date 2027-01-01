@@ -36,6 +36,7 @@ import {
   panelQuarterNotesPerBar,
   useRegenerateGuard,
   changeSceneData,
+  inOneEdit,
   inTurn,
 } from '@signalsandsorcery/plugin-sdk';
 import {
@@ -350,7 +351,7 @@ function Text2VoiceGroupRow({
       importedTrackDbId: string;
       view: 'scene' | 'song';
       sceneText: string | undefined;
-    }>): Promise<void> => {
+    }>, edit: PluginHost = host): Promise<void> => {
       if (!scene) return Promise.resolve();
       const next = {
         text,
@@ -377,7 +378,7 @@ function Text2VoiceGroupRow({
       // first settings of a new voice over them.
       const change = { ...typed, ...patch };
       unsaved.current = [...unsaved.current, change];
-      return changeSceneData(host, scene, configKey, (stored) => ({ ...(asText2VoiceConfig(stored) ?? next), ...change }))
+      return changeSceneData(host, scene, configKey, (stored) => ({ ...(asText2VoiceConfig(stored) ?? next), ...change }), edit)
         .catch(() => {})
         .finally(() => { unsaved.current = unsaved.current.filter((one) => one !== change); });
     },
@@ -579,20 +580,19 @@ function Text2VoiceGroupRow({
   // deleting it alone would leave headless harmony lanes. A harmony's ✕
   // removes just that lane. (The anchor's ✕ used to bail silently behind a
   // "Delete track?" dialog — a dead affordance; now its dialog says "reading".)
-  const runVoiceDelete = (target?: VoiceMemberRef): void => {
+  const runVoiceDelete = (target?: VoiceMemberRef, edit?: PluginHost): Promise<void> => {
     const plan = planVoiceDelete(voiceRefs, target);
-    void ctx.deleteGroup(plan.members, plan.cleanupKeySuffixes);
+    return ctx.deleteGroup(plan.members, plan.cleanupKeySuffixes, edit);
   };
-  const handleVoiceDelete = async (member: (typeof group.members)[number]): Promise<void> => {
+  const handleVoiceDelete = (member: (typeof group.members)[number]): Promise<void> => inOneEdit(host, async (edit) => {
     if (member.meta.voiceIndex !== 0) {
-      // One voice fewer from now on: the next run would else bring it back. Written before the track goes, so that the
-      // deletion is the last Undo step and one Undo brings the voice back.
+      // One voice fewer from now on: the next run would else bring it back. One Undo brings back both.
       const left = normalizeVoiceCount(group.members.length - 1);
       setVoiceCount(left);
-      await persist({ voiceCount: left }).catch(() => {});
+      await persist({ voiceCount: left }, edit).catch(() => {});
     }
-    runVoiceDelete({ dbId: member.dbId, engineId: member.track.handle.id, voiceIndex: member.meta.voiceIndex });
-  };
+    await runVoiceDelete({ dbId: member.dbId, engineId: member.track.handle.id, voiceIndex: member.meta.voiceIndex }, edit);
+  });
 
   return (
     <div
@@ -823,6 +823,7 @@ function Text2VoiceGroupRow({
         <button
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"
+          aria-pressed={allMuted}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
               ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
@@ -834,6 +835,7 @@ function Text2VoiceGroupRow({
         <button
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySolo)}
           title="Solo group"
+          aria-pressed={anySolo}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySolo
               ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'
@@ -1147,7 +1149,7 @@ function Text2VoiceGroupRow({
           confirmLabel="Delete"
           onConfirm={() => {
             setConfirmDelete(false);
-            runVoiceDelete();
+            void runVoiceDelete();
           }}
           onCancel={() => setConfirmDelete(false)}
         />

@@ -2213,7 +2213,7 @@ export interface PluginHost {
    */
   reportProgress?(percent: number, message?: string): void;
 
-  /** Request user confirmation via a modal dialog. */
+  /** Request user confirmation via a modal dialog. False also when the question could not be asked. */
   confirmAction(title: string, message: string): Promise<boolean>;
 
   // --- File System (Phase 2) ---
@@ -2603,8 +2603,10 @@ export interface PluginHost {
    *
    * Optional: only the renderer-side host implements this. Main-side
    * plugins should subscribe to the typed domain-event bus instead.
+   *
+   * It fires after Undo and Redo too. `change.undone` says so (@since SDK 3.25.0; absent on an older host).
    */
-  onAfterAgentMutation?(listener: () => void): UnsubscribeFn;
+  onAfterAgentMutation?(listener: (change?: { undone?: boolean }) => void): UnsubscribeFn;
 
   /**
    * Subscribe to reveal requests: the host asking this panel to show one of
@@ -2686,6 +2688,7 @@ export interface PluginHost {
   /**
    * Opens the input for a recording that is about to start, and answers when it runs. Ask it first, start the scene when
    * the answer is `active`, then call `startTrackRecording`: an input that opens after the scene misses its first moment.
+   * With `takeFirst` in the answer it is the other way round: the recording, then the scene.
    * Not open within a second, or refused: `active` is false, `reason` says why in words for the musician, and nothing
    * is left open.
    *
@@ -4190,8 +4193,12 @@ export interface PluginMetronomeState {
   reason?: string;
 }
 
-/** The answer of `prepareTrackRecording`: the input runs, or why not, in words for the musician. @since SDK 3.25.0 */
-export type RecordingInputReady = { active: true } | { active: false; reason: string };
+/**
+ * The answer of `prepareTrackRecording`: the input runs, or why not, in words for the musician. `takeFirst`: a take tells
+ * where the scene began in it (`deckStart`), so start the take, then the scene, and nothing of the first beat is missing.
+ * Without it start the scene, then the take. @since SDK 3.25.0
+ */
+export type RecordingInputReady = { active: true; takeFirst?: boolean } | { active: false; reason: string };
 
 /** A recording that ended by itself: `empty` when it left no file at all. `reason` is open: new ones may come. */
 export interface RecordingEndedEvent {
@@ -4234,6 +4241,11 @@ export interface RecordingChunkFinalizedEvent {
    * recovered after a crash, and on an engine that does not say it.
    */
   deckPositionFrames?: number;
+  /**
+   * Deck A did not play at this chunk's first frame, and began in it: the frame of this file at which its start was at
+   * the output, and the deck's place there, counted as `deckPositionFrames` is. Undefined when it is not known.
+   */
+  deckStart?: { chunkFrame: number; deckPositionFrames: number };
 }
 
 // ============================================================================

@@ -532,6 +532,20 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         return { severity: 'warning', title: 'Last save not confirmed', message: 'The disk did not confirm the last save before the project was closed unexpectedly. The next save tries again. If this comes back, save the project on another disk.', sticky: false };
       }
       return { severity: 'info', title: 'Project repaired', message: 'A damaged part of the project was repaired on open.', sticky: false };
+    case 'replaceUnfinished': {
+      // Windows: a Save As that replaced a project was cut off between its two renames. `{path, restored, why, folders}`.
+      const name = String(n.path ?? '').split(/[\\/]/).pop()?.replace(/\.sasproject$/i, '') || 'a project';
+      if (n.restored === true) {
+        return { severity: 'info', title: 'An earlier project is back', message: `Replacing "${name}" did not finish the last time, so the project that was there is back under its name.`, sticky: false };
+      }
+      const folders = Array.isArray(n.folders) ? n.folders.filter((folder): folder is string => typeof folder === 'string') : [];
+      return {
+        severity: 'warning',
+        title: 'A project was not put back',
+        message: `Replacing "${name}" did not finish, and the project that was there is not back under its name yet.${folders.length > 0 ? ` Nothing was deleted. It is in: ${folders.join(', ')}.` : ''} ${APP_DISPLAY_NAME} tries again the next time it starts.`,
+        sticky: true,
+      };
+    }
     case 'historyCut':
       return { severity: 'info', title: 'Undo history shortened', message: 'Older undo steps could not be read and were dropped.', sticky: false };
     case 'replayDiverged':

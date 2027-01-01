@@ -26,6 +26,8 @@ test.describe('FLAC files in a disposable desktop profile', () => {
     await electronApp.evaluate(({ dialog }, picked) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
     }, loop);
+    // A scene without chords opens its Contract section first, over any other.
+    await expect(page.getByTestId('accordion-header-chords').first()).toHaveAttribute('aria-expanded', 'true');
     await page.getByTestId('import-sample-button').click();
     await expect(page.getByTestId('sample-picker').getByText('Early 120bpm.flac')).toBeVisible();
 

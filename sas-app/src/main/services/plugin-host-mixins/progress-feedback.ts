@@ -62,7 +62,7 @@ export function ProgressFeedbackMethods<TBase extends GConstructor<PluginHostImp
       const { dialog, BrowserWindow } = require('electron') as typeof import('electron');
       const mainWindow = BrowserWindow.getAllWindows()[0];
       if (!mainWindow || mainWindow.isDestroyed()) {
-        return true; // No window available, assume confirmed
+        return false; // nobody was asked
       }
       const result = await dialog.showMessageBox(mainWindow, {
         type: 'question',
@@ -73,8 +73,9 @@ export function ProgressFeedbackMethods<TBase extends GConstructor<PluginHostImp
         message,
       });
       return result.response === 1; // OK button
-    } catch {
-      return true; // Fallback to confirmed on error
+    } catch (error: unknown) {
+      console.warn(`[PluginHost:${this.pluginId}] the question was not asked:`, error instanceof Error ? error.message : error);
+      return false;
     }
   }
   };

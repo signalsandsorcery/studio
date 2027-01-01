@@ -143,6 +143,7 @@ export function GroupFadeTrackRow({
             }`}
             title={allMuted ? 'Unmute all members' : 'Mute all members'}
             aria-label={allMuted ? 'Unmute all members' : 'Mute all members'}
+            aria-pressed={allMuted}
           >
             M
           </button>
@@ -156,6 +157,7 @@ export function GroupFadeTrackRow({
             }`}
             title={allSolo ? 'Unsolo all members' : 'Solo all members'}
             aria-label={allSolo ? 'Unsolo all members' : 'Solo all members'}
+            aria-pressed={allSolo}
           >
             S
           </button>

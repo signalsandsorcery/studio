@@ -21,7 +21,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { SoundHistoryEntry } from '../types/plugin-sdk.types';
-import { readSoundHistory, SOUND_HISTORY_MAX, withSound } from '../utils/sound-history';
+import { atSound, readSoundHistory, SOUND_HISTORY_MAX, withSound } from '../utils/sound-history';
 
 export type { SoundHistoryEntry };
 
@@ -49,6 +49,11 @@ export interface UseSoundHistoryResult {
   undo(trackId: string): Promise<boolean>;
   /** Re-apply an entry. Retry the selected entry only when explicitly enabled. */
   restoreTo(trackId: string, index: number, retryCurrent?: boolean): Promise<boolean>;
+  /**
+   * The track has this sound now, by another way than this list (Undo): the listed entry becomes the applied one. A sound
+   * that is not in the list changes nothing. @since SDK 3.25.0
+   */
+  follow(trackId: string, descriptor: unknown): void;
   /** The ordered history + cursor for a track (safe empty default). */
   list(trackId: string): TrackSoundHistory;
   /** Whether there is an earlier sound to step back to. */
@@ -124,6 +129,15 @@ export function useSoundHistory(
     [commit],
   );
 
+  const follow = useCallback(
+    (trackId: string, descriptor: unknown): void => {
+      const h = dataRef.current[trackId] ?? EMPTY;
+      const next = atSound(h, descriptor);
+      if (next !== h) commit(trackId, next, true);
+    },
+    [commit],
+  );
+
   const undo = useCallback(
     (trackId: string): Promise<boolean> => {
       const h = dataRef.current[trackId];
@@ -183,7 +197,7 @@ export function useSoundHistory(
 
   // Stable object so consumers can safely list it in useCallback/useEffect deps.
   return useMemo(
-    () => ({ record, undo, restoreTo, list, canUndo, clear, reset, restore, toggleFavorite }),
-    [record, undo, restoreTo, list, canUndo, clear, reset, restore, toggleFavorite],
+    () => ({ record, undo, restoreTo, follow, list, canUndo, clear, reset, restore, toggleFavorite }),
+    [record, undo, restoreTo, follow, list, canUndo, clear, reset, restore, toggleFavorite],
   );
 }

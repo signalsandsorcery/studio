@@ -3,11 +3,11 @@
  * the length and pitch of a render, and for the output's own effects the list on the page.
  */
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './_harness';
 import type { ToolResult } from '../fixtures/http-helper';
+import { installedPlugins } from '../engine-call';
 import { compose, master, PARTS, pitchOf, tone, tool } from '../tones';
 
 const SILENCE_DB = -60;
@@ -32,23 +32,6 @@ const seconds = async (page: Page, sceneId: string): Promise<number> => {
   const chunk = (id: string) => { let at = 12; while (b.toString('latin1', at, at + 4) !== id) at += 8 + b.readUInt32LE(at + 4) + (b.readUInt32LE(at + 4) % 2); return at + 8; };
   return b.readUInt32LE(chunk('data') - 4) / b.readUInt32LE(chunk('fmt ') + 8);
 };
-/** One call straight to the engine: this profile's app scans no plugins, and no tool reads the launcher's setting back. */
-const engine = (method: string): Promise<any> => new Promise((ok, no) => {
-  const socket = net.connect(Number(process.env.SAS_AUDIO_ENGINE_PORT), '127.0.0.1');
-  let text = '';
-  socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 77, method, params: {} })}\n`));
-  socket.on('error', no);
-  socket.setTimeout(60_000, () => { socket.destroy(); no(new Error(`${method}: no answer`)); });
-  socket.on('data', (data) => {
-    text += data;
-    const lines = text.split('\n');
-    text = lines.pop()!;
-    const answer = lines.map((line) => JSON.parse(line)).find((message) => message.id === 77);
-    if (!answer) return;
-    socket.destroy();
-    if (answer.error) no(new Error(`${method}: ${answer.error.message}`)); else ok(answer.result);
-  });
-});
 
 test.describe('CLI ↔ UI parity · what is heard', () => {
   test('the deck tools start, stop, silence and change the scene that is heard', async ({ cli, page }, info) => {
@@ -133,7 +116,7 @@ test.describe('CLI ↔ UI parity · what is heard', () => {
   test('an effect on the output is added, set aside, moved and removed, and the page lists it', async ({ cli, page }) => {
     test.setTimeout(120_000);
     const name = 'Surge XT Effects';
-    test.skip(!(await engine('plugin.scan') as Array<{ name: string }>).some((one) => one.name === name), `${name} is not installed on this computer`);
+    test.skip(!(await installedPlugins()).some((one) => one.name === name), `${name} is not installed on this computer`);
     await page.getByTestId('master-fx-toggle').click();
     const chips = page.locator('[data-testid^="master-fx-chip-"]');
     await expect(chips).toHaveCount(0);

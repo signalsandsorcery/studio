@@ -293,7 +293,7 @@ describe('one drag without a named press is one Undo step', () => {
 
 it('what a panel still holds of one step is sent before the next step begins, and not within a step', async () => {
   const order: string[] = [];
-  registerCorePanelDataPort({ set: async (_caller, _scope, key) => { order.push(key); } } as CorePanelDataPort);
+  registerCorePanelDataPort({ set: async (_caller: unknown, _scope: unknown, key: string) => { order.push(key); } } as unknown as CorePanelDataPort);
   const remove = addCoreAppDataCloseHook({
     flush: async () => undefined,
     reset: () => undefined,

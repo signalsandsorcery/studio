@@ -11,7 +11,7 @@
  *  - Offsets are frames of the take's own file, from the scene's start.
  */
 import type { RecordingChunkFinalizedEvent } from '@signalsandsorcery/plugin-sdk';
-import { computeTakeOffsets, loopLengthEngineSamples, type PlacementTarget } from '../takePlacement';
+import { computeTakeOffsets, loopLengthEngineSamples, unplacedTakes, type PlacementTarget } from '../takePlacement';
 
 const SR = 48000;
 // 4 bars of 4/4 at 120 BPM = 8 s = 384000 engine frames.
@@ -188,6 +188,27 @@ describe('loop length from the scene meter (defect: assumed 4/4)', () => {
     const t34: PlacementTarget = { ...T44, timeSignature: '3/4' };
     const c0 = sp(0, 0, 288000 - 5, true);
     expect(computeTakeOffsets([c0], 0, t34)).toEqual([5]);
+  });
+});
+
+describe('a take that ran before the scene says where the scene began in it (deckStart)', () => {
+  const began = (chunkFrame: number, deckPositionFrames: number, sampleRate = 48_000) =>
+    chunk(1, { sampleRate, deckStart: { chunkFrame, deckPositionFrames }, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1 });
+
+  it('starts as much before the scene as it ran alone', () => {
+    expect(computeTakeOffsets([began(6_212, 0)], LAT, T44)).toEqual([-6_212 - LAT]);
+    expect(computeTakeOffsets([began(6_212, 96_000)], LAT, null)).toEqual([96_000 - 6_212 - LAT]);
+    // The place counts in the engine's frames, the frame in the take's own.
+    expect(computeTakeOffsets([began(6_212, 48_000, 44_100)], 0, T44)).toEqual([44_100 - 6_212]);
+  });
+
+  it('names the takes that nothing places', () => {
+    const plain = chunk(1, {});
+    expect([...unplacedTakes([plain])]).toEqual([1]);
+    expect([...unplacedTakes([began(1, 0)])]).toEqual([]);
+    expect([...unplacedTakes([chunk(1, { deckPositionFrames: 0 })])]).toEqual([]);
+    const cut = { ...plain, recorderSampleStart: 0, recorderSampleEnd: 100, boundaryHostTimeNs: 5 };
+    expect([...unplacedTakes([cut, chunk(2, {}), chunk(3, {})])]).toEqual([3]);
   });
 });
 

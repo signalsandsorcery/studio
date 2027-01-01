@@ -102,7 +102,7 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
     const { computeLyriaChunkBars } = await import('./audio-texture-service');
     const { formatLyriaChordSymbol } = await import('../../shared/audio/lyria-chord-timeline');
     // Lyria 3 clips cap at ~30 s and splice chunks; Lyria 4 songs support up to 256 bars natively.
-    const barCount = isSong ? targetBars : computeLyriaChunkBars(targetBars, bpm).chunkBars;
+    const barCount = isSong ? targetBars : computeLyriaChunkBars(targetBars, bpm, ctx.timeSignature).chunkBars;
     const rawChordTimeline = Array.isArray(raw.chordTimeline) ? raw.chordTimeline : undefined;
     const chordTimeline = isSong
       ? (rawChordTimeline ?? (ctx.chordProgression ?? []).map((c) => ({
@@ -135,7 +135,7 @@ const generateAudioTexture: CoreHostingHandler = async (call, [raw]): Promise<Pl
     const durationSeconds =
       typeof raw.durationSeconds === 'number'
         ? raw.durationSeconds
-        : result.durationSeconds ?? barsToSeconds(targetBars, bpm);
+        : result.durationSeconds ?? barsToSeconds(targetBars, bpm, ctx.timeSignature);
     const rawFilePath = result.rawFilePath ?? null;
     console.log(`[CoreStems:${call.pluginId}] generateAudioTexture → ${filePath} (${isSong ? 'Lyria 4 song' : `${targetBars} bars @ ${bpm}`}; machine-level, placed by writeAudioClip)`);
     return {

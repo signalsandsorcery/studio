@@ -13,6 +13,10 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   open. Without `sceneId`, the active scene as before. An older host ignores it: a plugin that relies on it asks for 3.25.0.
 - **`PluginHost.prepareTrackRecording?(deviceId?)`** (`RecordingInputReady`): opens the input for a recording and answers when it
   runs, or why it does not. A panel starts the scene after that, so the first moment of the first take is not lost. Absent on an older host.
+- **`PluginHost.onAfterAgentMutation`** tells its listener `{ undone }`: true after Undo and Redo. **`useSoundHistory().follow(trackId,
+  descriptor)`** makes the listed entry of a sound the applied one. The generator panels use both: after Undo a track's row names
+  the sound that is heard.
+- **`PluginHost.confirmAction`** answers false when the question could not be asked (no window, or the dialog failed). It was true.
 - Written down now, done by the host for long: **`requiresRuntime?`** (plugin and manifest), **`PluginHost.reportProgress?`**,
   **`InstrumentDescriptor.version?`**, `source_bpm?` of the time-stretch step of `processAudio`, and the `PluginErrorCode`s
   `PLUGIN_NOT_INSTALLED`, `NO_PROJECT` and `NOT_IMPLEMENTED`.

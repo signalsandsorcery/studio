@@ -49,6 +49,7 @@ import {
   ConfirmDialog,
   GroupCollapseChevron,
   useRegenerateGuard,
+  inOneEdit,
 } from '@signalsandsorcery/plugin-sdk';
 import { buildBassSystemPrompt } from './src/bass-system-prompt';
 import { generateBassline, BASS_MAX_TRACKS } from './src/bass-generation';
@@ -104,12 +105,13 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
   // Abort on surgery failure so the group is never left half-re-pointed with
   // the voice already gone.
   const handleVoiceDelete = (member: (typeof group.members)[number]): void => {
-    void (async () => {
+    void inOneEdit(ctx.services.host, async (edit) => {
       const scene = ctx.services.activeSceneId;
       try {
         if (scene) {
           await prepareVoiceRemoval({
             host: ctx.services.host,
+            edit,
             sceneId: scene,
             keyFor: ctx.services.trackDataKey,
             members: group.members.map((gm) => ({ dbId: gm.dbId, meta: gm.meta })),
@@ -127,8 +129,9 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
         [BASS_VOICE_META_KEY, 'prompt', 'soundHistory', 'role', 'groupUi'],
+        edit,
       );
-    })();
+    });
   };
 
   return (
@@ -179,6 +182,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           data-testid={`bass-group-mute-${group.groupId}`}
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute all voices"
+          aria-pressed={allMuted}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
               ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
@@ -192,6 +196,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           data-testid={`bass-group-solo-${group.groupId}`}
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySoloed)}
           title="Solo all voices"
+          aria-pressed={anySoloed}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySoloed
               ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'
@@ -299,15 +304,15 @@ function createBassGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<Bas
       busMotion: true,
     },
     createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
-    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, source) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, source, edit = host) => {
       // A ported part arrives wearing the SOURCE panel's role ('lead',
       // 'keys'…), which would send a preset shuffle hunting in the wrong
       // category. Bass tracks are always role 'bass' — same as generation —
       // so re-role FIRST, then sound it.
-      await host.setTrackRole(handle.id, 'bass').catch(() => {});
+      await edit.setTrackRole(handle.id, 'bass').catch(() => {});
       // Inherit the source's patch when it can travel (Surge → Surge);
       // otherwise a fresh bass preset. See src/port-sound.ts.
-      await applyPortedBassSound({ host, sound: surgeSound, trackId: handle.id, source });
+      await applyPortedBassSound({ host: edit, sound: edit === host ? surgeSound : createSurgeSoundAdapter(edit), trackId: handle.id, source });
     },
     // A bassline that ARRIVES (cross-scene import or cross-panel port) becomes
     // a voice-group of one, so it reads and behaves like every other bassline:

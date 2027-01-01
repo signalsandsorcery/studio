@@ -110,13 +110,22 @@ export async function look<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Whether the engine's takes say where the scene began in them: the take may then start before its scene. */
+async function takeFirst(): Promise<{ takeFirst?: true }> {
+  try {
+    return await (await engine()).tellsDeckStart() ? { takeFirst: true } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Opens the input for a take whose scene starts only when it runs. It is the take's from here on, until giveBackInput. */
 export async function openInputForTake(deviceId: string, active: () => Promise<boolean>): Promise<RecordingInputReady> {
   if (recording()) return { active: false, reason: 'A recording is already running.' };
   forget();
   held = setTimeout(giveBackInput, HELD_FOR_MS);
   held.unref?.();
-  const until = Date.now() + OPENS_WITHIN_MS;
+  const until = Date.now() + OPENS_WITHIN_MS, order = takeFirst();
   let late: ReturnType<typeof setTimeout> | undefined;
   const refused = (reason: string): RecordingInputReady => { giveBackInput(); return { active: false, reason }; };
   try {
@@ -131,7 +140,7 @@ export async function openInputForTake(deviceId: string, active: () => Promise<b
     const answer = await Promise.race([opening, new Promise<null>((done) => { late = setTimeout(() => done(null), OPENS_WITHIN_MS); })]);
     if (answer && !answer.ok) return refused(answer.error ?? NOT_OPEN);
     while (answer && Date.now() < until) {
-      if (await active()) return { active: true };
+      if (await active()) return { active: true, ...await order };
       await new Promise((done) => { setTimeout(done, 20); });
     }
     return refused(NOT_OPEN);

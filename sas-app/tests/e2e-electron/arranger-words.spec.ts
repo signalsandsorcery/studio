@@ -13,10 +13,12 @@ test.describe('The words of the Arranger in a disposable desktop profile', () =>
     await arrangeSong(page, name => info.outputPath(name));
     page.setDefaultTimeout(15_000);
     const pane = page.getByTestId('arrangement-pane');
-    const copied = () => electronApp.evaluate(({ clipboard }) => clipboard.readText());
+    // The clipboard is this computer's own, so the copy ends here.
+    await page.evaluate(() => { navigator.clipboard.writeText = async (text: string) => { (window as unknown as { copied?: string }).copied = text; }; });
+    const copied = () => page.evaluate(() => (window as unknown as { copied?: string }).copied);
 
     // A loop on a section that is then deleted.
-    await pane.locator('[data-sas-part="loop-instance"]').last().click();
+    await pane.locator('[data-sas-part="loop-instance"]').last().click({ position: { x: 3, y: 6 } }); // of a section of one bar, the grip covers the rest
     await page.getByTestId('arrangement-play').click();
     await expect(page.getByTestId('arrangement-play')).toHaveText('Stop');
     await tool(page, 'arrangement_delete_instance', { index: 1 });

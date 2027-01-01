@@ -348,10 +348,12 @@ export interface GroupRenderContext {
   /**
    * Delete all member tracks + their `track:<dbId>:<suffix>` scene-data keys
    * (per cleanupKeySuffixes) + prune local state. Best-effort per member.
+   * `edit`: the host of the Undo step this is a part of (`inOneEdit`); without it the deletion is a step of its own.
    */
   deleteGroup(
     members: Array<{ engineId: string; dbId: string }>,
     cleanupKeySuffixes: string[],
+    edit?: PluginHost,
   ): Promise<void>;
   /**
    * Whether this group is visually collapsed (@since SDK 2.48.0). The shell
@@ -519,11 +521,14 @@ export interface GeneratorPanelAdapter<M = unknown> {
    * host Surge XT, so the patch transfers). The core stays policy-free: it
    * hands over the selector and the family decides. Nothing carries across
    * unless an implementation asks for it.
+   *
+   * `edit` is the host to write with: the sound is then one Undo step with the track itself.
    */
   applyPortedTrackSound(
     handle: PluginTrackHandle,
     role?: string,
     source?: PortedTrackSource,
+    edit?: PluginHost,
   ): Promise<void>;
   /**
    * Optional hook run right after a track is born — Add Track, cross-scene

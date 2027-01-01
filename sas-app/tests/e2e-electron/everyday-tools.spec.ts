@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -181,7 +182,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
     const done = await settled(page, 'sas_apply_plan', { plan });
     const file = /file:\/\/([^"]+\.wav)/.exec(JSON.stringify(done))?.[1];
     expect(file, `a file with the sound: ${JSON.stringify(done).slice(0, 400)}`).toBeTruthy();
-    expect(pitchOf(decodeURI(file!))).toBeCloseTo(480, -1);
+    expect(pitchOf(fileURLToPath(`file://${file!}`))).toBeCloseTo(480, -1);
     const other = await page.evaluate(() => (window as unknown as Studio).electronAPI.tools.execute('sas_create_plan', { intent: 'balance the mix' }));
     expect([other.result?.success, other.result?.message], 'words that match no plan make none').toEqual([false, expect.stringContaining('No plan was made')]);
   });

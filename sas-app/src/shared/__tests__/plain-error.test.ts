@@ -4,6 +4,7 @@ import { DID_NOT_WORK, plainError } from '../plain-error';
 describe('an error as a musician reads it', () => {
   it.each([
     ["Error invoking remote method 'deck:play': Error: connect ECONNREFUSED 127.0.0.1:12700", /^The audio engine does not answer\. .*try again\.$/],
+    ['Not connected to the audio engine. Start the engine process first.', /^The audio engine does not answer\.[^.]*\.$/],
     ['Failed to create track: Socket write failed for track.create: EPIPE', /^The audio engine does not answer/],
     [new Error("ENOENT: no such file or directory, open '/x/a.wav'"), /^A file or folder it needs is not there any more\. .*try again\.$/],
     ["EACCES: permission denied, mkdir '/x'", /^That folder or file may not be written or read\. Choose another/],

@@ -7,7 +7,7 @@
  *   3. a persisted "allow always" (`PluginConsentStore`, host-only)           → allowed
  *   4. the ledger: an env allow (Errantry) or a run / session grant for this plugin and origin → allowed
  *   5. ask: `requireConsent` with class `web` — the S-392 modal (single-slot mutex, 120 s timeout that denies, no
- *      window = denied). Never `confirmAction`, which approves with no window or on an error.
+ *      window = denied). Not `confirmAction`, which has no time limit and remembers nothing.
  * No grant bypasses the capability, scheme or address checks: those run before this is asked.
  *
  * Concurrent asks for the same plugin and origin share one prompt. A refusal is remembered for the session only (the

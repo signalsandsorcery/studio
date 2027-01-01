@@ -125,6 +125,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     expect(Math.abs(await level() - live), 'and so does the thawed one').toBeLessThan(1);
 
     // What was sent to Ableton goes, after a question.
+    await tool(page, 'ableton_clear_exports', {}); // those of an earlier test
     await page.locator(`[data-testid$="-export-ableton-btn-${sceneId}"]`).first().click();
     await expect(page.getByText(/^Sent to Ableton/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
@@ -160,7 +161,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     const list = page.locator('.project-selector');
     await projectCommand(page, 'Switch Project...');
     await page.screenshot({ path: info.outputPath('list.png') });
-    const row = (name: string): Locator => list.locator('.project-selector-row').filter({ has: page.getByText(name, { exact: true }) });
+    const row = (name: string): Locator => list.locator('.project-selector-row').filter({ has: page.getByText(new RegExp(`^(${name}|.* \\(${name}\\))$`)) }); // songs of one name have their file's beside it
     const name = basename(first).replace('.sasproject', '');
     await expect(row(name)).toHaveCount(1);
     await expect(row('Second song'), 'the open song is not in the list').toHaveCount(0);

@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import { LibraryIndex } from '../../library/library-index';
@@ -336,6 +337,18 @@ describe('openCoreProject: the order (core mode)', () => {
     }
   }, 20_000);
 
+  (process.platform === 'win32' ? it : it.skip)('a manifest that this account may not read: after the wait the right is named, not another program', async () => {
+    const [picked, real] = pkg('Mine.sasproject', 'u-1', 'Mine');
+    const file = path.join(real, 'manifest.json'), everyone = '*S-1-1-0';
+    execFileSync('icacls', [file, '/deny', `${everyone}:(RD)`], { stdio: 'ignore' });
+    try {
+      h = harness([]);
+      expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: false, errorCode: 'FILE_UNREADABLE', error: expect.stringContaining('this account is not allowed to read it') });
+    } finally {
+      execFileSync('icacls', [file, '/remove:d', everyone], { stdio: 'ignore' });
+    }
+  }, 20_000);
+
   it('core to core: closes the open core project (its commit event), cleans up, no engine swap', async () => {
     const [a, ra] = pkg('A.sasproject', 'u-a');
     const [b, rb] = pkg('B.sasproject', 'u-b');
@@ -535,6 +548,22 @@ describe('modes, notices and banners (S2, S3)', () => {
     const message = expect.stringContaining(`The last save of this project was damaged. ${APP_DISPLAY_NAME} opened the one before it, from ${when}. `) as unknown;
     expect(h.toasts).toEqual([expect.objectContaining({ type: 'warning', title: 'The last save was damaged', message, duration: 0 })]);
     expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ readOnly: false, notices: [{ kind: 'fellBack', banner: { message } }] });
+  });
+
+  it('an engine that writes the older save again while it opens: the time said is the older save\'s, not that of the open', async () => {
+    const [picked, real] = pkg('W.sasproject', 'u-w');
+    const file = path.join(real, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const save = (name: string, generation: number, savedAt: string): void => fs.writeFileSync(path.join(real, name), JSON.stringify({ ...manifest, generation, savedAt }));
+    save('manifest.prev.json', 4, '2026-11-04T16:05:00Z');
+    save('manifest.json', 5, '2026-11-05T10:00:00Z');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: () => { save('manifest.json', 6, '2026-12-31T12:00:00Z'); return openReply(real, { notices: [{ kind: 'fellBack', generation: 6 }] }); } },
+      { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true });
+    expect(coreProjectStatus(getCurrentCoreProject()!)).toMatchObject({ notices: [{ kind: 'fellBack', notice: { savedAt: '2026-11-04T16:05:00Z' } }] });
   });
 
   it('the files of the damaged save, when the engine kept them: said with for how long, and a button shows their folder', async () => {
@@ -878,7 +907,7 @@ describe('new, save, save as, close', () => {
     expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
     finishCopy();
     expect(await copying).toMatchObject({ success: true });
-    expect(await quitting).toEqual({ success: true });
+    expect(await quitting).toEqual({ success: true, acknowledged: true });
     expect(h.engine.remaining()).toBe(0);
   });
 
@@ -977,7 +1006,7 @@ describe('new, save, save as, close', () => {
     const [picked, real] = pkg('C.sasproject', 'u-c');
     h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-c', 'C') }, { method: 'project.close', events: [committedEv], reply: closeOk }]);
     await openCoreProject({ kind: 'core', path: picked });
-    expect(await closeCoreProject()).toEqual({ success: true });
+    expect(await closeCoreProject()).toEqual({ success: true, acknowledged: true });
     expect(getCurrentCoreProject()).toBeNull();
     expect(h.bindings[h.bindings.length - 1]).toBeNull();
     expect(await closeCoreProject()).toEqual({ success: true });
@@ -1325,7 +1354,7 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     await jest.advanceTimersByTimeAsync(4_999);
     expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
     await jest.advanceTimersByTimeAsync(1);
-    expect(await closing).toEqual({ success: true });
+    expect(await closing).toEqual({ success: true, acknowledged: true });
   });
 
   it('S-H: coreQuitDeps counts a transition in flight as core', async () => {

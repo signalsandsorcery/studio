@@ -58,7 +58,7 @@ import type { Actor } from '../../shared/types/actor';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { dbToSlider } from '../../shared/utils/volume-conversion';
-import { canAnythingSound, takeQuietProbe } from '../../audio-engine/sound-activity';
+import { canAnythingSound, noteObservedLevels, takeQuietProbe } from '../../audio-engine/sound-activity';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import {
   TICKS_PER_QUARTER,
@@ -641,6 +641,7 @@ const getTrackLevels: CoreHostHandler = async (call): Promise<PluginTrackLevel[]
   try {
     const r = await (await meterEngine()).getAllTrackLevels();
     if (!r.ok || !r.data || !Array.isArray(r.data.tracks)) return silent();
+    noteObservedLevels(r.data.tracks);
     const byId = new Map(r.data.tracks.map((t) => [t.trackId, t]));
     return owned.map((t): PluginTrackLevel => {
       const m = byId.get(t.id);

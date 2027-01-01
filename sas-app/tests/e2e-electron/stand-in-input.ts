@@ -17,7 +17,8 @@ export interface StandIn { calls: string[]; opened: string[]; closed: number; se
 /**
  * `slow`: how many ms the input takes to open, by whichever call opens it; an open one answers at once. `clicks`: the input hears a click on every beat at 120, at the moment the
  * deck plays it, in place of the tone; `loop` is the part of the scene that goes round then, in seconds. `tellsPlace`: a
- * take says where the deck was at its first frame, as an engine does that knows it.
+ * take says where the deck was at its first frame, as an engine does that knows it. A take that ran before the deck always
+ * says where the deck began in it, and its later parts where the deck was.
  */
 export interface Hearing { slow?: number; clicks?: boolean; loop?: { from: number; length: number }; tellsPlace?: boolean }
 
@@ -25,7 +26,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
   needsRecording();
   return app.evaluate((_electron, [dir, { slow = 0, clicks = false, loop = { from: 0, length: 2 }, tellsPlace = false }]) => {
   type Message = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown };
-  type Session = { sid: string; state: string; from: number; chunks: Map<number, { filePath: string; durationMs: number }> };
+  type Session = { sid: string; state: string; from: number; first?: boolean; chunks: Map<number, { filePath: string; durationMs: number }> };
   const { Socket } = process.getBuiltinModule('node:net'), fs = process.getBuiltinModule('node:fs'), { join } = process.getBuiltinModule('node:path');
   const RATE = 48_000, DEVICE = { deviceId: 'stand-in', label: 'Stand-in input', isDefault: true, channelCount: 1 };
   // Of the engine's calls that need an input device, those that open it: for the level meter, for a take, to measure the
@@ -47,6 +48,8 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
 
   /** The moment at which the deck was at the scene's start (or would have been), and where it is at another, in frames. */
   let began = 0;
+  /** When the engine said that the deck runs: a take that was there by then ran first. */
+  let told = 0;
   const placeAt = (time: number) => {
     const at = (time - began) / 1000;
     return Math.round((at < loop.from + loop.length ? at : loop.from + (at - loop.from) % loop.length) * RATE);
@@ -56,12 +59,14 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
     const loud = 0.2 / 2 ** (chunkIndex - 1), wav = Buffer.alloc(44 + frames * 2);
     wav.write('RIFF', 0); wav.writeUInt32LE(36 + frames * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
     wav.writeUInt32LE(RATE, 24); wav.writeUInt32LE(RATE * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 2, 40);
-    const place = placeAt(session.from), hertz = clicks ? 2000 : 480;
-    for (let i = 0; i < frames; i++) if (!clicks || (place + i) % (RATE / 2) < 480) wav.writeInt16LE(Math.round(32767 * loud * Math.sin(2 * Math.PI * hertz * i / RATE)), 44 + i * 2);
+    const opens = told > session.from, place = opens && began > session.from ? -Math.round((began - session.from) / 1000 * RATE) : placeAt(session.from), hertz = clicks ? 2000 : 480;
+    for (let i = 0; i < frames; i++) if (!clicks || (place + i >= 0 && (place + i) % (RATE / 2) < 480)) wav.writeInt16LE(Math.round(32767 * loud * Math.sin(2 * Math.PI * hertz * i / RATE)), 44 + i * 2);
     const filePath = join(dir, 'audio', session.sid, `chunk-${chunkIndex}.wav`);
     fs.writeFileSync(filePath, wav);
+    if (opens) session.first = true;
+    const lies = opens ? { deckStart: { chunkFrame: Math.max(0, -place), deckPositionFrames: Math.max(0, place) } } : tellsPlace || session.first ? { deckPositionFrames: place } : {};
     session.from = now;
-    const chunk = { filePath, chunkIndex, durationMs: frames / RATE * 1000, sampleRate: RATE, channels: 1, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1, ...(tellsPlace ? { deckPositionFrames: place } : {}) };
+    const chunk = { filePath, chunkIndex, durationMs: frames / RATE * 1000, sampleRate: RATE, channels: 1, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1, ...lies };
     session.chunks.set(chunkIndex, chunk);
     return chunk;
   };
@@ -154,15 +159,16 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
   const { emit } = Socket.prototype;
   const partial = new WeakMap<object, string>();
   Socket.prototype.emit = function (this: InstanceType<typeof Socket>, event: string | symbol, ...all: unknown[]) {
-    if (clicks && event === 'data' && this.remoteAddress === '127.0.0.1' && Buffer.isBuffer(all[0]) && all[0].includes('"event.transportAdvancing"')) {
+    if (event === 'data' && this.remoteAddress === '127.0.0.1' && Buffer.isBuffer(all[0]) && all[0].includes('"event.transportAdvancing"')) {
       const said = /"positionSeconds":([\d.]+)/.exec(all[0].toString('latin1'));
-      began = performance.now() - Number(said?.[1] ?? 0) * 1000;
+      told = performance.now();
+      began = told - Number(said?.[1] ?? 0) * 1000;
     }
     if (event === 'data' && this.remoteAddress === '127.0.0.1' && Buffer.isBuffer(all[0]) && (attaching.size || partial.has(this))) {
       const lines = ((partial.get(this) ?? '') + all[0].toString('latin1')).split('\n');
       const rest = lines.pop()!;
       if (rest) partial.set(this, rest); else partial.delete(this);
-      const told = lines.map(line => {
+      const passed = lines.map(line => {
         if (!line.startsWith('{')) return line;
         const message = JSON.parse(line) as Message & { result?: { clipId?: string; success?: boolean } };
         const attach = message.method === undefined ? attaching.get(message.id) : undefined;
@@ -170,7 +176,7 @@ export const standInInput = (app: ElectronApplication, folder: string, hearing: 
         attaching.delete(message.id);
         return message.result?.clipId ? JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { ...attach, outcome: { kind: 'inserted', clipId: message.result.clipId } } }) : line;
       });
-      return told.length ? (emit as (...every: unknown[]) => boolean).call(this, 'data', Buffer.from(`${told.join('\n')}\n`, 'latin1')) : true;
+      return passed.length ? (emit as (...every: unknown[]) => boolean).call(this, 'data', Buffer.from(`${passed.join('\n')}\n`, 'latin1')) : true;
     }
     return (emit as (...every: unknown[]) => boolean).call(this, event, ...all);
   } as typeof emit;

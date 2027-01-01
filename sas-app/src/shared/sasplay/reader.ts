@@ -101,7 +101,9 @@ function isPlayableSongManifest(raw: string | undefined): boolean {
   if (!raw) return false;
   try {
     const m: unknown = JSON.parse(raw);
-    return isPlainObject(m) && Number.isInteger(m.proposalVersion);
+    if (!isPlainObject(m)) return false;
+    if (Number.isInteger(m.proposalVersion)) return true;
+    return typeof m.protocolVersion === 'string' && /^1\.\d+(?:\.\d+)?$/.test(m.protocolVersion) && Array.isArray(m.nodes);
   } catch {
     return false;
   }
