@@ -108,7 +108,7 @@ export function TrackSyncPanel(): JSX.Element {
   return (
     <div className="space-y-4">
       <p className="text-xs text-sas-muted leading-relaxed">
-        Finds tracks that are playing in the audio engine but missing from the UI — a sound you can hear
+        Finds tracks that are playing but missing from the screen — a sound you can hear
         but can&apos;t see, mute, or delete. Auto-recovery brings them back into their scene
         automatically; you can also scan and recover on demand.
       </p>

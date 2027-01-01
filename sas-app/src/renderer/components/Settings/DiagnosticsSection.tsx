@@ -22,8 +22,8 @@ interface DiagState {
 
 const MODES: ReadonlyArray<{ mode: DiagMode; label: string; help: string }> = [
   { mode: 'off', label: 'Off', help: 'Warnings and errors only.' },
-  { mode: 'normal', label: 'Normal', help: 'What the engine core does, without per-call detail.' },
-  { mode: 'verbose', label: 'Verbose', help: 'Every call, for one hour, then back to Normal.' },
+  { mode: 'normal', label: 'Normal', help: 'What the audio engine does, without every detail.' },
+  { mode: 'verbose', label: 'Verbose', help: 'Every detail, for one hour, then back to Normal.' },
 ];
 
 export const DiagnosticsSection: React.FC = () => {
@@ -70,7 +70,7 @@ export const DiagnosticsSection: React.FC = () => {
   return (
     <div className="space-y-3" data-testid="settings-diagnostics">
       <p className="text-xs text-sas-muted leading-relaxed">
-        Logs for the engine core, kept on {SYSTEM_WORDS.thisComputer} in <span className="font-mono text-sas-text">{state.folder}</span>. Nothing is sent anywhere.
+        Logs of the audio engine, kept on {SYSTEM_WORDS.thisComputer} in <span className="font-mono text-sas-text">{state.folder}</span>. Nothing is sent anywhere.
       </p>
       <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Diagnostics">
         {MODES.map((m) => (
@@ -89,14 +89,14 @@ export const DiagnosticsSection: React.FC = () => {
       <p className="text-xs text-sas-muted" data-testid="settings-diagnostics-help">
         {MODES.find((m) => m.mode === state.mode)?.help}
         {state.mode === 'verbose' && state.verboseUntil ? ` Until ${new Date(state.verboseUntil).toLocaleTimeString()}.` : ''}
-        {state.coreRunning ? '' : ' Applies when the engine core runs.'}
+        {state.coreRunning ? '' : ' Applies when the audio engine runs.'}
       </p>
       <div className="flex flex-wrap items-center gap-4">
         <button
           type="button"
           data-testid="settings-diagnostics-save"
           disabled={busy || !state.hasLogs}
-          title={state.hasLogs ? undefined : `No engine core logs on ${SYSTEM_WORDS.thisComputer} yet`}
+          title={state.hasLogs ? undefined : `No audio engine logs on ${SYSTEM_WORDS.thisComputer} yet`}
           onClick={(): void => void save()}
           className="px-3 py-1.5 text-xs font-mono font-semibold text-sas-bg bg-sas-accent rounded hover:bg-sas-accent-hover disabled:opacity-50 transition-colors"
         >
@@ -114,7 +114,7 @@ export const DiagnosticsSection: React.FC = () => {
       </div>
       {!state.hasLogs && (
         <p className="text-xs text-sas-muted" data-testid="settings-diagnostics-nologs">
-          No engine core logs on {SYSTEM_WORDS.thisComputer} yet.
+          No audio engine logs on {SYSTEM_WORDS.thisComputer} yet.
         </p>
       )}
       {note && (

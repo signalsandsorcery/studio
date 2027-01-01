@@ -282,6 +282,8 @@ function isLoadOptionsObject(value: unknown): value is LoadLocalSampleOptions {
   );
 }
 
+const tooLarge = (maxBytes: number): string => `This file is too large. The limit is ${Math.floor(maxBytes / 1_000_000)} MB.`;
+
 export async function loadLocalSampleIntoEngine(
   key: string,
   fileOrBytes: Blob | Uint8Array | ArrayBuffer,
@@ -291,7 +293,7 @@ export async function loadLocalSampleIntoEngine(
     return {
       ok: false,
       code: 'INVALID_KEY',
-      error: 'Invalid sample key',
+      error: 'This sound cannot be loaded here.',
     };
   }
 
@@ -306,13 +308,13 @@ export async function loadLocalSampleIntoEngine(
   let bytes: Uint8Array;
   if (isBlobLike(fileOrBytes)) {
     if (fileOrBytes.size <= 0) {
-      return { ok: false, code: 'EMPTY_FILE', error: 'Sample file is empty' };
+      return { ok: false, code: 'EMPTY_FILE', error: 'This file is empty.' };
     }
     if (fileOrBytes.size > maxBytes) {
       return {
         ok: false,
         code: 'OVERSIZED',
-        error: `Sample file (${fileOrBytes.size} bytes) exceeds maxBytes (${maxBytes})`,
+        error: tooLarge(maxBytes),
       };
     }
     bytes = new Uint8Array(await fileOrBytes.arrayBuffer());
@@ -321,17 +323,17 @@ export async function loadLocalSampleIntoEngine(
   } else if (fileOrBytes instanceof ArrayBuffer) {
     bytes = new Uint8Array(fileOrBytes);
   } else {
-    return { ok: false, code: 'EMPTY_FILE', error: 'Unsupported sample input' };
+    return { ok: false, code: 'EMPTY_FILE', error: 'This is not a sound file.' };
   }
 
   if (bytes.byteLength <= 0) {
-    return { ok: false, code: 'EMPTY_FILE', error: 'Sample data is empty' };
+    return { ok: false, code: 'EMPTY_FILE', error: 'This file is empty.' };
   }
   if (bytes.byteLength > maxBytes) {
     return {
       ok: false,
       code: 'OVERSIZED',
-      error: `Sample data (${bytes.byteLength} bytes) exceeds maxBytes (${maxBytes})`,
+      error: tooLarge(maxBytes),
     };
   }
 
@@ -340,7 +342,7 @@ export async function loadLocalSampleIntoEngine(
     return {
       ok: false,
       code: 'NO_AUDIO_CONTEXT',
-      error: 'AudioContext is unavailable for decoding',
+      error: 'The sound is not running yet. Press Play once, then load the file again.',
     };
   }
 
@@ -352,7 +354,7 @@ export async function loadLocalSampleIntoEngine(
     return {
       ok: false,
       code: 'DECODE_FAILED',
-      error: 'Unable to decode sample audio data',
+      error: 'This file could not be read as sound. Try a WAV file.',
     };
   }
 

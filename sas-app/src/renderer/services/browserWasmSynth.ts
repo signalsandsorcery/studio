@@ -174,7 +174,7 @@ export async function createWasmInstrumentVoice(
         if (data?.type === 'ready') {
           clearTimeout(timeout);
           if (data.transport === 1) resolve(typeof data.sourceInfo === 'string' ? data.sourceInfo : null);
-          else reject(new Error(`The page is older than its ${payload.spec.name} worklet. Reload the page.`));
+          else reject(new Error(`The page is older than its ${payload.spec.name}. Reload the page.`));
         } else if (data?.type === 'error') {
           clearTimeout(timeout);
           reject(new Error(typeof data.message === 'string' && data.message ? data.message : `${payload.spec.name} failed to load this preset.`));
@@ -203,7 +203,7 @@ export async function auditionWasmInstrumentPreset(
       return spec ? resolveDefaultPresetForInstrument(spec.id, 'synth') : null;
     })();
   if (!resolved) {
-    throw new Error('No preset is available to preview for this WebAssembly synthesizer.');
+    throw new Error('This synthesizer has no sound to preview.');
   }
   await ctx.resume();
   const voice = await createWasmInstrumentVoice(ctx, resolved.sourcePresetId);

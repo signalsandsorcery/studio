@@ -444,7 +444,7 @@ export function BrowserWebSynthPresetPicker({
             </span>
             <select
               data-testid="web-synth-engine-select"
-              aria-label="Synthesizer Engine"
+              aria-label="Synthesizer"
               value={activeInstrumentId}
               onChange={(e) => {
                 void handleInstrumentChange(e.target.value);
