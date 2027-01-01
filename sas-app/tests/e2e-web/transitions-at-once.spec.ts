@@ -138,6 +138,7 @@ async function severalAtOnce(page: Page, url: string, shot: (name: string) => st
 }
 
 test('transitions-at-once: each row has its own spinner, a second one is made meanwhile, and one button makes all @web', async ({ page, webLabUrl }, info) => {
+  test.skip(Boolean(process.env.ANDROID_SERIAL), 'The Chrome of a phone has no page of this width.');
   test.setTimeout(300_000);
   await severalAtOnce(page, webLabUrl, (name) => info.outputPath(name));
 });
