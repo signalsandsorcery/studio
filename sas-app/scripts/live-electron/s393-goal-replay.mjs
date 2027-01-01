@@ -20,6 +20,9 @@ const BRIDGE_PORT = 27656;
 const DISCOVERY = DOOR_FILE;
 const REPORTS = path.join(S, 'goal-reports');
 const goals = process.argv.slice(2);
+/** Every goal has its own time limit; this one is for a runner that hangs. */
+const RUNNER_DEADLINE_MS = Number(process.env.GOAL_REPLAY_DEADLINE_MS) || 60 * 60_000;
+let endRunner = () => {};
 
 /** The real door file must not change (the scratch app writes its own under the scratch home). */
 function realDoorFingerprint() {
@@ -79,10 +82,24 @@ function runGoalRunner() {
     '--driver', 'replay', '--bridge', `http://127.0.0.1:${BRIDGE_PORT}`, '--restore', '--out', REPORTS, ...goals,
   ];
   // Built from scratch: the runner reads the SCRATCH door file only, never ~/.signals-and-sorcery/api.json.
-  const env = { PATH: process.env.PATH, HOME, CFFIXED_USER_HOME: HOME, TMPDIR: `${path.join(S, 'tmp')}/`, SAS_API_DISCOVERY_FILE: DISCOVERY };
+  const env = { PATH: process.env.PATH, USER: os.userInfo().username, LOGNAME: os.userInfo().username, HOME, CFFIXED_USER_HOME: HOME, TMPDIR: `${path.join(S, 'tmp')}/`, SAS_API_DISCOVERY_FILE: DISCOVERY };
   return new Promise((resolve) => {
-    const child = spawn('npx', args, { cwd: APP, env, stdio: 'inherit' });
-    child.on('close', (code) => resolve(code ?? 3));
+    // A group of its own: npx starts ts-node, which starts node, and ending npx alone leaves those running.
+    const child = spawn('npx', args, { cwd: APP, env, stdio: 'inherit', detached: true });
+    endRunner = () => {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* all of it is gone */ }
+    };
+    const deadline = setTimeout(() => {
+      log(`the goal runner was not done after ${RUNNER_DEADLINE_MS / 60_000} minutes: ended`);
+      endRunner();
+    }, RUNNER_DEADLINE_MS);
+    const done = (code) => {
+      clearTimeout(deadline);
+      endRunner();
+      resolve(code ?? 3);
+    };
+    child.on('error', () => done(3));
+    child.on('exit', done);
   });
 }
 
@@ -90,6 +107,14 @@ const realBefore = realProfileFingerprint();
 const doorBefore = realDoorFingerprint();
 let app;
 let code = 3;
+// Ended from outside (Ctrl-C, a closed terminal, a time limit): the runner and the scratch app go too.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.once(signal, async () => {
+    endRunner();
+    if (app) await teardown(app).catch(() => {});
+    process.exit(130);
+  });
+}
 try {
   freshProfile();
   app = await launch({ extraEnv: {

@@ -136,6 +136,8 @@ For implementation-detail questions (engine internals, database schema, renderin
 
 How to work:
 - Inspect first. If the user references an entity by name ("the bass scene", "Verse 1", "the loud track") and you don't already see its exact ID in the auto-injected "Current state" preamble or working memory, call \`sas_inspect_project\` ONCE up-front to load the candidate list — THEN attempt the action with the resolved ID. Don't guess.
+- Before you create a scene or track, check that there is not one already that fits: a new project, or your own earlier step, may have made it.
+- Your last step is a check: after your LAST change, read the result back (\`sas_inspect_scene\`, \`arrangement_get\`, or \`sas_verify_outcome\` when there is a goal) before you say that it is done. A change after the check needs a new check.
 - When the user refers to a track by role ("the bass"), match it to the actual track list.
 - Choosing a generator: for REAL / sampled / acoustic sounds, the \`generate_drums\` (drum-generator) and \`generate_instrument\` (instrument-generator) skills are on your default list — reach for them when the user wants real drums or a sampled/acoustic instrument. For SYNTHESIZED Surge-XT tones use \`dsl_generate_drums\` / \`dsl_generate_midi\`. To swap the sample/instrument on an existing sample-based track, \`tool_search\` for \`shuffle_drum_sample\` / \`shuffle_instrument\` (the sample-track counterpart to \`dsl_shuffle_preset\`, which only works on Surge tracks).
 - Capability quick-index (every name below is a callable tool — on your default list or one \`tool_search\` away):

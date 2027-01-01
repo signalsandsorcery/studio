@@ -10,14 +10,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { buildClaudeArgs, buildClaudePrompt, ClaudeCodeDriver, declaredVerdict, parseClaudeJson, sasShimScript, type Spawner } from '../drivers/claude-code';
+import { buildClaudeArgs, buildClaudePrompt, ClaudeCodeDriver, declaredVerdict, sasShimScript, type Spawner } from '../drivers/claude-code';
 import { assertRealTokensAllowed, DriverRefusedError, REAL_TOKENS_ENV } from '../drivers/guard';
 import { ReplayDriver } from '../drivers/replay';
 import { AgentDoor, type DriverContext } from '../drivers/types';
 import { FakeDoor } from '../fake-door';
 import { runGoal } from '../goal-runner';
 import type { GoalTrace } from '../trace';
-import { fixedClock, goalFromDoc, minimalGoalDoc, shippedGoal } from './helpers';
+import { claudeStream as stream, fixedClock, goalFromDoc, minimalGoalDoc, shippedGoal } from './helpers';
 
 function ctxFor(door: FakeDoor, overrides: Partial<DriverContext> = {}): DriverContext {
   const goal = goalFromDoc(minimalGoalDoc());
@@ -99,15 +99,15 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
     expect(prompt).toContain('"a 16 bar break beat in C minor"');
     expect(prompt).toContain('sas verify-outcome --goal-id goal_42');
     expect(prompt).toContain('SAS-VERDICT');
+    expect(prompt).toContain('before you create anything');
+    expect(prompt).toContain('verify again');
     expect(prompt).not.toContain('structural-1');
     expect(buildClaudeArgs(goal, prompt, { model: 'm' })).toEqual([
-      '-p', prompt, '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--allowedTools', 'Bash(sas:*)', '--max-budget-usd', '3', '--model', 'm',
+      '-p', prompt, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--allowedTools', 'Bash(sas:*)', '--max-budget-usd', '3', '--model', 'm',
     ]);
   });
 
-  it('parses the JSON result and the last SAS-VERDICT line', () => {
-    expect(parseClaudeJson('{"num_turns":7,"total_cost_usd":0.42,"result":"done\\nSAS-VERDICT: partial","is_error":false}')).toEqual({ turns: 7, costUsd: 0.42, text: 'done\nSAS-VERDICT: partial', isError: false });
-    expect(parseClaudeJson('not json')).toBeNull();
+  it('takes the last SAS-VERDICT line', () => {
     expect(declaredVerdict('SAS-VERDICT: failed\nthen\nSAS-VERDICT: achieved\n')).toBe('achieved');
     expect(declaredVerdict('I think it is achieved')).toBeNull();
   });
@@ -127,7 +127,7 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
       const shimDir = (opts.env.PATH ?? '').split(path.delimiter)[0];
       seen.push({ command, args, env: opts.env, shim: fs.readFileSync(path.join(shimDir, 'sas'), 'utf8') });
       expect(fs.statSync(path.join(shimDir, 'sas')).mode & 0o111).not.toBe(0);
-      return { exitCode: 0, stdout: JSON.stringify({ num_turns: 5, total_cost_usd: 0.3, result: 'ok\nSAS-VERDICT: achieved' }), stderr: '', aborted: false };
+      return { exitCode: 0, stdout: stream(5, { num_turns: 9, total_cost_usd: 0.3, result: 'ok\nSAS-VERDICT: achieved' }), stderr: '', aborted: false };
     };
     const driver = new ClaudeCodeDriver({
       spawner,
@@ -153,8 +153,10 @@ describe('the claude-code driver (fake spawner, fake proxy: no claude, no tokens
       new ClaudeCodeDriver({ sasBin: '/bin/sas', spawner: async () => ({ ...r, stderr: 'boom' }), startProxy: async () => ({ url: 'http://127.0.0.1:1', close: async () => undefined }) });
     const ctx = ctxFor(new FakeDoor(), { goal, env: { [REAL_TOKENS_ENV]: '1' } });
     expect((await make({ exitCode: null, stdout: '', aborted: true }).run(ctx)).status).toBe('timeout');
-    expect((await make({ exitCode: 1, stdout: '', aborted: false }).run(ctx)).detail).toMatch(/without a JSON result: boom/);
-    expect((await make({ exitCode: 0, stdout: '{"is_error":true}', aborted: false }).run(ctx)).status).toBe('error');
+    expect((await make({ exitCode: 1, stdout: '', aborted: false }).run(ctx)).detail).toMatch(/without a result: boom/);
+    expect(await make({ exitCode: null, stdout: stream(4), aborted: true }).run(ctx)).toMatchObject({ status: 'timeout', turns: 4 });
+    expect((await make({ exitCode: 1, stdout: stream(1, { is_error: true, result: 'Not signed in' }), aborted: false }).run(ctx)).detail).toBe('claude exited 1 (is_error): Not signed in');
+    expect((await make({ exitCode: 0, stdout: stream(0, { is_error: true }), aborted: false }).run(ctx)).status).toBe('error');
   });
 });
 

@@ -8,6 +8,8 @@ import { exitCodeFor, HELP, main, parseArgs, UsageError } from '../cli';
 import { REAL_TOKENS_ENV } from '../drivers/guard';
 import type { GoalReport } from '../report';
 
+const { itWith } = jest.requireActual<{ itWith: (files: string[], name: string, run: () => Promise<void>) => void }>('../../../src/test/jest/left-out');
+
 function capture(): { out: (line: string) => void; lines: string[] } {
   const lines: string[] = [];
   return { out: (line: string): void => void lines.push(line), lines };
@@ -62,7 +64,7 @@ describe('main', () => {
     expect(l.lines).toEqual(['breakbeat-16-c-minor\t[headline, m0, bars, key, role_present, no_silence]\t"a 16 bar break beat in C minor"']);
   });
 
-  it('--door fake replays every goal with no app (exit 0)', async () => {
+  itWith(['errantry-tests-pi/goal-runner/fake-door.ts'], '--door fake replays every goal with no app (exit 0)', async () => {
     const c = capture();
     const code = await main(['--door', 'fake', '--out', 'none', '--settle-ms', '0'], {}, c.out);
     expect(code).toBe(0);

@@ -17,9 +17,9 @@ import { ClaudeCodeDriver } from './drivers/claude-code';
 import { DriverRefusedError, REAL_TOKENS_ENV } from './drivers/guard';
 import { ReplayDriver } from './drivers/replay';
 import type { Driver } from './drivers/types';
-import { FakeDoor } from './fake-door';
 import { goalTracePath, loadGoalFile, loadGoalsDir, type LoadedGoal } from './goal-spec';
 import { runGoal } from './goal-runner';
+import { finish } from './process-group';
 import type { GoalReport } from './report';
 import { parseTrace, type GoalTrace } from './trace';
 
@@ -301,7 +301,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv = pro
     }
     const door: Door =
       o.door === 'fake'
-        ? new FakeDoor()
+        ? new (await import('./fake-door')).FakeDoor() // not in every copy of this source
         : new HttpDoor({ url: o.api ?? discovered.url, ...(token ? { token } : {}) });
     const outcome = await runGoal(goal, { door, driver, bridge, env, log: out, outDir: o.out, settleMs: o.settleMs, writeToRunDir: o.door === 'http' });
     reports.push(outcome.report);
@@ -319,13 +319,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv = pro
 }
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then(
-    (code: number) => {
-      process.exitCode = code;
-    },
-    (err: unknown) => {
-      console.error(err);
-      process.exitCode = 3;
-    }
-  );
+  main(process.argv.slice(2)).then(finish, (err: unknown) => {
+    console.error(err);
+    finish(3);
+  });
 }
