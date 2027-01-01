@@ -148,6 +148,23 @@ describe('Details', () => {
     expect(api.normalizeKickLevels).toHaveBeenLastCalledWith(expect.objectContaining({ maxBoostDb: 3, maxCutDb: 12 }));
   });
 
+  it('limits changed while the scenes are measured wait their turn, and the last is what is done', async () => {
+    await runOnce();
+    fireEvent.click(screen.getByTestId('kick-levels-details'));
+    const before = api.normalizeKickLevels.mock.calls.length;
+    let finish = (): void => undefined;
+    api.normalizeKickLevels.mockImplementationOnce(() => new Promise((done) => { finish = () => done({ ok: true, data: OUTCOME }); }));
+    const type = (what: string, value: string) => act(async () => { fireEvent.change(screen.getByTestId(`kick-levels-${what}`), { target: { value } }); });
+    await type('maxCutDb', '1');
+    await type('maxCutDb', '10');
+    await type('maxBoostDb', '2');
+    expect(api.normalizeKickLevels.mock.calls.length - before).toBe(1);
+    await act(async () => finish());
+    expect(api.normalizeKickLevels.mock.calls.length - before).toBe(2);
+    expect(api.normalizeKickLevels).toHaveBeenLastCalledWith(expect.objectContaining({ maxBoostDb: 2, maxCutDb: 10 }));
+    expect((screen.getByTestId('kick-levels-run') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('reset clears a scene\'s level, then re-reads (dry run)', async () => {
     await runOnce();
     fireEvent.click(screen.getByTestId('kick-levels-details'));
