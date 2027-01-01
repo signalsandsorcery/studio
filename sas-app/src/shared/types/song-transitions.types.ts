@@ -1,4 +1,4 @@
-/** The transitions between the scenes of the arrangement: made by the account's service, one chosen for each way from a scene to another. */
+/** The transitions between the scenes of the arrangement: made by the account's service, any number chosen for each way from a scene to another. */
 import type { TransitionType } from '../sasplay/song-bridge';
 import type { ArrangementIpcReply } from './arrangement-editor.types';
 
@@ -32,8 +32,11 @@ export interface TransitionPair {
   /** The kinds that suit the two scenes, the best one first. */
   proposals: TransitionProposal[];
   made: TransitionOption[];
-  /** The one that goes into the song file. Without: the song goes on as it is arranged, and a listener's jump fades. */
-  chosen: string | null;
+  /**
+   * Those that go into the song file, in the order of `made`: with several a player takes another one each time, and one that
+   * knows only one takes the first. None: the song goes on as it is arranged, and a listener's jump fades.
+   */
+  chosen: string[];
 }
 
 export interface TransitionPairList {
@@ -51,8 +54,8 @@ export interface TransitionPairList {
   making: string[];
 }
 
-/** Without a kind the first proposal is made. */
-export interface TransitionWish { pair: string; type?: TransitionType; bars?: number }
+/** Without a kind the first proposal is made. `instead`: the new one is chosen in the place of this one, which stays in the list. */
+export interface TransitionWish { pair: string; type?: TransitionType; bars?: number; instead?: string }
 
 /** `done` of the `of` that were asked for together are made. An empty message: nothing more happens for this way. */
 export interface TransitionProgress {
@@ -76,7 +79,8 @@ export interface SceneTransitions {
   make(wishes: TransitionWish[]): Promise<ArrangementIpcReply<TransitionsMade>>;
   /** The one for this way, or all of them. */
   stop(pair?: string): Promise<void>;
-  choose(pair: string, option: string | null): Promise<ArrangementIpcReply<TransitionPairList>>;
+  /** All that are chosen for this way from now on. An empty list: none. */
+  choose(pair: string, options: readonly string[]): Promise<ArrangementIpcReply<TransitionPairList>>;
   remove(option: string): Promise<ArrangementIpcReply<TransitionPairList>>;
   /** A WAV file: two bars before, the transition, two bars after. */
   sound(option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>>;

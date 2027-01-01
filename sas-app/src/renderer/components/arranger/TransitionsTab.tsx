@@ -37,7 +37,7 @@ function shownWish(
   { proposals, bars: possible, edge, chosen, made }: TransitionPair,
   picked: { type?: RowKind; bars?: number } = {},
 ): { selectedKind: RowKind; type: TransitionType; usable: number[]; length: number | undefined } {
-  const chosenMadeType = chosen !== null ? made.find((one) => one.id === chosen)?.type : undefined;
+  const chosenMadeType = made.find(({ id }) => chosen.includes(id))?.type;
   const defaultBetween: TransitionType = proposals.some((one) => one.type === 'inpaint')
     ? 'inpaint'
     : (proposals[0]?.type ?? 'inpaint');
@@ -575,24 +575,24 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     await read();
   };
 
-  const choose = (pair: TransitionPair, option: string | null): void => {
+  const choose = (pair: TransitionPair, options: string[]): void => {
     setProblem(pair.id, null);
     if (isEndEdge(pair.edge)) {
-      const nextMadeType = option !== null ? pair.made.find((one) => one.id === option)?.type : undefined;
-      setWishes((all) => ({ ...all, [pair.id]: { ...all[pair.id], type: option === null ? 'fade' : (nextMadeType ?? 'inpaint') } }));
+      const nextMadeType = pair.made.find(({ id }) => options.includes(id))?.type;
+      setWishes((all) => ({ ...all, [pair.id]: { ...all[pair.id], type: nextMadeType ?? 'fade' } }));
     }
     // At once: a button that jumps back until the choice is stored looks refused.
     setList((now) => now && {
       ...now,
-      pairs: now.pairs.map((one) => (one.id === pair.id ? { ...one, chosen: option } : one)),
-      ...(now.ends ? { ends: now.ends.map((one) => (one.id === pair.id ? { ...one, chosen: option } : one)) } : {}),
+      pairs: now.pairs.map((one) => (one.id === pair.id ? { ...one, chosen: options } : one)),
+      ...(now.ends ? { ends: now.ends.map((one) => (one.id === pair.id ? { ...one, chosen: options } : one)) } : {}),
     });
-    void show(transitions.choose(pair.id, option), pair.id, 'That could not be changed. Try again.');
+    void show(transitions.choose(pair.id, options), pair.id, 'That could not be changed. Try again.');
   };
 
   const validList = list && list.projectId === boundProjectId ? list : null;
   const pairsCount = validList ? validList.pairs.length : 0;
-  const chosenCount = validList ? validList.pairs.filter((pair) => pair.chosen !== null).length : 0;
+  const chosenCount = validList ? validList.pairs.filter((pair) => pair.chosen.length).length : 0;
   const known = validList !== null;
   useEffect(() => {
     // Before the list is read nothing is known, and what is being made must not look finished.
@@ -692,10 +692,11 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   const again = asking === 'changed'
     || ((asking === 'all' || asking === 'ends-all') && wanted.some(({ pair }) => allKnownPairs.some(({ id, made }) => id === pair && made.length > 0)));
   const general = Object.entries(problems).filter(([id]) => !allKnownPairs.some((pair) => pair.id === id));
-  const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
-  const endsChosen = ends.filter((pair) => pair.chosen !== null).length;
+  const chosen = list.pairs.filter((pair) => pair.chosen.length).length;
+  const endsChosen = ends.filter((pair) => pair.chosen.length).length;
   const endsHaveProblem = ends.some((pair) => Boolean(problems[pair.id]));
   const endsWorkingCount = ends.filter((pair) => making.has(pair.id)).length;
+  const selected = allKnownPairs.reduce((sum, pair) => sum + pair.chosen.length, 0);
   const { left } = list;
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
 
@@ -706,8 +707,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     const working = making.has(pair.id);
     const wish = (change: { type?: RowKind; bars?: number }): void => {
       setWishes((all) => ({ ...all, [pair.id]: { type: selectedKind, bars: length, ...change } }));
-      if (isEnd && change.type === 'fade' && pair.chosen !== null) {
-        choose(pair, null);
+      if (isEnd && change.type === 'fade' && pair.chosen.length) {
+        choose(pair, []);
       }
     };
     const way = `${pair.from} to ${pair.to}`;
@@ -769,13 +770,14 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
           <fieldset className="mt-1">
             <legend className="sr-only">Transition, {way}</legend>
             <label className="flex items-center gap-2 text-[11px] text-sas-text py-1">
-              <input type="radio" name={`transition-${pair.id}`} data-testid="transition-none" checked={pair.chosen === null} onChange={(): void => choose(pair, null)} />
+              <input type="checkbox" data-testid="transition-none" checked={!pair.chosen.length} onChange={(): void => choose(pair, [])} />
               {noneText}
             </label>
+            {pair.chosen.length > 1 && <p className="text-[11px] text-sas-muted" data-testid="transition-several">{pair.chosen.length} selected: the player takes another one each time.</p>}
             {pair.made.map((made, index) => {
               const labelKind = kindLabel(made.type, pair.edge);
               const name = `${index + 1}. ${labelKind}, ${bars(made.bars)}`;
-              const isSelected = pair.chosen === made.id;
+              const isSelected = pair.chosen.includes(made.id);
               const validBars = pair.bars.filter((count) => made.type !== 'breakdown' || count > 1);
               const regenBars = validBars.includes(made.bars) ? made.bars : undefined;
               const regenDisabled = !list.signedIn || working || left === 0 || Boolean(pair.blocked) || !validBars.length;
@@ -796,7 +798,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   data-testid="transition-made"
                 >
                   <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap">
-                    <input type="radio" name={`transition-${pair.id}`} checked={isSelected} onChange={(): void => choose(pair, made.id)} />
+                    <input type="checkbox" checked={isSelected} onChange={(): void => choose(pair, pair.made.flatMap(({ id }) => ((id === made.id) !== pair.chosen.includes(id) ? [id] : [])))} />
                     {name}
                     {isSelected && (
                       <span
@@ -1031,7 +1033,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                 </p>
               ) : (
                 <p className="text-[11px] text-sas-muted mt-0.5">
-                  {chosen} {chosen === 1 ? 'transition' : 'transitions'} selected — preview or regenerate any take above before publishing.
+                  {selected} {selected === 1 ? 'transition' : 'transitions'} selected — preview or regenerate any take above before publishing.
                 </p>
               )}
             </div>

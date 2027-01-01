@@ -695,7 +695,7 @@ describe('S-216 (D-091): an arranger selection focuses its track in Compose', ()
 
 describe('the Transitions tab on Desktop', () => {
   const scenes = ['verse', 'hook'].map((id) => ({ id, scene_type: 'normal' }));
-  const pairs = [{ id: 'verse>hook', from: 'Verse', to: 'Hook', inSong: 1, bars: [1, 2], proposals: [], made: [{ id: 't1', type: 'riser', bars: 1 }], chosen: 't1' }];
+  const pairs = [{ id: 'verse>hook', from: 'Verse', to: 'Hook', inSong: 1, bars: [1, 2], proposals: [], made: [{ id: 't1', type: 'riser', bars: 1 }], chosen: ['t1'] }];
   let finish: () => void;
   let tell: (now: { pair: string; message: string; done: number; of: number; making: string[] }) => void;
   const open = async (over: Partial<ArrangementViewState> = {}, more: object[] = []): Promise<{ stopAllDecks: jest.Mock; again: () => void }> => {

@@ -1515,7 +1515,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,
-                ...(song ? { sasplay: { ...song, transitions: transitions?.bridges.size ?? 0 } } : {}),
+                ...(song ? { sasplay: { ...song, transitions: [...transitions?.bridges.values() ?? []].flat().length } } : {}),
                 nullTest: audio?.nullTest ?? null,
                 monoContent: audio?.monoContent ?? null,
                 abletonBundle,

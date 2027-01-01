@@ -215,7 +215,7 @@ test('desktop-window: in a song that was saved under another name, with a part m
     await place.getByTestId('transition-kind').selectOption(kind);
     await place.getByTestId('transition-make').click();
     await expect(place.getByTestId('transition-made'), kind).toHaveCount(at + 1, { timeout: 60_000 });
-    await expect(place.getByTestId('transition-made').last().getByRole('radio')).toBeChecked();
+    await expect(place.getByTestId('transition-made').last().getByRole('checkbox')).toBeChecked();
   }
   expect(wishes.map(({ request }) => request.type)).toEqual(kinds);
   await expect(page.getByTestId('transition-problem')).toHaveCount(0);

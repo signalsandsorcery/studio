@@ -87,7 +87,7 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
     expect(lists[0]!.map((way) => way.all.length).sort()).toEqual([1, 1, 1, 1, 2, 2]);
     for (const { id } of lists[0]!.flatMap((way) => way.all)) expect(files).toContain(`${id}.wav`);
     const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'All', outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
-    expect(sasplay.transitions).toBe(6);
+    expect(sasplay.transitions, 'two of the six ways have two, and both are chosen').toBe(8);
     expect(spoiled(readSong(readFileSync(sasplay.path)))).toEqual([]);
 
     // One of two is stopped in its row, and the other one is made.

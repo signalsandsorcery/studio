@@ -238,7 +238,7 @@ export class BrowserSongPublish extends SongPublisher {
       changed,
       scenes: song.sections.length,
       frames: channels[0].length,
-      transitions: bridges.size,
+      transitions: [...bridges.values()].flat().length,
       seconds: (plan.frames + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0)) / RATE,
     };
   }
