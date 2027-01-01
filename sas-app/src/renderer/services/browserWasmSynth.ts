@@ -247,9 +247,11 @@ async function getOfflineWasmModule(spec: WasmInstrumentSpec): Promise<WasmSynth
         throw new Error(`${spec.name} offline module did not export a factory.`);
       }
       offlineStagedByInstrument.set(spec.id, new Set());
+      // Not `new WebAssembly.Instance`: in the page itself, older versions of Chrome (113 on Android 14) refuse that for a module of
+      // this size. These modules import nothing, and their loader wants the instance at once: so it is made before.
+      const instance = await WebAssembly.instantiate(wasmModule, {});
       return ns.default({
-        instantiateWasm(imports, done) {
-          const instance = new WebAssembly.Instance(wasmModule, imports);
+        instantiateWasm(_imports, done) {
           done(instance, wasmModule);
           return instance.exports;
         },
