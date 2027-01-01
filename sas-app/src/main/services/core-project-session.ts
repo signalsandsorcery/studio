@@ -1085,7 +1085,7 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
   }
   const tell = (told: CoreProjectNotice): void => {
     const banner = noticeBanner(told);
-    if (banner) toastBanner(d, banner, told.kind === 'writeFailed' ? WRITE_TOAST : undefined);
+    if (banner) toastBanner(d, banner, told.kind === 'writeFailed' || told.kind === 'commitRefused' ? WRITE_TOAST : undefined);
   };
   if (notice.kind !== 'writeFailed' || !mayBeDriveGoneText(notice.why, process.platform)) return tell(notice);
   void projectFolderAway(cur.path).then((away) => {
@@ -1101,8 +1101,13 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
 function onWriteResumed(d: CoreProjectSessionDeps, cur: CoreProjectState): void {
   if (!isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)) return;
   updateCurrentCoreProject({ readOnly: false, readOnlyWhy: null, notices: cur.notices.filter(({ kind }) => kind !== 'writeFailed') });
-  toastBanner(d, { severity: 'success', title: 'Saved now', message: `"${cur.name}" can be saved again, and every change is.`, sticky: false }, WRITE_TOAST);
+  tellSavedNow(d, cur.name);
   tellCoreWriteResumed();
+}
+
+/** Takes the place of the notice that the project was not saved. */
+function tellSavedNow(d: CoreProjectSessionDeps, name: string): void {
+  toastBanner(d, { severity: 'success', title: 'Saved now', message: `"${name}" can be saved again, and every change is.`, sticky: false }, WRITE_TOAST);
 }
 
 /**
@@ -1250,6 +1255,8 @@ function onProjectCommitted(d: CoreProjectSessionDeps): void {
   if (held && held.notices.some((n) => COMMIT_CLEARED_NOTICE_KINDS.has(n.kind))) {
     updateCurrentCoreProject({ notices: held.notices.filter((n) => !COMMIT_CLEARED_NOTICE_KINDS.has(n.kind)) });
     d.log('[CoreProject] a commit landed: the refusal is over');
+    // In the place of "Not saved yet", which would stand beside "Project saved" otherwise.
+    tellSavedNow(d, held.name);
   }
   if (!getCurrentCoreProject() || commitRefreshTimer) return;
   const wait = lastCommitRefreshAt + COMMIT_REFRESH_MIN_INTERVAL_MS - d.now().getTime();
