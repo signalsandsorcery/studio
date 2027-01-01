@@ -35,6 +35,7 @@ import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, t
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
+import { exportNameFor, keepExportName } from '../../services/arranger/export-name';
 import { fadeOutWav, lastAudibleFrame, openWav, toPcm24, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
@@ -887,7 +888,9 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         return refuse(action, 'AUDIO_TOOL_MISSING', `sas-audio-tool is not installed: restart S&S, then export again (or export without the ${masterSpec ? 'master' : 'playable song'}).`);
       }
     }
-    const name = safeName(typeof params.name === 'string' && params.name.trim() !== '' ? params.name : `${t.doc.project.name || 'Project'} Bounce`);
+    const given = typeof params.name === 'string' ? params.name.trim() : '';
+    if (given) keepExportName(t.doc.project.id, t.doc.project.name, given);
+    const name = safeName(given || exportNameFor(t.doc.project.id, t.doc.project.name));
     const renderStale = params.renderStale !== false;
     const signal = run.abort.signal;
 

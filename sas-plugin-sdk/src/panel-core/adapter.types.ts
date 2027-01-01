@@ -348,10 +348,12 @@ export interface GroupRenderContext {
   /**
    * Delete all member tracks + their `track:<dbId>:<suffix>` scene-data keys
    * (per cleanupKeySuffixes) + prune local state. Best-effort per member.
+   * `edit`: the host of the Undo step this is a part of (`inOneEdit`); without it the deletion is a step of its own.
    */
   deleteGroup(
     members: Array<{ engineId: string; dbId: string }>,
     cleanupKeySuffixes: string[],
+    edit?: PluginHost,
   ): Promise<void>;
   /**
    * Whether this group is visually collapsed (@since SDK 2.48.0). The shell

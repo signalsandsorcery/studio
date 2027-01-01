@@ -121,6 +121,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     expect(Math.abs(await level() - live), 'and so does the thawed one').toBeLessThan(1);
 
     // What was sent to Ableton goes, after a question.
+    await tool(page, 'ableton_clear_exports', {}); // those of an earlier test
     await page.locator(`[data-testid$="-export-ableton-btn-${sceneId}"]`).first().click();
     await expect(page.getByText(/^Sent to Ableton/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click();

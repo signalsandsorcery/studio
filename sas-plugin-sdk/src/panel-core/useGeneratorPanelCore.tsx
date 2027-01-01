@@ -236,6 +236,7 @@ export interface GeneratorPanelCore {
   deleteGroup(
     members: Array<{ engineId: string; dbId: string }>,
     cleanupKeySuffixes: string[],
+    edit?: PluginHost,
   ): Promise<void>;
 }
 
@@ -2078,8 +2079,8 @@ export function useGeneratorPanelCore({
     async (
       members: Array<{ engineId: string; dbId: string }>,
       cleanupKeySuffixes: string[],
+      edit: PluginHost = host.asOneUndoStep?.() ?? host, // one deletion is one Undo step
     ): Promise<void> => {
-      const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
       for (const { engineId } of members) generationStops.stop(engineId);
       for (const member of members) {
         try {

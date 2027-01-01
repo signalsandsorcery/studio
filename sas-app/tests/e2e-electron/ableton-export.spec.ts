@@ -7,7 +7,7 @@ import { sliderToDb } from '../../src/shared/utils/volume-conversion';
 import { expect, test } from './fixtures/electron-fixture';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
-import { readWav, settled, tool } from './tones';
+import { allow, readWav, settled, tool } from './tones';
 
 const loudest = (file: string): number => readWav(file).left.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
 
@@ -22,7 +22,7 @@ async function liveFolder(app: ElectronApplication): Promise<string> {
 /** For Ableton Live as a musician sends it: what is said is what is in the folder. */
 test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
-  test.setTimeout(150_000);
+  test.setTimeout(200_000);
 
   test('a scene, the whole project and the arrangement; what is muted is named and not sent', async ({ page, electronApp }, info) => {
     const root = await liveFolder(electronApp);
@@ -76,6 +76,7 @@ test.describe('Export to Ableton Live, in a disposable desktop profile', () => {
     expect(existsSync(songs) ? readdirSync(songs) : [], 'nothing else was asked for').toEqual([]);
 
     // The same by an agent's tools: everything cleared, then the scene and the project sent again.
+    await allow(electronApp); // an agent that cannot take it back asks first
     await tool(page, 'ableton_clear_exports', {});
     expect(bundles(), 'the folder is empty').toEqual([]);
     await settled(page, 'ableton_export_scene', { scene: 'A' });

@@ -8,7 +8,7 @@ import { arrangement, arrangeSong, listenToBars } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { appFolder, MAC } from './this-computer';
-import { allow, compose } from './tones';
+import { allow, compose, tool } from './tones';
 
 /** Buttons that no other test presses. What would change this computer or load gigabytes is a stand-in here. */
 
@@ -30,12 +30,12 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
     const blocks = page.locator('[data-instance-id]');
     await expect(blocks).toHaveCount(2);
     await blocks.nth(1).click();
-    await page.getByRole('button', { name: 'Loop this section', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Loop this section', exact: true }).last().click({ position: { x: 3, y: 6 } }); // the grip covers the rest
     const looped = page.getByRole('button', { name: 'Looping this section — click to loop the whole arrangement' });
     await expect(looped).toHaveAttribute('aria-pressed', 'true');
     const round = await listenToBars(page, song, { bars: 4, seconds: 5 });
     expect([...new Set(round.slice(1).map(bar => bar.heard))], 'only the chosen section').toEqual(['B']);
-    await looped.click();
+    await looped.click({ position: { x: 3, y: 6 } });
     await expect(looped).toHaveCount(0);
     expect((await listenToBars(page, song, { bars: 4 })).map(bar => bar.heard)).toEqual(['A', 'A', 'B', 'B']);
 
@@ -55,6 +55,7 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
   test('all missing transitions are made by one press, once that was confirmed; the dialog for a transition scene is left without one', async ({ page, electronApp }, info) => {
     await allow(electronApp);
     await arrangeSong(page, name => info.outputPath(name));
+    await tool(page, 'set_musical_context', { bpm: 120 }); // none is made above 200
     const service = await accountService(electronApp);
     try {
       await page.getByTestId('arrangement-tab-transitions').click();

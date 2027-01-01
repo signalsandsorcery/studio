@@ -168,6 +168,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ]],
   ['effect-chain', 'a chain is found in the map, put on a track and heard; one for an effect that is not installed changes nothing', ['dsl_load_fx_chain']],
   ['song-publish', 'song-publish: the song arrives whole with its transition, keeps its link, belongs to its account, and is taken down', ['publish_song', 'take_down_song']],
+  ['song-publish', 'song-publish: for everybody or by its link only; the link is copied and opened, and a song stays when one thinks again', ['update_song_glyphs']],
   ['recording-tools', 'a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', ['recording_store_resolve']],
 ];
 

@@ -16,6 +16,8 @@ export interface AccountService {
   songs: Map<string, SentSong>;
   /** What was asked of the audio service: it answers with half a minute of one tone, 480 Hz the first time, then 240, and so on. */
   sounds: Array<Record<string, unknown>>;
+  /** The Glyphs that a song was given after it was sent; null is the site's own again. */
+  newGlyphs: Array<{ id: string; sceneGlyphs: unknown[] | null }>;
   refused: string[];
   /** How often a song was sent, with those that were given up. */
   sendings: number;
@@ -65,7 +67,7 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
   let turn = 0;
   let once: { status: number; json: object } | undefined, held: Promise<void> | undefined;
   const service: Omit<AccountService, 'close' | 'signInAs'> = {
-    transitions: [], songs: new Map(), sounds: [], refused: [], sendings: 0, loud: 9000,
+    transitions: [], songs: new Map(), sounds: [], newGlyphs: [], refused: [], sendings: 0, loud: 9000,
     answerOnce: (status, json) => { once = { status, json }; },
     hold: () => {
       let go = (): void => undefined;
@@ -115,6 +117,11 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
     const id = pathname.split('/').pop()!;
     if (!service.songs.has(id)) return { status: 404, json: {} };
     if (message.method === 'DELETE') service.songs.delete(id);
+    if (message.method === 'PATCH') {
+      const { sceneGlyphs } = JSON.parse(String(body)) as { sceneGlyphs: unknown[] | null };
+      service.newGlyphs.push({ id, sceneGlyphs });
+      return { status: 200, json: { id, scenes: (sceneGlyphs ?? [null]).map((glyph) => ({ glyph })) } };
+    }
     return { status: 200, json: {} };
   };
   const server = createServer((message, response) => {

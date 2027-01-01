@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { appFolder } from './this-computer';
 import { compose, tone } from './tones';
 
 /** A musician's own sounds, by hand in Settings: imported folder by folder, backed up, removed and brought back. library-tools.spec.ts hears them. */
@@ -19,6 +20,8 @@ const choose = (app: ElectronApplication, path?: string): Promise<void> => app.e
 test.describe('A musician\'s own library by hand, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
+  // Studio remembers which place a folder was given; the next test starts without that.
+  test.afterEach(() => rmSync(join(appFolder(), 'user-samples', '_alias-overrides.json'), { force: true }));
 
   for (const kind of ['drums', 'instruments'] as const) {
     test(`folders of ${kind} are looked through, given their places and imported; the pack is backed up, removed and brought back`, async ({ page, electronApp }, info) => {

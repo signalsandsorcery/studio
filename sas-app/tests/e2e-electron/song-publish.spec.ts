@@ -165,6 +165,16 @@ test.describe('Publishing the arrangement, in a disposable desktop profile', () 
     await page.getByRole('button', { name: 'Keep it' }).click();
     await expect(page.getByTestId('publish-take-down')).toBeVisible();
     expect(service.songs.size).toBe(1);
+
+    // Its picture is made anew, by the button and by a tool, and the song is not sent again.
+    const [id] = [...service.songs.keys()];
+    await page.getByTestId('publish-update-glyphs').click();
+    await expect(page.getByTestId('publish-glyphs-state')).toContainText('“For Everybody” shows the Glyphs of this project now.');
+    await tool(page, 'update_song_glyphs', { id });
+    await tool(page, 'update_song_glyphs', { id, reset: true });
+    expect(service.newGlyphs.map((one) => [one.id, one.sceneGlyphs?.length ?? null])).toEqual([[id, 1], [id, 1], [id, null]]);
+    expect(service.newGlyphs[1]!.sceneGlyphs).toEqual(service.newGlyphs[0]!.sceneGlyphs);
+    expect(service.sendings).toBe(2);
     await page.getByRole('button', { name: 'Dismiss publish dialog' }).click();
     await expect(page.getByTestId('song-publish')).toBeHidden();
     await page.getByTestId('arrangement-publish').click();

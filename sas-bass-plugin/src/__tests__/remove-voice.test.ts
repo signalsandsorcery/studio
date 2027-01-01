@@ -115,4 +115,13 @@ describe('prepareVoiceRemoval', () => {
     await prepareVoiceRemoval({ host: miss.host, sceneId: 's', keyFor, members, deletedDbId: 'zzz' });
     expect(miss.host.setSceneData).not.toHaveBeenCalled();
   });
+
+  it('writes everything with the host of the Undo step that the deletion is a part of', async () => {
+    const { data, host } = makeStubHost({ [keyFor('a', 'prompt')]: 'slow' });
+    const edit = { setSceneData: jest.fn(host.setSceneData.getMockImplementation()) };
+    await prepareVoiceRemoval({ host, edit, sceneId: 's', keyFor, members, deletedDbId: 'a' });
+    expect(data.get(keyFor('b', 'prompt'))).toBe('slow');
+    expect(edit.setSceneData).toHaveBeenCalled();
+    expect(host.setSceneData).not.toHaveBeenCalled();
+  });
 });
