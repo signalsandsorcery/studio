@@ -9,7 +9,6 @@
  *   node scripts/release-linux-bump.js [patch|minor|major]
  */
 const path = require('path');
-const { ReleaseManager } = require('./release');
 
 function bumpForLinuxRelease(manager, type = 'patch') {
   if (!['patch', 'minor', 'major'].includes(type)) throw new Error(`Unknown bump type: ${type}`);
@@ -32,6 +31,7 @@ function bumpForLinuxRelease(manager, type = 'patch') {
 module.exports = { bumpForLinuxRelease };
 
 if (require.main === module) {
+  const { ReleaseManager } = require('./release');
   const manager = new ReleaseManager();
   try {
     const { version, commit, branch } = bumpForLinuxRelease(manager, process.argv[2] || 'patch');
