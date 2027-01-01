@@ -11,8 +11,8 @@ import { compose, master, PARTS, play, tool, type Studio } from './tones';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 /**
- * Where the service keeps its files. On a Mac and on Windows Studio itself knows the place (OneDrive tells it in the environment);
- * on Linux the engine tells it, after the open project was closed.
+ * Where the service keeps its files. Studio knows the place on each system before it closes the open project (OneDrive tells it in
+ * the environment).
  */
 const CLOUD = { darwin: join(homedir(), 'Library', 'CloudStorage', 'Dropbox'), win32: join(homedir(), 'OneDrive - Studio') }[process.platform as string] ?? join(homedir(), 'Dropbox');
 if (isolated && process.platform === 'win32') process.env.OneDrive = CLOUD; // before Studio starts; the home is the test's own
@@ -57,10 +57,15 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     cpSync(other, cloud, { recursive: true, filter: name => !name.endsWith('.lock') });
     const before = bytes(cloud);
 
-    // Cancel: the open project stays open, and no error is shown.
+    // Cancel: the open project stays open, and no error is shown. It was not closed for the question: it still plays.
     await answer(electronApp, cloud, 'Cancel');
+    await play(page);
+    await expect.poll(() => master(page), 'the open project plays').toBeGreaterThan(-60);
     await page.keyboard.press(`${MOD}+o`);
     await expect.poll(async () => (await asked(electronApp)).length).toBe(1);
+    await page.waitForTimeout(1_000);
+    await expect.poll(() => master(page), 'and goes on').toBeGreaterThan(-60);
+    await play(page);
     await expect(page.getByTestId('project-loading-overlay')).toHaveCount(0);
     expect(await bound(page)).toBe(home);
     await expect(page.getByText(/cloud-synced folder/)).toHaveCount(0);

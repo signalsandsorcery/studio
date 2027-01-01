@@ -629,12 +629,14 @@ export function saveAsReplaceRefusalMessage(code: string, details: unknown): str
   }
 }
 
+const SYSTEMS_CLOUD: Partial<Record<NodeJS.Platform, string>> = { win32: 'OneDrive', linux: 'OneDrive, Nextcloud' };
+
 export function describeOpenFailure(code: string, error: string): string {
   switch (code) {
     case 'PROJECT_LOCKED':
       return `This project is open somewhere else (another ${APP_DISPLAY_NAME} window or machine).`;
     case 'PROJECT_CLOUD_SYNCED':
-      return `This project is in a cloud-synced folder (${process.platform === 'win32' ? 'OneDrive' : 'iCloud Drive'}, Dropbox). Move it to a folder that is only on this computer to work on it, for example ${defaultCoreProjectsFolder()}.`;
+      return `This project is in a cloud-synced folder (${SYSTEMS_CLOUD[process.platform] ?? 'iCloud Drive'}, Dropbox). Move it to a folder that is only on this computer to work on it, for example ${defaultCoreProjectsFolder()}.`;
     case 'NOT_A_PACKAGE':
       return `That is not a .${SASPROJECT_EXTENSION} project folder.`;
     case 'PATH_REFUSED':
@@ -702,11 +704,36 @@ async function preflightOpenTargetWaiting(packagePath: string, home: string): Pr
 export type PreflightResult = { ok: true } | { ok: false; errorCode: string; error: string };
 
 /**
+ * Linux has no service of its own that tells. A folder called Dropbox, and what a sync program leaves at the top of its
+ * folder, are the engine's rules (`cloud.rs`), which also hold where the folder was moved to another disk. The programs
+ * for OneDrive leave nothing, and use `~/OneDrive`. The home and the folders above it are not looked into.
+ */
+function syncedOnLinux(p: string, home: string): string | null {
+  const names = p.split(path.sep);
+  if (names.some((name) => name.toLowerCase() === 'dropbox')) return 'Dropbox';
+  const [first = ''] = p.startsWith(home + path.sep) ? p.slice(home.length + 1).split(path.sep) : [];
+  if (first === 'OneDrive' || first.startsWith('OneDrive - ')) return 'OneDrive';
+  for (let dir = p; home !== dir && !home.startsWith(dir === path.sep ? dir : dir + path.sep); dir = path.dirname(dir)) {
+    let inside: string[];
+    try {
+      inside = fs.readdirSync(dir);
+    } catch {
+      continue; // Not there yet, or not ours to read: the engine has the last word.
+    }
+    if (inside.includes('.dropbox')) return 'Dropbox';
+    if (inside.includes('.stfolder')) return 'Syncthing';
+    if (inside.includes('.sync') && fs.existsSync(path.join(dir, '.sync', 'IgnoreList'))) return 'Resilio Sync';
+    if (inside.some((name) => /^\._?sync_.*\.db$/.test(name))) return 'Nextcloud or ownCloud';
+  }
+  return null;
+}
+
+/**
  * Why a path is in a cloud-synced folder, or null. Cheap and conservative, by path only: iCloud Drive and the File
  * Provider folders (`~/Library/Mobile Documents`, `~/Library/CloudStorage`), and `~/Desktop` / `~/Documents` when
  * iCloud "Desktop & Documents" is on (its `com~apple~CloudDocs/Desktop|Documents` folders exist). On Windows the
- * folders that OneDrive names in the environment: it may hold Documents and Desktop unasked. The core makes the full
- * check (`writer.rs`), and its refusal after the close is rolled back.
+ * folders that OneDrive names in the environment: it may hold Documents and Desktop unasked. On Linux see
+ * `syncedOnLinux`. The core makes the full check (`writer.rs`), and its refusal after the close is rolled back.
  */
 export function cloudSyncedReason(packagePath: string, home: string): string | null {
   const p = canonicalPackagePath(packagePath);
@@ -721,6 +748,8 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
       if (lower === root || lower.startsWith(root + path.sep)) return 'OneDrive';
     }
   }
+  const synced = process.platform === 'linux' ? syncedOnLinux(p, h) : null;
+  if (synced) return synced;
   const mobile = path.join(h, 'Library', 'Mobile Documents');
   if (under(mobile)) return 'iCloud Drive';
   if (under(path.join(h, 'Library', 'CloudStorage'))) return 'a cloud storage folder';
