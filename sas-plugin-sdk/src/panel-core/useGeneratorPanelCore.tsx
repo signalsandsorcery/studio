@@ -1219,6 +1219,8 @@ export function useGeneratorPanelCore({
     resolvedGenericGroupsRef.current = resolvedGenericGroups;
   }, [resolvedGenericGroups]);
   const makeServices = useCallback((onHost: GenerationServices['host'] = host): GenerationServices => {
+    // Voices made one after another come before the next load: each name counts at once.
+    const named: string[] = [];
     return {
       host: onHost,
       activeSceneId,
@@ -1230,11 +1232,11 @@ export function useGeneratorPanelCore({
       engineToDbId,
       trackDataKey,
       markEditLoaded,
-      createFamilyTrack: (nameSuffix = '') =>
-        onHost.createTrack({
-          name: `${identity.trackNamePrefix}-${Date.now()}${nameSuffix}`,
-          ...adapter.createTrackOptions(),
-        }),
+      createFamilyTrack: () => {
+        const name = nextFriendlyTrackName(friendlyTrackLabel(identity.trackNamePrefix), [...tracksRef.current.map((t) => t.handle.name), ...named]);
+        named.push(name);
+        return onHost.createTrack({ name, ...adapter.createTrackOptions() });
+      },
       resolvedGroups: <M,>(metaKey: string) =>
         (resolvedGenericGroupsRef.current[metaKey]?.resolved ?? []) as ResolvedTrackGroup<
           M,

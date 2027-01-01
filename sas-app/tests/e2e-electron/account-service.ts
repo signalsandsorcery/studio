@@ -2,6 +2,7 @@ import { createServer, type IncomingHttpHeaders, type IncomingMessage } from 'no
 import type { AddressInfo } from 'node:net';
 import type { ElectronApplication } from '@playwright/test';
 import { checkSongRequest, Refused, type TransitionRequest } from '../e2e-web/helpers/gateway-rules';
+import { browserToolPattern } from '../../src/renderer/services/browserPanelPatterns';
 import { transition } from '../e2e-web/helpers/pretended-services';
 
 export interface AskedTransition { request: TransitionRequest; /** The sound that was sent, stereo of 16 bits. */ context: Buffer }
@@ -27,14 +28,21 @@ const bodyOf = async (message: IncomingMessage): Promise<Buffer> => {
 const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined> => Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)]));
 
 const PROGRESSION = ['i', 'iv', 'VI', 'V7', 'i', 'iv', 'VII', 'V7'];
-/** What the model answers: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. */
+/** What the model answers to a description: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. To anything else: eight notes to a bar of four, for any part. */
 function modelAnswer(asked: string, turn: number): object {
   const bars = /EXACTLY (\d+) (?:bar-cells|chords)/.exec(asked)?.[1];
-  if (!bars) throw new Error(`the model was asked something else: ${asked.slice(0, 300)}`);
-  const content = JSON.stringify({ reasoning: 'as described', genre: 'bossa', key: 'Bb minor', bpm: 97, progression: Array.from({ length: Number(bars) }, (_, bar) => PROGRESSION[(bar + turn) % 8]).join(' | ') });
-  return { id: `answer-${turn}`, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 },
+  const content = bars
+    ? { reasoning: 'as described', genre: 'bossa', key: 'Bb minor', bpm: 97, progression: Array.from({ length: Number(bars) }, (_, bar) => PROGRESSION[(bar + turn) % 8]).join(' | ') }
+    : { role: 'lead', notes: Array.from({ length: 16 }, (_, i) => ({ pitch: 48 + (i % 4), velocity: 110, startBeat: i, durationBeats: 0.9 })) };
+  return { id: `answer-${turn}`, choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(content) }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200 },
     usage_info: { tier: 'free', tier_display_name: 'Free', daily_used: 200, daily_limit: 100_000, daily_remaining: 99_800, monthly_used: 200, monthly_limit: 1_000_000, monthly_remaining: 999_800, daily_requests: 1, monthly_requests: 1 } };
 }
+
+/** The words "a calm line" on three long notes, for as many voices as there can be. */
+const reading = (turn: number): object => ({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ functionCall: { name: 'submit_text2voice', args: {
+  phrase: 'a calm line', syllables: ['a', 'calm', 'line'], rhythm: [4, 4, 4],
+  voices: Array.from({ length: 6 }, (_, voice) => ({ label: `voice ${voice + 1}`, notes: [0, 2, 4].map((degree) => ({ degree: (degree + turn) % 7, octave: 0, rest: false })) })),
+} } }] } }], usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 } });
 
 /** Starts it, signs the app in, and sends there whatever the app asks of the world outside this computer. */
 export async function accountService(app: ElectronApplication): Promise<AccountService> {
@@ -49,7 +57,7 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       return () => { held = undefined; go(); };
     },
   };
-  const answer = async (message: IncomingMessage): Promise<{ status: number; json: object }> => {
+  const answer = async (message: IncomingMessage): Promise<{ status: number; json: object; stream?: true }> => {
     const { pathname } = new URL(message.url!, 'http://service');
     const body = await bodyOf(message), headers = plain(message.headers);
     if (pathname === '/v1/me') return { status: 200, json: { email: 'ann of the band' } };
@@ -61,6 +69,11 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
       return { status: 200, json };
     }
     if (pathname === '/v1/gemini/chat/completions') return { status: 200, json: modelAnswer(String(body), turn++) };
+    // Arps, pads, ensembles and readings are asked for as a call of a tool.
+    if (pathname.endsWith(':streamGenerateContent')) {
+      const asked = JSON.parse(String(body)) as Parameters<typeof browserToolPattern>[0];
+      return { status: 200, stream: true, json: asked.tools?.[0]?.functionDeclarations?.[0]?.name === 'submit_text2voice' ? reading(turn++) : browserToolPattern(asked) };
+    }
     if (!pathname.startsWith('/v1/songs')) return { status: 404, json: {} };
     if (message.method === 'POST') {
       checkSongRequest(headers, body);
@@ -76,10 +89,10 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
   const server = createServer((message, response) => {
     void answer(message).catch((error: Error) => {
       service.refused.push(error.message);
-      return error instanceof Refused ? { status: error.status, json: error.json } : { status: 500, json: {} };
-    }).then(({ status, json }) => {
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(json));
+      return { stream: undefined, ...(error instanceof Refused ? { status: error.status, json: error.json } : { status: 500, json: {} }) };
+    }).then(({ status, json, stream }) => {
+      response.writeHead(status, { 'content-type': stream ? 'text/event-stream' : 'application/json' });
+      response.end(stream ? `data: ${JSON.stringify(json)}\n\n` : JSON.stringify(json));
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });

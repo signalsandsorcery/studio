@@ -103,6 +103,7 @@ function makeHarness(opts: { sceneTracks?: SceneTrackStub[]; omitListSceneTracks
     host.listSceneTracks = jest.fn(async () => opts.sceneTracks ?? []);
   }
 
+  let voicesMade = 0; // the anchor is voice 0
   const services = {
     host: host as never,
     activeSceneId: 'scene-1',
@@ -114,7 +115,7 @@ function makeHarness(opts: { sceneTracks?: SceneTrackStub[]; omitListSceneTracks
     engineToDbId: (id: string) => id,
     trackDataKey: (dbId: string, suffix: string) => `track:${dbId}:${suffix}`,
     markEditLoaded: jest.fn(),
-    createFamilyTrack: jest.fn(async (suffix = '') => ({
+    createFamilyTrack: jest.fn(async (suffix = `-v${++voicesMade}`) => ({
       id: `eng-new${suffix}`, name: `arp${suffix}`, dbId: `db-new${suffix}`,
     })),
     resolvedGroups: jest.fn(() => []),

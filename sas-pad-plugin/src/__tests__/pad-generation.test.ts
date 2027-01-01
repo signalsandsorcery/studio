@@ -111,6 +111,7 @@ function makeHarness(opts: {
     showToast: jest.fn(),
   };
 
+  let voicesMade = 0; // the anchor is voice 0
   const services = {
     host: host as never,
     activeSceneId: 'scene-1',
@@ -122,7 +123,7 @@ function makeHarness(opts: {
     engineToDbId: (id: string) => id,
     trackDataKey: (dbId: string, suffix: string) => `track:${dbId}:${suffix}`,
     markEditLoaded: jest.fn(),
-    createFamilyTrack: jest.fn(async (suffix = '') => {
+    createFamilyTrack: jest.fn(async (suffix = `-v${++voicesMade}`) => {
       calls.push(`createFamilyTrack:${suffix}`);
       return { id: `eng-new${suffix}`, name: `pad${suffix}`, dbId: `db-new${suffix}` };
     }),

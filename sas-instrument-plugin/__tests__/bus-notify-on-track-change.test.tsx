@@ -56,6 +56,7 @@ const mockPromptDrafts = {
 
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   TrackRow: () => null,
+  nextFriendlyTrackName: (label: string, names: string[]) => `${label} ${names.length + 1}`,
   PanelMasterStrip: () => null,
   PanelMasterStripPlace: () => null,
   mySoundsPort: () => undefined,

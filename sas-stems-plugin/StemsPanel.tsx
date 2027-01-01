@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SoundWaves } from './SoundWaves';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
-import { StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
+import { nextFriendlyTrackName, StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
 
 // ============================================================================
@@ -308,7 +308,7 @@ export function StemsPanel({
     if (tracks.length >= MAX_TRACKS) return;
 
     try {
-      const handle = await host.createTrack({ name: `audio-${Date.now()}` });
+      const handle = await host.createTrack({ name: nextFriendlyTrackName('Audio', tracks.map((t) => t.handle.name)) });
       const newTrack: AudioTrackState = {
         handle,
         description: '',
@@ -336,7 +336,7 @@ export function StemsPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to create track', msg);
     }
-  }, [host, activeSceneId, isConnected, isAuthenticated, tracks.length, onExpandSelf]);
+  }, [host, activeSceneId, isConnected, isAuthenticated, tracks, onExpandSelf]);
 
   // ─── Delete track ────────────────────────────────────────────────
   const generationStops = useGenerationStops(host);
