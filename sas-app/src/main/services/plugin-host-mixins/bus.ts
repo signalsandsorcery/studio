@@ -191,7 +191,7 @@ const fxAnswerLogged = new Set<string>();
  * "No FX plugins found" while the synth bus listed plugins): on the engine core, a read during its first plugin scan is
  * served an empty list (S-555), and the SDK's pickers keep the first list they get for the panel's lifetime, so one
  * early open left that panel's picker empty for the session. An empty list that only means "not scanned yet" is now
- * a retryable refusal (the picker keeps nothing and asks again on its next open; the host toasts why); a list served
+ * a retryable refusal (an open picker keeps asking until the scan is done); a list served
  * from a finished scan is returned as before, empty or not.
  */
 export async function answerFxList(pluginId: string, method: string): Promise<InstrumentDescriptor[]> {
