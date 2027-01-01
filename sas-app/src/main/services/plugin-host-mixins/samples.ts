@@ -656,7 +656,7 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
       const { formatLyriaChordSymbol } = await import('../../../shared/audio/lyria-chord-timeline');
       const { chunkBars, repeatCount } = isSong
         ? { chunkBars: effectiveTargetBars, repeatCount: 1 }
-        : computeLyriaChunkBars(effectiveTargetBars, bpm);
+        : computeLyriaChunkBars(effectiveTargetBars, bpm, context.timeSignature);
       const chordTimeline = isSong
         ? (request.chordTimeline ?? (context.chordProgression ?? []).map((c) => ({
             symbol: formatLyriaChordSymbol(c.symbol),
@@ -715,7 +715,7 @@ export function SampleMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
         cuePointsBeats: result.cuePoints?.beats.length ?? 0,
       });
       const durationSeconds =
-        request.durationSeconds ?? result.durationSeconds ?? barsToSeconds(effectiveTargetBars, bpm);
+        request.durationSeconds ?? result.durationSeconds ?? barsToSeconds(effectiveTargetBars, bpm, context.timeSignature);
 
       // Cue points only apply when we used the processed file (the trim
       // output the beats were detected against). If we fell back to the

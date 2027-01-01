@@ -14,6 +14,7 @@ import * as os from 'os';
 
 import {
   MAX_LYRIA_SECONDS,
+  barsForTheTool,
   computeLyriaChunkBars,
   extendCuePointsForLoop,
   spliceProcessedChunk,
@@ -73,6 +74,23 @@ function writeTestWav(filePath: string, frameCount: number, sampleRate = 44100):
 }
 
 describe('computeLyriaChunkBars', () => {
+  it('counts the bars of the scene, whatever its metre', () => {
+    // 16 bars at 120: 32 s in 4/4, 24 s in 3/4 and 48 s in 6/4, of at most 28.
+    expect(computeLyriaChunkBars(16, 120, '4/4')).toEqual({ chunkBars: 8, repeatCount: 2 });
+    expect(computeLyriaChunkBars(16, 120, '3/4')).toEqual({ chunkBars: 16, repeatCount: 1 });
+    expect(computeLyriaChunkBars(16, 120, '6/4')).toEqual({ chunkBars: 8, repeatCount: 2 });
+    expect(computeLyriaChunkBars(16, 100, '6/4')).toEqual({ chunkBars: 4, repeatCount: 4 });
+    expect(computeLyriaChunkBars(16, 120, 'no metre')).toEqual(computeLyriaChunkBars(16, 120));
+  });
+
+  it('gives the audio tool whole numbers that are as long as the bars', () => {
+    expect(barsForTheTool(8, '4/4')).toEqual({ bars: 8, meter: 4 });
+    expect(barsForTheTool(8, undefined)).toEqual({ bars: 8, meter: 4 });
+    expect(barsForTheTool(8, '3/4')).toEqual({ bars: 8, meter: 3 });
+    expect(barsForTheTool(8, '6/8')).toEqual({ bars: 8, meter: 3 });
+    expect(barsForTheTool(8, '7/8')).toEqual({ bars: 4, meter: 7 });
+  });
+
   it('returns chunkBars=targetBars and repeatCount=1 when the target fits', () => {
     expect(computeLyriaChunkBars(2, 120)).toEqual({ chunkBars: 2, repeatCount: 1 });
     expect(computeLyriaChunkBars(4, 120)).toEqual({ chunkBars: 4, repeatCount: 1 });
