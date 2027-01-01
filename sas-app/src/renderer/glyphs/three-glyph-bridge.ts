@@ -17,6 +17,7 @@ interface MinstrelGlyphEngineModule {
     labGlyph: CompiledLabGlyph,
     options?: { size?: number }
   ): Promise<string>;
+  disposeLabGlyph3DBaker?(): void;
   mountLabGlyphInspector3D(
     canvas: HTMLCanvasElement,
     initialLabGlyph: CompiledLabGlyph
@@ -81,8 +82,12 @@ let last: Promise<unknown> = Promise.resolve();
 export function holdThreeGlyphs(hold: boolean): void {
   if (hold === held) return;
   held = hold;
-  if (hold) free = new Promise(resolve => { release = resolve; });
-  else release();
+  if (hold) {
+    free = new Promise(resolve => { release = resolve; });
+    if (enginePromise) void enginePromise.then((eng) => eng?.disposeLabGlyph3DBaker?.());
+  } else {
+    release();
+  }
 }
 
 export function areThreeGlyphsHeld(): boolean {

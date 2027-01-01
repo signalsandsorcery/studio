@@ -19,6 +19,8 @@ export function bakeLabGlyph3DDataUrl(
   options?: { size?: number }
 ): Promise<string>;
 
+export function disposeLabGlyph3DBaker(): void;
+
 export function mountLabGlyphInspector3D(
   canvas: HTMLCanvasElement,
   initialLabGlyph: CompiledLabGlyph
