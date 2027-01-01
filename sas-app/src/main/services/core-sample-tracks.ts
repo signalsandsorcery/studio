@@ -43,6 +43,7 @@ import type { DbSample } from '../../shared/types/sample-library.types';
 import { dbToSlider, sliderToDb } from '../../shared/utils/volume-conversion';
 import { activeCoreDocument } from './core-document-runtime';
 import { findCoreScene, findCoreTrack, type CoreScene, type CoreTrack } from './core-document';
+import { trackSoundSignature } from './core-track-signature';
 import { META_REGISTRY } from './core-meta';
 import { currentCoreWrite, submitCoreIntents } from './core-write-context';
 import { nameCoreGroup, RECORD_TAKES_STEP } from './core-step-labels';
@@ -252,6 +253,7 @@ const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<
     if (!isCoreAudioTrack(t)) continue;
     const owner = kit.ownerOf(t);
     const rec = coreSampleRecord(t);
+    const soundSignature = trackSoundSignature(t, scene, doc.project.tempo, null);
     if (rec) {
       const s = safeSample(lib, rec.sampleId);
       samples.push({
@@ -261,10 +263,11 @@ const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<
         ...(owner ? { pluginId: owner } : {}),
         ...(s?.category ? { category: s.category } : {}),
         ...(s?.tags && s.tags.length > 0 ? { tags: s.tags } : {}),
+        soundSignature,
       });
     } else {
       // No description: the parsed document keeps no audio clip meta yet (`app.description`, ADR 0006 D23).
-      audio.push({ dbId: t.id, name: t.name, kind: 'audio', ...(owner ? { pluginId: owner } : {}) });
+      audio.push({ dbId: t.id, name: t.name, kind: 'audio', ...(owner ? { pluginId: owner } : {}), soundSignature });
     }
   }
   // Legacy order: sample tracks first, then audio tracks (each in the scene's order here).

@@ -58,7 +58,7 @@ import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, 
 import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
-import { inOrderHeard, layerSeconds, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
+import { inOrderHeard, layerPace, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
 import { isSinging } from '../../../shared/sasplay/scene-pairs';
 import type { SongBridges } from '../../../shared/sasplay/player-song';
 import { songCuts } from '../../../shared/sasplay/transition-book';
@@ -277,7 +277,7 @@ export async function ensureCoreStems(
       if (!song) return rest[0] ?? null;
       const play = waitingPlay();
       const ordered = inOrderHeard(rest, song, play?.from ?? 0);
-      return !whole && play && readyInTime(ordered, layerSeconds()) ? null : ordered[0]!.layer;
+      return !whole && play && readyInTime(ordered, layerPace()) ? null : ordered[0]!.layer;
     };
     const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, next, ...(signal ? { signal } : {}) }));
     left = out.left ?? [];

@@ -95,7 +95,7 @@ describe('the layers of an open arranger follow the document', () => {
     mockTransport.renderCoreStems.mockImplementationOnce(async (layers, opts) => {
       const left = [...layers as { trackId: string }[]];
       while (left.length > 0) {
-        const one = await (opts as unknown as { next(l: unknown): Promise<{ trackId: string }> }).next(left);
+        const one = await (opts as unknown as { next(l: unknown, settled: () => Promise<void>): Promise<{ trackId: string }> }).next(left, async () => { order.push('all there'); });
         order.push(one.trackId);
         left.splice(left.indexOf(one), 1);
       }
@@ -103,7 +103,8 @@ describe('the layers of an open arranger follow the document', () => {
     });
     renderTheRest([layer(1), layer(2), layer(3)], host);
     await settle(0);
-    expect(order).toEqual(['cue', 't1', 'cue', 't2', 'cue', 't3', 'cue']);
+    // A layer may still be on its way when the next section begins: it is waited for, or the cue would be without it.
+    expect(order).toEqual(['cue', 't1', 'all there', 'cue', 't2', 'all there', 'cue', 't3', 'cue']);
     expect(late.mock.calls).toEqual([[PROJECT, [layer(1)]]]);
     mockSong = null;
   });

@@ -15,7 +15,6 @@
  * Nothing here reads or writes the music DB or a project row (D-452, D-488); the temp WAV the detector reads is the
  * legacy's slot (`<userData>/temp/track-onsets`), deleted after each read.
  */
-import { createHash } from 'crypto';
 import * as path from 'path';
 
 import { finishTrackOnsets, resolveTrackOnsetsMaxCount, type RawTrackOnsets, type TrackOnsets } from '@signalsandsorcery/plugin-sdk/track-onsets';
@@ -23,7 +22,8 @@ import { finishTrackOnsets, resolveTrackOnsetsMaxCount, type RawTrackOnsets, typ
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import type { OnsetResult } from './audio-feature-service';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
-import { findCoreTrack, type CoreScene, type CoreTrack } from './core-document';
+import { findCoreTrack, type CoreTrack } from './core-document';
+import { trackSoundSignature } from './core-track-signature';
 import { getCurrentCoreProject } from './core-project-state';
 import type { CoreHostingHandler } from './core-plugin-hosting';
 import { analyzeLoop, bounceError, busyError, playbackActiveError, TrackOnsetsCache } from './track-onsets/read-track-onsets';
@@ -96,17 +96,6 @@ async function hasSound(track: CoreTrack): Promise<boolean> {
   return n === null || n > 0; // unreadable: not certain, so measure
 }
 
-/** What decides the reading: the track as the document holds it, plus the loop span, meter and tempo. */
-function signatureOf(track: CoreTrack, scene: CoreScene, tempo: number, notes: number | null): string {
-  const parts = {
-    track: { chain: track.chain, audioClips: track.audioClips, levelDb: track.levelDb, pan: track.pan, muted: track.muted, meta: track.meta, data: track.data, volumeAutomation: track.volumeAutomation ?? [], clipId: track.clipId, notes },
-    bars: scene.lengthBars,
-    meter: `${scene.meter.num}/${scene.meter.den}`,
-    tempo,
-  };
-  return createHash('md5').update(JSON.stringify(parts)).digest('hex');
-}
-
 /** The routed `readTrackOnsets(trackDbId, opts)`: see the module comment. */
 const readTrackOnsets: CoreHostingHandler = async (call, [trackDbId, opts]): Promise<TrackOnsets | null> => {
   const maxCount = resolveTrackOnsetsMaxCount(opts as Parameters<typeof resolveTrackOnsetsMaxCount>[0]);
@@ -121,7 +110,7 @@ const readTrackOnsets: CoreHostingHandler = async (call, [trackDbId, opts]): Pro
 
   const notes = await deps.noteCount(track.clipId);
   const key = `${getCurrentCoreProject()?.id ?? call.projectRef}|${track.id}`;
-  const signature = signatureOf(track, scene, doc.project.tempo, notes);
+  const signature = trackSoundSignature(track, scene, doc.project.tempo, notes);
   let raw: RawTrackOnsets | null = cache.get(key, signature);
   if (!raw) {
     raw = await serialized(async (): Promise<RawTrackOnsets> => {

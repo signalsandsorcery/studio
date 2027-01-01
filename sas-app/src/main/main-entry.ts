@@ -3,6 +3,7 @@ import { smokeRequested } from './packaged-smoke-guard';
 import { readSmokeContract } from './packaged-smoke-contract';
 import { requirePassedSmokeReview } from './packaged-smoke-review';
 import { app, BrowserWindow, dialog } from 'electron';
+import { appImageCommand, becomeAppImageCommand } from './appimage-command';
 import { appImageSandboxRefusal, refuseStart, sandboxSwitchedOff } from './appimage-sandbox-guard';
 import { linuxGlibcRefusal } from './linux-glibc-guard';
 import { missingEngineRefusal } from './missing-engine-guard';
@@ -18,6 +19,9 @@ export function requireReviewedSmokeLaunch(control: string, uid: number): void {
 }
 
 async function enter(): Promise<void> {
+  // An AppImage asked for `sas`: the command runs as Node, with no window and no web content, so before the checks of those.
+  const words = appImageCommand(process.platform, process.env, process.argv);
+  if (words) becomeAppImageCommand(words);
   // E12: an AppImage copy with Chromium's sandbox off never starts (first, before anything else loads).
   const refusal = appImageSandboxRefusal(process.platform, process.env,
     () => sandboxSwitchedOff(process.argv, name => app.commandLine.hasSwitch(name)));

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { _resetAheadForTests, inOrderHeard, layerSeconds, noteLayerSeconds, readyInTime, waitingPlay, whilePlayWaits, type Song } from '../core-arrangement-ahead';
+import { _resetAheadForTests, inOrderHeard, layerPace, noteLayerSeconds, readyInTime, waitingPlay, whilePlayWaits, type Song } from '../core-arrangement-ahead';
 
 /** Sections of four 4/4 bars at 120: eight seconds each. A layer counts as heard from the bar before its section. */
 const song = (order: string[], loop: Song['loop'] = null, guests: Record<string, string[]> = {}): Song => ({
@@ -32,19 +32,27 @@ describe('the layers of a song in the order they are heard', () => {
 describe('Play begins when the rest will be there in time', () => {
   const rest = (...due: number[]) => due.map((at) => ({ layer: layers('x')[0]!, due: at }));
   it('counts every layer that is made before the one that is heard', () => {
-    expect(readyInTime(rest(0, 6), 0.03)).toBe(false);
-    expect(readyInTime(rest(6, 6, 14), 0.03)).toBe(true);
-    expect(readyInTime(rest(6, 6, 6, 14), 1)).toBe(false);
-    expect(readyInTime(rest(Infinity, Infinity), 100)).toBe(true);
+    const even = (seconds: number) => ({ slowest: seconds, usual: seconds });
+    expect(readyInTime(rest(0, 6), even(0.03))).toBe(false);
+    expect(readyInTime(rest(6, 6, 14), even(0.03))).toBe(true);
+    expect(readyInTime(rest(6, 6, 6, 14), even(1))).toBe(false);
+    expect(readyInTime(rest(Infinity, Infinity), even(100))).toBe(true);
   });
-  it('knows nothing before a first layer was made, and goes by the slowest of the last eight', () => {
-    expect(readyInTime(rest(6), layerSeconds())).toBe(false);
-    expect(readyInTime([], layerSeconds())).toBe(true);
+  it('a slow layer among quick ones does not hold up a long song; layers that are all too slow do', () => {
+    // Four layers a second, each second a section: the first sixteen are there, 224 are left.
+    const long = rest(...Array.from({ length: 224 }, (_, i) => 3 + Math.floor(i / 4)));
+    expect(readyInTime(long, { slowest: 0.18, usual: 0.13 })).toBe(true);
+    expect(readyInTime(long, { slowest: 0.18, usual: 0.17 })).toBe(false);
+    expect(readyInTime(long, { slowest: 1, usual: 0.13 })).toBe(false);
+  });
+  it('knows nothing before a first layer was made, and goes by the last eight', () => {
+    expect(readyInTime(rest(6), layerPace())).toBe(false);
+    expect(readyInTime([], layerPace())).toBe(true);
     noteLayerSeconds(5);
     for (let i = 0; i < 7; i++) noteLayerSeconds(0.1);
-    expect(layerSeconds()).toBe(5);
+    expect(layerPace()).toEqual({ slowest: 5, usual: expect.closeTo(5.7 / 8) });
     noteLayerSeconds(0.1);
-    expect(layerSeconds()).toBe(0.1);
+    expect(layerPace()).toEqual({ slowest: 0.1, usual: expect.closeTo(0.1) });
   });
   it('a Play that has begun, or was given up, waits no more', async () => {
     await whilePlayWaits(3, async () => { expect(waitingPlay()).toEqual({ from: 3 }); });

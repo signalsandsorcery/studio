@@ -9,7 +9,7 @@
  *      and the AppImage into dist/linux-<version>/;
  *   3. run the packaged smokes in containers (scripts/linux-real-audio-smoke/container; no network, no host data;
  *      recording-smoke.py records and attaches a take, and checks the no-input refusal; split-smoke.py splits a mix
- *      into four stems through sas_split_stems):
+ *      into four stems through sas_split_stems; sas-smoke.py makes a song with the sas command alone):
  *      real audio into a temporary null sink, the AppImage starting, the AppImage refusing where user namespaces are
  *      refused, and (given `--surge <a Surge XT .deb>`) the plugin editor opened and closed three times;
  *   4. write the acceptance record of these exact artifacts (linux-release-acceptance.js, which runs the publisher's
@@ -72,6 +72,16 @@ function smokePlan({ deb, appimage, surge, out }) {
       passed: text => {
         const r = lastJson(text);
         return r?.verdict === 'PASS' && r.mode === mode;
+      },
+    })),
+    // The sas command alone, on a system with no display and no Node.js: the .deb's, and the AppImage's own.
+    ...[['deb', deb, '/w/x.deb', ['--cap-add', 'SYS_ADMIN', '--security-opt', `seccomp=${seccomp}`]],
+      ['appimage', appimage, '/w/app.AppImage', ['--security-opt', 'seccomp=unconfined', '--security-opt', 'apparmor=unconfined']]].map(([mode, file, at, security]) => ({
+      name: `sas-${mode}`, label: `the sas command of the ${mode === 'deb' ? '.deb' : 'AppImage'}, without a display: a song made, kept and found again`,
+      args: [...base(`sas-${mode}`), ...security, ...mount(file, at), IMAGE, 'python3', '/s/sas-smoke.py', mode, at],
+      passed: text => {
+        const r = lastJson(text);
+        return r?.verdict === 'PASS' && r.mode === `sas-${mode}`;
       },
     })),
     // One stem split through the headless API: a 30 s synthetic mix in, four stems of its length out, not all silent.

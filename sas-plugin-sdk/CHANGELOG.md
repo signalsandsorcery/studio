@@ -11,6 +11,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
 - **`PluginHost.listSceneTracks?(sceneId?)`** and **`listSceneAudioTracks?(sceneId?)`**: the tracks of a scene that is not
   open. Without `sceneId`, the active scene as before. An older host ignores it: a plugin that relies on it asks for 3.25.0.
+- **`SceneAudioTrackSummary.soundSignature?`**: changes when the track's sound, its scene's length or meter, or the tempo changes. A panel
+  that keeps a `readTrackOnsets` reading reads again only when it is another one. Absent on an older host and in Web Lab.
 - **`PluginHost.prepareTrackRecording?(deviceId?)`** (`RecordingInputReady`): opens the input for a recording and answers when it
   runs, or why it does not. A panel starts the scene after that, so the first moment of the first take is not lost. Absent on an older host.
 - **`PluginHost.onAfterAgentMutation`** tells its listener `{ undone }`: true after Undo and Redo. **`useSoundHistory().follow(trackId,

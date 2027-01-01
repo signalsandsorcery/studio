@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 
 import type { EngineClient } from '../../../audio-engine/engine-client';
 import { markPluginInstancesChanged, setQuietPeriodForTests } from '../../../audio-engine/plugin-quiet-period';
-import { __resetDebouncedProjectSaveForTesting, flushPendingProjectSave, scheduleProjectSave } from '../debounced-project-save';
+import { __resetDebouncedProjectSaveForTesting, flushPendingProjectSave, flushProjectSaveForQuit, scheduleProjectSave } from '../debounced-project-save';
 import { __resetEngineSaveGuardForTesting } from '../engine-save-guard';
 
 function makeEngine(): { projectSave: jest.Mock } {
@@ -77,6 +77,25 @@ describe('S-154: saves vs the plugin quiet period', () => {
     await jest.advanceTimersByTimeAsync(21_000);
     await flushing;
     expect(engine.projectSave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no project and no save asked for: it does not wait', false, false, 0],
+    ['an open project: it waits', true, false, 30_000],
+    ['a save asked for with no project: it waits and saves', false, true, 30_000],
+  ])('a quit inside the period with %s', async (_name, open, asked, waits) => {
+    const engine = makeEngine();
+    if (asked) scheduleProjectSave(asEngine(engine));
+    markPluginInstancesChanged('plugin.load');
+    let flushed = false;
+    const flushing = flushProjectSaveForQuit(() => open).then(() => { flushed = true; });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(flushed).toBe(waits === 0);
+    await jest.advanceTimersByTimeAsync(Math.max(0, waits - 2_000));
+    expect(flushed).toBe(waits === 0);
+    await jest.advanceTimersByTimeAsync(3_000);
+    await flushing;
+    expect(engine.projectSave).toHaveBeenCalledTimes(asked ? 1 : 0);
   });
 
   it('a flush is bounded: loads that never stop cannot hold a quit forever (it saves anyway)', async () => {

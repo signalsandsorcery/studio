@@ -96,14 +96,18 @@ async function refresh(host: RefreshHost): Promise<void> {
     const song = await readArrangedSong(cued.data);
     let section: number | null = null;
     /** The layers of a section are there, or the song is not cut in sections: what is heard next. */
-    const next = async (left: readonly CoreLayer[]): Promise<CoreLayer | null> => {
+    const next = async (left: readonly CoreLayer[], settled: () => Promise<void>): Promise<CoreLayer | null> => {
       const at = await coreArrangementPosition();
       if (!song || !at.ok) return left[0] ?? null;
       const ordered = inOrderHeard(left, song, at.data.positionSeconds);
       const { layer, due } = ordered[0]!;
       if (at.data.playing) {
         const place = Math.round(at.data.positionSeconds + due);
-        if (section !== null && place !== section && !own.signal.aborted) await cueCoreArrangement(arrangementId);
+        if (section !== null && place !== section) {
+          // The last layer of that section too, or it is not heard before the next section is there.
+          await settled();
+          if (!own.signal.aborted) await cueCoreArrangement(arrangementId);
+        }
         section = place;
         const late = ordered.filter((one) => one.due <= 0 && owed.has(one.layer.trackId)).map((one) => one.layer);
         if (late.length > 0) host.late(projectId, late);

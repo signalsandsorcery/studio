@@ -230,7 +230,7 @@ describe('createSampleTrack', () => {
     expect(await run('sas-synth', 'getSampleTrackInfo', [h.id])).toEqual({ sampleId: 'smp-break', fileName: 'break-loop.wav', bpm: 120, key: 'A minor' });
     expect(await run(LOOPS, 'getSampleTrackInfo', ['no-such-track'])).toBeNull();
     const audio = (await run('sas-synth', 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[];
-    expect(audio).toEqual([{ dbId: h.id, name: 'Break', kind: 'sample', pluginId: LOOPS, category: 'drums', tags: ['break'] }]);
+    expect(audio).toEqual([{ dbId: h.id, name: 'Break', kind: 'sample', pluginId: LOOPS, category: 'drums', tags: ['break'], soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
     // By the scene's id: this one, and one that has none.
     expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.verse])).toEqual(audio);
     expect(await run('sas-synth', 'listSceneAudioTracks', [IDS.chorus])).toEqual([]);
@@ -403,7 +403,13 @@ describe('writeAudioClip', () => {
     await run(LOOPS, 'writeAudioClip', [h.id, takePath]);
     expect(trackOf(h.id)!.audioClips.length).toBe(1);
     const audio = (await run(LOOPS, 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[];
-    expect(audio).toEqual([{ dbId: h.id, name: 'Take', kind: 'audio', pluginId: LOOPS }]);
+    expect(audio).toEqual([{ dbId: h.id, name: 'Take', kind: 'audio', pluginId: LOOPS, soundSignature: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
+    // The same sound keeps its signature, and another file on the same track has another one.
+    const signature = async (): Promise<string | undefined> => ((await run(LOOPS, 'listSceneAudioTracks', [])) as SceneAudioTrackSummary[])[0]?.soundSignature;
+    expect(await signature()).toBe(audio[0]?.soundSignature);
+    await run(LOOPS, 'writeAudioClip', [h.id, loopPath]);
+    expect(trackOf(h.id)!.audioClips.length).toBe(1);
+    expect(await signature()).not.toBe(audio[0]?.soundSignature);
     // the loops panel lists an owned track with audio, by what the document knows
     const list = (await run(LOOPS, 'getPluginSampleTracks', [])) as PluginSampleTrackInfo[];
     expect(list.map((x) => [x.track.id, x.sample.filename])).toEqual([[h.id, 'Take']]);
