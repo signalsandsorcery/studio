@@ -65,6 +65,7 @@ async function arrange(page: Page, sceneId: string, scenes = SCENES, before?: ()
   await page.getByRole('button', { name: 'Show arranger' }).click();
   await page.getByTestId('arrangement-start').click();
   await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+  await expect(page.getByTestId('arrangement-play')).toBeEnabled();
 }
 
 /** Notes, on the line from the app to the engine, the scenes that are rendered; holds back the renders of one of them. */

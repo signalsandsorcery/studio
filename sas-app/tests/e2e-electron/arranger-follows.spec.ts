@@ -48,10 +48,12 @@ test.describe('The open arranger in a disposable desktop profile', () => {
       w.electronAPI.arrangement.on('arrangement:stems-status', () => { w.changes++; }); // told once for each change of files
     });
     await page.getByTestId('arrangement-play').click();
+    // Play waits until the layers are ready.
+    await expect.poll(() => page.evaluate(async () => (await (window as unknown as Api).electronAPI.arrangement.getPosition()).data?.playing), { timeout: 30_000 }).toBe(true);
     await tool(page, 'arrangement_loop_instance', { index: 0 });
     /** What the looped two bars sound like now, beat by beat, once the edit has had its time; the song ran all the while. */
     const heard = async (what: string): Promise<number[]> => {
-      const during = await passage(page, 2.5), after = await passage(page, 4.5);
+      const during = await passage(page, 6), after = await passage(page, 4.5);
       expect([during.stopped, after.stopped], `${what}: the song goes on`).toEqual([0, 0]);
       expect([...during.jumps, ...after.jumps].filter(by => by > 0.3), `${what}: without a jump`).toEqual([]);
       return Array.from({ length: 8 }, (_, beat) => Math.max(...after.beats.slice(1, -1).filter(b => b.beat === beat).map(b => b.level)));

@@ -63,14 +63,15 @@ test.describe('A sound changed under a playing song', () => {
         }
         return { loudest, silent: Math.max(silent, now - heard), late, took: now - begun };
       };
+      await listen(30_000, level => level > -100); // Play waits until the layers are ready
       await listen(1500);
       let before = await listen(1000);
       const usual = before.silent;
       const changes: { before: number; after: number; ms: number; silent: number; late: number }[] = [];
       for (const clip of all) {
         void pluginHost.invoke(plugin, 'writeMidiClip', [track, clip], scene);
-        const change = await listen(6000, level => level > before.loudest + 0.5);
-        const after = await listen(500);
+        const change = await listen(12_000, level => level > before.loudest + 0.5);
+        const after = await listen(1500); // longer than the tones take to beat against each other
         changes.push({ before: before.loudest, after: after.loudest, ms: Math.round(change.took), silent: Math.max(change.silent, after.silent), late: Math.max(change.late, after.late) });
         before = after;
       }
