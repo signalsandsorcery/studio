@@ -6,8 +6,12 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const coordination = require('../release-manifest-coordination');
 const publication = require('../release-publication');
-const { publishPlatform, assertAdapter, assertOwnKeysOnly } = require('../release-platform');
+const { publishPlatform: publish, assertAdapter, assertOwnKeysOnly } = require('../release-platform');
 const { macAdapter } = require('../release-platform-mac');
+
+/** No test asks GitHub for a tag: `verified` keeps what the flow wanted checked. */
+const verified = [];
+const publishPlatform = (a, options) => publish(a, { verifySource: async (...args) => { verified.push(args); }, ...options });
 
 const STEPS = ['beforeUpload', 'upload', 'manifest', 'docs', 'afterDocs', 'finalize'];
 
@@ -181,8 +185,8 @@ test('mac: the release manager\'s steps run in the order release.js ran them, wi
   assert.deepEqual(a.keys, [['mac', 'arm64']]);
   const r = await publishPlatform(a);
   assert.deepEqual(m.calls, MAC_ORDER);
-  assert.deepEqual(r.uploads, [{ key: ['mac', 'arm64'], entry: { arch: 'arm64', url: 'u/x.dmg' } }]);
-  assert.deepEqual(m.seenManifest, { version: '6.0.5', results: [{ arch: 'arm64', url: 'u/x.dmg' }], platform: 'mac', notes: 'https://signalsandsorcery.com/release-notes/6.0.5.html' });
+  assert.deepEqual(r.uploads, [{ key: ['mac', 'arm64'], entry: { arch: 'arm64', url: 'u/x.dmg', version: '6.0.5', sourceUrl: publication.releaseSourceUrl('6.0.5', 'mac') } }]);
+  assert.deepEqual(m.seenManifest, { version: '6.0.5', results: [{ arch: 'arm64', url: 'u/x.dmg', version: '6.0.5', sourceUrl: publication.releaseSourceUrl('6.0.5', 'mac') }], platform: 'mac', notes: 'https://signalsandsorcery.com/release-notes/6.0.5.html' });
   assert.deepEqual(r.release, { status: 'remote', tag: 'v6.0.5' });
 });
 
@@ -228,4 +232,34 @@ test('mac: no release notes leaves the notes URL null', async () => {
   m.publishReleaseNotes = async () => null;
   await publishPlatform(macAdapter(m, { version: '6.0.5', artifacts: ['x.dmg'] }));
   assert.equal(m.seenManifest.notes, null);
+});
+
+// S-1330: GPL-3.0 asks for the source of the very version that people download.
+test('each entry gets the link to its platform\'s source, and the link is checked after the tags are pushed', async () => {
+  const { a, events } = adapter();
+  const seen = [];
+  a.manifest = async uploads => { seen.push(...uploads); return { writes: [{ base: doc(), doc: doc() }] }; };
+  await publishPlatform(a, { verifySource: async (...args) => { events.push('source'); seen.push(args); } });
+  const sourceUrl = 'https://github.com/signalsandsorcery/studio/tree/v6.0.5-linux';
+  assert.deepEqual(seen.slice(0, 2).map(({ entry }) => entry), [{ version: '6.0.5', sourceUrl }, { version: '6.0.5', sourceUrl }]);
+  assert.deepEqual(seen.slice(2), [['6.0.5', 'linux', {}]], 'two installers, one tag, one check');
+  assert.deepEqual(events.slice(-2), ['finalize', 'source']);
+});
+
+test('a source link that leads nowhere fails the publication, at once when the tag was not pushed', async () => {
+  for (const [status, options] of [['remote', {}], ['local', { attempts: 1 }], ['skipped', { attempts: 1 }]]) {
+    const { a } = adapter({ over: { finalize: async () => ({ status }) } });
+    const verifySource = async (version, platform, given) => { assert.deepEqual(given, options); throw new Error('no tag'); };
+    await assert.rejects(publishPlatform(a, { verifySource }), /no tag/);
+  }
+});
+
+test('mac: a release.js that leaves the source link out stops before the manifest is public', async () => {
+  const m = manager();
+  m.downloadPreview = { entry: { version: '6.0.5' } };
+  await assert.rejects(publishPlatform(macAdapter(m, { version: '6.0.5', artifacts: ['x.dmg'] })), /does not name the installer's source/);
+  assert.ok(!m.calls.includes('uploadDownloadsManifest'));
+  const good = manager();
+  good.downloadPreview = { entry: { version: '6.0.5', sourceUrl: publication.releaseSourceUrl('6.0.5', 'mac') } };
+  await publishPlatform(macAdapter(good, { version: '6.0.5', artifacts: ['x.dmg'] }));
 });

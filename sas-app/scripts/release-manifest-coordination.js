@@ -138,7 +138,8 @@ function manifestForRelease(base, platform, entry, arch = publication.releaseArc
   // Older interrupted runs may reconcile already-published bytes, but cannot move this platform backwards.
   if (version(current?.version) && compare(current.version, entry.version) > 0) return base;
   const note = entry.releaseNotesUrl;
-  const source = entry.sourceUrl;
+  // The version's own line in the history is shared by its platforms: it names `vX.Y.Z`, which the first one sets.
+  const source = entry.sourceUrl && publication.releaseSourceUrl(entry.version);
   const history = {
     version: entry.version, date: entry.date, downloads: { [platform]: { [arch]: entry.url } },
     changelog: `Version ${entry.version} release${note ? `. Release notes: ${note}` : ''}`,
@@ -244,7 +245,7 @@ async function verifyCloudView({ store, request, publicUrl, merged, expected, pl
     if (winner.releaseNotesUrl != null && winner.releaseNotesUrl !== publication.releaseNotesPageUrl(winner.version)) {
       throw new Error('Invalid release notes URL on superseding manifest');
     }
-    if (winner.sourceUrl != null && winner.sourceUrl !== publication.releaseSourceUrl(winner.version)) {
+    if (winner.sourceUrl != null && !publication.isReleaseSourceUrl(winner.sourceUrl, winner.version, platform)) {
       throw new Error('Invalid source URL on superseding manifest');
     }
     publication.assertManifest(publicDoc, winner, platform, winner.version, true);
