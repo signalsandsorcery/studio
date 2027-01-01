@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -10,6 +10,8 @@ import { compose, master, PARTS, play, tool, type Studio } from './tones';
 /** A project in a folder of a cloud service, opened with Open Project: one press, and a copy on this computer is open and plays. */
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+/** Where the service keeps its files. On a Mac Studio itself knows the place; on Linux the engine tells it, after the open project was closed. */
+const DROPBOX = process.platform === 'darwin' ? join(homedir(), 'Library', 'CloudStorage', 'Dropbox') : join(homedir(), 'Dropbox');
 const COPY = 'Copy to Local Projects and Open', MINE = 'Open the Copy on This Computer';
 
 const bytes = (folder: string): Record<string, string> => Object.fromEntries((readdirSync(folder, { recursive: true }) as string[])
@@ -30,14 +32,14 @@ const asked = (app: ElectronApplication): Promise<string[][]> => app.evaluate(()
 const bound = async (page: Page): Promise<string | undefined> => ((await project(page).catch(() => null)) as { path?: string } | null)?.path;
 
 test.describe('A project in a cloud folder, in a disposable desktop profile', () => {
-  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.skip(!isolated || process.platform === 'win32', 'Dedicated isolated native runner on macOS or Linux required');
   test.setTimeout(150_000);
 
   test('is copied here and opened with one press; the next time the copy with the work in it comes first', async ({ page, electronApp }, info) => {
     const { ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await tool(page, 'project_save', {});
     const home = (await bound(page))!;
-    const shelf = join(homedir(), 'Library', 'CloudStorage', 'Dropbox', `Shelf ${Date.now()}`);
+    const shelf = join(DROPBOX, `Shelf ${Date.now()}`);
     const cloud = join(shelf, `Cloud Song ${Date.now()}.sasproject`);
     mkdirSync(shelf, { recursive: true });
     // Another project than the open one: a copy of its folder would carry its id.
@@ -98,12 +100,18 @@ test.describe('A project in a cloud folder, in a disposable desktop profile', ()
     await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await tool(page, 'project_save', {});
     const home = (await bound(page))!;
-    const shelf = join(homedir(), 'Library', 'CloudStorage', 'Dropbox', `Shelf ${Date.now()}`);
+    const shelf = join(DROPBOX, `Shelf ${Date.now()}`);
     const cloud = join(shelf, `Only There ${Date.now()}.sasproject`);
     mkdirSync(shelf, { recursive: true });
-    cpSync(home, cloud, { recursive: true, filter: name => !name.endsWith('.lock') });
-    // An id of its own, as a project from another computer has: the list of this computer does not know it.
-    await page.evaluate(async path => (window as unknown as { electronAPI: { binding: { removeProject(id: string): Promise<unknown> } } }).electronAPI.binding.removeProject(`core:${path}`), home);
+    // An id of its own, as a project from another computer has: saved under another name, and then moved away from here.
+    const other = info.outputPath('Other.sasproject');
+    await electronApp.evaluate(({ dialog }, to) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: to })) as typeof dialog.showSaveDialog; }, other);
+    await page.keyboard.press(`${MOD}+Shift+s`);
+    await expect.poll(() => bound(page), 'Save As goes on in the copy').toBe(other);
+    await answer(electronApp, home, '');
+    await page.keyboard.press(`${MOD}+o`);
+    await expect.poll(() => bound(page)).toBe(home);
+    renameSync(other, cloud);
     await answer(electronApp, cloud, COPY);
     await page.keyboard.press(`${MOD}+o`);
     await expect.poll(() => bound(page), { timeout: 30_000 }).toMatch(/New engine\/Only There \d+\.sasproject$/);
