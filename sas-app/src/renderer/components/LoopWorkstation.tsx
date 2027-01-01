@@ -102,7 +102,7 @@ import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { useFreezeOperationState } from '../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../shared/types/freeze-operation.types';
-import { applyLocalBarsChange, shouldFallbackToLocalBars, type LocalBarsChangeDeps } from './loop-workstation/bars-change-fallback';
+import { applyLocalBarsChange, chordsFillScene, shouldFallbackToLocalBars, withChordAt, type LocalBarsChangeDeps } from './loop-workstation/bars-change-fallback';
 import { showFreezeFailureToast } from '../utils/freeze-refusal-toast';
 import { readLatestSceneFreezeStates, subscribeFreezeTrackChanged } from '../utils/scene-freeze-states';
 import { ALL_SCENES, beginFreezeBatch, endFreezeBatch, offersUnfreezeAll, setScopeUnfreezer, type FreezeDirection } from '../utils/freeze-toggle';
@@ -2759,16 +2759,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const currentProg = getActiveScene()?.chordProgression || project.currentLoop?.chordProgression;
     if (!currentProg) return;
 
-    // Whole-bar edit by default (the historical gesture — overwrites all 4
-    // beats). A beatRange from the ⌥-click gesture writes only those beats,
-    // leaving the rest of the bar's sub-bar harmony intact. Either way this
-    // is ONE updateChordProgression call — one undo step per gesture.
-    const updatedChords = [...currentProg.chords];
-    const startIdx = barIndex * 4;
-    const [fromBeat, toBeat] = beatRange ?? [0, 4];
-    for (let i = Math.max(0, fromBeat); i < Math.min(4, toBeat); i++) {
-      updatedChords[startIdx + i] = newChord;
-    }
+    // One call, one Undo step.
+    const updatedChords = withChordAt(currentProg.chords, barIndex, newChord, getActiveScene()?.timeSignature, beatRange);
 
     const sceneId = deckId && deckState?.selectedSceneId ? deckState.selectedSceneId : undefined;
     try {
@@ -3576,6 +3568,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           bars: newBars,
           sceneId: scene.id,
           barsAuthority: 'caller',
+          // The scene keeps its meter too, whatever the stored words say.
+          meterAuthority: 'caller',
+          timeSignature: scene.timeSignature ?? '4/4',
         });
 
         if (!current()) return;
@@ -3595,20 +3590,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           return; // bars unchanged
         }
 
-        // Hard guard: never persist a progression that doesn't cover newBars.
-        // The service sizes chords to effectiveBars (= newBars under 'caller'
-        // authority), so a mismatch here means an upstream regression — fail
-        // loudly with bars unchanged rather than saving a short progression.
-        if (genResult.chords.length !== newBars * 4) {
-          console.error(
-            `[LoopWorkstation] Bar-change regen returned ${genResult.chords.length} beat-chords, ` +
-              `expected ${newBars * 4} for ${newBars} bars — refusing to apply`
-          );
-          window.toast?.error(
-            'Set Bars Failed',
-            `Generated progression covered ${Math.round(genResult.chords.length / 4)} bars instead of ${newBars} — bars unchanged, try again`
-          );
-          return; // bars unchanged
+        // A progression that does not fill the new length in the scene's meter is never stored.
+        if (!chordsFillScene(genResult.chords, newBars, scene.timeSignature)) {
+          console.error(`[LoopWorkstation] ${genResult.chords.length} chords came back for ${newBars} bars of ${scene.timeSignature ?? '4/4'}`);
+          window.toast?.error('Set Bars Failed', 'The new chords did not fit the new length, so the scene was not changed. Try again.');
+          return;
         }
 
         const setBarsResult = await window.electronAPI.scene.setBars(scene.id, newBars);

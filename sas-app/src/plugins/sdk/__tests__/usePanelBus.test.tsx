@@ -185,4 +185,24 @@ describe('usePanelBus', () => {
     act(() => latest.onMuteToggle());
     await waitFor(() => expect(host.setPanelBusMute).toHaveBeenCalledWith('scene-1', false));
   });
+
+  it('choices about the duck made before the first one is confirmed all reach the song', async () => {
+    let stored = { engaged: false, amount: 0, presetId: 'classic', source: 'kicks', length: 'preset', kickTrackCount: 0, kickOnsetCount: 0 };
+    const confirm: Array<() => void> = [];
+    const setPanelBusSidechain = jest.fn((_scene: string, amount: number, presetId: string, source: string, length: string) =>
+      new Promise<void>((done) => confirm.push(() => { stored = { ...stored, engaged: true, amount, presetId, source, length }; done(); })));
+    const host = makeHost({ getPanelBusSidechain: jest.fn(async () => stored), setPanelBusSidechain });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.sidechain).not.toBeNull());
+
+    act(() => { latest.onSidechainAmountChange(1); latest.onSidechainSourceChange('four-floor'); });
+    act(() => latest.onSidechainPresetChange('hard'));
+    // The first is confirmed and read back while the second is on its way: the panel keeps showing the second.
+    await act(async () => { confirm[0]!(); });
+    expect(latest.sidechain).toMatchObject({ amount: 1, source: 'four-floor', presetId: 'hard' });
+    act(() => latest.onSidechainLengthChange('1/4'));
+    await act(async () => { confirm[1]!(); confirm[2]!(); });
+    expect(stored).toMatchObject({ amount: 1, presetId: 'hard', source: 'four-floor', length: '1/4' });
+    expect(latest.sidechain).toEqual(stored);
+  });
 });

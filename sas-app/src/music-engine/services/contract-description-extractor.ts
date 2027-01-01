@@ -19,6 +19,7 @@ import { refusalOf } from '../../main/services/ai-refusal';
 import { geminiChatCompletion } from '../../main/services/gateway-client';
 import { GEMINI_MODELS } from '../../config/llm-models';
 import type { MusicalKey, NoteTonic, KeyMode } from '../../shared/types/contract-prompt.types';
+import { pitchClassOf } from '../../shared/utils/key-compare';
 import { MAJOR_CHORD_QUALITIES, MINOR_CHORD_QUALITIES } from './chord-progression-generator';
 import { ContractTimeout } from './contract-timeout';
 import {
@@ -93,10 +94,13 @@ export const VALID_KEYS: MusicalKey[] = [
   { tonic: 'B', mode: 'minor' },
   { tonic: 'F#', mode: 'minor' },
   { tonic: 'C#', mode: 'minor' },
+  { tonic: 'G#', mode: 'minor' },
   { tonic: 'D', mode: 'minor' },
   { tonic: 'G', mode: 'minor' },
   { tonic: 'C', mode: 'minor' },
   { tonic: 'F', mode: 'minor' },
+  { tonic: 'Bb', mode: 'minor' },
+  { tonic: 'Eb', mode: 'minor' },
 ];
 
 /**
@@ -383,7 +387,8 @@ const VALID_KEY_STRINGS = getValidKeyStrings() as [string, ...string[]];
 export const MusicalParametersSchema = z.object({
   reasoning: z.string().describe('Brief explanation of parameter choices based on the description'),
   genre: z.string().describe('Primary musical genre extracted from description, or empty string if unclear'),
-  key: z.enum(VALID_KEY_STRINGS).describe('Musical key in format "X major" or "X minor"'),
+  // A key in its other spelling (A# minor for Bb minor) is that key.
+  key: z.preprocess((named) => { const key = typeof named === 'string' ? validateKeyResult(named) : null; return key ? `${key.tonic} ${key.mode}` : named; }, z.enum(VALID_KEY_STRINGS)).describe('Musical key in format "X major" or "X minor"'),
   // Free string (not an enum): the LLM now COMPOSES a per-bar progression
   // rather than picking a catalog template. validateProgressionResult does
   // per-token, in-key validation + length repair downstream.
@@ -484,9 +489,7 @@ export function validateKeyResult(result: string | null): MusicalKey | null {
   const mode = match[2].toLowerCase() as KeyMode;
 
   // Verify this is a valid key in our list
-  const foundKey = VALID_KEYS.find(
-    k => k.tonic.toLowerCase() === tonic.toLowerCase() && k.mode === mode
-  );
+  const foundKey = VALID_KEYS.find((k) => pitchClassOf(k.tonic) === pitchClassOf(tonic) && k.mode === mode);
 
   if (!foundKey) {
     return null;

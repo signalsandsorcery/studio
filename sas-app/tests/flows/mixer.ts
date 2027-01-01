@@ -58,7 +58,9 @@ export async function pull(page: Page, slider: Locator, to: number): Promise<voi
   if (!box) throw new Error('The slider is not on the page');
   const [value, min, max] = [await slider.inputValue(), await slider.getAttribute('min'), await slider.getAttribute('max')].map(v => Number(v ?? 0));
   const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width * ((value - min) / ((max || 1) - min)), y);
+  // At either end the thumb's middle would be on the slider's edge, and a press there is beside it.
+  const from = Math.min(box.width - 2, Math.max(2, box.width * ((value - min) / ((max || 1) - min))));
+  await page.mouse.move(box.x + from, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * to, y, { steps: 6 });
   await page.mouse.up();

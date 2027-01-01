@@ -148,6 +148,13 @@ describe('geminiChatCompletion retry', () => {
     expect(mockTrackGatewayRequest).not.toHaveBeenCalledWith(false);
   });
 
+  it('takes an answer that says nothing about usage, and does not ask (and pay) again', async () => {
+    const { usage: _usage, usage_info: _info, ...bare } = successBody;
+    mockFetch.mockResolvedValue(stubResponse(200, { body: bare }) as never);
+    await expect(resolveWithBackoff(geminiChatCompletion(mockRequest))).resolves.toEqual(bare);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('retries an upstream 500 when the gateway marks it transient', async () => {
     // The exact shape of the reported bug: Google 500 surfaced through the
     // gateway. The header is what makes it retryable — 500 alone is not.

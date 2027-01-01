@@ -208,6 +208,44 @@ async function recordApplied(action: string, ctx: CoreSoundContext, descriptor: 
   }
 }
 
+/** The sound a synth track has now, as its panel would keep it; null when the track has no one instrument. */
+export async function synthSoundNow(owner: string, trackId: string): Promise<{ state: string; stateType: 'raw' | 'valuetree'; instrumentId: string } | null> {
+  try {
+    const plugins = await invokeOwnerHost<PluginSynthInfo[]>(owner, 'getTrackPlugins', [trackId]);
+    const [instrument, second] = Array.isArray(plugins) ? plugins.filter((plugin) => plugin.role === 'instrument') : [];
+    if (!instrument?.instrumentId || second) return null;
+    const raw = instrument.type !== 'Internal' || instrument.instrumentId === 'internal:simulacrum';
+    const state = await invokeOwnerHost<unknown>(owner, raw ? 'getRawPluginState' : 'getPluginState', [trackId, instrument.index]);
+    return typeof state === 'string' && state.length > 0 ? { state, stateType: raw ? 'raw' : 'valuetree', instrumentId: instrument.instrumentId } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A command has changed a synth track's sound: the track's history gets the new one, and `before` first when it is the
+ * first change, as the panel's own Shuffle does. Without it the panel names the sound from before the command.
+ */
+export async function recordSynthChange(action: string, trackId: string, before: { sound: unknown; label?: string }, label: string): Promise<void> {
+  const c = await soundContext(action, trackId);
+  if (!c.ok || c.ctx.family !== 'synth') return;
+  const now = await synthSoundNow(c.ctx.owner, trackId);
+  const read = await readCoreHistory(c.ctx);
+  if (!now || !read.ok) {
+    console.warn(`[${action}] the sound was changed; its history could not be ${now ? 'read' : 'written'}, so no entry was added`);
+    return;
+  }
+  const cap = capForFamily('synth');
+  const start = before.sound && read.history.entries.length === 0 ? withAppended(read.history, before.sound, before.label ?? 'Previous preset', cap) : read.history;
+  const next = withAppended(start, now, label, cap);
+  if (next === read.history) return;
+  try {
+    await writeCoreHistory(c.ctx, next);
+  } catch (err: unknown) {
+    console.warn(`[${action}] the sound was changed; its history entry was not saved: ${hostErrorText(err)}`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 const dslSoundHistory: CoreSoundHistoryToolHandler = async (params) => {
