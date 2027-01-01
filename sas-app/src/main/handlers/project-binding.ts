@@ -278,6 +278,8 @@ export function registerProjectBindingHandlers(): void {
     }
   });
 
+  const freezeOpsNeedingBalance = new Set<string>();
+
   ipcMain.handle('freeze:scene', userIntentHandler('freeze:scene', async (_event, params: { sceneId: string; unfreeze?: boolean; operationId?: string }) => {
     try {
       // S-656 (D-499): on a core project the batch forks to the core inside freezeSceneTracksByDbSceneId
@@ -301,6 +303,14 @@ export function registerProjectBindingHandlers(): void {
             ? makeDomainEvent('track:unfrozen', { trackId: d.engineTrackId }, userEventOptions())
             : makeDomainEvent('track:frozen', { trackId: d.engineTrackId, rendered: d.rendered }, userEventOptions())
         );
+      }
+      if (!unfreeze && batch.failed.length === 0 && batch.done.length > 0 && isCoreProjectOpen()) {
+        if (typeof params.operationId === 'string') {
+          freezeOpsNeedingBalance.add(params.operationId);
+        } else {
+          const { autoBalanceScenesAfterFreeze } = await import('../services/core-scene-match');
+          await autoBalanceScenesAfterFreeze('user');
+        }
       }
       // What the stems' renders named, never a failure.
       const warnings = batch.done.flatMap((d) => d.warnings ?? []);
@@ -346,6 +356,10 @@ export function registerProjectBindingHandlers(): void {
   });
 
   ipcMain.handle('freeze:operation-end', async (_event, operationId: unknown) => {
+    if (typeof operationId === 'string' && freezeOpsNeedingBalance.delete(operationId) && isCoreProjectOpen()) {
+      const { autoBalanceScenesAfterFreeze } = await import('../services/core-scene-match');
+      await autoBalanceScenesAfterFreeze('user');
+    }
     const { endFreezeOperation } = await import('../services/freeze-operation-state');
     return { success: typeof operationId === 'string' && endFreezeOperation(operationId) };
   });

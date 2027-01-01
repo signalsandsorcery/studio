@@ -30,9 +30,9 @@ import { ARRANGEMENT_ID, FakeCoreS7, listingWith } from '../../../services/__tes
 import { installFakeCoreS6, uninstallFakeCoreS6 } from '../../../services/__tests__/fixtures/core-s6-fake-core';
 import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { coreIpcMatchSceneLevels } from '../../../services/core-arrangement-pane';
-import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests } from '../../../services/core-arrangement-doc';
-import { _setCoreEditFollowForTests } from '../../../services/core-arrangement-store';
-import { _setSceneMatchDepsForTests, type SceneMatchDeps } from '../../../services/core-scene-match';
+import { _setCoreArrangementClientForTests, _setCoreArrangementListingForTests, readCoreArrangement } from '../../../services/core-arrangement-doc';
+import { _setCoreEditFollowForTests, openCoreArrangementStore } from '../../../services/core-arrangement-store';
+import { _setSceneMatchDepsForTests, autoBalanceScenesAfterFreeze, type SceneMatchDeps } from '../../../services/core-scene-match';
 import { kickEventLoudness } from '../../../services/kick-event-loudness';
 import { activeCoreDocument, peekCoreDocumentStore } from '../../../services/core-document-runtime';
 import { findCoreScene } from '../../../services/core-document';
@@ -340,5 +340,57 @@ describe('kickEventLoudness', () => {
   it('one much louder hit does not change it; silence has none', () => {
     expect(kickEventLoudness(hits([0, 0.1, 0.1, 1]), at)).toBeCloseTo(kickEventLoudness(hits([0, 0.1, 0.1, 0.1]), at)!, 1);
     expect(kickEventLoudness(hits([0]), [0])).toBeNull();
+  });
+
+  it('clears legacy doc.sceneGains entries when matching scene levels so stale kick-match offsets do not stack on scene.levelDb', async () => {
+    const opened = await openCoreArrangementStore('seed_legacy_gains');
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+    await opened.store.apply(
+      'seed_legacy_gains',
+      [
+        { op: 'set_scene_gain', sceneId: IDS.verse as never, gain: { gainDb: 2.9, source: 'kick-match' } as never },
+        { op: 'set_scene_gain', sceneId: IDS.chorus as never, gain: { gainDb: -12.0, source: 'kick-match' } as never },
+      ],
+      'Seed legacy kick-match'
+    );
+    const beforeDoc = await readCoreArrangement();
+    expect(beforeDoc.ok && Object.keys(beforeDoc.data.doc.sceneGains ?? {}).length).toBe(2);
+
+    const c = await tool();
+    expect(c).toMatchObject({ status: 'applied', applied: true, match_on: 'overall' });
+    expect([levelOf(IDS.verse), levelOf(IDS.chorus)]).toEqual([6, -1]);
+
+    const afterDoc = await readCoreArrangement();
+    expect(afterDoc.ok).toBe(true);
+    if (afterDoc.ok) {
+      expect(Object.keys(afterDoc.data.doc.sceneGains ?? {})).toEqual([]);
+    }
+  });
+
+  it('autoBalanceScenesAfterFreeze waits until all arranged scenes with freezable tracks are frozen, then balances overall loudness', async () => {
+    openSong(undefined, true);
+    // Chorus has 1 external plugin track (unfrozen initially) -> should wait
+    expect(await autoBalanceScenesAfterFreeze('user')).toBeNull();
+
+    // Mark Chorus external track frozen in meta (`app.freeze`)
+    const chorus = findCoreScene(activeCoreDocument()!.doc.project, IDS.chorus)!.scene;
+    for (const tr of chorus.tracks) {
+      if (tr.chain.length > 0) {
+        tr.meta = {
+          ...(tr.meta ?? {}),
+          'app.freeze': {
+            freezeHash: 'c1-00000000-00000000-00000000-00000000',
+            wavSha: '0123456789abcdef',
+            clipGainDb: 0,
+            snapshot: { disabled: [tr.chain[0].id] },
+            frozenAt: '2027-01-01T00:00:00Z',
+          },
+        };
+      }
+    }
+    const balanced = await autoBalanceScenesAfterFreeze('user');
+    expect(balanced?.ok).toBe(true);
+    expect([levelOf(IDS.verse), levelOf(IDS.chorus)]).toEqual([6, -1]);
   });
 });

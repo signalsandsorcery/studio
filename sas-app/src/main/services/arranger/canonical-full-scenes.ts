@@ -10,7 +10,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import { solveKickMatch, type ArrangementDoc, type KickProfileScene } from '@signalsandsorcery/arranger-contract';
+import { integratedLoudness, kWeightedPower } from '../../../shared/audio/loudness';
 import { buildWav } from '../../../shared/audio/loop-wav';
 import { isSinging } from '../../../shared/sasplay/scene-pairs';
 import { dbToLinear } from '../../../shared/utils/db-linear';
@@ -24,16 +25,60 @@ import { TAIL_CAP_SECONDS } from './arrangement-export-plan';
 import type { StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, WavReader } from './wav-stream';
 
-export type SceneGainEntry = number | { readonly gainDb?: number | null } | null | undefined;
+export type SceneGainEntry =
+  | number
+  | { readonly gainDb?: number | null; readonly source?: string; readonly match?: { readonly basis?: string } | null }
+  | null
+  | undefined;
 export type SceneGainsMap = Readonly<Record<string, SceneGainEntry>>;
 
-/** Extract a finite dB offset from an ArrangementDoc `sceneGains[sceneId]` entry (`{ gainDb: -10.3, ... }` or number). */
+/**
+ * Extract a finite dB offset from an ArrangementDoc `sceneGains[sceneId]` entry.
+ * Legacy converted projects (`kp-2`) may carry `source: 'kick-match'` entries with `match.basis === 'kick'`, which matched
+ * scenes solely by their isolated kick drum (e.g. boosting a quiet-kick / loud-wub-bass scene +2.9 dB while cutting full
+ * scenes -12 dB). Those legacy kick-only offsets are ignored here so full-scene Minstrel exports and transitions stay balanced.
+ */
 export function sceneGainDbOf(entry: SceneGainEntry): number {
   if (typeof entry === 'number') return Number.isFinite(entry) ? entry : 0;
-  if (entry && typeof entry === 'object' && typeof entry.gainDb === 'number' && Number.isFinite(entry.gainDb)) {
-    return entry.gainDb;
+  if (entry && typeof entry === 'object') {
+    if (entry.source === 'kick-match' && entry.match?.basis === 'kick') return 0;
+    if (typeof entry.gainDb === 'number' && Number.isFinite(entry.gainDb)) return entry.gainDb;
   }
   return 0;
+}
+
+const cachedAutoSolvedGains = new Map<string, Readonly<Record<string, number>>>();
+
+/** Measure BS.1770-4 gated integrated loudness (LUFS) and sample peak (dBFS) over the musical bars of a rendered float WAV. */
+function measureRenderedSceneWav(wavPath: string, musicalSeconds: number): { lufs: number | null; peakDb: number } {
+  const reader = new WavReader(wavPath);
+  try {
+    const { sampleRate, channels: srcCh, frames: totalFrames } = reader.info;
+    const frames = Math.max(1, Math.min(totalFrames, Math.round(musicalSeconds * sampleRate)));
+    const left = new Float32Array(frames);
+    const right = new Float32Array(frames);
+    let peak = 0;
+    for (let pos = 0; pos < frames; pos += CHUNK_FRAMES) {
+      const count = Math.min(CHUNK_FRAMES, frames - pos);
+      const raw = reader.read(pos, count);
+      for (let f = 0; f < count; f += 1) {
+        const l = raw[f * srcCh];
+        const r = raw[f * srcCh + (srcCh > 1 ? 1 : 0)];
+        const cl = Number.isFinite(l) ? Math.max(-16, Math.min(16, l)) : 0;
+        const cr = Number.isFinite(r) ? Math.max(-16, Math.min(16, r)) : 0;
+        left[pos + f] = cl;
+        right[pos + f] = cr;
+        const m = Math.max(Math.abs(cl), Math.abs(cr));
+        if (m > peak) peak = m;
+      }
+    }
+    const power = kWeightedPower([left, right], sampleRate);
+    const lufs = integratedLoudness(power, sampleRate);
+    const peakDb = peak > 1e-9 ? 20 * Math.log10(peak) : -120;
+    return { lufs, peakDb };
+  } finally {
+    reader.close();
+  }
 }
 
 export interface CanonicalMinstrelTimeline<T extends StempackTimelineInput = StempackTimelineInput> {
@@ -159,12 +204,12 @@ export async function renderCanonicalFullSceneWavs(
     ? placements.filter(({ sceneId }) => opts.around!.has(sceneId))
     : placements;
 
-  const rendered: { sceneId: string; cacheWav: string; startSec: number; gain: number }[] = [];
+  const rendered: { sceneId: string; cacheWav: string; startSec: number; musicalSec: number; bars: number; explicitGainDb: number; gain: number }[] = [];
   let sampleRate = 48_000;
 
   for (let i = 0; i < activePlacements.length; i += 1) {
     opts.signal.throwIfAborted();
-    const { sceneId, startSec } = activePlacements[i];
+    const { sceneId, startSec, endSec } = activePlacements[i];
     const scene = scenesById.get(sceneId);
     if (!scene || scene.tracks.length === 0) continue;
 
@@ -223,13 +268,75 @@ export async function renderCanonicalFullSceneWavs(
     sampleRate = probe.info.sampleRate;
     probe.close();
     const levelDb = typeof scene.levelDb === 'number' && Number.isFinite(scene.levelDb) ? scene.levelDb : 0;
-    const gainDb = levelDb + sceneGainDbOf(opts.sceneGains?.[sceneId]);
-    const linearGain = dbToLinear(gainDb);
-    rendered.push({ sceneId, cacheWav: d.outputPath, startSec, gain: Number.isFinite(linearGain) ? linearGain : 1 });
+    const explicitGainDb = levelDb + sceneGainDbOf(opts.sceneGains?.[sceneId]);
+    const linearGain = dbToLinear(explicitGainDb);
+    rendered.push({
+      sceneId,
+      cacheWav: d.outputPath,
+      startSec,
+      musicalSec: Math.max(0.5, endSec - startSec),
+      bars: Math.max(1, scene.lengthBars),
+      explicitGainDb,
+      gain: Number.isFinite(linearGain) ? linearGain : 1,
+    });
   }
 
   if (!rendered.length) {
     throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
+  }
+
+  // When a project has not manually adjusted scene levels (or only carried legacy isolated-kick `basis: 'kick'` sceneGains),
+  // solve pure-linear BS.1770-4 overall-loudness trims (`solveKickMatch` `matchOn: 'overall'`) across the rendered scenes
+  // so every scene exports and generates transitions at balanced perceived energy without limiter squash.
+  const allScenesInProject = placements.every((p) => {
+    const sc = scenesById.get(p.sceneId);
+    const lvl = typeof sc?.levelDb === 'number' && Number.isFinite(sc.levelDb) ? sc.levelDb : 0;
+    return Math.abs(lvl + sceneGainDbOf(opts.sceneGains?.[p.sceneId])) < 0.05;
+  });
+  if (allScenesInProject && placements.length >= 2) {
+    let solvedByScene = opts.around ? cachedAutoSolvedGains.get(t.projectId) : undefined;
+    if (!solvedByScene && rendered.length >= 2) {
+      const profiles: KickProfileScene[] = [];
+      const barsMap: Record<string, number> = {};
+      for (const r of rendered) {
+        const m = measureRenderedSceneWav(r.cacheWav, r.musicalSec);
+        barsMap[r.sceneId] = r.bars;
+        if (m.lufs !== null && Number.isFinite(m.lufs)) {
+          profiles.push({
+            version: 'core-1',
+            scene_id: r.sceneId,
+            inputs_hash: '',
+            no_kick: true,
+            kel: null,
+            confidence: { value: 0 },
+            peaks: { true_peak_dbtp: m.peakDb },
+            loudness: { integrated_lufs: m.lufs },
+          });
+        }
+      }
+      if (profiles.length >= 2) {
+        const solved = solveKickMatch({ version: 'core-1', scenes: profiles }, { matchOn: 'overall', bars: barsMap });
+        if (solved.status === 'matched') {
+          const map: Record<string, number> = {};
+          for (const s of solved.scenes) {
+            if (typeof s.gainDb === 'number' && Number.isFinite(s.gainDb)) {
+              map[String(s.sceneId)] = s.gainDb;
+            }
+          }
+          solvedByScene = map;
+          if (!opts.around) cachedAutoSolvedGains.set(t.projectId, map);
+        }
+      }
+    }
+    if (solvedByScene) {
+      for (const r of rendered) {
+        const gDb = solvedByScene[r.sceneId];
+        if (typeof gDb === 'number' && Number.isFinite(gDb)) {
+          const lin = dbToLinear(gDb);
+          if (Number.isFinite(lin)) r.gain = lin;
+        }
+      }
+    }
   }
 
   const totalFrames = Math.max(1, Math.round(lengthSeconds * sampleRate));

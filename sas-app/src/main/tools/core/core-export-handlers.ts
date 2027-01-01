@@ -467,6 +467,10 @@ const sceneFreeze: Handler = async (params) => {
         return freezeFailure(error, `Scene ${unfreeze ? 'unfreeze' : 'freeze'} failed`);
       }
       reportProgress(100, 'Scene batch complete');
+      if (!unfreeze && batch.failed.length === 0 && batch.done.length > 0) {
+        const { autoBalanceScenesAfterFreeze } = await import('../../services/core-scene-match');
+        await autoBalanceScenesAfterFreeze('agent');
+      }
       const events = batch.done.map((d) =>
         unfreeze ? makeDomainEvent('track:unfrozen', { trackId: d.engineTrackId }) : makeDomainEvent('track:frozen', { trackId: d.engineTrackId, rendered: d.rendered })
       );

@@ -22,6 +22,7 @@ import {
   type ArrangementDoc,
   type KickMatchScene,
   type KickProfileScene,
+  type Op,
 } from '@signalsandsorcery/arranger-contract';
 import type { KickLevelsOutcome, KickLevelsRequest, KickLevelsRow } from '../../shared/types/kick-levels.types';
 import { makeDomainEvent, type DomainEvent } from '../../shared/types/domain-events';
@@ -29,7 +30,7 @@ import { isKickRole, normalizePluginRole } from '../../music-engine/constants/in
 import type { KickLevelsReply } from './arranger/kick-levels-runner';
 import type { LoudnessDetailResult, OnsetResult } from './audio-feature-service';
 import { coreProjectArrangementId, readCoreArrangement } from './core-arrangement-doc';
-import { followCoreArrangementEdit } from './core-arrangement-store';
+import { followCoreArrangementEdit, openCoreArrangementStore } from './core-arrangement-store';
 import { activeCoreDocument } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreScene, type CoreTrack } from './core-document';
 import { exportIncludeList } from './core-scene-export';
@@ -270,16 +271,30 @@ export async function matchCoreScenes(
       return Math.abs(levelDb - scene.levelDb) < SAME_LEVEL_DB ? [] : [{ sceneId: scene.id, levelDb }];
     });
     const near = arranged.some((id) => hasPlugin(scenes.get(id))) ? MATCHED_WITH_PLUGIN_DB : SAME_LEVEL_DB;
-    const matched = writes.every((w) => Math.abs(w.levelDb - (scenes.get(w.sceneId)?.levelDb ?? 0)) < near);
+    const clearOps: Op[] = result.scenes.flatMap((s) =>
+      s.gainDb !== null && doc.sceneGains?.[s.sceneId] !== undefined
+        ? [{ op: 'set_scene_gain' as const, sceneId: s.sceneId, gain: null }]
+        : []
+    );
+    const matched = clearOps.length === 0 && writes.every((w) => Math.abs(w.levelDb - (scenes.get(w.sceneId)?.levelDb ?? 0)) < near);
     status = matched ? 'already-matched' : 'applied';
     if (!matched) {
-      for (const w of writes) endSceneCardDragUnlessCard(w.sceneId);
-      const w = await submitCoreIntents(writes.map((x) => ({ command: 'mix.setLevel', params: { strip: x.sceneId, levelDb: x.levelDb } })));
-      if (!w.ok) return refuse(w.errorCode ?? 'SCENE_LEVEL_FAILED', `The scene levels could not be set. Nothing was changed. (${w.error ?? w.errorCode ?? 'refused'})`, w.error);
-      await announce(writes.map((x) => makeDomainEvent('scene:level-changed', x, { provenance: who })));
-      // The arrangement plays the levels it was started with.
-      const which = coreProjectArrangementId();
-      if (which.ok) await followCoreArrangementEdit(which.arrangementId);
+      if (writes.length > 0) {
+        for (const w of writes) endSceneCardDragUnlessCard(w.sceneId);
+        const w = await submitCoreIntents(writes.map((x) => ({ command: 'mix.setLevel', params: { strip: x.sceneId, levelDb: x.levelDb } })));
+        if (!w.ok) return refuse(w.errorCode ?? 'SCENE_LEVEL_FAILED', `The scene levels could not be set. Nothing was changed. (${w.error ?? w.errorCode ?? 'refused'})`, w.error);
+        await announce(writes.map((x) => makeDomainEvent('scene:level-changed', x, { provenance: who })));
+      }
+      if (clearOps.length > 0) {
+        const opened = await openCoreArrangementStore('match_scene_levels');
+        if (opened.ok) {
+          await opened.store.apply('match_scene_levels', clearOps, 'Clear legacy sceneGains');
+        }
+      } else {
+        // The arrangement plays the levels it was started with.
+        const which = coreProjectArrangementId();
+        if (which.ok) await followCoreArrangementEdit(which.arrangementId);
+      }
     }
   }
   // Matched already: the levels told are the ones the scenes have.
@@ -307,4 +322,35 @@ export async function matchCoreScenes(
 async function announce(events: DomainEvent[]): Promise<void> {
   const { DomainEventBus } = await import('./domain-event-bus');
   for (const e of events) DomainEventBus.getInstance().emit(e);
+}
+
+/**
+ * Automatically balance scene loudness (`matchOn: 'overall'`, pure linear `scene.levelDb` trims with true-peak headroom,
+ * clearing legacy `doc.sceneGains`) once all arranged scenes' freezable tracks are frozen.
+ * Because every track is already a frozen WAV stem at that point, measuring the scenes requires zero VST3 host warm-up.
+ */
+export async function autoBalanceScenesAfterFreeze(who: 'user' | 'agent'): Promise<KickLevelsReply | null> {
+  try {
+    const start = activeCoreDocument();
+    if (!start) return null;
+    const read = await readCoreArrangement();
+    if (!read.ok) return null;
+    const bars = sceneBars(read.data.doc);
+    const arranged = coreScenes(start.doc.project).map((s) => s.scene).filter((s) => bars[s.id] !== undefined);
+    if (arranged.length < 2) return null;
+    const { isCoreTrackFrozen } = await import('./core-track-freeze');
+    let anyChainTracks = false;
+    for (const s of arranged) {
+      for (const tr of s.tracks) {
+        if (tr.chain.length === 0) continue;
+        anyChainTracks = true;
+        if (!isCoreTrackFrozen(tr)) return null;
+      }
+    }
+    if (!anyChainTracks) return null;
+    return await matchCoreScenes({ matchOn: 'overall', apply: true }, who);
+  } catch (err) {
+    console.warn(`[SceneMatch] auto-balance after freeze skipped: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
 }

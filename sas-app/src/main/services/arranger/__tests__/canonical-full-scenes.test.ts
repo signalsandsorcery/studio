@@ -135,6 +135,8 @@ describe('canonical-full-scenes', () => {
     } as unknown as ArrangementDoc;
 
     expect(sceneGainDbOf({ gainDb: -10.3 } as never)).toBe(-10.3);
+    expect(sceneGainDbOf({ gainDb: -10.3, source: 'kick-match', match: { basis: 'kick' } } as never)).toBe(0);
+    expect(sceneGainDbOf({ gainDb: -2.1, source: 'kick-match', match: { basis: 'overall' } } as never)).toBe(-2.1);
     expect(sceneGainDbOf(-3)).toBe(-3);
     expect(sceneGainDbOf(undefined)).toBe(0);
 
@@ -236,5 +238,75 @@ describe('canonical-full-scenes', () => {
       r1.close();
       r2.close();
     }
+  });
+
+  it('ignores legacy isolated-kick sceneGains (basis: kick) and auto-balances unmatched 0 dB scenes to equal BS.1770-4 overall loudness', async () => {
+    const target = activeCoreDocument()!;
+    const scenes = coreScenes(target.doc.project).map((s) => s.scene);
+    const [sFMinor, s140Bass, sAbMajor] = scenes;
+    Object.assign(sFMinor, { name: 'F minor', lengthBars: 4, levelDb: 0 });
+    Object.assign(s140Bass, { name: '140 bass', lengthBars: 2, levelDb: 0 });
+    Object.assign(sAbMajor, { name: 'Ab major', lengthBars: 4, levelDb: 0, tracks: [{ ...sFMinor.tracks[0], id: 'ab-track-2' }] });
+
+    const timeline = {
+      title: 'signal-to-wub (copy)',
+      bpm: 120,
+      pickupBars: 0,
+      sections: [
+        { instanceId: 'canonical-1', label: 'F minor', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sFMinor.id },
+        { instanceId: 'canonical-2', label: '140 bass', lengthBars: 2, meter: { num: 4, den: 4 }, sceneId: s140Bass.id },
+        { instanceId: 'canonical-3', label: 'Ab major', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sAbMajor.id },
+      ],
+    };
+
+    // Legacy 2026-10-09 isolated-kick sceneGains that previously made 140 bass +13..14 dB too loud
+    const legacyKickSceneGains = {
+      [sFMinor.id]: { gainDb: -12.0, source: 'kick-match', match: { basis: 'kick' } },
+      [s140Bass.id]: { gainDb: 2.9, source: 'kick-match', match: { basis: 'kick' } },
+      [sAbMajor.id]: { gainDb: -10.3, source: 'kick-match', match: { basis: 'kick' } },
+    };
+
+    // Raw amplitudes differ across scenes (0.70 vs 0.45 vs 0.30 — ~7.4 dB raw spread)
+    const rawAmps: Record<string, number> = {
+      [sFMinor.id]: 0.70,
+      [s140Bass.id]: 0.45,
+      [sAbMajor.id]: 0.30,
+    };
+    jest.spyOn(fake, 'sceneRenderOnly').mockImplementation(async (sceneId, options) => {
+      const cacheWav = path.join(tmpDir, `unmatched-${sceneId}.wav`);
+      const frames = Math.round(((options?.loopBars ?? 4) * 2 + (options?.endAllowanceSeconds ?? 1)) * 48_000);
+      const amp = rawAmps[sceneId] ?? 0.4;
+      const buf = Float32Array.from({ length: frames * 2 }, (_, i) => amp * Math.sin((2 * Math.PI * 440 * (i >> 1)) / 48_000));
+      writeFloatWavSync(cacheWav, buf, 2, 48_000);
+      return { ok: true, data: { success: true, outputPath: cacheWav } };
+    });
+
+    const outDir = path.join(tmpDir, 'auto-balanced');
+    fs.mkdirSync(outDir);
+    const rendered = await renderCanonicalFullSceneWavs(target as never, timeline, {
+      folder: outDir,
+      sceneGains: legacyKickSceneGains,
+      tail: false,
+      signal: new AbortController().signal,
+      say: () => undefined,
+    });
+
+    const barFrames = 96_000;
+    const peakAt = (wav: string, startFrame: number): number => {
+      const r = new WavReader(wav);
+      try {
+        const block = r.read(startFrame, 4800);
+        return block.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      } finally {
+        r.close();
+      }
+    };
+    const pF = peakAt(rendered.files[0].wav, 0);
+    const p140 = peakAt(rendered.files[1].wav, 4 * barFrames);
+    const pAb = peakAt(rendered.files[2].wav, 6 * barFrames);
+
+    // Instead of 140 bass jumping +14 dB over Ab major, all 3 scenes land within ~1.5 dB of each other!
+    const dbSpread = 20 * Math.log10(Math.max(pF, p140, pAb) / Math.min(pF, p140, pAb));
+    expect(dbSpread).toBeLessThan(1.6);
   });
 });
