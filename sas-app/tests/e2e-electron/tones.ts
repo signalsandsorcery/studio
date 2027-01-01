@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
@@ -121,6 +121,15 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
   }
   return out;
 }, seconds * 2000);
+
+/** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
+export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
+  const role = kind === 'drums' ? 'Kicks' : 'Keys';
+  mkdirSync(join(folder, role), { recursive: true });
+  for (const [name, hertz] of [['High', 480], ['Bright', 360], ['Round', 240], ['Deep', 180]] as const) writeFileSync(join(folder, role, `${name} C4.wav`), tone(hertz, 0.1, 1));
+  const { scanId, groups } = await tool(page, 'user_sample_scan', { sourcePath: folder, kind }) as unknown as { scanId: string; groups: { sourceFolder: string; suggestedRole: string }[] };
+  await tool(page, 'user_sample_import', { scanId, packName: `Own ${kind}`, folderRoles: Object.fromEntries(groups.map((group) => [group.sourceFolder, group.suggestedRole])) });
+}
 
 export const PARTS = [['synth', 480, 0.1], ['bass', 120, 0.025]] as const;
 
