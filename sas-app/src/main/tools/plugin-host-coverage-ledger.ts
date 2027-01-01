@@ -668,6 +668,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   confirmAction: { reason: 'dialog-shell' },
   showOpenDialog: { reason: 'dialog-shell' },
   showSaveDialog: { reason: 'dialog-shell' },
+  alsoImports: { reason: 'dialog-shell', note: 'a fact about the import window; agent path = user_sample_scan/import' },
   openSampleImportWizard: { reason: 'dialog-shell', note: 'agent path = user_sample_scan/import (Phase 5)' },
 
   // ── event-subscription: onXxx listener registration ──────────────────────

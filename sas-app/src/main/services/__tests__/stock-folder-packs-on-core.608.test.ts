@@ -34,7 +34,7 @@ describe('#608: a stock folder pack installs on core', () => {
     for (const ch of ['sample-library:sync', 'sample-library:import-directory', 'sample-pack:start-download']) {
       const r = coreIpcRefusal(ch);
       expect(r).toMatchObject({ errorCode: 'library_import_not_on_new_engine' });
-      expect(r?.message).toMatch(/isn't available yet; add the file to a track directly \(drag it onto a track, or use the import button\)/);
+      expect(r?.message).toMatch(/joins the Loop & Sample library through Import Loops .* a single file goes straight onto a track/);
       expect(r?.message).not.toMatch(/current engine's projects/);
     }
   });

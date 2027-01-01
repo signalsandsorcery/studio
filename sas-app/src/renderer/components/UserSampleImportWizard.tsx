@@ -23,6 +23,7 @@ import { ArcaneVaultIcon } from './ArcaneIcons';
 import {
   OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
   UNMAPPED_ROLE,
+  USER_SAMPLE_KINDS,
   userSamplesChangedPackId,
   type UserSampleKind,
 } from '../../shared/constants/user-sample-import';
@@ -91,7 +92,7 @@ export const UserSampleImportWizard: React.FC = () => {
     busyRef.current = true;
     try {
       const selectedPath = (await window.electronAPI.invoke('dialog:select-directory', {
-        title: `Select a ${targetKind} sample folder to import`,
+        title: targetKind === 'loops' ? 'Select a folder of loops to import' : `Select a ${targetKind} sample folder to import`,
         buttonLabel: 'Scan',
       })) as string | null;
       if (!selectedPath) {
@@ -140,7 +141,7 @@ export const UserSampleImportWizard: React.FC = () => {
   useEffect(() => {
     const handler = (e: Event): void => {
       const detail = (e as CustomEvent<{ kind?: UserSampleKind }>).detail;
-      void beginImport(detail?.kind === 'instruments' ? 'instruments' : 'drums');
+      void beginImport(USER_SAMPLE_KINDS.find((one) => one === detail?.kind) ?? 'drums');
     };
     window.addEventListener(OPEN_SAMPLE_IMPORT_WIZARD_EVENT, handler);
     return () => window.removeEventListener(OPEN_SAMPLE_IMPORT_WIZARD_EVENT, handler);

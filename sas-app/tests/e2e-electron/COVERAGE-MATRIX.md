@@ -31,6 +31,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Settings: the input and its level | `diagnostics.spec.ts` | the settings page closes the input | macOS, Linux |
 | Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | macOS |
 | Settings: a folder of sounds is imported by hand | `own-samples.spec.ts` | a folder is imported by hand | all |
+| A folder of your own loops joins the loop library | `own-samples.spec.ts` | a folder of loops is imported by hand | all |
 | Settings: folders of sounds get their places; the pack is backed up, removed and brought back | `library-by-hand.spec.ts` | are looked through, given their places and imported | all |
 | Settings: the output is chosen, lost and there again | `sound-and-logs-by-hand.spec.ts` | the output is chosen by name | all |
 | Settings: how much is logged, and the report with its tick | `sound-and-logs-by-hand.spec.ts` | how much is logged is chosen by hand | all |
