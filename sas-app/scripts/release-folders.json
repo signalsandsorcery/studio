@@ -1,0 +1,10 @@
+{
+  "synth-presets": {
+    "files": 47,
+    "sha256": "89182e508373cef9ae9cf52f120d958f19332ad6df735816d1bf3e30720d5e83"
+  },
+  "ableton-extension": {
+    "files": 2,
+    "sha256": "807b18ff453b9d05ff00afe6732a536f4285683f01db4345a276cdcc1108f4ca"
+  }
+}

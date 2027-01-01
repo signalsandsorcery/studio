@@ -521,11 +521,14 @@ export interface GeneratorPanelAdapter<M = unknown> {
    * host Surge XT, so the patch transfers). The core stays policy-free: it
    * hands over the selector and the family decides. Nothing carries across
    * unless an implementation asks for it.
+   *
+   * `edit` is the host to write with: the sound is then one Undo step with the track itself.
    */
   applyPortedTrackSound(
     handle: PluginTrackHandle,
     role?: string,
     source?: PortedTrackSource,
+    edit?: PluginHost,
   ): Promise<void>;
   /**
    * Optional hook run right after a track is born — Add Track, cross-scene

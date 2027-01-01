@@ -362,6 +362,11 @@ describe('the session: commitRefused lifecycle', () => {
     expect(bannerTitle()).toBeNull();
     expect(getCurrentCoreProject()?.notices.some((n) => n.kind === 'commitRefused')).toBe(false);
     expect((await status()).refused).toBeNull();
+    // one key: the page shows it in the place of the refusal
+    const told = toasts.map((t) => [(t as { key?: string }).key, t.title]);
+    expect(told).toEqual([['project-write', "Changes aren't being saved"], ['project-write', 'Saved now']]);
+    engine.emit('projectCommitted', { generation: 5, lastSeq: 10 });
+    expect(toasts).toHaveLength(2);
   });
 
   it('project.save refused: the refusal words (not SAVE_WRITE_FAILED\'s), the same in the agent tool reply', async () => {

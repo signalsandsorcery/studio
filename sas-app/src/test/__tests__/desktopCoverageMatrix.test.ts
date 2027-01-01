@@ -12,5 +12,5 @@ test.each(rows.map(([, what, file, title, where]) => [what!, file!, title!, wher
   // A title may be a template string, in a loop, and a test that is switched off for good is none.
   const titles = [...readFileSync(path, 'utf8').matchAll(/^\s*test\(\s*(['"`])((?:\\.|(?!\1).)*)\1/gm)].map(([, , name]) => name!.replace(/\\(['"`])/g, '$1'));
   expect(titles.filter((name) => name.includes(title))).not.toEqual([]);
-  expect(where).toMatch(/^(all|(macOS|Windows|Linux)(, (macOS|Windows|Linux))*|with a plug-in effect)$/);
+  expect(where).toMatch(/^(all|(macOS|Windows|Linux)(, (macOS|Windows|Linux))*|with a plug-in effect|with Surge XT)$/);
 });

@@ -235,9 +235,9 @@ function createSynthGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter {
     },
     createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
     // Native, role-appropriate Surge preset (keeps the default patch on failure).
-    applyPortedTrackSound: async (handle: PluginTrackHandle) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, _source, edit = host) => {
       try {
-        await host.shufflePreset(handle.id);
+        await edit.shufflePreset(handle.id);
       } catch {
         /* non-fatal */
       }

@@ -113,7 +113,7 @@ describe('D-825: the audio notices of the cpal device path', () => {
     expect(msg).toContain('the operating system refused the memory to keep its samples ready (its memory-lock limit is 64 KB)');
     expect(msg).toContain(`To play it live, ${HOW}, then quit and reopen`);
     const without = applyPlaybackNotice([], { kind: 'zoneOverBudget', reason: 'refused', zones, unwiredBytes: 1, budget: 1 << 30 }, null);
-    expect(without?.issues[0]?.banner.message).toContain('macOS refused the memory to keep its samples ready');
+    expect(without?.issues[0]?.banner.message).toContain('the operating system refused the memory to keep its samples ready');
     const budget = applyPlaybackNotice([], { kind: 'zoneOverBudget', reason: 'budget', zones, unwiredBytes: 1, budget: 512 * 1024 * 1024, howToRaise: HOW }, null);
     expect(budget?.issues[0]?.banner.message).not.toContain('To play');
   });

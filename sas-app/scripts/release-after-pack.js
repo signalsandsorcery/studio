@@ -28,6 +28,7 @@ module.exports = async function (context) {
     const resources = path.join(context.appOutDir, 'resources');
     if (hasPayloadList('linux')) {
       require('./stage-linux-payload').assertLinuxStage({ resources });
+      require('./release-folders').assertReleaseFolders({ root: resources });
       assertSimulacrumStage({ resources });
     }
     assertPackagedNotices(resources);

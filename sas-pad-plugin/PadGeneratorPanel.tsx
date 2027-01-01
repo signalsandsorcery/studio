@@ -384,9 +384,9 @@ function createPadGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<PadV
     onTrackCreated: async (handle, ctx) => {
       await stampPadAnchor(ctx.host, ctx.activeSceneId, ctx.trackDataKey, handle.dbId);
     },
-    applyPortedTrackSound: async (handle: PluginTrackHandle) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, _source, edit = host) => {
       try {
-        await host.shufflePreset(handle.id);
+        await edit.shufflePreset(handle.id);
       } catch {
         /* non-fatal */
       }

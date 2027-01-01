@@ -9,6 +9,8 @@ export interface RecordingPlace {
   projectId: string | null;
   sceneId: string;
   target: RecordingTargetInfo | null;
+  /** It ran before its scene, and its takes say where the scene began. */
+  takeFirst?: boolean;
 }
 /** `from`: the first take that is not on a track. The ones before it say where it starts. */
 interface Held { place: RecordingPlace; chunks: RecordingChunkFinalizedEvent[]; from: number }

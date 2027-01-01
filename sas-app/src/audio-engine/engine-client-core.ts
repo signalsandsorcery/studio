@@ -737,6 +737,17 @@ export class EngineClientCore {
     }
   }
 
+  /** Whether a recorded file says where the scene began in it (`deckStart`), so that a take may start before its scene. */
+  async tellsDeckStart(): Promise<boolean> {
+    if (!this.socket || !this.connected) return false;
+    try {
+      const { wire, wireMinor } = ((await this.sendRequest('system.version', {})).result ?? {}) as { wire?: number; wireMinor?: number };
+      return wire === 1 && (wireMinor ?? 0) >= 2;
+    } catch {
+      return false;
+    }
+  }
+
   isConnected(): boolean {
     return this.connected;
   }

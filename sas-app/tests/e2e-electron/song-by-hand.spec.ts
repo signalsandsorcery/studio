@@ -161,8 +161,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     const list = page.locator('.project-selector');
     await projectCommand(page, 'Switch Project...');
     await page.screenshot({ path: info.outputPath('list.png') });
-    // Of two songs with one name, each also says the name of its file.
-    const row = (name: string): Locator => list.locator('.project-selector-row').filter({ has: page.getByText(new RegExp(`(^|\\()${name}\\)?$`)) });
+    const row = (name: string): Locator => list.locator('.project-selector-row').filter({ has: page.getByText(new RegExp(`^(${name}|.* \\(${name}\\))$`)) }); // songs of one name have their file's beside it
     const name = basename(first).replace('.sasproject', '');
     await expect(row(name)).toHaveCount(1);
     await expect(row('Second song'), 'the open song is not in the list').toHaveCount(0);

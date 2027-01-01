@@ -302,15 +302,15 @@ function createBassGeneratorAdapter(host: PluginHost): GeneratorPanelAdapter<Bas
       busMotion: true,
     },
     createTrackOptions: () => ({ loadSynth: true }), // the host's built-in synth
-    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, source) => {
+    applyPortedTrackSound: async (handle: PluginTrackHandle, _role, source, edit = host) => {
       // A ported part arrives wearing the SOURCE panel's role ('lead',
       // 'keys'…), which would send a preset shuffle hunting in the wrong
       // category. Bass tracks are always role 'bass' — same as generation —
       // so re-role FIRST, then sound it.
-      await host.setTrackRole(handle.id, 'bass').catch(() => {});
+      await edit.setTrackRole(handle.id, 'bass').catch(() => {});
       // Inherit the source's patch when it can travel (Surge → Surge);
       // otherwise a fresh bass preset. See src/port-sound.ts.
-      await applyPortedBassSound({ host, sound: surgeSound, trackId: handle.id, source });
+      await applyPortedBassSound({ host: edit, sound: edit === host ? surgeSound : createSurgeSoundAdapter(edit), trackId: handle.id, source });
     },
     // A bassline that ARRIVES (cross-scene import or cross-panel port) becomes
     // a voice-group of one, so it reads and behaves like every other bassline:

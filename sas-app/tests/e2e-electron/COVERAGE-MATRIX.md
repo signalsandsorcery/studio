@@ -21,6 +21,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Quit keeps the last words, note and name | `quit-at-once.spec.ts` | however soon Quit comes | all |
 | The open project taken off the list stays on disk | `edit-history.spec.ts` | removing the open project takes it off the list only | all |
 | A project held by another program | `held-project.spec.ts` | another program holds it | all |
+| A save that another program stops: the notice, until a save succeeds | `held-save.spec.ts` | the page says that the song is not saved yet | all |
 | A project that does not open | `failed-open.spec.ts` | the project that was open comes back | all |
 | A song of the Web (`.sasplay`) opens as a project | `web-song.spec.ts` | opens as a new project | all |
 | Undo and Redo, thirty edits | `undo-everything.spec.ts` | thirty mixed edits | all |
@@ -28,7 +29,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Menu bar | `menus-and-keys.spec.ts` | the menu bar holds what is tried here | all |
 | Keys | `menus-and-keys.spec.ts` | every key that Studio lists | all |
 | Settings: the input and its level | `diagnostics.spec.ts` | the settings page closes the input | macOS, Linux |
-| Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | all |
+| Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | macOS |
 | Settings: a folder of sounds is imported by hand | `own-samples.spec.ts` | a folder is imported by hand | all |
 | Settings: folders of sounds get their places; the pack is backed up, removed and brought back | `library-by-hand.spec.ts` | are looked through, given their places and imported | all |
 | Settings: the output is chosen, lost and there again | `sound-and-logs-by-hand.spec.ts` | the output is chosen by name | all |
@@ -144,7 +145,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Export: Cancel, and the next one is whole | `export-by-hand.spec.ts` | Cancel ends an export that runs | all |
 | Export: a cancel leaves no half file | `export-failures.spec.ts` | leave no half file | all |
 | Stems | `treatments.spec.ts` | is in the stems and the stem package | all |
-| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | all |
+| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | macOS, Windows |
 | Publish with its Glyphs, keep the link, take down | `song-publish.spec.ts` | the song arrives whole with its transition | all |
 
 ## Another way than on the Web
@@ -156,7 +157,8 @@ The tests press the real controls of the app, with its real engine on an output 
 
 - A sign-in that ran out
 - These pages of Settings: general, tokens, agents
-- The notice about a file that is held
+- A file that another program really holds while Studio saves: only Windows lets a program do that. `held-save.spec.ts` gives Studio the engine's message instead
+- The bundle for a fault report on Windows and Linux: an engine built for tests keeps its logs elsewhere there, so the test waits for a shipped engine
 
 ## Tests that prove little
 
