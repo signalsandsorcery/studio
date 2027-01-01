@@ -135,6 +135,29 @@ export async function renderSong(
 }
 
 const CUT_FRAMES = 96;
+/** A synth or an effect may give a value that is no number, or one far too large: +24 dB over full scale is the most a part has. */
+const MOST_VALUE = 16;
+/** So many such frames are a click. Where there are more, an effect has broken down, and silence in its place would hide that. */
+const MOST_BROKEN_FRAMES = RATE / 10;
+/** Puts right such values, and returns in how many frames there was no number. */
+export function mendSound(channels: readonly Float32Array[]): number {
+  let broken = 0;
+  for (let i = 0; i < channels[0].length; i += 1) {
+    let whole = true;
+    for (const sound of channels) {
+      const value = sound[i];
+      if (Math.abs(value) <= MOST_VALUE) continue;
+      if (Number.isFinite(value)) sound[i] = Math.sign(value) * MOST_VALUE;
+      else {
+        sound[i] = 0;
+        whole = false;
+      }
+    }
+    if (!whole) broken += 1;
+  }
+  return broken;
+}
+
 /** Add one part of the song from `start` on, with what its notes and effects hold after it, to `audio`: nothing from `end` on. */
 async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signal: AbortSignal, start: number, end: number): Promise<void> {
   const layers = await makePart(plan, part, { signal, turn: 'later' });
@@ -152,8 +175,12 @@ async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signa
     mix.start(LEAD - start, start);
     const made = await renderOffline(ctx);
     signal.throwIfAborted();
+    const heard = [0, 1].map((channel) => made.getChannelData(channel));
+    if (mendSound(heard) > MOST_BROKEN_FRAMES) {
+      throw Error(`The sound of “${plan.project.scenes[part.sceneId]?.name || 'a scene'}” breaks down: one of its effects or synths gives no usable sound. Turn its effects off one by one to find which.`);
+    }
     for (const channel of [0, 1]) {
-      const [song, sound] = [audio.getChannelData(channel), made.getChannelData(channel)];
+      const [song, sound] = [audio.getChannelData(channel), heard[channel]];
       for (let i = 0; i < frames; i += 1) song[start + i] += sound[LEAD + from + i] * Math.min(1, (end - start - i) / CUT_FRAMES);
     }
   } finally {

@@ -99,3 +99,41 @@ describe('what the musician is told', () => {
     expect(await page.context()).toMatchObject({ data: { songs: [kept] } });
   });
 });
+
+describe('how loud the scenes are for the player', () => {
+  const scene = (sceneId: string, levelDb?: number) => [sceneId, { id: sceneId, name: sceneId, ...(levelDb === undefined ? {} : { levelDb }) }] as const;
+  const arranged = (b?: number) => ({
+    projectId: 'p', scenes: Object.fromEntries([scene('a'), scene('b', b)]),
+    arrangement: {
+      instances: { i: { id: 'i', orderKey: 'a0', variantId: 'v' }, j: { id: 'j', orderKey: 'a1', variantId: 'w' } },
+      variants: { v: { id: 'v', sceneId: 'a', lengthBars: 4, newLayers: 'on', layers: {} }, w: { id: 'w', sceneId: 'b', lengthBars: 4, newLayers: 'on', layers: {} } },
+    },
+  });
+  /** Makes the song twice with a mixer that only says which levels it was given. */
+  const levelsOf = async (project: object) => {
+    const heard: unknown[] = [];
+    const match = jest.fn(async () => ({ rows: [{ sceneId: 'a', gainDb: -4.5 }, { sceneId: 'b', gainDb: null }] }));
+    const catalog = { scenes: [{ id: 'a', loopBars: 4 }, { id: 'b', loopBars: 4 }], tracks: [] } as never;
+    const render = async ({ project: { scenes } }: SongPlan) => { heard.push([scenes.a.levelDb, scenes.b.levelDb]); throw Error('far enough'); };
+    const planned = (given: unknown) => ({ ...plan([marker('a', 'Verse', 0), marker('b', 'Drop', 8)]), project: given, layers: [] }) as unknown as SongPlan;
+    const store = { index: async () => null } as never;
+    const song = new BrowserSongPublish({ read: async () => { throw Error('not asked'); }, signedIn: async () => true, request: async () => new Response(), origin: () => '' }, render as never, planned as never, store, match as never);
+    for (let i = 0; i < 2; i += 1) await expect(song.makeSongBytes({ project, bpm: 120 } as never, catalog, () => undefined, new AbortController().signal)).rejects.toThrow('far enough');
+    return { heard, match };
+  };
+
+  it('the scenes of a song without levels are measured once and made equally loud; the project keeps none', async () => {
+    const project = arranged();
+    const { heard, match } = await levelsOf(project);
+    expect(heard).toEqual([[-4.5, undefined], [-4.5, undefined]]);
+    expect(match).toHaveBeenCalledTimes(1);
+    expect(match).toHaveBeenCalledWith(project, expect.anything(), 120, { matchOn: 'overall', apply: false }, expect.any(Function));
+    expect(project).toEqual(arranged());
+  });
+
+  it('where somebody has set a level, all stay as they are', async () => {
+    const { heard, match } = await levelsOf(arranged(-2));
+    expect(heard[0]).toEqual([undefined, -2]);
+    expect(match).not.toHaveBeenCalled();
+  });
+});

@@ -89,6 +89,9 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | --- | --- | --- |
 | All four kinds, after Save As, a new part and a freeze | `desktop-window.spec.ts` | in a song that was saved under another name |
 | Listen has sound | `desktop-window.spec.ts` | in a song that was saved under another name |
+| Inpaint of four bars without a wish, its dark preview bar, two transitions for one way, fades at the ends and an intro | `song-with-choices.spec.ts` | what is set without a wish; the same on a phone of 360 by 800 |
+| The scenes are whole in the song, whatever the arrangement does with them | `song-with-choices.spec.ts` | an arrangement with fades, resting tracks and repeats |
+| Scenes without levels are equally loud in the song; a level that was set stays | `song-with-choices.spec.ts` | a loud and a quiet scene |
 | The Arranger's sections | `arranger-flow.spec.ts` | seed scenes, edit, undo |
 | Export: mix, master and stems | `song-export-stems.spec.ts` | the stems add up to the Mix |
 | Publish, with the Glyphs | `song-publish.spec.ts` | the song goes to the music site |

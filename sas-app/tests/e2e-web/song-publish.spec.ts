@@ -146,7 +146,7 @@ test('song-publish: the song goes to the music site for people with the link, an
   const seen = await site(page);
   await open(page, webLabUrl);
   await expect(page.getByTestId('publish-link-only')).toBeChecked();
-  await expect(page.getByTestId('publish-size')).toContainText(/The song is 0:20 long: about \d MB\./);
+  await expect(page.getByTestId('publish-size')).toContainText(/The song is 0:24 long: about \d MB\./);
   await page.getByTestId('publish-title').fill('Night Drive');
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-link')).toHaveValue(new RegExp(`^https?://[^/]+/s/${ID}$`), { timeout: 120_000 });
@@ -241,8 +241,10 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   await compose(page, webLabUrl, { plain: true });
   await expect(page.getByTestId('transitions-cost')).toContainText('uses up one of your account');
   const place = wayToDrop(page);
-  // Both scenes have drums.
-  await expect(place.getByTestId('transition-kind')).toHaveValue('drum-fill');
+  // What every way starts with. Both scenes have drums, so a drum fill suits them as well.
+  await expect(place.getByTestId('transition-kind')).toHaveValue('inpaint');
+  await place.getByTestId('transition-kind').selectOption('drum-fill');
+  await place.getByLabel(/^Length of the transition/).selectOption('2');
 
   // One that fails leaves the song as it is arranged.
   await place.getByTestId('transition-make').click();
@@ -258,7 +260,9 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
 
   const [{ request, context }] = wishes;
   expect(request).toMatchObject({ type: 'drum-fill', bpm: 120, meter: '4/4', bars: { before: 4, gap: 2, after: 4 }, gapFrames: [384_000, 576_000], edge: { from: 'scene', to: 'scene' } });
-  expect(request.chords).toHaveLength(2);
+  // The chords of the bars on both sides. What is played between them is the service's to choose.
+  expect(request.chords).toEqual([]);
+  for (const side of [request.beforeChords, request.afterChords]) expect(side).toHaveLength(4);
   expect(context.length).toBe(960_000 * 4);
   expect(context.subarray(384_000 * 4, 576_000 * 4).every((byte) => byte === 0)).toBe(true);
   for (const at of [0, 576_000]) expect(context.subarray(at * 4, (at + 24_000) * 4).some((byte) => byte > 0)).toBe(true);
@@ -266,10 +270,11 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   // Hits 40 ms after the bar lines are named, and it can be taken all the same.
   await place.getByTestId('transition-make').click();
   await expect(page.getByTestId('transition-made').nth(1).getByTestId('transition-note')).toContainText(/The hits lie up to (3[5-9]|4[0-5]) ms off the beat/, { timeout: 60_000 });
-  await expect(page.getByTestId('transition-made').nth(1).getByRole('radio')).toBeChecked();
+  await expect(page.getByTestId('transition-made').nth(1).getByRole('checkbox')).toBeChecked();
 
-  // The other one is taken instead, and only that one is in the song.
-  await page.getByTestId('transition-made').first().getByRole('radio').check();
+  // It stands beside the first one. It is let go again, and only the first is in the song.
+  await expect(page.getByTestId('transition-made').first().getByRole('checkbox')).toBeChecked();
+  await page.getByTestId('transition-made').nth(1).getByRole('checkbox').uncheck();
   await publishButton(page).click();
   await expect(page.getByTestId('publish-transitions')).toContainText('One transition goes with the song');
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
@@ -298,7 +303,7 @@ test('song-publish: every way between the scenes gets its transition by command,
   await compose(page, webLabUrl);
   const run = (name: string, params: object) => page.evaluate(async ([plugin, tool, given]) => {
     const { pluginHost } = (window as unknown as Lab).electronAPI;
-    return await pluginHost.invoke(plugin as string, 'executeAppTool', [tool, given]) as { success: boolean; error?: string; data: { missing: number; pairs: { id: string; chosen: string | null }[] } };
+    return await pluginHost.invoke(plugin as string, 'executeAppTool', [tool, given]) as { success: boolean; error?: string; data: { missing: number; pairs: { id: string; chosen: string[] }[] } };
   }, [SYNTH, name, params] as const);
   expect(await run('list_transition_pairs', {})).toMatchObject({ success: true, data: { missing: 2 } });
   expect(await run('generate_transition_options', { missing: true })).toMatchObject({ success: false, error: 'count_needed' });

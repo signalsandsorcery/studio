@@ -94,10 +94,14 @@ Both make the `.sasplay` and send it with the same code (`src/shared/sasplay/`: 
 |---|---|---|
 | Order of the scenes | The Arranger's timeline | The scenes as they stand in Compose (`auto-<projectId>`, `browserArrangement.ts`); no timeline. A project that came with an arrangement of its own keeps that order |
 | A song without a transition | Can be published | Cannot: the button is off and its title says why, and the publisher itself refuses with `TRANSITIONS_REQUIRED` (unit test: `browserSongPublish.test.ts`) |
+| A sound with broken samples | They become silence, with a warning in the log | The same up to 0.1 s in a scene; with more, it stops and names the scene |
 | Fewest scenes | One | Two, since a transition stands between two |
 
 Equal on both, and tested on both:
 
+- Each scene is in the song once, whole and at full strength, whatever the arrangement does with it: fades, resting tracks, repeats.
+  (`canonical-full-scenes.ts` on Desktop, `browserFullScenes.ts` on the Web.)
+- Scenes that have no level of their own are equally loud in the song. Levels that an older version took from the kicks alone do not count.
 - `POST /v1/songs` carries the song, its title and its visibility, `unlisted` unless one asks for more. (Only the Web test reads the content type, `application/vnd.sasplay`.)
 - `X-Song-Glyphs` holds one Glyph for each scene in the song: the Glyph of its card. Desktop's
   test compares the whole recipe (`scene.getGlyphs`). The Web has no such call, so its test compares what the card shows: key,

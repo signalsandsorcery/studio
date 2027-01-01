@@ -1,7 +1,7 @@
 /**
  * The arrangement on the music site: the song is made as Export makes its streaming master, written as the player's file
  * (shared/sasplay/player-song.ts), and sent (shared/sasplay/song-publisher.ts). What was published is kept with the project
- * in this browser.
+ * in this browser. Its scenes are whole ones, whatever the arrangement makes of them (browserFullScenes.ts).
  * On the way from one scene to another it can have a transition that the account's service made (the Transitions tab); the
  * Arranger itself does not play those. The player has no code for alternatives, so nothing here writes them.
  */
@@ -22,9 +22,11 @@ import {
 } from '../glyphs/glyph-compiler';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
+import { hasNoSceneLevels, withFullScenes } from './browserFullScenes';
 import { browserStorageKey } from './browserClerkLoader';
 import { browserTransitionStore } from './browserTransitionStore';
 import { stemInputs } from './browserFreezeRender';
+import { matchScenes } from './browserSceneMatch';
 import { renderSong } from './browserSongExport';
 import { breathe, planSong, type SongPlan } from './browserSongMix';
 
@@ -58,6 +60,8 @@ export interface PublishHost {
 const storageKey = (projectId: string): string => browserStorageKey(`sas-published-songs:${projectId}`);
 
 type Sound = [Int16Array, Int16Array];
+
+interface SongFile { bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; scenes: number; frames: number; transitions: number }
 
 const named = ({ pluginId, role, name }: SongPlan['layers'][number]['track']): { panelId: string; role?: string | null; name: string } => ({ panelId: pluginId, role, name });
 /** These scenes without the tracks that sing. As with one panel alone, what the others duck to stays. */
@@ -134,12 +138,15 @@ export function buildPublishedSceneGlyphs(plan: Pick<SongPlan, 'project' | 'lowe
 export class BrowserSongPublish extends SongPublisher {
   /** What the Transitions tab and the agent's tools work with. */
   readonly transitions: TransitionBook;
+  /** The levels that were worked out last, and for what. */
+  private balance?: { of: string; levels: ReadonlyMap<string, number> };
 
   constructor(
     private readonly hostRef: PublishHost,
     private readonly render: typeof renderSong = renderSong,
     private readonly planFn: typeof planSong = planSong,
     store: TransitionStore = browserTransitionStore(),
+    private readonly match: typeof matchScenes = matchScenes,
   ) {
     super({
       ...hostRef,
@@ -153,7 +160,7 @@ export class BrowserSongPublish extends SongPublisher {
         const read = await hostRef.read();
         if (!read.ok) return read;
         const { project, catalog, bpm, name } = read.data;
-        const planned = (): SongPlan => planFn(project, catalog, bpm, RATE);
+        const planned = (): SongPlan => this.planned(project, catalog, bpm);
         return { ok: true, data: {
           projectId: project.projectId, name,
           length: async () => {
@@ -173,8 +180,8 @@ export class BrowserSongPublish extends SongPublisher {
         const read = await hostRef.read();
         if (!read.ok) return read;
         const { project, catalog, bpm } = read.data;
-        const song = planFn(project, catalog, bpm, RATE);
-        return { ok: true, data: { ...transitionSong(song, catalog), state: JSON.stringify([project, catalog, bpm]), sound: (cuts, progress, signal, unsung) => this.sound(unsung ? withoutSinging(song, unsung) : song, cuts, (_, message) => progress(message), signal) } };
+        const song = this.planned(project, catalog, bpm);
+        return { ok: true, data: { ...transitionSong(song, catalog), state: JSON.stringify([project, catalog, bpm]), sound: (cuts, progress, signal, unsung) => this.sound(song, catalog, cuts, (_, message) => progress(message), signal, unsung) } };
       },
     });
     const basePublish = this.publish;
@@ -182,7 +189,7 @@ export class BrowserSongPublish extends SongPublisher {
       if (!(await hostRef.signedIn())) return basePublish(request, progress, signal);
       const read = await hostRef.read();
       if (!read.ok) return read;
-      const song = planFn(read.data.project, read.data.catalog, read.data.bpm, RATE);
+      const song = this.planned(read.data.project, read.data.catalog, read.data.bpm);
       const { count } = await this.transitions.chosen(transitionSong(song, read.data.catalog));
       if (song.lowered.markers.length < 2 || count < 1) {
         return {
@@ -195,13 +202,39 @@ export class BrowserSongPublish extends SongPublisher {
     };
   }
 
+  /** What plays when, in the song that the player gets. */
+  private planned(project: BrowserProjectState, catalog: SceneCatalog, bpm: number): SongPlan {
+    return this.planFn(withFullScenes(project, catalog), catalog, bpm, RATE);
+  }
+
   /** The song mixed and as loud as other songs, as 16-bit sound. At each of the `cuts` it begins anew. */
-  private async sound(plan: SongPlan, cuts: readonly number[], progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<Sound> {
+  private async sound(
+    whole: SongPlan, catalog: SceneCatalog, cuts: readonly number[], progress: (percent: number, message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>,
+  ): Promise<Sound> {
+    // Measured with its singing, so that a transition is made from the scenes as loud as the song has them.
+    const balanced = await this.balanced(whole, catalog, progress, signal);
+    const plan = unsung ? withoutSinging(balanced, unsung) : balanced;
     const { audio, from, frames } = await this.render(plan, null, signal, (share, message) => progress(60 * share, `Mixing the song: ${message}`), cuts);
     const { targetLufs, ceilingDbtp } = PRESET_VALUES.streaming;
     const mixed = [0, 1].map((c) => audio.getChannelData(c).subarray(from, from + frames));
     const { channels } = await makeMaster(mixed, RATE, { targetLufs, ceilingDbtp, bitDepth: 32 }, this.pace(progress, signal, 60, 75, 'Making it as loud as other songs'));
     return channels.map(to16Bit) as Sound;
+  }
+
+  /** A song whose scenes have no levels of their own gets them equally loud, as on Desktop. The project is not changed. */
+  private async balanced(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<SongPlan> {
+    const { project, bpm, layers } = plan;
+    if (!hasNoSceneLevels(project)) return plan;
+    const of = JSON.stringify([project.projectId, project.scenes, project.arrangement, bpm, layers.map(({ track }) => [track, stemInputs(track)])]);
+    if (this.balance?.of !== of) {
+      progress(0, 'Measuring how loud the scenes are');
+      const { rows } = await this.match(project, catalog, bpm, { matchOn: 'overall', apply: false }, async () => undefined);
+      signal.throwIfAborted();
+      this.balance = { of, levels: new Map(rows.flatMap(({ sceneId, gainDb }) => (gainDb === null ? [] : [[sceneId, gainDb] as const]))) };
+    }
+    const { levels } = this.balance;
+    const scenes = Object.fromEntries(Object.entries(project.scenes).map(([id, scene]) => [id, levels.has(id) ? { ...scene, levelDb: levels.get(id) } : scene]));
+    return { ...plan, project: { ...project, scenes } };
   }
 
   /** Lets the page draw and hears Cancel. */
@@ -217,20 +250,20 @@ export class BrowserSongPublish extends SongPublisher {
   }
 
   private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs: PublishedSceneGlyphRecipe[] }> {
-    const made = await this.makeSongBytes(plan, catalog, progress, signal);
+    const made = await this.write(plan, catalog, progress, signal);
     return { bytes: made.bytes, changed: made.changed, seconds: made.seconds, sceneGlyphs: buildPublishedSceneGlyphs(plan) };
   }
 
-  /** Render the planned song and chosen transitions into a playable Minstrel `.sasplay` archive. */
-  async makeSongBytes(
-    plan: SongPlan,
-    catalog: SceneCatalog,
-    progress: (percent: number, message: string) => void,
-    signal: AbortSignal,
-  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; scenes: number; frames: number; transitions: number }> {
+  /** The same file for Export, which plans the song as it is arranged. */
+  makeSongBytes({ project, bpm }: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<SongFile> {
+    return this.write(this.planned(project, catalog, bpm), catalog, progress, signal);
+  }
+
+  /** The planned song and its chosen transitions as the player's file. */
+  private async write(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<SongFile> {
     const song = transitionSong(plan, catalog);
     const { bridges, inSong, changed } = await this.transitions.bridges(song);
-    const channels = await this.sound(plan, songCuts(song.sections, inSong), progress, signal);
+    const channels = await this.sound(plan, catalog, songCuts(song.sections, inSong), progress, signal);
     const { bytes } = await writePlayerSong({ channels, pieces: songPieces(plan, channels[0].length), frames: plan.frames, bpm: plan.bpm, bridges }, this.pace(progress, signal, 75, 95, 'Writing the song'));
     signal.throwIfAborted();
     return {
