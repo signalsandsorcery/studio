@@ -52,7 +52,7 @@ jest.mock('../plugin-scan-cache', () => ({
 }));
 jest.mock('../core-first-scan', () => ({
   coreFirstScanPhase: () => 'pending',
-  coreFirstScanInFlight: () => null,
+  coreFirstScanInFlight: () => null, coreFirstScanStart: () => 1,
   coreFirstScanEndedWithin: async () => false,
 }));
 

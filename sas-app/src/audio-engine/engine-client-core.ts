@@ -151,6 +151,20 @@ export function engineErrorResult<T>(error: { code: number; message: string; dat
 }
 
 /**
+ * A request that ended without an answer. A request refused for want of a connection, or whose write threw, handed
+ * nothing to the engine; any other one may have been applied.
+ */
+export function unansweredResult<T>(error: unknown): BridgeResult<T> {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    ok: false,
+    error: message,
+    ...(error instanceof RpcTimeoutError ? { errorCode: error.errorCode } : {}),
+    unanswered: /Not connected|ECONNREFUSED|^Socket write failed/.test(message) ? 'notSent' : 'unknown',
+  };
+}
+
+/**
  * S-468 H1: an ok reply, checked against the method's reply shape (reply-schemas.ts). A reply that
  * does not fit becomes `{ok:false, errorCode:'REPLY_SHAPE', details:{method, path}}`; a method with
  * no check passes through unchanged, as before.
@@ -1279,17 +1293,14 @@ export class EngineClientCore {
           return {
             ok: false,
             error: `${errorMessage} ('${method}' was not retried: it may already have been applied — verify state and re-issue if needed)`,
+            unanswered: 'unknown',
           };
         } catch (reconnectError) {
           console.error('[EngineClient] Reconnect failed:', reconnectError);
         }
       }
 
-      return {
-        ok: false,
-        error: errorMessage,
-        ...(error instanceof RpcTimeoutError ? { errorCode: error.errorCode } : {}),
-      };
+      return unansweredResult<T>(error);
     }
   }
 
@@ -1365,12 +1376,7 @@ export class EngineClientCore {
 
       return okReplyResult<T>(method, response.result);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      return {
-        ok: false,
-        error: errorMessage,
-        ...(error instanceof RpcTimeoutError ? { errorCode: error.errorCode } : {}),
-      };
+      return unansweredResult<T>(error);
     }
   }
 

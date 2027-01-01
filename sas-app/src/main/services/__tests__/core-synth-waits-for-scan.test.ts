@@ -30,7 +30,8 @@ jest.mock('../plugin-scan-cache', () => ({
   },
 }));
 let mockPhase: 'pending' | 'running' | 'settled' = 'pending';
-jest.mock('../core-first-scan', () => ({ coreFirstScanPhase: () => mockPhase, coreFirstScanInFlight: () => null }));
+let mockStart = 1;
+jest.mock('../core-first-scan', () => ({ coreFirstScanPhase: () => mockPhase, coreFirstScanInFlight: () => null, coreFirstScanStart: () => mockStart }));
 
 const mockWarm = jest.fn(async () => undefined);
 jest.mock('../preset-retrieval-service', () => ({ semanticPatchesEnabled: () => true, getPresetRetrievalService: () => ({ warm: mockWarm }) }));
