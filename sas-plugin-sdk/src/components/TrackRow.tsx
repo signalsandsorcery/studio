@@ -1184,7 +1184,7 @@ export function TrackRow({
                         disabled={busyCreating}
                         title="Tap to center pan"
                         aria-label={`Reset pan of ${spokenName} to center`}
-                        className="text-[10px] font-mono text-sas-brass shrink-0 min-w-[24px] text-right"
+                        className="text-[10px] font-mono text-sas-brass shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-end text-right"
                       >
                         {toCompactPanLabel(currentPan)}
                       </button>
@@ -1242,7 +1242,7 @@ export function TrackRow({
                       disabled={busyCreating}
                       title="Tap to center pan"
                       aria-label={`Reset pan of ${spokenName} to center`}
-                      className="text-[10px] font-mono text-sas-brass shrink-0 min-w-[26px] text-right"
+                      className="text-[10px] font-mono text-sas-brass shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-end text-right"
                     >
                       {toCompactPanLabel(currentPan)}
                     </button>

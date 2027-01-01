@@ -4986,12 +4986,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onClick={onOpenTransitions}
               aria-label="Transitions & Publish"
               title="Transitions & Publish"
-              className="sm:hidden min-h-[34px] px-2.5 py-1 rounded-md border border-sas-border bg-sas-panel-alt/80 hover:border-sas-accent text-sas-accent text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="sm:hidden min-h-[36px] min-w-[36px] px-2 min-[360px]:px-2.5 py-1 rounded-md border border-sas-border bg-sas-panel-alt/80 hover:border-sas-accent text-sas-accent text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
               </svg>
-              <span>Transitions</span>
+              <span className="hidden min-[360px]:inline">Transitions</span>
             </button>
           )}
         </div>
