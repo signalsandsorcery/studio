@@ -1,6 +1,6 @@
 {
   "name": "@signalsandsorcery/arrangement-export",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Read and validate Signals & Sorcery arrangement exports (export.json): the reference reader and the sas-export CLI.",
   "license": "MIT",

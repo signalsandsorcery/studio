@@ -23,7 +23,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'export-mirror-'));
 describe('the public contract repository', () => {
   it('holds exactly the spec, schemas, fixtures, the reader\'s sources and the repo files', async () => {
     const paths = (await load()).mirrorPlan().map((p) => p.to);
-    expect(paths.filter((p) => !p.startsWith('export/'))).toEqual(['.github/workflows/validate.yml', '.gitignore', 'LICENSE', 'README.md']);
+    expect(paths.filter((p) => !p.startsWith('export/'))).toEqual(['.github/workflows/validate.yml', '.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'docs/images/arrangement-export.png']);
     for (const p of paths.filter((x) => x.startsWith('export/'))) {
       expect(p).toMatch(
         /^export\/(SPEC\.md|CHANGELOG\.md|schema\/[^/]+\.(schema\.json|mjs)|fixtures\/(README\.md|(examples|semantics)\/[^/]+\.json|consumers\/[^/]+\/[^/]+\.(json|md))|reader\/(package\.json|tsconfig(\.build)?\.json|\.gitignore|src\/.+\.ts))$/
@@ -47,7 +47,7 @@ describe('the public contract repository', () => {
   });
 
   it('nothing internal in it: no task or decision ids, internal repo names or a real home folder', async () => {
-    for (const { from, to } of (await load()).mirrorPlan()) {
+    for (const { from, to } of (await load()).mirrorPlan().filter((p) => !p.to.endsWith('.png'))) {
       const text = readFileSync(from, 'utf8');
       const leaks = text.match(/\b[SD]-\d{2,3}[a-z]?\b|sas-app\b|sas-app-mgmt|sas-gateway|sas-platform|\/Users\/(?!example\b)[A-Za-z]+/g);
       expect([to, leaks]).toEqual([to, null]);
