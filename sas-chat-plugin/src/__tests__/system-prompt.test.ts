@@ -148,6 +148,19 @@ describe('DEFAULT_SYSTEM_PROMPT — S&S domain vocabulary', () => {
     expect(DEFAULT_SYSTEM_PROMPT).toMatch(/a later normalize overwrites that scene unless it is excluded/);
   });
 
+  it('matches scenes on overall loudness unless the user names the kick, and undoes it with user_undo', () => {
+    // The tool's default is matchOn "overall": "even out the kicks" without matchOn would match something else.
+    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/Match scene levels = `arrangement_normalize_kick_levels`/);
+    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/Without `matchOn` every scene gets the same OVERALL loudness; when the user names the kick pass matchOn: "kick"/);
+    // A match writes the scenes' own levels: one step of the composition's undo, not of the arrangement's.
+    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/`user_undo` reverts a match, not `arrangement_undo`/);
+  });
+
+  it('changes takes only when asked: they follow the sections by themselves', () => {
+    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/takes follow by themselves/);
+    expect(DEFAULT_SYSTEM_PROMPT).toMatch(/call `arrangement_assign_takes` only to change that/);
+  });
+
   it('routes arrangement row mute / solo / restore and the loop to the arranger tools', () => {
     // Song-wide row M / S are the arranger's own, per view (S-210: Compose's
     // mutes / solos never reach it); one instance's layer stays set_layer. Looping is ON over the whole song by
@@ -295,7 +308,7 @@ describe('DEFAULT_SYSTEM_PROMPT — S&S domain vocabulary', () => {
       'arrangement_duplicate', 'arrangement_split', 'arrangement_join', 'arrangement_undo', 'arrangement_redo',
       'arrangement_export', 'arrangement_export_cancel', 'arrangement_set_track_mute',
       'arrangement_set_track_solo', 'arrangement_restore_track', 'arrangement_get_loop', 'arrangement_set_loop',
-      'arrangement_normalize_kick_levels', 'arrangement_set_scene_gain',
+      'arrangement_normalize_kick_levels', 'arrangement_set_scene_gain', 'arrangement_assign_takes',
     ]);
     const named = DEFAULT_SYSTEM_PROMPT.match(/\barrangement_[a-z_]+/g) ?? [];
     expect(named.length).toBeGreaterThan(0);
