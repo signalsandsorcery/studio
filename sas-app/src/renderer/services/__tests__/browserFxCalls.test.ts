@@ -41,6 +41,30 @@ describe('effect edits made at once', () => {
     expect(added).toMatchObject([{ index: 0, pluginId: 'web-eq-3band' }, { index: 1, pluginId: 'web-reverb' }]);
   });
 
+  it('notes a turned knob until it is saved or refused, as the call that sets the same knob', async () => {
+    const at = place(eq);
+    const notes: unknown[] = [];
+    at.hold = (set) => { notes.push(set); return (made) => { notes.push(made); }; };
+    await fxCall('edit', 'showPanelBusFxEditor', [0], at);
+    const turned = openFxEditor()!.set('midGainDb', -24);
+    expect(notes).toEqual([[0, 1, -24]]);
+    expect(await turned).toBe(true);
+    expect(notes).toEqual([[0, 1, -24], true]);
+    // The noted call gives the same song.
+    const again = place(eq);
+    await fxCall('set', 'setPanelBusFxParam', [0, 1, -24], again);
+    expect(again.chain()).toEqual(at.chain());
+    // In the turn that stores it, not when the answer comes, and once.
+    const save = at.save;
+    at.save = (change, label, drag, press, stored) => save((now) => { const next = change(now); stored?.(); notes.push('stored'); return next; }, label);
+    notes.length = 0;
+    await openFxEditor()!.set('midGainDb', 6);
+    expect(notes).toEqual([[0, 1, 6], true, 'stored']);
+    at.save = async () => { throw new Error('the page goes'); };
+    await expect(openFxEditor()!.set('midGainDb', 3)).rejects.toThrow('the page goes');
+    expect(notes.at(-1)).toBe(false);
+  });
+
   it('a knob of an effect that has just been removed changes nothing', async () => {
     const at = place(eq);
     await fxCall('edit', 'showPanelBusFxEditor', [0], at);
