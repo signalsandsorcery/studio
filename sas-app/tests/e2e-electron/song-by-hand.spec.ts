@@ -177,7 +177,7 @@ test.describe('What belongs to a whole song, by hand, in a disposable desktop pr
     await projectCommand(page, 'Switch Project...');
     await list.getByRole('button', { name: 'Remove Second song from the list' }).click();
     await expect(row('Second song')).toHaveCount(0);
-    await list.getByRole('button', { name: 'Close' }).click();
+    await list.getByRole('button', { name: 'Close', exact: true }).click();
     expect(existsSync(first)).toBe(true);
     expect(readdirSync(join(first, '..')).some((name) => name.startsWith('Second song'))).toBe(true);
   });

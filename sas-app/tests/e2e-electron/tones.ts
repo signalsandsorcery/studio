@@ -122,11 +122,16 @@ export const quarters = (page: Page, seconds: number) => page.evaluate(async tim
   return out;
 }, seconds * 2000);
 
+/** The packs (of one kind) that earlier tests imported into this disposable profile go, so that a panel chooses from this test's sounds only. */
+export const withoutOwnSounds = (page: Page, only?: 'drums' | 'instruments'): Promise<void> => page.evaluate(async only => {
+  const { invoke } = (window as unknown as { electronAPI: { invoke(channel: string, ...args: unknown[]): Promise<{ packs?: { packId: string; kind: string }[] }> } }).electronAPI;
+  for (const { packId, kind } of (await invoke('user-samples:list-packs')).packs ?? []) if (!only || kind === only) await invoke('user-samples:remove-pack', packId);
+}, only);
+
 /** Four tones in a folder become a library, as from Import Drums or Import Instruments. */
 export async function ownLibrary(page: Page, folder: string, kind: 'drums' | 'instruments'): Promise<void> {
   // What an earlier test has left: a category with one sound in it gives the dice nothing to choose from.
-  const { packs } = await tool(page, 'user_sample_list', { kind, nonce: Math.random() }) as { packs: { packId: string }[] };
-  for (const { packId } of packs) await tool(page, 'user_sample_remove', { packId });
+  await withoutOwnSounds(page, kind);
   const role = kind === 'drums' ? 'Kicks' : 'Keys';
   const own = Math.random(); // less than a hertz: a file that is there already is not imported again
   mkdirSync(join(folder, role), { recursive: true });
