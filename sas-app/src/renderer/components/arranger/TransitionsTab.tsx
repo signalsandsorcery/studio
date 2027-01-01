@@ -31,6 +31,7 @@ const isMissing = ({ blocked, made }: TransitionPair): boolean => !blocked && ma
 interface ListenProps {
   transitions: SceneTransitions;
   option: string;
+  bridgeBars: number;
   label: string;
   auditionSummary: string;
   active: boolean;
@@ -39,10 +40,52 @@ interface ListenProps {
   onProblem(error: string): void;
 }
 
+const WAVE_COLUMNS = 56;
+const DEFAULT_PEAKS = Array.from({ length: WAVE_COLUMNS }, (_, i) => 0.28 + 0.22 * Math.sin(i * 0.45));
+
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** Extract normalized peak columns + duration from a 48 kHz 16-bit stereo WAV audition buffer. */
+function analyzeAuditionWav(bytes: Uint8Array): { peaks: number[]; durationSec: number } {
+  if (bytes.byteLength <= 44 + WAVE_COLUMNS * 4) {
+    return { peaks: DEFAULT_PEAKS, durationSec: 0 };
+  }
+  const pcmBytes = bytes.byteLength - 44;
+  const totalFrames = Math.floor(pcmBytes / 4);
+  const view = new DataView(bytes.buffer, bytes.byteOffset + 44, totalFrames * 4);
+  const framesPerCol = Math.max(1, Math.floor(totalFrames / WAVE_COLUMNS));
+  const stride = Math.max(1, Math.floor(framesPerCol / 64));
+  const raw: number[] = [];
+  let maxPeak = 1e-4;
+  for (let col = 0; col < WAVE_COLUMNS; col += 1) {
+    const start = col * framesPerCol;
+    const end = col === WAVE_COLUMNS - 1 ? totalFrames : Math.min(totalFrames, start + framesPerCol);
+    let peak = 0;
+    for (let f = start; f < end; f += stride) {
+      const l = Math.abs(view.getInt16(f * 4, true));
+      const r = Math.abs(view.getInt16(f * 4 + 2, true));
+      if (l > peak) peak = l;
+      if (r > peak) peak = r;
+    }
+    const norm = peak / 32768;
+    raw.push(norm);
+    if (norm > maxPeak) maxPeak = norm;
+  }
+  return {
+    peaks: raw.map((v) => Math.max(0.12, Math.min(1, v / maxPeak))),
+    durationSec: totalFrames / 48_000,
+  };
+}
+
 /** Previews the transition with 2 bars before and 2 bars after using a single active player. */
 const Listen: React.FC<ListenProps> = ({
   transitions,
   option,
+  bridgeBars,
   label,
   auditionSummary,
   active,
@@ -51,6 +94,10 @@ const Listen: React.FC<ListenProps> = ({
   onProblem,
 }) => {
   const [url, setUrl] = useState<string>();
+  const [peaks, setPeaks] = useState<readonly number[]>(DEFAULT_PEAKS);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [muted, setMuted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
@@ -154,9 +201,13 @@ const Listen: React.FC<ListenProps> = ({
     if (!mounted.current) return;
     setLoading(false);
     if (reply.ok) {
+      const analyzed = analyzeAuditionWav(reply.data);
       const nextUrl = URL.createObjectURL(new Blob([reply.data], { type: 'audio/wav' }));
       if (urlRef.current && urlRef.current !== nextUrl) URL.revokeObjectURL(urlRef.current);
       urlRef.current = nextUrl;
+      setPeaks(analyzed.peaks);
+      setCurrentTime(0);
+      if (analyzed.durationSec > 0) setDuration(analyzed.durationSec);
       setUrl(nextUrl);
     } else {
       pendingPlayRef.current = false;
@@ -164,6 +215,44 @@ const Listen: React.FC<ListenProps> = ({
       onProblem(plainError(reply.error, 'This transition cannot be played. Make another one.'));
     }
   };
+
+  const toggleInlinePlay = (): void => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (playing) {
+      if (Date.now() - startedAtRef.current < 350) return;
+      audio.pause?.();
+      setPlaying(false);
+      onActiveChange(false);
+      return;
+    }
+    if (duration > 0 && currentTime >= duration - 0.05) {
+      try { audio.currentTime = 0; } catch { /* ignore unseekable mock */ }
+      setCurrentTime(0);
+    }
+    onActiveChange(true);
+    playAudio();
+  };
+
+  const handleSeek = (nextSec: number): void => {
+    const clamped = Math.max(0, Math.min(duration || 0, nextSec));
+    setCurrentTime(clamped);
+    const audio = audioRef.current;
+    if (audio) {
+      try { audio.currentTime = clamped; } catch { /* ignore unseekable mock */ }
+    }
+  };
+
+  const toggleMute = (): void => {
+    const next = !muted;
+    setMuted(next);
+    if (audioRef.current) audioRef.current.muted = next;
+  };
+
+  const totalAuditionBars = Math.max(5, 4 + bridgeBars);
+  const bridgeLeftPct = (2 / totalAuditionBars) * 100;
+  const bridgeWidthPct = (bridgeBars / totalAuditionBars) * 100;
+  const progressRatio = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
 
   return (
     <>
@@ -190,26 +279,127 @@ const Listen: React.FC<ListenProps> = ({
               {auditionSummary}
             </p>
           )}
+          <div className="flex items-center gap-2 px-2 py-1.5 rounded bg-sas-panel-alt border border-sas-border">
+            <button
+              type="button"
+              className={`inline-flex items-center justify-center w-7 h-7 sm:w-6 sm:h-6 rounded text-[10px] border shrink-0 touch-manipulation transition-colors ${
+                playing
+                  ? 'border-sas-accent text-sas-accent bg-sas-accent/15'
+                  : 'border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent bg-sas-bg/60'
+              }`}
+              data-testid="transition-preview-toggle"
+              aria-label={playing ? `Pause ${label}` : `Play ${label}`}
+              aria-pressed={playing}
+              onClick={toggleInlinePlay}
+            >
+              {playing ? '❚❚' : '▶'}
+            </button>
+            <span
+              className="text-[11px] font-mono tabular-nums text-sas-muted shrink-0 select-none"
+              data-testid="transition-preview-time"
+            >
+              {formatClock(currentTime)} / {formatClock(duration)}
+            </span>
+            <div className="relative flex-1 h-7 sm:h-6 rounded-sm bg-sas-bg/90 border border-sas-border/80 overflow-hidden">
+              <div
+                className="pointer-events-none absolute inset-y-0 bg-sas-accent/10 border-x border-sas-accent/35"
+                style={{ left: `${bridgeLeftPct}%`, width: `${bridgeWidthPct}%` }}
+                title={`Transition (${bars(bridgeBars)})`}
+              />
+              <div className="pointer-events-none absolute inset-0 flex items-center gap-[1.5px] px-1">
+                {peaks.map((peak, idx) => {
+                  const colPos = (idx + 0.5) / peaks.length;
+                  const isPlayed = progressRatio > 0 && colPos <= progressRatio;
+                  const inBridge = colPos * 100 >= bridgeLeftPct && colPos * 100 <= bridgeLeftPct + bridgeWidthPct;
+                  return (
+                    <span
+                      key={idx}
+                      className={`flex-1 rounded-[1px] transition-colors ${
+                        isPlayed
+                          ? 'bg-sas-accent'
+                          : inBridge
+                            ? 'bg-sas-accent/40'
+                            : 'bg-sas-muted/30'
+                      }`}
+                      style={{ height: `${Math.round(peak * 82)}%` }}
+                    />
+                  );
+                })}
+              </div>
+              <div
+                className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-sas-accent shadow-[0_0_6px_rgba(224,169,88,0.75)]"
+                style={{ left: `${progressRatio * 100}%` }}
+              />
+              <input
+                type="range"
+                min={0}
+                max={duration > 0 ? duration : 1}
+                step={0.01}
+                value={Math.min(currentTime, duration > 0 ? duration : 1)}
+                aria-label={`Seek ${label}`}
+                data-testid="transition-preview-seek"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-manipulation"
+                onChange={(e): void => handleSeek(Number(e.target.value))}
+              />
+            </div>
+            <button
+              type="button"
+              className={`inline-flex items-center justify-center w-7 h-7 sm:w-6 sm:h-6 rounded border shrink-0 touch-manipulation transition-colors ${
+                muted
+                  ? 'border-sas-accent/60 text-sas-accent bg-sas-accent/10'
+                  : 'border-transparent text-sas-muted hover:text-sas-text hover:border-sas-border'
+              }`}
+              data-testid="transition-preview-mute"
+              aria-label={muted ? `Unmute ${label}` : `Mute ${label}`}
+              aria-pressed={muted}
+              onClick={toggleMute}
+            >
+              {muted ? (
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M2.5 6h2.6L8.5 3v10L5.1 10H2.5z" />
+                  <path d="M11 6l3 4M14 6l-3 4" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M2.5 6h2.6L8.5 3v10L5.1 10H2.5z" />
+                  <path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4" />
+                </svg>
+              )}
+            </button>
+          </div>
           <audio
             ref={audioRef}
-            controls
             preload="auto"
             src={url}
+            muted={muted}
             aria-label={label}
-            className="h-9 sm:h-8 w-full"
+            className="sr-only"
+            onLoadedMetadata={(): void => {
+              const d = audioRef.current?.duration ?? 0;
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+            }}
+            onDurationChange={(): void => {
+              const d = audioRef.current?.duration ?? 0;
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+            }}
+            onTimeUpdate={(): void => {
+              const t = audioRef.current?.currentTime ?? 0;
+              if (Number.isFinite(t)) setCurrentTime(t);
+            }}
             onPlay={(): void => {
               setPlaying(true);
               setNeedsTap(false);
               if (!active) onActiveChange(true);
             }}
             onPause={(): void => {
-              // Scrubbing the native seek bar emits a transient pause event on Android Chrome.
+              // Scrubbing the seek bar can emit a transient pause event on mobile browsers.
               if (audioRef.current?.seeking) return;
               setPlaying(false);
               if (active) onActiveChange(false);
             }}
             onEnded={(): void => {
               setPlaying(false);
+              setCurrentTime(0);
               onActiveChange(false);
             }}
           />
@@ -582,6 +772,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                         <Listen
                           transitions={transitions}
                           option={made.id}
+                          bridgeBars={made.bars}
                           label={`Preview: ${name}, ${way}`}
                           auditionSummary={`Auditioning: 2 bars of ${pair.from} → ${KINDS[made.type]} (${bars(made.bars)}) → 2 bars of ${pair.to}`}
                           active={activePreviewId === made.id}

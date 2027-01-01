@@ -258,6 +258,12 @@ describe('the Transitions tab', () => {
       expect(api.sound).toHaveBeenCalledWith('t1');
       expect(firstBtn.textContent).toContain('Stop');
       expect(playSpy).toHaveBeenCalledTimes(1);
+      const previewBar = within(row('B to A')).getByTestId('transition-preview-player');
+      expect(within(previewBar).getByTestId('transition-preview-toggle')).toBeTruthy();
+      expect(within(previewBar).getByTestId('transition-preview-time').textContent).toContain('0:00');
+      expect(within(previewBar).getByTestId('transition-preview-seek')).toBeTruthy();
+      expect(within(previewBar).getByTestId('transition-preview-mute')).toBeTruthy();
+      expect(previewBar.querySelector('audio')?.hasAttribute('controls')).toBe(false);
 
       // Immediate duplicate tap (Android Chrome ghost click) must NOT stop playback.
       fakeNow += 50;
