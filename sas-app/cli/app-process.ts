@@ -1,5 +1,6 @@
 /** `sas start` and `sas quit`: Studio itself, with its window or without one. */
 import { spawn } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 import type { ApiClient } from './api-client';
 
@@ -11,7 +12,8 @@ const here = (): Runtime => ({ execPath: process.execPath, electron: Boolean(pro
 /** The program to start. The installed `sas` is run by Studio's own program, so that is the one; else it must be named. */
 export function launchOf(words: readonly string[], at: Runtime = here()): Launch {
   const args: string[] = [];
-  let exe = at.env.SAS_APP || (at.electron ? at.execPath : '');
+  // An AppImage's program lies in a folder that is gone when this command ends: the AppImage itself is started.
+  let exe = at.env.SAS_APP || (at.electron ? at.env.APPIMAGE || at.execPath : '');
   for (let i = 0; i < words.length; i++) {
     if (words[i] === '--no-window') args.push(...(at.platform === 'linux' ? ['--ozone-platform=headless'] : []), '--server');
     else if (words[i] === '--app' && words[i + 1]) exe = words[++i];
@@ -22,6 +24,7 @@ export function launchOf(words: readonly string[], at: Runtime = here()): Launch
   if (/^electron(\.exe)?$/i.test(exe.split(/[\\/]/).pop()!)) args.unshift(path.resolve(at.cliDir, '..', '..'));
   const env = { ...at.env };
   delete env.ELECTRON_RUN_AS_NODE; // how the installed `sas` is run; Studio itself must not be
+  delete env.ARGV0; // the name `sas`, by which an AppImage would take the start for this command again
   return { exe, args, env };
 }
 
@@ -49,11 +52,17 @@ export async function startApp(words: readonly string[], connect: () => ApiClien
   throw new Error(`Lab was started (process ${child.pid}) but its engine did not answer within ${waitMs / 1000} seconds. See: sas status`);
 }
 
+/** Whether Linux lists a process that has ended: in a container whose first process does not collect it, for ever. */
+function ended(pid: number): boolean {
+  if (process.platform !== 'linux') return false;
+  try { return /^State:\s+[ZX]/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return false; }
+}
+
 /** Quits Studio as its menu does and waits until it is gone. */
 export async function quitApp(client: ApiClient, waitMs = 45_000, discardUnsaved = false): Promise<Record<string, unknown>> {
   if (!await answers(client)) return { running: false, message: 'Lab does not run.' };
   const { pid, dropped } = await client.quit(discardUnsaved);
-  const gone = (): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code !== 'EPERM'; } };
+  const gone = (): boolean => { try { process.kill(pid, 0); return ended(pid); } catch (err) { return (err as NodeJS.ErrnoException).code !== 'EPERM'; } };
   for (const until = Date.now() + waitMs; Date.now() < until; await pause(100)) if (gone()) return { running: false, ...(dropped ? { dropped } : {}) };
   throw new Error('Lab still runs. It may be recording, or ask something in its window.');
 }

@@ -48,6 +48,14 @@ docker run --rm --network none --ulimit memlock=8388608:8388608 --cap-add SYS_AD
   --security-opt seccomp="$PWD/scripts/linux-real-audio-smoke/container/no-userns.json" \
   -v "$PWD/<the .deb>":/w/x.deb:ro -v "$PWD/scripts/linux-real-audio-smoke/container":/s:ro -v /tmp/smoke-out:/out \
   sas-linux-smoke python3 /s/recording-smoke.py take /w/x.deb      # or: no-input
+# The sas command alone, with no display and no Node.js: a song made, kept and found again after a second start.
+docker run --rm --network none --cap-add SYS_ADMIN \
+  --security-opt seccomp="$PWD/scripts/linux-real-audio-smoke/container/no-userns.json" \
+  -v "$PWD/<the .deb>":/w/x.deb:ro -v "$PWD/scripts/linux-real-audio-smoke/container":/s:ro \
+  sas-linux-smoke python3 /s/sas-smoke.py deb /w/x.deb
+docker run --rm --network none --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+  -v "$PWD/<the .AppImage>":/w/app.AppImage:ro -v "$PWD/scripts/linux-real-audio-smoke/container":/s:ro \
+  sas-linux-smoke python3 /s/sas-smoke.py appimage /w/app.AppImage
 ```
 
 - **Memlock:** pass a desktop's limit (`--ulimit memlock=8388608:8388608`, Ubuntu's default). Docker's own default
