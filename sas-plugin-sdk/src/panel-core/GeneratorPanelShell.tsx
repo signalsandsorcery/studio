@@ -167,7 +167,7 @@ function AltTrackGroup({
                 data-testid={`sdk-alt-active-${member.dbId}`}
                 title={ALT_TURN_TITLES[turns[i]]}
                 className={`mt-2 text-[10px] leading-none ${
-                  turns[i] === 'playing' ? 'text-sas-jade' : 'text-sas-muted/30'
+                  turns[i] === 'playing' ? 'text-sas-jade' : 'text-sas-muted/75'
                 }`}
               >
                 ●

@@ -829,7 +829,7 @@ export function TransitionDesigner({
                   {/* Center: type + create / progress */}
                   <div className="w-[160px] flex flex-col items-center gap-1">
                     {!row.type ? (
-                      <span className="text-[10px] text-sas-muted/50">—</span>
+                      <span className="text-[10px] text-sas-muted/75">—</span>
                     ) : row.type === 'crossfade' ? (
                       <span
                         data-testid={`${testIdPrefix}-type-${i}`}

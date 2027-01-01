@@ -2,6 +2,7 @@
 import type { ComponentType } from 'react';
 import { GeneratorStudio } from '../../sas-plugin-sdk/test-support/generator-studio';
 import Plugin from '../index';
+import { takeWaiting } from '../waitingTakes';
 
 type Listener = (event: never) => void;
 
@@ -141,6 +142,7 @@ afterEach(async () => {
   // A recording that still runs would be kept for the next test's scene.
   if (studio.all('[data-testid="recorder-stop-button"]').length) await studio.stop();
   await studio.close();
+  for (const scene of ['verse', 'chorus']) takeWaiting((studio.host as { getProjectId?(): string | null }).getProjectId?.() ?? null, scene);
   jest.restoreAllMocks();
 });
 
@@ -330,6 +332,48 @@ it('a recording outlives a panel that is closed: its takes are added once, when 
   await studio.open(Panel);
   await studio.settle();
   expect(studio.takes()).toHaveLength(2);
+});
+
+it.each([['the first', 1], ['every', 2]])('a Recorder switched off while its takes are placed, %s one refused: all are added once when it is on again', async (_, refusals) => {
+  const make = (studio.host as { createTrack(o: object): Promise<unknown> }).createTrack;
+  let off = true, refused = 0;
+  studio.instead('createTrack', async (options: object) => {
+    if (!off) return make(options);
+    // The host is gone first, and the panel a moment later.
+    if (++refused === refusals && refusals === 1) await studio.close();
+    throw new Error('no host');
+  });
+  await studio.open(Panel);
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  await studio.close();
+  expect([refused, studio.takes()]).toEqual([refusals, []]);
+  off = false;
+  await studio.open(Panel);
+  await studio.settle();
+  expect(studio.takes()).toEqual(['Take 1 · chunk 1', 'Take 2 · chunk 2']);
+});
+
+it('a take whose placing was not answered may be on its track, so it does not come a second time', async () => {
+  studio.instead('createTrack', async () => { throw Object.assign(new Error('no answer'), { code: 'TIMEOUT' }); });
+  await studio.open(Panel);
+  await studio.record();
+  await studio.stop();
+  await studio.close();
+  expect(takeWaiting((studio.host as { getProjectId?(): string | null }).getProjectId?.() ?? null, 'verse')).toEqual([]);
+});
+
+it('a take that is refused in an open panel does not come later by itself', async () => {
+  studio.refuse.add('createTrack');
+  await studio.record();
+  await studio.stop();
+  await studio.wait(1100);
+  studio.refuse.delete('createTrack');
+  await studio.close();
+  await studio.open(Panel);
+  await studio.settle();
+  expect(studio.takes()).toEqual([]);
 });
 
 it('takes finished before a Stop that is refused are kept', async () => {

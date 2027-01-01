@@ -47,7 +47,7 @@ export const MasterStrip: React.FC<MasterStripProps> = ({
   const source = levelSource ?? fixed;
   return (
     <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0" data-testid="master-strip">
-      <span className="hidden sm:inline text-[10px] text-sas-muted/60 uppercase tracking-wider select-none">
+      <span className="hidden sm:inline text-[10px] text-sas-muted/75 uppercase tracking-wider select-none">
         Master
       </span>
 

@@ -228,11 +228,11 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
 
       {/* Context filter info - only shown when toggle is ON */}
       {hasContextFilter && useContextFilter && (
-        <div className="px-2 py-1 text-[10px] text-sas-muted/60 border-b border-sas-border">
+        <div className="px-2 py-1 text-[10px] text-sas-muted/75 border-b border-sas-border">
           Filtering by:{' '}
           {filter?.bpm && (
             <span className="text-sas-accent">
-              {filter.bpm} BPM <span className="text-sas-muted/40">(±{BPM_STRETCH_TOLERANCE})</span>
+              {filter.bpm} BPM <span className="text-sas-muted/75">(±{BPM_STRETCH_TOLERANCE})</span>
             </span>
           )}
         </div>
@@ -276,7 +276,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
                   <div className="text-xs text-sas-text truncate" title={annotated.sample.filename}>
                     {annotated.sample.filename}
                   </div>
-                  <div className="text-[10px] text-sas-muted/60 truncate">
+                  <div className="text-[10px] text-sas-muted/75 truncate">
                     {formatSampleInfo(annotated.sample) || 'No metadata'}
                   </div>
                 </div>
@@ -289,7 +289,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
                   </span>
                 )}
                 {annotated.sample.category && (
-                  <span className="text-[9px] text-sas-muted/40 uppercase px-1 py-0.5 bg-sas-bg rounded">
+                  <span className="text-[9px] text-sas-muted/75 uppercase px-1 py-0.5 bg-sas-bg rounded">
                     {annotated.sample.category}
                   </span>
                 )}
@@ -300,7 +300,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
       </div>
 
       {/* Footer with count */}
-      <div className="px-2 py-1 border-t border-sas-border text-[10px] text-sas-muted/60">
+      <div className="px-2 py-1 border-t border-sas-border text-[10px] text-sas-muted/75">
         {filteredAnnotated.length} of {samples.length} samples
       </div>
     </div>

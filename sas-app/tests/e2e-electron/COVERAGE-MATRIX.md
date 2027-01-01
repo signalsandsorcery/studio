@@ -12,7 +12,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | --- | --- | --- | --- |
 | New project, by its name | `song-by-hand.spec.ts` | the song gives way to another one and comes back | all |
 | Switch Project: the list, Cancel, open, take off the list | `song-by-hand.spec.ts` | the song gives way to another one and comes back | all |
-| A second song in one session | `second-song.spec.ts` | everything a musician does each day | all |
+| A second song in one session | `second-song.spec.ts` | everything a musician does each day | with Surge XT |
 | Save As is the new name of a song | `authoring-flow.spec.ts` | rename a project via Save As | all |
 | Save As says how far it is, and Cancel leaves nothing | `save-as-progress.spec.ts` | says how far it is | all |
 | Save As over a taken name | `save-as-replace.spec.ts` | replaces only a name the user confirmed | macOS, Linux |
@@ -21,6 +21,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Quit keeps the last words, note and name | `quit-at-once.spec.ts` | however soon Quit comes | all |
 | The open project taken off the list stays on disk | `edit-history.spec.ts` | removing the open project takes it off the list only | all |
 | A project held by another program | `held-project.spec.ts` | another program holds it | all |
+| A save that another program stops: the notice, until a save succeeds | `held-save.spec.ts` | the page says that the song is not saved yet | all |
 | A project that does not open | `failed-open.spec.ts` | the project that was open comes back | all |
 | A song of the Web (`.sasplay`) opens as a project | `web-song.spec.ts` | opens as a new project | all |
 | Undo and Redo, thirty edits | `undo-everything.spec.ts` | thirty mixed edits | all |
@@ -28,7 +29,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Menu bar | `menus-and-keys.spec.ts` | the menu bar holds what is tried here | all |
 | Keys | `menus-and-keys.spec.ts` | every key that Studio lists | all |
 | Settings: the input and its level | `diagnostics.spec.ts` | the settings page closes the input | all |
-| Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | all |
+| Settings: the bundle for a fault report | `diagnostics.spec.ts` | the bundle holds each call | macOS |
 | Settings: a folder of sounds is imported by hand | `own-samples.spec.ts` | a folder is imported by hand | all |
 | Settings: the exports for Ableton are cleared, or not | `song-by-hand.spec.ts` | the exports for Ableton are cleared | all |
 | The Cloud tab, and words to copy | `arranger-words.spec.ts` | a notice and a refusal are copied | all |
@@ -107,7 +108,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Duck and wobble of a panel | `mix-by-hand.spec.ts` | the duck and the wobble of a panel | all |
 | Volume, and what its label says | `mixer.spec.ts` | a track slider sounds as loud as its label says | all |
 | Pan, Solo, Autopan | `playing.spec.ts` | a track panned by hand to one side | all |
-| Plug-ins that are missing are named | `missing-plugins.spec.ts` | says by name what is missing | all |
+| Plug-ins that are missing are named | `missing-plugins.spec.ts` | says by name what is missing | with Surge XT |
 
 ## 6. Transitions, Arranger, export and publishing
 
@@ -126,7 +127,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Export: every kind of file, a full disk | `export-dialog.spec.ts` | every kind of file | all |
 | Export: a cancel leaves no half file | `export-failures.spec.ts` | leave no half file | all |
 | Stems | `treatments.spec.ts` | is in the stems and the stem package | all |
-| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | all |
+| Export to Ableton Live | `ableton-export.spec.ts` | a scene, the whole project and the arrangement | macOS |
 | Publish with its Glyphs, keep the link, take down | `song-publish.spec.ts` | the song arrives whole with its transition | all |
 
 ## Another way than on the Web
@@ -141,7 +142,8 @@ The tests press the real controls of the app, with its real engine on an output 
 - The output chosen in Settings
 - Backing up and bringing back a library of sounds by its buttons (by tools: `library-tools.spec.ts`)
 - Animate: the cards of the Arranger
-- The notice about a file that is held
+- A file that another program really holds while Studio saves: only Windows lets a program do that. `held-save.spec.ts` gives Studio the engine's message instead
+- The bundle for a fault report on Windows and Linux: an engine built for tests keeps its logs elsewhere there, so the test waits for a shipped engine
 
 ## Tests that prove little
 

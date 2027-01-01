@@ -15,6 +15,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Save As, in the browser | `project-files.spec.ts` | Save As changes the displayed name |
 | Save As, into the account (the service's own rules) | `desktop-window.spec.ts` | in a song that was saved under another name |
 | Rename | `web-actions.spec.ts` | a song renamed in the menu keeps its tracks |
+| Cancel and Escape while a name is being saved, and a service that never answers | `desktop-window.spec.ts` | a name that the service never answers for |
 | Delete | `edit-history-flow.spec.ts` | deleting the open project shows the other one |
 | `.sasplay` out and in | `project-files.spec.ts` | Save As exports exact MIDI timing |
 | A Desktop project is refused in words | `desktop-project.spec.ts` | no form of it is opened |
@@ -22,6 +23,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Undo and Redo | `steve-regressions.spec.ts` | Scene CRUD (Add |
 | Settings by keyboard | `keyboard-shortcuts.spec.ts` | undo, save, settings and help work |
 | About: the 10 open source parts | `desktop-window.spec.ts` | About names every open source part |
+| Every word has 4.5:1 (3:1 when large): 21 places, in a window and on a phone | `readable-words.spec.ts` | the page, its menus, its windows |
 | Sign-in window | `web-login.spec.ts` | Web Clerk can be dismissed and retried |
 | A sign-in that ran out | `account-create.spec.ts` | a sign-in that ran out is renewed unseen |
 
@@ -32,6 +34,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | Add, duplicate, rename, delete a scene | `steve-regressions.spec.ts` | Scene CRUD (Add |
 | 2, 4, 8 and 16 bars by their buttons | `desktop-window.spec.ts` | a description in flats |
 | 4/4, 3/4 and 6/8 by the list | `desktop-window.spec.ts` | a description in flats |
+| The eight other meters by the list: beats and bars of the chords | `desktop-window.spec.ts` | every other meter is chosen |
 | Play in the middle, nothing wider than the window (1280, 1440) | `desktop-window.spec.ts` | a description in flats |
 | Play and Stop are heard | `transport-tools.spec.ts` | tempo through the page API |
 | A waiting scene says so; each bar is lit in its turn | `desktop-window.spec.ts` | the master meter is lit |
@@ -125,8 +128,8 @@ Real touches at 412x915 and 360x800. After each step nothing is wider than the s
 
 ## Not covered
 
-- Cancel while a project is being saved is not pressed by any test.
-- The eight other time signatures are not chosen by the list.
+- The eight other time signatures are chosen and seen in the chords, but not listened to.
+- On the Web a Save As has no Cancel of its own. Desktop's is in `save-as-progress.spec.ts`.
 - Real sign-in, the live gateway and the real music site are not reached from here.
 - Firefox and WebKit were not run for `desktop-window.spec.ts`.
 - These specs test partly or only values they make themselves, so nothing above relies on them: `fx-chain-tools`, `fx-rack-edit`, `fx-error-recovery`, `error-recovery`, `sample-track-params`, `composite-producer-loop`.

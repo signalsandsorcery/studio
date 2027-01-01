@@ -1,7 +1,7 @@
 /** What a musician does in a desktop window with the page's own controls, and what the page then shows, plays and sends. COVERAGE-MATRIX.md has the rest. */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { expectProjectTitle, projectCommand } from '../flows/project-menu';
+import { expectProjectTitle, nameNewProject, projectCommand } from '../flows/project-menu';
 import { openPanel, project } from '../flows/studio-page';
 import { cloudProjects, makeTransition, songSent } from './helpers/pretended-services';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
@@ -331,4 +331,69 @@ test('desktop-window: with the mouse a musician takes other chords, another octa
   await bus.getByTestId('bus-fx-edit-0').click();
   await expect(length.locator('option:checked')).toHaveText('1/16 triplet');
   await errors.assertClean();
+});
+
+test('desktop-window: every other meter is chosen from the list, and the bars and the chords follow it @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  await cloudProjects(page);
+  await model(page);
+  const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  await describeScene(page);
+  const meter = page.getByTestId('scene-timesig-select');
+  const bars = (await project(page)).scenes[0]!.length_bars;
+  const others = (await meter.locator('option').allTextContents()).filter((name) => !['4/4', '3/4', '6/8'].includes(name));
+  expect(others).toEqual(['2/4', '5/4', '6/4', '7/4', '5/8', '7/8', '9/8', '12/8']);
+  for (const wanted of others) {
+    await meter.selectOption(wanted);
+    await expect.poll(async () => (await project(page)).scenes[0]!.time_signature, { message: wanted, timeout: 20_000 }).toBe(wanted);
+    await expect(page.getByTestId(/^chord-beat-0-\d+$/), `${wanted}: the beats of a bar`).toHaveCount(Number(wanted.split('/')[0]), { timeout: 20_000 });
+    await expect(page.getByTestId(/^chord-bar-\d+$/), `${wanted}: as many bars as before`).toHaveCount(bars);
+    await expect(meter).toHaveValue(wanted);
+  }
+  await page.reload();
+  await expect(meter).toHaveValue('12/8', { timeout: 20_000 });
+  await expect(page.getByTestId(/^chord-beat-0-\d+$/)).toHaveCount(12, { timeout: 20_000 });
+  await errors.assertClean();
+});
+
+test('desktop-window: a name that the service never answers for does not hold the window: Cancel works again, and a new song is made in this browser @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(150_000);
+  await signedIn(page);
+  await cloudProjects(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const menu = page.getByTitle('Project options', { exact: true });
+  const named = async (): Promise<string> => JSON.stringify(await project(page));
+  await menu.click();
+  await page.getByTestId('project-menu-new').click();
+  await nameNewProject(page, 'Quiet Road');
+  await expect.poll(named).toContain('Quiet Road');
+
+  // From here on the service takes what it is asked, and says nothing.
+  let silent = 0;
+  await page.route(/\/v1\/studio\/projects(\/[^/]+)?$/, (route) => { if (['POST', 'PATCH'].includes(route.request().method())) silent += 1; else return route.fallback(); });
+  await menu.click();
+  await page.getByTestId('project-menu-rename').click();
+  const rename = page.getByTestId('rename-project-modal');
+  await rename.getByTestId('rename-project-name-input').fill('Loud Road');
+  await rename.getByTestId('rename-project-submit-button').click();
+  await expect.poll(() => silent).toBe(1);
+  const cancel = rename.getByTestId('rename-project-cancel-button');
+  await expect(cancel, 'while it is being saved').toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(rename).toBeVisible();
+  await expect(cancel, 'the wait has an end').toBeEnabled({ timeout: 30_000 });
+  await expect(rename.getByRole('alert')).toContainText('did not answer');
+  await cancel.click();
+  await expect(rename).toHaveCount(0);
+  await expectProjectTitle(page, 'Quiet Road');
+
+  await menu.click();
+  await page.getByTestId('project-menu-new').click();
+  const fresh = page.getByTestId('new-project-modal');
+  await fresh.getByTestId('new-project-name-input').fill('Made Here');
+  await fresh.getByTestId('new-project-submit-button').click();
+  await expect.poll(() => silent).toBe(2);
+  await expect(fresh).toHaveCount(0, { timeout: 30_000 });
+  await expectProjectTitle(page, 'Made Here');
 });

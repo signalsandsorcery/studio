@@ -82,11 +82,11 @@ function FadeCaption({
         {layer.sourceName ?? layer.name}
       </span>
       {layer.soundLabel && (
-        <span className="text-[9px] text-sas-muted/60 truncate flex-shrink-0" title={layer.soundLabel}>
+        <span className="text-[9px] text-sas-muted/75 truncate flex-shrink-0" title={layer.soundLabel}>
           · {layer.soundLabel}
         </span>
       )}
-      <span className="text-[9px] text-sas-muted/50 flex-shrink-0" title={`Fade gesture: ${gesture}`}>
+      <span className="text-[9px] text-sas-muted/75 flex-shrink-0" title={`Fade gesture: ${gesture}`}>
         · {gesture}
       </span>
     </div>
@@ -134,7 +134,7 @@ export function FadeTrackRow({
         <button
           data-testid="fade-delete-button"
           onClick={() => setConfirmDelete(true)}
-          className="text-sas-danger/70 hover:text-sas-danger px-1 transition-colors text-sm"
+          className="text-sas-danger hover:text-sas-text px-1 transition-colors text-sm"
           title="Delete fade"
           aria-label="Delete fade"
         >
@@ -161,7 +161,7 @@ export function FadeTrackRow({
       {/* Fade slider — WHERE in the loop the fade sits. Read-only until wired. */}
       <div className="flex items-center gap-2 px-3 py-1.5" data-testid="fade-slider-row">
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] text-right flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] text-right flex-shrink-0"
           title={leftLabel}
         >
           {leftLabel}
@@ -184,7 +184,7 @@ export function FadeTrackRow({
           aria-label="Fade position"
         />
         <span
-          className="text-[9px] text-sas-muted/60 truncate max-w-[70px] flex-shrink-0"
+          className="text-[9px] text-sas-muted/75 truncate max-w-[70px] flex-shrink-0"
           title={rightLabel}
         >
           {rightLabel}

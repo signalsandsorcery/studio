@@ -155,7 +155,7 @@ export function TrackFreezeSection({
         </p>
       )}
 
-      <p className="text-[10px] text-sas-muted/50 leading-snug">
+      <p className="text-[10px] text-sas-muted/75 leading-snug">
         Frozen tracks survive missing plugins and travel inside project backups. The stem is kept
         after unfreezing, so re-freezing an unchanged track is instant.
         {cacheWouldBeTrusted

@@ -21,7 +21,7 @@ function sources(dir: string): string[] {
 const folders = ['sas-app/src/renderer', ...fs.readdirSync(repo).filter((name) => /^sas-(.*-plugin|plugin-sdk|recorder)$/.test(name))];
 const files = folders.flatMap((folder) => sources(path.join(repo, folder)));
 const lines = (wrong: RegExp): string[] => files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')
-  .flatMap((line, i) => (wrong.test(line) ? [`${path.relative(repo, file)}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])));
+  .flatMap((line, i) => (wrong.test(line) ? [`${path.relative(repo, file)}:${i + 1}: ${line.trim()}`] : [])));
 
 it('reads the app and its panels', () => {
   expect(files.length).toBeGreaterThan(150);
@@ -33,4 +33,10 @@ it('uses our own colours only', () => {
 
 it('writes in dark on solid brass, green and red', () => {
   expect(lines(SOLID_WITH_LIGHT_WORDS)).toEqual([]);
+});
+
+it('writes no words in a grey too faint to read, except on a control that is off', () => {
+  // Muted at 60% has 4.1:1 on a panel, where words need 4.5:1. What is disabled, waits or is hidden from a reader may be fainter.
+  const faint = /(?<![\w:-])text-sas-(?:muted|accent|brass|danger)\/(?:[1-5]\d|6\d)\b/;
+  expect(lines(faint).filter((line) => !/cursor-not-allowed|cursor-wait|aria-hidden/.test(line))).toEqual([]);
 });

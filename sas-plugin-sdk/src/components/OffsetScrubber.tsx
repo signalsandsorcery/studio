@@ -200,7 +200,7 @@ export function OffsetScrubber({
 
   return (
     <div data-testid="offset-scrubber" className="flex items-center gap-2 w-full">
-      <span className="text-[9px] text-sas-muted/60 uppercase tracking-wide flex-shrink-0">
+      <span className="text-[9px] text-sas-muted/75 uppercase tracking-wide flex-shrink-0">
         Align
       </span>
       <div

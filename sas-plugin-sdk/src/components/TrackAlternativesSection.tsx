@@ -55,7 +55,7 @@ export function TrackAlternativesSection({
       <div className="flex items-center gap-1.5">
         <span className="text-[10px] uppercase tracking-wide text-sas-muted">Alternatives</span>
         <span
-          className="text-[10px] text-sas-muted/60"
+          className="text-[10px] text-sas-muted/75"
           title="Alternatives are interchangeable versions of this part. Only one plays per loop — the host rotates them, and the arranger spreads them across the arrangement instead of layering them."
         >
           ⓘ
@@ -83,7 +83,7 @@ export function TrackAlternativesSection({
           </button>
         </>
       ) : candidates.length === 0 ? (
-        <div className="text-[11px] text-sas-muted/60 leading-snug">
+        <div className="text-[11px] text-sas-muted/75 leading-snug">
           Add another track to this panel to pair it as an alternative.
         </div>
       ) : (

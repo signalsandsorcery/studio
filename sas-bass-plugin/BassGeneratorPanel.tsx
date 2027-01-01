@@ -146,7 +146,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           data-group-prompt
           enterKeyHint="go"
           data-testid={`bass-group-prompt-${group.groupId}`}
-          className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
+          className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/60 focus:border-sas-accent focus:outline-none"
           value={anchorTrack.prompt}
           placeholder="Describe the bassline…"
           onChange={(e) => ctx.handlers.promptChange(anchorTrack.handle.id, e.target.value)}
