@@ -459,6 +459,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   // previews, dialogs, installers, status / progress, editor windows, event subscriptions
   'noteEdit', // writes nothing itself: the call it is about passes the gate
   'oneCreationAtATime', // a fact about the page
+  'alsoImports', // and one about its import window
   'tellsMutedPart', // a fact about the page
   'inThisScene', // writes nothing itself: the writes through its result pass the gate
   'asOneUndoStep', // writes nothing itself: the writes through its result pass the gate as they are

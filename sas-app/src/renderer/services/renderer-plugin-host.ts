@@ -987,7 +987,10 @@ export class RendererPluginHost implements PluginHost {
   async getAudioFileInfo(filePath: string): Promise<PluginAudioFileInfo> {
     return this.invoke<PluginAudioFileInfo>('getAudioFileInfo', filePath);
   }
-  openSampleImportWizard(kind: 'drums' | 'instruments'): void {
+  get alsoImports(): readonly 'loops'[] {
+    return isBrowserShimActive(window.electronAPI) ? [] : ['loops'];
+  }
+  openSampleImportWizard(kind: 'drums' | 'instruments' | 'loops'): void {
     // The wizard is an app-level modal mounted by the workstation page;
     // plugins request it through this capability instead of reaching into the
     // app's DOM. Fire-and-forget by design.

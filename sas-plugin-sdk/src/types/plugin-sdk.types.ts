@@ -2298,7 +2298,10 @@ export interface PluginHost {
    *
    * @since SDK 2.20.0
    */
-  openSampleImportWizard?(kind: 'drums' | 'instruments'): void;
+  openSampleImportWizard?(kind: 'drums' | 'instruments' | 'loops'): void;
+
+  /** What {@link openSampleImportWizard} can import besides `drums` and `instruments`. A host that leaves it out imports only those. */
+  readonly alsoImports?: readonly 'loops'[];
 
   /**
    * Exact duration / sample rate / channel count of an arbitrary audio file

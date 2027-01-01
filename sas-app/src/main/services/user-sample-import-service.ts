@@ -33,6 +33,8 @@ import {
   pitchClassToNearest60,
 } from '../../shared/audio/sample-import-classifier';
 import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
+import { buildInitialIndex, writeLibraryIndex } from './loop-library-index';
+import { parseFilenameBpm, parseFolderBpm } from '../../shared/audio/loop-bpm-label';
 import {
   DRUM_FOLDER_TO_INSTRUMENT,
   INSTRUMENT_CATEGORY_TO_INSTRUMENT,
@@ -113,6 +115,18 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** A loop needs no role: every folder is offered as this, and its type is read from its name later. */
+const LOOPS_TARGET = 'loops';
+
+/** A loop's tempo as its folders say it, the nearest first and the picked folder last, else its file name; or null. */
+function loopBpm(absPath: string, sourcePath: string): number | null {
+  for (let at = absPath; at !== sourcePath && at !== path.dirname(at); at = path.dirname(at)) {
+    const bpm = parseFolderBpm(at);
+    if (bpm !== null) return bpm;
+  }
+  return parseFilenameBpm(absPath);
+}
+
 export class UserSampleImportService {
   /**
    * Short-lived cache of scanned sources keyed by scanId. The wizard scans
@@ -125,6 +139,7 @@ export class UserSampleImportService {
 
   /** Canonical target roles/categories for `kind` (v1 restricts to existing). */
   static validTargetsForKind(kind: UserSampleKind): string[] {
+    if (kind === 'loops') return [LOOPS_TARGET];
     return kind === 'drums'
       ? Object.keys(DRUM_FOLDER_TO_INSTRUMENT).sort()
       : Object.keys(INSTRUMENT_CATEGORY_TO_INSTRUMENT).sort();
@@ -233,7 +248,9 @@ export class UserSampleImportService {
     for (const [sourceFolder, list] of byFolder) {
       const folderName = list[0].folderName || path.basename(sourcePath);
       const suggestion =
-        kind === 'drums'
+        kind === 'loops'
+          ? { role: LOOPS_TARGET, source: 'alias' }
+          : kind === 'drums'
           ? suggestDrumRole(folderName, overrides)
           : suggestInstrumentCategory(folderName, overrides);
       groups.push({
@@ -338,6 +355,8 @@ export class UserSampleImportService {
           manifestFiles.push(
             kind === 'instruments'
               ? await this.materializeInstrumentFile(stagingRoot, file, role, used, notes, analyzePitch)
+              : kind === 'loops'
+              ? await this.materializeLoopFile(stagingRoot, file, sourcePath, used, notes)
               : await this.materializeDrumFile(stagingRoot, file, role, used, notes),
           );
         } catch (err) {
@@ -403,6 +422,8 @@ export class UserSampleImportService {
         'utf-8',
       );
 
+      if (kind === 'loops') writeLibraryIndex(stagingRoot, buildInitialIndex(stagingRoot, packId, marker.version));
+
       // Atomic publish: rename staging → final. The slug is unique, so the
       // destination does not exist.
       await retryOnBusy(() => fs.promises.rename(stagingRoot, finalRoot));
@@ -412,6 +433,7 @@ export class UserSampleImportService {
 
       this.scanCache.delete(commit.scanId);
       UserSampleLibraryService.broadcastChanged(kind, `Imported ${displayName}`);
+      if (kind === 'loops') void import('./loop-library').then((m) => m.startLibraryKeyAnalysis(packId)).catch(() => undefined);
 
       return {
         success: true,
@@ -452,6 +474,30 @@ export class UserSampleImportService {
       if (manifest) for (const f of manifest.files) if (f.md5) set.add(f.md5);
     }
     return set;
+  }
+
+  /** A loop, in its own folders. Its tempo is kept as the folder's name, where the index reads it. */
+  private static async materializeLoopFile(
+    stagingRoot: string,
+    file: ScannedFile,
+    sourcePath: string,
+    used: Map<string, Set<string>>,
+    notes: string[],
+  ): Promise<UserImportManifestFile> {
+    const from = file.sourceFolder === '.' ? '' : file.sourceFolder;
+    const bpm = loopBpm(file.absPath, sourcePath);
+    const folder = bpm === null || parseFolderBpm(path.posix.join(from, file.filename)) === bpm ? from : path.posix.join(from, String(bpm));
+    const relPath = path.posix.join(folder, this.uniqueName(used, folder.toLowerCase(), isFlac(file.filename) ? file.filename.replace(/\.[^.]+$/u, '.wav') : file.filename));
+    const target = path.join(stagingRoot, ...relPath.split('/'));
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    const sizeBytes = await putAsWav(file.absPath, target, notes);
+    return {
+      relPath,
+      originalPath: `${file.sourceFolder}/${file.filename}`,
+      md5: file.md5,
+      sizeBytes,
+      target: LOOPS_TARGET,
+    };
   }
 
   /** Pick a collision-free filename within a role folder. */
@@ -622,6 +668,7 @@ export class UserSampleImportService {
     scanned: ScannedSource,
     commit: UserSampleImportCommit,
   ): Promise<void> {
+    if (kind === 'loops') return;
     const overrides = (await UserSampleLibraryService.readAliasOverrides())[kind];
     const suggest = kind === 'drums' ? suggestDrumRole : suggestInstrumentCategory;
     const additions: Record<string, string> = {};
