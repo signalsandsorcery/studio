@@ -171,14 +171,19 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     const count = async (): Promise<void> => {
       const reply = await sceneTransitions.list().catch(() => null);
       if (gone || !reply?.ok || reply.data.projectId !== boundProjectId) return;
-      const { pairs } = reply.data;
-      setTransitionsSummary((now) => ({ ...now, pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length }));
+      const { pairs, making } = reply.data;
+      setTransitionsSummary((now) => ({ busy: now.busy || making.length > 0, pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length }));
     };
     setTransitionsSummary({ pairs: 0, chosen: 0, busy: false });
     void count();
     const off = sceneTransitions.onChanged(() => void count());
     return () => { gone = true; off(); };
   }, [isBrowserMode, sceneTransitions, boundProjectId]);
+
+  // Whoever asked for them, and also when the tab is closed meanwhile: Export and Publish wait until the last one has ended.
+  useEffect(() => sceneTransitions?.onProgress(({ making }) => {
+    setTransitionsSummary((now) => (now.busy === making.length > 0 ? now : { ...now, busy: making.length > 0 }));
+  }), [sceneTransitions]);
 
   /** The scenes that lead from one scene to another: they are not put in the song by themselves. Null: not known yet. */
   const [bridges, setBridges] = useState<ReadonlySet<string> | null>(null);
@@ -793,7 +798,6 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             transitions={sceneTransitions}
             boundProjectId={boundProjectId}
             arrangement={doc}
-            making={transitionsSummary.busy}
             onSummaryChange={setTransitionsSummary}
             onStopScenePlayback={stopEverything}
             onArrangeScenes={arrangeScenes}

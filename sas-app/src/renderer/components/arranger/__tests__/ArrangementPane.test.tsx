@@ -697,14 +697,17 @@ describe('the Transitions tab on Desktop', () => {
   const scenes = ['verse', 'hook'].map((id) => ({ id, scene_type: 'normal' }));
   const pairs = [{ id: 'verse>hook', from: 'Verse', to: 'Hook', inSong: 1, bars: [1, 2], proposals: [], made: [{ id: 't1', type: 'riser', bars: 1 }], chosen: 't1' }];
   let finish: () => void;
+  let tell: (now: { pair: string; message: string; done: number; of: number; making: string[] }) => void;
   const open = async (over: Partial<ArrangementViewState> = {}, more: object[] = []): Promise<{ stopAllDecks: jest.Mock; again: () => void }> => {
     currentView = viewOf({ arrangeMode: true, ...over });
     Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
-    const list = { projectId: 'p1', pairs, notInSong: [], left: 5, signedIn: true };
+    const list = { projectId: 'p1', pairs, notInSong: [], left: 5, signedIn: true, making: [] as string[] };
+    const ears = new Set<typeof tell>();
+    tell = (now) => { list.making = now.making; ears.forEach((ear) => ear(now)); };
     Object.assign(api, { transitions: {
       list: jest.fn(() => ok(list)), choose: jest.fn(() => ok(list)), remove: jest.fn(() => ok(list)), stop: jest.fn(async () => undefined), sound: jest.fn(() => ok(new Uint8Array(44))),
       make: jest.fn(() => new Promise((resolve) => { finish = (): void => resolve({ ok: true, data: { list, made: [] } }); })),
-      onProgress: () => () => undefined, onChanged: () => () => undefined,
+      onProgress: (ear: typeof tell) => { ears.add(ear); return () => { ears.delete(ear); }; }, onChanged: () => () => undefined,
     } });
     Object.assign((window as unknown as { electronAPI: object }).electronAPI, {
       deck: { stopAll: jest.fn(async () => undefined) }, projectBinding: { getCurrentProject: async () => ({ project: { scenes: [...scenes, ...more] } }) },
@@ -729,13 +732,22 @@ describe('the Transitions tab on Desktop', () => {
     expect(canPress('arrangement-export')).toBe(true);
     await press('arrangement-tab-transitions');
     await press('transition-regenerate');
+    await act(async () => tell({ pair: 'verse>hook', message: 'Mixing the song', done: 0, of: 1, making: ['verse>hook'] }));
     expect(canPress('arrangement-export')).toBe(false);
     await press('arrangement-tab-arrangement');
     expect(canPress('arrangement-export')).toBe(false);
     await press('arrangement-tab-transitions');
     expect(canPress('transition-regenerate')).toBe(false);
-    await act(async () => finish());
+    await act(async () => { tell({ pair: 'verse>hook', message: '', done: 1, of: 1, making: [] }); finish(); });
     expect([canPress('arrangement-export'), canPress('transition-regenerate')]).toEqual([true, true]);
+  });
+
+  it('Export and Publish wait for one that a command makes, without the tab, and are free when it ends', async () => {
+    await open();
+    await act(async () => tell({ pair: 'verse>hook', message: 'Mixing the song', done: 0, of: 1, making: ['verse>hook'] }));
+    expect(canPress('arrangement-export')).toBe(false);
+    await act(async () => tell({ pair: 'verse>hook', message: '', done: 1, of: 1, making: [] }));
+    expect(canPress('arrangement-export')).toBe(true);
   });
 
   it('a preview stops the Arranger too when it plays', async () => {

@@ -19,6 +19,14 @@ it('shows the component of the class, with the page\'s own React and SDK', () =>
 });
 
 it.each([
+  ['the plugin itself', 'module.exports = { activate() {}, getUIComponent() { return Panel; } };'],
+  ['its class', 'module.exports = class { activate() {} getUIComponent() { return Panel; } };'],
+])('shows the panel of a file without a build, that exports %s', (_, code) => {
+  show('plain', `const { createElement } = require('react'); const Panel = () => createElement('b', null, 'Written by hand'); ${code}`);
+  expect(screen.getByText('Written by hand')).toBeTruthy();
+});
+
+it.each([
   ['a module the page does not have', hello("require('fs');"), /can't be shown: it needs "fs"/],
   ['no plugin in it', 'exports.x = 1;', /can't be shown: getUIComponent\(\) returns no component/],
   ['a throw', 'throw Error("no luck");', /can't be shown: no luck/],

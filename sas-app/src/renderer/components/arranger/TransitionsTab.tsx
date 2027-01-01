@@ -8,15 +8,24 @@ import { changedWishes } from '../../../shared/sasplay/changed-transitions';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { subscribeCoreDocumentReload, windowDomainEvents } from '../../utils/core-document-reload';
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
-import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionProgress, TransitionWish } from '../../../shared/types/song-transitions.types';
+import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
 const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
 const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
 const BUTTON_ACTIVE = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent text-sas-accent bg-sas-accent/10 hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
+/** One is being made: it cannot be pressed, and is not dimmed, as its spinner is what to look at. */
+const BUTTON_WORKING = 'inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent/60 text-sas-accent bg-sas-accent/10 whitespace-nowrap touch-manipulation';
 const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text touch-manipulation';
 const bars = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
+/** The kind and the length that its row shows: what was picked, or what suits the two scenes best. */
+function shownWish({ proposals, bars: possible }: TransitionPair, picked: { type?: TransitionType; bars?: number } = {}): { type: TransitionType; usable: number[]; length: number | undefined } {
+  const type = picked.type ?? proposals[0]?.type ?? 'drum-fill';
+  const usable = possible.filter((count) => type !== 'breakdown' || count > 1);
+  const wished = picked.bars ?? proposals.find((one) => one.type === type)?.bars ?? 2;
+  return { type, usable, length: usable.includes(wished) ? wished : usable[0] };
+}
 const isMissing = ({ blocked, made }: TransitionPair): boolean => !blocked && made.length === 0;
 
 interface ListenProps {
@@ -227,8 +236,6 @@ export interface TransitionsTabProps {
   onStopScenePlayback?: () => void;
   /** Return to the Composer view (shown on mobile empty states). */
   onShowComposer?: () => void;
-  /** Whether transitions are being made, also by this tab before it was closed and opened again. */
-  making?: boolean;
   /** Puts the scenes that are not arranged yet on the timeline. Without: there is nothing to arrange. */
   onArrangeScenes?: () => void;
 }
@@ -244,7 +251,6 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   onSummaryChange,
   onStopScenePlayback,
   onShowComposer,
-  making,
   onArrangeScenes,
 }) => {
   const stopScenePlayback = useCallback((): void => {
@@ -256,12 +262,21 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   }, [onStopScenePlayback]);
   const [list, setList] = useState<TransitionPairList | null>(null);
   const [wishes, setWishes] = useState<Record<string, { type?: TransitionType; bars?: number }>>({});
-  const [busy, setBusy] = useState(making ?? false);
-  useEffect(() => { if (making === false) setBusy(false); }, [making]);
-  const [progress, setProgress] = useState<TransitionProgress | null>(null);
+  /** The ways one is being made for, whoever asked: by this tab before it was closed, or by a command, too. */
+  const [told, setTold] = useState<ReadonlySet<string>>(() => new Set());
+  const lastTold = useRef<ReadonlySet<string> | null>(null);
+  /** Pressed here: the row says so at once. */
+  const [pressed, setPressed] = useState<ReadonlySet<string>>(() => new Set());
+  const [messages, setMessages] = useState<Record<string, string>>({});
+  const making = new Set([...told, ...pressed]);
+  const busy = making.size > 0;
   /** What was pressed and waits for a yes, as it uses up the day. */
-  const [asking, setAsking] = useState<'missing' | 'changed' | null>(null);
-  const [problem, setProblem] = useState<{ pair: string | null; error: string } | null>(null);
+  const [asking, setAsking] = useState<'all' | 'missing' | 'changed' | null>(null);
+  /** What went wrong, by its way; under '' what is about no single one. */
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const setProblem = useCallback((pair: string | null, error: string | null): void => {
+    setProblems(({ [pair ?? '']: _, ...others }) => (error === null ? others : { ...others, [pair ?? '']: error }));
+  }, []);
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(true);
@@ -272,9 +287,14 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     const mine = (asked.current += 1);
     const reply = await question;
     if (!mounted.current || mine !== asked.current) return;
-    if (reply.ok) setList(reply.data);
-    else setProblem({ pair, error: plainError(reply.error, words) });
-  }, []);
+    if (!reply.ok) {
+      setProblem(pair, plainError(reply.error, words));
+      return;
+    }
+    setList(reply.data);
+    // Only until the first progress is heard: an answer may be older than that.
+    if (!lastTold.current) setTold(new Set(reply.data.making));
+  }, [setProblem]);
   const read = useCallback((): Promise<void> => show(transitions.list(), null, 'The transitions cannot be shown. Close the tab, then open it again.'), [show, transitions]);
 
   useEffect(() => {
@@ -283,7 +303,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   }, []);
   // Decouple list refreshes from preview resets: trailing arrangement doc updates must never stop an active preview.
   useEffect(() => {
-    setProblem(null);
+    setProblems({});
     void read();
   }, [read, boundProjectId, arrangement]);
   useEffect(() => {
@@ -303,25 +323,28 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     });
     return () => { clearTimeout(soon); off(); };
   }, [transitions]);
-  useEffect(() => transitions.onProgress((now) => { if (mounted.current) setProgress(now); }), [transitions]);
+  useEffect(() => transitions.onProgress((now) => {
+    if (!mounted.current) return;
+    const [before, after] = [lastTold.current, new Set(now.making)];
+    lastTold.current = after;
+    setTold(after);
+    // Its row is free again as soon as it has ended, also while others of the same press are being made.
+    setPressed((all) => ([...all].some((pair) => before?.has(pair) && !after.has(pair)) ? new Set([...all].filter((pair) => !before?.has(pair) || after.has(pair))) : all));
+    setMessages((all) => ({ ...all, [now.pair]: now.message }));
+  }), [transitions]);
 
   const make = async (all: TransitionWish[]): Promise<void> => {
-    setProblem(null);
+    const ways = new Set(all.map(({ pair }) => pair));
+    for (const pair of [null, ...ways]) setProblem(pair, null);
     setAsking(null);
-    setProgress(null);
     setActivePreviewId(null);
     stopScenePlayback();
-    setBusy(true);
+    setPressed((now) => new Set([...now, ...ways]));
     const reply = await transitions.make(all);
-    if (!mounted.current) { // the tab was closed meanwhile: whoever waits for this still hears that it is over
-      const pairs = reply.ok ? reply.data.list.pairs : list?.pairs ?? [];
-      onSummaryChange?.({ pairs: pairs.length, chosen: pairs.filter((pair) => pair.chosen !== null).length, busy: false });
-      return;
-    }
-    setBusy(false);
-    setProgress(null);
+    if (!mounted.current) return;
+    setPressed((now) => new Set([...now].filter((pair) => !ways.has(pair))));
     if (!reply.ok) {
-      setProblem({ pair: all.length === 1 ? all[0].pair : null, error: plainError(reply.error, 'The transition could not be made. Try again.') });
+      setProblem(all.length === 1 ? all[0].pair : null, plainError(reply.error, 'The transition could not be made. Try again.'));
     } else if (reply.data.made.length > 0) {
       setFreshIds((prev) => {
         const next = new Set(prev);
@@ -333,7 +356,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   };
 
   const choose = (pair: TransitionPair, option: string | null): void => {
-    setProblem(null);
+    setProblem(pair.id, null);
     // At once: a button that jumps back until the choice is stored looks refused.
     setList((now) => now && { ...now, pairs: now.pairs.map((one) => (one.id === pair.id ? { ...one, chosen: option } : one)) });
     void show(transitions.choose(pair.id, option), pair.id, 'That could not be changed. Try again.');
@@ -342,13 +365,16 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   const validList = list && list.projectId === boundProjectId ? list : null;
   const pairsCount = validList ? validList.pairs.length : 0;
   const chosenCount = validList ? validList.pairs.filter((pair) => pair.chosen !== null).length : 0;
+  const known = validList !== null;
   useEffect(() => {
-    onSummaryChange?.({ pairs: pairsCount, chosen: chosenCount, busy });
-  }, [onSummaryChange, pairsCount, chosenCount, busy]);
+    // Before the list is read nothing is known, and what is being made must not look finished.
+    if (known) onSummaryChange?.({ pairs: pairsCount, chosen: chosenCount, busy });
+  }, [onSummaryChange, known, pairsCount, chosenCount, busy]);
 
   if (!validList || !list) {
-    const errText = problem?.error ?? 'Reading the scenes…';
-    const needsNotes = Boolean(problem?.error && /add notes|arranged layer/i.test(problem.error));
+    const problem = problems[''];
+    const errText = problem ?? 'Reading the scenes…';
+    const needsNotes = Boolean(problem && /add notes|arranged layer/i.test(problem));
     return (
       <div
         className="flex-1 min-h-0 flex items-center justify-center p-4"
@@ -408,9 +434,17 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       </div>
     );
   }
-  const missing = list.pairs.filter(isMissing);
-  const changed = changedWishes(list.pairs);
-  const wanted: TransitionWish[] = asking === 'changed' ? changed : missing.map((pair) => ({ pair: pair.id, ...wishes[pair.id] }));
+  const free = list.pairs.filter((pair) => !pair.blocked && !making.has(pair.id) && shownWish(pair, wishes[pair.id]).usable.length > 0);
+  const missing = free.filter(isMissing);
+  const changed = changedWishes(list.pairs).filter(({ pair }) => !making.has(pair));
+  const wishedFor = asking === 'changed' ? changed : asking === 'missing' ? missing.map((pair): TransitionWish => ({ pair: pair.id, ...wishes[pair.id] }))
+    : free.map((pair): TransitionWish => { const { type, length } = shownWish(pair, wishes[pair.id]); return { pair: pair.id, type, bars: length }; });
+  // The day has fewer left: those that the song goes come before those of a listener who jumps.
+  const inSong = new Set(list.pairs.filter((pair) => pair.inSong > 0).map(({ id }) => id));
+  const short = list.left !== null && list.left < wishedFor.length;
+  const wanted = short ? [...wishedFor.filter(({ pair }) => inSong.has(pair)), ...wishedFor.filter(({ pair }) => !inSong.has(pair))].slice(0, list.left ?? 0) : wishedFor;
+  const again = asking === 'changed' || asking === 'all' && wanted.some(({ pair }) => list.pairs.some(({ id, made }) => id === pair && made.length > 0));
+  const general = Object.entries(problems).filter(([id]) => !list.pairs.some((pair) => pair.id === id));
   const chosen = list.pairs.filter((pair) => pair.chosen !== null).length;
   const { left } = list;
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -424,24 +458,28 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       </p>
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="text-[11px] text-sas-text" data-testid="transitions-count">{list.pairs.length} ways between {list.pairs.length === 1 ? 'scenes' : 'the scenes'}, {chosen} with a transition</span>
-        {busy ? (
-          <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>Stop</button>
-        ) : asking && wanted.length > 0 ? (
+        {busy && (
+          <>
+            <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">Making {making.size}…</span>
+            <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>{making.size > 1 ? 'Stop all' : 'Stop'}</button>
+          </>
+        )}
+        {asking && wanted.length > 0 ? (
           <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask">
-            Make {wanted.length}{asking === 'changed' ? ' again' : ''}? They use {wanted.length} of your account&apos;s transitions for the day.{asking === 'changed' ? ' The older ones stay in the list.' : ''}
+            Make {wanted.length}{short ? ` of the ${wishedFor.length}` : ''}{asking === 'changed' ? ' again' : ''}? {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
             <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
             <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
           </span>
         ) : (
           <>
-            {missing.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('missing')}>Make the {missing.length} missing…</button>}
+            {free.length > 0 && <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-generate-all" title="One for every way, with the kind and the length that its row shows" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('all')}>Generate all ({free.length})…</button>}
+            {missing.length > 0 && missing.length < free.length && <button type="button" className={BUTTON} data-testid="transitions-make-missing" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('missing')}>Make the {missing.length} missing…</button>}
             {changed.length > 0 && <button type="button" className={BUTTON} data-testid="transitions-make-changed" title="Their scenes have changed since they were made" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('changed')}>Make the {changed.length} changed again…</button>}
           </>
         )}
-        {busy && progress && progress.of > 1 && <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">{progress.done + 1} of {progress.of}</span>}
       </div>
       {!list.signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
-      {problem && !list.pairs.some(({ id }) => id === problem.pair) && <p className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="transition-problem">{problem.error}</p>}
+      {general.map(([id, error]) => <p key={id} className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="transition-problem">{error}</p>)}
       {!list.pairs.length && (
         <div
           className="my-3 sas-modal-frame rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
@@ -478,11 +516,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       )}
       <ul>
         {list.pairs.map((pair) => {
-          const [best] = pair.proposals;
-          const type = wishes[pair.id]?.type ?? best?.type ?? 'drum-fill';
-          const usable = pair.bars.filter((count) => type !== 'breakdown' || count > 1);
-          const wished = wishes[pair.id]?.bars ?? pair.proposals.find((one) => one.type === type)?.bars ?? 2;
-          const length = usable.includes(wished) ? wished : usable[0];
+          const { type, usable, length } = shownWish(pair, wishes[pair.id]);
+          const working = making.has(pair.id);
           const wish = (change: { type?: TransitionType; bars?: number }): void => setWishes((all) => ({ ...all, [pair.id]: { type, bars: length, ...change } }));
           const way = `${pair.from} to ${pair.to}`;
           const why = pair.proposals.find((one) => one.type === type)?.why;
@@ -495,23 +530,26 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                 </span>
                 {pair.blocked || !usable.length ? <span className="text-[11px] text-sas-muted">{pair.blocked ?? 'The bars are too long here for a transition.'}</span> : (
                   <>
-                    <select className={SELECT} data-testid="transition-kind" aria-label={`Kind of transition, ${way}`} value={type} disabled={busy} onChange={(e): void => wish({ type: e.target.value as TransitionType })}>
+                    <select className={SELECT} data-testid="transition-kind" aria-label={`Kind of transition, ${way}`} value={type} disabled={working} onChange={(e): void => wish({ type: e.target.value as TransitionType })}>
                       {(Object.keys(KINDS) as TransitionType[]).filter((kind) => kind !== 'breakdown' || pair.bars.some((count) => count > 1)).map((kind) => (
                         <option key={kind} value={kind}>{KINDS[kind]}{pair.proposals.some((one) => one.type === kind) ? ' (suits)' : ''}</option>
                       ))}
                     </select>
-                    <select className={SELECT} aria-label={`Length of the transition, ${way}`} value={length} disabled={busy} onChange={(e): void => wish({ bars: Number(e.target.value) })}>
+                    <select className={SELECT} aria-label={`Length of the transition, ${way}`} value={length} disabled={working} onChange={(e): void => wish({ bars: Number(e.target.value) })}>
                       {usable.map((one) => <option key={one} value={one}>{bars(one)}</option>)}
                     </select>
-                    <button type="button" className={BUTTON} data-testid="transition-make" aria-label={pair.made.length ? `Regenerate transition, ${way}` : `Make a transition, ${way}`} disabled={!list.signedIn || busy || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>{pair.made.length ? 'Regenerate' : 'Generate'}</button>
+                    <button type="button" className={working ? BUTTON_WORKING : BUTTON} data-testid="transition-make" aria-label={pair.made.length ? `Regenerate transition, ${way}` : `Make a transition, ${way}`} aria-busy={working} disabled={!list.signedIn || working || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>
+                      {working ? <><span className="inline-flex" data-testid="transition-spinner"><ArcaneSpinner size="xs" /></span>Generating…</> : pair.made.length ? 'Regenerate' : 'Generate'}
+                    </button>
+                    {working && making.size > 1 && <button type="button" className={BUTTON} data-testid="transition-stop" aria-label={`Stop the transition, ${way}`} onClick={(): void => void transitions.stop(pair.id)}>Stop</button>}
                   </>
                 )}
               </div>
               {why && <p className="text-[11px] text-sas-muted mt-1" data-testid="transition-why">{why}</p>}
-              {busy && progress?.pair === pair.id && <p className="text-[11px] text-sas-muted mt-1" role="status" data-testid="transition-progress">{progress.message}…</p>}
-              {problem?.pair === pair.id && <p className="text-[11px] text-sas-danger mt-1" role="alert" data-testid="transition-problem">{problem.error}</p>}
+              {working && messages[pair.id] && <p className="text-[11px] text-sas-muted mt-1" role="status" data-testid="transition-progress">{messages[pair.id]}…</p>}
+              {problems[pair.id] && <p className="text-[11px] text-sas-danger mt-1" role="alert" data-testid="transition-problem">{problems[pair.id]}</p>}
               {pair.made.length > 0 && (
-                <fieldset className="mt-1" disabled={busy}>
+                <fieldset className="mt-1" disabled={working}>
                   <legend className="sr-only">Transition, {way}</legend>
                   <label className="flex items-center gap-2 text-[11px] text-sas-text py-1">
                     <input type="radio" name={`transition-${pair.id}`} data-testid="transition-none" checked={pair.chosen === null} onChange={(): void => choose(pair, null)} />
@@ -522,7 +560,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                     const isSelected = pair.chosen === made.id;
                     const validBars = pair.bars.filter((count) => made.type !== 'breakdown' || count > 1);
                     const regenBars = validBars.includes(made.bars) ? made.bars : undefined;
-                    const regenDisabled = !list.signedIn || busy || left === 0 || Boolean(pair.blocked) || !validBars.length;
+                    const regenDisabled = !list.signedIn || working || left === 0 || Boolean(pair.blocked) || !validBars.length;
                     return (
                       <div
                         key={made.id}
@@ -561,7 +599,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                               setActivePreviewId((cur) => (cur === made.id ? null : cur));
                             }
                           }}
-                          onProblem={(error): void => setProblem({ pair: pair.id, error })}
+                          onProblem={(error): void => setProblem(pair.id, error)}
                         />
                         <button
                           type="button"

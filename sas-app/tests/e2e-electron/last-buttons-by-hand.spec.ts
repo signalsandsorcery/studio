@@ -62,8 +62,10 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
     try {
       await page.getByTestId('arrangement-tab-transitions').click();
       await expect(page.getByTestId('transition-pair')).toHaveCount(2, { timeout: 60_000 });
-      const all = page.getByTestId('transitions-make-missing');
-      await expect(all).toHaveText('Make the 2 missing…');
+      // While none is made, all and the missing ones are the same: there is one button.
+      const all = page.getByTestId('transitions-generate-all');
+      await expect(all).toHaveText('Generate all (2)…');
+      await expect(page.getByTestId('transitions-make-missing')).toHaveCount(0);
       await all.click();
       await expect(page.getByTestId('transitions-ask')).toContainText('They use 2 of your account\'s transitions for the day.');
       await page.getByRole('button', { name: 'Not now', exact: true }).click();
@@ -71,7 +73,7 @@ test.describe('The last buttons, in a disposable desktop profile', () => {
       await all.click();
       await page.getByTestId('transitions-make-yes').click();
       await expect(page.getByTestId('transitions-count')).toContainText('2 with a transition', { timeout: 90_000 });
-      await expect(all).toHaveCount(0);
+      await expect(page.getByTestId('transition-spinner')).toHaveCount(0);
       expect(service.transitions).toHaveLength(2);
       expect(service.refused).toEqual([]);
     } finally {

@@ -23,7 +23,8 @@ export function panelFromMain(pluginId: string, main: Main): void {
       if (name in GIVEN) return GIVEN[name];
       throw Error(`it needs "${name}", which a panel can't load. Bundle it, or name a "renderer" file in plugin.json.`);
     });
-    const component = pluginFromModule(module.exports)?.getUIComponent();
+    // As in the main process, where import() gives `module.exports` itself as the default, too.
+    const component = pluginFromModule({ default: module.exports, ...module.exports })?.getUIComponent();
     if (typeof component !== 'function' && typeof component !== 'object') throw Error('getUIComponent() returns no component.');
     Panel = component as ComponentType<PluginUIProps>;
   } catch (error) {

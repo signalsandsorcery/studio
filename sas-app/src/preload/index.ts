@@ -139,7 +139,7 @@ const heard = <T>(channel: string, callback: (payload: T) => void): (() => void)
 const sceneTransitions: SceneTransitions = {
   list: () => ipcRenderer.invoke('arrangement:transitions:list'),
   make: (wishes) => ipcRenderer.invoke('arrangement:transitions:make', wishes),
-  stop: () => ipcRenderer.invoke('arrangement:transitions:stop'),
+  stop: (pair) => ipcRenderer.invoke('arrangement:transitions:stop', pair),
   choose: (pair, option) => ipcRenderer.invoke('arrangement:transitions:choose', pair, option),
   remove: (option) => ipcRenderer.invoke('arrangement:transitions:remove', option),
   sound: (option) => ipcRenderer.invoke('arrangement:transitions:sound', option),
