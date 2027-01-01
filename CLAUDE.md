@@ -24,6 +24,14 @@ For native integration, use a matching runtime and its required resources. Befor
 or starting integration checks, stop only engine processes started by your test harness. The [architecture overview](ARCHITECTURE.md) describes
 the process and packaging boundaries.
 
+## Local runtime and dev logs
+
+When diagnosing runtime, render, or plugin issues during `npm start` or Desktop runs, inspect the local log files directly:
+
+- **macOS:** `~/Library/Logs/Signals & Sorcery/npm-start.log` (live `npm start` stdout/stderr tee), plus structured JSONL logs at `~/Library/Logs/Signals & Sorcery/{app,core,host}/current`
+- **Linux:** `/tmp/signals-and-sorcery-logs/npm-start.log` and `~/.local/state/Signals & Sorcery/logs/{app,core,host}/current`
+- **Windows:** `%TEMP%\signals-and-sorcery-logs\npm-start.log` and `%LOCALAPPDATA%\Signals & Sorcery\Logs\{app,core,host}\`
+
 ## Contributing
 
 Use a focused branch and list the relevant checks in your pull request. Maintainers review changes and handle releases.
