@@ -437,8 +437,9 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
     try {
       const os = await import('os');
       const fs = await import('fs');
-      const { isSasprojectPath, isLegacyProjectPath, isProjectArchivePath, isWebSongPath, projectPathToOpen } = await import('../../shared/types/project-ref');
-      const sourcePath = projectPathToOpen(rawPath.startsWith('~')
+      const { isSasprojectPath, isLegacyProjectPath, isProjectArchivePath, isWebSongPath } = await import('../../shared/types/project-ref');
+      const { pickedProjectPath } = await import('../services/picked-project');
+      const sourcePath = await pickedProjectPath(rawPath.startsWith('~')
         ? path.join(os.homedir(), rawPath.slice(1))
         : rawPath);
       // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused

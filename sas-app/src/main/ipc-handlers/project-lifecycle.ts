@@ -18,7 +18,7 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
 import { endCopy, whileCopying, type SavingState } from '../services/save-as-copy';
-import { isCoreProjectId, isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, isWebSongPath, PROJECT_ARCHIVE_EXTENSION, projectPathToOpen, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
+import { isCoreProjectId, isLegacyProjectPath, isProjectArchivePath, isSasprojectPath, isWebSongPath, PROJECT_ARCHIVE_EXTENSION, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 /**
@@ -519,7 +519,8 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         return { success: false, error: 'Open cancelled' };
       }
 
-      const sourcePath = projectPathToOpen(result.filePaths[0]);
+      const { pickedProjectPath } = await import('../services/picked-project');
+      const sourcePath = await pickedProjectPath(result.filePaths[0]);
       if (isSasprojectPath(sourcePath)) {
         const { coreProjectId } = await import('../../shared/types/project-ref');
         const opened = await switchToProjectById(coreProjectId(sourcePath), { ...switchHooks, discardUnsaved: gate === 'discarded' });
