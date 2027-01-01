@@ -40,6 +40,12 @@ export interface ManifestStem {
   alt_group_id?: string | null;
   /** Stable order within the group (lowest is what the desktop bakes). */
   alt_group_order?: number | null;
+  /**
+   * Lanes of ONE part (bundle/0 additive, S-316, brain-0.24.0): the stems a multi-lane panel made to sound together
+   * share a `panel_id`, unique in their scene. They count as one alternative (alternatives.ts). Not for tracks that
+   * merely come from the same plug-in: two lead tracks a user made in one synth panel still compete.
+   */
+  panel_id?: string | null;
   asset?: { sample_name?: string };
   /**
    * Measured rhythm features (bundle/0 additive, S-010): rf-1 numbers the

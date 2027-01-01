@@ -44,6 +44,11 @@ export interface StemRef {
   alt_group_id?: string | null;
   alt_group_order?: number | null;
   /**
+   * Lanes of one part (brain-0.24.0): refs of a scene that share it were made by one multi-lane panel to sound
+   * together, so a remix keeps them one alternative. Absent on ordinary layers.
+   */
+  panel_id?: string | null;
+  /**
    * Rhythm stamp (brain-0.20.0): what the brain concluded a percussive stem
    * is FOR — foundation / groove_top / perc_texture / fx_accent + a 0..1
    * strength — derived from the push's measured `rhythm` features. `role`

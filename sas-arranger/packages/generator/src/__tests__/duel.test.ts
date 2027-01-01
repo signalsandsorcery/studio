@@ -196,7 +196,7 @@ describe('duelApply', () => {
     expect(child.plan.duel.applied).toEqual([
       { block_id: target.block_id, section_handle: target.section_handle ?? null, duel_id: 'duel-1', round: 1, matrix_patched: false },
     ]);
-    expect(child.generator.version).toBe('brain-0.23.0');
+    expect(child.generator.version).toBe('brain-0.24.0');
     expect(incumbentRecipe(child, target.block_id).section.variation).toBe(recipe.section.variation);
   });
 });

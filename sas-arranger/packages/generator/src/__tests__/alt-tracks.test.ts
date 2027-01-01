@@ -262,9 +262,9 @@ describe('procedural path (no LLM)', () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 
-  it('emits brain-0.23.0', () => {
+  it('emits brain-0.24.0', () => {
     const contract = buildContract(manifest(), 'ab'.repeat(32), 11) as Record<string, any>;
-    expect(contract.generator.version).toBe('brain-0.23.0');
+    expect(contract.generator.version).toBe('brain-0.24.0');
   });
 });
 

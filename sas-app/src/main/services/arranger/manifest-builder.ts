@@ -98,6 +98,14 @@ export interface ArrangerStemInput {
   /** Stable order within the group (lowest is the member local renders bake). */
   altGroupOrder?: number;
   /**
+   * Lanes of ONE part (additive, bundle/0-compatible; S-316): the stems a
+   * multi-lane panel made to sound together share an id, unique in their
+   * scene. The brain counts them as one alternative. Not the plug-in's id:
+   * two lead tracks made in one synth panel still compete. Absent on
+   * ordinary layers, so their manifests stay byte-identical.
+   */
+  panelId?: string;
+  /**
    * Layer-kind tagging (additive, bundle/0-compatible): 'fill' marks a
    * rotating drum FILL — a lane whose audio lives ONLY in the loop's final
    * bars (sas-drum-plugin fills; members of one fill share an altGroupOrder
@@ -189,6 +197,8 @@ export interface BundleManifest {
       /** Alt-track group membership — present only for grouped stems. */
       alt_group_id?: string;
       alt_group_order?: number;
+      /** Lanes of one part share it (brain-0.24.0) — present only on a multi-lane panel's stems. */
+      panel_id?: string;
       /** Drum-fill lane tagging (brain-0.15.0) — present only on fill stems. */
       layer_kind?: 'fill';
       asset_kind?: 'hit' | 'riser' | 'shot';
@@ -323,6 +333,7 @@ export function buildBundleManifest(
         ...(stem.altGroupId
           ? { alt_group_id: stem.altGroupId, alt_group_order: stem.altGroupOrder ?? 0 }
           : {}),
+        ...(stem.panelId ? { panel_id: stem.panelId } : {}),
         ...(stem.assetKind ? { asset_kind: stem.assetKind } : {}),
         ...(stem.assetKind && stem.assetSampleName
           ? { asset: { sample_name: stem.assetSampleName } }
