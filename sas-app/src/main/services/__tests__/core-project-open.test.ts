@@ -907,7 +907,7 @@ describe('new, save, save as, close', () => {
     expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
     finishCopy();
     expect(await copying).toMatchObject({ success: true });
-    expect(await quitting).toEqual({ success: true });
+    expect(await quitting).toEqual({ success: true, acknowledged: true });
     expect(h.engine.remaining()).toBe(0);
   });
 
@@ -1006,7 +1006,7 @@ describe('new, save, save as, close', () => {
     const [picked, real] = pkg('C.sasproject', 'u-c');
     h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-c', 'C') }, { method: 'project.close', events: [committedEv], reply: closeOk }]);
     await openCoreProject({ kind: 'core', path: picked });
-    expect(await closeCoreProject()).toEqual({ success: true });
+    expect(await closeCoreProject()).toEqual({ success: true, acknowledged: true });
     expect(getCurrentCoreProject()).toBeNull();
     expect(h.bindings[h.bindings.length - 1]).toBeNull();
     expect(await closeCoreProject()).toEqual({ success: true });
@@ -1354,7 +1354,7 @@ describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
     await jest.advanceTimersByTimeAsync(4_999);
     expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
     await jest.advanceTimersByTimeAsync(1);
-    expect(await closing).toEqual({ success: true });
+    expect(await closing).toEqual({ success: true, acknowledged: true });
   });
 
   it('S-H: coreQuitDeps counts a transition in flight as core', async () => {

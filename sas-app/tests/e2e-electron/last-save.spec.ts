@@ -32,8 +32,8 @@ test.describe('A quit without a last save in a disposable desktop profile', () =
       await expect.poll(async () => ((await tool(window, 'dsl_list_tracks', {})).tracks as { name: string }[]).map(({ name }) => name)).toEqual(['Air']);
       ({ newApp: app, newPage: window } = await restartApp(app));
       await apiReady(window);
-      await window.waitForTimeout(3000);
-      await expect(window.getByText(LINE), 'not again').toHaveCount(0);
+      // At once and for a while: the line goes by itself, so a test that waits for it to be gone would see nothing.
+      for (let i = 0; i < 20; i++) { expect(await window.getByText(LINE).count(), 'not again, after a quit that saved').toBe(0); await window.waitForTimeout(250); }
     } finally {
       setClosed(path, false);
       await app.close().catch(() => undefined);

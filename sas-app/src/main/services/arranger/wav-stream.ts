@@ -14,6 +14,7 @@
  *    data chunk must be the file's last chunk, as the engine writes it).
  */
 import * as fs from 'fs';
+import { retryOnBusy } from '../../../shared/retry-fs';
 
 const WAVE_FORMAT_PCM = 1;
 const WAVE_FORMAT_IEEE_FLOAT = 3;
@@ -271,6 +272,39 @@ export function fadeOutWav(path: string, frames: number): void {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** Writes a WAV again with 24 bits, in its place once it is whole. What is louder than 0 dBFS is cut there. Other work goes on between its parts. */
+export async function toPcm24(path: string, signal?: AbortSignal): Promise<void> {
+  const part = `${path}.24`, reader = new WavReader(path);
+  try {
+    const { channels, sampleRate, frames } = reader.info, dataBytes = frames * channels * 3;
+    const head = Buffer.alloc(44);
+    head.write('RIFF', 0, 'ascii'); head.writeUInt32LE(36 + dataBytes + (dataBytes % 2), 4); head.write('WAVEfmt ', 8, 'ascii');
+    head.writeUInt32LE(16, 16); head.writeUInt16LE(WAVE_FORMAT_PCM, 20); head.writeUInt16LE(channels, 22);
+    head.writeUInt32LE(sampleRate, 24); head.writeUInt32LE(sampleRate * channels * 3, 28); head.writeUInt16LE(channels * 3, 32); head.writeUInt16LE(24, 34);
+    head.write('data', 36, 'ascii'); head.writeUInt32LE(dataBytes, 40);
+    const fd = fs.openSync(part, 'w');
+    try {
+      fs.writeSync(fd, head);
+      for (let start = 0; start < frames; start += CHUNK_FRAMES) {
+        signal?.throwIfAborted();
+        const samples = reader.read(start, CHUNK_FRAMES), bytes = Buffer.alloc(samples.length * 3);
+        for (let i = 0; i < samples.length; i++) bytes.writeIntLE(Math.max(-8388608, Math.min(8388607, Math.round(samples[i] * 8388608))), i * 3, 3);
+        fs.writeSync(fd, bytes);
+        await new Promise<void>((resolve) => { setImmediate(resolve); });
+      }
+      if (dataBytes % 2) fs.writeSync(fd, Buffer.alloc(1));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (error: unknown) {
+    reader.close();
+    fs.rmSync(part, { force: true });
+    throw error;
+  }
+  reader.close();
+  await retryOnBusy(() => fs.promises.rename(part, path));
 }
 
 /** Peak and RMS of a whole file (dBFS), streamed. */

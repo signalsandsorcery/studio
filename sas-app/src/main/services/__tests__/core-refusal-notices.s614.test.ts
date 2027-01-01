@@ -519,7 +519,7 @@ describe('the session: close / quit with saved:false', () => {
   it('a clean close says saved', async () => {
     await openWith();
     engine.push({ method: 'project.close', reply: ok({ success: true }) });
-    expect(await closeCoreProject()).toEqual({ success: true });
+    expect(await closeCoreProject()).toEqual({ success: true, acknowledged: true });
     expect(lastCoreProjectClose()).toBeNull();
   });
 
@@ -611,6 +611,8 @@ describe('#233 item 10: the session tells save warnings and returns them', () =>
     const result = await closeCoreProjectForQuit();
     expect(result.success).toBe(true);
     expect(result.saved).toBe(saved);
+    // What the next start tells as a missing last save: everything but a proof and the engine's plain word.
+    expect(result.acknowledged).toBe(Object.keys(reply).length === 1 ? true : undefined);
   });
 
   it("the quit's close (the save on quit) logs and tells its warning and returns it", async () => {

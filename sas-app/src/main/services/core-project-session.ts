@@ -309,6 +309,8 @@ export interface CoreCloseResult {
   errorCode?: string;
   /** False when the close's commit did not land; true for a clean close; absent when not known. */
   saved?: boolean;
+  /** The engine closed and named nothing that failed, as it does after a clean close. It says so in words when a save did not land, but this is no proof. */
+  acknowledged?: true;
   /** The words told for an unsaved close (the same the toast and project_get_status `lastClose` carry). */
   message?: string;
   /** #233 item 10: the close's save warnings (present only when the core sent any). */
@@ -1602,7 +1604,7 @@ async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefin
     return { success: false, error: outcome ? 'The previous project’s save could not be verified.' : departureUnknown, ...told };
   }
   // Never upgrade an acknowledgement or conflicting evidence into proof of a save.
-  return { success: true, ...(!uncertain && outcome?.saved === true ? { saved: true } : {}), ...told };
+  return { success: true, ...(!uncertain && outcome?.saved === true ? { saved: true } : {}), ...(!uncertain && outcome?.saved === null ? { acknowledged: true as const } : {}), ...told };
 }
 
 /**
@@ -1638,7 +1640,7 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
     });
   }
   const closed = await closeNow(d, opts?.timeoutMs, opts?.requireReceipt);
-  if (opts?.requireReceipt && stillPending && closed.saved === true) return { ...closed, saved: undefined };
+  if (opts?.requireReceipt && stillPending && (closed.saved === true || closed.acknowledged)) return { ...closed, saved: undefined, acknowledged: undefined };
   return closed;
 }
 

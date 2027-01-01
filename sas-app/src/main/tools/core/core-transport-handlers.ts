@@ -35,7 +35,7 @@ import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, t
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
-import { fadeOutWav, lastAudibleFrame, openWav, truncateWav } from '../../services/arranger/wav-stream';
+import { fadeOutWav, lastAudibleFrame, openWav, toPcm24, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import { notPlayedWords, type NotPlayedCause } from '../../services/layers-not-played';
@@ -831,6 +831,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     if (activeCoreExport === run) activeCoreExport = null;
   };
   try {
+    if (params.stemBitDepth !== undefined && params.stemBitDepth !== 24 && params.stemBitDepth !== 32) {
+      release();
+      return invalid(action, 'stemBitDepth must be 24 or 32 (float).');
+    }
     // "auto", the default: what rings on after the last bar is rendered and cut where it is silent. Else the song and
     // exactly that much more.
     const autoTail = params.tail === undefined || params.tail === null || params.tail === '' || params.tail === 'auto';
@@ -1295,6 +1299,25 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
               return { ok: false, error: `SASPLAY_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
             }
+          }
+          // The render, the package and the song are made with 32 bits; the stems are handed over with what was chosen.
+          if (params.stemBitDepth === 24) {
+            run.phase = 'package';
+            const isWanted = new Set(outputs.filter((o) => (o.kind === 'stem' || o.kind === 'editable') && !o.transient).map((o) => path.resolve(o.path)));
+            const stemFiles = files.filter((f) => isWanted.has(path.resolve(f.path)));
+            try {
+              for (const file of stemFiles) {
+                reportProgress(P.pack[1], 'Writing the stems with 24 bits');
+                await toPcm24(file.path, signal);
+                file.bitDepth = 24;
+              }
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `The stems could not be written with 24 bits: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            }
+            const loud = stemFiles.filter((f) => (f.peakDbfs ?? 0) > 0);
+            if (loud.length > 0) warnings.push(`${loud.map((f) => f.label).join(', ')}: louder than 24 bits can hold, so the peaks are cut. Export the stems with 32 bits, or turn ${loud.length === 1 ? 'it' : 'them'} down.`);
           }
           // The Ableton hand-off comes last: it goes into Live's own folder, so nothing after it may fail. (A trial run keeps
           // it inside its export folder.)
