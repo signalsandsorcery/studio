@@ -78,11 +78,15 @@ export const coreSongPublishHost: SongPublisherHost = {
     const target = coreArrangementTarget();
     if (!target.ok) return { ok: false, error: target.error };
     const t = target.target;
-    const { coreSongTimeline, renderCoreSongFile } = await import('./core-transport-handlers');
-    const read = await coreSongTimeline(t);
+    const { coreMinstrelSongTimeline, renderCoreSongFile } = await import('./core-transport-handlers');
+    const read = await coreMinstrelSongTimeline(t);
     if (!read.ok) return { ok: false, error: read.error };
-    const timeline = read.data;
-    const song = coreTransitionSong(t, timeline);
+    const { timeline, fullSceneMode, sceneGains } = read.data;
+    const arrRead = await (await import('../../services/core-arrangement-doc')).readCoreArrangement();
+    const silent = new Set<string>(
+      arrRead.ok ? (await import('@signalsandsorcery/arranger-contract')).silentTracks(arrRead.data.doc, arrRead.data.catalog) : [],
+    );
+    const song = coreTransitionSong(t, timeline, silent);
     const songSeconds = (song.sections[song.sections.length - 1]?.end ?? 0) / RATE;
     const glyphs = (): ReturnType<typeof publishedCoreSceneGlyphs> => publishedCoreSceneGlyphs(t.doc, timeline.sections);
     return { ok: true, data: {
@@ -102,7 +106,15 @@ export const coreSongPublishHost: SongPublisherHost = {
           console.warn('[publish] the scene Glyphs could not be made', error);
           return undefined;
         });
-        const bytes = await renderCoreSongFile(t, timeline, songCuts(song.sections, inSong), bridges, (message, percent) => progress(percent, message), signal);
+        const bytes = await renderCoreSongFile(
+          t,
+          timeline,
+          songCuts(song.sections, inSong),
+          bridges,
+          (message, percent) => progress(percent, message),
+          signal,
+          { fullSceneMode, silentTrackIds: silent, sceneGains },
+        );
         return { bytes, changed, sceneGlyphs, seconds: songSeconds + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0) / RATE };
       },
     } };

@@ -200,7 +200,57 @@ describe('where a transition meets the sections', () => {
   it('is listened to with two bars on each side', async () => {
     const context = bridgeContext(song, place, 2);
     const { bridge } = await readBridge(answer(tone(4 * BAR, 6000), 3 * BAR), context, RATE / 2, now);
-    expect(bridgeAudition(context, bridge, BAR)).toHaveLength(44 + 6 * BAR * 4);
+    const out = bridgeAudition(context, bridge, BAR);
+    expect(out).toHaveLength(44 + 6 * BAR * 4);
+  });
+  it('supports one-sided Silence-to-Scene intros and Scene-to-Silence outros with smooth fades and one-sided auditions', async () => {
+    const introPlace = { start: 0, at: 0, next: 8 * BAR, end: 16 * BAR, bar: BAR, edge: { from: 'silence' as const, to: 'scene' as const } };
+    const introCtx = bridgeContext(song, introPlace, 2);
+    expect(introCtx.bars).toEqual({ before: 0, gap: 2, after: 4 });
+    expect(introCtx.gap).toEqual([0, 2 * BAR]);
+    const introReq = await bridgeRequest(introCtx, {
+      type: 'inpaint',
+      bpm: 120,
+      meter: '4/4',
+      keys: { from: null, to: 'F minor' },
+      chords: [],
+      afterChords: ['Fm', 'Fm', 'Gb', 'Gb'],
+      edge: { from: 'silence', to: 'scene' },
+    });
+    const introBody = Buffer.from(introReq.body).toString('latin1');
+    expect(introBody).toContain('"key":{"from":null,"to":"F minor"}');
+    expect(introBody).toContain('"afterChords":["Fm","Fm","Gb","Gb"]');
+    expect(introBody).not.toContain('"beforeChords"');
+    const { bridge: introBridge } = await readBridge(answer(tone(3 * BAR, 6000), 0), introCtx, RATE / 2, now, 'inpaint');
+    expect(introBridge.channels[0]).toHaveLength(2 * BAR);
+    // Smooth fade-in from digital silence at frame 0
+    expect(introBridge.channels[0][0]).toBe(0);
+    // Audition has [2-bar intro + 480-sample overlap + 2 bars after - 480] = 4 bars total
+    expect(bridgeAudition(introCtx, introBridge, BAR)).toHaveLength(44 + 4 * BAR * 4);
+
+    const outroPlace = { start: 0, at: 8 * BAR, next: 8 * BAR, end: 8 * BAR, bar: BAR, edge: { from: 'scene' as const, to: 'silence' as const } };
+    const outroCtx = bridgeContext(song, outroPlace, 4);
+    expect(outroCtx.bars).toEqual({ before: 4, gap: 4, after: 0 });
+    expect(outroCtx.gap).toEqual([4 * BAR, 8 * BAR]);
+    const outroReq = await bridgeRequest(outroCtx, {
+      type: 'inpaint',
+      bpm: 120,
+      meter: '4/4',
+      keys: { from: 'Ab major', to: null },
+      chords: [],
+      beforeChords: ['Ab', 'Ab', 'Eb', 'Fm'],
+      edge: { from: 'scene', to: 'silence' },
+    });
+    const outroBody = Buffer.from(outroReq.body).toString('latin1');
+    expect(outroBody).toContain('"key":{"from":"Ab major","to":null}');
+    expect(outroBody).toContain('"beforeChords":["Ab","Ab","Eb","Fm"]');
+    expect(outroBody).not.toContain('"afterChords"');
+    const { bridge: outroBridge } = await readBridge(answer(tone(5 * BAR, 6000), 3 * BAR), outroCtx, RATE / 2, now, 'inpaint');
+    expect(outroBridge.channels[0]).toHaveLength(4 * BAR);
+    // Smooth release taper to digital silence at final frame
+    expect(Math.abs(outroBridge.channels[0][4 * BAR - 1])).toBeLessThanOrEqual(2);
+    // Audition has [2 bars before + 4-bar outro] = 6 bars total
+    expect(bridgeAudition(outroCtx, outroBridge, BAR)).toHaveLength(44 + 6 * BAR * 4);
   });
   it('sanitizes stored provenance so positive or zero approveGainDb is omitted while valid negative attenuation is kept to 2 decimals', () => {
     const base = {

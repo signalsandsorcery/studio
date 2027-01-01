@@ -10,6 +10,7 @@ import { blendTransitionEntryPcm16, softLimitStereo, type StereoFloat } from '..
 const RATE = 48_000;
 type Stereo = readonly [Int16Array, Int16Array];
 
+export const SILENCE_SCENE_ID = 'SILENCE';
 export const TRANSITION_TYPES = ['inpaint', 'drum-fill', 'riser', 'filter-sweep', 'breakdown'] as const;
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
 
@@ -87,7 +88,7 @@ export function readStereoWav(wav: Uint8Array): [Int16Array, Int16Array] {
   return [0, 2].map((offset) => Int16Array.from({ length: frames }, (_, i) => view.getInt16(4 * i + offset, true))) as [Int16Array, Int16Array];
 }
 
-/** Where one section goes over into another, in frames of the song. */
+/** Where one section goes over into another (or from/to silence), in frames of the song. */
 export interface SongPlace {
   /** Where the first section starts and ends, and where the second one starts and ends. */
   start: number;
@@ -96,6 +97,8 @@ export interface SongPlace {
   end: number;
   /** One bar in frames: the same on both sides. */
   bar: number;
+  /** Optional silence edge marker for intros (`from: 'silence'`) or outros (`to: 'silence'`). */
+  edge?: { from: 'scene' | 'silence'; to: 'scene' | 'silence' };
 }
 
 /** The numbers of bars a transition can have here. */
@@ -108,22 +111,31 @@ export interface BridgeContext {
   channels: Stereo;
 }
 
-/** What the service hears: up to four bars of each side, and the silence. */
-export function bridgeContext(song: Stereo, { start, at, next, end, bar }: SongPlace, gapBars: number): BridgeContext {
+/** What the service hears: up to four bars of each scene side (0 bars on a silent intro/outro side), and the silence. */
+export function bridgeContext(song: Stereo, { start, at, next, end, bar, edge }: SongPlace, gapBars: number): BridgeContext {
+  const edgeFrom = edge?.from ?? 'scene';
+  const edgeTo = edge?.to ?? 'scene';
+  if (edgeFrom === 'silence' && edgeTo === 'silence') throw Error('A transition needs a scene on at least one side.');
   const whole = (frames: number): number => Math.min(MOST_SIDE_BARS, Math.floor(frames / bar + 1e-3));
-  let [before, after] = [whole(at - start), whole(end - next)];
-  if (before < 1 || after < 1) throw Error('A transition needs a whole bar on each side.');
-  while ((before + gapBars + after) * bar > MOST_CONTEXT && before + after > 2) {
-    if (before >= after) before -= 1;
-    else after -= 1;
+  let before = edgeFrom === 'silence' ? 0 : whole(at - start);
+  let after = edgeTo === 'silence' ? 0 : whole(end - next);
+  if ((edgeFrom === 'scene' && before < 1) || (edgeTo === 'scene' && after < 1)) {
+    throw Error('A transition needs a whole bar on each side.');
+  }
+  const minBefore = edgeFrom === 'scene' ? 1 : 0;
+  const minAfter = edgeTo === 'scene' ? 1 : 0;
+  while ((before + gapBars + after) * bar > MOST_CONTEXT && before + after > minBefore + minAfter) {
+    if (before > minBefore && (before >= after || after <= minAfter)) before -= 1;
+    else if (after > minAfter) after -= 1;
+    else break;
   }
   const line = (bars: number): number => Math.round(bars * bar);
   const gap: [number, number] = [line(before), line(before + gapBars)];
   const total = line(before + gapBars + after);
   const channels = song.map((side) => {
     const out = new Int16Array(total);
-    out.set(side.subarray(Math.max(0, at - gap[0]), at), Math.max(0, gap[0] - at));
-    out.set(side.subarray(next, next + total - gap[1]), gap[1]);
+    if (before > 0) out.set(side.subarray(Math.max(0, at - gap[0]), at), Math.max(0, gap[0] - at));
+    if (after > 0) out.set(side.subarray(next, next + total - gap[1]), gap[1]);
     return out;
   }) as [Int16Array, Int16Array];
   return { bars: { before, gap: gapBars, after }, gap, channels };
@@ -151,13 +163,15 @@ export interface BridgeWish {
   type: TransitionType;
   bpm: number;
   meter: string;
-  keys: { from: string; to: string };
+  keys: { from: string | null; to: string | null };
   /** One for each bar of the transition, or empty when beforeChords/afterChords let Lyria 4 choose the bridge harmony. */
   chords?: string[];
   /** One for each kept bar of the first section right before the gap. */
   beforeChords?: string[];
   /** One for each kept bar of the second section right after the gap. */
   afterChords?: string[];
+  /** Scene-to-scene (default), intro (`from: 'silence'`), or outro (`to: 'silence'`). */
+  edge?: { from: 'scene' | 'silence'; to: 'scene' | 'silence' };
 }
 
 /** The request's body: the context as a WAV file, and what is wished for. */
@@ -165,18 +179,22 @@ export async function bridgeRequest(context: BridgeContext, wish: BridgeWish): P
   const wav = stereoWav(context.channels);
   const contextSha256 = await sha256Hex(wav);
   const boundary = `sas-${contextSha256.slice(0, 40)}`;
+  const edge = wish.edge ?? { from: 'scene', to: 'scene' };
   const request = {
     type: wish.type,
     bpm: wish.bpm,
     meter: wish.meter,
-    key: wish.keys,
+    key: {
+      from: edge.from === 'silence' ? null : wish.keys.from,
+      to: edge.to === 'silence' ? null : wish.keys.to,
+    },
     chords: wish.chords ?? [],
-    ...(wish.beforeChords?.length ? { beforeChords: wish.beforeChords } : {}),
-    ...(wish.afterChords?.length ? { afterChords: wish.afterChords } : {}),
+    ...(edge.from === 'scene' && wish.beforeChords?.length ? { beforeChords: wish.beforeChords } : {}),
+    ...(edge.to === 'scene' && wish.afterChords?.length ? { afterChords: wish.afterChords } : {}),
     bars: context.bars,
     gapFrames: context.gap,
     contextSha256,
-    edge: { from: 'scene', to: 'scene' },
+    edge,
   };
   const text = new TextEncoder();
   const parts = [
@@ -216,14 +234,42 @@ function levelled(
 ): { channels: Stereo; gainDb: number; quiet: boolean } {
   const frames = bridge[0].length;
   const total = context.channels[0].length;
-  const size = Math.min(WINDOW, frames, context.gap[0], total - context.gap[1]);
-  const levels = [
-    loudness(bridge, 0, size), loudness(context.channels, context.gap[0] - size, context.gap[0]),
-    loudness(bridge, frames - size, frames), loudness(context.channels, context.gap[1], context.gap[1] + size),
-  ];
-  if (levels.some((level) => level === null)) return { channels: bridge, gainDb: 0, quiet: false };
-  const [first, before, last, after] = levels as number[];
-  const [a, b] = [first - before, last - after];
+  const hasBefore = context.gap[0] > 0;
+  const hasAfter = total - context.gap[1] > 0;
+  if (!hasBefore && !hasAfter) return { channels: bridge, gainDb: 0, quiet: false };
+
+  let a: number;
+  let b: number;
+  let before = 0;
+  let after = 0;
+  let first = 0;
+  let last = 0;
+  if (hasBefore && hasAfter) {
+    const size = Math.min(WINDOW, frames, context.gap[0], total - context.gap[1]);
+    const levels = [
+      loudness(bridge, 0, size), loudness(context.channels, context.gap[0] - size, context.gap[0]),
+      loudness(bridge, frames - size, frames), loudness(context.channels, context.gap[1], context.gap[1] + size),
+    ];
+    if (levels.some((level) => level === null)) return { channels: bridge, gainDb: 0, quiet: false };
+    [first, before, last, after] = levels as number[];
+    [a, b] = [first - before, last - after];
+  } else if (hasAfter) {
+    const size = Math.min(WINDOW, frames, total - context.gap[1]);
+    const br = loudness(bridge, frames - size, frames);
+    const af = loudness(context.channels, context.gap[1], context.gap[1] + size);
+    if (br === null || af === null) return { channels: bridge, gainDb: 0, quiet: false };
+    first = last = br;
+    before = after = af;
+    a = b = br - af;
+  } else {
+    const size = Math.min(WINDOW, frames, context.gap[0]);
+    const br = loudness(bridge, 0, size);
+    const bf = loudness(context.channels, context.gap[0] - size, context.gap[0]);
+    if (br === null || bf === null) return { channels: bridge, gainDb: 0, quiet: false };
+    first = last = br;
+    before = after = bf;
+    a = b = br - bf;
+  }
 
   let gainDb = 0;
   if (Math.min(a, b) > 1) {
@@ -330,6 +376,25 @@ export async function readBridge(
     kind: resolvedKind,
     sampleRate: RATE,
   });
+  // Ensure one-sided intros rise smoothly from digital silence and outros decay cleanly to digital silence.
+  if (context.gap[0] === 0 && channels[0].length >= 720) {
+    const fadeIn = Math.min(Math.round(0.015 * RATE), channels[0].length >> 2);
+    for (let i = 0; i < fadeIn; i += 1) {
+      const g = 0.5 * (1 - Math.cos((Math.PI * i) / fadeIn));
+      channels[0][i] = clip(channels[0][i] * g);
+      channels[1][i] = clip(channels[1][i] * g);
+    }
+  }
+  if (context.gap[1] === context.channels[0].length && channels[0].length >= 2400) {
+    const barFrames = frames / Math.max(context.bars.gap, 1);
+    const fadeOut = Math.min(Math.max(Math.round(0.35 * barFrames), Math.round(0.05 * RATE)), channels[0].length >> 1);
+    const startIdx = channels[0].length - fadeOut;
+    for (let i = 0; i < fadeOut; i += 1) {
+      const g = 0.5 * (1 + Math.cos((Math.PI * (i + 1)) / fadeOut));
+      channels[0][startIdx + i] = clip(channels[0][startIdx + i] * g);
+      channels[1][startIdx + i] = clip(channels[1][startIdx + i] * g);
+    }
+  }
   return {
     quiet,
     offMs: offBeatMs(all, lines, beat),
@@ -344,13 +409,18 @@ export async function readBridge(
   };
 }
 
-/** What the musician listens to: up to two bars before, the transition, and two bars after, as in the published song. */
+/** What the musician listens to: up to two bars before (0 on an intro), the transition, and two bars after (0 on an outro), as in the published song. */
 export function bridgeAudition(context: BridgeContext, { channels }: SongBridge, bar: number): Uint8Array<ArrayBuffer> {
   const around = Math.round(2 * bar);
-  const head = context.channels.map((side) => side.subarray(context.gap[1], context.gap[1] + around)) as [Int16Array, Int16Array];
+  const afterAvail = context.channels[0].length - context.gap[1];
+  const head = afterAvail > 0
+    ? (context.channels.map((side) => side.subarray(context.gap[1], context.gap[1] + around)) as [Int16Array, Int16Array])
+    : ([new Int16Array(0), new Int16Array(0)] as [Int16Array, Int16Array]);
   const joined = withEdges(channels, head);
   return stereoWav(joined.map((side, c) => {
-    const before = context.channels[c].subarray(Math.max(0, context.gap[0] - around), context.gap[0]);
+    const before = context.gap[0] > 0
+      ? context.channels[c].subarray(Math.max(0, context.gap[0] - around), context.gap[0])
+      : new Int16Array(0);
     const out = new Int16Array(before.length + side.length);
     out.set(before);
     out.set(side, before.length);

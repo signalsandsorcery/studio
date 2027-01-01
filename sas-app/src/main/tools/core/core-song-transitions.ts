@@ -53,15 +53,28 @@ export const coreTransitionHost: TransitionHost = {
   song: async () => {
     const target = coreArrangementTarget();
     if (!target.ok) return { ok: false, error: target.error };
-    const { coreSongTimeline, renderCoreSongSound } = await import('./core-transport-handlers');
+    const { coreMinstrelSongTimeline, renderCoreSongSound } = await import('./core-transport-handlers');
     const t = target.target;
-    const timeline = await coreSongTimeline(t);
-    if (!timeline.ok) return { ok: false, error: timeline.error };
+    const plan = await coreMinstrelSongTimeline(t);
+    if (!plan.ok) return { ok: false, error: plan.error };
+    const { timeline, fullSceneMode, sceneGains } = plan.data;
     const read = await readCoreArrangement();
     // Silent in the Arranger: not in the song.
     const silent = new Set<string>(read.ok ? silentTracks(read.data.doc, read.data.catalog) : []);
-    const state = JSON.stringify([t.doc.project, timeline.data, [...silent]]);
-    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), state, sound: (cuts, say, signal, unsung, around) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung, around) } };
+    const state = JSON.stringify([t.doc.project, timeline, fullSceneMode, [...silent]]);
+    return {
+      ok: true,
+      data: {
+        ...coreTransitionSong(t, timeline, silent),
+        state,
+        sound: (cuts, say, signal, unsung, around) =>
+          renderCoreSongSound(t, timeline, [...cuts], say, signal, unsung, around, {
+            fullSceneMode,
+            silentTrackIds: silent,
+            sceneGains,
+          }),
+      },
+    };
   },
 };
 export const coreSongTransitions = new TransitionBook(coreTransitionHost);

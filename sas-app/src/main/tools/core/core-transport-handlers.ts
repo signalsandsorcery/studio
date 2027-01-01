@@ -49,6 +49,7 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
+import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, type CanonicalMinstrelTimeline } from '../../services/arranger/canonical-full-scenes';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import type { ExportAudioFacts } from '../../services/arranger/export-audio-facts';
@@ -656,6 +657,23 @@ const sceneNames = (t: CoreArrangementTarget): Map<string, string> => new Map(co
 /** The open arrangement's sections and tempo. */
 export const coreSongTimeline = (t: CoreArrangementTarget): ReturnType<CoreStempackSource['timeline']> => stempackSource.timeline(t);
 
+/**
+ * The canonical full-scene timeline for Minstrel transitions and `.sasplay` export/publish:
+ * when a project has linear arrangement fades/masks or repeated sections, each unique scene is represented once at its
+ * full canonical bar length so transitions and Minstrel playback hear ALL scene layers playing together.
+ */
+export async function coreMinstrelSongTimeline(
+  t: CoreArrangementTarget,
+): Promise<{ ok: true; data: CanonicalMinstrelTimeline<StempackTimelineInput & { title: string }> } | { ok: false; error: string }> {
+  const base = await coreSongTimeline(t);
+  if (!base.ok) return base;
+  const arr = await readCoreArrangement();
+  return {
+    ok: true,
+    data: resolveCanonicalMinstrelTimeline(t, base.data, arr.ok ? arr.data.doc : null),
+  };
+}
+
 /** Test seam: replace where the stem package reads the arrangement's timeline (null restores the core read). */
 export function _setCoreStempackSourceForTests(s: CoreStempackSource | null): void {
   stempackSource = s ?? defaultStempackSource;
@@ -928,6 +946,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           const songSeconds = songEnd.data / Math.max(1, s.data.sampleRate);
           // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
+          let minstrelPlan: CanonicalMinstrelTimeline<StempackTimelineInput & { title: string }> | null = null;
           let transitions: Awaited<ReturnType<typeof coreSongTransitions.bridges>> | null = null;
           let cuts: number[] = [];
           if (wantsPack || wantsSong || wantsAbleton) {
@@ -939,10 +958,12 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (wantsPack) stempackTimeline(tl.data);
               what = 'SASPLAY_FAILED';
               if (wantsSong) {
-                const now = coreTransitionSong(t, tl.data);
+                const arrRead = await readCoreArrangement();
+                minstrelPlan = resolveCanonicalMinstrelTimeline(t, tl.data, arrRead.ok ? arrRead.data.doc : null);
+                const now = coreTransitionSong(t, minstrelPlan.timeline);
                 transitions = await coreSongTransitions.bridges(now);
-                checkPlayerSong(tl.data, transitions.bridges);
-                cuts = songCuts(now.sections, transitions.inSong);
+                checkPlayerSong(minstrelPlan.timeline, transitions.bridges);
+                cuts = minstrelPlan.fullSceneMode ? [] : songCuts(now.sections, transitions.inSong);
               }
             } catch (err: unknown) {
               return { ok: false, error: `${what}: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
@@ -1289,19 +1310,58 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           if (wantsSong && packTimeline && names.mixPath && tool) {
             const audioTool = tool;
             run.phase = 'package';
+            let canonicalTempDir: string | null = null;
             try {
-              song = await writeInThread('writePlayerSongFile', {
-                file: path.join(folder, `${name}.sasplay`),
-                mixWav: names.mixPath,
-                ...(cuts.length ? { scenes: { files: outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }])), cuts } satisfies SceneMixes } : {}),
-                bridges: transitions?.bridges,
-                timeline: packTimeline,
-                sceneNames: sceneNames(t),
-                resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
-                master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
-                signal,
-                onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
-              });
+              const songTimeline = minstrelPlan?.timeline ?? packTimeline;
+              if (minstrelPlan?.fullSceneMode) {
+                canonicalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-canonical-export-'));
+                const silentRead = await readCoreArrangement();
+                const silentSet = new Set<string>(
+                  silentRead.ok ? (await import('@signalsandsorcery/arranger-contract')).silentTracks(silentRead.data.doc, silentRead.data.catalog) : [],
+                );
+                const fullScenes = await renderCanonicalFullSceneWavs(t, songTimeline, {
+                  folder: canonicalTempDir,
+                  silentTrackIds: silentSet,
+                  sceneGains: minstrelPlan.sceneGains,
+                  tail: true,
+                  signal,
+                  say: (what, pct) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, pct / 100), what),
+                });
+                const filePaths = fullScenes.files.map((f) => f.wav);
+                await cutRing(filePaths, filePaths, fullScenes.sampleRate, fullScenes.songSeconds, fullScenes.lengthSeconds);
+                const fullCuts = songTimeline.sections.slice(1).reduce<{ qn: number; frames: number[] }>(
+                  (acc, _sec, idx) => {
+                    const prev = songTimeline.sections[idx];
+                    const nextQn = acc.qn + prev.lengthBars * ((prev.meter.num * 4) / prev.meter.den);
+                    return { qn: nextQn, frames: [...acc.frames, Math.round((nextQn * 60 * 48_000) / songTimeline.bpm)] };
+                  },
+                  { qn: 0, frames: [] },
+                ).frames;
+                song = await writeInThread('writePlayerSongFile', {
+                  file: path.join(folder, `${name}.sasplay`),
+                  scenes: { files: fullScenes.files, cuts: fullCuts },
+                  bridges: transitions?.bridges,
+                  timeline: songTimeline,
+                  sceneNames: sceneNames(t),
+                  resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
+                  master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+                  signal,
+                  onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
+                });
+              } else {
+                song = await writeInThread('writePlayerSongFile', {
+                  file: path.join(folder, `${name}.sasplay`),
+                  mixWav: names.mixPath,
+                  ...(cuts.length ? { scenes: { files: outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }])), cuts } satisfies SceneMixes } : {}),
+                  bridges: transitions?.bridges,
+                  timeline: songTimeline,
+                  sceneNames: sceneNames(t),
+                  resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
+                  master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+                  signal,
+                  onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
+                });
+              }
               await dropScenes();
               if (transitions?.changed) warnings.push('The music around a transition has changed since it was made. Listen to it in the song file.');
               files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
@@ -1309,6 +1369,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               discard();
               if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
               return { ok: false, error: `SASPLAY_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            } finally {
+              if (canonicalTempDir) await clearAway([canonicalTempDir]);
             }
           }
           // The render, the package and the song are made with 32 bits; the stems are handed over with what was chosen.
@@ -1534,6 +1596,12 @@ interface SongMixWish {
   around?: ReadonlySet<string>;
   /** With what rings on after the last bar. */
   tail?: boolean;
+  /** When true, render each unique scene directly with all active scene layers playing (ignoring linear arrangement fades/masks). */
+  fullSceneMode?: boolean;
+  /** Globally silent track IDs from the arrangement, if any. */
+  silentTrackIds?: ReadonlySet<string>;
+  /** Scene gain offsets from the arrangement document, if any. */
+  sceneGains?: Readonly<Record<string, number>>;
   /** What the musician is told when an export renders already. */
   busy: string;
 }
@@ -1542,7 +1610,7 @@ interface SongMixWish {
  * The song mixed for its player, and `finish` with that: its files are gone afterwards. It takes the export's place, so the two
  * never render at once, and arrangement_export_cancel stops it as well. Throws in words.
  */
-async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), around, tail = false, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
+async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), around, tail = false, fullSceneMode = false, silentTrackIds, sceneGains, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error(busy);
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
@@ -1551,6 +1619,42 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
   try {
     const tool = await mastering.tool();
     if (!tool) throw Error('sas-audio-tool is not installed: restart S&S, then try again.');
+    if (fullSceneMode) {
+      folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-song-'));
+      run.phase = 'render';
+      const fullScenes = await renderCanonicalFullSceneWavs(t, timeline, {
+        folder,
+        unsung,
+        around,
+        silentTrackIds,
+        sceneGains,
+        tail,
+        signal: stop,
+        say,
+      });
+      if (tail) {
+        const filePaths = fullScenes.files.map((f) => f.wav);
+        await cutRing(filePaths, filePaths, fullScenes.sampleRate, fullScenes.songSeconds, fullScenes.lengthSeconds);
+      }
+      const fullCuts = timeline.sections.slice(1).reduce<{ qn: number; frames: number[] }>(
+        (acc, _sec, idx) => {
+          const prev = timeline.sections[idx];
+          const nextQn = acc.qn + prev.lengthBars * ((prev.meter.num * 4) / prev.meter.den);
+          return { qn: nextQn, frames: [...acc.frames, Math.round((nextQn * 60 * 48_000) / timeline.bpm)] };
+        },
+        { qn: 0, frames: [] },
+      ).frames;
+      run.phase = 'master';
+      return await finish({
+        file: path.join(folder, 'song'),
+        timeline,
+        scenes: { files: fullScenes.files, cuts: cuts.length ? cuts : fullCuts },
+        resample: (input, output, rate, sig) => mastering.resample(tool, input, output, rate, sig),
+        master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(tool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+        signal: stop,
+        onProgress: (share, what) => say(what, 60 + 35 * share),
+      });
+    }
     say('Rendering the layers', 0);
     const stems = await ensureCoreStems(t, (done, total) => say(`Rendering the layers (${done} of ${total})`, (20 * done) / Math.max(1, total)), defaultLock, stop);
     stop.throwIfAborted();
@@ -1606,13 +1710,58 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
 }
 
 /** The song as it is in its player's file, without writing one: what a transition is made from. */
-export const renderCoreSongSound = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], say: (message: string) => void, signal: AbortSignal, unsung?: ReadonlySet<string>, around?: ReadonlySet<string>): Promise<[Int16Array, Int16Array]> =>
-  withSongMix(t, { timeline, cuts, unsung, around, busy: 'An export is rendering. Make the transition when it has ended.' }, say, signal, (input) => writeInThread('songSound', input));
+export const renderCoreSongSound = (
+  t: CoreArrangementTarget,
+  timeline: StempackTimelineInput,
+  cuts: number[],
+  say: (message: string) => void,
+  signal: AbortSignal,
+  unsung?: ReadonlySet<string>,
+  around?: ReadonlySet<string>,
+  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: Readonly<Record<string, number>> },
+): Promise<[Int16Array, Int16Array]> =>
+  withSongMix(
+    t,
+    {
+      timeline,
+      cuts,
+      unsung,
+      around,
+      fullSceneMode: fullSceneOpts?.fullSceneMode,
+      silentTrackIds: fullSceneOpts?.silentTrackIds,
+      sceneGains: fullSceneOpts?.sceneGains,
+      busy: 'An export is rendering. Make the transition when it has ended.',
+    },
+    say,
+    signal,
+    (input) => writeInThread('songSound', input),
+  );
 
 /** The song's player file as bytes, the same one that an export writes. Nothing of it stays on this computer. */
-export const renderCoreSongFile = (t: CoreArrangementTarget, timeline: StempackTimelineInput, cuts: number[], bridges: SongBridges, say: SongSay, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> =>
-  withSongMix(t, { timeline, cuts, tail: true, busy: 'An export is rendering. Publish the song when it has ended.' }, say, signal, async (input) => {
-    const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, sceneNames: sceneNames(t) });
+export const renderCoreSongFile = (
+  t: CoreArrangementTarget,
+  timeline: StempackTimelineInput,
+  cuts: number[],
+  bridges: SongBridges,
+  say: SongSay,
+  signal: AbortSignal,
+  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: Readonly<Record<string, number>> },
+): Promise<Uint8Array<ArrayBuffer>> =>
+  withSongMix(
+    t,
+    {
+      timeline,
+      cuts,
+      tail: true,
+      fullSceneMode: fullSceneOpts?.fullSceneMode,
+      silentTrackIds: fullSceneOpts?.silentTrackIds,
+      sceneGains: fullSceneOpts?.sceneGains,
+      busy: 'An export is rendering. Publish the song when it has ended.',
+    },
+    say,
+    signal,
+    async (input) => {
+      const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, sceneNames: sceneNames(t) });
     return new Uint8Array(await fs.promises.readFile(file));
   });
 

@@ -1,6 +1,6 @@
 /** Every way from one scene of the song to another, and which kinds of transition suit the two. */
 import type { TransitionProposal } from '../types/song-transitions.types';
-import { bridgeBars, type SongPlace, type TransitionType } from './song-bridge';
+import { bridgeBars, SILENCE_SCENE_ID, type SongPlace, type TransitionType } from './song-bridge';
 import { wayKey } from './player-song';
 
 /** A scene as far as a transition into it or out of it is concerned. */
@@ -25,7 +25,16 @@ export interface TransitionScene {
 /** A section of the song, in frames at 48 kHz. */
 export interface TransitionSection { sceneId: string; start: number; end: number; bar: number; meter: string }
 
-export interface ScenePair { id: string; from: TransitionScene; to: TransitionScene; inSong: number; place: SongPlace & { meter: string }; blocked?: string; bars: number[] }
+export interface ScenePair {
+  id: string;
+  from: TransitionScene;
+  to: TransitionScene;
+  edge?: 'between' | 'intro' | 'outro';
+  inSong: number;
+  place: SongPlace & { meter: string };
+  blocked?: string;
+  bars: number[];
+}
 
 const drums = /drum|kick|snare|hi-?hat|clap|cymbal|perc|break-?beat/i;
 /** Is one of these tracks a drum? By its panel, its role or its name. */
@@ -76,6 +85,36 @@ export function proposeTransitions(from: TransitionScene, to: TransitionScene, b
 /** A breakdown needs a bar without the drums and one in which they come back. */
 export const fits = (type: TransitionType, bars: number): boolean => type !== 'breakdown' || bars > 1;
 
+const SILENCE_SCENE: TransitionScene = { id: SILENCE_SCENE_ID, name: 'Silence', layers: 0, drums: false, key: '', chords: [], content: 'SILENCE' };
+
+/** The kinds that suit an intro from silence into a scene (`Silence → Scene`), hands-off default first. */
+export function proposeIntroTransitions(to: TransitionScene, bars: readonly number[]): TransitionProposal[] {
+  const found: [TransitionType, string][] = [
+    ['inpaint', `Lyria 4 inpaints an organic musical intro in ${to.key} into ${to.name}.`],
+    ['riser', `Swell in from silence into the downbeat of ${to.name}.`],
+    ...(to.drums ? [['drum-fill', `A pickup drum fill counts into ${to.name}.`] as [TransitionType, string]] : []),
+    ['filter-sweep', `Open a filter sweep from silence into ${to.name}.`],
+  ];
+  return found.flatMap(([type, why]) => {
+    const usable = bars.filter((count) => fits(type, count));
+    return usable.length ? [{ type, why, bars: usable.includes(2) ? 2 : usable[0] }] : [];
+  });
+}
+
+/** The kinds that suit an outro from a scene into silence (`Scene → Silence`), hands-off default first. */
+export function proposeOutroTransitions(from: TransitionScene, bars: readonly number[]): TransitionProposal[] {
+  const found: [TransitionType, string][] = [
+    ['inpaint', `Lyria 4 resolves ${from.name} (${from.key}) and lets its tail ring out naturally into silence.`],
+    ['breakdown', `Drop the beat and decay ${from.name} smoothly into silence.`],
+    ['filter-sweep', `Sweep ${from.name} smoothly out into silence.`],
+  ];
+  return found.flatMap(([type, why]) => {
+    const usable = bars.filter((count) => fits(type, count));
+    const defaultBars = usable.includes(4) ? 4 : usable.includes(2) ? 2 : usable[0];
+    return usable.length ? [{ type, why, bars: defaultBars }] : [];
+  });
+}
+
 /** Each way from a scene of the song to another one: n scenes have n times n - 1. */
 export function scenePairs(sections: readonly TransitionSection[], scenes: readonly TransitionScene[], bpm: number): ScenePair[] {
   const used = scenes.filter(({ id }) => sections.some(({ sceneId }) => sceneId === id));
@@ -90,8 +129,68 @@ export function scenePairs(sections: readonly TransitionSection[], scenes: reado
         : first.end - first.start < first.bar - 1 || second.end - second.start < second.bar - 1 ? 'One of the two is shorter than a bar.'
           : bars.length ? undefined : 'The bars are too long here for a transition.';
     return {
-      id: wayKey(from.id, to.id), from, to, inSong: goes.length, blocked, bars: blocked ? [] : bars,
+      id: wayKey(from.id, to.id), from, to, edge: 'between', inSong: goes.length, blocked, bars: blocked ? [] : bars,
       place: { start: first.start, at: first.end, next: second.start, end: second.end, bar: first.bar, meter: first.meter },
     };
   }));
+}
+
+/** Intros (`Silence → Scene`) and outros (`Scene → Silence`) for every scene in the song (`2 × n` ways). */
+export function sceneEnds(sections: readonly TransitionSection[], scenes: readonly TransitionScene[], bpm: number): ScenePair[] {
+  const used = scenes.filter(({ id }) => sections.some(({ sceneId }) => sceneId === id));
+  const out: ScenePair[] = [];
+  for (const scene of used) {
+    const first = sections.find(({ sceneId }) => sceneId === scene.id)!;
+    const last = sections.filter(({ sceneId }) => sceneId === scene.id).slice(-1)[0]!;
+    const checkSide = (sec: TransitionSection): { bars: number[]; blocked?: string } => {
+      const bars = bridgeBars(sec.bar);
+      const blocked = !Number.isInteger(bpm) || bpm < 60 || bpm > 200
+        ? 'Transitions need a whole tempo from 60 to 200 BPM.'
+        : sec.end - sec.start < sec.bar - 1
+          ? 'This scene is shorter than a bar.'
+          : bars.length
+            ? undefined
+            : 'The bars are too long here for a transition.';
+      return { bars: blocked ? [] : bars, blocked };
+    };
+    const introCheck = checkSide(first);
+    out.push({
+      id: wayKey(SILENCE_SCENE_ID, scene.id),
+      from: SILENCE_SCENE,
+      to: scene,
+      edge: 'intro',
+      inSong: sections[0]?.sceneId === scene.id ? 1 : 0,
+      blocked: introCheck.blocked,
+      bars: introCheck.bars,
+      place: {
+        start: 0,
+        at: 0,
+        next: first.start,
+        end: first.end,
+        bar: first.bar,
+        meter: first.meter,
+        edge: { from: 'silence', to: 'scene' },
+      },
+    });
+    const outroCheck = checkSide(last);
+    out.push({
+      id: wayKey(scene.id, SILENCE_SCENE_ID),
+      from: scene,
+      to: SILENCE_SCENE,
+      edge: 'outro',
+      inSong: sections[sections.length - 1]?.sceneId === scene.id ? 1 : 0,
+      blocked: outroCheck.blocked,
+      bars: outroCheck.bars,
+      place: {
+        start: last.start,
+        at: last.end,
+        next: last.end,
+        end: last.end,
+        bar: last.bar,
+        meter: last.meter,
+        edge: { from: 'scene', to: 'silence' },
+      },
+    });
+  }
+  return out;
 }

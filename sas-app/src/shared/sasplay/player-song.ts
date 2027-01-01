@@ -7,7 +7,7 @@ import { crc32 } from '../utils/crc32';
 import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
 import { joinOver, peakOf } from './scene-join';
-import { sanitizeBridgeProvenance, sha256Hex, withEdges, type SongBridge } from './song-bridge';
+import { sanitizeBridgeProvenance, sha256Hex, SILENCE_SCENE_ID, withEdges, type SongBridge } from './song-bridge';
 
 const RATE = 48_000;
 /** Frames in one tick at 1 beat a minute. */
@@ -236,9 +236,21 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       const frames = joinFrames(from);
       const after = from + 1 === to || (from === scenes.length - 1 && to < 0);
       const at = from < 0 ? 0 : pieces[from].end;
-      const bridge = from >= 0 && to >= 0 ? between(bridges, pieces[from], pieces[to]) : undefined;
+      const toEnter = to >= 0 ? pieces[to].enter : undefined;
+      const fromLeave = from >= 0 ? pieces[from].leave : undefined;
+      const bridge = from >= 0 && to >= 0
+        ? between(bridges, pieces[from], pieces[to])
+        : from < 0 && toEnter !== undefined
+          ? bridges.get(wayKey(SILENCE_SCENE_ID, toEnter))
+          : to < 0 && fromLeave !== undefined
+            ? bridges.get(wayKey(fromLeave, SILENCE_SCENE_ID))
+            : undefined;
       let asset = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
-      const head = bridge && scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo | undefined;
+      const head = bridge
+        ? (to >= 0
+            ? (scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo)
+            : ([new Int16Array(0), new Int16Array(0)] as Stereo))
+        : undefined;
       if (bridge && head) {
         const key = [bridge.provenance.approvedBridgeSha256, ...await Promise.all(head.map((side) => sha256Hex(new Uint8Array(side.buffer as ArrayBuffer))))].join();
         asset = same.get(key) ?? asset;
@@ -257,7 +269,12 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   // A plain (non-large) archive must contain all 15 audio members (16 ZIP members with manifest.json).
   // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15 — mark those large.
   const expectedPlainSounds = FEWEST_SCENES * (FEWEST_SCENES + 2);
-  const total = joins.reduce((sum, { from, to, bridge }) => sum + (from + 1 === to && bridge ? bridge.channels[0].length : 0), 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  const hasGeneratedEnds = joins.some(({ from, to, bridge }) => Boolean(bridge && (from < 0 || to < 0)));
+  const total = joins.reduce((sum, { from, to, bridge }) => {
+    if (!bridge) return sum;
+    const inPass1 = (from >= 0 && from + 1 === to) || (from < 0 && to === 0) || (from === scenes.length - 1 && to < 0);
+    return sum + (inPass1 ? bridge.channels[0].length : 0);
+  }, 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
   const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds;
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
@@ -284,7 +301,14 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const place = { songId, occurrenceId: visit(stay.scene), assetId: clip(stay.scene), assetSha256: assets[clip(stay.scene)].sha256, localFrames: region };
   const manifest = {
     proposalVersion: 3, sampleRateHz: RATE, ticksPerQuarter: 960,
-    requiredFeatures: ['artist-stay-v1', 'edited-transitions-v1', 'one-sided-fades-v1', 'flac-members-v1', ...(large ? ['large-archive-v1'] : [])],
+    requiredFeatures: [
+      'artist-stay-v1',
+      'edited-transitions-v1',
+      'one-sided-fades-v1',
+      'flac-members-v1',
+      ...(hasGeneratedEnds ? ['generated-entrances-v1'] : []),
+      ...(large ? ['large-archive-v1'] : []),
+    ],
     song: {
       id: songId,
       scenes: Object.fromEntries(scenes.map(({ id, name, ticks }, index) => [id, { asset: clip(index), bpm: tempo, displayName: name, lengthTicks: ticks }])),

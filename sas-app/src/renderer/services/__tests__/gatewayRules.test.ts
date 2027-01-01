@@ -63,6 +63,34 @@ describe('a transition that Studio asks for', () => {
     // The bar before is as it was sent, but for its last sample: the hits come after the bar lines.
     expect(wav.subarray(44, 44 + 4000).equals(context.subarray(from * 4, from * 4 + 4000))).toBe(true);
   });
+
+  it('is taken by gateway-rules for both Silence-to-Scene intros and Scene-to-Silence outros with bookend chords', async () => {
+    const bar = (48_000 * 60 * 4) / 120;
+    const side = Int16Array.from({ length: 16 * bar }, (_, i) => 1 + (i % 999));
+    const introCtx = bridgeContext([side, side], { start: 0, at: 0, next: 0, end: 8 * bar, bar, edge: { from: 'silence', to: 'scene' } }, 2);
+    const introReq = await bridgeRequest(introCtx, {
+      type: 'inpaint',
+      bpm: 120,
+      meter: '4/4',
+      keys: { from: null, to: 'F minor' },
+      chords: [],
+      afterChords: ['Fm', 'Fm', 'Gb', 'Gb'],
+      edge: { from: 'silence', to: 'scene' },
+    });
+    expect(verdict(() => planTransition({ 'content-type': introReq.contentType, authorization: 'Bearer somebody' }, Buffer.from(introReq.body)))).toBe('taken');
+
+    const outroCtx = bridgeContext([side, side], { start: 0, at: 8 * bar, next: 8 * bar, end: 8 * bar, bar, edge: { from: 'scene', to: 'silence' } }, 4);
+    const outroReq = await bridgeRequest(outroCtx, {
+      type: 'inpaint',
+      bpm: 120,
+      meter: '4/4',
+      keys: { from: 'Ab major', to: null },
+      chords: [],
+      beforeChords: ['Ab', 'Ab', 'Eb', 'Fm'],
+      edge: { from: 'scene', to: 'silence' },
+    });
+    expect(verdict(() => planTransition({ 'content-type': outroReq.contentType, authorization: 'Bearer somebody' }, Buffer.from(outroReq.body)))).toBe('taken');
+  });
 });
 
 describe('a request that the service refuses is refused here', () => {

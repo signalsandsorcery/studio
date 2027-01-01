@@ -40,7 +40,8 @@ function service(answers: (number | undefined)[] = [], refusedWith: unknown = {}
     const wav = Buffer.from(body as Uint8Array);
     heard.push(readStereoWav(new Uint8Array(wav.subarray(wav.indexOf('RIFF'), wav.indexOf('\r\n--', wav.indexOf('RIFF'))))));
     used += 1;
-    const [first, last] = [wish.gapFrames[0] - BAR, wish.gapFrames[1] + BAR];
+    const totalFrames = readStereoWav(new Uint8Array(wav.subarray(wav.indexOf('RIFF'), wav.indexOf('\r\n--', wav.indexOf('RIFF')))))[0].length;
+    const [first, last] = [Math.max(0, wish.gapFrames[0] - BAR), Math.min(totalFrames, wish.gapFrames[1] + BAR)];
     const side = Int16Array.from({ length: last - first }, (_, i) => Math.round(5000 * Math.sin((i * used) / 40)));
     return { ok: true, status: 200, json: async () => ({
       audio_content: Buffer.from(stereoWav([side, side])).toString('base64'), clip_frames: [first, last], model: 'stand-in', prompt_used: wish.type,
@@ -553,4 +554,62 @@ describe('bookendChordsForPair', () => {
       afterChords: ['Ab', 'Ab', 'Ab', 'Ab'],
     });
   });
+});
+
+describe('Silence-to-Scene intros and Scene-to-Silence outros', () => {
+  it('lists 2N intro and outro ways separately from scene pairs, generates them, and packs generated-entrances-v1 into the .sasplay file', async () => {
+    const [kept, answers] = [disk(), service()];
+    const calls = book(kept, answers);
+    const listed = await calls.list();
+    if (!listed.ok) throw Error(listed.error);
+    expect(listed.data.pairs).toHaveLength(6);
+    expect(listed.data.ends?.map(({ id, edge, proposals }) => [id, edge, proposals[0]?.type, proposals[0]?.bars])).toEqual([
+      ['SILENCE>v', 'intro', 'inpaint', 2],
+      ['v>SILENCE', 'outro', 'inpaint', 4],
+      ['SILENCE>d', 'intro', 'inpaint', 2],
+      ['d>SILENCE', 'outro', 'inpaint', 4],
+      ['SILENCE>b', 'intro', 'inpaint', 2],
+      ['b>SILENCE', 'outro', 'inpaint', 4],
+    ]);
+
+    const made = await calls.make([{ pair: 'SILENCE>v' }, { pair: 'b>SILENCE' }]);
+    expect(made.ok).toBe(true);
+    expect(answers.asked).toHaveLength(2);
+    const introWish = answers.asked.find((w) => (w as unknown as { edge?: { from: string } }).edge?.from === 'silence') as unknown as {
+      type: string;
+      bars: { before: number; gap: number; after: number };
+      key: { from: string | null; to: string | null };
+      afterChords?: string[];
+      beforeChords?: string[];
+    };
+    const outroWish = answers.asked.find((w) => (w as unknown as { edge?: { to: string } }).edge?.to === 'silence') as unknown as typeof introWish;
+    expect(introWish).toMatchObject({ type: 'inpaint', bars: { before: 0, gap: 2, after: 2 }, key: { from: null, to: 'A minor' }, afterChords: ['Am', 'F'] });
+    expect(introWish.beforeChords).toBeUndefined();
+    expect(outroWish).toMatchObject({ type: 'inpaint', bars: { before: 2, gap: 4, after: 0 }, key: { from: 'A minor', to: null }, beforeChords: ['Am', 'F'] });
+    expect(outroWish.afterChords).toBeUndefined();
+
+    const { bridges } = await calls.bridges(song);
+    expect([...bridges.keys()].sort()).toEqual(['SILENCE>v', 'b>SILENCE']);
+
+    const { bytes } = await writePlayerSong({
+      channels: tone(6 * BAR + 5000),
+      frames: 6 * BAR,
+      bpm: 120,
+      bridges,
+      pieces: song.sections.map(({ sceneId, start, end, bar }, i) => ({
+        name: sceneId,
+        enter: sceneId,
+        leave: sceneId,
+        start,
+        end: i === 2 ? end + 5000 : end,
+        bar,
+        meter: { num: 4, den: 4 },
+      })),
+    });
+    const text = Buffer.from(bytes).toString('latin1');
+    expect(text).toContain('generated-entrances-v1');
+    expect(text).toContain('"silence-to-scene-1":{"codec":"flac","frames":192480');
+    expect(text).toContain('"scene-3-to-silence":{"codec":"flac","frames":384000');
+    for (const { provenance } of bridges.values()) expect(text).toContain(provenance.approvedBridgeSha256);
+  }, 60_000);
 });

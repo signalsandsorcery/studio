@@ -15,12 +15,14 @@ export interface TransitionOption {
   changed?: true;
 }
 
-/** The way from one scene to another. */
+/** The way from one scene to another, or between silence and a scene. */
 export interface TransitionPair {
-  /** The two scenes' ids. */
+  /** The two scenes' ids (or SILENCE>scene / scene>SILENCE for intros and outros). */
   id: string;
   from: string;
   to: string;
+  /** Whether this way sits between two scenes, opens a scene from silence, or resolves a scene into silence. */
+  edge?: 'between' | 'intro' | 'outro';
   /** How often the song goes this way. The other ways are for a listener who jumps. */
   inSong: number;
   /** Why no transition can be made here. */
@@ -38,6 +40,8 @@ export interface TransitionPairList {
   /** Which scenes these are of: another project's answer is not shown. */
   projectId: string;
   pairs: TransitionPair[];
+  /** Intros (Silence → Scene) and outros (Scene → Silence) for each scene in the song. */
+  ends?: TransitionPair[];
   /** Scenes of the project that the arrangement does not use. */
   notInSong: string[];
   /** How many more can be made today, when the service has said it. */

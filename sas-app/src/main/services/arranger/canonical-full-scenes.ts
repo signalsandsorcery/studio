@@ -1,0 +1,284 @@
+/**
+ * Canonical full-scene timeline & renderer for interactive Minstrel transitions and `.sasplay` export/publish.
+ *
+ * When a Desktop project carries a linear DAW arrangement (repeated scene instances, intro `fadeInBeats`, outro
+ * `fadeOutBeats`, or `play.mask` layer overrides), slicing the linear arrangement produces half-muted intro/outro
+ * fragments instead of full, loopable Minstrel scenes. This module detects linear arrangement shaping, builds a
+ * 1-section-per-unique-scene canonical timeline at each scene's full `lengthBars`, and renders each scene directly
+ * via `scene.renderOnly` (`normaliseByRMS: false, peakLimitEnabled: false, bitDepth: 32`) so ALL unmuted scene-level
+ * layers play together at full strength while preserving inter-scene `levelDb` dynamics.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import { buildWav } from '../../../shared/audio/loop-wav';
+import { isSinging } from '../../../shared/sasplay/scene-pairs';
+import { dbToLinear } from '../../../shared/utils/db-linear';
+import { isRetryableRenderRefusal } from '../../../audio-engine/render-sandbox-silenced';
+import { waitForQuietPeriod } from '../../../audio-engine/plugin-quiet-period';
+import { coreSceneCatalog } from '../core-arrangement-doc';
+import { coreTransportEngine, type CoreArrangementTarget } from '../core-arrangement-transport';
+import { coreScenes, type CoreScene } from '../core-document';
+import { exportIncludeList } from '../core-scene-export';
+import { TAIL_CAP_SECONDS } from './arrangement-export-plan';
+import type { StempackTimelineInput } from './stempack-export';
+import { CHUNK_FRAMES, WavReader } from './wav-stream';
+
+export interface CanonicalMinstrelTimeline<T extends StempackTimelineInput = StempackTimelineInput> {
+  timeline: T;
+  fullSceneMode: boolean;
+  sceneGains: Readonly<Record<string, number>>;
+}
+
+/**
+ * True when `arrDoc` applies linear arrangement shaping (per-variant layer masks/fades/splits, repeated scene sections,
+ * or non-canonical section bar lengths) rather than playing each unique scene once in full.
+ */
+export function hasLinearArrangementShaping(
+  t: CoreArrangementTarget,
+  baseTimeline: StempackTimelineInput,
+  arrDoc: ArrangementDoc | null,
+): boolean {
+  const played = baseTimeline.sections.filter((s) => s.lengthBars > 0 && Boolean(s.sceneId));
+  if (!played.length) return false;
+  const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
+  const uniqueIds = new Set(played.map((s) => s.sceneId));
+  if (played.length !== uniqueIds.size) return true;
+  if (Number(baseTimeline.pickupBars ?? 0) > 0) return true;
+  for (const sec of played) {
+    const scene = sec.sceneId ? scenesById.get(sec.sceneId) : undefined;
+    if (scene && sec.lengthBars !== scene.lengthBars) return true;
+  }
+  if (arrDoc?.variants && arrDoc?.instances) {
+    const usedVariantIds = new Set(Object.values(arrDoc.instances).map((inst) => inst.variantId));
+    for (const vid of usedVariantIds) {
+      const variant = arrDoc.variants[vid as keyof typeof arrDoc.variants] as { layers?: Record<string, unknown> } | undefined;
+      if (variant?.layers && Object.keys(variant.layers).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Build the canonical 1-section-per-unique-scene timeline when `arrDoc` has linear arrangement shaping; otherwise
+ * return `baseTimeline` untouched (`fullSceneMode: false`).
+ */
+export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput>(
+  t: CoreArrangementTarget,
+  baseTimeline: T,
+  arrDoc: ArrangementDoc | null,
+): CanonicalMinstrelTimeline<T> {
+  const sceneGains = (arrDoc?.sceneGains as Readonly<Record<string, number>> | undefined) ?? {};
+  if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc)) {
+    return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
+  }
+  const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
+  const catalogNames = new Map(coreSceneCatalog(t.doc.project).scenes.map((s) => [String(s.id), s.name]));
+  const seen = new Set<string>();
+  const uniqueScenes: CoreScene[] = [];
+  for (const sec of baseTimeline.sections) {
+    if (sec.lengthBars <= 0 || !sec.sceneId || seen.has(sec.sceneId)) continue;
+    const scene = scenesById.get(sec.sceneId);
+    if (!scene) continue;
+    seen.add(sec.sceneId);
+    uniqueScenes.push(scene);
+  }
+  if (!uniqueScenes.length) {
+    return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
+  }
+  const canonicalSections: StempackTimelineInput['sections'] = uniqueScenes.map((scene) => ({
+    instanceId: `canonical-${scene.id}`,
+    label: catalogNames.get(scene.id) ?? scene.name,
+    lengthBars: scene.lengthBars,
+    meter: { num: scene.meter.num, den: scene.meter.den },
+    sceneId: scene.id,
+  }));
+  return {
+    timeline: {
+      ...baseTimeline,
+      bpm: t.doc.project.tempo,
+      pickupBars: 0,
+      sections: canonicalSections,
+    },
+    fullSceneMode: true,
+    sceneGains,
+  };
+}
+
+export interface RenderCanonicalScenesOptions {
+  folder: string;
+  unsung?: ReadonlySet<string>;
+  around?: ReadonlySet<string>;
+  silentTrackIds?: ReadonlySet<string>;
+  sceneGains?: Readonly<Record<string, number>>;
+  tail: boolean;
+  signal: AbortSignal;
+  say(message: string, percent: number): void;
+}
+
+/**
+ * Render each canonical scene in `timeline` with ALL of its active scene-level tracks playing (ignoring linear
+ * Arranger variant fades/masks), and place each scene at its canonical offset in a full-timeline 32-bit float stereo WAV.
+ */
+export async function renderCanonicalFullSceneWavs(
+  t: CoreArrangementTarget,
+  timeline: StempackTimelineInput,
+  opts: RenderCanonicalScenesOptions,
+): Promise<{ files: { sceneId: string; wav: string }[]; sampleRate: number; songSeconds: number; lengthSeconds: number }> {
+  const engine = await coreTransportEngine();
+  const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
+  const catalogTracks = coreSceneCatalog(t.doc.project).tracks;
+  const allowanceSec = opts.tail ? TAIL_CAP_SECONDS : 1.0;
+
+  let qn = 0;
+  const placements = timeline.sections
+    .filter((s) => s.lengthBars > 0 && Boolean(s.sceneId))
+    .map((sec) => {
+      const barQn = (sec.meter.num * 4) / sec.meter.den;
+      const startSec = (qn * 60) / timeline.bpm;
+      qn += sec.lengthBars * barQn;
+      const endSec = (qn * 60) / timeline.bpm;
+      return { sceneId: sec.sceneId!, startSec, endSec };
+    });
+  const songSeconds = (qn * 60) / timeline.bpm;
+  const lengthSeconds = songSeconds + allowanceSec;
+
+  const activePlacements = opts.around
+    ? placements.filter(({ sceneId }) => opts.around!.has(sceneId))
+    : placements;
+
+  const rendered: { sceneId: string; cacheWav: string; startSec: number; gain: number }[] = [];
+  let sampleRate = 48_000;
+
+  for (let i = 0; i < activePlacements.length; i += 1) {
+    opts.signal.throwIfAborted();
+    const { sceneId, startSec } = activePlacements[i];
+    const scene = scenesById.get(sceneId);
+    if (!scene || scene.tracks.length === 0) continue;
+
+    const exclude = new Set<string>();
+    for (const tr of scene.tracks) {
+      if (opts.silentTrackIds?.has(tr.id)) exclude.add(tr.id);
+    }
+    if (opts.unsung?.has(sceneId)) {
+      for (const tr of catalogTracks) {
+        if (String(tr.homeSceneId) === sceneId && isSinging(tr)) exclude.add(String(tr.id));
+      }
+    }
+    let trackIds: string[] | undefined;
+    if (exclude.size > 0) {
+      const remaining = scene.tracks.filter((tr) => !exclude.has(tr.id));
+      if (!remaining.length) continue;
+      trackIds = await exportIncludeList(scene, exclude);
+    }
+
+    opts.say(`Rendering scene ${i + 1} of ${activePlacements.length} (${scene.name})`, (45 * i) / Math.max(1, activePlacements.length));
+
+    const renderOnce = async () =>
+      engine.sceneRenderOnly(scene.id, {
+        loopBars: scene.lengthBars,
+        bpm: timeline.bpm,
+        timeSigNumerator: scene.meter.num,
+        timeSigDenominator: scene.meter.den,
+        bitDepth: 32,
+        normaliseByRMS: false,
+        peakLimitEnabled: false,
+        restorePluginState: true,
+        initDelayMs: 500,
+        pumpMessageLoop: true,
+        messageLoopMs: 300,
+        endAllowanceSeconds: allowanceSec,
+        ...(trackIds ? { trackIds } : {}),
+      });
+
+    let reply = await renderOnce();
+    const d0 = (reply.data ?? {}) as { success?: boolean; outputPath?: string; errorCode?: string; retryable?: boolean; errorMessage?: string; error?: string };
+    const retryable = !reply.ok
+      ? false
+      : isRetryableRenderRefusal(d0 as never) || (d0.success === false && d0.errorCode === 'PLUGINS_NOT_READY' && d0.retryable === true);
+    if (retryable) {
+      opts.say(`Waiting for plug-ins in ${scene.name}…`, (45 * i) / Math.max(1, activePlacements.length));
+      await new Promise((res) => setTimeout(res, 1500));
+      await waitForQuietPeriod({ maxWaitMs: 30_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) });
+      opts.signal.throwIfAborted();
+      reply = await renderOnce();
+    }
+    const d = (reply.data ?? {}) as { success?: boolean; outputPath?: string; errorMessage?: string; error?: string };
+    if (!reply.ok || d.success === false || !d.outputPath) {
+      throw Error(`Render of scene '${scene.name}' failed: ${d.errorMessage || d.error || reply.error || 'the audio engine reported a failure'}`);
+    }
+    const probe = new WavReader(d.outputPath);
+    sampleRate = probe.info.sampleRate;
+    probe.close();
+    const gainDb = (scene.levelDb ?? 0) + (opts.sceneGains?.[sceneId] ?? 0);
+    rendered.push({ sceneId, cacheWav: d.outputPath, startSec, gain: dbToLinear(gainDb) });
+  }
+
+  if (!rendered.length) {
+    throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
+  }
+
+  const totalFrames = Math.max(1, Math.round(lengthSeconds * sampleRate));
+  const channels = 2;
+  const dataBytes = totalFrames * channels * 4;
+  const files: { sceneId: string; wav: string }[] = [];
+
+  for (let i = 0; i < rendered.length; i += 1) {
+    opts.signal.throwIfAborted();
+    const { sceneId, cacheWav, startSec, gain } = rendered[i];
+    const outPath = path.join(opts.folder, `canonical-scene-${i + 1}.wav`);
+    const reader = new WavReader(cacheWav);
+    const fd = fs.openSync(outPath, 'w');
+    try {
+      const head = Buffer.from(
+        buildWav(
+          {
+            audioFormat: 3,
+            channels,
+            sampleRate,
+            byteRate: sampleRate * channels * 4,
+            blockAlign: channels * 4,
+            bitsPerSample: 32,
+            fmtChunkSize: 16,
+            dataStart: 44,
+            dataSize: dataBytes,
+          },
+          new Uint8Array(0),
+        ),
+      );
+      head.writeUInt32LE(36 + dataBytes, 4);
+      head.writeUInt32LE(dataBytes, 40);
+      fs.writeSync(fd, head);
+
+      const startFrame = Math.max(0, Math.round(startSec * sampleRate));
+      const srcFrames = reader.info.frames;
+      const srcCh = reader.info.channels;
+
+      for (let pos = 0; pos < totalFrames; pos += CHUNK_FRAMES) {
+        const count = Math.min(CHUNK_FRAMES, totalFrames - pos);
+        const buf = new Float32Array(count * channels);
+        const overlapStart = Math.max(pos, startFrame);
+        const overlapEnd = Math.min(pos + count, startFrame + srcFrames);
+        if (overlapEnd > overlapStart) {
+          const srcOffset = overlapStart - startFrame;
+          const overlapLen = overlapEnd - overlapStart;
+          const raw = reader.read(srcOffset, overlapLen);
+          const dstOffset = (overlapStart - pos) * channels;
+          for (let f = 0; f < overlapLen; f += 1) {
+            const l = raw[f * srcCh] * gain;
+            const r = raw[f * srcCh + (srcCh > 1 ? 1 : 0)] * gain;
+            buf[dstOffset + f * 2] = l;
+            buf[dstOffset + f * 2 + 1] = r;
+          }
+        }
+        fs.writeSync(fd, new Uint8Array(buf.buffer));
+      }
+    } finally {
+      fs.closeSync(fd);
+      reader.close();
+    }
+    files.push({ sceneId, wav: outPath });
+  }
+
+  return { files, sampleRate, songSeconds, lengthSeconds };
+}

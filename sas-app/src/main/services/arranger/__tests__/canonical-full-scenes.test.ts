@@ -1,0 +1,224 @@
+/**
+ * @jest-environment node
+ *
+ * Canonical full-scene timeline & renderer for interactive Minstrel transitions and `.sasplay` export/publish.
+ * Verifies that linear DAW arrangements (e.g. intro fadeInBeats, play.mask layer overrides, outro fadeOutBeats,
+ * or repeated scene sections) collapse to 1 canonical full-length section per unique scene and render all active
+ * scene-level tracks together via `scene.renderOnly` (`normaliseByRMS: false, peakLimitEnabled: false, bitDepth: 32`),
+ * while simple 1-per-scene un-overridden arrangements remain untouched (`fullSceneMode: false`).
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import { stemSignal, writeFloatWavSync } from './stempack-fixtures';
+import { WavReader } from '../wav-stream';
+import {
+  hasLinearArrangementShaping,
+  renderCanonicalFullSceneWavs,
+  resolveCanonicalMinstrelTimeline,
+} from '../canonical-full-scenes';
+import { _setCoreTransportEngineForTests } from '../../core-arrangement-transport';
+import { coreScenes } from '../../core-document';
+import { activeCoreDocument } from '../../core-document-runtime';
+import { FakeCore, installFakeCore, uninstallFakeCore } from '../../__tests__/fixtures/core-s4-fake-core';
+import { FakeCoreTransport } from '../../__tests__/fixtures/core-s522-fake-transport';
+
+describe('canonical-full-scenes', () => {
+  let tmpDir: string;
+  let fake: FakeCoreTransport;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'canonical-scenes-'));
+    installFakeCore(new FakeCore());
+    const doc = activeCoreDocument()!;
+    (doc.doc.project as { tempo: number }).tempo = 120;
+    for (const { scene } of coreScenes(doc.doc.project)) {
+      Object.assign(scene, { meter: { num: 4, den: 4 } });
+    }
+    fake = new FakeCoreTransport(() => activeCoreDocument()?.doc ?? null);
+    _setCoreTransportEngineForTests(fake);
+  });
+
+  afterEach(() => {
+    _setCoreTransportEngineForTests(null);
+    uninstallFakeCore();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    jest.restoreAllMocks();
+  });
+
+  it('keeps simple 1-per-scene un-overridden arrangements in standard mode (fullSceneMode: false)', () => {
+    const target = activeCoreDocument()!;
+    const scenes = coreScenes(target.doc.project).map((s) => s.scene);
+    const baseTimeline = {
+      title: 'Simple Song',
+      bpm: 120,
+      pickupBars: 0,
+      sections: scenes.map((sc, i) => ({
+        instanceId: `inst-${i}`,
+        label: sc.name,
+        lengthBars: sc.lengthBars,
+        meter: sc.meter,
+        sceneId: sc.id,
+      })),
+    };
+    const plainDoc = {
+      instances: Object.fromEntries(scenes.map((sc, i) => [`inst-${i}`, { variantId: `var-${i}` }])),
+      variants: Object.fromEntries(scenes.map((sc, i) => [`var-${i}`, { sceneId: sc.id, layers: {} }])),
+      sceneGains: {},
+    } as unknown as ArrangementDoc;
+
+    expect(hasLinearArrangementShaping(target as never, baseTimeline, plainDoc)).toBe(false);
+    const resolved = resolveCanonicalMinstrelTimeline(target as never, baseTimeline, plainDoc);
+    expect(resolved.fullSceneMode).toBe(false);
+    expect(resolved.timeline).toBe(baseTimeline);
+  });
+
+  it('collapses a 7-section linear arrangement with intro fadeInBeats and play.mask overrides to 1 full canonical section per unique scene', async () => {
+    const target = activeCoreDocument()!;
+    const scenes = coreScenes(target.doc.project).map((s) => s.scene);
+    expect(scenes.length).toBeGreaterThanOrEqual(3);
+    const [sFMinor, s140Bass, sAbMajor] = scenes;
+    Object.assign(sFMinor, { name: 'F minor', lengthBars: 4, levelDb: 0 });
+    Object.assign(s140Bass, { name: '140 bass', lengthBars: 2, levelDb: -3 });
+    Object.assign(sAbMajor, { name: 'Ab major', lengthBars: 4, levelDb: 0, tracks: [{ ...sFMinor.tracks[0], id: 'ab-track-1' }] });
+
+    // Mirror signal-to-wub: Section 0 is F minor intro (fadeInBeats: 24, play.mask: '0000...'), followed by repeated sections and an Ab major fade-out outro.
+    const linearSections = [
+      { instanceId: 'sec-0-intro', label: 'F minor', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sFMinor.id },
+      { instanceId: 'sec-1', label: '140 bass', lengthBars: 2, meter: { num: 4, den: 4 }, sceneId: s140Bass.id },
+      { instanceId: 'sec-2', label: 'F minor', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sFMinor.id },
+      { instanceId: 'sec-3', label: 'Ab major', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sAbMajor.id },
+      { instanceId: 'sec-4', label: '140 bass', lengthBars: 2, meter: { num: 4, den: 4 }, sceneId: s140Bass.id },
+      { instanceId: 'sec-5', label: 'F minor', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sFMinor.id },
+      { instanceId: 'sec-6-outro', label: 'Ab major', lengthBars: 4, meter: { num: 4, den: 4 }, sceneId: sAbMajor.id },
+    ];
+    const linearTimeline = {
+      title: 'signal-to-wub',
+      bpm: 120,
+      pickupBars: 2,
+      sections: linearSections,
+    };
+    const linearDoc = {
+      instances: {
+        'sec-0-intro': { variantId: 'v-intro' },
+        'sec-1': { variantId: 'v-140' },
+        'sec-2': { variantId: 'v-fm-full' },
+        'sec-3': { variantId: 'v-ab-full' },
+        'sec-4': { variantId: 'v-140' },
+        'sec-5': { variantId: 'v-fm-full' },
+        'sec-6-outro': { variantId: 'v-outro' },
+      },
+      variants: {
+        'v-intro': {
+          sceneId: sFMinor.id,
+          layers: {
+            'layer-1': { fadeInBeats: 24, play: { mask: '0000001111111111' } },
+          },
+        },
+        'v-140': { sceneId: s140Bass.id, layers: {} },
+        'v-fm-full': { sceneId: sFMinor.id, layers: {} },
+        'v-ab-full': { sceneId: sAbMajor.id, layers: {} },
+        'v-outro': {
+          sceneId: sAbMajor.id,
+          layers: {
+            'layer-2': { fadeOutBeats: 31, play: { mask: '1111111111110000' } },
+          },
+        },
+      },
+      sceneGains: { [sAbMajor.id]: -6 },
+    } as unknown as ArrangementDoc;
+
+    expect(hasLinearArrangementShaping(target as never, linearTimeline, linearDoc)).toBe(true);
+    const resolved = resolveCanonicalMinstrelTimeline(target as never, linearTimeline, linearDoc);
+    expect(resolved.fullSceneMode).toBe(true);
+    expect(resolved.timeline.pickupBars).toBe(0);
+    expect(resolved.timeline.sections.map((s) => ({ sceneId: s.sceneId, lengthBars: s.lengthBars }))).toEqual([
+      { sceneId: sFMinor.id, lengthBars: 4 },
+      { sceneId: s140Bass.id, lengthBars: 2 },
+      { sceneId: sAbMajor.id, lengthBars: 4 },
+    ]);
+
+    // Also detects shaping when there are only 3 unique sections (no repeats), if Section 0 has a variant layer override!
+    const nonRepeatedWithIntroFade = {
+      ...linearTimeline,
+      pickupBars: 0,
+      sections: [linearSections[0], linearSections[1], linearSections[3]],
+    };
+    const nonRepeatedDoc = {
+      instances: {
+        'sec-0-intro': { variantId: 'v-intro' },
+        'sec-1': { variantId: 'v-140' },
+        'sec-3': { variantId: 'v-ab-full' },
+      },
+      variants: linearDoc.variants,
+    } as unknown as ArrangementDoc;
+    expect(hasLinearArrangementShaping(target as never, nonRepeatedWithIntroFade, nonRepeatedDoc)).toBe(true);
+
+    // Mock sceneRenderOnly to produce full-amplitude audio from bar 1 frame 0 (no intro fade-in!)
+    const barFrames = 96_000; // 120 BPM, 4/4 @ 48 kHz = 2.0 s/bar
+    jest.spyOn(fake, 'sceneRenderOnly').mockImplementation(async (sceneId, options) => {
+      const cacheWav = path.join(tmpDir, `raw-${sceneId}.wav`);
+      const frames = Math.round(((options?.loopBars ?? 4) * 2 + (options?.endAllowanceSeconds ?? 1)) * 48_000);
+      const idx = scenes.findIndex((s) => s.id === sceneId);
+      const buf = Float32Array.from({ length: frames * 2 }, (_, i) => stemSignal(idx, i >> 1, i % 2, 0.5));
+      writeFloatWavSync(cacheWav, buf, 2, 48_000);
+      return { ok: true, data: { success: true, outputPath: cacheWav } };
+    });
+
+    const outDir = path.join(tmpDir, 'placed');
+    fs.mkdirSync(outDir);
+    const rendered = await renderCanonicalFullSceneWavs(target as never, resolved.timeline, {
+      folder: outDir,
+      sceneGains: resolved.sceneGains,
+      tail: false,
+      signal: new AbortController().signal,
+      say: () => undefined,
+    });
+
+    expect(fake.sceneRenderOnly).toHaveBeenCalledTimes(3);
+    expect(fake.sceneRenderOnly).toHaveBeenNthCalledWith(
+      1,
+      sFMinor.id,
+      expect.objectContaining({
+        loopBars: 4,
+        bpm: 120,
+        bitDepth: 32,
+        normaliseByRMS: false,
+        peakLimitEnabled: false,
+        restorePluginState: true,
+      }),
+    );
+    expect(rendered.files.map((f) => f.sceneId)).toEqual([sFMinor.id, s140Bass.id, sAbMajor.id]);
+
+    // Verify F minor starts at full strength on bar 1 (frame 0..4000) instead of being silent/faded-in,
+    // and 140 bass starts right at bar 4 (4 * barFrames) scaled by -3 dB!
+    const r0 = new WavReader(rendered.files[0].wav);
+    const r1 = new WavReader(rendered.files[1].wav);
+    const r2 = new WavReader(rendered.files[2].wav);
+    try {
+      const fMinorBar1 = r0.read(0, 2000);
+      const maxBar1 = fMinorBar1.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      expect(maxBar1).toBeGreaterThan(0.45);
+
+      const bassBeforeStart = r1.read(0, 2000);
+      expect(bassBeforeStart.every((v) => v === 0)).toBe(true);
+      const bassAtStart = r1.read(4 * barFrames, 2000);
+      const maxBass = bassAtStart.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      // 0.5 * 10^(-3/20) ~= 0.354
+      expect(maxBass).toBeGreaterThan(0.32);
+      expect(maxBass).toBeLessThan(0.39);
+
+      // Ab major starts at bar 6 (4 + 2 bars) scaled by sceneGain -6 dB: 0.5 * 10^(-6/20) ~= 0.251
+      const abAtStart = r2.read(6 * barFrames, 2000);
+      const maxAb = abAtStart.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      expect(maxAb).toBeGreaterThan(0.22);
+      expect(maxAb).toBeLessThan(0.28);
+    } finally {
+      r0.close();
+      r1.close();
+      r2.close();
+    }
+  });
+});

@@ -358,4 +358,52 @@ describe('the Transitions tab', () => {
     await click(within(row('B to A')).getAllByTestId('transition-regenerate')[1]);
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown' }]);
   });
+
+  it('renders a separate collapsible hands-off Intros & Outros section with 1-click Generate all intros & outros', async () => {
+    list = {
+      ...list,
+      ends: [
+        pair('SILENCE>a', {
+          from: 'Silence',
+          to: 'A',
+          inSong: 1,
+          edge: 'intro',
+          proposals: [{ type: 'inpaint', bars: 2, why: 'Composes a natural 2-bar opening into A.' }],
+        }),
+        pair('a>SILENCE', {
+          from: 'A',
+          to: 'Silence',
+          inSong: 1,
+          edge: 'outro',
+          proposals: [{ type: 'inpaint', bars: 4, why: 'Composes a natural 4-bar resolution out of A into silence.' }],
+        }),
+      ],
+    };
+    await open();
+
+    const endsSection = screen.getByTestId('transitions-ends-section');
+    // Collapsed by default so scene-to-scene transitions stay front and center
+    expect(within(endsSection).queryAllByTestId('transition-end-pair')).toHaveLength(0);
+    // Hands-off 1-click generate button works directly from the collapsed header
+    const genEndsBtn = within(endsSection).getByTestId('transitions-generate-ends');
+    expect(genEndsBtn.textContent).toBe('Generate all intros & outros (2)…');
+    await click(genEndsBtn);
+    expect(within(endsSection).getByTestId('transitions-ends-ask').textContent).toContain('Make 2');
+    expect(api.make).not.toHaveBeenCalled();
+    await click(within(endsSection).getByTestId('transitions-ends-make-yes'));
+    expect(api.make).toHaveBeenLastCalledWith([
+      { pair: 'SILENCE>a', type: 'inpaint', bars: 2 },
+      { pair: 'a>SILENCE', type: 'inpaint', bars: 4 },
+    ]);
+    await act(async () => finish());
+
+    // Expand to fine-tune individual intro & outro options
+    await click(within(endsSection).getByTestId('transitions-ends-toggle'));
+    expect(within(endsSection).getAllByTestId('transition-end-pair').map((el) => el.dataset.way)).toEqual([
+      'Silence to A',
+      'A to Silence',
+    ]);
+    expect(endsSection.textContent).toContain('Inpaint intro (suits)');
+    expect(endsSection.textContent).toContain('Inpaint outro (suits)');
+  });
 });
