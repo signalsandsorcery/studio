@@ -317,7 +317,14 @@ test.describe('Android Chrome (Pixel 7) Web Lab regressions @mobile @web', () =>
     expect(capturedTransitions).toHaveLength(1);
     expect(capturedTransitions[0].silentGap).toBe(true);
     expect(capturedTransitions[0].contextLen).toBeGreaterThan(100_000);
-    expect(capturedTransitions[0].request.chords).toEqual(['Abmaj7', 'C']);
+    // Inpaint is asked for, with what is heard on both sides of the gap: the last bars of Dark Hiphop, and Slow Funk, which has no chords.
+    const { type, chords, beforeChords, afterChords, bars } = capturedTransitions[0].request;
+    expect({ type, chords, beforeChords, afterChords }).toEqual({
+      type: 'inpaint',
+      chords: [],
+      beforeChords: Array.from({ length: bars.before }, () => 'Cm7'),
+      afterChords: Array.from({ length: bars.after }, () => 'C'),
+    });
 
     // Return to Compose via `← Compose` and verify 3-column floating footer stays collision-free & centered at 360x800 too
     await page.getByTestId('transitions-back-compose').tap();

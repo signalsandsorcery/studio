@@ -251,25 +251,28 @@ export async function assertMobileBounds(
   opts: { maxWidth?: number } = {},
 ): Promise<void> {
   const maxWidth = opts.maxWidth ?? 390;
-  const metrics = await page.evaluate((limit: number) => {
-    const doc = document.documentElement;
-    const clippedButtons: string[] = [];
-    for (const btn of Array.from(document.querySelectorAll('button'))) {
-      const rect = btn.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) continue;
-      if (rect.right > limit + 1 || rect.left < -1) {
-        clippedButtons.push(`${(btn.textContent || '').trim()}@${Math.round(rect.left)}..${Math.round(rect.right)}`);
+  // A note that slides in from the side is outside for a moment. What stays outside fails.
+  await expect(async () => {
+    const metrics = await page.evaluate((limit: number) => {
+      const doc = document.documentElement;
+      const clippedButtons: string[] = [];
+      for (const btn of Array.from(document.querySelectorAll('button'))) {
+        const rect = btn.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.right > limit + 1 || rect.left < -1) {
+          clippedButtons.push(`${(btn.textContent || '').trim()}@${Math.round(rect.left)}..${Math.round(rect.right)}`);
+        }
       }
-    }
-    return {
-      scrollWidth: doc.scrollWidth,
-      clientWidth: doc.clientWidth,
-      clippedButtons,
-    };
-  }, maxWidth);
+      return {
+        scrollWidth: doc.scrollWidth,
+        clientWidth: doc.clientWidth,
+        clippedButtons,
+      };
+    }, maxWidth);
 
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(maxWidth);
-  expect(metrics.clippedButtons).toEqual([]);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(maxWidth);
+    expect(metrics.clippedButtons).toEqual([]);
+  }).toPass({ timeout: 5_000 });
 }
 
 type SongCalls = Window & { electronAPI: { arrangement: {
