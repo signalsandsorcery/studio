@@ -4,7 +4,14 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { TrackExternalFxSection } from '../../../../../sas-plugin-sdk/src/components/TrackExternalFxSection';
 import { TrackDrawer } from '../../../../../sas-plugin-sdk/src/components/TrackDrawer';
 import { useTrackExternalFx } from '../../../../../sas-plugin-sdk/src/hooks/useTrackExternalFx';
+import { usePanelBus } from '../../../../../sas-plugin-sdk/src/hooks/usePanelBus';
 import type { PluginHost } from '../../../../../sas-plugin-sdk/src/types/plugin-sdk.types';
+
+interface Listed {
+  availableFx: unknown[];
+  fxLoading: boolean;
+  setPickerOpen: (open: boolean) => void;
+}
 
 describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px fit', () => {
   it('renders clean empty state in TrackExternalFxSection with mobile-safe classes when no VSTs exist', async () => {
@@ -58,6 +65,48 @@ describe('TrackExternalFxSection & TrackDrawer browser-mode empty state & 390px 
     act(() => result.current.setPickerOpen(false));
     act(() => result.current.setPickerOpen(true));
     await waitFor(() => expect(result.current.availableFx).toHaveLength(1));
+  });
+
+  const found = { pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' };
+  const useTrackList = (host: PluginHost): Listed => useTrackExternalFx(host, 'trk-1');
+  const useBusList = (host: PluginHost): Listed => {
+    const bus = usePanelBus(host, 'scene-1');
+    return { ...bus, setPickerOpen: bus.setFxPickerOpen };
+  };
+  it.each([['a track', useTrackList], ['a panel bus', useBusList]])('the open list of %s fills by itself when the first scan is done, and is not asked for after', async (_of, useList) => {
+    jest.useFakeTimers();
+    try {
+      const looking = Object.assign(new Error('Studio is still looking for plug-ins.'), { code: 'ENGINE_ERROR', details: { retryable: true } });
+      const getAvailableFx = jest.fn<() => Promise<unknown[]>>().mockRejectedValueOnce(looking).mockRejectedValueOnce(looking).mockResolvedValue([found]);
+      const host = { getTrackExternalFx: async () => [], getPanelBusState: async () => null, getAvailableFx } as unknown as PluginHost;
+      const { result } = renderHook(() => useList(host));
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      await act(async () => { result.current.setPickerOpen(true); });
+      expect(result.current).toMatchObject({ availableFx: [], fxLoading: true });
+      await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+      expect(result.current).toMatchObject({ availableFx: [found], fxLoading: false });
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+      expect(getAvailableFx).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the open list shows an effect that Undo brought back, and no longer listens when it is closed', async () => {
+    const effects: unknown[] = [];
+    const listeners = new Set<() => void>();
+    const host = {
+      getTrackExternalFx: jest.fn(async () => [...effects]),
+      getAvailableFx: async () => [],
+      onAfterAgentMutation: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    } as unknown as PluginHost;
+    const { result, unmount } = renderHook(() => useTrackExternalFx(host, 'trk-1'));
+    await waitFor(() => expect(result.current.fx).toEqual([]));
+    effects.push({ index: 0, pluginId: 'comp-id', name: 'GlueComp', enabled: true });
+    act(() => listeners.forEach((listener) => listener()));
+    await waitFor(() => expect(result.current.fx).toEqual(effects));
+    unmount();
+    expect(listeners.size).toBe(0);
   });
 
   it('renders TrackDrawer Synth tab with mobile-safe search input and 2-col mobile grid', () => {

@@ -112,6 +112,11 @@ Real touches at 412x915 and 360x800. After each step nothing is wider than the s
 | Rename the song | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
 | All four kinds of transition, and Listen | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
 | Publish, update the Glyphs, take down | `phone-journey.spec.ts` | on 360 by 800 the song gets a name |
+| A sound hidden from shuffle, and Reset | `phone-journey.spec.ts` | on 360 by 800 a hidden sound |
+| The eight other effects of a panel: each is added and opened | `phone-journey.spec.ts` | on 360 by 800 a hidden sound |
+| The level of a scene, pulled from beside its thin fader | `phone-journey.spec.ts` | on 360 by 800 a hidden sound |
+| Anchor Mix, measured again afterwards | `phone-journey.spec.ts` | on 360 by 800 a hidden sound |
+| `.sasplay` out and in | `phone-journey.spec.ts` | on 360 by 800 a hidden sound |
 | Play in the middle; the master meter moves | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
 | A waiting scene, bar by bar; freeze, then play | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
 | A transition after Save As | `android-mobile-lab-regressions.spec.ts` | dead-centered Play button |
@@ -125,4 +130,4 @@ Real touches at 412x915 and 360x800. After each step nothing is wider than the s
 - Real sign-in, the live gateway and the real music site are not reached from here.
 - Firefox and WebKit were not run for `desktop-window.spec.ts`.
 - These specs test partly or only values they make themselves, so nothing above relies on them: `fx-chain-tools`, `fx-rack-edit`, `fx-error-recovery`, `error-recovery`, `sample-track-params`, `composite-producer-loop`.
-- On a phone: `.sasplay` out and in, hiding sounds, the scene's level, Anchor Mix and the other effects have no test by touch. No test here runs on a real phone.
+- On a phone: Freeze all has no button. The effects other than the delay are opened, but their knobs are not turned by touch. No test here runs on a real phone.

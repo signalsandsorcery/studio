@@ -1,4 +1,5 @@
 /** A song made on a phone, with a finger: real touches on a page that is a phone's, not a narrow window under a mouse. */
+import { readFile } from 'node:fs/promises';
 import { devices, type Locator, type Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { project, SYNTH } from '../flows/studio-page';
@@ -17,6 +18,15 @@ const stage = async (page: Page, name: 'scenes' | 'chords' | 'drums' | 'synths')
   await tab.tap();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await fits(page);
+};
+/** A list glides to the scene that was chosen: a finger on it meanwhile lands on something else. */
+const still = async (card: Locator): Promise<void> => {
+  let last: number | undefined;
+  await expect.poll(async () => {
+    const before = last;
+    last = (await card.boundingBox())?.y;
+    return last !== undefined && last === before;
+  }, { intervals: [300], timeout: 10_000 }).toBe(true);
 };
 const describeScene = async (page: Page): Promise<void> => {
   await stage(page, 'chords');
@@ -167,18 +177,21 @@ test('phone-journey: on 360 by 800 the song gets a name and a second scene, all 
     await stage(page, 'scenes');
     const scenes = page.getByTestId('vertical-scene-nav-scene');
     await page.getByTestId('vertical-scene-nav-duplicate-btn').first().tap();
-    await expect(scenes).toHaveCount(2);
+    await expect(scenes).toHaveCount(2, { timeout: 20_000 });
+    await expect(scenes.last(), 'the copy is chosen').toHaveAttribute('data-active', 'true', { timeout: 20_000 });
     await page.getByTestId('vertical-scene-nav-add-btn').tap();
-    await expect(page.getByTestId('mobile-stage-count-scenes')).toHaveText('3');
-    await expect(page.getByTestId('contract-description-input'), 'a new scene asks for its description').toBeInViewport();
+    await expect(page.getByTestId('mobile-stage-count-scenes')).toHaveText('3', { timeout: 20_000 });
+    await expect(page.getByTestId('contract-description-input'), 'a new scene asks for its description').toBeInViewport({ timeout: 20_000 });
     await stage(page, 'scenes');
+    await still(scenes.last());
     await scenes.last().getByTestId(/delete-btn/).tap();
     await page.getByTestId('scene-delete-confirm-confirm').tap();
-    await expect(scenes).toHaveCount(2);
-    if ((await scenes.last().getAttribute('data-active')) !== 'true') {
-      await scenes.last().locator('span', { hasText: /bars/ }).first().tap();
-      await expect(scenes.last()).toHaveAttribute('data-active', 'true');
-    }
+    await expect(scenes).toHaveCount(2, { timeout: 20_000 });
+    await expect(scenes.first(), 'the first scene is chosen for the one that is gone').toHaveAttribute('data-active', 'true', { timeout: 20_000 });
+    await still(scenes.last());
+    await scenes.last().locator('span', { hasText: /bars/ }).first().tap();
+    await expect(scenes.last()).toHaveAttribute('data-active', 'true', { timeout: 20_000 });
+    await still(scenes.last());
     const name = scenes.last().getByPlaceholder('Scene Name');
     await name.tap();
     await name.fill('The Return');
@@ -297,6 +310,103 @@ test('phone-journey: on 360 by 800 an effect, a deleted part, Undo, the Glyph, A
     await expect.poll(async () => (await project(page)).id, { timeout: 20_000 }).toBe(first);
     await stage(page, 'synths');
     await expect(parts).toHaveCount(1, { timeout: 20_000 });
+    await errors.assertClean();
+  } finally {
+    await context.close();
+  }
+});
+
+test('phone-journey: on 360 by 800 a hidden sound, every effect of the rack, the level of a scene, Anchor Mix and the song as a file work with a finger @web @mobile', async ({ browser, webLabUrl }) => {
+  test.setTimeout(240_000);
+  const viewport = { width: 360, height: 800 };
+  const context = await browser.newContext({ ...PIXEL, viewport, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  try {
+    await signedIn(page);
+    await cloudProjects(page);
+    await model(page);
+    const errors = await launchStudio(page, { url: webLabUrl, viewport, e2eTestMode: true });
+    await describeScene(page);
+    await addPart(page, 'drums', 'a kick');
+    const synth = await addPart(page, 'synths', 'a low line');
+    const written = await pitches(page);
+
+    await synth.getByTestId('sdk-plugin-button').tap();
+    await synth.getByTestId('sdk-drawer-tab-history').tap();
+    await synth.getByTestId('sdk-drawer-similar-button').tap();
+    await expect(synth.getByTestId('sdk-history-entry')).toHaveCount(2, { timeout: 10_000 });
+    await synth.getByTestId('sdk-history-hide-preset').last().tap();
+    await expect(synth.getByTestId('sdk-hidden-presets-bar')).toContainText('1 preset hidden from shuffle');
+    await synth.getByTestId('sdk-reset-hidden-presets').tap();
+    await expect(synth.getByTestId('sdk-hidden-presets-bar')).toHaveCount(0);
+    await synth.getByTestId('sdk-plugin-button').tap();
+    await synth.getByTestId('sdk-mobile-done-button').tap();
+
+    // The delay is in the journey before this one.
+    const bus = page.getByTestId('accordion-section-synths').getByTestId('panel-master-strip');
+    await bus.getByTestId('bus-mobile-toggle').tap();
+    await bus.getByTestId('bus-fx-add-button').tap();
+    const rack = ['chorus', 'filter', 'drive', 'tremolo', 'equalizer', 'compressor-2', 'limiter-2', 'reverb-2'];
+    for (const [at, effect] of rack.entries()) {
+      await bus.getByTestId(`bus-fx-pick-web-${effect}`).tap();
+      await bus.getByTestId(`bus-fx-edit-${at}`).tap();
+      const editor = page.getByTestId('web-fx-editor');
+      await expect(editor, effect).toBeVisible();
+      await fits(page);
+      await editor.getByRole('button', { name: 'Close' }).tap();
+      await expect(editor).toHaveCount(0);
+    }
+
+    // The fader of a scene is thin to look at. Chrome gives it a touch from a little above or below, and the words over it keep theirs.
+    await stage(page, 'scenes');
+    const fader = page.getByTestId('vertical-scene-nav-level-fader').first();
+    const level = page.getByTestId('vertical-scene-nav-level-value').first();
+    await expect(level).toHaveText('0 dB');
+    const finger = await page.context().newCDPSession(page);
+    for (const [beside, from, to] of [[-11, 0.7, 0.5], [7, 0.5, 0.4]]) {
+      const before = await level.textContent();
+      const { x, y, width, height } = (await fader.boundingBox())!;
+      const at = (share: number): { x: number; y: number }[] => [{ x: x + width * share, y: y + height / 2 + beside! }];
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from!) });
+      for (let step = 1; step <= 6; step++) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from! + (to! - from!) * step / 6) });
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(level, `pulled ${beside} px beside its middle`).not.toHaveText(before!);
+    }
+    const quieter = (await level.textContent())!;
+    await page.getByTestId('vertical-scene-nav-scene').first().locator('span', { hasText: /bars/ }).first().tap();
+    await expect(level, 'a tap on the words of the scene leaves its level').toHaveText(quieter);
+    expect(parseFloat(quieter.replace('−', '-')), 'two numbers before the point').toBeLessThan(-10);
+    expect((await level.boundingBox())!.height, 'on one line').toBeLessThan(20);
+
+    await page.getByTestId('vertical-scene-nav-anchor-mix-btn').tap();
+    const anchor = page.getByTestId('anchor-mix-modal');
+    await expect(anchor.getByTestId('anchor-mix-modal-preview-row')).toHaveCount(2, { timeout: 20_000 });
+    await anchor.getByTestId('anchor-mix-modal-target-option-12').tap();
+    await expect(anchor.getByTestId('anchor-mix-modal-target-option-12')).toHaveAttribute('aria-pressed', 'true');
+    await fits(page);
+    await anchor.getByTestId('anchor-mix-modal-apply-btn').tap();
+    await expect(anchor).toHaveCount(0);
+    await page.getByTestId('vertical-scene-nav-anchor-mix-btn').tap();
+    await expect(anchor.getByTestId('anchor-mix-modal-summary'), 'measured again').toContainText(/peaks at -1(1\.[5-9]|2\.[0-5]) dB/, { timeout: 20_000 });
+    await anchor.getByTestId('anchor-mix-modal-cancel-btn').tap();
+    await expect(anchor).toHaveCount(0);
+
+    // The song as a file, out of this project and into a new one.
+    const first = (await project(page)).id;
+    const menu = page.getByTitle('Project options', { exact: true });
+    await menu.tap();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-menu-export-sasplay').tap()]);
+    expect(file.suggestedFilename()).toMatch(/\.sasplay$/);
+    const buffer = await readFile(await file.path());
+    await menu.tap();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('project-menu-import-sasplay').tap()]);
+    await chooser.setFiles({ name: 'from-my-phone.sasplay', mimeType: 'application/zip', buffer });
+    await expect.poll(async () => (await project(page)).id, { timeout: 20_000 }).not.toBe(first);
+    await stage(page, 'scenes');
+    await expect(level, 'the level came with the file').toHaveText(quieter, { timeout: 20_000 });
+    await stage(page, 'synths');
+    await expect(page.getByTestId('accordion-section-synths').getByTestId('sdk-track-row-wrapper')).toHaveCount(1, { timeout: 20_000 });
+    expect(await pitches(page)).toEqual(written);
     await errors.assertClean();
   } finally {
     await context.close();

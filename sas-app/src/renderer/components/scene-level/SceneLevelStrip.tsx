@@ -102,7 +102,7 @@ export const SceneLevelStrip: React.FC<SceneLevelStripProps> = ({
           />
         </div>
       )}
-      <span className="w-12 shrink-0 text-right text-[10px] tabular-nums text-sas-muted" data-testid={`${testId}-value`}>
+      <span className="w-14 shrink-0 whitespace-nowrap text-right text-[10px] tabular-nums text-sas-muted" data-testid={`${testId}-value`}>
         {formatSceneLevel(levelDb)}
       </span>
       {legacyDb !== 0 && (

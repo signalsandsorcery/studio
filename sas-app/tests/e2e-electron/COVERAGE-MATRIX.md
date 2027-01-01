@@ -71,7 +71,8 @@ The tests press the real controls of the app, with its real engine on an output 
 | What | Test file | Test | Runs on |
 | --- | --- | --- | --- |
 | All panels open, each with something in it | `all-panels.spec.ts` | the first ones are there at once | all |
-| Synths, Bass, Arp, Ensemble, Pads, Drums, Instruments, Text2Voice: add, describe, create, dice, volume, pan, mute, solo, copy, MIDI files, delete | `panels-by-hand.spec.ts` | from an empty panel to a part | all |
+| Synths, Bass, Arp, Ensemble, Pads, Drums, Instruments: add, describe, create, dice, volume, pan, mute, solo, copy, MIDI files, delete | `panels-by-hand.spec.ts` | from an empty panel to a part | all |
+| Text2Voice: the same | `panels-by-hand.spec.ts` | from an empty panel to a part | macOS, Windows |
 | Drum fills: made, lit in their turn, made anew, added, deleted | `song-by-hand.spec.ts` | Drum fills: three are made | all |
 | Import from another scene and from another panel; one Undo each | `song-by-hand.spec.ts` | parts are imported into it | all |
 | Loops | `audio-panels-by-hand.spec.ts` | Loops: from the disk and from the library | all |
