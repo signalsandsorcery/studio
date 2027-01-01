@@ -50,6 +50,7 @@ module.exports = async function (context) {
     const linux = require('./stage-linux-payload');
     linux.assertDescendsFrom(projectDir, linux.loadPayload().selection.studioCommit);
     linux.assertLinuxStage({ appRoot: projectDir });
+    require('./release-folders').assertReleaseFolders({ root: path.join(projectDir, 'resources') });
     assertPresets(projectDir);
     return;
   }

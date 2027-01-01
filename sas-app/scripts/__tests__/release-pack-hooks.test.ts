@@ -29,6 +29,7 @@ jest.mock('../stage-windows-payload', () => ({
 }));
 
 jest.mock('../simulacrum-stage', () => ({ assertSimulacrumStage: jest.fn() }));
+jest.mock('../release-folders', () => ({ assertReleaseFolders: jest.fn() }));
 
 type Hook = (context: Record<string, unknown>) => Promise<void>;
 interface Mocked { [name: string]: jest.Mock }
@@ -51,6 +52,9 @@ const win = require('../stage-windows-payload') as Mocked;
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const simulacrum = require('../simulacrum-stage') as Mocked;
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const folders = require('../release-folders') as Mocked;
 
 const ARCH = { x64: 1, arm64: 3 };
 const linuxBuild = (productName: string): Record<string, unknown> => ({ electronPlatformName: 'linux', packager: { appInfo: { productName } } });
@@ -95,6 +99,7 @@ describe('the pack hooks dispatch on the platform', () => {
     await beforePack(linuxBuild('signals-and-sorcery'));
     expect(linux.assertDescendsFrom).toHaveBeenCalledWith(expect.any(String), 'c'.repeat(40));
     expect(linux.assertLinuxStage).toHaveBeenCalledTimes(1);
+    expect(folders.assertReleaseFolders).toHaveBeenCalledWith({ root: path.resolve(__dirname, '../../resources') });
     expect(contract.assertReleaseResources).not.toHaveBeenCalled();
     expect(stems.assertDarwinStemModelStage).not.toHaveBeenCalled();
   });
@@ -133,6 +138,7 @@ describe('the pack hooks dispatch on the platform', () => {
       }
       await afterPack(context);
       expect(linux.assertLinuxStage).toHaveBeenCalledWith({ resources });
+      expect(folders.assertReleaseFolders).toHaveBeenCalledWith({ root: resources });
       expect(simulacrum.assertSimulacrumStage).toHaveBeenCalledWith({ resources });
       expect(signing.signNativeResources).not.toHaveBeenCalled();
 

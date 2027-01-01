@@ -462,7 +462,7 @@ describe('S-563: the noisy kinds are rate-limited', () => {
       if (s?.toast) told.push(s.toast.title);
     }
     expect(told).toEqual(['Some audio not kept ready']);
-    expect(issues.find((i) => i.key === 'mlockRefused')?.banner.message).toMatch(/^macOS refused the memory to keep 2 audio files ready/);
+    expect(issues.find((i) => i.key === 'mlockRefused')?.banner.message).toMatch(/^The operating system refused the memory to keep 2 audio files ready/);
   });
 
   it('a silent file is one issue per file: the same notice again is not told again', () => {
