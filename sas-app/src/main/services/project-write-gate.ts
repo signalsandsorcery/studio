@@ -106,6 +106,7 @@ const CORE_SESSION_TOOL_IPC_CHANNELS: readonly string[] = [
   'arrangement:transitions:choose', // select_transition
   'arrangement:transitions:remove', // remove_transition_option
   'arrangement:publish:takeDown', // take_down_song (the list of published songs is kept beside the projects)
+  'arrangement:publish:updateGlyphs', // update_song_glyphs (only the music site changes)
 ];
 
 /**

@@ -225,6 +225,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'list_published_songs',
   'publish_song',
   'take_down_song',
+  'update_song_glyphs',
   // S-636 (D-499): the arrangement edit tools on the core's arrangement (one handler body, core-shared-route.ts), the
   // scene level (the core's scene strip) and the cloud draft feedback / remix (the gateway only)
   'arrangement_get',
@@ -495,6 +496,7 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
   'remove_transition_option',
   'list_published_songs',
   'take_down_song',
+  'update_song_glyphs',
   'audio_test_tone',
   'audio_list_devices',
   'audio_get_current_device',

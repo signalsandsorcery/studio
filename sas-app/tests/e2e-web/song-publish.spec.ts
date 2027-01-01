@@ -39,7 +39,11 @@ async function site(page: Page, refuse?: { status: number; error: string }) {
       seen.songs.push(await songSent(route));
       return route.fulfill({ status: 201, json: { id: ID, state: 'checking' } });
     }
-    if (request.method() === 'PATCH') seen.changes.push(request.postDataJSON());
+    if (request.method() === 'PATCH') {
+      const change = request.postDataJSON() as { sceneGlyphs?: object[] };
+      seen.changes.push(change);
+      return route.fulfill({ json: { id: ID, ...(change.sceneGlyphs && { scenes: change.sceneGlyphs.map((glyph) => ({ glyph })) }) } });
+    }
     if (request.method() === 'DELETE') { seen.takenDown += 1; return route.fulfill({ status: 204 }); }
     if (request.method() !== 'GET') return route.fulfill({ json: {} });
     seen.asked += 1;
@@ -169,6 +173,14 @@ test('song-publish: the song goes to the music site for people with the link, an
   await showTransitions(page);
   await publishButton(page).click();
   await expect(page.getByTestId('publish-songs')).toContainText('Night Drive');
+
+  // The song gets the Glyphs of its scenes as they are now. It is not sent again.
+  await page.getByTestId('publish-update-glyphs').click();
+  await expect(page.getByTestId('publish-glyphs-state')).toContainText('“Night Drive” shows the Glyphs of this project now.');
+  expect(seen.changes).toHaveLength(1);
+  await expectGlyphs(page, encodeURIComponent(JSON.stringify((seen.changes[0] as { sceneGlyphs: object[] }).sceneGlyphs)));
+  expect(seen.songs).toHaveLength(1);
+
   await page.getByTestId('publish-take-down').click();
   expect(seen.takenDown).toBe(0);
   await page.getByTestId('publish-take-down-yes').click();

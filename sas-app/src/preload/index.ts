@@ -152,6 +152,7 @@ const songPublish: SongPublishBridge = {
   stop: () => ipcRenderer.invoke('arrangement:publish:stop'),
   state: (id) => ipcRenderer.invoke('arrangement:publish:state', id),
   takeDown: (id) => ipcRenderer.invoke('arrangement:publish:takeDown', id),
+  updateGlyphs: (id, reset) => ipcRenderer.invoke('arrangement:publish:updateGlyphs', id, reset),
   onProgress: (callback) => heard('arrangement:publish-progress', callback),
 };
 

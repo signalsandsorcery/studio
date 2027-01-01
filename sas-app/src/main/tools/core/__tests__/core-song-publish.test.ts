@@ -21,6 +21,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readSong } from '../../../../../tests/e2e-electron/player-file';
+import { glyphsLost } from '../../../../../tests/e2e-web/helpers/gateway-rules';
 import { MOST_SONG_BYTES } from '../../../../shared/types/song-publish.types';
 import type { OperationResult } from '../../../../shared/types/tool-registry.types';
 import { coreScenes } from '../../../services/core-document';
@@ -72,7 +73,14 @@ beforeEach(() => {
     const song = site.get(id);
     if (!song) return Response.json({}, { status: 404 });
     if (init.method === 'DELETE') site.delete(id);
-    if (init.method === 'PATCH') Object.assign(song, JSON.parse(init.body as string));
+    if (init.method === 'PATCH') {
+      const { sceneGlyphs, ...values } = JSON.parse(init.body as string) as { sceneGlyphs?: unknown[] | null };
+      Object.assign(song, values);
+      if (sceneGlyphs !== undefined) {
+        song.glyphs = sceneGlyphs && encodeURIComponent(JSON.stringify(sceneGlyphs));
+        return Response.json({ id, scenes: (sceneGlyphs ?? [{}]).map((glyph) => (sceneGlyphs ? { glyph } : {})) });
+      }
+    }
     return Response.json({});
   }) as typeof fetch;
 });
@@ -306,6 +314,22 @@ describe('by command', () => {
     expect(site.size).toBe(1);
     expect(await H.take_down_song({ id })).toMatchObject({ success: true, changes: { removed: id } });
     expect([site.size, (await H.list_published_songs({})).changes]).toEqual([0, expect.objectContaining({ songs: [] })]);
+  });
+
+  it('shows a published song with the Glyphs of its scenes as they are now, and gives them back to the site', async () => {
+    await ended(await H.publish_song({ title: 'Night Drive' }));
+    const [[id, song]] = [...site];
+    const { bytes, glyphs } = song;
+    expect(glyphsLost(glyphs ?? undefined)).toEqual([]);
+    song.glyphs = null;
+    asked = [];
+    expect(await H.update_song_glyphs({ id })).toMatchObject({ success: true, message: expect.stringMatching(/Its sound and its link stay/), changes: { id, reset: false } });
+    expect(song).toEqual({ bytes, title: 'Night Drive', visibility: 'unlisted', glyphs });
+    expect(asked.map(({ method, path }) => `${method} ${path}`)).toEqual([`PATCH /v1/songs/${id}`]);
+    expect(await H.update_song_glyphs({ id, reset: true })).toMatchObject({ success: true, changes: { reset: true } });
+    expect(song.glyphs).toBeNull();
+    expect(await H.update_song_glyphs({})).toMatchObject({ success: false, error: 'validation_failed' });
+    expect(await H.update_song_glyphs({ id: 'abcdefghij012345' })).toMatchObject({ success: false, error: 'song_not_found' });
   });
 
   it('asks after four songs at a time, keeps their order, and does not call one gone that could not be asked', async () => {

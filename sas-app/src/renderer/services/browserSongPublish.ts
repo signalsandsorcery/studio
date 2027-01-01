@@ -160,6 +160,7 @@ export class BrowserSongPublish extends SongPublisher {
             return { seconds: (song.frames + frames) / RATE, transitions: count };
           },
           make: (progress, signal) => this.make(planned(), catalog, progress, signal),
+          glyphs: async () => buildPublishedSceneGlyphs(planned()),
         } };
       },
     });

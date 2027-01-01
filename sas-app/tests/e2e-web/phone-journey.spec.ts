@@ -152,6 +152,10 @@ test('phone-journey: on 360 by 800 the song gets a name and a second scene, all 
     await page.route(/\/v1\/lyria\/transitions$/, async (route) => { asked.push((await makeTransition(route)).request.type); });
     await page.route(/\/v1\/songs/, async (route) => {
       if (route.request().method() === 'DELETE') { takenDown += 1; return route.fulfill({ status: 204 }); }
+      if (route.request().method() === 'PATCH') {
+        const { sceneGlyphs } = route.request().postDataJSON() as { sceneGlyphs: object[] };
+        return route.fulfill({ json: { id: ID, scenes: sceneGlyphs.map((glyph) => ({ glyph })) } });
+      }
       if (route.request().method() !== 'POST') return route.fulfill({ json: { id: ID } });
       songs.push((await songSent(route)).headers['x-song-title']!);
       return route.fulfill({ status: 201, json: { id: ID, state: 'checking' } });
@@ -208,6 +212,9 @@ test('phone-journey: on 360 by 800 the song gets a name and a second scene, all 
     await page.getByTestId('publish-start').tap();
     await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
     expect(songs).toEqual(['Night Bus']);
+    await page.getByTestId('publish-update-glyphs').tap();
+    await expect(page.getByTestId('publish-glyphs-state')).toContainText('shows the Glyphs of this project now');
+    await fits(page);
     await page.getByTestId('publish-take-down').tap();
     await page.getByTestId('publish-take-down-yes').tap();
     await expect.poll(() => takenDown).toBe(1);

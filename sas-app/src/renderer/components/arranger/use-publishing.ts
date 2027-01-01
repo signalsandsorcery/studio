@@ -2,8 +2,8 @@
 import { useMemo } from 'react';
 import type { SongPublishBridge, SongPublishing } from '../../../shared/types/song-publish.types';
 
-export const overBridge = ({ context, state, takeDown, start, stop, onProgress }: SongPublishBridge): SongPublishing => ({
-  context, state, takeDown,
+export const overBridge = ({ context, state, takeDown, updateGlyphs, start, stop, onProgress }: SongPublishBridge): SongPublishing => ({
+  context, state, takeDown, updateGlyphs,
   publish: async (request, progress, signal) => {
     const cancel = (): void => void stop();
     const quiet = onProgress(({ percent, message }) => progress(percent, message));
