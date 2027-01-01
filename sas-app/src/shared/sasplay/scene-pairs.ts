@@ -53,7 +53,15 @@ const fullness = ({ layers, drums: beat }: TransitionScene): number => layers + 
 /** The kinds that suit the way from one scene to the next, the best one first. */
 export function proposeTransitions(from: TransitionScene, to: TransitionScene, bars: readonly number[]): TransitionProposal[] {
   const step = fullness(to) - fullness(from);
-  const found: [TransitionType, string][] = [];
+  const sameKey = from.key.trim().toLowerCase() === to.key.trim().toLowerCase();
+  const found: [TransitionType, string][] = [
+    [
+      'inpaint',
+      sameKey
+        ? `Lyria 4 inpaints an organic bridge in ${from.key} from ${from.name} into ${to.name}.`
+        : `Lyria 4 inpaints a harmonic bridge from ${from.name} (${from.key}) into ${to.name} (${to.key}).`,
+    ],
+  ];
   if (step > 0) found.push(['riser', `${to.name} is fuller than ${from.name}: the tension rises into it.`]);
   if (step < 0 && from.drums) found.push(['breakdown', `${to.name} is emptier than ${from.name}: the drums drop out before it.`]);
   if (to.drums) found.push(['drum-fill', from.drums ? 'Both scenes have drums: a fill leads from one beat to the next.' : `The drums begin with ${to.name}: a fill brings them in.`]);

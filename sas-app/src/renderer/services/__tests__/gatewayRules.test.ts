@@ -6,7 +6,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import { bridgeBars, bridgeContext, bridgeRequest, TRANSITION_TYPES } from '../../../shared/sasplay/song-bridge';
-import { bridgeChordsForPair } from '../../../shared/sasplay/transition-book';
+import { bookendChordsForPair } from '../../../shared/sasplay/transition-book';
 import { barLine, checkSongRequest, glyphsLost, planTransition, Refused, type TransitionRequest } from '../../../../tests/e2e-web/helpers/gateway-rules';
 import { transition } from '../../../../tests/e2e-web/helpers/pretended-services';
 
@@ -16,15 +16,25 @@ const verdict = (check: () => unknown): string => {
 };
 
 /** What Studio sends for two scenes of eight bars. */
-async function asked(bpm: number, meter: string, gapBars: number, type: (typeof TRANSITION_TYPES)[number] = 'drum-fill') {
+async function asked(bpm: number, meter: string, gapBars: number, type: (typeof TRANSITION_TYPES)[number] = 'inpaint') {
   const [beats, unit] = meter.split('/').map(Number);
   const bar = (48_000 * 60 * 4 * beats!) / unit! / bpm;
   const at = (bars: number): number => Math.round(bars * bar);
   const side = Int16Array.from({ length: at(19) }, (_, i) => 1 + (i % 999));
   const from = { key: 'F# minor', chords: ['F#:min', 'D:maj7', 'A/C#', 'E:7(b9)'] }, to = { key: 'Bb major', chords: ['Bb:maj', 'G:min7'] };
   // The first scene does not begin with the song, so its bars are rounded from elsewhere than the context's.
-  const context = bridgeContext([side, side], { start: at(3), at: at(11), next: at(11), end: at(19), bar }, gapBars);
-  const { contentType, body } = await bridgeRequest(context, { type, bpm, meter, keys: { from: from.key, to: to.key }, chords: bridgeChordsForPair(from, to, gapBars) });
+  const place = { start: at(3), at: at(11), next: at(11), end: at(19), bar };
+  const context = bridgeContext([side, side], place, gapBars);
+  const { beforeChords, afterChords } = bookendChordsForPair(from, to, context.bars, place);
+  const { contentType, body } = await bridgeRequest(context, {
+    type,
+    bpm,
+    meter,
+    keys: { from: from.key, to: to.key },
+    chords: [],
+    beforeChords,
+    afterChords,
+  });
   return { headers: { 'content-type': contentType, authorization: 'Bearer somebody' }, body: Buffer.from(body) };
 }
 

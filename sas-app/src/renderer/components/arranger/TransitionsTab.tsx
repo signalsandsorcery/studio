@@ -12,7 +12,7 @@ import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionWi
 import { plainError } from '../../../shared/plain-error';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
-const KINDS: Record<TransitionType, string> = { 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
+const KINDS: Record<TransitionType, string> = { inpaint: 'Inpaint', 'drum-fill': 'Drum fill', riser: 'Riser', 'filter-sweep': 'Filter sweep', breakdown: 'Breakdown' };
 const BUTTON = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
 const BUTTON_ACTIVE = 'min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] border border-sas-accent text-sas-accent bg-sas-accent/10 hover:border-sas-accent disabled:opacity-40 whitespace-nowrap touch-manipulation';
 /** One is being made: it cannot be pressed, and is not dimmed, as its spinner is what to look at. */
@@ -21,7 +21,7 @@ const SELECT = 'min-h-[36px] sm:min-h-0 px-1 py-1 text-base sm:text-[11px] bg-sa
 const bars = (count: number): string => `${count} ${count === 1 ? 'bar' : 'bars'}`;
 /** The kind and the length that its row shows: what was picked, or what suits the two scenes best. */
 function shownWish({ proposals, bars: possible }: TransitionPair, picked: { type?: TransitionType; bars?: number } = {}): { type: TransitionType; usable: number[]; length: number | undefined } {
-  const type = picked.type ?? proposals[0]?.type ?? 'drum-fill';
+  const type = picked.type ?? proposals[0]?.type ?? 'inpaint';
   const usable = possible.filter((count) => type !== 'breakdown' || count > 1);
   const wished = picked.bars ?? proposals.find((one) => one.type === type)?.bars ?? 2;
   return { type, usable, length: usable.includes(wished) ? wished : usable[0] };

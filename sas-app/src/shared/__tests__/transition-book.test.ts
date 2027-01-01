@@ -8,7 +8,7 @@ import { runTransitionCall } from '../../main/tools/lib/song-transition-calls';
 import { isSinging, proposeTransitions, scenePairs, singingOf, type TransitionScene } from '../sasplay/scene-pairs';
 import { readStereoWav, stereoWav } from '../sasplay/song-bridge';
 import { writePlayerSong } from '../sasplay/player-song';
-import { bridgeChordsForPair, TransitionBook, TransitionHeld, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
+import { bookendChordsForPair, bridgeChordsForPair, TransitionBook, TransitionHeld, transitionRefusal, type TransitionSong } from '../sasplay/transition-book';
 import type { TransitionPair } from '../types/song-transitions.types';
 
 const RATE = 48_000;
@@ -102,11 +102,11 @@ describe('the ways between the scenes', () => {
   });
 
   it.each<[string, TransitionScene, TransitionScene, string[]]>([
-    ['into a fuller scene with drums', VERSE, DROP, ['riser', 'drum-fill', 'filter-sweep']],
-    ['out of the drums', DROP, BREAK, ['breakdown', 'filter-sweep']],
-    ['between two that are alike, with drums', DROP, { ...DROP, id: 'x' }, ['drum-fill', 'filter-sweep']],
-    ['between two that are alike, without', VERSE, { ...VERSE, id: 'x' }, ['filter-sweep', 'riser']],
-    ['into an emptier one, without drums', VERSE, OUTRO, ['filter-sweep']],
+    ['into a fuller scene with drums', VERSE, DROP, ['inpaint', 'riser', 'drum-fill', 'filter-sweep']],
+    ['out of the drums', DROP, BREAK, ['inpaint', 'breakdown', 'filter-sweep']],
+    ['between two that are alike, with drums', DROP, { ...DROP, id: 'x' }, ['inpaint', 'drum-fill', 'filter-sweep']],
+    ['between two that are alike, without', VERSE, { ...VERSE, id: 'x' }, ['inpaint', 'filter-sweep', 'riser']],
+    ['into an emptier one, without drums', VERSE, OUTRO, ['inpaint', 'filter-sweep']],
   ])('are proposed by what the two scenes are: %s', (_, from, to, kinds) => {
     const proposals = proposeTransitions(from, to, [1, 2, 4]);
     expect(proposals.map(({ type }) => type)).toEqual(kinds);
@@ -138,9 +138,13 @@ describe('by command', () => {
     expect(answers.request).not.toHaveBeenCalled();
     const made = await run('generate_transition_options', { missing: true, count: 6 });
     expect(made).toMatchObject({ success: true, changes: { missing: 0, left: 24 } });
-    // Asked for side by side: in which order they arrive is not fixed.
-    expect(answers.asked.map(({ type }) => type).sort()).toEqual(['breakdown', 'breakdown', 'filter-sweep', 'riser', 'riser', 'riser']);
-    for (const wish of answers.asked) expect(wish).toMatchObject({ bars: { before: 2, gap: 2, after: 2 }, chords: ['Am', 'F'] });
+    // Asked for side by side: in which order they arrive is not fixed. Every pair now defaults to Inpaint + surrounding harmonic bookends.
+    expect(answers.asked.map(({ type }) => type)).toEqual(['inpaint', 'inpaint', 'inpaint', 'inpaint', 'inpaint', 'inpaint']);
+    for (const wish of answers.asked) {
+      expect(wish).toMatchObject({ bars: { before: 2, gap: 2, after: 2 }, chords: [] });
+      expect((wish as unknown as { beforeChords: string[]; afterChords: string[] }).beforeChords).toHaveLength(2);
+      expect((wish as unknown as { beforeChords: string[]; afterChords: string[] }).afterChords).toHaveLength(2);
+    }
     // The song is mixed once for all six.
     expect(sound).toHaveBeenCalledTimes(1);
     expect(sound.mock.calls[0][0]).toEqual([2 * BAR, 4 * BAR]);
@@ -523,5 +527,30 @@ describe('bridgeChordsForPair', () => {
       { key: 'E minor', chords: [] },
       3,
     )).toEqual(['Am', 'Dm', 'Em']);
+  });
+});
+
+describe('bookendChordsForPair', () => {
+  it('extracts the exact tail bars of Scene A and head bars of Scene B around the gap', () => {
+    const from16 = {
+      key: 'F minor',
+      chords: [
+        'Fm', 'Fm', 'Fm', 'Fm',
+        'Fm', 'Fm', 'Fm', 'Fm',
+        'Fm', 'Fm', 'Fm', 'Fm',
+        'Fm', 'Fm', 'Gb', 'Gb',
+      ],
+    };
+    const to32 = {
+      key: 'Ab major',
+      chords: ['Ab:maj', 'Ab:maj', 'Ab:maj', 'Ab:maj', 'Eb:maj', 'Fm'],
+    };
+    const bar = 96_000;
+    expect(
+      bookendChordsForPair(from16, to32, { before: 4, after: 4 }, { start: 0, at: 16 * bar, next: 16 * bar, end: 48 * bar, bar }),
+    ).toEqual({
+      beforeChords: ['Fm', 'Fm', 'Gb', 'Gb'],
+      afterChords: ['Ab', 'Ab', 'Ab', 'Ab'],
+    });
   });
 });

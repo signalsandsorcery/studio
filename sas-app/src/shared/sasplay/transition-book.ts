@@ -7,7 +7,7 @@ import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
 import type { SceneTransitions, TransitionOption, TransitionPair, TransitionPairList, TransitionProgress, TransitionsMade, TransitionWish } from '../types/song-transitions.types';
 import { toErrorMessage } from '../utils/error-message';
 import { fits, proposeTransitions, scenePairs, type ScenePair, type TransitionScene, type TransitionSection } from './scene-pairs';
-import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sanitizeBridgeProvenance, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type TransitionType } from './song-bridge';
+import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent, readBridge, readStereoWav, sanitizeBridgeProvenance, sha256Hex, stereoWav, TRANSITION_TYPES, type BridgeProvenance, type SongBridge, type SongPlace, type TransitionType } from './song-bridge';
 
 const RATE = 48_000;
 /** Hits farther from the beat than this are heard as late or early. */
@@ -119,6 +119,36 @@ export function bridgeChordsForPair(
     const toIndex = bar - split;
     return (to.chords.length ? chordForService(to.chords[toIndex % to.chords.length]) : null) ?? toHome;
   });
+}
+
+/**
+ * Extract the normalized bar-by-bar chord symbols heard immediately before and after the silent gap:
+ * - `beforeChords`: the final `bars.before` bars played by `from` right up to `place.at`
+ * - `afterChords`: the opening `bars.after` bars played by `to` starting at `place.next`
+ */
+export function bookendChordsForPair(
+  from: Pick<TransitionScene, 'key' | 'chords'>,
+  to: Pick<TransitionScene, 'key' | 'chords'>,
+  bars: { before: number; after: number },
+  place?: Pick<SongPlace, 'start' | 'at' | 'next' | 'end' | 'bar'>,
+): { beforeChords: string[]; afterChords: string[] } {
+  const fromFallback = chordForService(homeChord(from.key)) ?? 'C';
+  const toFallback = chordForService(homeChord(to.key)) ?? 'C';
+  const fromPlayedBars = place && place.bar > 0
+    ? Math.max(bars.before, Math.round((place.at - place.start) / place.bar))
+    : Math.max(bars.before, from.chords.length);
+  const fromStartBar = Math.max(0, fromPlayedBars - bars.before);
+  const beforeChords = Array.from({ length: Math.max(0, bars.before) }, (_, idx) => {
+    if (!from.chords.length) return fromFallback;
+    const chord = from.chords[(fromStartBar + idx) % from.chords.length] ?? '';
+    return chordForService(chord) ?? fromFallback;
+  });
+  const afterChords = Array.from({ length: Math.max(0, bars.after) }, (_, idx) => {
+    if (!to.chords.length) return toFallback;
+    const chord = to.chords[idx % to.chords.length] ?? '';
+    return chordForService(chord) ?? toFallback;
+  });
+  return { beforeChords, afterChords };
 }
 
 /** What an answer without a transition means. */
@@ -498,9 +528,15 @@ export class TransitionBook implements SceneTransitions {
     const heard = sung ? bridgeContext(await mixes.heard(), way.place, bars) : context;
     const empty = way.from.singing && isSilent(context, 'before') ? way.from : way.to.singing && isSilent(context, 'after') ? way.to : null;
     if (empty) return fail(`${WORDS.onlySinging(empty.name)} Nothing was sent.`, 'ONLY_SINGING');
+    const { beforeChords, afterChords } = bookendChordsForPair(way.from, way.to, context.bars, way.place);
     const { contentType, body } = await bridgeRequest(context, {
-      type, bpm: song.bpm, meter: way.place.meter, keys: { from: way.from.key, to: way.to.key },
-      chords: bridgeChordsForPair(way.from, way.to, bars),
+      type,
+      bpm: song.bpm,
+      meter: way.place.meter,
+      keys: { from: way.from.key, to: way.to.key },
+      chords: [],
+      beforeChords,
+      afterChords,
     });
     goOn();
     say('Waiting for the transition');

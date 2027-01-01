@@ -83,8 +83,17 @@ export function barLine(bar: number, bpm: number, [beats, unit]: readonly [numbe
 }
 
 export interface TransitionRequest {
-  type: string; bpm: number; meter: string; key: { from?: string | null; to?: string | null }; chords: string[];
-  bars: { before: number; gap: number; after: number }; gapFrames: [number, number]; contextSha256: string; edge?: { from?: string; to?: string };
+  type: string;
+  bpm: number;
+  meter: string;
+  key: { from?: string | null; to?: string | null };
+  chords?: string[];
+  beforeChords?: string[];
+  afterChords?: string[];
+  bars: { before: number; gap: number; after: number };
+  gapFrames: [number, number];
+  contextSha256: string;
+  edge?: { from?: string; to?: string };
 }
 export interface TransitionPlan {
   request: TransitionRequest;
@@ -108,15 +117,17 @@ function form(text: Buffer): TransitionRequest {
     return value;
   };
   const whole = (value: unknown, where: string, least: number, most: number): void => { if (!Number.isInteger(value) || Number(value) < least || Number(value) > most) invalid(`${where} is ${JSON.stringify(value)}, not a whole number from ${least} to ${most}`); };
-  const request = fields(given, 'request', ['type', 'bpm', 'meter', 'key', 'chords', 'bars', 'gapFrames', 'contextSha256'], ['edge']);
-  if (!['drum-fill', 'breakdown', 'filter-sweep', 'riser'].includes(request.type as string)) invalid(`type ${JSON.stringify(request.type)}`);
+  const request = fields(given, 'request', ['type', 'bpm', 'meter', 'key', 'bars', 'gapFrames', 'contextSha256'], ['chords', 'beforeChords', 'afterChords', 'edge']);
+  if (!['inpaint', 'drum-fill', 'breakdown', 'filter-sweep', 'riser'].includes(request.type as string)) invalid(`type ${JSON.stringify(request.type)}`);
   whole(request.bpm, 'bpm', 60, 200);
   if (typeof request.meter !== 'string') invalid('meter is not text');
   for (const [side, key] of Object.entries(fields(request.key, 'key', [], ['from', 'to']))) {
     if (key !== null && (typeof key !== 'string' || !/^[A-Za-z0-9#♯♭' -]{1,32}$/.test(key.trim()))) invalid(`key.${side} ${JSON.stringify(key)}`);
   }
-  const { chords, gapFrames } = request;
-  if (!Array.isArray(chords) || chords.length < 1 || chords.length > 8 || !chords.every((chord) => typeof chord === 'string')) invalid('chords are not 1 to 8 texts');
+  const { chords, beforeChords, afterChords, gapFrames } = request;
+  if (chords !== undefined && chords !== null && (!Array.isArray(chords) || chords.length > 8 || !chords.every((chord) => typeof chord === 'string'))) invalid('chords are not 0 to 8 texts');
+  if (beforeChords !== undefined && beforeChords !== null && (!Array.isArray(beforeChords) || beforeChords.length > 4 || !beforeChords.every((chord) => typeof chord === 'string'))) invalid('beforeChords are not 0 to 4 texts');
+  if (afterChords !== undefined && afterChords !== null && (!Array.isArray(afterChords) || afterChords.length > 4 || !afterChords.every((chord) => typeof chord === 'string'))) invalid('afterChords are not 0 to 4 texts');
   const bars = fields(request.bars, 'bars', ['before', 'gap', 'after']);
   whole(bars.before, 'bars.before', 0, 4);
   whole(bars.gap, 'bars.gap', 1, 8);
@@ -140,8 +151,24 @@ export function planTransition(headers: Headers, body: Buffer): TransitionPlan {
   const { from = 'scene', to = 'scene' } = request.edge ?? {};
   if (from === 'silence' && to === 'silence') invalid('silence on both sides');
   if ((from === 'scene' && !bars.before) || (to === 'scene' && !bars.after)) invalid('a scene without a bar of it');
-  if (request.chords.length !== bars.gap) invalid(`${request.chords.length} chords for ${bars.gap} silent bars`);
-  const chords = request.chords.map((chord) => chordSymbol(chord) ?? invalid(`the chord ${JSON.stringify(chord)}`));
+  const rawChords = request.chords ?? [];
+  const hasBookends = Boolean(request.beforeChords?.length || request.afterChords?.length);
+  if (rawChords.length > 0) {
+    if (rawChords.length !== bars.gap) invalid(`${rawChords.length} chords for ${bars.gap} silent bars`);
+  } else if (request.type !== 'inpaint' && !hasBookends) {
+    invalid(`0 chords for ${bars.gap} silent bars without beforeChords/afterChords`);
+  }
+  if (request.beforeChords?.length) {
+    if (from === 'silence') invalid('beforeChords for a silent edge');
+    if (request.beforeChords.length !== bars.before) invalid(`${request.beforeChords.length} beforeChords for ${bars.before} bars`);
+    for (const chord of request.beforeChords) chordSymbol(chord) ?? invalid(`the beforeChord ${JSON.stringify(chord)}`);
+  }
+  if (request.afterChords?.length) {
+    if (to === 'silence') invalid('afterChords for a silent edge');
+    if (request.afterChords.length !== bars.after) invalid(`${request.afterChords.length} afterChords for ${bars.after} bars`);
+    for (const chord of request.afterChords) chordSymbol(chord) ?? invalid(`the afterChord ${JSON.stringify(chord)}`);
+  }
+  const chords = rawChords.map((chord) => chordSymbol(chord) ?? invalid(`the chord ${JSON.stringify(chord)}`));
   if ((from === 'scene' && !key.from) || (to === 'scene' && !key.to)) invalid('a scene without its key');
   if (request.type === 'breakdown' && bars.gap < 2) invalid('a breakdown of one bar');
   if (!/^[0-9a-f]{64}$/i.test(contextSha256)) invalid('contextSha256 is no sha256');

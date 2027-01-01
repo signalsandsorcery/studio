@@ -10,7 +10,7 @@ import { blendTransitionEntryPcm16, softLimitStereo, type StereoFloat } from '..
 const RATE = 48_000;
 type Stereo = readonly [Int16Array, Int16Array];
 
-export const TRANSITION_TYPES = ['drum-fill', 'riser', 'filter-sweep', 'breakdown'] as const;
+export const TRANSITION_TYPES = ['inpaint', 'drum-fill', 'riser', 'filter-sweep', 'breakdown'] as const;
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
 
 /** How a generated sound was made: it goes with the published song. */
@@ -152,8 +152,12 @@ export interface BridgeWish {
   bpm: number;
   meter: string;
   keys: { from: string; to: string };
-  /** One for each bar of the transition. */
-  chords: string[];
+  /** One for each bar of the transition, or empty when beforeChords/afterChords let Lyria 4 choose the bridge harmony. */
+  chords?: string[];
+  /** One for each kept bar of the first section right before the gap. */
+  beforeChords?: string[];
+  /** One for each kept bar of the second section right after the gap. */
+  afterChords?: string[];
 }
 
 /** The request's body: the context as a WAV file, and what is wished for. */
@@ -162,8 +166,17 @@ export async function bridgeRequest(context: BridgeContext, wish: BridgeWish): P
   const contextSha256 = await sha256Hex(wav);
   const boundary = `sas-${contextSha256.slice(0, 40)}`;
   const request = {
-    type: wish.type, bpm: wish.bpm, meter: wish.meter, key: wish.keys, chords: wish.chords, bars: context.bars,
-    gapFrames: context.gap, contextSha256, edge: { from: 'scene', to: 'scene' },
+    type: wish.type,
+    bpm: wish.bpm,
+    meter: wish.meter,
+    key: wish.keys,
+    chords: wish.chords ?? [],
+    ...(wish.beforeChords?.length ? { beforeChords: wish.beforeChords } : {}),
+    ...(wish.afterChords?.length ? { afterChords: wish.afterChords } : {}),
+    bars: context.bars,
+    gapFrames: context.gap,
+    contextSha256,
+    edge: { from: 'scene', to: 'scene' },
   };
   const text = new TextEncoder();
   const parts = [
