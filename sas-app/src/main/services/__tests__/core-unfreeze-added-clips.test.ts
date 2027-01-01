@@ -115,4 +115,15 @@ describe('the audio clips of a track that is unfrozen', () => {
     expect(mockSubmitted).toEqual([]);
     expect(swaps.map(([m]) => m)).toEqual(['track.unfreezeSwap']);
   });
+
+  // A record that stays calls the track frozen, and the next unfreeze would look for a stem that is gone.
+  it.each([
+    ['in the one call', [stem], []],
+    ['in the batch that puts clips back', [stem], [first]],
+  ])('its freeze records go with the freeze: %s', async (_name, clips, kept) => {
+    open(frozen(clips as CoreAudioClip[], kept as CoreAudioClip[]));
+    await coreUnfreezeTrack('t1');
+    const removed = [...swaps.map(([, p]) => (p.meta as { remove: string[] }).remove), ...mockSubmitted.flat().filter((i) => i.command === 'meta.patch').map((i) => i.params.remove)];
+    expect(removed).toEqual([[CORE_FREEZE_META_KEY, CORE_FREEZE_CLIPS_META_KEY]]);
+  });
 });
