@@ -1,6 +1,6 @@
 # CLAUDE.md: Signals & Sorcery (top level)
 
-Signals & Sorcery Studio is a desktop music workstation. The Electron app in `sas-app` talks to the
+Signals & Sorcery Lab is a desktop music workstation. The Electron app in `sas-app` talks to the
 separate `sas-core` engine process over JSON-RPC. The [architecture overview](ARCHITECTURE.md) maps the app,
 plugin SDK, panel plugins and gateway. [README](README.md) explains how to build the app and CLI from source.
 `AGENTS.md` contains the same contributor instructions. `.agents/skills/` mirrors the guides in `.claude/skills/`.

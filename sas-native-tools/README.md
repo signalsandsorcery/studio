@@ -1,6 +1,6 @@
 # sas-native-tools
 
-Native Rust command-line audio tool (`sas-audio-tool`) spawned by Signals & Sorcery Studio, exposing a JSON contract over stdout/stderr.
+Native Rust command-line audio tool (`sas-audio-tool`) spawned by Signals & Sorcery Lab, exposing a JSON contract over stdout/stderr.
 `npm run build:native:tool` in `sas-app` builds it (`scripts/build-native-tool.js`) and stages it at
 `resources/audio-tool/<arch>/sas-audio-tool`.
 

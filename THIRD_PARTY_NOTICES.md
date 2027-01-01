@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Signals & Sorcery Studio is licensed under [GPL-3.0-only](LICENSE). It builds on
+Signals & Sorcery Lab is licensed under [GPL-3.0-only](LICENSE). It builds on
 the third-party components below. Each component remains under its own
 license; this file is the index, and full texts live with the vendored
 sources where noted.
@@ -87,9 +87,9 @@ npm and pip dependencies are declared in each subproject's
 (`license-checker` for npm, `pip-licenses` for the gateway) will be attached
 to each public release rather than hand-maintained here.
 
-### Studio npm notices
+### Lab npm notices
 
-These notices cover exact versions in Studio's production dependency
+These notices cover exact versions in Lab's production dependency
 graph. The npm tarballs omit standalone notice files for these versions.
 
 | Package | License | Provenance |

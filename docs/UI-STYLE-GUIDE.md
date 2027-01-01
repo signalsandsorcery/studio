@@ -1,6 +1,6 @@
 # Signals & Sorcery UI Style Guide: Text Colors, Tokens & Typography
 
-This guide defines the text-color hierarchy, semantic tokens, contrast rules, and typography pairing across Signals & Sorcery Studio Lab (Desktop and Web), the Plugin SDK, all generator panels, Minstrel, and documentation surfaces.
+This guide defines the text-color hierarchy, semantic tokens, contrast rules, and typography pairing across Signals & Sorcery Lab (Desktop and Web), the Plugin SDK, all generator panels, Minstrel, and documentation surfaces.
 
 ---
 
@@ -10,7 +10,7 @@ Every surface shares the dark **Engraved Slate & Clockwork Woodcut** visual lang
 
 | Surface | Primary Interactive Accent | Supporting Accents |
 |---|---|---|
-| **Studio Lab & Generator Panels** (`sas-app`, `sas-plugin-sdk`, `sas-*-plugin`) | **Alchemical Brass** (`#E0A958`) | **Arcane Jade** (`#6AF2C5`) strictly for live, connected, playing & success states |
+| **Lab & Generator Panels** (`sas-app`, `sas-plugin-sdk`, `sas-*-plugin`) | **Alchemical Brass** (`#E0A958`) | **Arcane Jade** (`#6AF2C5`) strictly for live, connected, playing & success states |
 | **Minstrel Player & Music Site** | **Arcane Jade** (`#6AF2C5` / `#8AEBBD`) | **Alchemical Brass** (`#E0A958`) for wordmark `&`, section kickers, warnings & Lab badges |
 | **Website & Documentation** | **Arcane Jade** (`#8AEBBD`) for links & Minstrel pills; **Alchemical Brass** (`#E0A958`) for kickers, heading rules & Lab pills | **Engraved Silver** (`#D8DEE9`) on developer SDK & Blueprint cards |
 
@@ -32,7 +32,7 @@ Use this table whenever choosing a text color. Avoid raw Tailwind palette classe
 - **Danger Red** (`text-sas-danger`, `#FF5C7A`): Destructive actions (`Delete`, `Remove`), validation errors, disconnected/failed alerts, and error toasts (`!`). Use `text-sas-danger` instead of `text-red-*`.
 - **Celestial Mist** (`text-sas-mist`, `#B5DFDE`): Subtle cool tint reserved for quotes or secondary technical callouts — never a competing primary accent.
 
-> **`text-sas-brass` vs. `text-sas-accent`:** In Studio Lab, `sas-accent` resolves to Alchemical Brass (`#E0A958`). Prefer **`text-sas-brass`** for brand kickers (`✦`), version badges, and warning callouts; use **`text-sas-accent`** for interactive buttons, focus rings, and active tabs; and always use **`text-sas-jade`** (never `text-sas-accent`) for connected, playing, or success states.
+> **`text-sas-brass` vs. `text-sas-accent`:** In Lab, `sas-accent` resolves to Alchemical Brass (`#E0A958`). Prefer **`text-sas-brass`** for brand kickers (`✦`), version badges, and warning callouts; use **`text-sas-accent`** for interactive buttons, focus rings, and active tabs; and always use **`text-sas-jade`** (never `text-sas-accent`) for connected, playing, or success states.
 
 ---
 

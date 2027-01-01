@@ -8,7 +8,7 @@ The previous implementation was a PyInstaller bundle around Python Demucs (~hund
 
 ## Default model: `htdemucs_ft`
 
-Quality over speed. The `htdemucs_ft` variant runs four fine-tuned models (one per stem) sequentially, which is materially slower than plain `htdemucs` but produces the highest published SDR in the Demucs family. The `htdemucs` single-model path is still selectable via `--model htdemucs` for fast preview / parity testing against the old Python output. Studio runs `htdemucs_ft` on macOS and `htdemucs` across the cores on Linux and Windows, where the four-model pass is too slow on desktop CPUs.
+Quality over speed. The `htdemucs_ft` variant runs four fine-tuned models (one per stem) sequentially, which is materially slower than plain `htdemucs` but produces the highest published SDR in the Demucs family. The `htdemucs` single-model path is still selectable via `--model htdemucs` for fast preview / parity testing against the old Python output. Lab runs `htdemucs_ft` on macOS and `htdemucs` across the cores on Linux and Windows, where the four-model pass is too slow on desktop CPUs.
 
 ## What's in here
 
@@ -54,11 +54,11 @@ git submodule update --init --recursive third_party/demucs.cpp
 ARCH=x86_64 ./build.sh        # cross-arch (Apple Accelerate covers both)
 ```
 
-Output: `dist/sas-stem-splitter-{arch}/sas-stem-splitter`. The CMake `POST_BUILD` step also stages directly into `../sas-app/resources/stem-splitter/{arch}/`. Linux and Windows Studio development can use `npm run build:native:stem-splitter` from `sas-app`. Studio macOS splitter staging uses the producer workspace.
+Output: `dist/sas-stem-splitter-{arch}/sas-stem-splitter`. The CMake `POST_BUILD` step also stages directly into `../sas-app/resources/stem-splitter/{arch}/`. Linux and Windows Lab development can use `npm run build:native:stem-splitter` from `sas-app`. Lab macOS splitter staging uses the producer workspace.
 
 ## Runtime model weights
 
-The standalone C++ executable uses GGML-format weights for inference. The source build does not download weights. Acquire and stage only artifacts approved for the intended runtime and distribution. The Studio producer workspace verifies the exact checkpoint, converted file and installation source before admitting weights.
+The standalone C++ executable uses GGML-format weights for inference. The source build does not download weights. Acquire and stage only artifacts approved for the intended runtime and distribution. The Lab producer workspace verifies the exact checkpoint, converted file and installation source before admitting weights.
 
 ## License
 

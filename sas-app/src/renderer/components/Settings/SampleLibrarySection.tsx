@@ -173,9 +173,9 @@ export const SampleLibrarySection: React.FC = () => {
 
       {factoryAside.map((kind) => (
         <div key={kind} className="flex items-center justify-between gap-2 text-xs text-sas-muted">
-          <span>The {kind === 'drums' ? 'drum' : 'instrument'} library that came with Studio is set aside.</span>
+          <span>The {kind === 'drums' ? 'drum' : 'instrument'} library that came with Lab is set aside.</span>
           <button
-            onClick={() => void act('user-samples:enable-factory-pack', 'It is back. Restart Studio to use it.', 'It was not brought back.', kind)}
+            onClick={() => void act('user-samples:enable-factory-pack', 'It is back. Restart Lab to use it.', 'It was not brought back.', kind)}
             disabled={busy}
             className="px-2 py-0.5 rounded border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent transition-colors disabled:opacity-50"
           >

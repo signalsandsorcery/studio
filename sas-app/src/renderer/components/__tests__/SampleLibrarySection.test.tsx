@@ -99,11 +99,11 @@ it('a removed pack is put back, or deleted for good after a question', async () 
   expect(mockInvoke).toHaveBeenCalledWith('user-samples:purge-removed', undefined);
 });
 
-it('the library that came with Studio is brought back when it was set aside', async () => {
+it('the library that came with Lab is brought back when it was set aside', async () => {
   mockInvoke.mockImplementation(async (channel: string) =>
     channel === 'user-samples:list-packs' ? { success: true, packs: [], factoryAside: ['drums'] } : { success: true });
   render(<SampleLibrarySection />);
   fireEvent.click(await screen.findByRole('button', { name: 'Bring it back' }));
-  expect(await screen.findByText('It is back. Restart Studio to use it.')).toBeTruthy();
+  expect(await screen.findByText('It is back. Restart Lab to use it.')).toBeTruthy();
   expect(mockInvoke).toHaveBeenCalledWith('user-samples:enable-factory-pack', 'drums');
 });
