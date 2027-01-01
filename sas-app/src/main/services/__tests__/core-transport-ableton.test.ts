@@ -15,6 +15,8 @@ jest.mock('../ableton-bundle', () => {
   const actual = jest.requireActual('../ableton-bundle') as Record<string, unknown>;
   return { ...actual, abletonBundlePath: async (name: string): Promise<string> => require('path').join(abletonRoot, `${name} (Ableton)`) };
 });
+jest.mock('worker_threads', () => jest.requireActual<object>('../arranger/__tests__/song-files-thread-source'));
+jest.mock('../core-song-lyrics', () => ({ ...jest.requireActual<object>('../core-song-lyrics'), readCoreSongLyrics: async () => ({ ok: true, data: { doc: null, sha: null } }) }));
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: jest.fn(() => {
     throw new Error('the legacy engine was called');
@@ -221,7 +223,7 @@ describe('arrangement_export with ableton', () => {
     expect(plan.clips.every((c) => c.args.startTime === 0 && c.args.duration === 48 && !c.args.isWarped)).toBe(true);
     for (const c of plan.clips) expect(fs.statSync(c.audioPath).size).toBeGreaterThan(44);
     // the stems and editable stems were transient: only the mix stays in the export folder
-    expect(fs.readdirSync(String(ch.folder))).toEqual(['Song Mix.wav']);
+    expect(fs.readdirSync(String(ch.folder))).toEqual(['Song - export.json', 'Song Mix.wav']);
     expect((ch.files as Array<{ kind: string }>).map((f) => f.kind)).toEqual(['mix']);
     expect(ch.notDone).toEqual([]);
   });

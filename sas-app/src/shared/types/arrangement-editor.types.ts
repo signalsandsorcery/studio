@@ -264,7 +264,7 @@ export interface ArrangementExportSummary {
   /** Null: not looked at. */
   monoContent: boolean | null;
   abletonBundle: string | null;
-  /** Null on a project of the engine core (it writes no metadata file yet). */
+  /** export.json; null when the export has none. */
   metadataPath: string | null;
   /** Absent: not counted. */
   staleStemsRendered?: number;

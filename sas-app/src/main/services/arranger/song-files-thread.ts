@@ -1,5 +1,6 @@
 /** The thread that song-files.ts starts for one file: it runs the writer, and asks the app for what only the app can do. */
 import { parentPort, workerData } from 'worker_threads';
+import { exportAudioFacts } from './export-audio-facts';
 import { songSound, writePlayerSongFile } from './player-song-export';
 import type { FromThread, SongFileJob, ToThread } from './song-files';
 import { writeStempack } from './stempack-export';
@@ -25,7 +26,7 @@ const ask = (name: string) => (...args: unknown[]): Promise<void> => new Promise
   send({ kind: 'ask', id, name, args: args.filter((arg) => !(arg instanceof AbortSignal)) }); // the app has its own
 });
 
-const write = { writeStempack, writePlayerSongFile, songSound }[writer] as (all: unknown) => Promise<unknown>;
+const write = { writeStempack, writePlayerSongFile, songSound, exportAudioFacts }[writer] as (all: unknown) => Promise<unknown>;
 write({
   ...input,
   ...Object.fromEntries(asks.map((name) => [name, ask(name)])),

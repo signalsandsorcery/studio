@@ -20,6 +20,8 @@ jest.mock('electron', () => ({
   },
 }));
 
+jest.mock('worker_threads', () => jest.requireActual<object>('../arranger/__tests__/song-files-thread-source'));
+jest.mock('../core-song-lyrics', () => ({ ...jest.requireActual<object>('../core-song-lyrics'), readCoreSongLyrics: async () => ({ ok: true, data: { doc: null, sha: null } }) }));
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: jest.fn(() => {
     throw new Error('the legacy engine was called');
@@ -91,7 +93,7 @@ function installMastering(): void {
       mastered.push(a);
       if (masterFails) throw new Error(masterFails);
       expect(fs.existsSync(a.input)).toBe(true);
-      fs.writeFileSync(a.output, 'mastered');
+      writeFloatWavSync(a.output, new Float32Array(2), 2, 48_000);
       return fakeReport(a);
     },
     resample: async (_tool, _input, output, rate) => {
@@ -537,19 +539,8 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     const files = ch.files as Array<{ kind: string; path: string }>;
     expect(files.map((f) => f.kind)).toEqual(['master']);
     const folder = String(ch.folder);
-    expect(fs.readdirSync(folder)).toEqual([path.basename(files[0].path)]);
+    expect(fs.readdirSync(folder).sort()).toEqual(['Solo - export.json', path.basename(files[0].path)]);
     expect(ch.master).toMatchObject({ preset: 'Loud', resampled: { fromRate: expect.any(Number), toRate: 44100 } });
-  });
-
-  it('what is asked for and not made is named in words, when it starts and in the result; alone it is refused by name', async () => {
-    const words = 'Not written, this export cannot make it yet: export.json with the score.';
-    const r = await H.arrangement_export({ path: dir, name: 'Words', outputs: ['mix'], scoreNotes: true });
-    expect(r).toMatchObject({ success: true, message: expect.stringContaining(words), changes: { notDone: ['score'] } });
-    const j = await job((r.changes as { jobId?: string }).jobId);
-    expect((j.result as { changes: Record<string, unknown> }).changes).toMatchObject({ notDone: ['score'], warnings: expect.arrayContaining([words]) });
-    expect(await H.arrangement_export({ path: dir, outputs: ['lyrics'] })).toMatchObject({
-      success: false, error: 'UNSUPPORTED', message: expect.stringContaining('cannot make it yet: lyrics.'),
-    });
   });
 
   it('the automatic tail: rendered on, and every file cut where the mix is silent, never before the song ends', async () => {
@@ -720,7 +711,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
   });
 
   it('refused up front: an output it does not know, a bad master option, a missing audio tool', async () => {
-    expect(await H.arrangement_export({ path: dir, outputs: ['lyrics'] })).toMatchObject({ success: false, error: 'UNSUPPORTED' });
+    expect(await H.arrangement_export({ path: dir, outputs: ['lyrics'] })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
     expect(await H.arrangement_export({ path: dir, preset: 'quiet' })).toMatchObject({ success: false, message: expect.stringMatching(/^preset must be one of/) });
     _setCoreExportMasteringForTests({ tool: async () => null });
     expect(await H.arrangement_export({ path: dir })).toMatchObject({ success: false, error: 'AUDIO_TOOL_MISSING' });

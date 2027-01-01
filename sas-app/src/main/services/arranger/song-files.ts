@@ -1,10 +1,11 @@
 /**
- * The two files that take long to write, a stem pack and a song for the player, are written in a thread of their own, so
- * the app answers meanwhile. What the writers ask for (resampling, loudness) runs here, where the audio tool is started;
+ * What takes long, writing a stem pack or a song for the player and reading back an export's audio, is done in a thread of
+ * its own, so the app answers meanwhile. What the writers ask for (resampling, loudness) runs here, where the audio tool is started;
  * a stop goes to the thread, which clears away what it had begun.
  */
 import * as path from 'path';
 import { Worker } from 'worker_threads';
+import type { exportAudioFacts } from './export-audio-facts';
 import type { songSound, writePlayerSongFile } from './player-song-export';
 import type { writeStempack } from './stempack-export';
 
@@ -12,6 +13,7 @@ export interface SongFileWriters {
   writeStempack: typeof writeStempack;
   writePlayerSongFile: typeof writePlayerSongFile;
   songSound: typeof songSound;
+  exportAudioFacts: typeof exportAudioFacts;
 }
 
 /** What the thread is started with: the writer, what it writes, and which of the caller's functions it may ask for. */
