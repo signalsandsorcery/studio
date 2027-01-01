@@ -5,7 +5,7 @@
 import { createHash } from 'crypto';
 import { describe, expect, it, jest } from '@jest/globals';
 import { encodeFlac } from '../audio/flac';
-import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type MeasureScenes, type SongBridges, type SongPiece } from '../sasplay/player-song';
+import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type CharmPolicy, type MeasureScenes, type SongBridges, type SongPiece } from '../sasplay/player-song';
 
 jest.setTimeout(60_000);
 
@@ -402,6 +402,22 @@ describe('Runepact 1.0 open protocol player song', () => {
       expect(over).toBeGreaterThanOrEqual(15);
       expect(over).toBeLessThanOrEqual(17);
     }
+  });
+  it('says what the artist allows a Charm to do, by the names the format has for it', async () => {
+    const pieces = scenes(['Intro', 'Outro'], 1);
+    const frames = pieces[pieces.length - 1].end;
+    const pact = async (charmPolicy?: CharmPolicy) => {
+      const { bytes } = await writeRunepactV1PlayerSong({ channels: sound(frames, beats), pieces, frames, bpm: 120 }, async (all) => all.map(() => ({ expression: { energy: 0, density: 0, tension: 0, warmth: 0 }, occupancy: {} })), { charmPolicy });
+      return JSON.parse(new TextDecoder().decode(unzip(bytes).get('manifest.json'))).pact;
+    };
+    expect(await pact()).toBeUndefined();
+    const open = { lockedHarmony: false, allowTraversalSteering: true, allowOverlayAudio: true, allowMasterProcessing: true };
+    expect(await pact({})).toEqual(open);
+    // Each rule alone changes its own name and no other.
+    expect(await pact({ allowOverlay: false })).toEqual({ ...open, allowOverlayAudio: false });
+    expect(await pact({ allowMasterFx: false })).toEqual({ ...open, allowMasterProcessing: false });
+    expect(await pact({ allowTraversalSteering: false })).toEqual({ ...open, allowTraversalSteering: false });
+    expect(await pact({ protectHarmony: true })).toEqual({ ...open, lockedHarmony: true });
   });
   it('is not written when a scene was not measured', async () => {
     const pieces = scenes(['Intro', 'Outro'], 1);

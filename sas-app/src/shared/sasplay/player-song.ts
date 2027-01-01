@@ -338,10 +338,28 @@ export interface SceneCharacter {
 /** Measures all scenes of a song at once, because a scene's energy depends on the others'. 48 kHz, 960 ticks to the quarter note. */
 export type MeasureScenes = (scenes: readonly { sound: Stereo; ticks: number }[], bpm: number) => Promise<SceneCharacter[]>;
 
+/** What the artist lets a player's Charms do with the song. What is not said is allowed, and nothing is protected. */
+export interface CharmPolicy {
+  /** A voice, a beat or another sound over the song. */
+  allowOverlay?: boolean;
+  /** Effects on the whole song, such as an echo or a filter. */
+  allowMasterFx?: boolean;
+  /** Choosing which scene comes next. */
+  allowTraversalSteering?: boolean;
+  /** No Charm may change the key or the chords. */
+  protectHarmony?: boolean;
+}
+
+/** The policy as the song's `pact`, every rule written out: a reader needs to know no defaults. */
+export function pactOf({ allowOverlay = true, allowMasterFx = true, allowTraversalSteering = true, protectHarmony = false }: CharmPolicy) {
+  return { lockedHarmony: protectHarmony, allowTraversalSteering, allowOverlayAudio: allowOverlay, allowMasterProcessing: allowMasterFx };
+}
+
 export interface RunepactV1SongOptions {
   workId?: string;
   title?: string;
   extensionsUsed?: readonly string[];
+  charmPolicy?: CharmPolicy;
 }
 
 async function progressiveChunkHashes(bytes: Uint8Array<ArrayBuffer>): Promise<string[]> {
@@ -516,6 +534,7 @@ export async function writeRunepactV1PlayerSong(
     ...(options.extensionsUsed?.length ? { extensionsUsed: [...options.extensionsUsed] } : {}),
     nodes,
     edges,
+    ...(options.charmPolicy ? { pact: pactOf(options.charmPolicy) } : {}),
   };
 
   const playOrder = [
