@@ -1,3 +1,4 @@
+import { join } from 'path';
 /**
  * Token Storage Tests
  *
@@ -368,4 +369,13 @@ describe('token-storage', () => {
       expect(await isTokenExpired()).toBe(true);
     });
   });
+});
+
+it('nothing in the app uses the keychain calls that stand still and that Electron 46 no longer has', () => {
+  const { readdirSync, readFileSync } = jest.requireActual<typeof import('fs')>('fs');
+  const root = join(__dirname, '../../..');
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && !file.includes('__tests__'));
+  const old = files.filter((file) => /\b(isEncryptionAvailable|encryptString|decryptString)\b/.test(readFileSync(join(root, file), 'utf8')));
+  expect(files.length).toBeGreaterThan(500);
+  expect(old).toEqual([]);
 });
