@@ -168,7 +168,8 @@ export function UnownedTracksSection({
     if (typeof subscribe !== 'function') return undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = subscribe((event: { type: string }) => {
-      if (!event.type.startsWith('track:') && !event.type.startsWith('project:') && !event.type.startsWith('scene:')) return;
+      // `plugin:`: a panel was switched off or on, removed or installed.
+      if (!/^(track|project|scene|plugin):/.test(event.type)) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void refresh(), REFRESH_DEBOUNCE_MS);
     });
