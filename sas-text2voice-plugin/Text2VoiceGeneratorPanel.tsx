@@ -823,6 +823,7 @@ function Text2VoiceGroupRow({
         <button
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"
+          aria-pressed={allMuted}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
               ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
@@ -834,6 +835,7 @@ function Text2VoiceGroupRow({
         <button
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySolo)}
           title="Solo group"
+          aria-pressed={anySolo}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySolo
               ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'

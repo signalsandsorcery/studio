@@ -1023,6 +1023,7 @@ function AudioTrackRow({
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             }`}
             title={isMuted ? 'Unmute track' : 'Mute track'}
+            aria-pressed={isMuted}
           >
             M
           </button>
@@ -1038,6 +1039,7 @@ function AudioTrackRow({
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
             }`}
             title={isSoloed ? 'Unsolo track' : 'Solo track'}
+            aria-pressed={isSoloed}
           >
             S
           </button>

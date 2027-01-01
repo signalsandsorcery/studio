@@ -179,6 +179,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           data-testid={`bass-group-mute-${group.groupId}`}
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute all voices"
+          aria-pressed={allMuted}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             allMuted
               ? 'bg-sas-danger/20 border-sas-danger/40 text-sas-danger'
@@ -192,6 +193,7 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           data-testid={`bass-group-solo-${group.groupId}`}
           onClick={() => ctx.setGroupSolo(memberEngineIds, !anySoloed)}
           title="Solo all voices"
+          aria-pressed={anySoloed}
           className={`px-1.5 py-0.5 text-[10px] font-bold rounded-sm border transition-colors ${
             anySoloed
               ? 'bg-sas-brass/20 border-sas-brass/40 text-sas-brass'
