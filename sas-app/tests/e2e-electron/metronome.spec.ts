@@ -15,6 +15,8 @@ import { WINDOWS } from './this-computer';
  */
 
 const RECORDER = '@signalsandsorcery/recorder';
+/** Where Studio does not record, the switch is beside the words that say so. */
+const CLICK = WINDOWS ? 'recording-preview-metronome-toggle' : 'recorder-click-toggle';
 
 type Result = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
 /** `tools:execute` wraps the tool's own answer in `result`; a call that threw has none. */
@@ -43,7 +45,7 @@ async function showRecorderPanel(page: Page): Promise<void> {
 }
 
 const host = (page: Page): MetronomeHost => ({
-  toggle: () => page.getByTestId('recorder-click-toggle'),
+  toggle: () => page.getByTestId(CLICK),
   supported: async () => (await tool(page, 'metronome_get')).changes?.supported === true,
   enabled: async () => (await tool(page, 'metronome_get')).changes?.enabled === true,
   set: async enabled => {
@@ -54,7 +56,7 @@ const host = (page: Page): MetronomeHost => ({
     await page.reload();
     await apiReady(page);
     await openPanel(page, 'recorder');
-    await expect(page.getByTestId('recorder-click-toggle')).toBeVisible();
+    await expect(page.getByTestId(CLICK)).toBeVisible();
   },
   // An agent's switch reaches the button by the setting's event (`host.onMetronomeChange`).
   buttonFollowsDoor: true,
@@ -64,7 +66,6 @@ const host = (page: Page): MetronomeHost => ({
 
 test.describe('the metronome on Desktop', () => {
   test('off by default, switched by the tools and by the button, kept across a reload; or, without a click in the engine, says so', async ({ page }) => {
-    test.skip(WINDOWS, 'The button of the click is in the Recorder, which Windows does not have yet');
     const created = await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject());
     expect(created.success).toBe(true);
     await expect.poll(() => page.evaluate(async () =>
@@ -97,7 +98,7 @@ test.describe('the metronome on Desktop', () => {
         await expect.poll(() => again.supported(), 'the new engine is up').toBe(true);
         // `metronome_get` answers with the engine's own state, and the engine is a new process: off unless it was told.
         expect(await again.enabled(), `the engine is ${kept ? 'on' : 'off'} after a restart`).toBe(kept);
-        if (!WINDOWS) await expect(again.toggle(), 'the button agrees').toHaveAttribute('aria-pressed', String(kept));
+        await expect(again.toggle(), 'the button agrees').toHaveAttribute('aria-pressed', String(kept));
         if (kept) expect(await again.set(false), 'switched off').toMatchObject({ ok: true });
       } catch (error) {
         await app.close();

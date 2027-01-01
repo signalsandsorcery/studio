@@ -64,8 +64,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Anchor Mix | `sound-by-hand.spec.ts` | an anchored mix | all |
 | Match scene levels, overall and by the kick | `match-levels.spec.ts` | the kicks are heard equally loud | all |
 | Glyphs on the cards, the dock and the inspector; no WebGL left behind | `scene-glyphs.spec.ts` | are drawn in 3D on every card | all |
-| The click | `metronome.spec.ts` | off by default, switched by the tools and by the button | macOS, Linux |
-| The click, switched by tools, is kept when Studio starts again | `metronome.spec.ts` | the switch is kept when the app is quit | all |
+| The click | `metronome.spec.ts` | off by default, switched by the tools and by the button | all |
 
 ## 3. Chords and tempo
 
