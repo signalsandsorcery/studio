@@ -28,9 +28,9 @@ test.describe('A musician\'s own library by hand, in a disposable desktop profil
       const source = info.outputPath(`Shelf ${kind}`), zip = info.outputPath('mine.zip'), name = `By hand ${kind} ${Date.now()}`;
       const [known, other] = kind === 'drums' ? ['Kick', 'Odds'] : ['Bass', 'Odds'];
       for (const folder of [known, other]) mkdirSync(join(source, folder), { recursive: true });
-      const own = Date.now() / 1000 % 60; // sounds that an earlier run has left are told as duplicates
-      for (const [i, file] of ['One C3.wav', 'Two C4.wav'].entries()) writeFileSync(join(source, known, file), tone((240 + own) * (i + 1), 0.1, 1));
-      writeFileSync(join(source, other, 'Three C4.wav'), tone(360 + own, 0.1, 1));
+      const higher = Date.now() / 1000 % 60; // sounds that an earlier run has left are told as duplicates
+      for (const [i, file] of ['One C3.wav', 'Two C4.wav'].entries()) writeFileSync(join(source, known, file), tone((240 + higher) * (i + 1), 0.1, 1));
+      writeFileSync(join(source, other, 'Three C4.wav'), tone(360 + higher, 0.1, 1));
       writeFileSync(join(source, other, 'Old.mp3'), 'not a sound that is taken');
       writeFileSync(join(source, other, 'notes.txt'), 'x');
       await compose(page, file => info.outputPath(file), []);
