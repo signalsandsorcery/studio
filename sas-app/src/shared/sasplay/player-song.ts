@@ -326,3 +326,201 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   }
   return { bytes, scenes: scenes.length, large };
 }
+
+export interface RunepactV1SongOptions {
+  workId?: string;
+  title?: string;
+  extensionsUsed?: readonly string[];
+}
+
+async function progressiveChunkHashes(bytes: Uint8Array<ArrayBuffer>): Promise<string[]> {
+  const out: string[] = [];
+  for (let off = 0; off < bytes.length; off += CHUNK_BYTES) {
+    out.push(await sha256Hex(bytes.slice(off, Math.min(bytes.length, off + CHUNK_BYTES))));
+  }
+  return out;
+}
+
+/**
+ * Write a finished song as a 4-layer Runepact 1.0 (`protocolVersion: "1.0.0"`) Stored-ZIP `.sasplay` container
+ * with 1-MiB progressive `chunkSha256` verification and `BakedAudio` -> `ParametricJoin` realization ladders.
+ */
+export async function writeRunepactV1PlayerSong(
+  song: FinishedSong,
+  options: RunepactV1SongOptions = {},
+  pace: (share: number) => Promise<void> | void = () => undefined,
+): Promise<PlayerSong> {
+  const tempo = Math.max(1, Math.min(999, Math.round(song.bpm)));
+  const { bridges = NO_BRIDGES } = song;
+  const pieces = fitPieces(song.pieces, bridges);
+  const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
+  const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
+  const stay = findStay(
+    scenes,
+    (60 * RATE) / song.bpm,
+    (index) => joinFrames(index - 1),
+    (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start,
+  );
+  quietSeam(scenes[stay.scene], stay);
+
+  const clip = (index: number): string => `clip-${scenes[index].id}`;
+  const authoredJoins: { from: number; to: number; edgeId: string; sound: Stereo; bridge: SongBridge }[] = [];
+  for (let from = 0; from < scenes.length; from += 1) {
+    for (let to = 0; to < scenes.length; to += 1) {
+      if (from === to) continue;
+      const bridge = between(bridges, pieces[from], pieces[to]);
+      if (!bridge) continue;
+      const frames = joinFrames(from);
+      const head = scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo;
+      authoredJoins.push({
+        from,
+        to,
+        edgeId: `${scenes[from].id}-to-${scenes[to].id}`,
+        sound: withEdges(bridge.channels, head),
+        bridge,
+      });
+    }
+  }
+
+  const totalFrames =
+    scenes.reduce((sum, { sound: [left] }) => sum + left.length, 0) +
+    authoredJoins.reduce((sum, { sound: [left] }) => sum + left.length, 0);
+  let done = 0;
+  const encoded = new Map<string, { uri: string; bytes: Uint8Array<ArrayBuffer>; sha256: string; chunkSha256: string[]; frames: number }>();
+
+  const encodeOne = async (id: string, [left, right]: Stereo): Promise<void> => {
+    let blocks = 0;
+    const flac = await encodeFlac(left, right, () => {
+      blocks += 1;
+      return pace((done + Math.min(left.length, blocks * FLAC_BLOCK)) / Math.max(1, totalFrames));
+    });
+    done += left.length;
+    encoded.set(id, {
+      uri: `audio/${id}.flac`,
+      bytes: flac.bytes,
+      sha256: await sha256Hex(flac.bytes),
+      chunkSha256: await progressiveChunkHashes(flac.bytes),
+      frames: left.length,
+    });
+  };
+
+  for (const [index, scene] of scenes.entries()) await encodeOne(clip(index), scene.sound);
+  for (const join of authoredJoins) await encodeOne(join.edgeId, join.sound);
+
+  const toTick = (frame: number): number => Math.max(0, Math.round((frame * tempo) / TICK));
+  const nodes = scenes.map((scene, index) => {
+    const asset = encoded.get(clip(index))!;
+    const stayStartTick = index === stay.scene ? Math.min(scene.ticks - 1, toTick(stay.start)) : 0;
+    const stayEndTick = index === stay.scene ? Math.max(stayStartTick + 1, Math.min(scene.ticks, toTick(stay.end))) : scene.ticks;
+    return {
+      id: scene.id,
+      title: scene.name,
+      milliBpm: tempo * 1000,
+      meter: { numerator: 4, denominator: 4 },
+      lengthTicks: scene.ticks,
+      safeLoopSpan: { startTick: stayStartTick, endTick: stayEndTick },
+      expression: { energy: 0.5, density: 0.5, tension: 0.3, warmth: 0.5 },
+      realizations: [
+        {
+          kind: 'baked-audio',
+          busLayout: 'stereo-master',
+          sampleRateHz: RATE,
+          assets: [
+            {
+              assetId: clip(index),
+              uri: asset.uri,
+              codec: 'flac',
+              firstSample: 0,
+              trimStartFrames: 0,
+              frameCount: asset.frames,
+              sha256: asset.sha256,
+              chunkSha256: asset.chunkSha256,
+            },
+          ],
+        },
+      ],
+    };
+  });
+
+  const edges: Record<string, unknown>[] = [];
+  for (let from = -1; from < scenes.length; from += 1) {
+    for (let to = -1; to < scenes.length; to += 1) {
+      if (from === to) continue;
+      const edgeId = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
+      const overlapTicks = Math.max(1, Math.round((joinFrames(from) * tempo) / TICK));
+      const authored = authoredJoins.find((j) => j.from === from && j.to === to);
+      const ladder: Record<string, unknown>[] = [];
+      if (authored) {
+        const asset = encoded.get(authored.edgeId)!;
+        ladder.push({
+          kind: 'baked-audio',
+          busLayout: 'stereo-master',
+          sampleRateHz: RATE,
+          assets: [
+            {
+              assetId: authored.edgeId,
+              uri: asset.uri,
+              codec: 'flac',
+              firstSample: 0,
+              trimStartFrames: 0,
+              frameCount: asset.frames,
+              sha256: asset.sha256,
+              chunkSha256: asset.chunkSha256,
+              provenance: sanitizeBridgeProvenance(authored.bridge.provenance),
+            },
+          ],
+        });
+      }
+      ladder.push({
+        kind: 'parametric-join',
+        curve: from < 0 || to < 0 ? 'linear' : 'equal-power',
+        overlapTicks,
+      });
+      edges.push({
+        id: edgeId,
+        from: from < 0 ? 'SILENCE' : scenes[from].id,
+        to: to < 0 ? 'SILENCE' : scenes[to].id,
+        quantization: { kind: from < 0 ? 'immediate' : 'bar' },
+        overlapTicks,
+        realizations: ladder,
+      });
+    }
+  }
+
+  const workId = (options.workId?.trim() || 'song').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'song';
+  const manifest = {
+    protocolVersion: '1.0.0',
+    workId,
+    title: options.title?.trim() || 'Published Song',
+    ticksPerQuarter: 960,
+    entryNode: scenes[0].id,
+    defaultRoute: scenes.map(({ id }) => id),
+    ...(options.extensionsUsed?.length ? { extensionsUsed: [...options.extensionsUsed] } : {}),
+    nodes,
+    edges,
+  };
+
+  const playOrder = [
+    ...scenes.map((_, index) => clip(index)),
+    ...authoredJoins.map(({ edgeId }) => edgeId),
+  ];
+  const zip = new StoreZip();
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  const add = (name: string, data: Uint8Array<ArrayBuffer>): void => {
+    parts.push(zip.add(name, data.length, crc32(data)), data);
+  };
+  add('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
+  for (const id of playOrder) {
+    const entry = encoded.get(id)!;
+    add(entry.uri, entry.bytes);
+  }
+  parts.push(...zip.end());
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  const large = scenes.length > FEWEST_SCENES || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
+  return { bytes, scenes: scenes.length, large };
+}
