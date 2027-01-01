@@ -247,14 +247,26 @@ async function getOfflineWasmModule(spec: WasmInstrumentSpec): Promise<WasmSynth
         throw new Error(`${spec.name} offline module did not export a factory.`);
       }
       offlineStagedByInstrument.set(spec.id, new Set());
-      // Not `new WebAssembly.Instance`: in the page itself, older versions of Chrome (113 on Android 14) refuse that for a module of
-      // this size. These modules import nothing, and their loader wants the instance at once: so it is made before.
-      const instance = await WebAssembly.instantiate(wasmModule, {});
-      return ns.default({
-        instantiateWasm(_imports, done) {
-          done(instance, wasmModule);
-          return instance.exports;
-        },
+      // Not `new WebAssembly.Instance`: on the main thread, Android Chrome (e.g. Chrome 113 on Android 14) refuses
+      // synchronous instantiation for larger Wasm binaries. Zero-import Rust modules (Simulacrum) can pre-instantiate
+      // before entering the loader; Emscripten C++ modules (Plaits, Open303, MSFA, OB-Xf, Sfizz) pass their `imports`
+      // table into async `WebAssembly.instantiate(wasmModule, imports)`.
+      const preInstance = WebAssembly.Module.imports(wasmModule).length === 0
+        ? await WebAssembly.instantiate(wasmModule, {})
+        : null;
+      return new Promise<WasmSynthEmscriptenModule>((resolve, reject) => {
+        ns.default({
+          instantiateWasm(imports, done) {
+            if (preInstance) {
+              done(preInstance, wasmModule);
+              return preInstance.exports;
+            }
+            void WebAssembly.instantiate(wasmModule, imports)
+              .then((instance) => done(instance, wasmModule))
+              .catch(reject);
+            return {};
+          },
+        }).then(resolve, reject);
       });
     })().catch((err: unknown) => {
       offlineModules.delete(spec.id);
