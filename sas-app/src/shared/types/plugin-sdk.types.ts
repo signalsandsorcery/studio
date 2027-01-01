@@ -2603,8 +2603,10 @@ export interface PluginHost {
    *
    * Optional: only the renderer-side host implements this. Main-side
    * plugins should subscribe to the typed domain-event bus instead.
+   *
+   * It fires after Undo and Redo too. `change.undone` says so (@since SDK 3.25.0; absent on an older host).
    */
-  onAfterAgentMutation?(listener: () => void): UnsubscribeFn;
+  onAfterAgentMutation?(listener: (change?: { undone?: boolean }) => void): UnsubscribeFn;
 
   /**
    * Subscribe to reveal requests: the host asking this panel to show one of

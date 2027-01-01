@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { readSoundHistory, withSound } from '../sound-history';
+import { atSound, readSoundHistory, withSound } from '../sound-history';
 
 describe('sound-history', () => {
   it('is the same file as the plugin SDK\'s', () => {
@@ -15,6 +15,19 @@ describe('sound-history', () => {
     history = withSound(history, 'c', 'c', 2);
     expect(history.entries.map((e) => e.label)).toEqual(['a', 'c']);
     expect(history.cursor).toBe(1);
+  });
+
+  it('goes to the sound that the track has: the newest of two, and nowhere for one that is not listed', () => {
+    const history = { entries: ['a', 'b', 'a', 'c'].map((name) => ({ label: name, descriptor: { state: name } })), cursor: 3 };
+    expect(atSound(history, { state: 'a' })).toEqual({ entries: history.entries, cursor: 2 });
+    expect(atSound({ ...history, cursor: 0 }, { state: 'a' }).cursor).toBe(0);
+    for (const same of ['c', 'x']) expect(atSound(history, { state: same })).toBe(history);
+  });
+
+  it('knows a sound whose keys a song file gave back in another order', () => {
+    const history = { entries: [{ label: 'a', descriptor: { instrumentId: 'i', state: 's' } }], cursor: 0 };
+    expect(withSound(history, { state: 's', instrumentId: 'i' }, 'a')).toBe(history);
+    expect(withSound(history, { state: 's', instrumentId: 'j' }, 'a').entries).toHaveLength(2);
   });
 
   it('reads damaged data as an empty history', () => {
