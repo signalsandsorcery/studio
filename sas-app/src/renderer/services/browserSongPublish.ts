@@ -174,7 +174,7 @@ export class BrowserSongPublish extends SongPublisher {
         if (!read.ok) return read;
         const { project, catalog, bpm } = read.data;
         const song = planFn(project, catalog, bpm, RATE);
-        return { ok: true, data: { ...transitionSong(song, catalog), sound: (cuts, progress, signal, unsung) => this.sound(unsung ? withoutSinging(song, unsung) : song, cuts, (_, message) => progress(message), signal) } };
+        return { ok: true, data: { ...transitionSong(song, catalog), state: JSON.stringify([project, catalog, bpm]), sound: (cuts, progress, signal, unsung) => this.sound(unsung ? withoutSinging(song, unsung) : song, cuts, (_, message) => progress(message), signal) } };
       },
     });
     const basePublish = this.publish;

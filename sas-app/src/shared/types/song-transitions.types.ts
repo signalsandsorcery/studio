@@ -43,21 +43,35 @@ export interface TransitionPairList {
   /** How many more can be made today, when the service has said it. */
   left: number | null;
   signedIn: boolean;
+  /** The ways that one is being made for just now, or that wait for their turn. */
+  making: string[];
 }
 
 /** Without a kind the first proposal is made. */
 export interface TransitionWish { pair: string; type?: TransitionType; bars?: number }
 
-export interface TransitionProgress { pair: string; message: string; done: number; of: number }
+/** `done` of the `of` that were asked for together are made. An empty message: nothing more happens for this way. */
+export interface TransitionProgress {
+  pair: string;
+  message: string;
+  done: number;
+  of: number;
+  /** All ways that one is being made for now, whoever asked for them. */
+  making: string[];
+}
 
 export interface TransitionsMade { list: TransitionPairList; made: { pair: string; option: string }[] }
 
 /** What the Transitions tab works with, on Web and on Desktop. */
 export interface SceneTransitions {
   list(): Promise<ArrangementIpcReply<TransitionPairList>>;
-  /** One after the other: each counts against the account's day. When one fails, those before it stay. */
+  /**
+   * Some at the same time, and more may be asked for meanwhile, only not for a way that one is being made for. Each counts against
+   * the account's day. When one fails no further one is begun, and those that are made stay.
+   */
   make(wishes: TransitionWish[]): Promise<ArrangementIpcReply<TransitionsMade>>;
-  stop(): Promise<void>;
+  /** The one for this way, or all of them. */
+  stop(pair?: string): Promise<void>;
   choose(pair: string, option: string | null): Promise<ArrangementIpcReply<TransitionPairList>>;
   remove(option: string): Promise<ArrangementIpcReply<TransitionPairList>>;
   /** A WAV file: two bars before, the transition, two bars after. */

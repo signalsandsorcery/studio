@@ -12,6 +12,8 @@ import { bridgeAudition, bridgeContext, bridgeRequest, chordForService, isSilent
 const RATE = 48_000;
 /** Hits farther from the beat than this are heard as late or early. */
 const MOST_OFF_MS = 20;
+/** So many are asked for at the same time. */
+const MOST_AT_ONCE = 4;
 
 type Sound = readonly [Int16Array, Int16Array];
 
@@ -23,6 +25,8 @@ export interface TransitionSong {
   sections: TransitionSection[];
   /** All scenes of the project. */
   scenes: TransitionScene[];
+  /** All that its sound is made from, as one text: with the same text, one mix does for several calls. Without: each call has its own. */
+  state?: string;
   /**
    * The song as loud as in its file, in 16 bits at 48 kHz. At each of the `cuts` it begins anew: nothing before it rings on.
    * The scenes in `unsung` are mixed without their singing; what they had of it is in no effect either. Nobody listens to such a
@@ -68,12 +72,17 @@ const WORDS = {
   heardSinging: (files: readonly string[], counted: unknown): string => `The service refused this music. It does not take singing, so singing in a sound file or a recording is the likely reason.${
     files.length ? ` Mute ${files.length > 1 ? 'the one that sings' : 'it'} in the Arranger, then try again: ${files.slice(0, 4).join(', ')}.` : ''} This try ${counted === true ? 'counts' : counted === false ? 'does not count' : 'may count'} as one of your day.`,
   stopped: 'You stopped waiting. The transition may still count as one of your day.',
-  busy: 'Transitions are being made already. Wait for them, or stop them.',
+  busy: 'A transition is being made here already. Wait for it, or stop it.',
+  tooFast: 'The service has too much to do just now. This one was not made, and it does not count against your day. Try again in a minute.',
 };
 
 /** Did the service refuse what it heard? The wrong form of a request is a 422, too, and that one says so with a code. */
 const isContentRefusal = (status: number, answer: unknown): answer is Record<string, unknown> =>
   status === 422 && isObject(answer) && (answer.error === 'content_filter' || typeof answer.detail === 'string' && /content filter/i.test(answer.detail));
+
+/** The maker behind the service wants a pause. The day's own limit is a 429, too, and comes with its numbers. */
+const isTooFast = (status: number, answer: unknown): boolean =>
+  status === 429 && isObject(answer) && typeof answer.detail === 'string' && /rate limit/i.test(answer.detail);
 
 /** How many more the account can have made today, when the answer says so. */
 function leftToday(answer: unknown): number | null {
@@ -116,6 +125,7 @@ export function bridgeChordsForPair(
 export function transitionRefusal(status: number, answer?: unknown, files: readonly string[] = []): string {
   if (isContentRefusal(status, answer)) return WORDS.heardSinging(files, answer.counted);
   if (status === 401 || status === 403) return WORDS.signIn;
+  if (isTooFast(status, answer)) return WORDS.tooFast;
   if (status === 429) return WORDS.used;
   return status >= 500 || status === 404 ? WORDS.noService : WORDS.refused;
 }
@@ -154,7 +164,16 @@ function readPairs(text: string | null): Pairs {
   }
 }
 
-const fail = (error: string, errorCode?: string): { ok: false; error: string; errorCode?: string } => ({ ok: false, error, errorCode });
+type Say = (message: string) => void;
+/** One mix of the song, for all that wait for it. */
+interface Mix { sound: Promise<Sound>; ears: Set<Say>; abort: AbortController; runs: Set<Run> }
+/** The ways that one call makes transitions for, each with what stops it. */
+type Run = Map<string, AbortController>;
+interface Order { way: ScenePair; type: TransitionType; bars: number }
+
+type Failure = Extract<ArrangementIpcReply<never>, { ok: false }>;
+
+const fail = (error: string, errorCode?: string): Failure => ({ ok: false, error, errorCode });
 /** The scene of the two that would be silent without its singing. */
 const voiceAlone = ({ from, to }: ScenePair): TransitionScene | undefined => [from, to].find(({ singing }) => singing === 'only');
 const filed = ({ place, projectId }: Pick<TransitionSong, 'place' | 'projectId'>): string => place ?? projectId;
@@ -163,8 +182,17 @@ const heardName = (id: string): string => `${id}-heard`;
 export class TransitionBook implements SceneTransitions {
   private readonly projects = new Map<string, Promise<Pairs>>();
   private left: number | null = null;
+  /** The fewest that an answer has named since requests overlap: answers do not come in the order in which they were counted. */
+  private least = Infinity;
+  private asking = 0;
+  private calls = 0;
   private count = 0;
-  private running: AbortController | null = null;
+  private readonly making: Run = new Map();
+  private readonly mixes = new Map<string, Mix>();
+  private mixing: Promise<unknown> = Promise.resolve();
+  private changing: Promise<unknown> = Promise.resolve();
+  private places = MOST_AT_ONCE;
+  private readonly waiting: (() => void)[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly watchers = new Set<(now: TransitionProgress) => void>();
 
@@ -180,7 +208,92 @@ export class TransitionBook implements SceneTransitions {
     return () => { this.watchers.delete(watcher); };
   };
 
-  stop = async (): Promise<void> => { this.running?.abort(); };
+  stop = async (pair?: string): Promise<void> => {
+    for (const [way, abort] of [...this.making]) if (pair === undefined || way === pair) abort.abort();
+  };
+
+  private tell(pair: string, message: string, done: number, of: number): void {
+    const now: TransitionProgress = { pair, message, done, of, making: [...this.making.keys()] };
+    for (const watch of this.watchers) watch(now);
+  }
+
+  /** One after the other: two that are made at the same moment both stay in the list. */
+  private change<T>(work: () => Promise<T>): Promise<T> {
+    const mine = this.changing.then(work);
+    this.changing = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private heard(left: number | null): void {
+    if (left !== null) this.least = Math.min(this.least, left);
+    this.left = left === null ? null : this.least;
+  }
+
+  /** Waits until fewer than the most are being made. */
+  private async inPlace<T>(signal: AbortSignal, say: Say, work: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    if (this.places > 0) this.places -= 1;
+    else {
+      say('Waiting for its turn');
+      await new Promise<void>((resolve, reject) => {
+        const begin = (): void => { signal.removeEventListener('abort', leave); resolve(); };
+        const leave = (): void => { this.waiting.splice(this.waiting.indexOf(begin), 1); reject(signal.reason as Error); };
+        signal.addEventListener('abort', leave, { once: true });
+        this.waiting.push(begin);
+      });
+    }
+    try {
+      return await work();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.places += 1;
+    }
+  }
+
+  /** The song's mix: one at a time, and the same one for all that wish for it. It ends early when nobody waits for it any more. */
+  private async mix(song: TransitionSong, run: Run, unsung: ReadonlySet<string> | undefined, around: ReadonlySet<string> | undefined, say: Say, signal: AbortSignal): Promise<Sound> {
+    signal.throwIfAborted();
+    const cuts = song.sections.slice(1).map(({ start }) => start);
+    const key = JSON.stringify([filed(song), song.state, cuts, [...unsung ?? []].sort(), [...around ?? []].sort()]);
+    let mix = this.mixes.get(key);
+    if (!mix) {
+      const abort = new AbortController();
+      const ears = new Set<Say>();
+      const begin = (): Promise<Sound> => {
+        abort.signal.throwIfAborted();
+        const all: Say = (message) => { for (const ear of ears) ear(message); };
+        return unsung ? song.sound(cuts, all, abort.signal, unsung, around) : song.sound(cuts, all, abort.signal);
+      };
+      const fresh: Mix = { sound: this.mixing.then(begin), ears, abort, runs: new Set() };
+      this.mixing = fresh.sound.catch(() => { this.forget(fresh); });
+      this.mixes.set(key, fresh);
+      mix = fresh;
+    }
+    const { sound, ears, abort, runs } = mix;
+    const mine = mix;
+    runs.add(run);
+    ears.add(say);
+    let leave = (): void => undefined;
+    const left = new Promise<never>((_, reject) => {
+      leave = () => {
+        ears.delete(say);
+        if (!ears.size) { this.forget(mine); abort.abort(); }
+        reject(signal.reason as Error);
+      };
+    });
+    signal.addEventListener('abort', leave, { once: true });
+    try {
+      return await Promise.race([sound, left]);
+    } finally {
+      signal.removeEventListener('abort', leave);
+      ears.delete(say);
+    }
+  }
+
+  private forget(mix: Mix): void {
+    for (const [key, one] of this.mixes) if (one === mix) this.mixes.delete(key);
+  }
 
   private of(projectId: string): Promise<Pairs> {
     const known = this.projects.get(projectId);
@@ -215,7 +328,7 @@ export class TransitionBook implements SceneTransitions {
       return { id: pair.id, from: pair.from.name, to: pair.to.name, inSong: pair.inSong, blocked: pair.blocked ?? (alone && WORDS.onlySinging(alone.name)), bars: pair.bars, proposals: proposeTransitions(pair.from, pair.to, pair.bars), made, chosen: chosen?.id ?? null };
     }));
     const notInSong = song.scenes.filter(({ id }) => !song.sections.some(({ sceneId }) => sceneId === id)).map(({ name }) => name);
-    return { projectId: song.projectId, pairs: list, notInSong, left: this.left, signedIn: await this.host.signedIn() };
+    return { projectId: song.projectId, pairs: list, notInSong, left: this.left, signedIn: await this.host.signedIn(), making: [...this.making.keys()] };
   }
 
   private async read<T>(use: (song: TransitionSong) => Promise<ArrangementIpcReply<T>>): Promise<ArrangementIpcReply<T>> {
@@ -234,21 +347,29 @@ export class TransitionBook implements SceneTransitions {
     const way = scenePairs(song.sections, song.scenes, song.bpm).find(({ id }) => id === pair);
     if (!way) return fail('The song has no such way from one scene to another.', 'NO_PAIR');
     if (option !== null && !this.fitting(pairs, way).all.some(({ id }) => id === option)) return fail('This transition is not there any more, or it was made for another tempo.', 'NO_OPTION');
-    const now = pairs.get(pair);
-    if (now && now.chosen !== option) {
-      pairs.set(pair, { ...now, chosen: option });
-      await this.keep(filed(song), pairs);
-    }
+    await this.change(async () => {
+      const all = await this.of(filed(song));
+      const now = all.get(pair);
+      if (!now || now.chosen === option) return;
+      all.set(pair, { ...now, chosen: option });
+      await this.keep(filed(song), all);
+    });
     return { ok: true, data: await this.listOf(song) };
   });
 
   remove = (option: string): Promise<ArrangementIpcReply<TransitionPairList>> => this.read(async (song) => {
-    const pairs = await this.of(filed(song));
-    const [pair, now] = [...pairs].find(([, { all }]) => all.some(({ id }) => id === option)) ?? [];
-    const gone = now?.all.find(({ id }) => id === option);
-    if (!pair || !now || !gone) return fail('This transition is not there any more.', 'NO_OPTION');
-    pairs.set(pair, { all: now.all.filter((one) => one !== gone), chosen: now.chosen === option ? null : now.chosen });
-    await this.keep(filed(song), pairs);
+    const gone = await this.change(async () => {
+      const pairs = await this.of(filed(song));
+      for (const [pair, { all, chosen }] of pairs) {
+        const one = all.find(({ id }) => id === option);
+        if (!one) continue;
+        pairs.set(pair, { all: all.filter((other) => other !== one), chosen: chosen === option ? null : chosen });
+        await this.keep(filed(song), pairs);
+        return one;
+      }
+      return null;
+    });
+    if (!gone) return fail('This transition is not there any more.', 'NO_OPTION');
     // Its sound is only space now: a file that cannot be deleted does no harm.
     await Promise.allSettled([this.host.store.remove(gone.id, gone.places[0]), this.host.store.remove(heardName(gone.id), gone.places[1])]);
     return { ok: true, data: await this.listOf(song) };
@@ -293,18 +414,37 @@ export class TransitionBook implements SceneTransitions {
     return { count: all.length, frames: all.reduce((sum, frames) => sum + frames, 0) };
   }
 
-  make = (wishes: readonly TransitionWish[]): Promise<ArrangementIpcReply<TransitionsMade>> => {
-    if (this.running) return Promise.resolve(fail(WORDS.busy, 'BUSY'));
-    const abort = new AbortController();
-    this.running = abort;
-    return this.read((song) => this.makeAll(song, wishes, abort.signal)).finally(() => { this.running = null; });
+  /** `signal` stops what this call makes, and nothing else. */
+  make = (wishes: readonly TransitionWish[], signal?: AbortSignal): Promise<ArrangementIpcReply<TransitionsMade>> => {
+    if (wishes.some(({ pair }) => this.making.has(pair))) return Promise.resolve(fail(WORDS.busy, 'BUSY'));
+    const run: Run = new Map(wishes.map(({ pair }) => [pair, new AbortController()]));
+    const stop = (): void => { for (const abort of run.values()) abort.abort(); };
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    for (const [pair, abort] of run) this.making.set(pair, abort);
+    const [first] = run.keys();
+    if (first !== undefined) this.tell(first, 'Reading the song', 0, wishes.length);
+    this.calls += 1;
+    const own = `call ${this.calls}`;
+    return this.read((song) => this.makeAll({ ...song, state: song.state ?? own }, wishes, run)).finally(() => {
+      signal?.removeEventListener('abort', stop);
+      for (const mix of [...this.mixes.values()]) if (mix.runs.delete(run) && !mix.runs.size) this.forget(mix);
+      for (const pair of run.keys()) this.ended(run, pair, 0, wishes.length);
+    });
   };
 
-  private async makeAll(song: TransitionSong, wishes: readonly TransitionWish[], signal: AbortSignal): Promise<ArrangementIpcReply<TransitionsMade>> {
+  /** Another one can be made for this way. */
+  private ended(run: Run, pair: string, done: number, of: number): void {
+    if (this.making.get(pair) !== run.get(pair)) return;
+    this.making.delete(pair);
+    this.tell(pair, '', done, of);
+  }
+
+  private async makeAll(song: TransitionSong, wishes: readonly TransitionWish[], run: Run): Promise<ArrangementIpcReply<TransitionsMade>> {
     if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
     const ways = scenePairs(song.sections, song.scenes, song.bpm);
     // Every wish is checked before the first one is paid for.
-    const orders: { way: ScenePair; type: TransitionType; bars: number }[] = [];
+    const orders: Order[] = [];
     for (const { pair, type, bars } of wishes) {
       const way = ways.find(({ id }) => id === pair);
       if (!way) return fail('The song has no such way from one scene to another.', 'NO_PAIR');
@@ -319,28 +459,38 @@ export class TransitionBook implements SceneTransitions {
       orders.push({ way, type: kind, bars: count });
     }
     if (!orders.length) return fail('Say which transitions to make.', 'NO_WISH');
-    const made: { pair: string; option: string }[] = [];
-    // Mixed once for all of them. It is not kept for a later call: until then any level may have changed.
-    let mix: Promise<Sound> | undefined;
-    let unsungMix: Promise<Sound> | undefined;
-    const cuts = song.sections.slice(1).map(({ start }) => start);
     const sung = orders.map(({ way: { from, to } }) => [from, to]).filter((pair) => pair.some(({ singing }) => singing)).flat();
     const unsung = new Set(sung.flatMap(({ id, singing }) => (singing ? [id] : [])));
     const around = new Set(sung.map(({ id }) => id));
-    for (const { way, type, bars } of orders) {
-      const say = (message: string): void => { if (!signal.aborted) for (const watch of this.watchers) watch({ pair: way.id, message, done: made.length, of: orders.length }); };
+    const options = new Map<Order, string>();
+    const failed: Failure[] = [];
+    const stopped: Failure[] = [];
+    await Promise.all(orders.map(async (order) => {
+      const { way } = order;
+      const { signal } = run.get(way.id)!;
+      const say: Say = (message) => { if (!signal.aborted) this.tell(way.id, message, options.size, orders.length); };
+      // After one has failed none is paid for any more. Those that the service works on already are waited for.
+      const goOn = (): void => { signal.throwIfAborted(); if (failed.length) throw Error(failed[0].error); };
       const mixes = {
-        heard: () => (mix ??= song.sound(cuts, say, signal)),
-        unsung: () => (unsungMix ??= song.sound(cuts, say, signal, unsung, around)),
+        heard: () => this.mix(song, run, undefined, undefined, say, signal),
+        unsung: () => this.mix(song, run, unsung, around, say, signal),
       };
-      const reply = await this.makeOne(song, mixes, way, type, bars, say, signal).catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
-      if (!reply.ok) return made.length ? { ...reply, error: `${made.length} of ${orders.length} were made. ${reply.error}` } : reply;
-      made.push({ pair: way.id, option: reply.data });
-    }
+      const reply = await this.inPlace(signal, say, async () => { goOn(); return this.makeOne(song, mixes, order, say, signal, goOn); })
+        .catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
+      if (reply.ok) options.set(order, reply.data);
+      else if (reply.errorCode === 'CANCELLED') stopped.push(reply);
+      else failed.push(reply.errorCode === 'CONTENT_REFUSED' && orders.length > 1 ? { ...reply, error: `${way.from.name} to ${way.to.name}: ${reply.error}` } : reply);
+      this.ended(run, way.id, options.size, orders.length);
+    }));
+    const made = orders.flatMap((order) => (options.has(order) ? [{ pair: order.way.id, option: options.get(order)! }] : []));
+    // One that was stopped by itself does not spoil the others.
+    const all = [...run.values()].every(({ signal }) => signal.aborted);
+    const reply = failed[0] ?? (made.length && !all ? undefined : stopped[0]);
+    if (reply) return made.length ? { ...reply, error: `${made.length} of ${orders.length} were made. ${reply.error}` } : reply;
     return { ok: true, data: { list: await this.listOf(song), made } };
   }
 
-  private async makeOne(song: TransitionSong, mixes: { heard(): Promise<Sound>; unsung(): Promise<Sound> }, way: ScenePair, type: TransitionType, bars: number, say: (message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<string>> {
+  private async makeOne(song: TransitionSong, mixes: { heard(): Promise<Sound>; unsung(): Promise<Sound> }, { way, type, bars }: Order, say: Say, signal: AbortSignal, goOn: () => void): Promise<ArrangementIpcReply<string>> {
     const sung = way.from.singing || way.to.singing;
     // What the service hears. All that it could be refused for comes before the request.
     const context = bridgeContext(await (sung ? mixes.unsung() : mixes.heard()), way.place, bars);
@@ -352,28 +502,33 @@ export class TransitionBook implements SceneTransitions {
       type, bpm: song.bpm, meter: way.place.meter, keys: { from: way.from.key, to: way.to.key },
       chords: bridgeChordsForPair(way.from, way.to, bars),
     });
+    goOn();
     say('Waiting for the transition');
-    signal.throwIfAborted();
     let response: Response;
+    if (!this.asking) this.least = Infinity;
+    this.asking += 1;
     try {
       response = await this.host.request('/v1/lyria/transitions', { method: 'POST', signal, body, headers: { 'Content-Type': contentType } });
     } catch (error) {
       if (signal.aborted) return fail(WORDS.stopped, 'CANCELLED');
       console.warn('[transitions] no answer', error);
       return fail(WORDS.lost, 'CONNECTION');
+    } finally {
+      this.asking -= 1;
     }
     const answer: unknown = await response.json().catch(() => null);
+    const left = leftToday(answer);
     if (!response.ok || !isObject(answer)) {
       console.warn('[transitions] none made', response.status);
       if (isContentRefusal(response.status, answer)) {
         // Whether it was counted is the service's to say. Without its word the number is not known until the next answer.
-        this.left = leftToday(answer);
+        this.heard(left);
         return fail(transitionRefusal(response.status, answer, [...new Set([way.from, way.to].flatMap(({ files = [] }) => files))]), 'CONTENT_REFUSED');
       }
-      this.left = leftToday(answer) ?? this.left;
-      return fail(transitionRefusal(response.ok ? 502 : response.status, answer), response.status === 429 ? 'DAILY_LIMIT' : undefined);
+      if (left !== null) this.heard(left);
+      return fail(transitionRefusal(response.ok ? 502 : response.status, answer), isTooFast(response.status, answer) ? 'TOO_FAST' : response.status === 429 ? 'DAILY_LIMIT' : undefined);
     }
-    this.left = leftToday(answer) ?? this.left;
+    if (left !== null) this.heard(left);
     const { bridge, quiet, offMs } = await readBridge(answer, heard, (60 * RATE) / song.bpm, new Date(), type);
     const notes = [
       ...(offMs !== null && offMs > MOST_OFF_MS ? [`The hits lie up to ${offMs} ms off the beat. Listen before you use it.`] : []),
@@ -383,12 +538,12 @@ export class TransitionBook implements SceneTransitions {
     const id = `transition-${Date.now().toString(36)}-${this.count}`;
     const { store } = this.host;
     const places: [string, string] = [await store.write(id, stereoWav(bridge.channels)), await store.write(heardName(id), bridgeAudition(heard, bridge, way.place.bar))];
-    const pairs = await this.of(filed(song));
-    pairs.set(way.id, {
-      all: [...pairs.get(way.id)?.all ?? [], { id, type, bars, bar: way.place.bar, around: await around(song, way), note: notes.join(' ') || undefined, provenance: bridge.provenance, places }],
-      chosen: id,
+    const kept: Kept = { id, type, bars, bar: way.place.bar, around: await around(song, way), note: notes.join(' ') || undefined, provenance: bridge.provenance, places };
+    await this.change(async () => {
+      const pairs = await this.of(filed(song));
+      pairs.set(way.id, { all: [...pairs.get(way.id)?.all ?? [], kept], chosen: id });
+      await this.keep(filed(song), pairs);
     });
-    await this.keep(filed(song), pairs);
     return { ok: true, data: id };
   }
 }

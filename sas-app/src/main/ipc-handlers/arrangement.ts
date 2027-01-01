@@ -356,7 +356,7 @@ export function registerArrangementHandlers(): void {
   };
   ipcMain.handle('arrangement:transitions:list', async () => (await transitions()).list());
   ipcMain.handle('arrangement:transitions:make', userIntentHandler('arrangement:transitions:make', async (_e, wishes: TransitionWish[]) => (await transitions()).make(wishes)));
-  ipcMain.handle('arrangement:transitions:stop', async () => (await transitions()).stop());
+  ipcMain.handle('arrangement:transitions:stop', async (_e, pair?: string) => (await transitions()).stop(pair));
   ipcMain.handle('arrangement:transitions:choose', userIntentHandler('arrangement:transitions:choose', async (_e, pair: string, option: string | null) => (await transitions()).choose(pair, option)));
   ipcMain.handle('arrangement:transitions:remove', userIntentHandler('arrangement:transitions:remove', async (_e, option: string) => (await transitions()).remove(option)));
   ipcMain.handle('arrangement:transitions:sound', async (_e, option: string) => (await transitions()).sound(option));

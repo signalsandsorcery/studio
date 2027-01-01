@@ -17,7 +17,7 @@ let changed: () => void;
 let finish: () => void;
 let api: { [K in keyof SceneTransitions]: jest.Mock<SceneTransitions[K]> };
 beforeEach(() => {
-  list = { projectId: 'p', pairs: [pair('a>b'), pair('b>a', { inSong: 0, made, chosen: 't1' }), pair('a>c', { blocked: 'The two scenes have different time signatures.', bars: [] })], notInSong: ['Outro'], left: 7, signedIn: true };
+  list = { projectId: 'p', pairs: [pair('a>b'), pair('b>a', { inSong: 0, made, chosen: 't1' }), pair('a>c', { blocked: 'The two scenes have different time signatures.', bars: [] })], notInSong: ['Outro'], left: 7, signedIn: true, making: [] };
   const reply = async () => ({ ok: true as const, data: list });
   api = {
     list: jest.fn<SceneTransitions['list']>(reply), choose: jest.fn<SceneTransitions['choose']>(reply), remove: jest.fn<SceneTransitions['remove']>(reply),
@@ -85,14 +85,80 @@ describe('the Transitions tab', () => {
     expect(api.make).not.toHaveBeenCalled();
     await click(screen.getByTestId('transitions-make-yes'));
     expect(api.make.mock.calls).toEqual([[[{ pair: 'a>b' }, { pair: 'c>a' }]]]);
-    act(() => progress({ pair: 'c>a', message: 'Waiting', done: 1, of: 2 }));
-    expect(screen.getByTestId('transitions-progress').textContent).toBe('2 of 2');
+    act(() => progress({ pair: 'a>b', message: 'Waiting', done: 0, of: 2, making: ['a>b', 'c>a'] }));
+    expect(screen.getByTestId('transitions-progress').textContent).toBe('Making 2…');
+    act(() => progress({ pair: 'a>b', message: '', done: 1, of: 2, making: ['c>a'] }));
+    act(() => progress({ pair: 'c>a', message: 'Waiting', done: 1, of: 2, making: ['c>a'] }));
+    expect(screen.getByTestId('transitions-progress').textContent).toBe('Making 1…');
+    expect(within(row('A to B')).queryByTestId('transition-spinner')).toBeNull();
     expect(within(row('C to A')).getByTestId('transition-progress').textContent).toBe('Waiting…');
     await click(screen.getByTestId('transition-cancel'));
     expect(api.stop).toHaveBeenCalledTimes(1);
+    act(() => progress({ pair: 'c>a', message: '', done: 1, of: 2, making: [] }));
     await act(async () => finish());
     expect(screen.queryByTestId('transition-cancel')).toBeNull();
     expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the spinner on the pressed way only: another one is pressed meanwhile, and its own end frees each', async () => {
+    list.pairs.push(pair('c>a'));
+    const ends: (() => void)[] = [];
+    api.make.mockImplementation((wishes) => new Promise((resolve) => { ends.push(() => resolve(wishes[0].pair === 'a>b' ? { ok: false, error: 'Try again in a minute.' } : { ok: true, data: { list, made: [] } })); }));
+    const [onPublish, onExport] = [jest.fn(), jest.fn()];
+    render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport publishWithout onPublish={onPublish} onExport={onExport} />);
+    await act(async () => undefined);
+    const spinning = (): (string | undefined)[] => screen.getAllByTestId('transition-pair').filter((one) => within(one).queryByTestId('transition-spinner')).map((one) => one.dataset.way);
+    const button = (way: string): HTMLButtonElement => within(row(way)).getByTestId<HTMLButtonElement>('transition-make');
+    const out = (): boolean[] => ['arrangement-publish', 'arrangement-export'].map((id) => screen.getByTestId<HTMLButtonElement>(id).disabled);
+    await click(button('A to B'));
+    expect([spinning(), button('A to B').disabled, button('B to A').disabled, button('C to A').disabled, out()]).toEqual([['A to B'], true, false, false, [true, true]]);
+    expect(within(row('C to A')).getByTestId<HTMLSelectElement>('transition-kind').disabled).toBe(false);
+    expect(screen.queryByTestId('transition-stop')).toBeNull();
+    await click(button('C to A'));
+    expect(spinning()).toEqual(['A to B', 'C to A']);
+    await click(within(row('C to A')).getByTestId('transition-stop'));
+    expect(api.stop).toHaveBeenLastCalledWith('c>a');
+    await act(async () => ends[0]());
+    expect([spinning(), out()]).toEqual([['C to A'], [true, true]]);
+    expect(within(row('A to B')).getByTestId('transition-problem').textContent).toBe('Try again in a minute.');
+    await act(async () => ends[1]());
+    expect([spinning(), out()]).toEqual([[], [false, false]]);
+    // What went wrong with one is not wiped away by another one's end.
+    expect(within(row('A to B')).getByTestId('transition-problem')).toBeTruthy();
+  });
+
+  it('opened again while some are being made, it shows which, and an older answer does not bring back one that has ended', async () => {
+    list.making = ['b>a'];
+    await open();
+    expect(within(row('B to A')).getByTestId('transition-spinner')).toBeTruthy();
+    act(() => progress({ pair: 'b>a', message: '', done: 1, of: 1, making: [] }));
+    await act(async () => changed());
+    expect(screen.queryByTestId('transition-spinner')).toBeNull();
+  });
+
+  it('generates all, with the kind and length of each row, and without the one that is being made', async () => {
+    list.pairs.push(pair('c>a'));
+    await open();
+    fireEvent.change(within(row('A to B')).getByTestId('transition-kind'), { target: { value: 'riser' } });
+    await click(within(row('C to A')).getByTestId('transition-make'));
+    expect(screen.getByTestId('transitions-generate-all').textContent).toBe('Generate all (2)…');
+    await click(screen.getByTestId('transitions-generate-all'));
+    expect(screen.getByTestId('transitions-ask').textContent).toMatch(/^Make 2\? They use 2 of your account's transitions for the day\. The older ones stay in the list\./);
+    expect(api.make).toHaveBeenCalledTimes(1);
+    await click(screen.getByTestId('transitions-make-yes'));
+    expect(api.make).toHaveBeenLastCalledWith([{ pair: 'a>b', type: 'riser', bars: 2 }, { pair: 'b>a', type: 'breakdown', bars: 2 }]);
+    expect(screen.getAllByTestId('transition-spinner')).toHaveLength(3);
+    expect(screen.queryByTestId('transitions-generate-all')).toBeNull();
+  });
+
+  it('with fewer left today than there are ways, the ones in the song are made first', async () => {
+    list = { ...list, left: 2, pairs: [pair('a>b', { inSong: 0 }), pair('b>a'), pair('c>a')] };
+    await open();
+    expect(screen.queryByTestId('transitions-make-missing')).toBeNull(); // the same as all
+    await click(screen.getByTestId('transitions-generate-all'));
+    expect(screen.getByTestId('transitions-ask').textContent).toContain('Make 2 of the 3? They use 2 of your account\'s transitions for the day, and no more are left today.');
+    await click(screen.getByTestId('transitions-make-yes'));
+    expect(api.make.mock.calls[0][0].map(({ pair: id }) => id)).toEqual(['b>a', 'c>a']);
   });
 
   it('makes again just the chosen ones whose scenes have changed, after it has said how many of the day that uses', async () => {

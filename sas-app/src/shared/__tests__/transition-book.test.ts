@@ -138,8 +138,9 @@ describe('by command', () => {
     expect(answers.request).not.toHaveBeenCalled();
     const made = await run('generate_transition_options', { missing: true, count: 6 });
     expect(made).toMatchObject({ success: true, changes: { missing: 0, left: 24 } });
-    expect(answers.asked.map(({ type }) => type)).toEqual(['riser', 'filter-sweep', 'breakdown', 'breakdown', 'riser', 'riser']);
-    expect(answers.asked[0]).toMatchObject({ bars: { before: 2, gap: 2, after: 2 }, chords: ['Am', 'F'] });
+    // Asked for side by side: in which order they arrive is not fixed.
+    expect(answers.asked.map(({ type }) => type).sort()).toEqual(['breakdown', 'breakdown', 'filter-sweep', 'riser', 'riser', 'riser']);
+    for (const wish of answers.asked) expect(wish).toMatchObject({ bars: { before: 2, gap: 2, after: 2 }, chords: ['Am', 'F'] });
     // The song is mixed once for all six.
     expect(sound).toHaveBeenCalledTimes(1);
     expect(sound.mock.calls[0][0]).toEqual([2 * BAR, 4 * BAR]);
@@ -206,11 +207,14 @@ describe('by command', () => {
     expect(await run({ changed: true, count: 1 })).toMatchObject({ success: true, changes: { made: [] } });
   }, 60_000);
 
-  it('the third one fails: the first two stay, and the answer says so', async () => {
-    const calls = book(disk(), service([undefined, undefined, 429]));
+  it('the third one fails: those under way with it stay, no further one is asked for, and the answer says so', async () => {
+    const answers = service([undefined, undefined, 429]);
+    const calls = book(disk(), answers);
     const reply = await runTransitionCall(calls, 'generate_transition_options', { missing: true, count: 6 });
-    expect(reply).toMatchObject({ success: false, error: 'DAILY_LIMIT', message: expect.stringMatching(/^2 of 6 were made\. .*tomorrow/) });
-    expect((await calls.chosen(song)).count).toBe(2);
+    const { count } = await calls.chosen(song);
+    expect(reply).toMatchObject({ success: false, error: 'DAILY_LIMIT', message: expect.stringMatching(new RegExp(`^${count} of 6 were made\\. .*tomorrow`)) });
+    expect(answers.request.mock.calls.length).toBe(count + 1);
+    expect([2, 3]).toContain(count);
   });
 
   it('stopped while the service works: nothing is kept, and the next one can be made', async () => {
@@ -230,6 +234,129 @@ describe('by command', () => {
     expect(await runTransitionCall(book(disk(), answers, false), 'generate_transition_options', { from: 'Verse', to: 'Drop' })).toMatchObject({ success: false, error: 'SIGNED_OUT' });
     expect(await runTransitionCall(book(disk(), answers), 'generate_transition_options', { from: 'Verse', to: 'Outro' })).toMatchObject({ success: false, error: 'scene_not_found' });
     expect(answers.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('several at the same time', () => {
+  /** A service that answers only when it is told to. */
+  function slow() {
+    const [answers, open] = [service(), [] as (() => void)[]];
+    const request = jest.fn(async (path: string, init: RequestInit) => {
+      await new Promise<void>((resolve, reject) => {
+        open.push(resolve);
+        init.signal?.addEventListener('abort', () => reject(Error('stopped')));
+      });
+      return answers.request(path, init);
+    });
+    return { ...answers, request: request as unknown as typeof answers.request, open };
+  }
+  const until = async (is: () => boolean): Promise<void> => { for (let i = 0; i < 400 && !is(); i += 1) await new Promise((resolve) => { setTimeout(resolve, 5); }); expect(is()).toBe(true); };
+  const kept6 = ['v>d', 'v>b', 'd>v', 'd>b', 'b>v', 'b>d'];
+
+  it('one is asked for while another is being made; only the same way is refused, and both are kept', async () => {
+    const [kept, answers] = [disk(), slow()];
+    const calls = book(kept, answers);
+    let making: string[] = [];
+    calls.onProgress((now) => { making = now.making; });
+    const first = calls.make([{ pair: 'v>d' }]);
+    const second = calls.make([{ pair: 'd>b' }]);
+    expect(making).toEqual(['v>d', 'd>b']);
+    expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'BUSY' });
+    await until(() => answers.open.length === 2);
+    expect(await calls.list()).toMatchObject({ data: { making: ['v>d', 'd>b'] } });
+    // Both answers come at the same moment.
+    answers.open.forEach((answer) => answer());
+    expect([(await first).ok, (await second).ok, making]).toEqual([true, true, []]);
+    expect((await book(kept, answers).chosen(song)).count).toBe(2);
+    expect(await calls.list()).toMatchObject({ data: { left: 28, making: [] } });
+  }, 30_000);
+
+  it('two lists that are written at the same moment do not lose one another', async () => {
+    const kept = disk();
+    const { keepIndex } = kept.store;
+    kept.store.keepIndex = async (project, text) => { await new Promise((resolve) => { setTimeout(resolve, 10); }); await keepIndex(project, text); };
+    const calls = book(kept, service());
+    await Promise.all(kept6.map((pair) => calls.make([{ pair }])));
+    await Promise.all(kept6.slice(0, 3).map((pair) => calls.choose(pair, null)));
+    const list = await book(kept, service()).list();
+    expect(list.ok && list.data.pairs.map(({ made, chosen }) => [made.length, chosen !== null])).toEqual([...Array(3).fill([1, false]), ...Array(3).fill([1, true])]);
+  }, 30_000);
+
+  it('of six, four are asked for together, and the next one when one has ended', async () => {
+    const answers = slow();
+    const calls = book(disk(), answers);
+    const messages = new Map<string, string>();
+    calls.onProgress(({ pair, message }) => { messages.set(pair, message); });
+    const all = calls.make(kept6.map((pair) => ({ pair })));
+    await until(() => answers.open.length === 4);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(answers.open).toHaveLength(4);
+    expect([...messages.values()].filter((message) => message === 'Waiting for its turn')).toHaveLength(2);
+    answers.open[0]();
+    await until(() => answers.open.length === 5);
+    answers.open[1]();
+    await until(() => answers.open.length === 6);
+    answers.open.forEach((answer) => answer());
+    const reply = await all;
+    expect(reply.ok && reply.data.made.map(({ pair }) => pair)).toEqual(kept6);
+    expect(sound).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it('share one mix while the song is the same, and never mix two at once', async () => {
+    let [now, most] = [0, 0];
+    sound.mockImplementation(async () => {
+      now += 1;
+      most = Math.max(most, now);
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      now -= 1;
+      return tone(song.sections.length * 2 * BAR + 5000);
+    });
+    song = { ...song, state: 'one' };
+    const calls = book(disk(), service());
+    await Promise.all([calls.make([{ pair: 'v>d' }]), calls.make([{ pair: 'd>b' }])]);
+    expect(sound).toHaveBeenCalledTimes(1);
+    const before = calls.make([{ pair: 'v>d' }]);
+    await until(() => now === 1);
+    song = { ...song, state: 'two' };
+    await Promise.all([before, calls.make([{ pair: 'd>b' }])]);
+    expect([sound.mock.calls.length, most]).toEqual([3, 1]);
+  }, 30_000);
+
+  it('one is stopped by itself: the others of the same call are made, and stopping all leaves nothing', async () => {
+    const answers = slow();
+    const calls = book(disk(), answers);
+    const both = calls.make([{ pair: 'v>d' }, { pair: 'd>b' }]);
+    await until(() => answers.open.length === 2);
+    await calls.stop('v>d');
+    await until(() => answers.open.length === 2);
+    answers.open.forEach((answer) => answer());
+    const reply = await both;
+    expect(reply.ok && reply.data.made.map(({ pair }) => pair)).toEqual(['d>b']);
+    const six = calls.make(kept6.map((pair) => ({ pair })));
+    await until(() => answers.open.length === 6);
+    await calls.stop();
+    expect(await six).toMatchObject({ ok: false, errorCode: 'CANCELLED' });
+    expect((await calls.chosen(song)).count).toBe(1);
+  }, 30_000);
+
+  it('a call that is stopped by its own signal leaves the others, also while they wait for the same mix', async () => {
+    let mixed = (): void => undefined;
+    sound.mockImplementation(() => new Promise((resolve) => { mixed = () => resolve(tone(song.sections.length * 2 * BAR + 5000)); }));
+    song = { ...song, state: 'one' };
+    const calls = book(disk(), service());
+    const mine = new AbortController();
+    const [first, second] = [calls.make([{ pair: 'v>d' }], mine.signal), calls.make([{ pair: 'd>b' }])];
+    await until(() => sound.mock.calls.length === 1);
+    mine.abort();
+    expect(await first).toMatchObject({ ok: false, errorCode: 'CANCELLED' });
+    expect(sound.mock.calls[0][2].aborted).toBe(false);
+    mixed();
+    expect((await second).ok).toBe(true);
+  }, 30_000);
+
+  it('the service wants a pause: that is not the end of the day', async () => {
+    const calls = book(disk(), service([429], { detail: 'Lyria API rate limit exceeded' }));
+    expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'TOO_FAST', error: expect.stringContaining('does not count against your day. Try again in a minute.') });
   });
 });
 
@@ -307,8 +434,11 @@ describe('singing, which the service refuses', () => {
     const calls = book(disk(), answers);
     const reply = await calls.make([{ pair: 'v>d' }, { pair: 'v>b' }]);
     if (!reply.ok) throw Error(reply.error);
-    expect(sound.mock.calls.map(([, , , unsung, around]) => unsung && [[...unsung], [...around!].sort()])).toEqual([[['d'], ['d', 'v']], undefined]);
-    const [[first], [second]] = answers.heard;
+    // Each of the two mixes once, in whatever order the two ways come to them.
+    const mixes = sound.mock.calls.map(([, , , unsung, around]) => unsung && [[...unsung], [...around!].sort()]);
+    expect(mixes).toHaveLength(2);
+    expect(mixes).toEqual(expect.arrayContaining([[['d'], ['d', 'v']], undefined]));
+    const [first, second] = answers.heard.map(([side]) => side).sort((a, b) => strength(a.subarray(0, 2 * BAR), VOICE) - strength(b.subarray(0, 2 * BAR), VOICE));
     expect(strength(first.subarray(0, 2 * BAR), BAND)).toBeCloseTo(1500, -1);
     expect(strength(first.subarray(0, 2 * BAR), VOICE)).toBeLessThan(5);
     expect(strength(second.subarray(0, 2 * BAR), VOICE)).toBeCloseTo(9000, -1);

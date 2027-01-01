@@ -60,7 +60,8 @@ export const coreTransitionHost: TransitionHost = {
     const read = await readCoreArrangement();
     // Silent in the Arranger: not in the song.
     const silent = new Set<string>(read.ok ? silentTracks(read.data.doc, read.data.catalog) : []);
-    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), sound: (cuts, say, signal, unsung, around) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung, around) } };
+    const state = JSON.stringify([t.doc.project, timeline.data, [...silent]]);
+    return { ok: true, data: { ...coreTransitionSong(t, timeline.data, silent), state, sound: (cuts, say, signal, unsung, around) => renderCoreSongSound(t, timeline.data, [...cuts], say, signal, unsung, around) } };
   },
 };
 export const coreSongTransitions = new TransitionBook(coreTransitionHost);
@@ -73,19 +74,19 @@ const generate: Handler = async (params) => {
   const wanted = await transitionWishes(coreSongTransitions, params);
   if (!('wishes' in wanted)) return wanted;
   const { wishes } = wanted;
+  const ways = new Set(wishes.map(({ pair }) => pair));
   return startAsyncJob<Record<string, unknown>>(
-    { toolName: action, metadata: { count: wishes.length }, etaSeconds: { min: 20 * wishes.length, max: 60 + 60 * wishes.length }, blockingDownstream: [], resultLabel: wishes.length === 1 ? 'transition' : `${wishes.length} transitions` },
+    { toolName: action, metadata: { count: wishes.length }, etaSeconds: { min: 20 * Math.ceil(wishes.length / 4), max: 60 + 60 * wishes.length }, blockingDownstream: [], resultLabel: wishes.length === 1 ? 'transition' : `${wishes.length} transitions` },
     async (report) => {
-      const signal = generationSignal();
-      const stop = (): void => void coreSongTransitions.stop();
-      signal?.addEventListener('abort', stop);
-      const quiet = coreSongTransitions.onProgress(({ done, of, message }) => report(Math.round((100 * done) / of), of > 1 ? `${done + 1} of ${of}: ${message}` : message));
+      // Others may be made meanwhile, by hand or by another job: this one tells and stops its own.
+      const quiet = coreSongTransitions.onProgress(({ pair, done, of, message }) => {
+        if (message && ways.has(pair)) report(Math.round((100 * done) / of), of > 1 ? `${done} of ${of} made: ${message}` : message);
+      });
       try {
-        const answer = madeAnswer(await coreSongTransitions.make(wishes));
+        const answer = madeAnswer(await coreSongTransitions.make(wishes, generationSignal()));
         return answer.success ? { ok: true, data: { message: answer.message, changes: answer.changes } } : { ok: false, error: answer.message ?? 'No transition was made.' };
       } finally {
         quiet();
-        signal?.removeEventListener('abort', stop);
       }
     },
   );
