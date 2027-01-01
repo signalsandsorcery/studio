@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * #561 phase A: prepare a Linux release for review. On a release branch (never main), from the reviewed native payload
- * (`--inputs`: the core and plugin-host executables plus their inventories, as scripts/linux-payload.json selects):
+ * (`--inputs`: the core and plugin-host executables plus their inventories, as scripts/linux-payload.json selects, and the
+ * folders `synth-presets` and `ableton-extension`, as scripts/release-folders.json pins):
  *
  *   1. bump the version as the commit the tags need (release-linux-bump.js: `Release vX.Y.Z`, the version fields only);
  *   2. stage the payload, build the app (`npm run build`: the installers package dist/ as it is), then build the .deb
@@ -121,6 +122,7 @@ async function prepareLinuxRelease({ type = 'patch', inputs, surge, manager, pla
 
   // 2. The payload and the installers.
   exec(process.execPath, [path.join(APP_ROOT, 'scripts', 'stage-linux-payload.js'), '--from', inputs], { cwd: APP_ROOT, stdio: 'inherit' });
+  exec(process.execPath, [path.join(APP_ROOT, 'scripts', 'release-folders.js'), '--from', inputs], { cwd: APP_ROOT, stdio: 'inherit' });
   // The installer builders package dist/ as it stands (their contract is `npm run build && …`): build it from this tree.
   exec('npm', ['run', 'build'], { cwd: APP_ROOT, stdio: 'inherit' });
   const dist = deps.dist ?? path.join(APP_ROOT, 'dist', `linux-${version}`);
