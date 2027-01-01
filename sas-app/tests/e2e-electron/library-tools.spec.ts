@@ -154,7 +154,7 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
     for (const [name, params] of [['library_import_directory', { path: folder }], ['library_sync', {}]] as const) {
       const words = await refused(page, name, params);
       expect(words, name).toContain('library_import_not_on_new_engine');
-      expect(words, name).toContain("isn't available yet; add the file to a track directly");
+      expect(words, name).toContain('a single file goes straight onto a track');
     }
     expect(await state()).toEqual(before);
   });
