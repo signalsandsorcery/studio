@@ -1,11 +1,12 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady } from '../flows/studio-page';
 import { smallDisk } from './small-disk';
 import { isolated } from './isolated-profile';
+import { setClosed } from './this-computer';
 
 /*
  * A save that cannot finish: the app is quit in the middle of one, and the disk is full. Afterwards a project is the
@@ -99,12 +100,6 @@ async function onSmallDisk(info: TestInfo, work: (disk: string, cable: { pull():
 const fill = (disk: string): void => {
   const { bavail, bsize } = statfsSync(disk);
   writeFileSync(path.join(disk, 'filler'), Buffer.alloc(bavail * bsize, 1));
-};
-/** The folder takes no new file and gives none away, or it does again. Windows has rights in the place of modes. */
-const setClosed = (folder: string, closed: boolean): void => {
-  if (process.platform !== 'win32') return chmodSync(folder, closed ? 0o555 : 0o755);
-  const everyone = '*S-1-1-0';
-  execFileSync('icacls', [folder, ...(closed ? ['/deny', `${everyone}:(WD,AD,DC)`] : ['/remove:d', everyone])], { stdio: ['ignore', 'ignore', 'inherit'] });
 };
 const makeRoom = (disk: string): void => rmSync(path.join(disk, 'filler'));
 

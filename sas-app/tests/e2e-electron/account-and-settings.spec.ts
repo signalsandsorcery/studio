@@ -176,9 +176,10 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
     type Api = { electronAPI: { pluginManager: { list(): Promise<{ id: string; builtIn: boolean; enabled: boolean }[]> } } };
     const listed = async (page: Page): Promise<string[]> => (await page.evaluate(() => (window as unknown as Api).electronAPI.pluginManager.list())).map(({ id }) => id).filter(id => id.startsWith('@signalsandsorcery/'));
     const rows = async (page: Page): Promise<string[]> => (await page.locator('[data-testid^="plugin-item-"]').evaluateAll(all => all.map(one => one.getAttribute('data-testid')!.replace('plugin-item-', '')))).filter(id => id.startsWith('@signalsandsorcery/'));
-    const shown = (page: Page): Promise<string[]> => page.locator('[data-testid^="accordion-section-@"], [data-testid^="accordion-section-drums"], [data-testid^="accordion-section-instruments"]').evaluateAll(all => all.map(one => one.getAttribute('data-testid')!));
+    const shown = (page: Page): Promise<string[]> => page.locator('[data-testid^="accordion-section-"]').evaluateAll(all => all.map(one => one.getAttribute('data-testid')!));
     let app = electronApp, page = first;
     await listOutside(app);
+    await expect(page.getByTestId('accordion-section-synths')).toBeAttached();
     const panelsBefore = await shown(page);
     await section(page, 'Manage Plugins');
     await expect(page.locator('[data-testid^="plugin-item-"]').first()).toBeVisible();
@@ -232,7 +233,7 @@ test.describe('The buttons around the song, in a disposable desktop profile', ()
       ({ newApp: app, newPage: page } = await restartApp(app));
       await apiReady(page);
       expect(await listed(page), 'the order is kept').toEqual(moved);
-      expect((await shown(page)).length, 'one panel fewer').toBe(panelsBefore.length - 1);
+      await expect.poll(async () => (await shown(page)).length, 'one panel fewer').toBe(panelsBefore.length - 1);
       await section(page, 'Manage Plugins');
       await expect(toggle(page), 'still off').not.toBeChecked();
       await press(page);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import type { ElectronApplication } from '@playwright/test';
 import { howMuch } from '../e2e-web/helpers/song-by-ear';
+import { accountService } from './account-service';
 import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
@@ -8,26 +8,8 @@ import { readSong } from './player-file';
 import { allow, play, settled, tool } from './tones';
 
 const BAR = 96_000; // frames at 120 BPM
-const HERTZ = 1_100;
-
-/** Stands for the account's service: a transition of one tone, as loud as `loud` says at the time. */
-const service = (app: ElectronApplication): Promise<void> => app.evaluate((_, [bar, hertz]) => {
-  const real = globalThis.fetch;
-  process.env.CLERK_AUTH_TOKEN = 'stand-in';
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (!url.endsWith('/lyria/transitions')) return url.startsWith('http://127.0.0.1') ? real(input, init) : new Response('{}', { status: 404 });
-    const words = Buffer.from(init!.body as Uint8Array).toString('latin1'), end = words.lastIndexOf('\r\n--');
-    const { gapFrames: [from, to] } = JSON.parse(words.slice(words.lastIndexOf('\r\n\r\n', end) + 4, end)) as { gapFrames: [number, number] };
-    const frames = to - from + 2 * bar!, wav = Buffer.alloc(44 + frames * 4), { loud } = globalThis as unknown as { loud: number };
-    wav.write('RIFF', 0); wav.writeUInt32LE(36 + frames * 4, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
-    wav.writeUInt32LE(48_000, 24); wav.writeUInt32LE(192_000, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 4, 40);
-    for (let i = 0; i < frames * 2; i++) wav.writeInt16LE(Math.round(loud * Math.sin((2 * Math.PI * hertz! * (i >> 1)) / 48_000)), 44 + i * 2);
-    return Response.json({ audio_content: wav.toString('base64'), clip_frames: [from - bar!, to + bar!], model: 'stand-in', prompt_used: 'one', result_sha256: 'a'.repeat(64),
-      audio_usage_info: { daily_transitions_used: 1, daily_transition_limit: 30 } });
-  }) as typeof fetch;
-}, [BAR, HERTZ]);
-const loud = (app: ElectronApplication, amplitude: number): Promise<void> => app.evaluate((_, value) => { (globalThis as unknown as { loud: number }).loud = value; }, amplitude);
+/** The tone that the service makes. */
+const HERTZ = 48_000 / (20 * Math.PI);
 
 test.describe('A transition before it is in the song, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
@@ -37,10 +19,10 @@ test.describe('A transition before it is in the song, in a disposable desktop pr
     await allow(electronApp);
     await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     await tool(page, 'set_musical_context', { bpm: 120 });
-    await service(electronApp);
+    const service = await accountService(electronApp);
     /** What the song file says of its one transition, and how loud its tone is there. */
     const made = async (name: string, amplitude: number): Promise<{ gain: number | undefined }> => {
-      await loud(electronApp, amplitude);
+      service.loud = amplitude;
       await settled(page, 'generate_transition_options', { from: 'A', to: 'B' });
       const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name, outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
       expect(sasplay.transitions).toBe(1);
@@ -87,5 +69,7 @@ test.describe('A transition before it is in the song, in a disposable desktop pr
     await expect(listen).toHaveAttribute('aria-pressed', 'false');
     expect(await audio.evaluate((node: HTMLAudioElement) => node.paused)).toBe(true);
     expect((await made('Quiet', 60)).gain, 'never turned up').toBeUndefined();
+    expect(service.refused).toEqual([]);
+    await service.close();
   });
 });

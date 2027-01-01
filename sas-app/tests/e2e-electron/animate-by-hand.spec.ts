@@ -13,12 +13,12 @@ const ANIMATE = '@signalsandsorcery/animate', SYNTH = '@signalsandsorcery/synth-
 type Params = Record<string, number | string | boolean>;
 type Spec = { id: string; type: string; enabled: boolean; targets: string[]; params: Params; listen?: { sources: string[]; derive: string } };
 
-/** A steady noise, the same each time: a filter is heard in it at every pitch. */
+/** A steady noise over a low tone, the same each time: a filter is heard in it from above and from below. */
 function noise(): Buffer {
-  const wav = tone(480, 0.1);
+  const wav = tone(200, 0.1);
   for (let at = 44, seed = 1; at < wav.length; at += 2) {
     seed = (seed * 48_271) % 2_147_483_647;
-    wav.writeInt16LE(Math.round((seed / 2_147_483_647 - 0.5) * 6_000), at);
+    wav.writeInt16LE(wav.readInt16LE(at) + Math.round((seed / 2_147_483_647 - 0.5) * 3_000), at);
   }
   return wav;
 }

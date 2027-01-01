@@ -17,15 +17,15 @@ export function asked(diagnostics: WebLabDiagnostics, path: string, status: numb
 interface Made { request: TransitionRequest; context: Buffer; answer: object }
 
 /**
- * The service's part: a tone in the silence it was sent, with a bar of each side around it. With `late`, hits so many frames after
+ * The service's part: a tone (`loud` out of 32768) in the silence it was sent, with a bar of each side around it. With `late`, hits so many frames after
  * the bar lines. A request that the real service would not take throws `Refused`.
  */
-export function transition(asking: Pick<Request, 'headers' | 'postDataBuffer'>, late?: number): Made {
+export function transition(asking: Pick<Request, 'headers' | 'postDataBuffer'>, late?: number, loud = 9000): Made {
   const { request, context, clip, lines, chords } = planTransition(asking.headers(), asking.postDataBuffer() ?? Buffer.alloc(0));
   const [from, to] = request.gapFrames;
   const sound = Buffer.from(context.subarray(clip[0] * 4, clip[1] * 4));
   const put = (frame: number, value: number): void => { for (const side of [0, 2]) sound.writeInt16LE(Math.round(value), frame * 4 + side); };
-  for (let i = from; i < to; i += 1) put(i - clip[0], 9000 * Math.sin(i / 10));
+  for (let i = from; i < to; i += 1) put(i - clip[0], loud * Math.sin(i / 10));
   if (late !== undefined) for (const line of lines) for (let i = 0; i < 2400; i += 1) put(line + late + i, 20_000 * Math.sin(i / 3) * Math.exp(-i / 600));
   const head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + sound.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22);

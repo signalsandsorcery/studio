@@ -1,7 +1,8 @@
-import { chmodSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
+import { setClosed } from './this-computer';
 import { compose, PARTS, tool } from './tones';
 
 /** Studio quits and cannot do a project's last save: nothing is lost, and the next start says so, once. */
@@ -19,12 +20,12 @@ test.describe('A quit without a last save in a disposable desktop profile', () =
     await tool(page, 'dsl_track_rename', { trackId: 'synth', name: 'Air' });
     let app = electronApp, window = page;
     mkdirSync(`${path}/actions`, { recursive: true });
-    chmodSync(path, 0o555); // the project's folder takes no new file, as on a disk that became read-only
+    setClosed(path, true); // the project's folder takes no new file, as on a disk that became read-only
     try {
       ({ newApp: app, newPage: window } = await restartApp(app));
       await expect(window.getByText(LINE).first()).toBeVisible({ timeout: 20_000 });
       console.log('MEASURED', JSON.stringify(await window.getByText(LINE).allTextContents()));
-      chmodSync(path, 0o755);
+      setClosed(path, false);
       await apiReady(window);
       await tool(window, 'project_open', { path });
       await tool(window, 'scene_activate', { sceneId });
@@ -34,7 +35,7 @@ test.describe('A quit without a last save in a disposable desktop profile', () =
       await window.waitForTimeout(3000);
       await expect(window.getByText(LINE), 'not again').toHaveCount(0);
     } finally {
-      chmodSync(path, 0o755);
+      setClosed(path, false);
       await app.close().catch(() => undefined);
     }
   });

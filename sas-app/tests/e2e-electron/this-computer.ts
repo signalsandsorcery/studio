@@ -39,6 +39,13 @@ export function setReadable(file: string, readable: boolean): void {
   execFileSync('icacls', [file, ...(readable ? ['/remove:d', everyone] : ['/deny', `${everyone}:(RD)`])], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
+/** The folder takes no new file and gives none away, or it does again. Windows has rights in the place of modes. */
+export function setClosed(folder: string, closed: boolean): void {
+  if (!WINDOWS) return chmodSync(folder, closed ? 0o555 : 0o755);
+  const everyone = '*S-1-1-0';
+  execFileSync('icacls', [folder, ...(closed ? ['/deny', `${everyone}:(WD,AD,DC)`] : ['/remove:d', everyone])], { stdio: ['ignore', 'ignore', 'inherit'] });
+}
+
 /** macOS has it in /usr/sbin, most Linux systems in /usr/bin. */
 const LSOF = ['/usr/sbin/lsof', '/usr/bin/lsof'].find(existsSync) ?? 'lsof';
 

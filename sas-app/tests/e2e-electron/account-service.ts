@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ElectronApplication } from '@playwright/test';
@@ -12,10 +13,16 @@ export interface AccountService {
   transitions: AskedTransition[];
   songs: Map<string, SentSong>;
   refused: string[];
+  /** How often a song was sent, with those that were given up. */
+  sendings: number;
+  /** How loud the transitions are that it makes, out of 32768. */
+  loud: number;
   /** The next transition gets this answer in place of a sound. */
   answerOnce(status: number, json: object): void;
-  /** From now on a transition waits for its answer. The function that comes back lets it go. */
+  /** From now on a transition or a song waits for its answer. The function that comes back lets it go. */
   hold(): () => void;
+  /** From now on the app is signed in as somebody else. */
+  signInAs(name: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -27,7 +34,8 @@ const bodyOf = async (message: IncomingMessage): Promise<Buffer> => {
 const plain = (headers: IncomingHttpHeaders): Record<string, string | undefined> => Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)]));
 
 /** Reads as a token of the account, for a day. */
-const signedIn = `x.${Buffer.from(JSON.stringify({ sub: 'ann', exp: Math.floor(Date.now() / 1000) + 86_400 })).toString('base64url')}.y`;
+const tokenOf = (name: string): string => `x.${Buffer.from(JSON.stringify({ sub: name, exp: Math.floor(Date.now() / 1000) + 86_400 })).toString('base64url')}.y`;
+const ownerOf = ({ authorization }: Record<string, string | undefined>): string => (JSON.parse(Buffer.from((authorization ?? '').split('.')[1] ?? '', 'base64url').toString() || '{}') as { sub?: string }).sub ?? 'nobody';
 const PROGRESSION = ['i', 'iv', 'VI', 'V7', 'i', 'iv', 'VII', 'V7'];
 /** What the model answers: a bossa in B flat minor with one chord in each bar it was asked for, and other chords each turn. */
 function modelAnswer(asked: string, turn: number): object {
@@ -42,8 +50,8 @@ function modelAnswer(asked: string, turn: number): object {
 export async function accountService(app: ElectronApplication): Promise<AccountService> {
   let turn = 0;
   let once: { status: number; json: object } | undefined, held: Promise<void> | undefined;
-  const service: Omit<AccountService, 'close'> = {
-    transitions: [], songs: new Map(), refused: [],
+  const service: Omit<AccountService, 'close' | 'signInAs'> = {
+    transitions: [], songs: new Map(), refused: [], sendings: 0, loud: 9000,
     answerOnce: (status, json) => { once = { status, json }; },
     hold: () => {
       let go = (): void => undefined;
@@ -54,21 +62,25 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
   const answer = async (message: IncomingMessage): Promise<{ status: number; json: object }> => {
     const { pathname } = new URL(message.url!, 'http://service');
     const body = await bodyOf(message), headers = plain(message.headers);
-    if (pathname === '/v1/me') return { status: 200, json: { id: 'ann', clerk_user_id: 'ann', email: 'ann of the band', plan: 'free', status: 'active' } };
+    if (pathname === '/v1/me') return { status: 200, json: { id: ownerOf(headers), clerk_user_id: ownerOf(headers), email: `${ownerOf(headers)} of the band`, plan: 'free', status: 'active' } };
     // What the browser comes back with is changed for this once.
-    if (pathname === '/oauth/token') return { status: 200, json: { id_token: signedIn } };
+    if (pathname === '/oauth/token') return { status: 200, json: { id_token: tokenOf('ann') } };
     if (pathname === '/v1/lyria/transitions') {
       await held;
       if (once) { const mine = once; once = undefined; return mine; }
-      const { request, context, answer: json } = transition({ headers: () => headers as Record<string, string>, postDataBuffer: () => body });
+      const { request, context, answer: json } = transition({ headers: () => headers as Record<string, string>, postDataBuffer: () => body }, undefined, service.loud);
       service.transitions.push({ request, context });
       return { status: 200, json };
     }
     if (pathname === '/v1/gemini/chat/completions') return { status: 200, json: modelAnswer(String(body), turn++) };
     if (!pathname.startsWith('/v1/songs')) return { status: 404, json: {} };
     if (message.method === 'POST') {
+      service.sendings += 1;
+      await held;
+      if (message.socket.destroyed) return { status: 499, json: {} }; // given up by the app
       checkSongRequest(headers, body);
-      const id = `song${String(service.songs.size + 1).padStart(12, '0')}`;
+      const id = createHash('sha256').update(body).digest('hex').slice(0, 16);
+      if (service.songs.has(id)) return { status: 200, json: { id, pageUrl: `https://music.test/s/${id}` } };
       service.songs.set(id, { id, title: headers['x-song-title'], visibility: headers['x-song-visibility'], glyphs: headers['x-song-glyphs'], bytes: body });
       return { status: 201, json: { id, pageUrl: `https://music.test/s/${id}` } };
     }
@@ -87,15 +99,16 @@ export async function accountService(app: ElectronApplication): Promise<AccountS
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  const signInAs = (name: string): Promise<void> => app.evaluate((_, token) => { process.env.CLERK_AUTH_TOKEN = token; }, tokenOf(name));
+  await signInAs('ann');
   await app.evaluate((_, port) => {
     const real = globalThis.fetch;
-    process.env.CLERK_AUTH_TOKEN = `x.${Buffer.from('{"sub":"ann"}').toString('base64url')}.y`;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       return url.hostname === '127.0.0.1' ? real(input, init) : real(`http://127.0.0.1:${port}${url.pathname}${url.search}`, init);
     }) as typeof fetch;
   }, (server.address() as AddressInfo).port);
-  return { ...service, close: () => new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }) };
+  return Object.assign(service, { signInAs, close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }) });
 }
 
 /** How loud one pitch is in some frames of a sound that was sent, in dB. */
