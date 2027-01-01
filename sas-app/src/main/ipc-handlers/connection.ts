@@ -2,8 +2,7 @@ import { ipcMain } from 'electron';
 import type { ConnectionManager } from '../connection-manager';
 
 /**
- * Connection-management IPC handlers (connection:* + plugin-connector:*):
- * status/reconnect/syncProject and plugin-connector start/stop/restart. Thin
+ * Connection-management IPC handlers (connection:*): status/reconnect/syncProject. Thin
  * delegations to the ConnectionManager that setupIPC owns. Extracted verbatim
  * from ipc.ts (god-file split W8).
  */
@@ -23,18 +22,5 @@ export function registerConnectionHandlers(connectionManager: ConnectionManager)
   console.log('[IPC] Registering connection:syncProject handler...');
   ipcMain.handle('connection:syncProject', async () => {
     return await connectionManager.syncProject();
-  });
-  
-  // Plugin connector controls
-  ipcMain.handle('plugin-connector:start', async () => {
-    await connectionManager.startPluginConnector();
-  });
-  
-  ipcMain.handle('plugin-connector:stop', async () => {
-    await connectionManager.stopPluginConnector();
-  });
-  
-  ipcMain.handle('plugin-connector:restart', async () => {
-    await connectionManager.restartPluginConnector();
   });
 }

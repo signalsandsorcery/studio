@@ -23,8 +23,8 @@ it('nobody gives the app code from outside, and it loads only the archive it was
   expect(build.asar).not.toBe(false);
 });
 
-it('the app may still run as Node: the sas command and the connector of an assistant start that way', () => {
-  for (const file of ['build/linux/sas', 'build/windows-command/sas.cmd', 'src/main/services/cli-installer.ts', 'src/main/plugin-connector.ts']) {
+it('the app may still run as Node: the sas command and the upload helper start that way', () => {
+  for (const file of ['build/linux/sas', 'build/windows-command/sas.cmd', 'src/main/services/cli-installer.ts', 'src/main/services/arranger/sync/blob-uploader.ts']) {
     expect(read(file)).toContain('ELECTRON_RUN_AS_NODE');
   }
 });

@@ -14,15 +14,6 @@ const mockProjectBindingService = {
   getCurrentProject: jest.fn(),
 };
 
-const mockPluginConnector = {
-  start: jest.fn(),
-  stop: jest.fn(),
-  restart: jest.fn(),
-  getStatus: jest.fn(),
-  on: jest.fn(),
-  off: jest.fn(),
-};
-
 const mockLogger = {
   info: jest.fn(),
   warn: jest.fn(),
@@ -51,11 +42,6 @@ jest.mock('os', () => ({
 
 jest.mock('../../music-engine/services/project-binding-service', () => ({
   projectBindingService: mockProjectBindingService,
-}));
-
-
-jest.mock('../plugin-connector', () => ({
-  pluginConnector: mockPluginConnector,
 }));
 
 jest.mock('../../utils/logger', () => ({
@@ -99,7 +85,6 @@ describe('S-327: ConnectionManager has no health timer; the engine manager\'s ti
     jest.useFakeTimers();
     tickListeners.clear();
     mockProjectBindingService.getCurrentProject.mockReturnValue(null);
-    mockPluginConnector.getStatus.mockReturnValue({ running: false, connected: false, plugins: 0, tracks: [] });
     manager = new ConnectionManager();
   });
 

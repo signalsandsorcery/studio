@@ -979,12 +979,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       }>,
   },
 
-  pluginConnector: {
-    start: () => ipcRenderer.invoke('plugin-connector:start'),
-    stop: () => ipcRenderer.invoke('plugin-connector:stop'),
-    restart: () => ipcRenderer.invoke('plugin-connector:restart')
-  },
-  
   // Crash logging
   getLogPath: () => ipcRenderer.invoke('get-log-path'),
   openLogFolder: () => ipcRenderer.invoke('open-log-folder'),

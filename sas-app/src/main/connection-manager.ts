@@ -1,5 +1,4 @@
 import { logger } from '../utils/logger';
-import { pluginConnector } from './plugin-connector';
 import { projectBindingService } from '../music-engine/services/project-binding-service';
 import { TypedEventEmitter, type EventMap } from '../types/typed-event-emitter';
 import type { ConnectionManagerEvents } from '../types/event-types';
@@ -7,12 +6,6 @@ import { getAudioEngineManager } from './services/audio-engine-manager';
 
 export interface ConnectionStatus {
   bridge: 'connected' | 'connecting' | 'disconnected' | 'error';
-  pluginConnector?: {
-    running: boolean;
-    connected: boolean;
-    plugins: number;
-    tracks: string[];
-  };
   project?: {
     guid: string;
     name: string;
@@ -24,7 +17,7 @@ export interface ConnectionStatus {
     };
   };
   lastError?: {
-    service: 'bridge' | 'plugin-connector';
+    service: 'bridge';
     message: string;
     timestamp: number;
   };
@@ -52,22 +45,6 @@ export class ConnectionManager extends TypedEventEmitter<ConnectionManagerEvents
   constructor() {
     super();
     this.setupProjectBinding();
-    // Plugin connector will be set up in initialize() method
-  }
-
-  private setupPluginConnector() {
-    // DISABLED: Plugin connector creates simulated plugins
-    // We only want real Surge v1.32.0+ plugins that connect via TCP on port 33456
-    // The routing_update mechanism in surge-router-service handles PIID assignment
-    logger.info('Plugin connector disabled - using real Surge TCP connections only', 'ConnectionManager');
-    
-    // Set status to indicate it's intentionally disabled
-    this.status.pluginConnector = {
-      running: false,
-      connected: false,
-      plugins: 0,
-      tracks: []
-    };
   }
 
   private setupProjectBinding() {
@@ -108,7 +85,7 @@ export class ConnectionManager extends TypedEventEmitter<ConnectionManagerEvents
     }
   }
 
-  private setError(service: 'bridge' | 'plugin-connector', message: string) {
+  private setError(service: 'bridge', message: string) {
     if (this.destroyed) return;
     this.status.lastError = {
       service,
@@ -184,9 +161,6 @@ export class ConnectionManager extends TypedEventEmitter<ConnectionManagerEvents
     }
 
     if (this.destroyed) return;
-    // Setup plugin connector
-    this.setupPluginConnector();
-
     // S-327: no timer of our own. AudioEngineManager's health check is the app's ONE periodic engine ping
     // (10 s, over the shared engine link); each tick's answer drives the bridge status. (This used to be
     // a second, 5 s timer opening its own ping socket — the S256 #7 connect/disconnect churn.)
@@ -199,40 +173,8 @@ export class ConnectionManager extends TypedEventEmitter<ConnectionManagerEvents
     
   }
 
-
-  async startPluginConnector(): Promise<void> {
-    try {
-      await pluginConnector.start();
-    } catch (error) {
-      logger.error('Failed to start plugin connector', error as Error, 'ConnectionManager');
-      throw error;
-    }
-  }
-
-  async stopPluginConnector(): Promise<void> {
-    try {
-      await pluginConnector.stop();
-    } catch (error) {
-      logger.error('Failed to stop plugin connector', error as Error, 'ConnectionManager');
-    }
-  }
-
-  async restartPluginConnector(): Promise<void> {
-    try {
-      await pluginConnector.restart();
-    } catch (error) {
-      logger.error('Failed to restart plugin connector', error as Error, 'ConnectionManager');
-      throw error;
-    }
-  }
-
   async getStatus(): Promise<ConnectionStatus> {
-    const status: ConnectionStatus = {
-      ...this.status,
-      pluginConnector: pluginConnector.getStatus()
-    };
-
-    return status;
+    return { ...this.status };
   }
 
   /** The engine link is the one connection left: any service (the palette still names 'mcp') re-checks it. */
