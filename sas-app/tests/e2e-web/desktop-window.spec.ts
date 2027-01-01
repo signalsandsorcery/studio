@@ -3,9 +3,10 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { expectProjectTitle, projectCommand } from '../flows/project-menu';
 import { openPanel, project } from '../flows/studio-page';
-import { cloudProjects, makeTransition, modelAnswer, songSent } from './helpers/pretended-services';
+import { cloudProjects, makeTransition, songSent } from './helpers/pretended-services';
 import { listenAtSpeakers, loudest } from './helpers/speakers';
 import { NOTE_LENGTHS } from '../../src/shared/sasplay/panel-fx';
+import { describeScene, model, signedIn } from './helpers/described-scene';
 import { launchStudio } from './helpers/studio-harness';
 
 const SIZES = [[1280, 800], [1440, 900]] as const;
@@ -19,19 +20,6 @@ const play = (page: Page) => page.getByTestId('deck-play-button').first();
 const row = (page: Page, index: number) => page.getByTestId('vertical-scene-nav-scene').nth(index);
 const choose = (page: Page, index: number): Promise<void> => row(page, index).click({ position: { x: 6, y: 15 } });
 
-async function signedIn(page: Page): Promise<void> {
-  await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
-  await page.route(/\/v1\/me$/, (route) => route.fulfill({ json: { id: 'tester', plan: 'free' } }));
-}
-async function model(page: Page): Promise<void> {
-  let turn = 0;
-  await page.route(/\/v1\/gemini\/chat\/completions$/, (route) => route.fulfill({ json: modelAnswer(route.request().postDataJSON() as Parameters<typeof modelAnswer>[0], turn++) }));
-}
-async function describe(page: Page): Promise<void> {
-  await page.getByTestId('contract-description-input').fill('a dark bossa in B flat minor');
-  await page.getByTestId('contract-description-submit').click();
-  await expect(page.getByTestId('accordion-section-chords')).toContainText('Bb minor', { timeout: 20_000 });
-}
 const addSynth = (page: Page, scene: string, pitch: number, bars: number): Promise<void> => page.evaluate(async ([plugin, scene, pitch, beats]) => {
   const { pluginHost } = (window as unknown as Lab).electronAPI;
   const { id } = await pluginHost.invoke<{ id: string }>(plugin, 'createTrack', [{ name: 'Low', meta: { presetId: 'bass-sub-sine' } }], scene);
@@ -61,7 +49,7 @@ test('desktop-window: a description in flats, then the length and the meter by t
     await expect.poll(async () => { const box = (await play(page).boundingBox())!; return Math.abs(box.x + box.width / 2 - width / 2); }, { message: `Play is in the middle of ${width}` }).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `nothing is wider than ${width}`).toBeLessThanOrEqual(0);
   }
-  await describe(page);
+  await describeScene(page);
   const panel = page.getByTestId('accordion-section-chords');
   for (const chord of ['Bb:min7', 'Eb:min7', 'Gb:maj7', 'Ab:min7', 'Db:7']) await expect(panel).toContainText(chord);
 
@@ -188,7 +176,7 @@ test('desktop-window: in a song that was saved under another name, with a part m
     await track.getByTestId('sdk-generate-button').first().click();
     await expect(track.getByTestId('sdk-generate-button').first()).toHaveText(/Re-gen/, { timeout: 20_000 });
   };
-  await describe(page);
+  await describeScene(page);
   await create('synths', 'slow keys');
   await create('drums', 'a kick');
   await openPanel(page, 'scenes');
@@ -262,7 +250,7 @@ test('desktop-window: with the mouse a musician takes other chords, another octa
   await cloudProjects(page);
   await model(page);
   const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
-  await describe(page);
+  await describeScene(page);
   const panel = page.getByTestId('accordion-section-chords');
   const cell = (bar: number, beat: number) => page.getByTestId(`chord-beat-${bar}-${beat}`);
   const all = (): Promise<string[]> => page.locator('[data-testid^="chord-beat-"]').allInnerTexts();
