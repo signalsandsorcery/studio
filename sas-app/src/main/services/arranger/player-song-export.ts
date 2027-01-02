@@ -49,7 +49,7 @@ export interface PlayerSongInput extends SongSoundInput {
   visuals?: SongVisualObjects | null;
 }
 
-export interface PlayerSongReport { path: string; bytes: number; scenes: number; frames: number; large: boolean; pictures?: 'written' | 'left-out' }
+export interface PlayerSongReport { path: string; bytes: number; scenes: number; frames: number; large: boolean; pictures?: 'written' | 'refitted' }
 
 /** The sections as the player's scenes, and where the last bar ends. The pickup bars are the first section's. */
 export function piecesOf({ bpm, pickupBars, sections }: StempackTimelineInput, sceneNames: ReadonlyMap<string, string>): { pieces: SongPiece[]; frames: number } {

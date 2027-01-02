@@ -449,18 +449,62 @@ describe('a song with pictures of its own', () => {
     }
   });
 
-  it('a song that is divided differently from its pieces is written without them, and says so', async () => {
-    // two pieces: the player needs three scenes, so the longer one is cut in two and the clips fit no scene
+  const along = (of: SongPiece[]) => storyboardAlongArrangement('film', film, of.map((piece, index) => ({ sceneId: `scene-${index + 1}`, lengthMs: Math.round(((piece.end - piece.start) / RATE) * 1000) })));
+  const stages = (bytes: Uint8Array) => Object.values(manifestOf(bytes).song.scenes as Record<string, Record<string, { stage: { asset: string; inMs: number; outMs: number; tailHandleMs: number } }>>)
+    .map((scene) => { const stage = scene['runepact.visual.v1']?.stage; return stage ? [stage.asset, stage.inMs, stage.outMs, stage.tailHandleMs] : null; });
+
+  it('a piece that is cut in two gives each half its share of the clip, with the piece\'s still; the sound is the same', async () => {
+    // two pieces: the player needs three scenes, so the first is cut at its middle bar
     const two = scenes(['Intro', 'Verse'], 2);
     const end = two[two.length - 1].end;
     const sides = sound(end + 5000, beats);
-    const board = storyboardAlongArrangement('film', film, two.map((piece, index) => ({ sceneId: `scene-${index + 1}`, lengthMs: Math.round(((piece.end - piece.start) / RATE) * 1000) })));
+    const given = songVisualObjects(along(two), 'visuals')!;
+    const pictured = { song: given.song, scenes: { ...given.scenes, 'scene-1': { ...given.scenes['scene-1'], posterUri: 'visuals/one.webp', focalPoint: [0.25, 0.75] } } };
     const plain = await writePlayerSong({ channels: sides, pieces: two, frames: end, bpm: 120 });
-    const made = await writePlayerSong({ channels: sides, pieces: two, frames: end, bpm: 120, visuals: songVisualObjects(board, 'visuals') });
-    expect(made.scenes).toBe(3);
-    expect(made.pictures).toBe('left-out');
-    expect(plain.pictures).toBeUndefined();
-    expect(Buffer.from(made.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
+    const made = await writePlayerSong({ channels: sides, pieces: two, frames: end, bpm: 120, visuals: pictured });
+    expect([made.scenes, made.pictures, plain.pictures]).toEqual([3, 'refitted', undefined]);
+    expect(stages(made.bytes)).toEqual([['film', 0, 2000, 2000], ['film', 2000, 4000, 2000], ['film', 4000, 8000, 2000]]);
+    const scenesOf = manifestOf(made.bytes).song.scenes;
+    expect(['scene-1', 'scene-2', 'scene-3'].map((id) => [scenesOf[id]['runepact.visual.v1'].posterUri, scenesOf[id]['runepact.visual.v1'].focalPoint]))
+      .toEqual([['visuals/one.webp', [0.25, 0.75]], ['visuals/one.webp', [0.25, 0.75]], [undefined, [0.5, 0.5]]]);
+    checkSongFile(Buffer.from(made.bytes));
+    const [with_, without] = [unzip(made.bytes), unzip(plain.bytes)];
+    for (const [name, data] of without) if (name !== 'manifest.json') expect(Buffer.from(with_.get(name)!).equals(Buffer.from(data))).toBe(true);
+  });
+
+  it('a cut piece whose clip ends with the film has no more tail than the film has', async () => {
+    const two = scenes(['Intro', 'Verse'], 2);
+    const end = two[two.length - 1].end;
+    const short = { ...film, durationMs: 8500 };
+    const board = storyboardAlongArrangement('film', short, two.map((piece, index) => ({ sceneId: `scene-${index + 1}`, lengthMs: 4000 })));
+    // the first piece shows the film's end
+    const own = { ...board, clips: { ...board.clips, 'scene-1': { ...board.clips['scene-1'], inMs: 4500, outMs: 8500, tailHandleMs: 0 } } };
+    const made = await writePlayerSong({ channels: sound(end + 5000, beats), pieces: two, frames: end, bpm: 120, visuals: songVisualObjects(own, 'visuals') });
+    expect(stages(made.bytes)).toEqual([['film', 4500, 6500, 2000], ['film', 6500, 8500, 0], ['film', 4000, 8000, 500]]);
+  });
+
+  it('pieces that become one scene show their clips as one stretch when they run on in one film, else the clip of the one heard longest', async () => {
+    const many = scenes(Array.from({ length: 16 }, (_, i) => `S${i + 1}`));
+    const end = many[many.length - 1].end;
+    const sides = sound(end + 5000, beats);
+    const given = songVisualObjects(along(many), 'visuals')!;
+    const made = await writePlayerSong({ channels: sides, pieces: many, frames: end, bpm: 120, visuals: given });
+    expect([made.scenes, made.pictures]).toEqual([15, 'refitted']);
+    // the first two pieces are one scene now; the others are as they were
+    expect(stages(made.bytes).slice(0, 3)).toEqual([['film', 0, 4000, 2000], ['film', 4000, 6000, 2000], ['film', 6000, 8000, 2000]]);
+    checkSongFile(Buffer.from(made.bytes));
+
+    // the second piece has a clip of another film: the scene keeps one clip whole, and only its film is named
+    const other = { ...(given.song.stageAssets as Record<string, unknown>), other: { ...(given.song.stageAssets as Record<string, object>).film, uris: ['visuals/other.mp4'] } };
+    const mixed = { song: { ...given.song, stageAssets: other }, scenes: { ...given.scenes, 'scene-2': { ...given.scenes['scene-2'], stage: { asset: 'other', inMs: 0, outMs: 2000, tailHandleMs: 700, overflow: 'crossfade-loop' } } } };
+    const two = await writePlayerSong({ channels: sides, pieces: many, frames: end, bpm: 120, visuals: mixed });
+    expect(stages(two.bytes).slice(0, 2)).toEqual([['film', 0, 2000, 2000], ['film', 4000, 6000, 2000]]);
+    expect(Object.keys(manifestOf(two.bytes)['runepact.visual.v1'].stageAssets)).toEqual(['film']);
+
+    // a piece without a clip takes none from its neighbour
+    const { 'scene-1': _gone, ...rest } = given.scenes;
+    const partly = await writePlayerSong({ channels: sides, pieces: many, frames: end, bpm: 120, visuals: { song: given.song, scenes: rest } });
+    expect(stages(partly.bytes).slice(0, 2)).toEqual([['film', 2000, 4000, 2000], ['film', 4000, 6000, 2000]]);
   });
 
   it('a Runepact 1.0 song carries them at its nodes', async () => {

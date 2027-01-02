@@ -222,19 +222,53 @@ export interface PlayerSong {
   scenes: number;
   large: boolean;
   /**
-   * What became of the pictures that were given: written into the file, or left out because the song had to be
-   * divided differently from its pieces (fewer than three, more than fifteen, or one too long), so that the clips
-   * no longer belong to its scenes. Absent when none were given.
+   * What became of the pictures that were given: `written` at the song's pieces as they were, or `refitted` because
+   * the song had to be divided differently from its pieces (fewer than three, more than fifteen, or one too long):
+   * then every scene shows the stretch of film that plays under it. Absent when none were given.
    */
-  pictures?: 'written' | 'left-out';
+  pictures?: 'written' | 'refitted';
 }
 
-/** The pictures a song is written with: only when its scenes are its pieces, one for one. */
-function picturesFor(song: FinishedSong, given: readonly SongPiece[], fitted: readonly SongPiece[]): { visuals: SongVisualObjects | null; pictures?: 'written' | 'left-out' } {
+type Stage = { asset: string; inMs: number; outMs: number; tailHandleMs: number; overflow: string };
+/** The film that follows a clip, for the way out of its scene: at most this much. */
+const TAIL_MS = 2000;
+
+/**
+ * The pictures a song is written with. They are given for its pieces (`scene-1` is the first). When the song's scenes
+ * are those pieces, they are written as given. When the pieces were divided anew, each scene shows the film that plays
+ * under it: of a piece that was cut, its share of that piece's clip; of pieces that became one, their clips as one
+ * stretch when they are of one film and run on, else the clip of the piece that is heard longest. The still and the
+ * loop are those of the piece that is heard longest in the scene: no new file is made here.
+ */
+function picturesFor(song: FinishedSong, given: readonly SongPiece[], fitted: readonly SongPiece[]): { visuals: SongVisualObjects | null; pictures?: 'written' | 'refitted' } {
   if (!song.visuals || Object.keys(song.visuals.scenes).length === 0) return { visuals: null };
   const asked = given.filter(({ start, end }) => end > start);
   const same = asked.length === fitted.length && asked.every((piece, index) => piece.start === fitted[index].start && piece.end === fitted[index].end);
-  return same ? { visuals: song.visuals, pictures: 'written' } : { visuals: null, pictures: 'left-out' };
+  if (same) return { visuals: song.visuals, pictures: 'written' };
+
+  const own = (record: object, key: string): boolean => Object.prototype.hasOwnProperty.call(record, key);
+  const films = (song.visuals.song.stageAssets ?? {}) as Record<string, { durationMs?: number }>;
+  const scenes: Record<string, Record<string, unknown>> = {};
+  fitted.forEach((scene, index) => {
+    // every piece that is heard in this scene and has a clip: the share of the clip that plays there
+    const parts = asked.flatMap((piece, number) => {
+      const [from, to] = [Math.max(piece.start, scene.start), Math.min(piece.end, scene.end)];
+      const id = `scene-${number + 1}`;
+      if (to <= from || !own(song.visuals!.scenes, id)) return [];
+      const object = song.visuals!.scenes[id];
+      const stage = object.stage as Stage;
+      const at = (frame: number): number => Math.round(stage.inMs + ((frame - piece.start) / (piece.end - piece.start)) * (stage.outMs - stage.inMs));
+      return [{ object, stage, frames: to - from, inMs: at(from), outMs: at(to), whole: from === piece.start && to === piece.end }];
+    });
+    if (parts.length === 0) return;
+    const most = parts.reduce((a, b) => (b.frames > a.frames ? b : a));
+    const runOn = parts.every((part, i) => part.stage.asset === parts[0].stage.asset && (i === 0 || part.inMs >= parts[i - 1].outMs - 1));
+    const [first, last] = runOn ? [parts[0], parts[parts.length - 1]] : [most, most];
+    const filmMs = films[first.stage.asset]?.durationMs;
+    const tailHandleMs = last.whole ? last.stage.tailHandleMs : Math.max(0, Math.min(TAIL_MS, (filmMs ?? last.stage.outMs + last.stage.tailHandleMs) - last.outMs));
+    scenes[`scene-${index + 1}`] = { ...most.object, stage: { ...first.stage, inMs: first.inMs, outMs: last.outMs, tailHandleMs } };
+  });
+  return Object.keys(scenes).length === 0 ? { visuals: null } : { visuals: { song: song.visuals.song, scenes }, pictures: 'refitted' };
 }
 
 /** Write the song. `pace` hears how much of it is done, and lets the page draw. */

@@ -67,17 +67,13 @@ export async function visualsForExport(store: StoryboardStore, projectId: string
   }
 }
 
-/** For the export's report when the writer had to leave the pictures out (`PlayerSong.pictures === 'left-out'`). */
-const PICTURES_LEFT_OUT =
-  'The song was written without its pictures: a published song has 3 to 15 parts of at most two minutes, so this one was divided differently from its arrangement and the clips no longer belong to its parts.';
+/** For the export's report when the writer gave the pictures to other scenes than the arrangement's (`PlayerSong.pictures === 'refitted'`). */
+const PICTURES_REFITTED =
+  'A published song has 3 to 15 parts of at most two minutes, so this one was divided differently from its arrangement: every part shows the stretch of film that plays under it, with the still of the section it came from.';
 
-/**
- * What the export's report says of the pictures, once the song is written: the notes as they are, or, when the writer
- * had to leave the pictures out, that instead of the sentence about where to put the files.
- */
-export function exportNotes(taken: ExportVisuals, written: 'written' | 'left-out' | undefined): string[] {
-  if (written !== 'left-out') return [...taken.notes];
-  return [...taken.notes.filter((note) => !note.startsWith('The song names ')), PICTURES_LEFT_OUT];
+/** What the export's report says of the pictures, once the song is written: the notes, and that the clips were given to other parts when they were. */
+export function exportNotes(taken: ExportVisuals, written: 'written' | 'refitted' | undefined): string[] {
+  return written === 'refitted' ? [...taken.notes, PICTURES_REFITTED] : [...taken.notes];
 }
 
 /** The store of this installation: `<user data>/visuals`. */

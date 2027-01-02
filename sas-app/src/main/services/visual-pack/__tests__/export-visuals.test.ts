@@ -46,16 +46,15 @@ describe('what an export takes from the storyboard', () => {
     expect(made.notes).toEqual(['The song names 2 picture files at https://media.example.org/films. Put the files of the pictures folder there before you publish the song.']);
   });
 
-  it('when the writer left the pictures out, the report says that and not where to put the files', async () => {
+  it('when the writer gave the clips to other parts than the arrangement\'s, the report says so after its notes', async () => {
     await store.write('p1', { storyboard: board, baseAddress: 'visuals' });
     await ready();
     const taken = await visualsForExport(store, 'p1', 2);
     expect(exportNotes(taken, 'written')).toEqual(taken.notes);
     expect(exportNotes(taken, undefined)).toEqual(taken.notes);
-    const said = exportNotes(taken, 'left-out');
-    expect(said).toHaveLength(2);
-    expect(said[0]).toMatch(/^The arrangement has changed/);
-    expect(said[1]).toMatch(/^The song was written without its pictures: a published song has 3 to 15 parts/);
+    const said = exportNotes(taken, 'refitted');
+    expect(said.slice(0, -1)).toEqual(taken.notes);
+    expect(said[said.length - 1]).toMatch(/^A published song has 3 to 15 parts of at most two minutes, so this one was divided differently from its arrangement: every part shows the stretch of film that plays under it/);
   });
 
   it('no address yet: the song goes out without pictures, and says what to do', async () => {
