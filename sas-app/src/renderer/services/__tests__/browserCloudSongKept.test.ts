@@ -85,6 +85,7 @@ beforeEach(async () => {
   global.fetch = jest.fn(gateway) as typeof fetch;
   window.addEventListener('sas:plugin-toast', onToast);
   jest.resetModules();
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
   api = (require('./loadBrowserShim') as { loadBrowserShim: typeof loadBrowserShim }).loadBrowserShim<Api>(signedIn);
   song = (await api.binding.newProject({ name: 'Mine' })).projectId!;
   await api.projectBinding.createScene('Chorus');

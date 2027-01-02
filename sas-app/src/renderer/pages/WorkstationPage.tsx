@@ -477,7 +477,7 @@ const WorkstationPage: React.FC = () => {
         ? window.electronAPI.binding.saveProjectAs(projectId)
         : window.electronAPI.binding.saveProjectAs(projectId, bindingRevision)));
       const relevant = () => showsBinding(projectId, bindingRevision) ||
-        (result.success && result.projectId && result.bindingRevision && showsBinding(result.projectId, result.bindingRevision));
+        (result.success && result.projectId && showsBinding(result.projectId, result.bindingRevision)); // the Web has no revisions
       if (!relevant() || result.cancelled) return;
       if (result.success) {
         // Save As renames the project to match the file — pull the new name into

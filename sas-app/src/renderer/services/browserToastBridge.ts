@@ -45,6 +45,12 @@ export function subscribeBrowserToasts(listener: BrowserToastListener): () => vo
   };
 }
 
+/** What was said while the page was still starting, before anything could show it. Null once something does. */
+let early: BrowserToastPayload[] | null = [];
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('sas:plugin-toast', (ev: Event) => { early?.push(normalizePluginToastDetail((ev as CustomEvent).detail)); });
+}
+
 export function installBrowserToastBridge(
   onToast?: BrowserToastListener,
   target?: EventTarget | null,
@@ -75,6 +81,11 @@ export function installBrowserToastBridge(
   };
 
   eventTarget.addEventListener('sas:plugin-toast', handler);
+  if (onToast && eventTarget === window && early) {
+    const waiting = early;
+    early = null;
+    for (const payload of waiting) onToast(payload);
+  }
   return () => {
     eventTarget.removeEventListener('sas:plugin-toast', handler);
   };

@@ -68,6 +68,19 @@ describe('browserToastBridge', () => {
     expect(receivedSub).toHaveLength(1);
   });
 
+  it('what was said while the page was starting is shown by the first that can show it, once', async () => {
+    jest.resetModules();
+    const fresh = await import('../browserToastBridge');
+    const say = (title: string): void => { window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { type: 'warning', title } })); };
+    const seen: string[] = [];
+    say('Early');
+    const first = fresh.installBrowserToastBridge(({ title }) => { seen.push(title); });
+    say('Later');
+    first();
+    fresh.installBrowserToastBridge(({ title }) => { seen.push(title); })();
+    expect(seen).toEqual(['Early', 'Later']);
+  });
+
   it('returns a no-op cleanup when target is null', () => {
     const cleanup = installBrowserToastBridge(jest.fn(), null);
     expect(() => cleanup()).not.toThrow();

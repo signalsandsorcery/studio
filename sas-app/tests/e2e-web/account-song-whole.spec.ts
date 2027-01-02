@@ -116,4 +116,11 @@ test('account: Save over a newer version in the account says on the page that on
   await expect(page.getByRole('button', { name: 'Save As…' })).toBeVisible();
   await expect(page.getByText(/^Saved to /)).toHaveCount(0);
   expect(cloud.songs.get(id)!.last, 'the newer version was not replaced').toEqual({});
+
+  // The way out that it names: this version becomes a song of its own in the account.
+  page.once('dialog', (question) => void question.accept('Mine too'));
+  await page.getByRole('button', { name: 'Save As…' }).click();
+  await expect.poll(() => [...cloud.songs.values()].map(({ title, generation }) => `${title} ${generation}`)).toEqual(['Twice 2', 'Mine too 2']);
+  await expect(page.getByText(/^Saved to Cloud/)).toBeVisible();
+  expect(cloud.songs.get(id)!.last, 'still not replaced').toEqual({});
 });
