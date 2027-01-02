@@ -420,6 +420,12 @@ describe('the scene level and the cloud drafts', () => {
       return run('arrangement_place_treatment', { index: 0, trackId, type, bar: 1 });
     };
 
+    it('the description names the types no engine plays, and only those', () => {
+      const tool = arrangementEditTools.find((t) => t.name === 'arrangement_place_treatment')!;
+      const refused = tool.description.split('\n').filter((line) => line.includes('NOT AVAILABLE YET')).map((line) => line.trim().split(' ')[1]);
+      expect(refused).toEqual(['crash_wash', 'impact_hit']);
+    });
+
     it('one it plays goes to the core as one edit', async () => {
       engine({ seekRollIn: true, treatments: ['reverse_bar'] });
       const r = await place('reverse_bar');

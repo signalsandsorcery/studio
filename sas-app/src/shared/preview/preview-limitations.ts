@@ -213,8 +213,8 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   {
     id: 'arrangement-extras',
     kind: 'not-yet',
-    title: 'Arrangement washes',
-    text: 'The crash wash and impact treatments in the arrangement are not available yet.',
+    title: 'Crash wash and Impact effects',
+    text: 'The Crash wash and Impact effects cannot be placed in the arrangement yet. Use a hit from Mix Assets instead.',
     decision: 'D-671',
     inApp: true,
     tools: [],

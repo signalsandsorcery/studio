@@ -1,6 +1,6 @@
 # Web Studio vs. Electron Desktop — Differences & Test Split
 
-Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorcery.com/lab/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
+Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorceryapi.com/lab/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
 
 [Authoring regression and strict parity runs](../flows/README.md) cover project files, edit history, stem freeze and Arranger behavior. The guide separates shared assertions from Web and native execution requirements.
 
@@ -141,7 +141,7 @@ A test that only needs the sound of a song or of a loop is not skipped: it plays
 
 `track-combinations.spec.ts` creates a new project in an isolated browser, submits a contract and drives the panels that the Web shows, Drums and Synths, which are the same components as Electron's. It checks every track for valid MIDI and a Web voice before and after reload. Bass can split a line and Ensemble requires at least two voices, so the test counts actual tracks. Each nonempty subset must produce a signal on every selected track and at the master. The all-muted control must stay silent. The check samples the start of playback, up to 4.5 seconds for delayed entrances.
 
-Use `playwright.web.config.ts` with `WEB_LAB_URL` pointed at the local Studio build for repeatable offline coverage. The optional signed-in test uses `WEB_STUDIO_LIVE_MIDI=1` and the dedicated E2E credentials. This mode creates a disposable project and consumes real generation quota. Set `WEB_LAB_URL=https://signalsandsorcery.com/lab/` and optionally `WEB_STUDIO_LOCAL_BUNDLE=1` to serve the current dist/browser files in that test tab while retaining real authentication and gateway calls. Keep recording and tracing off during sign-in.
+Use `playwright.web.config.ts` with `WEB_LAB_URL` pointed at the local Studio build for repeatable offline coverage. The optional signed-in test uses `WEB_STUDIO_LIVE_MIDI=1` and the dedicated E2E credentials. This mode creates a disposable project and consumes real generation quota. Set `WEB_LAB_URL=https://signalsandsorceryapi.com/lab/` and optionally `WEB_STUDIO_LOCAL_BUNDLE=1` to serve the current dist/browser files in that test tab while retaining real authentication and gateway calls. Keep recording and tracing off during sign-in.
 
 Electron's chord timing and tool option helpers supply the Web host's SDK context. The authenticated host uses the gateway. The offline path uses local patterns. Web Instruments maps flute and piano to Web Audio synth voices. The drum panel writes sampler middle C, which the Web player maps to a synthesized hit by role. These checks do not prove native sampler timbre, physical device output, or full-song musical quality.
 

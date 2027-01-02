@@ -882,13 +882,17 @@ function paramText(key: string, spec: TreatmentParamSpec): string {
   return `${key} (${range}${spec.default !== undefined ? `, default ${spec.default}` : ''})`;
 }
 
-/** Every placeable type with its params, from the contract's TREATMENT_SPECS (the editor's palette). */
+/** In the contract, but no engine plays them yet: placing one is refused (`treatment_not_played`). Empty this when one does. */
+const NO_ENGINE_PLAYS: readonly string[] = ['crash_wash', 'impact_hit'];
+
+/** Every type with its params, from the contract's TREATMENT_SPECS (the editor's palette). */
 const TREATMENT_TYPES_TEXT = Object.values(TREATMENT_SPECS)
   .map((s) => {
     const params = Object.entries(s.params).map(([k, v]) => paramText(k, v));
     const what = s.mode === 'replace' ? 'replaces the lane' : 'adds on top';
     const where = s.source === 'asset' ? ', on a mix-assets layer' : '';
-    return `  - ${s.type} — ${s.label} (${what}${where})${params.length > 0 ? `; params: ${params.join(', ')}` : ''}`;
+    const refused = NO_ENGINE_PLAYS.includes(s.type) ? '; NOT AVAILABLE YET: refused, use a mix-assets hit instead' : '';
+    return `  - ${s.type} — ${s.label} (${what}${where}${refused})${params.length > 0 ? `; params: ${params.join(', ')}` : ''}`;
   })
   .join('\n');
 
@@ -942,7 +946,7 @@ export const arrangement_place_treatment: ToolDefinition = {
       'sas run arrangement_place_treatment -p instance="the drop" -p asset="impact" -p bar=1',
     ],
   },
-  description: `Place a TREATMENT on one layer in one instance of a LOCAL arrangement — what the editor can place: fills, stutters, reverses, gaps, filter sweeps, tape stops, bar loops, crash / impact washes, and mix-assets hits / shots / risers. It plays in the arrangement, its exports and the cloud; linked copies of the instance play it too (alsoAffects). "replace" types silence the lane under them (two on one lane can't overlap); "add" types play on top.
+  description: `Place a TREATMENT on one layer in one instance of a LOCAL arrangement — what the editor can place: fills, stutters, reverses, gaps, filter sweeps, tape stops, bar loops, and mix-assets hits / shots / risers. It plays in the arrangement, its exports and the cloud; linked copies of the instance play it too (alsoAffects). "replace" types silence the lane under them (two on one lane can't overlap); "add" types play on top.
 INPUTS:
 - ${INSTANCE_INPUT} (or variantId) — the instance;
 - track by name ("kick"), trackId, or asset (a mix-assets layer by name — its type follows from the asset: hit → asset_hit, shot → asset_shot, riser → asset_riser);
