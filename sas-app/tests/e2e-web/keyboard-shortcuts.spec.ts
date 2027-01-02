@@ -42,8 +42,29 @@ test('undo, save, settings and help work with a slider or a text field in focus 
   const help = page.getByTestId('keyboard-shortcuts');
   await expect(help).toContainText('Save project');
   await expect(help, 'nothing to reconnect on the Web').not.toContainText('audio engine');
+  await expect(help, 'the timeline is on Desktop only').not.toContainText('In the Arranger');
+  await expect(help).toContainText('In the piano roll');
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);
+  // Where / is typed with Shift (Shift+7 on a German keyboard), the page gets both.
+  await page.evaluate(() => {
+    const mac = navigator.platform.toUpperCase().includes('MAC');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', shiftKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  });
+  await expect(help).toBeVisible();
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    await expect(help.locator(':focus'), 'Tab stays in the window').toHaveCount(1);
+  }
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+
+  const scenes = page.getByTestId('accordion-section-scenes');
+  await openPanel(page, 'scenes');
+  await expect(scenes.locator('[data-scene-id][aria-current="true"]'), 'the active scene is said').toHaveCount(1);
+  await expect(scenes.getByRole('slider', { name: /^Volume of / })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Show arranger: Transitions & Minstrel' })).toHaveCount(1);
+
   await page.keyboard.press('ControlOrMeta+,');
   await expect(page.getByTestId('settings-done')).toBeVisible();
   await page.keyboard.press('Escape');

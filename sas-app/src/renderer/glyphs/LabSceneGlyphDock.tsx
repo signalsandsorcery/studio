@@ -116,6 +116,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
   const inspectorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inspector3DRef = useRef<LabInspector3DHandle | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const dockButtonRef = useRef<HTMLButtonElement | null>(null);
   // A new one with each Play and Stop: what a busy moment before took away is not missing for good.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const governor = useMemo(() => new AudioPriorityGlyphGovernor(), [isPlaying]);
@@ -156,6 +157,12 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  // Its own buttons go with the window: the focus returns to the button that opened it.
+  const closeByHand = useCallback((): void => {
+    setInspectorOpen(false);
+    dockButtonRef.current?.focus();
+  }, []);
+
   // Close 3D inspector on Escape or outside pointer down
   useEffect(() => {
     if (!inspectorOpen) return undefined;
@@ -163,7 +170,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setInspectorOpen(false);
+        closeByHand();
       }
     };
     const onPointerDown = (e: MouseEvent): void => {
@@ -177,7 +184,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('mousedown', onPointerDown, true);
     };
-  }, [inspectorOpen]);
+  }, [inspectorOpen, closeByHand]);
 
   // Paint the docked 0-WebGL canvas (draws the Three.js 3D PBR image when ready + subtle live beat halo)
   const paintDockCanvas = useCallback(
@@ -381,6 +388,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
       onKeyDown={(e) => e.stopPropagation()}
     >
       <button
+        ref={dockButtonRef}
         type="button"
         data-testid={`${testIdPrefix}-glyph-dock-btn`}
         aria-label={`Inspect ${displayedGlyph.label} 3D Glyph (${displayedGlyph.camelotCode}, ${displayedGlyph.timeSignature})`}
@@ -429,7 +437,7 @@ export const LabSceneGlyphDock: React.FC<LabSceneGlyphDockProps> = ({
               type="button"
               data-testid={`${testIdPrefix}-glyph-inspector-close`}
               aria-label="Close 3D Glyph Inspector"
-              onClick={() => setInspectorOpen(false)}
+              onClick={closeByHand}
               className="px-1.5 py-0.5 text-xs text-sas-muted hover:text-sas-text rounded hover:bg-sas-panel-alt"
             >
               ✕

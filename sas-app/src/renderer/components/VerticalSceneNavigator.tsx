@@ -509,7 +509,7 @@ export function VerticalSceneNavigator({
               data-playing={isPlaying && showsProgress ? 'true' : 'false'}
               role="button"
               tabIndex={0}
-              aria-selected={isActive}
+              aria-current={isActive}
               className={`
                 scene-picker-item
                 ${isCentered ? 'centered' : ''}
@@ -790,6 +790,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       void duplicate(scene);
                     }}
+                    aria-label={`Duplicate ${sceneLabel(scene)}`}
                     title={`Duplicate ${sceneLabel(scene)}`}
                   >
                     <svg
@@ -821,6 +822,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       handleDeleteClick(scene.id, sceneLabel(scene));
                     }}
+                    aria-label={`Delete ${sceneLabel(scene)}`}
                     title={`Delete ${sceneLabel(scene)}`}
                   >
                     <svg
@@ -862,6 +864,7 @@ export function VerticalSceneNavigator({
                 <div className="mt-1.5 w-full">
                   <SceneLevelStrip
                     sceneId={scene.id}
+                    label={`Volume of ${sceneLabel(scene)}`}
                     levelDb={sceneLevels?.[scene.id] ?? 0}
                     legacyDb={sceneLegacyLevels?.[scene.id] ?? 0}
                     onChange={(levelDb: number): void => onSceneLevelChange(scene.id, levelDb)}

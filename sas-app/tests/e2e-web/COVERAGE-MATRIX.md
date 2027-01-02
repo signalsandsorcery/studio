@@ -21,7 +21,7 @@ Domains: `docs/programs/five-platform-full-ui-e2e-matrix-2026-12-31.md` in the m
 | A Desktop project is refused in words | `desktop-project.spec.ts` | no form of it is opened |
 | No Ableton export on Web | `no-dead-buttons.spec.ts` | the page offers no Ableton export |
 | Undo and Redo | `steve-regressions.spec.ts` | Scene CRUD (Add |
-| Settings by keyboard | `keyboard-shortcuts.spec.ts` | undo, save, settings and help work |
+| Settings by keyboard | `keyboard-shortcuts.spec.ts` | undo, save, settings and help work; help opens where / needs Shift, keeps Tab inside and lists no Desktop-only keys |
 | About: the 10 open source parts | `desktop-window.spec.ts` | About names every open source part |
 | Every word has 4.5:1 (3:1 when large): 21 places, in a window and on a phone | `readable-words.spec.ts` | the page, its menus, its windows |
 | Sign-in window | `web-login.spec.ts` | Web Clerk can be dismissed and retried |

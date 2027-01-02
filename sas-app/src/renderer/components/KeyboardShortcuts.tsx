@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 import { installEditCommandRouter } from '../services/edit-command-router';
 
 /** S-419 (D-223): the transport key, listed beside the shortcuts (the window's keyboard hook handles it). */
@@ -7,6 +8,8 @@ export const TRANSPORT_KEY_ROWS: ReadonlyArray<{ keys: string; description: stri
   { keys: 'Space', description: 'Play/stop the active row' },
   { keys: 'Space Space', description: 'Play/stop the selected scene' },
 ];
+
+const IN_ARRANGER = 'In the Arranger';
 
 /** The keys of an editor that has the focus: Tab, or a click in it, gives it that. */
 const editorKeys = (alt: string): ReadonlyArray<{ title: string; rows: ReadonlyArray<[keys: string, description: string]> }> => [
@@ -21,7 +24,7 @@ const editorKeys = (alt: string): ReadonlyArray<{ title: string; rows: ReadonlyA
     ],
   },
   {
-    title: 'In the Arranger',
+    title: IN_ARRANGER,
     rows: [
       ['← →', 'Choose a section'],
       ['⇧ ← →', 'Choose more sections'],
@@ -55,6 +58,8 @@ const KeyboardShortcuts: React.FC = () => {
 
   // The list takes the focus, so Escape closes it wherever the musician was, and gives it back.
   const listRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!isOpen) return undefined;
     const from = document.activeElement;
@@ -65,6 +70,8 @@ const KeyboardShortcuts: React.FC = () => {
   if (!isOpen) return null;
 
   const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+  // The Arranger's timeline is on Desktop only (ArrangementPane): the Web lists no keys for it.
+  const editors = editorKeys(isMac ? '⌥' : 'Alt').filter(({ title }) => title !== IN_ARRANGER || !isBrowserShimActive(window.electronAPI));
   const cmdKey = isMac ? '⌘' : 'Ctrl';
 
   const formatShortcut = (shortcut: any) => {
@@ -82,6 +89,12 @@ const KeyboardShortcuts: React.FC = () => {
       ref={listRef}
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (event.key === 'Tab') {
+          // Two stops, the list (the arrow keys scroll it) and Close: Tab goes from one to the other, never behind the window.
+          event.preventDefault();
+          (document.activeElement === closeRef.current ? rowsRef : closeRef).current?.focus();
+          return;
+        }
         if (event.key !== 'Escape') return;
         event.stopPropagation();
         setIsOpen(false);
@@ -104,6 +117,7 @@ const KeyboardShortcuts: React.FC = () => {
             <h2 className="text-lg sm:text-xl font-display tracking-wide text-sas-text">Keyboard Shortcuts</h2>
           </div>
           <button
+            ref={closeRef}
             onClick={() => setIsOpen(false)}
             aria-label="Close"
             className="w-8 h-8 flex items-center justify-center rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors"
@@ -114,7 +128,7 @@ const KeyboardShortcuts: React.FC = () => {
           </button>
         </div>
 
-        <div className="px-6 py-4 overflow-y-auto flex-1">
+        <div ref={rowsRef} tabIndex={0} role="group" aria-label="All shortcuts" className="px-6 py-4 overflow-y-auto flex-1">
           <div className="divide-y divide-sas-border/50">
             {shortcuts.map((shortcut, index) => (
               <div key={index} className="flex items-center justify-between gap-4 py-2.5">
@@ -140,7 +154,7 @@ const KeyboardShortcuts: React.FC = () => {
             ))}
           </div>
 
-          {editorKeys(isMac ? '⌥' : 'Alt').map(({ title, rows }) => (
+          {editors.map(({ title, rows }) => (
             <section key={title} aria-label={title} className="mt-5">
               <h3 className="text-[11px] font-mono uppercase tracking-[0.16em] text-sas-brass pb-2 border-b border-sas-border/70">
                 {title}

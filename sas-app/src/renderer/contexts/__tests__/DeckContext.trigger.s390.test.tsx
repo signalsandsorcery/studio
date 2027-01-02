@@ -89,12 +89,12 @@ describe('bound desktop scene continuation', () => {
       const row = (id: string) => view.container.querySelector('[data-scene-id="' + id + '"]')!;
       await act(async () => { jest.advanceTimersByTime(200); deck.setDeckPlaying('left', true); });
       setActiveScene.mockClear();
-      expect(row(first.id).getAttribute('aria-selected')).toBe('true');
+      expect(row(first.id).getAttribute('aria-current')).toBe('true');
       fireEvent.click(row(next.id));
       if (mode === 'superseded') fireEvent.click(row(last.id));
       if (mode === 'stopped') await act(async () => deck.stopDeck('left'));
       await act(async () => { jest.advanceTimersByTime(300); });
-      expect(row(first.id).getAttribute('aria-selected')).toBe('true');
+      expect(row(first.id).getAttribute('aria-current')).toBe('true');
       expect(play).not.toHaveBeenCalled();
       expect(send).toHaveBeenNthCalledWith(1, next.id, 91);
       if (mode === 'superseded') await act(async () => { pending[1](true); });
@@ -102,7 +102,7 @@ describe('bound desktop scene continuation', () => {
       await act(async () => { pending[0](mode !== 'refused' && mode !== 'replaced'); });
       await act(async () => { jest.advanceTimersByTime(500); });
       const expected = mode === 'refused' || mode === 'replaced' ? first : mode === 'superseded' ? last : next;
-      expect(row(expected.id).getAttribute('aria-selected')).toBe('true');
+      expect(row(expected.id).getAttribute('aria-current')).toBe('true');
       expect(project.activeSceneId).toBe(expected.id);
       expect(save).toHaveBeenCalledTimes(expected === first ? 0 : 1);
       expect(view.queryAllByRole('alert')).toHaveLength(mode === 'refused' ? 1 : 0);

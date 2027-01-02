@@ -159,17 +159,17 @@ describe('VerticalSceneNavigator', () => {
       expect(introName.className).toContain('text-sas-accent');
     });
 
-    it('should have aria-selected=true for active scene', () => {
+    it('should have aria-current=true for active scene', () => {
       render(<VerticalSceneNavigator {...defaultProps} activeSceneId="scene-2" />);
       const sceneItems = screen.getAllByTestId('vertical-scene-nav-scene');
-      expect(sceneItems[1].getAttribute('aria-selected')).toBe('true');
+      expect(sceneItems[1].getAttribute('aria-current')).toBe('true');
     });
 
-    it('should have aria-selected=false for inactive scenes', () => {
+    it('should have aria-current=false for inactive scenes', () => {
       render(<VerticalSceneNavigator {...defaultProps} activeSceneId="scene-2" />);
       const sceneItems = screen.getAllByTestId('vertical-scene-nav-scene');
-      expect(sceneItems[0].getAttribute('aria-selected')).toBe('false');
-      expect(sceneItems[2].getAttribute('aria-selected')).toBe('false');
+      expect(sceneItems[0].getAttribute('aria-current')).toBe('false');
+      expect(sceneItems[2].getAttribute('aria-current')).toBe('false');
     });
   });
 

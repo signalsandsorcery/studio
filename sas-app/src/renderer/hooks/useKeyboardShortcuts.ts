@@ -191,7 +191,7 @@ export function useKeyboardShortcuts() {
       if (e.key.toLowerCase() === shortcut.key.toLowerCase() &&
           (shortcut.cmd ? ctrlOrCmd : true) &&
           (shortcut.ctrl ? e.ctrlKey : true) &&
-          (shortcut.shift ? e.shiftKey : !e.shiftKey) &&
+          (shortcut.shift ? e.shiftKey : !e.shiftKey || shortcut.key === '/') && // many keyboards type / with Shift (Shift+7)
           (shortcut.alt ? e.altKey : !e.altKey)) {
         if (typing && !shortcut.everywhere && shortcut.key !== 'Escape') return;
         if (region && (!shortcut.everywhere || e.defaultPrevented)) return;

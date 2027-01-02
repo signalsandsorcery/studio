@@ -121,7 +121,7 @@ it.each(['selection', 'selection reopen', 'confirm', 'delete', 'duplicate', 'del
     await act(async () => { jest.advanceTimersByTime(200); });
     const header = view.getByTestId('accordion-header-scenes');
     if (header.getAttribute('aria-expanded') !== 'true') fireEvent.click(header);
-    expect(row(first.id).getAttribute('aria-selected')).toBe('true');
+    expect(row(first.id).getAttribute('aria-current')).toBe('true');
     write.mockClear();
     save.mockClear();
     if (mode.startsWith('rename')) {
@@ -212,7 +212,7 @@ it.each(['selection', 'selection reopen', 'confirm', 'delete', 'duplicate', 'del
     }
     await act(async () => { pending[0](false); });
     expect(view.getByRole('alert').textContent).toContain('Scene change failed');
-    expect(row(first.id).getAttribute('aria-selected')).toBe('true');
+    expect(row(first.id).getAttribute('aria-current')).toBe('true');
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(row(second.id));
     fireEvent.click(row(second.id));
@@ -222,7 +222,7 @@ it.each(['selection', 'selection reopen', 'confirm', 'delete', 'duplicate', 'del
     await act(async () => { jest.advanceTimersByTime(300); });
     expect(project.activeSceneId).toBe(second.id);
     if (header.getAttribute('aria-expanded') !== 'true') fireEvent.click(header);
-    expect(row(second.id).getAttribute('aria-selected')).toBe('true');
+    expect(row(second.id).getAttribute('aria-current')).toBe('true');
     expect(view.getAllByRole('alert')).toHaveLength(1);
     expect(save).toHaveBeenCalledTimes(1);
     expect(write).not.toHaveBeenCalled();

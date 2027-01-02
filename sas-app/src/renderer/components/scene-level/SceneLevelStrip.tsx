@@ -22,6 +22,8 @@ export interface SceneLevelStripProps {
   disabled?: boolean;
   meters?: SceneMeterStore;
   testId?: string;
+  /** What a screen reader calls the fader, for example "Volume of Verse". */
+  label?: string;
 }
 
 /** Fader position → dB, rounded to 0.1 dB (and exactly 0 near unity, so the readout says 0 dB). */
@@ -60,6 +62,7 @@ export const SceneLevelStrip: React.FC<SceneLevelStripProps> = ({
   disabled = false,
   meters,
   testId = 'scene-level',
+  label,
 }) => {
   const reading = useSceneMeter(meters, sceneId);
   const handleSlider = useCallback((slider: number): void => onChange(sliderToLevelDb(slider)), [onChange]);
@@ -87,7 +90,7 @@ export const SceneLevelStrip: React.FC<SceneLevelStripProps> = ({
           if (!disabled && levelDb !== 0) onChange(0);
         }}
       >
-        <VolumeSlider value={dbToSlider(levelDb)} onChange={handleSlider} disabled={disabled} />
+        <VolumeSlider value={dbToSlider(levelDb)} onChange={handleSlider} disabled={disabled} label={label} />
       </div>
       {reading?.kind === 'unavailable' ? (
         // D-167: no estimate while the arrangement plays — an empty slot keeps the row's layout.

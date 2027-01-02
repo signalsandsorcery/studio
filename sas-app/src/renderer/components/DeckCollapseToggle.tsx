@@ -22,9 +22,11 @@ interface DeckCollapseToggleProps {
   row: DeckRowName;
   collapsed: boolean;
   onToggle: () => void;
+  /** The words on the strip, where they are others than the row's name: who speaks to the page says what they read. */
+  shown?: string;
 }
 
-export function DeckCollapseToggle({ row, collapsed, onToggle }: DeckCollapseToggleProps): React.ReactElement {
+export function DeckCollapseToggle({ row, collapsed, onToggle, shown }: DeckCollapseToggleProps): React.ReactElement {
   // Points the way the row will move: the composer hides up / shows down; the arranger the opposite.
   const pointsUp = row === 'composer' ? !collapsed : collapsed;
   const arrow: '↑' | '↓' = row === 'composer' ? (collapsed ? '↓' : '↑') : collapsed ? '↑' : '↓';
@@ -32,7 +34,7 @@ export function DeckCollapseToggle({ row, collapsed, onToggle }: DeckCollapseTog
   return (
     <button
       data-testid={`deck-collapse-${row}`}
-      aria-label={`${collapsed ? 'Show' : 'Hide'} ${row}`}
+      aria-label={`${collapsed ? 'Show' : 'Hide'} ${row}${shown ? `: ${shown}` : ''}`}
       aria-expanded={!collapsed}
       onClick={(e: React.MouseEvent): void => {
         e.stopPropagation();
@@ -62,7 +64,7 @@ export function CollapsedRowStrip({ row, onShow }: { row: DeckRowName; onShow: (
     >
       <span className="text-[11px] uppercase tracking-wider text-sas-muted">{rowLabel}</span>
       <div className="ml-auto">
-        <DeckCollapseToggle row={row} collapsed onToggle={onShow} />
+        <DeckCollapseToggle row={row} collapsed onToggle={onShow} shown={row === 'arranger' && isBrowser ? rowLabel : undefined} />
       </div>
     </div>
   );
