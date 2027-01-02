@@ -24,7 +24,7 @@ withFfmpeg('giving a song a film', () => {
   jest.setTimeout(180_000);
   let work = '';
   let source = '';
-  const scenes = [{ sceneId: 'scene-1', lengthMs: 2000 }, { sceneId: 'scene-2', lengthMs: 2000 }, { sceneId: 'scene-3', lengthMs: 2000 }];
+  const scenes = [{ sceneId: 'scene-1', startMs: 0, lengthMs: 2000, madeFor: 'part-a' }, { sceneId: 'scene-2', startMs: 2000, lengthMs: 2000, madeFor: 'part-b' }, { sceneId: 'scene-3', startMs: 4000, lengthMs: 2000, madeFor: 'part-c' }];
   const service = () => visualsService({ store: storyboardStoreIn(path.join(work, 'visuals')), tools: () => visualPackTools(BINARY) });
   const film = (name: string, seconds: number, picture = 'testsrc2') => {
     const file = path.join(work, name);
@@ -67,9 +67,16 @@ withFfmpeg('giving a song a film', () => {
     expect(changed.storyboard.clips['scene-2'].loop).not.toEqual(first.storyboard.clips['scene-2'].loop);
     expect(fs.readdirSync(changed.packFolder).sort()).toEqual([...packFiles(changed.storyboard), 'storyboard.json'].sort());
     // an export now takes them
-    const taken = await visualsForExport(storyboardStoreIn(path.join(work, 'visuals')), 'p1', 3);
+    const taken = await visualsForExport(storyboardStoreIn(path.join(work, 'visuals')), 'p1', ['part-a', 'part-b', 'part-c']);
     expect(Object.keys(taken.visuals!.scenes)).toEqual(['scene-1', 'scene-2', 'scene-3']);
     expect(taken.pack!.files).toEqual(packFiles(changed.storyboard));
+    expect(JSON.stringify(taken.visuals)).not.toContain('madeFor');
+    // the window cannot move a clip to another part of the song: what it was made for is kept
+    expect(changed.storyboard.clips['scene-2'].madeFor).toBe('part-b');
+    // the parts changed places in the arrangement: each clip goes only where its part still stands
+    const swapped = await visualsForExport(storyboardStoreIn(path.join(work, 'visuals')), 'p1', ['part-b', 'part-a', 'part-c']);
+    expect(Object.keys(swapped.visuals!.scenes)).toEqual(['scene-3']);
+    expect(swapped.notes[0]).toMatch(/^The arrangement has changed since the storyboard was made: 2 of its 3 clips/);
   });
 
   it('a window cannot name a file or a film\'s facts, and a faulty change leaves everything as it was', async () => {

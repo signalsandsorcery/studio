@@ -53,6 +53,11 @@ export interface StoryboardClip {
   readonly focalPoint: readonly [number, number];
   readonly poster?: StoryboardPicture;
   readonly loop?: StoryboardPicture;
+  /**
+   * The part of the arrangement this clip was made for, by the app's own name for it. A song is written with the
+   * clip only while that part still stands at the clip's place. It is the app's note: a published song does not carry it.
+   */
+  readonly madeFor?: string;
 }
 
 export interface Storyboard {
@@ -70,6 +75,14 @@ export const EMPTY_STORYBOARD: Storyboard = Object.freeze({ version: 1, joinStyl
 export interface SceneSpan {
   readonly sceneId: string;
   readonly lengthMs: number;
+}
+
+/** One scene of the published song and the stretch of a film cut to the whole song that lies under it. */
+export interface FilmSpan {
+  readonly sceneId: string;
+  readonly startMs: number;
+  readonly lengthMs: number;
+  readonly madeFor?: string;
 }
 
 export class StoryboardError extends Error {
@@ -150,6 +163,9 @@ export function checkStoryboard(board: Storyboard): void {
     if (clip.focalPoint.length !== 2 || ![x, y].every((n) => typeof n === 'number' && n >= 0 && n <= 1)) {
       throw new StoryboardError(where, 'the focal point is x and y, each from 0 to 1');
     }
+    if (clip.madeFor !== undefined && (typeof clip.madeFor !== 'string' || !clip.madeFor || clip.madeFor.length > 200)) {
+      throw new StoryboardError(where, 'the part it was made for is named in 1 to 200 characters');
+    }
     for (const picture of [clip.poster, clip.loop]) {
       if (!picture) continue;
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(picture.fileName) || !digest(picture.sha256)) {
@@ -160,38 +176,54 @@ export function checkStoryboard(board: Storyboard): void {
 }
 
 /**
- * The first storyboard for one film that was cut to the song as it is arranged: each scene gets the stretch of film
- * that lies under its first pass, in the order the scenes first play. A scene the film ends before gets no clip.
- * The tail is the film that follows the clip, up to `tailMs`, so a transition out of the scene has picture to run into.
+ * The first storyboard for one film that was cut to the whole song: each scene gets the stretch of film that lies
+ * under it. A scene the film ends before gets no clip. The tail is the film that follows the clip, up to `tailMs`, so
+ * a transition out of the scene has picture to run into.
  */
+export function storyboardFromSpans(
+  filmName: string,
+  film: StoryboardFilm,
+  spans: readonly FilmSpan[],
+  options: { tailMs?: number; joinStyle?: JoinStyle } = {}
+): Storyboard {
+  const tailMs = options.tailMs ?? 2000;
+  const clips: Record<string, StoryboardClip> = {};
+  for (const span of spans) {
+    const where = `scene ${JSON.stringify(span.sceneId)}`;
+    if (!whole(span.lengthMs, 1) || !whole(span.startMs, 0)) throw new StoryboardError(where, 'its start and length are whole milliseconds');
+    if (Object.prototype.hasOwnProperty.call(clips, span.sceneId)) continue; // a later pass of a scene that has its clip
+    const outMs = Math.min(span.startMs + span.lengthMs, film.durationMs);
+    if (outMs < span.startMs + LEAST_CLIP_MS) continue;
+    clips[span.sceneId] = {
+      film: filmName,
+      inMs: span.startMs,
+      outMs,
+      tailHandleMs: Math.max(0, Math.min(tailMs, film.durationMs - outMs)),
+      overflow: 'crossfade-loop',
+      focalPoint: [0.5, 0.5],
+      ...(span.madeFor ? { madeFor: span.madeFor } : {}),
+    };
+  }
+  const board: Storyboard = { version: 1, joinStyle: options.joinStyle ?? 'dissolve', films: { [filmName]: film }, clips };
+  checkStoryboard(board);
+  return board;
+}
+
+/** `storyboardFromSpans` for scenes that follow one another from the start of the film, in the order given. */
 export function storyboardAlongArrangement(
   filmName: string,
   film: StoryboardFilm,
   scenes: readonly SceneSpan[],
   options: { tailMs?: number; joinStyle?: JoinStyle } = {}
 ): Storyboard {
-  const tailMs = options.tailMs ?? 2000;
-  const clips: Record<string, StoryboardClip> = {};
   let at = 0;
-  for (const scene of scenes) {
+  const spans = scenes.map((scene): FilmSpan => {
     if (!whole(scene.lengthMs, 1)) throw new StoryboardError(`scene ${JSON.stringify(scene.sceneId)}`, 'its length is a whole number of milliseconds above 0');
-    const inMs = at;
+    const span = { sceneId: scene.sceneId, startMs: at, lengthMs: scene.lengthMs };
     at += scene.lengthMs;
-    if (Object.prototype.hasOwnProperty.call(clips, scene.sceneId)) continue; // a later pass of a scene that has its clip
-    const outMs = Math.min(at, film.durationMs);
-    if (outMs < inMs + LEAST_CLIP_MS) continue;
-    clips[scene.sceneId] = {
-      film: filmName,
-      inMs,
-      outMs,
-      tailHandleMs: Math.max(0, Math.min(tailMs, film.durationMs - outMs)),
-      overflow: 'crossfade-loop',
-      focalPoint: [0.5, 0.5],
-    };
-  }
-  const board: Storyboard = { version: 1, joinStyle: options.joinStyle ?? 'dissolve', films: { [filmName]: film }, clips };
-  checkStoryboard(board);
-  return board;
+    return span;
+  });
+  return storyboardFromSpans(filmName, film, spans, options);
 }
 
 /** The three places a published song carries the extension. */

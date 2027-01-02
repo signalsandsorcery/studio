@@ -1316,7 +1316,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             let canonicalTempDir: string | null = null;
             try {
               const songTimeline = minstrelPlan?.timeline ?? packTimeline;
-              const pictures = await projectVisualsForExport(t.projectId, songTimeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
+              const pictures = await projectVisualsForExport(t.projectId, songTimeline.sections.filter(({ lengthBars }) => lengthBars > 0).map(({ instanceId }) => instanceId));
               if (minstrelPlan?.fullSceneMode) {
                 canonicalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-canonical-export-'));
                 const silentRead = await readCoreArrangement();
@@ -1786,7 +1786,7 @@ export const renderCoreSongFile = (
     say,
     signal,
     async (input) => {
-      const pictures = await projectVisualsForExport(t.projectId, timeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
+      const pictures = await projectVisualsForExport(t.projectId, timeline.sections.filter(({ lengthBars }) => lengthBars > 0).map(({ instanceId }) => instanceId));
       const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, visuals: pictures.visuals, sceneNames: sceneNames(t) });
     return new Uint8Array(await fs.promises.readFile(file));
   });

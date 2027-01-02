@@ -9,10 +9,10 @@ import path from 'path';
 
 import {
   checkStoryboard,
-  storyboardAlongArrangement,
+  storyboardFromSpans,
   StoryboardError,
   type JoinStyle,
-  type SceneSpan,
+  type FilmSpan,
   type Storyboard,
   type StoryboardClip,
 } from '../../../shared/sasplay/song-visuals';
@@ -40,10 +40,10 @@ export type VisualsProgress = (step: { what: 'film' | 'pictures'; done: number; 
 export interface VisualsService {
   read(projectId: string): Promise<ProjectVisuals>;
   /**
-   * Makes `source` ready and gives every part of the song its stretch of it, in order. It replaces the storyboard:
+   * Makes `source` ready and gives every scene of the song the stretch of it that lies under it. It replaces the storyboard:
    * one film for the whole song. The address and the join stay as they were.
    */
-  takeFilm(projectId: string, source: string, scenes: readonly SceneSpan[], options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
+  takeFilm(projectId: string, source: string, scenes: readonly FilmSpan[], options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
   /** Keeps the changed clips, join and address. A clip that moved gets a fresh still and loop. */
   change(projectId: string, change: VisualsChange, options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
   /** Takes the project's pictures away, files and all. */
@@ -104,7 +104,7 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
         options.onProgress?.({ what: 'film', done: 0, of: 1 });
         const film = await readyFilm(await deps.tools(), source, folder, path.parse(source).name, options.signal);
         options.onProgress?.({ what: 'film', done: 1, of: 1 });
-        const board = storyboardAlongArrangement('film', film, scenes, { joinStyle: before.storyboard.joinStyle });
+        const board = storyboardFromSpans('film', film, scenes, { joinStyle: before.storyboard.joinStyle });
         return keep(projectId, board, before.baseAddress, before.storyboard, options);
       }),
 
@@ -114,7 +114,11 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
         const clips: Record<string, StoryboardClip> = {};
         for (const [sceneId, clip] of Object.entries(change.clips)) {
           // only the six things a window may change: anything else it sent is dropped
-          clips[sceneId] = { film: clip.film, inMs: clip.inMs, outMs: clip.outMs, tailHandleMs: clip.tailHandleMs, overflow: clip.overflow, focalPoint: [clip.focalPoint[0], clip.focalPoint[1]] };
+          const old = Object.prototype.hasOwnProperty.call(before.storyboard.clips, sceneId) ? before.storyboard.clips[sceneId] : undefined;
+          clips[sceneId] = {
+            film: clip.film, inMs: clip.inMs, outMs: clip.outMs, tailHandleMs: clip.tailHandleMs, overflow: clip.overflow, focalPoint: [clip.focalPoint[0], clip.focalPoint[1]],
+            ...(old?.madeFor ? { madeFor: old.madeFor } : {}), // the part of the song a clip belongs to is not the window's to say
+          };
         }
         const used = new Set(Object.values(clips).map((clip) => clip.film));
         const films = Object.fromEntries(Object.entries(before.storyboard.films).filter(([name]) => used.has(name)));

@@ -73,6 +73,8 @@ describe('what an export takes from the storyboard', () => {
     expect(Object.keys(made.visuals!.scenes)).toEqual(['scene-1', 'scene-2']);
     expect(made.notes[0]).toBe('The arrangement has changed since the storyboard was made: 1 of its 3 clips belong to no part of the song now and were left out.');
     expect((await visualsForExport(store, 'p1', 0)).visuals).toBeNull();
+    // parts that are not named (an older caller) are taken by their place alone
+    expect(Object.keys((await visualsForExport(store, 'p1', [null, undefined, 'anything'])).visuals!.scenes)).toEqual(['scene-1', 'scene-2', 'scene-3']);
   });
 
   it('a missing film: without pictures, and the file is named', async () => {

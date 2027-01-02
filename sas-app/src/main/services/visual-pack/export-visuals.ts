@@ -27,9 +27,10 @@ export function writtenSceneIds(pieces: number): string[] {
 }
 
 /**
- * @param pieces how many pieces (sections with bars) the exported song has
+ * @param pieces the pieces (sections with bars) of the exported song in order, each by the app's name for that part of
+ *   the arrangement, or how many there are when the names are not known
  */
-export async function visualsForExport(store: StoryboardStore, projectId: string, pieces: number): Promise<ExportVisuals> {
+export async function visualsForExport(store: StoryboardStore, projectId: string, pieces: number | readonly (string | null | undefined)[]): Promise<ExportVisuals> {
   try {
     const kept = await store.read(projectId);
     const clips = Object.keys(kept.storyboard.clips);
@@ -38,8 +39,13 @@ export async function visualsForExport(store: StoryboardStore, projectId: string
     if (!kept.baseAddress) {
       return { ...NONE, notes: ['The song was written without its pictures: say where the pictures will stand, then export again.'] };
     }
-    const written = new Set(writtenSceneIds(pieces));
-    const fits = clips.filter((sceneId) => written.has(sceneId));
+    const parts = typeof pieces === 'number' ? Array.from({ length: Math.max(0, pieces) }, () => undefined) : pieces;
+    const written = new Map(writtenSceneIds(parts.length).map((sceneId, index) => [sceneId, parts[index]]));
+    // a clip goes with its scene while the part it was made for still stands there
+    const fits = clips.filter((sceneId) => {
+      const madeFor = kept.storyboard.clips[sceneId].madeFor;
+      return written.has(sceneId) && (madeFor === undefined || written.get(sceneId) == null || written.get(sceneId) === madeFor);
+    });
     const notes: string[] = [];
     if (fits.length < clips.length) {
       notes.push(`The arrangement has changed since the storyboard was made: ${clips.length - fits.length} of its ${clips.length} clips belong to no part of the song now and were left out.`);
@@ -84,7 +90,7 @@ export async function defaultStoryboardStore(): Promise<StoryboardStore> {
  * `visualsForExport` with the store of this installation. Where there is no installation to ask (a test, a script),
  * the song has no pictures: finding the store must not fail an export either.
  */
-export async function projectVisualsForExport(projectId: string, pieces: number): Promise<ExportVisuals> {
+export async function projectVisualsForExport(projectId: string, pieces: number | readonly (string | null | undefined)[]): Promise<ExportVisuals> {
   let store: StoryboardStore;
   try {
     store = await defaultStoryboardStore();

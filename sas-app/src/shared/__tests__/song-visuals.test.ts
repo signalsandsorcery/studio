@@ -3,6 +3,7 @@ import {
   checkStoryboard,
   songVisualObjects,
   storyboardAlongArrangement,
+  storyboardFromSpans,
   withSongVisuals,
   StoryboardError,
   type Storyboard,
@@ -107,6 +108,26 @@ describe('the first storyboard for a film cut to the song', () => {
   it('the tail never runs past the film', () => {
     const made = storyboardAlongArrangement('film', { ...film, durationMs: 173000 }, scenes);
     expect(made.clips.night.tailHandleMs).toBe(416);
+  });
+});
+
+describe('a storyboard from the stretches of a film that lie under the scenes', () => {
+  it('a published song of three scenes whose arrangement plays them as A A B C A', () => {
+    // each scene is published once; its clip is the film under its first pass in the arrangement
+    const spans = [
+      { sceneId: 'scene-1', startMs: 0, lengthMs: 43146, madeFor: 'canonical-a' },
+      { sceneId: 'scene-2', startMs: 86292, lengthMs: 43146, madeFor: 'canonical-b' },
+      { sceneId: 'scene-3', startMs: 129438, lengthMs: 43146, madeFor: 'canonical-c' },
+    ];
+    const made = storyboardFromSpans('film', { ...film, durationMs: 225512 }, spans);
+    expect(made.clips['scene-2']).toEqual({ film: 'film', inMs: 86292, outMs: 129438, tailHandleMs: 2000, overflow: 'crossfade-loop', focalPoint: [0.5, 0.5], madeFor: 'canonical-b' });
+    expect(JSON.stringify(songVisualObjects(made, 'visuals'))).not.toContain('madeFor');
+  });
+
+  it('refuses a start or a length that is not a whole number of milliseconds, and an empty name of a part', () => {
+    expect(() => storyboardFromSpans('film', film, [{ sceneId: 'scene-1', startMs: 0.5, lengthMs: 1000 }])).toThrow(StoryboardError);
+    expect(() => storyboardFromSpans('film', film, [{ sceneId: 'scene-1', startMs: 0, lengthMs: 0 }])).toThrow(StoryboardError);
+    expect(fault(board((b) => (b.clips.dawn.madeFor = '')))).toMatch(/made for/);
   });
 });
 
