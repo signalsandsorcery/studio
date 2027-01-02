@@ -38,10 +38,10 @@ export function sanitizeBridgeProvenance(provenance: BridgeProvenance): BridgePr
   return clean;
 }
 
-/** The service's limits, and the player's for one join. */
+/** The service's limits, and the player's for one join (large-archive-v1 takes up to 960,000 frames / 20 s). */
 const MOST_SIDE_BARS = 4;
 const MOST_CONTEXT = 50 * RATE;
-const MOST_BRIDGE = 490_000;
+const MOST_BRIDGE = 950_000;
 export const BRIDGE_BARS = [1, 2, 4];
 
 export const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>

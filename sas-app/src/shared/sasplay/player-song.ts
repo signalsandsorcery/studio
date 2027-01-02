@@ -17,6 +17,7 @@ const TICK = 3000;
 const JOIN = 480;
 /** The player's own limits. A song past the smaller ones is written as a large song. */
 const SMALL_SCENE = 1_536_000;
+const SMALL_JOIN = 499_999;
 const SMALL_ROUTE = 5_000_000;
 const LARGE_SCENE = 5_760_000;
 export const FEWEST_SCENES = 3;
@@ -302,7 +303,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     const inPass1 = (from >= 0 && from + 1 === to) || (from < 0 && to === 0) || (from === scenes.length - 1 && to < 0);
     return sum + (inPass1 ? bridge.channels[0].length : 0);
   }, 0) + pieces[pieces.length - 1].end + FINAL_SILENCE + stay.end - stay.start;
-  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds || joins.some(({ takes }) => takes.length > 1);
+  const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds || joins.some(({ takes }) => takes.length > 1 || takes.some(({ sound }) => sound[0].length > SMALL_JOIN));
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
