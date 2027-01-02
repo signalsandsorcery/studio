@@ -713,6 +713,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'songVisuals:chooseFilm': { reason: 'dialog-shell', note: 'file chooser; the film is taken by songVisuals:takeFilm' },
   'songVisuals:revealFolder': { reason: 'dialog-shell', note: 'opens the folder of ready files in the file manager' },
   'songVisuals:still': { reason: 'pure-ui', note: "the small picture beside a scene's clip" },
+  'songVisuals:checkAddress': { reason: 'pure-ui', note: "asks the artist's own https address whether the picture files are there; changes nothing" },
   'songVisuals:frame': { reason: 'pure-ui', note: "one frame of the film, shown while a clip's times or its middle are chosen" },
   'songVisuals:stop': { reason: 'dialog-shell', note: "the tab's Stop button" },
   'convertCopy:dry-run': { reason: 'user-approval', note: '"Open a copy in the new engine…": the dry run the sheet shows first' },

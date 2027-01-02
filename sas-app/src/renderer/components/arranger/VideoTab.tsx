@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { StoryboardClip } from '../../../shared/sasplay/song-visuals';
-import type { SongVisualsChange, SongVisualsClipChange, SongVisualsProgress, SongVisualsReply, SongVisualsRow, SongVisualsView } from '../../../shared/sasplay/song-visuals-view';
+import type { SongVisualsAddressCheck, SongVisualsChange, SongVisualsClipChange, SongVisualsProgress, SongVisualsReply, SongVisualsRow, SongVisualsView } from '../../../shared/sasplay/song-visuals-view';
 
 export interface SongVisualsApi {
   read: () => Promise<SongVisualsReply>;
@@ -17,6 +17,7 @@ export interface SongVisualsApi {
   layAlong: () => Promise<SongVisualsReply>;
   still: (sceneId: string) => Promise<SongVisualsReply<string | null>>;
   frame: (film: string, atMs: number) => Promise<SongVisualsReply<string | null>>;
+  checkAddress: () => Promise<SongVisualsReply<SongVisualsAddressCheck>>;
   change: (change: SongVisualsChange) => Promise<SongVisualsReply>;
   forget: () => Promise<SongVisualsReply>;
   stop: () => Promise<SongVisualsReply<boolean>>;
@@ -249,6 +250,8 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [address, setAddress] = useState('');
+  /** What asking the address found, for the address it was asked of; 'asking' while it is asked. */
+  const [asked, setAsked] = useState<{ of: string; found: SongVisualsAddressCheck | 'asking' } | null>(null);
   const running = useRef(0);
 
   /** One action: the tab is busy while it runs, then shows what it answered. */
@@ -358,6 +361,20 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
                 onKeyDown={(e): void => { if (e.key === 'Enter') e.currentTarget.blur(); }}
               />
             </label>
+            {view.baseAddress.startsWith('https://') && (
+              <button
+                className="sas-btn-secondary" data-testid="video-check-address" disabled={working || asked?.found === 'asking' || address.trim() !== view.baseAddress}
+                title="Asks this address for each file, to see that it is there and that the music site may show it. Nothing is sent but the request."
+                onClick={(): void => {
+                  const of = view.baseAddress;
+                  setAsked({ of, found: 'asking' });
+                  void api.checkAddress().then(
+                    (reply) => { if (reply.ok && reply.data) setAsked({ of, found: reply.data }); else { setAsked(null); setError(reply.ok ? 'The address could not be asked.' : reply.error); } },
+                    (thrown) => { setAsked(null); setError(thrown instanceof Error ? thrown.message : String(thrown)); },
+                  );
+                }}
+              >{asked?.found === 'asking' ? 'Asking…' : 'Check the address'}</button>
+            )}
             <label>
               <span className={LABEL}>From scene to scene</span>
               <select className={INPUT} data-testid="video-join" value={view.storyboard.joinStyle} disabled={working} onChange={(e): void => change({ joinStyle: e.target.value as SongVisualsChange['joinStyle'] })}>
@@ -367,6 +384,11 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
             </label>
             <button className="sas-btn-secondary" data-testid="video-reveal" onClick={(): void => void api.revealFolder().then((reply) => { if (!reply.ok) setError(reply.error); })}>Show the {files} files</button>
           </div>
+        )}
+        {withPictures && asked && asked.found !== 'asking' && asked.of === view.baseAddress && (
+          <p className={`text-[11px] mt-2 max-w-prose ${asked.found.ok ? 'text-sas-accent' : 'text-sas-danger'}`} role="status" data-ok={asked.found.ok} data-testid="video-address-check">
+            {asked.found.words}
+          </p>
         )}
         {withPictures && (
           <p className="text-[11px] text-sas-muted mt-2 max-w-prose" data-testid="video-address-help">

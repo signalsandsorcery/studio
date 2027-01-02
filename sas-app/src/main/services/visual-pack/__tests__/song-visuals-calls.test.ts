@@ -6,7 +6,7 @@ import { EMPTY_STORYBOARD, StoryboardError, type Storyboard, type StoryboardClip
 import type { SongVisualsProgress } from '../../../../shared/sasplay/song-visuals-view';
 import { VisualPackError } from '../visual-pack';
 import type { ProjectVisuals, VisualsService } from '../visuals-service';
-import { songVisualsCalls, songVisualsView, type SongPart } from '../song-visuals-calls';
+import { songVisualsCalls, songVisualsView, type SongPart, type SongVisualsDeps } from '../song-visuals-calls';
 
 const film = { fileName: 'film-0a1b2c3d.mp4', sha256: '0a'.repeat(32), bytes: 1000, width: 1280, height: 720, durationMs: 9000, gopMs: 1000, mime: 'video/mp4' as const, codecs: 'avc1.64001f' };
 const clip = (inMs: number, madeFor: string): StoryboardClip => ({ film: 'film', inMs, outMs: inMs + 2000, tailHandleMs: 1000, overflow: 'crossfade-loop', focalPoint: [0.5, 0.5], madeFor });
@@ -16,7 +16,7 @@ const parts: SongPart[] = [
   { sceneId: 'scene-3', startMs: 4000, lengthMs: 2000, madeFor: 'c', name: 'End', bars: 4 },
 ];
 
-function rig() {
+function rig(more: Partial<SongVisualsDeps> = {}) {
   const kept = new Map<string, ProjectVisuals>();
   const of = (projectId: string): ProjectVisuals => kept.get(projectId) ?? { storyboard: EMPTY_STORYBOARD, baseAddress: '', packFolder: `/packs/${projectId}` };
   const asked: unknown[] = [];
@@ -61,7 +61,7 @@ function rig() {
   let song: { ok: true; projectId: string; parts: readonly SongPart[] } | { ok: false; error: string } = { ok: true, projectId: 'p1', parts };
   const told: SongVisualsProgress[] = [];
   return {
-    calls: songVisualsCalls({ service, song: async () => song, tell: (progress) => told.push(progress) }),
+    calls: songVisualsCalls({ service, song: async () => song, tell: (progress) => told.push(progress), ...more }),
     asked, told, kept,
     setSong: (next: typeof song) => (song = next),
     hold: () => {
@@ -136,6 +136,21 @@ describe("the Video tab's calls", () => {
     expect(await calls.still('scene-1')).toEqual({ ok: true, data: `data:image/webp;base64,${Buffer.from('still').toString('base64')}` });
     expect(await calls.still('scene-2')).toEqual({ ok: true, data: null });
     expect(await calls.still(2)).toMatchObject({ ok: false, errorCode: 'INVALID_PARAMS' });
+  });
+
+  it('the address is asked for the files the song has now; what was found is said, and an address that cannot be asked says why', async () => {
+    const seen: [string, readonly string[]][] = [];
+    const { calls } = rig({ checkAddresses: async (address, files) => {
+      seen.push([address, files]);
+      return address.startsWith('https://')
+        ? { address, files: files.length, missing: [{ file: files[0], status: 404 }], unshared: [], unreachable: [], words: 'one is not there' }
+        : { cannot: 'beside the song' };
+    } });
+    expect(await calls.checkAddress()).toEqual({ ok: true, data: { ok: false, words: 'beside the song', files: 0, missing: [], unshared: [], unreachable: [] } });
+    await calls.change({ baseAddress: 'https://media.example.org/night', joinStyle: 'dissolve', clips: {} });
+    const found = await calls.checkAddress();
+    expect(found).toMatchObject({ ok: true, data: { ok: false, words: 'one is not there', missing: [{ status: 404 }] } });
+    expect(seen.map(([address]) => address)).toEqual(['', 'https://media.example.org/night']);
   });
 
   it('a frame of the film is an address to show; what names no film or no time is refused before the film is asked', async () => {

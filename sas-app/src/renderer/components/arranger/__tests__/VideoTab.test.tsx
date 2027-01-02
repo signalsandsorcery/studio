@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react';
 
 import { EMPTY_STORYBOARD, type Storyboard, type StoryboardClip } from '../../../../shared/sasplay/song-visuals';
-import type { SongVisualsProgress, SongVisualsReply, SongVisualsRow, SongVisualsView } from '../../../../shared/sasplay/song-visuals-view';
+import type { SongVisualsAddressCheck, SongVisualsProgress, SongVisualsReply, SongVisualsRow, SongVisualsView } from '../../../../shared/sasplay/song-visuals-view';
 import { clock, fromClock, VideoTab, type SongVisualsApi } from '../VideoTab';
 
 const film = { fileName: 'my-film-0a1b2c3d.mp4', sha256: '0a'.repeat(32), bytes: 41_200_000, width: 1280, height: 720, durationMs: 215_730, gopMs: 1000, mime: 'video/mp4' as const, codecs: 'avc1.64001f' };
@@ -29,6 +29,7 @@ function rig(first: SongVisualsView) {
     takeFilm: jest.fn(async (_source: string, _sceneId?: string) => yes(viewOf(withFilm))),
     layAlong: jest.fn(async () => yes(viewOf(withFilm))),
     still: jest.fn(async (sceneId: string) => ({ ok: true as const, data: `data:image/webp;base64,${sceneId}` })),
+    checkAddress: jest.fn(async (): Promise<SongVisualsReply<SongVisualsAddressCheck>> => ({ ok: true, data: { ok: true, words: 'All 7 files are there, and the music site may show them.', files: 7, missing: [], unshared: [], unreachable: [] } })),
     frame: jest.fn(async (film: string, atMs: number) => ({ ok: true as const, data: `data:image/jpeg;base64,${film}-${atMs}` })),
     change: jest.fn(async (change) => yes(viewOf({ ...withFilm, joinStyle: change.joinStyle, clips: { ...withFilm.clips, ...(change.clips as Record<string, StoryboardClip>) } }, { baseAddress: change.baseAddress }))),
     forget: jest.fn(async () => yes(viewOf(EMPTY_STORYBOARD))),
@@ -172,6 +173,31 @@ describe('the Video tab', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('video-look-scene-2')).toBeNull());
     expect(api.change).toHaveBeenCalledTimes(1);
+  });
+
+  it('an https address can be asked whether the files are there; a folder beside the song cannot, and an answer is of the address it was asked of', async () => {
+    const beside = rig(viewOf(withFilm, { baseAddress: 'visuals' }));
+    const { unmount } = render(<VideoTab api={beside.api} />);
+    await screen.findByTestId('video-address');
+    expect(screen.queryByTestId('video-check-address')).toBeNull();
+    unmount();
+
+    const { api } = rig(viewOf(withFilm, { baseAddress: 'https://media.example.org/night' }));
+    render(<VideoTab api={api} />);
+    fireEvent.click(await screen.findByTestId('video-check-address'));
+    const said = await screen.findByTestId('video-address-check');
+    expect([said.textContent, said.getAttribute('data-ok')]).toEqual(['All 7 files are there, and the music site may show them.', 'true']);
+    api.checkAddress.mockResolvedValueOnce({ ok: true, data: { ok: false, words: '1 file of 7 is not there (the server says 404): a.webp.', files: 7, missing: [{ file: 'a.webp', status: 404 }], unshared: [], unreachable: [] } });
+    fireEvent.click(screen.getByTestId('video-check-address'));
+    await waitFor(() => expect(screen.getByTestId('video-address-check').getAttribute('data-ok')).toBe('false'));
+    expect(screen.getByTestId('video-address-check').textContent).toBe('1 file of 7 is not there (the server says 404): a.webp.');
+    // while another address is being written it cannot be asked: the song still has the old one
+    fireEvent.change(screen.getByTestId('video-address'), { target: { value: 'https://media.example.org/day' } });
+    expect((screen.getByTestId('video-check-address') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.blur(screen.getByTestId('video-address'));
+    // and what was said of the old address goes with it
+    await waitFor(() => expect(screen.queryByTestId('video-address-check')).toBeNull());
+    expect(api.checkAddress).toHaveBeenCalledTimes(2);
   });
 
   it('a time that cannot be is said beside the row and nothing is sent; the same times send nothing', async () => {

@@ -54,6 +54,11 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     expect(JSON.stringify(readSong(readFileSync(bare.sasplay.path)).manifest)).not.toContain(VISUAL);
     expect(bare.warnings ?? []).toContain('The song was written without its pictures: say where the pictures will stand, then export again.');
 
+    // an https address can be asked for the files: here one of this computer where nothing listens, and that is said
+    await page.getByTestId('video-address').fill('https://127.0.0.1:12997/night');
+    await page.getByTestId('video-address').blur();
+    await page.getByTestId('video-check-address').click();
+    await expect(page.getByTestId('video-address-check')).toHaveText('The address did not answer (ECONNREFUSED). Is it written right, and is the server up?');
     await page.getByTestId('video-address').fill('https://media.example.org/night');
     await page.getByTestId('video-address').blur();
     await expect(page.getByTestId('video-address-help')).toContainText('Put the files at this address before you publish the song.');

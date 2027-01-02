@@ -54,4 +54,14 @@ export interface SongVisualsProgress {
 
 export type SongVisualsReply<T = SongVisualsView> = { ok: true; data: T } | { ok: false; errorCode: string; error: string };
 
+/** What asking the address for the song's picture files found: `words` says it; `ok` when nothing is wrong. */
+export interface SongVisualsAddressCheck {
+  ok: boolean;
+  words: string;
+  files: number;
+  missing: { file: string; status: number }[];
+  unshared: string[];
+  unreachable: { file: string; why: string }[];
+}
+
 export const SONG_VISUALS_PROGRESS_CHANNEL = 'songVisuals:progress';

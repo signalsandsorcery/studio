@@ -24,7 +24,7 @@ import type { MasterMonitorFxEntry } from '../shared/types/master-monitor.types'
 import type { IntentTrigger } from '../shared/ui-commands/protocol';
 import type { FreezeOperationSnapshot } from '../shared/types/freeze-operation.types';
 import type { ConvertCopyUiAnswer } from '../shared/convert/copy-report';
-import type { SongVisualsChange, SongVisualsProgress, SongVisualsReply } from '../shared/sasplay/song-visuals-view';
+import type { SongVisualsAddressCheck, SongVisualsChange, SongVisualsProgress, SongVisualsReply } from '../shared/sasplay/song-visuals-view';
 import type { KickLevelsOutcome, KickLevelsRequest } from '../shared/types/kick-levels.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../shared/types/assign-takes.types';
 import type { ArrangementClipboard, Op, SceneGain } from '@signalsandsorcery/arranger-contract';
@@ -1557,6 +1557,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     layAlong: () => ipcRenderer.invoke('songVisuals:layAlong'),
     still: (sceneId: string) => ipcRenderer.invoke('songVisuals:still', sceneId),
     frame: (film: string, atMs: number) => ipcRenderer.invoke('songVisuals:frame', film, atMs),
+    checkAddress: () => ipcRenderer.invoke('songVisuals:checkAddress'),
     change: (change: SongVisualsChange) => ipcRenderer.invoke('songVisuals:change', change),
     forget: () => ipcRenderer.invoke('songVisuals:forget'),
     stop: () => ipcRenderer.invoke('songVisuals:stop'),
@@ -3044,6 +3045,8 @@ export interface ElectronAPI {
     layAlong: () => Promise<SongVisualsReply>;
     /** The still of a scene's clip, as an address an image can show. */
     still: (sceneId: string) => Promise<SongVisualsReply<string | null>>;
+    /** Asks the address whether the song's picture files are there and may be shown by the music site. */
+    checkAddress: () => Promise<SongVisualsReply<SongVisualsAddressCheck>>;
     /** One whole frame of a ready film at a time, as an address an image can show. */
     frame: (film: string, atMs: number) => Promise<SongVisualsReply<string | null>>;
     change: (change: SongVisualsChange) => Promise<SongVisualsReply>;

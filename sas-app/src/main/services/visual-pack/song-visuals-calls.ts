@@ -10,13 +10,15 @@ import path from 'path';
 import { StoryboardError, type FilmSpan } from '../../../shared/sasplay/song-visuals';
 import {
   SONG_VISUALS_PROGRESS_CHANNEL,
+  type SongVisualsAddressCheck,
   type SongVisualsChange,
   type SongVisualsProgress,
   type SongVisualsReply,
   type SongVisualsRow,
   type SongVisualsView,
 } from '../../../shared/sasplay/song-visuals-view';
-import { VisualPackError } from './visual-pack';
+import { checkAddresses } from './address-check';
+import { packFiles, VisualPackError } from './visual-pack';
 import type { ProjectVisuals, VisualsService } from './visuals-service';
 
 /** One scene of the song as it will be published, with where it lies in a film cut to the song. */
@@ -31,6 +33,8 @@ export interface SongVisualsDeps {
   /** The open song's scenes as they will be published, or in words why there are none. */
   song(): Promise<{ ok: true; projectId: string; parts: readonly SongPart[] } | { ok: false; error: string }>;
   tell(progress: SongVisualsProgress): void;
+  /** In place of the network, for a test. */
+  checkAddresses?: typeof checkAddresses;
 }
 
 export const FILM_KINDS = ['mp4', 'mov', 'm4v', 'webm', 'mkv'] as const;
@@ -68,6 +72,8 @@ export interface SongVisualsCalls {
   layAlong(): Promise<SongVisualsReply>;
   /** The still of a scene's clip as an address the window can show, or null. */
   still(sceneId: unknown): Promise<SongVisualsReply<string | null>>;
+  /** Asks the address the artist gave whether the song's picture files are there and may be shown by the music site. */
+  checkAddress(): Promise<SongVisualsReply<SongVisualsAddressCheck>>;
   /** One whole frame of a ready film at a time, as an address the window can show, or null. */
   frame(film: unknown, atMs: unknown): Promise<SongVisualsReply<string | null>>;
   change(change: unknown): Promise<SongVisualsReply>;
@@ -113,6 +119,20 @@ export function songVisualsCalls(deps: SongVisualsDeps): SongVisualsCalls {
     },
 
     layAlong: () => call((projectId, parts, signal) => deps.service.layAlong(projectId, parts, { signal, onProgress: progressOf(projectId) })),
+
+    checkAddress: async () => {
+      const song = await deps.song();
+      if (!song.ok) return { ok: false, errorCode: 'NO_SONG', error: song.error };
+      try {
+        const kept = await deps.service.read(song.projectId);
+        const found = await (deps.checkAddresses ?? checkAddresses)(kept.baseAddress, packFiles(kept.storyboard));
+        if ('cannot' in found) return { ok: true, data: { ok: false, words: found.cannot, files: 0, missing: [], unshared: [], unreachable: [] } };
+        const { words, files, missing, unshared, unreachable } = found;
+        return { ok: true, data: { ok: missing.length + unshared.length + unreachable.length === 0, words, files, missing, unshared, unreachable } };
+      } catch (error) {
+        return songVisualsRefusal(error);
+      }
+    },
 
     frame: async (film, atMs) => {
       if (typeof film !== 'string' || typeof atMs !== 'number' || !Number.isFinite(atMs) || atMs < 0) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Which film, and when in it?' };
