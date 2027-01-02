@@ -85,17 +85,24 @@ export function encodersArgs(): string[] {
   return ['-hide_banner', '-nostdin', '-encoders'];
 }
 
-function h264(encoder: H264Encoder): string[] {
+/** The most a second of film may weigh: a four-minute film stays near 50 MB, a loop near 100 KB. */
+const STAGE_RATE = { crf: '23', kbps: 3000, mostKbps: 3500 } as const;
+const LOOP_RATE = { crf: '26', kbps: 300, mostKbps: 400 } as const;
+
+function h264(encoder: H264Encoder, rate: typeof STAGE_RATE | typeof LOOP_RATE): string[] {
   const keys = ['-g', String(STAGE_FPS), '-keyint_min', String(STAGE_FPS)];
+  const cap = ['-maxrate', `${rate.mostKbps}k`, '-bufsize', `${2 * rate.mostKbps}k`];
+  const steady = ['-b:v', `${rate.kbps}k`, ...cap];
   switch (encoder) {
     case 'libx264':
-      return ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '21', ...keys, '-sc_threshold', '0'];
+      return ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', rate.crf, ...cap, ...keys, '-sc_threshold', '0'];
     case 'h264_videotoolbox':
-      return ['-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-b:v', '4M', ...keys];
+      return ['-c:v', 'h264_videotoolbox', '-profile:v', 'high', ...steady, ...keys];
     case 'h264_mf':
-      return ['-c:v', 'h264_mf', '-b:v', '4M', ...keys];
+      // This encoder takes a profile by its number only: 100 is High.
+      return ['-c:v', 'h264_mf', '-profile:v', '100', ...steady, ...keys];
     case 'libopenh264':
-      return ['-c:v', 'libopenh264', '-b:v', '4M', ...keys];
+      return ['-c:v', 'libopenh264', ...steady, ...keys];
   }
 }
 
@@ -109,7 +116,7 @@ const FOR_PLAYERS = ['-an', '-sn', '-dn', '-map_metadata', '-1', '-pix_fmt', 'yu
 export function stageArgs(input: string, output: string, encoder: H264Encoder): string[] {
   const fit =
     `scale='min(${STAGE_MOST_WIDTH},iw)':'min(${STAGE_MOST_HEIGHT},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`;
-  return [...QUIET, '-i', input, '-map', '0:v:0', '-vf', fit, ...FOR_PLAYERS, ...h264(encoder), '-movflags', '+faststart', '-f', 'mp4', output];
+  return [...QUIET, '-i', input, '-map', '0:v:0', '-vf', fit, ...FOR_PLAYERS, ...h264(encoder, STAGE_RATE), '-movflags', '+faststart', '-f', 'mp4', output];
 }
 
 function seconds(ms: number): string {
@@ -127,7 +134,7 @@ export function loopArgs(stage: string, output: string, clip: { inMs: number; ou
   const length = Math.min(LOOP_MOST_S * 1000, clip.outMs - clip.inMs);
   return [
     ...QUIET, '-ss', seconds(clip.inMs), '-t', seconds(length), '-i', stage, '-map', '0:v:0', '-vf', squareFilter(clip.focalPoint),
-    ...FOR_PLAYERS, ...h264(encoder), '-movflags', '+faststart', '-f', 'mp4', output,
+    ...FOR_PLAYERS, ...h264(encoder, LOOP_RATE), '-movflags', '+faststart', '-f', 'mp4', output,
   ];
 }
 

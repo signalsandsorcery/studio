@@ -67,6 +67,7 @@ import { inOrderHeard, layerPace, readyInTime, waitingPlay, whilePlayWaits } fro
 import { isSinging } from '../../../shared/sasplay/scene-pairs';
 import type { SongBridges } from '../../../shared/sasplay/player-song';
 import { songCuts } from '../../../shared/sasplay/transition-book';
+import { defaultStoryboardStore, exportNotes, visualsForExport } from '../../services/visual-pack/export-visuals';
 import { coreSceneCatalog, readArrangedSong, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
@@ -1315,6 +1316,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             let canonicalTempDir: string | null = null;
             try {
               const songTimeline = minstrelPlan?.timeline ?? packTimeline;
+              const pictures = await visualsForExport(await defaultStoryboardStore(), t.projectId, songTimeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
               if (minstrelPlan?.fullSceneMode) {
                 canonicalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-canonical-export-'));
                 const silentRead = await readCoreArrangement();
@@ -1343,6 +1345,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                   file: path.join(folder, `${name}.sasplay`),
                   scenes: { files: fullScenes.files, cuts: fullCuts },
                   bridges: transitions?.bridges,
+                  visuals: pictures.visuals,
                   timeline: songTimeline,
                   sceneNames: sceneNames(t),
                   resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
@@ -1357,6 +1360,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                   mixWav: names.mixPath,
                   ...(fromScenes ? { scenes: { files: minstrelPlan?.balanceScenes ? withGains(sceneFiles, songBalance(t, songTimeline, mutedRows(s.data.tracks)).measure(sceneFiles)) : sceneFiles, cuts } satisfies SceneMixes } : {}),
                   bridges: transitions?.bridges,
+                  visuals: pictures.visuals,
                   timeline: songTimeline,
                   sceneNames: sceneNames(t),
                   resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
@@ -1366,6 +1370,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 });
               }
               await dropScenes();
+              warnings.push(...exportNotes(pictures, song.pictures));
               if (transitions?.changed) warnings.push('The music around a transition has changed since it was made. Listen to it in the song file.');
               files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
             } catch (err: unknown) {
@@ -1781,7 +1786,8 @@ export const renderCoreSongFile = (
     say,
     signal,
     async (input) => {
-      const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, sceneNames: sceneNames(t) });
+      const pictures = await visualsForExport(await defaultStoryboardStore(), t.projectId, timeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
+      const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, visuals: pictures.visuals, sceneNames: sceneNames(t) });
     return new Uint8Array(await fs.promises.readFile(file));
   });
 

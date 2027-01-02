@@ -216,7 +216,25 @@ async function chunksOf({ bytes, blocks }: Flac): Promise<[string, number, numbe
   return out;
 }
 
-export interface PlayerSong { bytes: Uint8Array<ArrayBuffer>; scenes: number; large: boolean }
+export interface PlayerSong {
+  bytes: Uint8Array<ArrayBuffer>;
+  scenes: number;
+  large: boolean;
+  /**
+   * What became of the pictures that were given: written into the file, or left out because the song had to be
+   * divided differently from its pieces (fewer than three, more than fifteen, or one too long), so that the clips
+   * no longer belong to its scenes. Absent when none were given.
+   */
+  pictures?: 'written' | 'left-out';
+}
+
+/** The pictures a song is written with: only when its scenes are its pieces, one for one. */
+function picturesFor(song: FinishedSong, given: readonly SongPiece[], fitted: readonly SongPiece[]): { visuals: SongVisualObjects | null; pictures?: 'written' | 'left-out' } {
+  if (!song.visuals || Object.keys(song.visuals.scenes).length === 0) return { visuals: null };
+  const asked = given.filter(({ start, end }) => end > start);
+  const same = asked.length === fitted.length && asked.every((piece, index) => piece.start === fitted[index].start && piece.end === fitted[index].end);
+  return same ? { visuals: song.visuals, pictures: 'written' } : { visuals: null, pictures: 'left-out' };
+}
 
 /** Write the song. `pace` hears how much of it is done, and lets the page draw. */
 export async function writePlayerSong(song: FinishedSong, pace: (share: number) => Promise<void> | void = () => undefined): Promise<PlayerSong> {
@@ -228,7 +246,9 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     throw Error('stayPasses must be a positive integer.');
   }
   // The last scene ends with its bars, like the others: a listener who goes on from there to another does not wait for the end to ring out.
-  const pieces = fitPieces(song.pieces.map((piece) => ({ ...piece, end: Math.min(piece.end, song.frames) })), bridges);
+  const given = song.pieces.map((piece) => ({ ...piece, end: Math.min(piece.end, song.frames) }));
+  const pieces = fitPieces(given, bridges);
+  const { visuals, pictures } = picturesFor(song, given, pieces);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
 
   /** From any scene to any other, or from and to silence. */
@@ -349,7 +369,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const zip = new StoreZip();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   const add = (name: string, data: Uint8Array<ArrayBuffer>): void => { parts.push(zip.add(name, data.length, crc32(data)), data); };
-  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, song.visuals).manifest)));
+  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, visuals).manifest)));
   for (const id of order) add(assets[id].path, files.get(id)!);
   if (origins) add('provenance.json', origins);
   parts.push(...zip.end());
@@ -359,7 +379,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
     bytes.set(part, at);
     at += part.length;
   }
-  return { bytes, scenes: scenes.length, large };
+  return { bytes, scenes: scenes.length, large, ...(pictures ? { pictures } : {}) };
 }
 
 /** What a scene is like, as a Runepact 1.0 node says it: each axis from 0 to 1, and when something sounds, in ticks. */
@@ -418,6 +438,7 @@ export async function writeRunepactV1PlayerSong(
   const tempo = milliBpm / 1000;
   const { bridges = NO_BRIDGES } = song;
   const pieces = fitPieces(song.pieces, bridges);
+  const { visuals, pictures } = picturesFor(song, song.pieces, pieces);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
   const stay = findStay(
@@ -583,7 +604,7 @@ export async function writeRunepactV1PlayerSong(
   const add = (name: string, data: Uint8Array<ArrayBuffer>): void => {
     parts.push(zip.add(name, data.length, crc32(data)), data);
   };
-  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, song.visuals).manifest)));
+  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, visuals).manifest)));
   for (const id of playOrder) {
     const entry = encoded.get(id)!;
     add(entry.uri, entry.bytes);
@@ -596,5 +617,5 @@ export async function writeRunepactV1PlayerSong(
     at += part.length;
   }
   const large = scenes.length > FEWEST_SCENES || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE);
-  return { bytes, scenes: scenes.length, large };
+  return { bytes, scenes: scenes.length, large, ...(pictures ? { pictures } : {}) };
 }

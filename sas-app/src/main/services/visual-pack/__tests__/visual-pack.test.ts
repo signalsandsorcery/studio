@@ -89,6 +89,8 @@ withFfmpeg('with the staged ffmpeg', () => {
     expect(film.fileName).toBe(`a-film-source-stage-${film.sha256.slice(0, 8)}.mp4`);
     expect(film).toMatchObject({ width: 1280, height: 720, gopMs: 1000, mime: 'video/mp4', codecs: 'avc1.64001f', bytes: bytes.length });
     expect(Math.abs(film.durationMs - 6000)).toBeLessThan(120);
+    // at most 3.5 megabits a second, with room for the container: a moving test picture is the hardest case
+    expect(film.bytes).toBeLessThan((3_500_000 / 8) * 6 * 1.15);
 
     // no sound, 24 frames a second
     const report = said(['-i', path.join(pack, film.fileName)]);

@@ -423,6 +423,7 @@ describe('a song with pictures of its own', () => {
     const plain = await writePlayerSong({ channels, pieces, frames, bpm: 120 });
     const made = await writePlayerSong({ channels, pieces, frames, bpm: 120, visuals });
     const manifest = manifestOf(made.bytes);
+    expect([made.pictures, plain.pictures]).toEqual(['written', undefined]);
     expect(manifest.extensionsUsed).toEqual(['runepact.visual.v1']);
     expect(manifest['runepact.visual.v1'].stageAssets.film.uris).toEqual(['https://media.example.org/films/film-stage-0a1b2c3d.mp4']);
     expect(Object.keys(manifest.song.scenes)).toEqual(['scene-1', 'scene-2', 'scene-3']);
@@ -446,6 +447,20 @@ describe('a song with pictures of its own', () => {
       const made = await writePlayerSong({ channels, pieces, frames, bpm: 120, visuals: none });
       expect(Buffer.from(made.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
     }
+  });
+
+  it('a song that is divided differently from its pieces is written without them, and says so', async () => {
+    // two pieces: the player needs three scenes, so the longer one is cut in two and the clips fit no scene
+    const two = scenes(['Intro', 'Verse'], 2);
+    const end = two[two.length - 1].end;
+    const sides = sound(end + 5000, beats);
+    const board = storyboardAlongArrangement('film', film, two.map((piece, index) => ({ sceneId: `scene-${index + 1}`, lengthMs: Math.round(((piece.end - piece.start) / RATE) * 1000) })));
+    const plain = await writePlayerSong({ channels: sides, pieces: two, frames: end, bpm: 120 });
+    const made = await writePlayerSong({ channels: sides, pieces: two, frames: end, bpm: 120, visuals: songVisualObjects(board, 'visuals') });
+    expect(made.scenes).toBe(3);
+    expect(made.pictures).toBe('left-out');
+    expect(plain.pictures).toBeUndefined();
+    expect(Buffer.from(made.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
   });
 
   it('a Runepact 1.0 song carries them at its nodes', async () => {

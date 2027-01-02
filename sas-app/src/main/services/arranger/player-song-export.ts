@@ -12,6 +12,7 @@ import { failure, lastJsonLine, runAudioTool, type AudioToolCommand } from './au
 import { MASTER_PRESETS } from './arrangement-export-plan';
 import { frameOfQn, STEMPACK_RATE as RATE, type StempackTimelineInput } from './stempack-export';
 import { CHUNK_FRAMES, openWav, WavReader } from './wav-stream';
+import type { SongVisualObjects } from '../../../shared/sasplay/song-visuals';
 import { buildWav } from '../../../shared/audio/loop-wav';
 
 /** How long the writer works before it says how far it is and hears of a stop. */
@@ -44,9 +45,11 @@ export interface PlayerSongInput extends SongSoundInput {
   sceneNames: ReadonlyMap<string, string>;
   /** The transition of each way from a scene to another that has one. */
   bridges?: SongBridges;
+  /** The song's own pictures, by the ids the writer gives its pieces. Without them the file is what it was. */
+  visuals?: SongVisualObjects | null;
 }
 
-export interface PlayerSongReport { path: string; bytes: number; scenes: number; frames: number; large: boolean }
+export interface PlayerSongReport { path: string; bytes: number; scenes: number; frames: number; large: boolean; pictures?: 'written' | 'left-out' }
 
 /** The sections as the player's scenes, and where the last bar ends. The pickup bars are the first section's. */
 export function piecesOf({ bpm, pickupBars, sections }: StempackTimelineInput, sceneNames: ReadonlyMap<string, string>): { pieces: SongPiece[]; frames: number } {
@@ -235,15 +238,15 @@ export function sceneMeasurer(tool: AudioToolCommand, file: string, signal?: Abo
 }
 
 export async function writePlayerSongFile(input: PlayerSongInput): Promise<PlayerSongReport> {
-  const { file, timeline, sceneNames, bridges, signal, onProgress = () => undefined } = input;
+  const { file, timeline, sceneNames, bridges, visuals, signal, onProgress = () => undefined } = input;
   const channels = await songSound(input);
   const { pieces, frames } = piecesOf(timeline, sceneNames);
-  const { bytes, scenes, large } = await writePlayerSong(
-    { channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: channels[0].length }], frames, bpm: timeline.bpm, bridges },
+  const { bytes, scenes, large, pictures } = await writePlayerSong(
+    { channels, pieces: [...pieces.slice(0, -1), { ...pieces[pieces.length - 1], end: channels[0].length }], frames, bpm: timeline.bpm, bridges, visuals },
     pacer(signal, (share) => onProgress(0.4 + 0.6 * share, 'Writing the song')),
   );
   fs.writeFileSync(file, bytes, { flag: 'wx' });
-  return { path: file, bytes: bytes.length, scenes, frames: channels[0].length, large };
+  return { path: file, bytes: bytes.length, scenes, frames: channels[0].length, large, ...(pictures ? { pictures } : {}) };
 }
 
 /** Left and right as 16-bit sound, at least as long as the song. */

@@ -85,6 +85,17 @@ describe('the commands', () => {
       const args = stageArgs('in.mp4', 'out.mp4', encoder);
       expect([after(args, '-c:v'), after(args, '-g'), after(args, '-keyint_min')]).toEqual([encoder, '24', '24']);
     }
+    // a second of film has a most: x264 by quality under a cap, the others by a rate under the same cap
+    const x264 = stageArgs('in.mp4', 'out.mp4', 'libx264');
+    expect([after(x264, '-crf'), after(x264, '-maxrate'), after(x264, '-bufsize'), x264.includes('-b:v')]).toEqual(['23', '3500k', '7000k', false]);
+    for (const encoder of ['h264_videotoolbox', 'h264_mf', 'libopenh264'] as const) {
+      const args = stageArgs('in.mp4', 'out.mp4', encoder);
+      expect([after(args, '-b:v'), after(args, '-maxrate'), after(args, '-bufsize'), args.includes('-crf')]).toEqual(['3000k', '3500k', '7000k', false]);
+    }
+    expect(after(loopArgs('s.mp4', 'l.mp4', { inMs: 0, outMs: 3000, focalPoint: [0.5, 0.5] }, 'libopenh264'), '-maxrate')).toBe('400k');
+    // the system's encoder on Windows refuses a profile by name
+    expect(after(stageArgs('in.mp4', 'out.mp4', 'h264_mf'), '-profile:v')).toBe('100');
+    expect(after(stageArgs('in.mp4', 'out.mp4', 'h264_videotoolbox'), '-profile:v')).toBe('high');
   });
 
   it('a loop is the start of the clip, at most 2.5 s, square around the focal point', () => {
