@@ -17,6 +17,8 @@ import { isBrowserShimActive } from '../services/browserModeAuth';
 import { OpensWhat } from './OpensWhat';
 import { plainError } from '../../shared/plain-error';
 
+const isMac = (): boolean => navigator.platform.toUpperCase().includes('MAC');
+
 /**
  * Project info from the list API
  */
@@ -241,13 +243,13 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
    * collaborator, an external drive, or another machine) without having to
    * enter the workstation first.
    */
-  const handleOpenFromDisk = async (): Promise<void> => {
+  const handleOpenFromDisk = async (what?: 'file'): Promise<void> => {
     try {
       setIsOpeningFromDisk(true);
       setOpenError(null);
       setError(null);
 
-      const result = await window.electronAPI.binding.openProjectFile();
+      const result = await window.electronAPI.binding.openProjectFile(what);
 
       if (result.success) {
         // Immediately refresh BindingContext so UI shows the correct name
@@ -590,7 +592,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       <div className="project-selector-actions">
         <button
           className="sas-btn-secondary project-selector-action-btn"
-          onClick={handleOpenFromDisk}
+          onClick={() => void handleOpenFromDisk()}
           disabled={isTransitioning}
           title={isBrowserShimActive(window.electronAPI) ? 'Open a Web Lab project backup (.sasplay) from your device' : 'Open a .sasproject project from your computer'}
         >
@@ -598,6 +600,17 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
             ? (isOpeningFromDisk ? 'Opening…' : '📂 Open a project backup (.sasplay)…')
             : (isOpeningFromDisk ? 'Opening…' : '📂 Open from Disk…')}
         </button>
+        {!isMac() && !isBrowserShimActive(window.electronAPI) && (
+          <button
+            className="sas-btn-secondary project-selector-action-btn"
+            onClick={() => void handleOpenFromDisk('file')}
+            disabled={isTransitioning}
+            data-testid="project-selector-open-file"
+            title="Open a project that was exported as one file (.zip), or a song from Web Lab (.sasplay)"
+          >
+            📂 Open a File…
+          </button>
+        )}
 
         {!isSwitchMode && (
           isPromptingNewName ? (

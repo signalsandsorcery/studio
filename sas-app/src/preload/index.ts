@@ -1808,7 +1808,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       success: boolean; errorCode?: string; userMessage: string;
     }>,
     // Named openProjectFile to avoid colliding with openProject(projectId) above.
-    openProjectFile: () => ipcRenderer.invoke('project:open') as Promise<{
+    // 'file': offer files only (Windows and Linux cannot offer files and folders in one window).
+    openProjectFile: (what?: 'file') => ipcRenderer.invoke('project:open', what) as Promise<{
       success: boolean; projectId?: string; projectName?: string;
       outcome?: 'switched' | 'imported';
       error?: string; mayWorkLater?: true; warnings?: string[];
@@ -3196,7 +3197,7 @@ export interface ElectronAPI {
       success: boolean; cancelled?: boolean; files?: number; bytes?: number; errorCode?: string; userMessage: string;
     }>;
     restartCorePluginHost: () => Promise<{ success: boolean; errorCode?: string; userMessage: string }>;
-    openProjectFile: () => Promise<{
+    openProjectFile: (what?: 'file') => Promise<{
       success: boolean; projectId?: string; projectName?: string;
       outcome?: 'switched' | 'imported';
       error?: string; mayWorkLater?: true; warnings?: string[];

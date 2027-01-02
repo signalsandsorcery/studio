@@ -511,11 +511,11 @@ const WorkstationPage: React.FC = () => {
 
   // Handler for Open… — opens a .sasproj. Switches to a project this machine
   // already has (recognized by document id) or imports it fresh; no duplicates.
-  const handleOpenProject = async (): Promise<void> => {
+  const handleOpenProject = async (what?: 'file'): Promise<void> => {
     setShowProjectMenu(false);
     let result;
     try {
-      result = await window.electronAPI.binding.openProjectFile();
+      result = await window.electronAPI.binding.openProjectFile(what);
     } catch (err) {
       result = { success: false as const, error: err instanceof Error ? err.message : 'The project did not open. Try again.' };
     }
@@ -810,7 +810,7 @@ const WorkstationPage: React.FC = () => {
                         Export .sasplay file...
                       </button>
                       <button
-                        onClick={handleOpenProject}
+                        onClick={() => void handleOpenProject()}
                         data-testid="project-menu-import-sasplay"
                         className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
                         title="Import a .sasplay file from your device"
@@ -820,13 +820,25 @@ const WorkstationPage: React.FC = () => {
                       <OpensWhat className="px-3 pb-2" />
                     </>
                   ) : (
-                    <button
-                      onClick={handleOpenProject}
-                      className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
-                      title={`Open… (${MOD}O)`}
-                    >
-                      Open...
-                    </button>
+                    <>
+                      <button
+                        onClick={() => void handleOpenProject()}
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                        title={`Open… (${MOD}O)`}
+                      >
+                        Open...
+                      </button>
+                      {!IS_MAC && (
+                        <button
+                          onClick={() => void handleOpenProject('file')}
+                          data-testid="project-menu-open-file"
+                          className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono"
+                          title="Open a project that was exported as one file (.zip), or a song from Web Lab (.sasplay)"
+                        >
+                          Open a File...
+                        </button>
+                      )}
+                    </>
                   )}
                   {!isBrowserMode && (
                     <button

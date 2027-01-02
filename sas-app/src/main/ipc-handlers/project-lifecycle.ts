@@ -501,7 +501,9 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     }
   }));
 
-  ipcMain.handle('project:open', userIntentHandler('project:open', () =>
+  // `what` 'file': a project in one file or a song file. Windows and Linux have no window that offers folders and files
+  // at once (Electron shows the folders only), so there the menu has an entry for each.
+  ipcMain.handle('project:open', userIntentHandler('project:open', (_event, what?: 'file') =>
     runExclusiveProjectTransition('open-file', 'file picker', async () => {
     try {
       console.log('[IPC] project:open');
@@ -514,7 +516,11 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       }
       // Open accepts a .sasproject package (one item where Finder knows the
       // type, else a folder that a person can step into, so directories are selectable and a pick inside one means it) and a song file from the Web; a .sas is listed so the refusal can say why.
-      const result = await dialog.showOpenDialog(mainWindow, {
+      const result = await dialog.showOpenDialog(mainWindow, what === 'file' ? {
+        title: 'Open a Project File or Song',
+        filters: [{ name: 'Project file or song', extensions: [PROJECT_ARCHIVE_EXTENSION, WEB_SONG_EXTENSION, 'sas'] }],
+        properties: ['openFile'],
+      } : {
         title: 'Open Project',
         filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, PROJECT_ARCHIVE_EXTENSION, 'sas', WEB_SONG_EXTENSION] }],
         properties: ['openFile', 'openDirectory'],

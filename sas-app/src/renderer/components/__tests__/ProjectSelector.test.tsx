@@ -621,6 +621,24 @@ describe('ProjectSelector', () => {
       });
     });
 
+    it.each([['Win32', true], ['Linux x86_64', true], ['MacIntel', false]])('on %s "Open a File" is there: %s', async (platform, there) => {
+      const was = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
+      Object.defineProperty(window.navigator, 'platform', { value: platform, configurable: true });
+      try {
+        mockListProjects.mockResolvedValue({ success: true, projects: [] });
+        mockOpenProjectFile.mockResolvedValue({ success: false, error: 'Open cancelled' });
+        render(<ProjectSelector />);
+        await waitFor(() => expect(screen.getByText(/Open from Disk/i)).toBeTruthy());
+        const file = screen.queryByTestId('project-selector-open-file');
+        expect(!!file).toBe(there);
+        if (!file) return;
+        fireEvent.click(file);
+        await waitFor(() => expect(mockOpenProjectFile).toHaveBeenCalledWith('file'));
+      } finally {
+        if (was) Object.defineProperty(window.navigator, 'platform', was); else delete (window.navigator as unknown as Record<string, unknown>).platform;
+      }
+    });
+
     it('should call openProjectFile when clicked', async () => {
       mockOpenProjectFile.mockResolvedValue({ success: true, projectId: 'disk-proj' });
       mockListProjects.mockResolvedValue({ success: true, projects: [] });

@@ -148,6 +148,16 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     });
   });
 
+  it('project:open for a file offers files only: Windows and Linux show folders alone when both are asked for', async () => {
+    const file = path.join(scratch, 'Song.sasproject.zip');
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [file] } as never);
+    mockOpenArchive.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', projectName: 'Song', warnings: [] });
+    expect(await call('project:open', 'file')).toMatchObject({ success: true, projectId: 'core:/m/Song.sasproject', outcome: 'imported' });
+    expect((dialog.showOpenDialog as jest.Mock).mock.calls[0][1]).toEqual({
+      title: 'Open a Project File or Song', filters: [{ name: 'Project file or song', extensions: ['zip', 'sasplay', 'sas'] }], properties: ['openFile'],
+    });
+  });
+
   it('plain New creates core without a legacy switch or engine access', async () => {
     expect(await call('binding:newProject')).toMatchObject({ success: true, kind: 'core' });
     expect(session.newCoreProject).toHaveBeenCalledTimes(1);
