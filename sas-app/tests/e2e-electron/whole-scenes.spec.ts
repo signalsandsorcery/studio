@@ -114,6 +114,9 @@ test.describe('Whole scenes of an arranged song, in a disposable desktop profile
     const shaped = await sent(), again = await exported(page, info.outputDir, 'Shaped');
     expect(apart(await inSong(page, again), even), 'in the song').toBeLessThan(0.3);
     expect(apart(shaped, first), 'for the service').toBeLessThan(0.3);
+    // Three scenes of the same length: the last one does not wait for the end of the song to ring out.
+    for (const one of [plain, again]) expect(new Set(scenes(one).map(([, frames]) => frames)).size).toBe(1);
+    expect(scenes(again)[0]![1]).toBe(scenes(plain)[0]![1]);
 
     // An old level that only matched the kick drums is left out. One that the musician has set counts, in the song and for the service.
     const level = (name: Name, gain: object | null): Op => ({ op: 'set_scene_gain', sceneId: song.scenes[name], gain });
