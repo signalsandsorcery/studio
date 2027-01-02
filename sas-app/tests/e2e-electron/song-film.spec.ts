@@ -59,6 +59,8 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     await page.getByTestId('video-address').blur();
     await page.getByTestId('video-check-address').click();
     await expect(page.getByTestId('video-address-check')).toHaveText('The address did not answer (ECONNREFUSED). Is it written right, and is the server up?');
+    await page.screenshot({ path: info.outputPath('video-tab-address.png') });
+    await info.attach('what asking the address found', { path: info.outputPath('video-tab-address.png'), contentType: 'image/png' });
     await page.getByTestId('video-address').fill('https://media.example.org/night');
     await page.getByTestId('video-address').blur();
     await expect(page.getByTestId('video-address-help')).toContainText('Put the files at this address before you publish the song.');
@@ -101,7 +103,7 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
   test('the film tools do what the tab does, on the same storyboard, and a drop that is no file of the disk is said', async ({ page, electronApp }, info) => {
     test.setTimeout(240_000);
     await allow(electronApp); // taking the pictures away cannot be undone: the app asks first
-    await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C']);
+    const song = await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C']);
     const film = info.outputPath('Tool Film.mov');
     execFileSync(FFMPEG, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=7', '-c:v', 'mpeg4', '-q:v', '4', film]);
     type Facts = { film: { fileName: string; width: number } | null; baseAddress: string; files: number; joinStyle: string; scenes: { sceneId: string; name: string; clip: { inMs: number; outMs: number; overflow: string; ownClip: boolean } | null }[] };
@@ -119,6 +121,9 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     // the tab shows what the tools did
     await page.getByTestId('arrangement-tab-video').click();
     await expect(page.getByTestId('video-address')).toHaveValue('visuals');
+    // a folder beside the song cannot be asked for its files before the song is published: the tool says so
+    const asked = await page.evaluate(() => (window as unknown as { electronAPI: { tools: { execute(m: string, p: object): Promise<{ result?: { success: boolean; message?: string; changes?: { ok: boolean } } }> } } }).electronAPI.tools.execute('song_visuals_check_address', {}));
+    expect(asked.result).toMatchObject({ success: true, message: 'This is a folder beside the song on its own server: it can be looked at only when the song is published.', changes: { ok: false } });
     await expect(page.getByTestId('video-join')).toHaveValue('cut');
     await expect(page.getByTestId('video-from-scene-3')).toHaveValue('0:04.5');
     await expect(page.getByTestId('video-overflow-scene-3')).toHaveValue('fit-rate');
@@ -131,6 +136,8 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     await page.getByTestId('video-from-scene-1').fill('0:01.5');
     await expect.poll(() => looked.getAttribute('data-at')).toBe('1500');
     expect(await looked.getAttribute('src')).not.toBe(first);
+    await page.screenshot({ path: info.outputPath('video-tab-frame.png') });
+    await info.attach('the frame a clip begins with', { path: info.outputPath('video-tab-frame.png'), contentType: 'image/png' });
     await page.getByTestId('video-from-scene-1').fill('0:00');
     await page.getByTestId('video-address').focus();
     await expect(page.getByTestId('video-look-scene-1')).toHaveCount(0);
@@ -139,6 +146,8 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     const stillBefore = await page.getByTestId('video-still-scene-1').getAttribute('src');
     await page.getByTestId('video-middle-scene-1').click();
     await expect.poll(() => page.getByTestId('video-look-frame-scene-1').evaluate((img: HTMLImageElement) => img.naturalWidth).catch(() => 0)).toBe(320);
+    await page.screenshot({ path: info.outputPath('video-tab-middle.png') });
+    await info.attach('choosing the middle of a picture', { path: info.outputPath('video-tab-middle.png'), contentType: 'image/png' });
     const box = (await page.getByTestId('video-look-frame-scene-1').boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5);
     await expect(page.getByTestId('video-look-scene-1')).toHaveCount(0);
@@ -171,5 +180,12 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     await page.getByTestId('arrangement-tab-arrangement').click();
     await page.getByTestId('arrangement-tab-video').click();
     await expect(page.getByTestId('video-empty')).toBeVisible();
+
+    // The song gets a short way in: one bar of A with its track resting, before the whole A. Each scene is now
+    // published once, and A's stretch of film is under the place where it is whole and sounds, not under the way in.
+    expect((await tool(page, 'arrangement_insert_instance', { sceneId: song.scenes.A, index: 0, lengthBars: 1 })).success).not.toBe(false);
+    expect((await tool(page, 'arrangement_set_layer', { index: 0, trackId: song.tracks.A, play: 'off' })).success).not.toBe(false);
+    const laid = await settled(page, 'song_visuals_set_film', { path: film }) as unknown as Facts;
+    expect(laid.scenes.map(({ name, clip }) => [name, clip!.inMs, clip!.outMs])).toEqual([['A', 1000, 3000], ['B', 3000, 5000], ['C', 5000, 7000]]);
   });
 });

@@ -58,6 +58,17 @@ describe('the film tools', () => {
     expect([none.message, (none.changes as { film: unknown }).film]).toEqual(['The song has no film: it shows its glyphs.', null]);
   });
 
+  it('song_visuals_check_address says in words what asking the address found, with the files by name', async () => {
+    const { calls, tools } = rig();
+    calls.checkAddress.mockResolvedValueOnce({ ok: true, data: { ok: false, words: '1 file of 5 is not there (the server says 404): a.webp.', files: 5, missing: [{ file: 'a.webp', status: 404 }], unshared: ['b.mp4'], unreachable: [] } });
+    expect(await tools.song_visuals_check_address({})).toEqual({
+      success: true, action: 'song_visuals_check_address', message: '1 file of 5 is not there (the server says 404): a.webp.',
+      changes: { ok: false, baseAddress: '', files: 5, missing: [{ file: 'a.webp', status: 404 }], unshared: ['b.mp4'], unreachable: [] },
+    });
+    calls.checkAddress.mockResolvedValueOnce({ ok: false, errorCode: 'NO_SONG', error: 'No project is open.' } as never);
+    expect(await tools.song_visuals_check_address({})).toEqual({ success: false, action: 'song_visuals_check_address', error: 'NO_SONG', message: 'No project is open.' });
+  });
+
   it('song_visuals_set_film passes the path, and the scene when one is named; a refusal keeps its code and words', async () => {
     const { calls, tools } = rig();
     expect((await tools.song_visuals_set_film({ path: '/films/night.mov' })).success).toBe(true);

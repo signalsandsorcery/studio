@@ -93,6 +93,15 @@ export function songVisualsToolHandlers(calls: () => Promise<SongVisualsCalls>):
       return answered(action, now, (after) => `Kept. ${where(after)}`);
     },
 
+    song_visuals_check_address: async () => {
+      const action = 'song_visuals_check_address';
+      const all = await calls();
+      const [view, found] = [await all.read(), await all.checkAddress()];
+      if (!found.ok) return { success: false, action, error: found.errorCode, message: found.error };
+      const { ok, words, files, missing, unshared, unreachable } = found.data;
+      return { success: true, action, message: words, changes: { ok, baseAddress: view.ok ? view.data.baseAddress : '', files, missing, unshared, unreachable } };
+    },
+
     song_visuals_clear: async () =>
       answered('song_visuals_clear', await (await calls()).forget(), () => 'The song has no pictures now: it shows its glyphs. The film files you gave were not touched.'),
   };

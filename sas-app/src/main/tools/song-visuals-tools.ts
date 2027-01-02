@@ -56,4 +56,11 @@ OUTPUTS: ${OUT}.`,
     inputSchema: { type: 'object', properties: {} },
     cli: { command: 'song-visuals-clear', examples: ['sas run song_visuals_clear'] },
   },
+  {
+    ...common, name: 'song_visuals_check_address', readOnly: true, handler: older('song_visuals_check_address'),
+    description: `Ask the address where the open song's picture files will stand whether they are there: each file of the pack folder is asked for once (no file is read, nothing is sent but the requests), and the answer says which are missing, which did not answer, and which the server does not let the music site show on its stage (no Access-Control-Allow-Origin header). Only an https baseAddress can be asked; a folder beside the song's page exists only once the song is published. It changes nothing and stops nothing: a song can be published with files missing, and then shows its glyphs where they are.
+OUTPUTS: { changes: { ok, baseAddress, files, missing: [{ file, status }], unshared: [file], unreachable: [{ file, why }] } }; the message says it in words.`,
+    inputSchema: { type: 'object', properties: {} },
+    cli: { command: 'song-visuals-check-address', examples: ['sas run song_visuals_check_address'] },
+  },
 ];

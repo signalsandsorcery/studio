@@ -1,5 +1,5 @@
 import type { StempackTimelineInput } from '../../arranger/stempack-export';
-import { filmSpans } from '../song-spans';
+import { filmSpans, restingLayers, type ArrangedLayers } from '../song-spans';
 
 const section = (instanceId: string, sceneId: string, lengthBars = 16) => ({ instanceId, label: sceneId, lengthBars, meter: { num: 4, den: 4 }, sceneId });
 // 89 beats a minute, sixteen bars of four: 43.146 s a section
@@ -25,6 +25,41 @@ describe('where the scenes of a published song lie in its film', () => {
       { sceneId: 'scene-2', startMs: 86292, lengthMs: 43146, madeFor: 'canonical-cm' }, // the film's stretch, not the scene's own length
       { sceneId: 'scene-3', startMs: 129438, lengthMs: 43146, madeFor: 'canonical-bars' },
     ]);
+  });
+
+  it('published once a scene: the place where the scene is whole and the fewest layers rest, not the short way in', () => {
+    // 120 beats a minute: a bar is two seconds. A four-bar way in, the verse, the whole chorus, the verse whole with a layer resting, then whole and full.
+    const song: StempackTimelineInput = {
+      bpm: 120, pickupBars: 0,
+      sections: [section('in', 'verse', 4), section('chorus-half', 'chorus', 4), section('chorus-rest', 'chorus', 4), section('thin', 'verse', 8), section('full', 'verse', 8), section('late', 'verse', 8)],
+    };
+    const published: StempackTimelineInput = { bpm: 120, pickupBars: 0, sections: [section('canonical-verse', 'verse', 8), section('canonical-chorus', 'chorus', 8)] };
+    const layers: ArrangedLayers = {
+      instances: { in: { variantId: 'v-in' }, thin: { variantId: 'v-thin' }, full: { variantId: 'v-full' }, late: { variantId: 'v-full' }, 'chorus-half': { variantId: 'v-c' }, 'chorus-rest': { variantId: 'v-c' } },
+      variants: {
+        'v-in': { newLayers: 'on', layers: {} },
+        'v-thin': { newLayers: 'on', layers: { bass: { play: 'off' }, pad: { play: { mask: '00001111' } }, lead: {} } },
+        'v-full': { newLayers: 'on', layers: { lead: { play: 'on' } } },
+        'v-c': { newLayers: 'on' },
+      },
+    };
+    expect(restingLayers(layers)('thin')).toBe(2);
+    expect(restingLayers(layers)('full')).toBe(0);
+    expect(restingLayers({ ...layers, variants: { ...layers.variants, 'v-full': { newLayers: 'off', layers: {} } } })('full')).toBe(1000);
+    expect([restingLayers(layers)('nobody'), restingLayers(null)('thin')]).toEqual([0, 0]);
+    expect(filmSpans(song, published, restingLayers(layers))).toEqual([
+      // the first whole verse where nothing rests: the fifth section, not the way in, the thin one or the later full one
+      { sceneId: 'scene-1', startMs: 40_000, lengthMs: 16_000, madeFor: 'canonical-verse' },
+      // two sections of one scene that follow each other are one stretch of it
+      { sceneId: 'scene-2', startMs: 8000, lengthMs: 16_000, madeFor: 'canonical-chorus' },
+    ]);
+    // nothing known of the layers: the first whole one
+    expect(filmSpans(song, published)[0]).toMatchObject({ startMs: 24_000, lengthMs: 16_000 });
+    // no whole one anywhere: the longest, and of equal ones the first
+    const short: StempackTimelineInput = { bpm: 120, pickupBars: 0, sections: [section('a', 'verse', 2), section('b', 'chorus', 4), section('c', 'verse', 6), section('d', 'chorus', 4), section('e', 'verse', 6)] };
+    expect(filmSpans(short, published).map(({ startMs, lengthMs }) => [startMs, lengthMs])).toEqual([[12_000, 12_000], [4000, 8000]]);
+    // as arranged, a section is its own place whatever rests in it
+    expect(filmSpans(song, song, restingLayers(layers)).map(({ startMs }) => startMs)).toEqual([0, 8000, 16_000, 24_000, 40_000, 56_000]);
   });
 
   it('sections without bars are no scenes, a pickup belongs to the first section, and a scene never played has no film', () => {

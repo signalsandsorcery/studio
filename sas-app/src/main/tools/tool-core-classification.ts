@@ -233,6 +233,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'song_visuals_set_film',
   'song_visuals_update',
   'song_visuals_clear',
+  'song_visuals_check_address',
   // S-636 (D-499): the arrangement edit tools on the core's arrangement (one handler body, core-shared-route.ts), the
   // scene level (the core's scene strip) and the cloud draft feedback / remix (the gateway only)
   'arrangement_get',
@@ -509,6 +510,7 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
   'song_visuals_set_film',
   'song_visuals_update',
   'song_visuals_clear',
+  'song_visuals_check_address',
   'audio_test_tone',
   'audio_list_devices',
   'audio_get_current_device',

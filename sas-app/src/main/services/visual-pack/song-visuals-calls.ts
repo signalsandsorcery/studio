@@ -187,7 +187,8 @@ export function songVisualsCalls(deps: SongVisualsDeps): SongVisualsCalls {
 async function openSong(): ReturnType<SongVisualsDeps['song']> {
   const { coreArrangementTarget } = await import('../core-arrangement-transport');
   const { coreMinstrelSongTimeline, coreSongTimeline } = await import('../../tools/core/core-transport-handlers');
-  const { filmSpans } = await import('./song-spans');
+  const { filmSpans, restingLayers } = await import('./song-spans');
+  const { readCoreArrangement } = await import('../core-arrangement-doc');
   const target = coreArrangementTarget();
   if (!target.ok) return { ok: false, error: target.error };
   const arranged = await coreSongTimeline(target.target);
@@ -196,7 +197,8 @@ async function openSong(): ReturnType<SongVisualsDeps['song']> {
   if (!published.ok) return { ok: false, error: published.error };
   const pieces = published.data.timeline.sections.filter(({ lengthBars }) => lengthBars > 0);
   const byPart = new Map(pieces.map((piece) => [piece.instanceId, piece]));
-  const parts = filmSpans(arranged.data, published.data.timeline).flatMap((span): SongPart[] => {
+  const arrangement = await readCoreArrangement();
+  const parts = filmSpans(arranged.data, published.data.timeline, restingLayers(arrangement.ok ? arrangement.data.doc : null)).flatMap((span): SongPart[] => {
     const piece = span.madeFor === undefined ? undefined : byPart.get(span.madeFor);
     return piece && span.madeFor !== undefined ? [{ ...span, madeFor: span.madeFor, name: piece.label, bars: piece.lengthBars }] : [];
   });
