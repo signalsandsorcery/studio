@@ -106,7 +106,7 @@ The broad `npm test` suite needs producer inputs. Electron end-to-end tests requ
 
 1. **Update Documentation**: Document new features or changes
 2. **Add Tests**: Include tests for your changes
-3. **Pass CI**: Ensure all checks pass
+3. **Run the tests**: No checks run by themselves on GitHub. Run `npm run test:source` and the suites of what you changed, and name them with their result
 4. **Clear Description**: Explain what, why, and how
 5. **Link Issues**: Reference related issues
 6. **Review Ready**: Mark as ready for review when complete

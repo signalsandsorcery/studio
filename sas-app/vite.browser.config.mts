@@ -36,7 +36,7 @@ export default defineConfig({
       // here so the browser fixture can still fail on every HTTP error.
       server.middlewares.use((req, res, next) => {
         if (req.method !== 'GET') return next();
-        // Chromium also asks the origin for an icon outside /studio/.
+        // Chromium also asks the origin for an icon outside the page's folder.
         if (req.url === '/favicon.ico') {
           res.statusCode = 204;
           res.end();

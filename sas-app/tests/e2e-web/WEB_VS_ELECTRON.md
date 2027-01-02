@@ -82,7 +82,7 @@ Every shared UI and music-workflow behavior:
 - `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
 - `web-sample-pack-badge.spec.ts` — Drums/Instruments `BrowserSamplePackStatusBadge`, BYOS `Load Sample` button, `Clear` hidden when uncached, unclipped at `1440×900` and `390×844`
 - `web-metronome.spec.ts` — Recorder panel `"Enable Click"` toggle (`recorder-click-toggle`, `aria-pressed`, `localStorage` persistence, responsive at `1440×900` and `390×844`)
-- Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
+- Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from the environment)
 
 ## Publishing a song: the same song, by two ways
 
@@ -157,12 +157,12 @@ Every reported bug gets a permanent regression test in the **common base suite**
 Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`, after `npm run build:loop-web`: the page is not built without its loop engine.
 After Vite finishes, stage Grimoire's `crates/grimoire-web/sampler` worklet.js and
 grimoire_web_sampler.wasm (revision 710472b, Cantrips fc1ed51), packs.json and the five WAV bundles
-in dist/browser/sampler/ for same-origin delivery at /studio/sampler/. Keep media
+in dist/browser/sampler/ for same-origin delivery at /lab/sampler/. Keep media
 outside Git. The pilot uses the S&S v3 large drum and small instrument packs.
 It includes 66 one-shots across 24 roles and three root zones per flute or piano.
 The 12 MiB drum budget is a pilot choice. Each instrument downloads separately.
 
-Run `WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/studio/ node_modules/.bin/playwright test -c playwright.web.config.ts wasm-sampler`
+Run `WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/lab/ node_modules/.bin/playwright test -c playwright.web.config.ts wasm-sampler`
 against an isolated server hosting that build. This tests the plugin API through
 master output, checking all five downloads and rejecting oscillator substitution.
 Use track-combinations separately for the generation UI and mute combinations.
@@ -204,7 +204,7 @@ The standalone build without the packaged WASM still uses the legacy scheduler.
 Run in an isolated Chrome profile with no live account against the staged build.
 
 ```sh
-export WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/studio/
+export WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/lab/
 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall transport-controls
 WEB_STUDIO_STRESS=1 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall --grep stress --repeat-each=3
 WEB_STUDIO_LONG_STALL=1 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall --fully-parallel --workers=2 --grep '4/4'

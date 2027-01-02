@@ -1,6 +1,6 @@
 # Studio authoring tests
 
-Use a fresh test profile and synthetic projects. Run from `sas-app` against a local Studio build with a guest configuration and no account credentials. The workflow uses the default Web build. To reproduce production audio behavior stage the sampler-enabled build described in [the Web test guide](../e2e-web/WEB_VS_ELECTRON.md) and set `WEB_STUDIO_SAMPLER=1`.
+Use a fresh test profile and synthetic projects. Run from `sas-app` against a local Studio build with a guest configuration and no account credentials. The workflow uses the default Web build. To reproduce production audio behavior stage the sampler-enabled build described in [the Web test guide](../e2e-web/WEB_VS_ELECTRON.md) and set `WEB_STUDIO_SAMPLER=1`. Without either value the run stops at once and says why.
 
 ## Regression runs
 
@@ -11,7 +11,8 @@ All six authoring suites run by default. A missing capability, empty reply or wr
 STUDIO_E2E_GUEST=1 node_modules/.bin/vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort
 
 # Run the checks in another terminal.
-export WEB_LAB_URL=http://127.0.0.1:12865/studio/
+export WEB_LAB_URL=http://127.0.0.1:12865/lab/
+export WEB_STUDIO_SAMPLER=0   # the page without the audio engine; 1 for a build that has it
 unset WEB_LAB_CLERK_TEST_TOKEN SAS_E2E_EMAIL SAS_E2E_PASSWORD PLAYWRIGHT_CHANNEL
 node_modules/.bin/playwright test -c playwright.web.config.ts --reporter=list \
   project-files project-writers adapter-capabilities edit-history-flow arranger-flow stem-freeze
@@ -19,7 +20,7 @@ node_modules/.bin/playwright test -c playwright.web.config.ts --browser=all --re
   project-files project-writers adapter-capabilities edit-history-flow arranger-flow stem-freeze
 ```
 
-The second command requires Playwright Chromium, Firefox and WebKit. For one local Chrome run use `PLAYWRIGHT_CHANNEL=chrome` and omit `--browser=all`. In the **Web Studio E2E** workflow choose **authoring_parity** for the manual cross-browser run. The normal build runs the authoring suites in Chromium. A mobile viewport measures layout and interaction only.
+The second command requires Playwright Chromium, Firefox and WebKit. For one local Chrome run use `PLAYWRIGHT_CHANNEL=chrome` and omit `--browser=all`. The normal build runs the authoring suites in Chromium. A mobile viewport measures layout and interaction only.
 
 ## Where to put behavior
 

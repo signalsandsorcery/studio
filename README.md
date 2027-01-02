@@ -44,13 +44,17 @@ Start with a fresh checkout and use the workspace helper in in-tree mode. The co
 
 ## Run synthetic tests
 
-From `sas-app` after the workspace and application installs, run the command below or `npm run test:source`. From the repository root, `make test` runs the same two suites.
+From `sas-app` after the workspace and application installs, run the command below or `npm run test:source`. From the repository root, `make test-smoke` runs the same two suites.
 
 ```sh
 node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/plugins/sdk/__tests__/synth-history-continuous.test.tsx src/main/services/__tests__/stem-model-setup.test.ts
 ```
 
 These suites use synthetic fixtures to exercise preset recall across freeze, thaw and reopen, and to check stem model setup in the app and CLI. Run the focused suites for any other changes. [App contributor guide](sas-app/CONTRIBUTING.md)
+
+### Where the other tests run
+
+No checks run by themselves on GitHub for this repository, so a pull request shows none. The maintainers run the tests that a change touches on their own machines before it reaches `main`. The page tests in `sas-app/tests/e2e-web` need a build with the audio engine, which is not in this source. Without it they stop and say so, or run with `WEB_STUDIO_SAMPLER=0`, which proves nothing about the sound ([guide](sas-app/tests/flows/README.md)). In a pull request, name the suites you ran and their result.
 
 To package an unsigned macOS app from this source on Apple silicon, build first, then run `npx electron-builder --mac --arm64 --dir -c.mac.identity=null` in `sas-app`. The audio engine, ffmpeg, the synth presets and the stem splitter are not in this source; the packager names each one that is missing. An app packaged without the engine cannot start: it says so and closes.
 

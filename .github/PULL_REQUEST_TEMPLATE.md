@@ -7,9 +7,8 @@
 <!-- How you verified this works. Tick what applies. -->
 
 - [ ] Tests added or updated
-- [ ] `npm test` passes (sas-app)
-- [ ] `pytest` passes (sas-audio-processor / sas-stem-splitter / sas-gateway, as applicable)
-- [ ] `ctest` passes (sas-audio-engine, if you touched C++)
+- [ ] `npm run test:source` passes (in `sas-app`)
+- [ ] The suites of what I changed pass (name them):
 - [ ] Manual smoke-tested the affected feature in the running app
 
 ## Notes for the reviewer
