@@ -24,7 +24,7 @@ import type { MasterMonitorFxEntry } from '../shared/types/master-monitor.types'
 import type { IntentTrigger } from '../shared/ui-commands/protocol';
 import type { FreezeOperationSnapshot } from '../shared/types/freeze-operation.types';
 import type { ConvertCopyUiAnswer } from '../shared/convert/copy-report';
-import { SONG_VISUALS_PROGRESS_CHANNEL, type SongVisualsChange, type SongVisualsProgress, type SongVisualsReply } from '../shared/sasplay/song-visuals-view';
+import type { SongVisualsChange, SongVisualsProgress, SongVisualsReply } from '../shared/sasplay/song-visuals-view';
 import type { KickLevelsOutcome, KickLevelsRequest } from '../shared/types/kick-levels.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../shared/types/assign-takes.types';
 import type { ArrangementClipboard, Op, SceneGain } from '@signalsandsorcery/arranger-contract';
@@ -1546,7 +1546,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     make: (projectId: string) => ipcRenderer.invoke('convertCopy:make', projectId),
     cancel: () => ipcRenderer.invoke('convertCopy:cancel'),
   },
-  /** The Video tab: the film of the open song, its clips, and where the ready files will stand. */
+  /**
+   * The Video tab: the film of the open song, its clips, and where the ready files will stand.
+   * The channel's name is written out: this file runs alone in the window and may load no module of the app.
+   */
   songVisuals: {
     read: () => ipcRenderer.invoke('songVisuals:read'),
     chooseFilm: () => ipcRenderer.invoke('songVisuals:chooseFilm'),
@@ -1557,7 +1560,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     forget: () => ipcRenderer.invoke('songVisuals:forget'),
     stop: () => ipcRenderer.invoke('songVisuals:stop'),
     revealFolder: () => ipcRenderer.invoke('songVisuals:revealFolder'),
-    onProgress: (callback: (progress: SongVisualsProgress) => void) => heard(SONG_VISUALS_PROGRESS_CHANNEL, callback),
+    onProgress: (callback: (progress: SongVisualsProgress) => void) => heard('songVisuals:progress', callback),
   },
   diagnostics: {
     getState: () => ipcRenderer.invoke('diagnostics:get-state'),

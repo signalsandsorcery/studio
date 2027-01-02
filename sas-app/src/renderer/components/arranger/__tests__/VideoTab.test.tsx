@@ -100,8 +100,11 @@ describe('the Video tab', () => {
     render(<VideoTab api={api} />);
     const to = (await screen.findByTestId('video-to-scene-3')) as HTMLInputElement;
     fireEvent.change(screen.getByTestId('video-from-scene-3'), { target: { value: '2:50' } });
+    // going from one time to the other of the same clip is not yet a change; to another row's it would be
+    fireEvent.blur(screen.getByTestId('video-from-scene-3'), { relatedTarget: to });
+    expect(api.change).not.toHaveBeenCalled();
     fireEvent.change(to, { target: { value: '3:35' } });
-    fireEvent.blur(to);
+    fireEvent.blur(to, { relatedTarget: screen.getByTestId('video-from-scene-1') });
     await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
     const sent = api.change.mock.calls[0][0];
     expect([sent.joinStyle, sent.baseAddress, Object.keys(sent.clips)]).toEqual(['dissolve', 'visuals', ['scene-1', 'scene-2', 'scene-3']]);

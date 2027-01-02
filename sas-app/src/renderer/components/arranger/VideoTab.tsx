@@ -64,44 +64,52 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn }: {
   const [from, setFrom] = useState(clip ? clock(clip.inMs) : '');
   const [to, setTo] = useState(clip ? clock(clip.outMs) : '');
   const [said, setSaid] = useState<string | null>(null);
+  const inMs = clip?.inMs;
+  const outMs = clip?.outMs;
   useEffect(() => {
-    setFrom(clip ? clock(clip.inMs) : '');
-    setTo(clip ? clock(clip.outMs) : '');
+    setFrom(inMs === undefined ? '' : clock(inMs));
+    setTo(outMs === undefined ? '' : clock(outMs));
     setSaid(null);
-  }, [clip]);
+  }, [inMs, outMs]);
 
   const keep = (): void => {
     if (!clip) return;
     // a time that was not rewritten keeps its millisecond: the tab shows tenths, the clip is exact
-    const inMs = from === clock(clip.inMs) ? clip.inMs : fromClock(from);
-    const outMs = to === clock(clip.outMs) ? clip.outMs : fromClock(to);
-    if (inMs === null || outMs === null) return setSaid('Write a time as 1:26.5 or as seconds.');
-    if (inMs === clip.inMs && outMs === clip.outMs) return setSaid(null);
-    if (outMs > filmMs) return setSaid(`The film ends at ${clock(filmMs)}.`);
-    if (outMs < inMs + 100) return setSaid('A clip ends after it starts.');
+    const start = from === clock(clip.inMs) ? clip.inMs : fromClock(from);
+    const end = to === clock(clip.outMs) ? clip.outMs : fromClock(to);
+    if (start === null || end === null) return setSaid('Write a time as 1:26.5 or as seconds.');
+    if (start === clip.inMs && end === clip.outMs) return setSaid(null);
+    if (end > filmMs) return setSaid(`The film ends at ${clock(filmMs)}.`);
+    if (end < start + 100) return setSaid('A clip ends after it starts.');
     setSaid(null);
-    onClip(row.sceneId, { ...asChange(clip), inMs, outMs, tailHandleMs: Math.max(0, Math.min(TAIL_MS, filmMs - outMs)) });
+    onClip(row.sceneId, { ...asChange(clip), inMs: start, outMs: end, tailHandleMs: Math.max(0, Math.min(TAIL_MS, filmMs - end)) });
   };
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') e.currentTarget.blur();
+  };
+  /** The two times are one change: going from one to the other keeps nothing yet. */
+  const onLeave = (e: React.FocusEvent<HTMLInputElement>): void => {
+    const next = e.relatedTarget;
+    if (next instanceof HTMLElement && next.dataset.clipTime === row.sceneId) return;
+    keep();
   };
 
   return (
     <li className="flex items-center gap-3 px-3 py-2 border-b border-sas-border/60" data-testid={`video-row-${row.sceneId}`}>
       <Still api={api} sceneId={row.sceneId} of={clip?.poster?.sha256} />
-      <div className="min-w-0 w-44 flex-shrink-0">
+      <div className="min-w-0 w-56 flex-shrink-0">
         <div className="text-xs text-sas-text truncate">{row.name}</div>
-        <div className="text-[11px] text-sas-muted font-mono tabular-nums">{row.bars} bars · {clock(row.startMs)} in the song</div>
+        <div className="text-[11px] text-sas-muted font-mono tabular-nums whitespace-nowrap">{row.bars} bars · {clock(row.startMs)} in the song</div>
       </div>
       {clip ? (
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             From
-            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-from-${row.sceneId}`} value={from} disabled={busy} onChange={(e): void => setFrom(e.target.value)} onBlur={keep} onKeyDown={onKey} />
+            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-from-${row.sceneId}`} value={from} disabled={busy} data-clip-time={row.sceneId} onChange={(e): void => setFrom(e.target.value)} onBlur={onLeave} onKeyDown={onKey} />
           </label>
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             to
-            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-to-${row.sceneId}`} value={to} disabled={busy} onChange={(e): void => setTo(e.target.value)} onBlur={keep} onKeyDown={onKey} />
+            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-to-${row.sceneId}`} value={to} disabled={busy} data-clip-time={row.sceneId} onChange={(e): void => setTo(e.target.value)} onBlur={onLeave} onKeyDown={onKey} />
           </label>
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             When the scene plays longer

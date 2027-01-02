@@ -68,6 +68,11 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
   'plugin:installMissing',
   'plugin:remove',
   'plugin:reorder',
+  // The Video tab: a song's film and its ready files stand in the app's data folder, beside the project, never in it
+  'songVisuals:takeFilm',
+  'songVisuals:layAlong',
+  'songVisuals:change',
+  'songVisuals:forget',
   'pack:start-download', // #608: a stock folder pack's install (files under the app's sample-packs root)
   'pack:cancel-download',
   'sample-pack:cancel-download',
