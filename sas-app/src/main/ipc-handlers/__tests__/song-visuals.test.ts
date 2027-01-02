@@ -40,6 +40,15 @@ function rig() {
       kept.set(projectId, { ...of(projectId), baseAddress: change.baseAddress });
       return of(projectId);
     },
+    takeClip: async (projectId, source, scene) => {
+      asked.push(['takeClip', projectId, source, scene.sceneId, scene.madeFor]);
+      return of(projectId);
+    },
+    layAlong: async (projectId, scenes) => {
+      asked.push(['layAlong', projectId, scenes.map(({ sceneId }) => sceneId)]);
+      return of(projectId);
+    },
+    still: async (_projectId, sceneId) => (sceneId === 'scene-1' ? { mime: 'image/webp', bytes: Buffer.from('still') } : null),
     forget: async (projectId) => {
       kept.delete(projectId);
       return of(projectId);
@@ -112,6 +121,17 @@ describe("the Video tab's calls", () => {
     setSong({ ok: true, projectId: 'p1', parts: parts.slice(0, 2) });
     const back = await calls.read();
     expect(back.ok && [back.data.rows.map(({ clip: c }) => c?.madeFor), back.data.strayClips]).toEqual([['a', 'b'], ['scene-3']]);
+  });
+
+  it('a clip for one scene goes to that scene of the song as it is now; the film is laid along its scenes; a still is an address to show', async () => {
+    const { calls, asked } = rig();
+    expect((await calls.takeFilm('/films/bridge.mov', 'scene-2')).ok).toBe(true);
+    expect(await calls.takeFilm('/films/bridge.mov', 'scene-9')).toEqual({ ok: false, errorCode: 'STORYBOARD_INVALID', error: 'scene: the song has no such scene now' });
+    expect((await calls.layAlong()).ok).toBe(true);
+    expect(asked).toEqual([['takeClip', 'p1', '/films/bridge.mov', 'scene-2', 'b'], ['layAlong', 'p1', ['scene-1', 'scene-2', 'scene-3']]]);
+    expect(await calls.still('scene-1')).toEqual({ ok: true, data: `data:image/webp;base64,${Buffer.from('still').toString('base64')}` });
+    expect(await calls.still('scene-2')).toEqual({ ok: true, data: null });
+    expect(await calls.still(2)).toMatchObject({ ok: false, errorCode: 'INVALID_PARAMS' });
   });
 
   it('a run can be stopped; Stop with nothing running says so; another project is not stopped', async () => {

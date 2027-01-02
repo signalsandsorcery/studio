@@ -139,6 +139,34 @@ withFfmpeg('giving a song a film', () => {
     expect(fs.readdirSync(folder).sort()).toEqual([...packFiles(made.storyboard), 'storyboard.json'].sort());
   });
 
+  it('one scene gets a clip of its own; the film is laid along the song again; a still can be read to show it', async () => {
+    const one = service();
+    const first = await one.takeFilm('p1', source, scenes);
+    const own = await one.takeClip('p1', film('Bridge.mov', 3, 'smptebars'), scenes[1]);
+    expect(Object.keys(own.storyboard.films).sort()).toEqual(['clip-scene-2', 'film']);
+    expect(own.storyboard.clips['scene-2']).toMatchObject({ film: 'clip-scene-2', inMs: 0, outMs: 2000, tailHandleMs: 1000, madeFor: 'part-b' });
+    expect(own.storyboard.clips['scene-1']).toEqual(first.storyboard.clips['scene-1']);
+    expect(fs.readdirSync(own.packFolder).sort()).toEqual([...packFiles(own.storyboard), 'storyboard.json'].sort());
+    expect(packFiles(own.storyboard)).toHaveLength(8);
+
+    const still = await one.still('p1', 'scene-2');
+    expect(still!.bytes.equals(fs.readFileSync(path.join(own.packFolder, own.storyboard.clips['scene-2'].poster!.fileName)))).toBe(true);
+    expect(still!.mime).toBe(own.storyboard.clips['scene-2'].poster!.fileName.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+    expect(await one.still('p1', 'scene-9')).toBeNull();
+    expect(await one.still('p1', '__proto__')).toBeNull();
+
+    // the arrangement lost its middle part: laid along again, the film covers the two that are left, and the clip's film goes
+    const left = [scenes[0], { ...scenes[2], sceneId: 'scene-2', startMs: 2000 }];
+    const again = await one.layAlong('p1', left);
+    expect(Object.keys(again.storyboard.films)).toEqual(['film']);
+    expect(Object.entries(again.storyboard.clips).map(([id, c]) => [id, c.inMs, c.madeFor])).toEqual([['scene-1', 0, 'part-a'], ['scene-2', 2000, 'part-c']]);
+    expect(fs.readdirSync(again.packFolder).sort()).toEqual([...packFiles(again.storyboard), 'storyboard.json'].sort());
+    expect(packFiles(again.storyboard)).toHaveLength(5);
+
+    await one.forget('p1');
+    await expect(one.layAlong('p1', scenes)).rejects.toThrow(/choose one first/);
+  });
+
   it('taking the pictures away leaves an empty storyboard and no file', async () => {
     const one = service();
     const made = await one.takeFilm('p1', source, scenes);

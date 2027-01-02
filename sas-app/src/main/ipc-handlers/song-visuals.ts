@@ -64,7 +64,11 @@ const refusal = (error: unknown): { ok: false; errorCode: string; error: string 
 
 export interface SongVisualsCalls {
   read(): Promise<SongVisualsReply>;
-  takeFilm(source: unknown): Promise<SongVisualsReply>;
+  /** The film of the whole song, or with `sceneId` the clip of that scene alone. */
+  takeFilm(source: unknown, sceneId?: unknown): Promise<SongVisualsReply>;
+  layAlong(): Promise<SongVisualsReply>;
+  /** The still of a scene's clip as an address the window can show, or null. */
+  still(sceneId: unknown): Promise<SongVisualsReply<string | null>>;
   change(change: unknown): Promise<SongVisualsReply>;
   forget(): Promise<SongVisualsReply>;
   /** Stops what is being made for the open song. True when there was something to stop. */
@@ -95,9 +99,30 @@ export function songVisualsCalls(deps: SongVisualsDeps): SongVisualsCalls {
   return {
     read: () => call((projectId) => deps.service.read(projectId)),
 
-    takeFilm: async (source) => {
+    takeFilm: async (source, sceneId) => {
       if (typeof source !== 'string' || !path.isAbsolute(source)) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Which film? Give the whole path of one file.' };
-      return call((projectId, parts, signal) => deps.service.takeFilm(projectId, source, parts, { signal, onProgress: progressOf(projectId) }));
+      if (sceneId === undefined || sceneId === null) {
+        return call((projectId, parts, signal) => deps.service.takeFilm(projectId, source, parts, { signal, onProgress: progressOf(projectId) }));
+      }
+      return call((projectId, parts, signal) => {
+        const part = parts.find((one) => one.sceneId === sceneId);
+        if (!part) throw new StoryboardError('scene', 'the song has no such scene now');
+        return deps.service.takeClip(projectId, source, part, { signal, onProgress: progressOf(projectId) });
+      });
+    },
+
+    layAlong: () => call((projectId, parts, signal) => deps.service.layAlong(projectId, parts, { signal, onProgress: progressOf(projectId) })),
+
+    still: async (sceneId) => {
+      if (typeof sceneId !== 'string') return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Which scene?' };
+      const song = await deps.song();
+      if (!song.ok) return { ok: false, errorCode: 'NO_SONG', error: song.error };
+      try {
+        const still = await deps.service.still(song.projectId, sceneId);
+        return { ok: true, data: still ? `data:${still.mime};base64,${still.bytes.toString('base64')}` : null };
+      } catch (error) {
+        return refusal(error);
+      }
     },
 
     change: async (change) => {
@@ -175,7 +200,9 @@ export function installSongVisualsIpc(given?: SongVisualsDeps): void {
   };
 
   ipcMain.handle('songVisuals:read', () => answer((c) => c.read()));
-  ipcMain.handle('songVisuals:takeFilm', userIntentHandler('songVisuals:takeFilm', (_e, source: unknown) => answer((c) => c.takeFilm(source))));
+  ipcMain.handle('songVisuals:takeFilm', userIntentHandler('songVisuals:takeFilm', (_e, source: unknown, sceneId: unknown) => answer((c) => c.takeFilm(source, sceneId))));
+  ipcMain.handle('songVisuals:layAlong', userIntentHandler('songVisuals:layAlong', () => answer((c) => c.layAlong())));
+  ipcMain.handle('songVisuals:still', (_e, sceneId: unknown) => answer((c) => c.still(sceneId)));
   ipcMain.handle('songVisuals:change', userIntentHandler('songVisuals:change', (_e, change: unknown) => answer((c) => c.change(change))));
   ipcMain.handle('songVisuals:forget', userIntentHandler('songVisuals:forget', () => answer((c) => c.forget())));
   ipcMain.handle('songVisuals:stop', () => answer((c) => c.stop()));

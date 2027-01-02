@@ -31,6 +31,7 @@ import { FingerTools } from './FingerTools';
 import { MoreMenu } from './MoreMenu';
 import { TransitionsTab } from './TransitionsTab';
 import { LyricsTab } from './lyrics/LyricsTab';
+import { VideoTab } from './VideoTab';
 import { useSongHasWords } from './lyrics/useSongHasWords';
 import { useFingerPage, useNarrowPage } from '../../utils/fingerPage';
 import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
@@ -133,7 +134,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   }, [clipNotice]);
   const deck = useDeck();
   const { view } = editor;
-  const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics' | 'transitions'>('arrangement');
+  const [tab, setTab] = useState<'arrangement' | 'cloud' | 'lyrics' | 'transitions' | 'video'>('arrangement');
   useEffect(() => {
     if (tabRequest) setTab(tabRequest.tab);
   }, [tabRequest?.seq]);
@@ -157,6 +158,8 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const [opened, setOpened] = useState<string | null>(null);
   /** What the export dialog is about: it stays to its end when another project is opened meanwhile. */
   const sceneTransitions = window.electronAPI?.arrangement?.transitions;
+  // Song films are made by the desktop app's own tools: Web Studio has no Video tab.
+  const songVisuals = isBrowserMode ? undefined : window.electronAPI?.songVisuals;
   /** On Web only. */
   const songPublishing = usePublishing();
   const [publishingSong, setPublishingSong] = useState<{ projectId: string | null; name: string } | null>(null);
@@ -207,6 +210,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useEffect(() => setSelection([]), [view?.selectedId]);
 
   const doc = view?.doc ?? null;
+  const videoKey = useMemo(() => (doc ? orderedInstances(doc).map((one) => `${one.id}=${String(doc.variants[one.variantId]?.sceneId)}`).join(' ') : ''), [doc]);
   // S-419: the row's transport for Space and the ui.arrangement.* commands — exactly its Play/Stop button's handlers.
   useCommandTarget('arrangement-transport', {
     isPlaying: (): boolean => view?.playing === true,
@@ -529,14 +533,14 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     >
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-h-9 py-1.5 sm:py-0 sm:h-9 px-2 sm:px-3 border-b border-sas-border flex-shrink-0 min-w-0" data-testid="arrangement-header">
         <div className="flex rounded overflow-hidden border border-sas-border flex-shrink-0">
-          {(['arrangement', ...(sceneTransitions ? ['transitions' as const] : []), 'cloud', 'lyrics'] as const).map((t) => (
+          {(['arrangement', ...(sceneTransitions ? ['transitions' as const] : []), ...(songVisuals ? ['video' as const] : []), 'cloud', 'lyrics'] as const).map((t) => (
             <button
               key={t}
               data-testid={`arrangement-tab-${t}`}
               onClick={(): void => setTab(t)}
               className={`min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] uppercase tracking-wider ${tab === t ? 'bg-sas-panel text-sas-accent' : 'text-sas-muted hover:text-sas-text'}`}
             >
-              {{ arrangement: 'Arrangement', transitions: 'Transitions', cloud: 'Cloud', lyrics: 'Lyrics' }[t]}
+              {{ arrangement: 'Arrangement', transitions: 'Transitions', video: 'Video', cloud: 'Cloud', lyrics: 'Lyrics' }[t]}
             </button>
           ))}
         </div>
@@ -807,6 +811,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             onExport={narrow ? openExport : undefined}
             onPublish={narrow && songPublishing ? openPublish : undefined}
           />
+        ) : tab === 'video' && songVisuals && boundProjectId ? (
+          // The film of the song: read again when the tab opens and when the arrangement's parts change.
+          <VideoTab api={songVisuals} refreshKey={`${boundProjectId}:${videoKey}`} />
         ) : tab === 'lyrics' && boundProjectId && doc ? (
           // S-406: the song's words, one card per section in song order (the third tab, design §3.2).
           <LyricsTab

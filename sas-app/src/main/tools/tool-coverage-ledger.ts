@@ -66,6 +66,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   // ── ipc-handlers/song-visuals.ts (the Video tab) ──
   'songVisuals:read': { tools: ['song_visuals_get'], kind: 'read', status: 'planned' },
   'songVisuals:takeFilm': { tools: ['song_visuals_set_film'], kind: 'mutating', status: 'planned' },
+  'songVisuals:layAlong': { tools: ['song_visuals_set_film'], kind: 'mutating', status: 'planned' },
   'songVisuals:change': { tools: ['song_visuals_update'], kind: 'mutating', status: 'planned' },
   'songVisuals:forget': { tools: ['song_visuals_clear'], kind: 'mutating', status: 'planned' },
   'arrangement:transitions:list': { tools: ['list_transition_pairs'], kind: 'read' },
@@ -711,6 +712,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   // ── ipc-handlers/song-visuals.ts (the Video tab) ──
   'songVisuals:chooseFilm': { reason: 'dialog-shell', note: 'file chooser; the film is taken by songVisuals:takeFilm' },
   'songVisuals:revealFolder': { reason: 'dialog-shell', note: 'opens the folder of ready files in the file manager' },
+  'songVisuals:still': { reason: 'pure-ui', note: "the small picture beside a scene's clip" },
   'songVisuals:stop': { reason: 'dialog-shell', note: "the tab's Stop button" },
   'convertCopy:dry-run': { reason: 'user-approval', note: '"Open a copy in the new engine…": the dry run the sheet shows first' },
   'convertCopy:make': { reason: 'user-approval', note: '"Make the copy" (after the dry run)' },

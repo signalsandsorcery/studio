@@ -1550,7 +1550,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   songVisuals: {
     read: () => ipcRenderer.invoke('songVisuals:read'),
     chooseFilm: () => ipcRenderer.invoke('songVisuals:chooseFilm'),
-    takeFilm: (source: string) => ipcRenderer.invoke('songVisuals:takeFilm', source),
+    takeFilm: (source: string, sceneId?: string) => ipcRenderer.invoke('songVisuals:takeFilm', source, sceneId ?? null),
+    layAlong: () => ipcRenderer.invoke('songVisuals:layAlong'),
+    still: (sceneId: string) => ipcRenderer.invoke('songVisuals:still', sceneId),
     change: (change: SongVisualsChange) => ipcRenderer.invoke('songVisuals:change', change),
     forget: () => ipcRenderer.invoke('songVisuals:forget'),
     stop: () => ipcRenderer.invoke('songVisuals:stop'),
@@ -3024,8 +3026,12 @@ export interface ElectronAPI {
     read: () => Promise<SongVisualsReply>;
     /** Opens the file chooser. Null when nothing was chosen. */
     chooseFilm: () => Promise<SongVisualsReply<string | null>>;
-    /** Makes the film ready and gives every scene of the song its stretch of it. */
-    takeFilm: (source: string) => Promise<SongVisualsReply>;
+    /** Makes the film ready and gives every scene of the song its stretch of it; with a scene, that scene alone gets it. */
+    takeFilm: (source: string, sceneId?: string) => Promise<SongVisualsReply>;
+    /** Lays the song's film along the song again. */
+    layAlong: () => Promise<SongVisualsReply>;
+    /** The still of a scene's clip, as an address an image can show. */
+    still: (sceneId: string) => Promise<SongVisualsReply<string | null>>;
     change: (change: SongVisualsChange) => Promise<SongVisualsReply>;
     forget: () => Promise<SongVisualsReply>;
     stop: () => Promise<SongVisualsReply<boolean>>;

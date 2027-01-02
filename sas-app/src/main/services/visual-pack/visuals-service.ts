@@ -5,6 +5,7 @@
  *
  * The window never names a file of the pack or a fact of a film: those come from what this service made and kept.
  */
+import { promises as fs } from 'fs';
 import path from 'path';
 
 import {
@@ -44,6 +45,12 @@ export interface VisualsService {
    * one film for the whole song. The address and the join stay as they were.
    */
   takeFilm(projectId: string, source: string, scenes: readonly FilmSpan[], options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
+  /** Makes `source` ready as the clip of one scene alone, from its start. The other scenes keep theirs. */
+  takeClip(projectId: string, source: string, scene: FilmSpan, options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
+  /** Lays the song's film along the song again, as `takeFilm` did: after the arrangement changed, or to start over. */
+  layAlong(projectId: string, scenes: readonly FilmSpan[], options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
+  /** The still of a scene's clip, to show it. Null when there is none. */
+  still(projectId: string, sceneId: string): Promise<{ mime: 'image/webp' | 'image/jpeg'; bytes: Buffer } | null>;
   /** Keeps the changed clips, join and address. A clip that moved gets a fresh still and loop. */
   change(projectId: string, change: VisualsChange, options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
   /** Takes the project's pictures away, files and all. */
@@ -121,6 +128,45 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
         const board = storyboardFromSpans('film', film, scenes, { joinStyle: before.storyboard.joinStyle });
         return keep(projectId, board, before.baseAddress, before.storyboard, options);
       })),
+
+    takeClip: (projectId, source, scene, options = {}) =>
+      inTurn(projectId, () => tidy(projectId, async () => {
+        const before = await store.read(projectId);
+        const folder = await store.packFolder(projectId);
+        const name = `clip-${scene.sceneId}`;
+        options.onProgress?.({ what: 'film', done: 0, of: 1 });
+        const film = await readyFilm(await deps.tools(), source, folder, path.parse(source).name, options.signal);
+        options.onProgress?.({ what: 'film', done: 1, of: 1 });
+        // the same rule as for a whole film, on this one scene: from the film's start, as long as the scene or the film
+        const alone = storyboardFromSpans(name, film, [{ ...scene, startMs: 0 }]);
+        if (!Object.prototype.hasOwnProperty.call(alone.clips, scene.sceneId)) throw new StoryboardError('film', 'it is too short to be a clip');
+        const clips = { ...before.storyboard.clips, [scene.sceneId]: alone.clips[scene.sceneId] };
+        const used = new Set(Object.values(clips).map((clip) => clip.film));
+        const films = Object.fromEntries(Object.entries({ ...before.storyboard.films, [name]: film }).filter(([key]) => used.has(key)));
+        return keep(projectId, { version: 1, joinStyle: before.storyboard.joinStyle, films, clips }, before.baseAddress, before.storyboard, options);
+      })),
+
+    layAlong: (projectId, scenes, options = {}) =>
+      inTurn(projectId, () => tidy(projectId, async () => {
+        const before = await store.read(projectId);
+        if (!Object.prototype.hasOwnProperty.call(before.storyboard.films, 'film')) throw new StoryboardError('song', 'it has no film of its own yet: choose one first');
+        const board = storyboardFromSpans('film', before.storyboard.films.film, scenes, { joinStyle: before.storyboard.joinStyle });
+        return keep(projectId, board, before.baseAddress, before.storyboard, options);
+      })),
+
+    still: (projectId, sceneId) =>
+      inTurn(projectId, async () => {
+        const { storyboard } = await store.read(projectId);
+        const poster = Object.prototype.hasOwnProperty.call(storyboard.clips, sceneId) ? storyboard.clips[sceneId].poster : undefined;
+        if (!poster) return null;
+        try {
+          // a name the storyboard's own check let through: one file of the pack folder, never a path
+          const bytes = await fs.readFile(path.join(await store.packFolder(projectId), path.basename(poster.fileName)));
+          return { mime: poster.fileName.endsWith('.webp') ? ('image/webp' as const) : ('image/jpeg' as const), bytes };
+        } catch {
+          return null;
+        }
+      }),
 
     change: (projectId, change, options = {}) =>
       inTurn(projectId, () => tidy(projectId, async () => {
