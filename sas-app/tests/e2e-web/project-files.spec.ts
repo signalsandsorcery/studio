@@ -100,7 +100,7 @@ function documents(bytes: Buffer) {
 
 async function downloadCopy(page: Page) {
   const [file] = await Promise.all([page.waitForEvent('download'), saveAs(page, '  ' + renamed + '  ')]);
-  expect(file.suggestedFilename()).toBe('Night-Train-tude-2.sasplay');
+  expect(file.suggestedFilename()).toBe('Night-Train-Étude-2.sasplay');
   return readFile(await file.path());
 }
 
