@@ -72,7 +72,7 @@ export const WEB_AUDIO_MASTER_FX: readonly AvailableMasterFx[] = [
   {
     id: 'web-limiter',
     pluginId: 'web-limiter',
-    name: 'Web Audio Brickwall Limiter',
+    name: 'Web Audio Limiter', // it lets short peaks through: the one for tracks and panels (the rack's) holds its ceiling
     manufacturer: 'Web Audio',
     type: 'fx',
     category: 'dynamics',
