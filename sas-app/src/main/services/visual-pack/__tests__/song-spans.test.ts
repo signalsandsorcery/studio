@@ -58,6 +58,14 @@ describe('where the scenes of a published song lie in its film', () => {
     // no whole one anywhere: the longest, and of equal ones the first
     const short: StempackTimelineInput = { bpm: 120, pickupBars: 0, sections: [section('a', 'verse', 2), section('b', 'chorus', 4), section('c', 'verse', 6), section('d', 'chorus', 4), section('e', 'verse', 6)] };
     expect(filmSpans(short, published).map(({ startMs, lengthMs }) => [startMs, lengthMs])).toEqual([[12_000, 12_000], [4000, 8000]]);
+    // a layer that fades in or out does not sound in full either: as a whole, or at one of its clips; no fade of 0 counts
+    const faded = (lanes: NonNullable<ArrangedLayers['variants'][string]>['layers']) => restingLayers({ instances: { x: { variantId: 'v' } }, variants: { v: { newLayers: 'on', layers: lanes } } })('x');
+    expect(faded({ a: { fadeInBeats: 16 }, b: { fadeOutBeats: 4 }, c: { clips: [{ fadeOutBeats: 2 }] }, d: { fadeInBeats: 0, fadeOutBeats: null, clips: [{ fadeInBeats: 0 }] }, e: { play: 'off', fadeInBeats: 8 } })).toBe(4);
+    // sixteen bars that rise from nothing, then the same sixteen in full: the film lies under the full ones
+    const rising: StempackTimelineInput = { bpm: 120, pickupBars: 0, sections: [section('rise', 'verse', 8), section('whole', 'verse', 8), section('c', 'chorus', 8)] };
+    const risingLayers: ArrangedLayers = { instances: { rise: { variantId: 'v-rise' }, whole: { variantId: 'v-whole' } }, variants: { 'v-rise': { newLayers: 'on', layers: { pad: { fadeInBeats: 32 } } }, 'v-whole': { newLayers: 'on', layers: {} } } };
+    expect(filmSpans(rising, published, restingLayers(risingLayers))[0]).toMatchObject({ startMs: 16_000, lengthMs: 16_000 });
+    expect(filmSpans(rising, published)[0]).toMatchObject({ startMs: 0, lengthMs: 16_000 });
     // as arranged, a section is its own place whatever rests in it
     expect(filmSpans(song, song, restingLayers(layers)).map(({ startMs }) => startMs)).toEqual([0, 8000, 16_000, 24_000, 40_000, 56_000]);
   });

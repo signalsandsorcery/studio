@@ -105,7 +105,7 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     await allow(electronApp); // taking the pictures away cannot be undone: the app asks first
     const song = await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C']);
     const film = info.outputPath('Tool Film.mov');
-    execFileSync(FFMPEG, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=7', '-c:v', 'mpeg4', '-q:v', '4', film]);
+    execFileSync(FFMPEG, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=9', '-c:v', 'mpeg4', '-q:v', '4', film]);
     type Facts = { film: { fileName: string; width: number } | null; baseAddress: string; files: number; joinStyle: string; scenes: { sceneId: string; name: string; clip: { inMs: number; outMs: number; overflow: string; ownClip: boolean } | null }[] };
 
     const none = await tool(page, 'song_visuals_get', {}) as unknown as Facts;
@@ -187,5 +187,12 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     expect((await tool(page, 'arrangement_set_layer', { index: 0, trackId: song.tracks.A, play: 'off' })).success).not.toBe(false);
     const laid = await settled(page, 'song_visuals_set_film', { path: film }) as unknown as Facts;
     expect(laid.scenes.map(({ name, clip }) => [name, clip!.inMs, clip!.outMs])).toEqual([['A', 1000, 3000], ['B', 3000, 5000], ['C', 5000, 7000]]);
+
+    // The way in now sounds, as long as A itself, but rises from nothing: it still yields to the A that sounds in full.
+    await tool(page, 'arrangement_set_layer', { index: 0, trackId: song.tracks.A, play: 'on' });
+    await tool(page, 'arrangement_resize_instance', { index: 0, lengthBars: 2 });
+    await tool(page, 'arrangement_fade_section', { index: 0, edge: 'in', beats: 4 });
+    const risen = await settled(page, 'song_visuals_update', { layAlong: true }) as unknown as Facts;
+    expect(risen.scenes.map(({ name, clip }) => [name, clip!.inMs])).toEqual([['A', 2000], ['B', 4000], ['C', 6000]]);
   });
 });
