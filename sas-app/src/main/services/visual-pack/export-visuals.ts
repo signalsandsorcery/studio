@@ -79,3 +79,17 @@ export async function defaultStoryboardStore(): Promise<StoryboardStore> {
   const { app } = await import('electron');
   return storyboardStoreIn(path.join(app.getPath('userData'), 'visuals'));
 }
+
+/**
+ * `visualsForExport` with the store of this installation. Where there is no installation to ask (a test, a script),
+ * the song has no pictures: finding the store must not fail an export either.
+ */
+export async function projectVisualsForExport(projectId: string, pieces: number): Promise<ExportVisuals> {
+  let store: StoryboardStore;
+  try {
+    store = await defaultStoryboardStore();
+  } catch {
+    return NONE;
+  }
+  return visualsForExport(store, projectId, pieces);
+}

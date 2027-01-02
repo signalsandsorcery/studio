@@ -67,7 +67,7 @@ import { inOrderHeard, layerPace, readyInTime, waitingPlay, whilePlayWaits } fro
 import { isSinging } from '../../../shared/sasplay/scene-pairs';
 import type { SongBridges } from '../../../shared/sasplay/player-song';
 import { songCuts } from '../../../shared/sasplay/transition-book';
-import { defaultStoryboardStore, exportNotes, visualsForExport } from '../../services/visual-pack/export-visuals';
+import { exportNotes, projectVisualsForExport } from '../../services/visual-pack/export-visuals';
 import { coreSceneCatalog, readArrangedSong, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
@@ -1316,7 +1316,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             let canonicalTempDir: string | null = null;
             try {
               const songTimeline = minstrelPlan?.timeline ?? packTimeline;
-              const pictures = await visualsForExport(await defaultStoryboardStore(), t.projectId, songTimeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
+              const pictures = await projectVisualsForExport(t.projectId, songTimeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
               if (minstrelPlan?.fullSceneMode) {
                 canonicalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-canonical-export-'));
                 const silentRead = await readCoreArrangement();
@@ -1786,7 +1786,7 @@ export const renderCoreSongFile = (
     say,
     signal,
     async (input) => {
-      const pictures = await visualsForExport(await defaultStoryboardStore(), t.projectId, timeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
+      const pictures = await projectVisualsForExport(t.projectId, timeline.sections.filter(({ lengthBars }) => lengthBars > 0).length);
       const { path: file } = await writeInThread('writePlayerSongFile', { ...input, bridges, visuals: pictures.visuals, sceneNames: sceneNames(t) });
     return new Uint8Array(await fs.promises.readFile(file));
   });
