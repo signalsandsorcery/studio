@@ -1,5 +1,6 @@
 /** What Publish makes of the arrangement's sections, and what it says when the music site does not take the song. The way through the page is tests/e2e-web/song-publish.spec.ts. */
-import { describe, expect, it, jest } from '@jest/globals';
+import { webcrypto } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { SongPlan } from '../browserSongMix';
 import { refusalWords } from '../../../shared/sasplay/song-publisher';
 import { BrowserSongPublish, songPieces, transitionSong, type PublishHost } from '../browserSongPublish';
@@ -98,6 +99,33 @@ describe('what the musician is told', () => {
     expect(await page.takeDown(kept.id)).toMatchObject({ ok: false });
     expect(await page.context()).toMatchObject({ data: { songs: [kept] } });
   });
+});
+
+describe('the song file', () => {
+  // The test page has no checksums of its own.
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  beforeAll(() => { Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true }); });
+  afterAll(() => { if (own) Object.defineProperty(globalThis, 'crypto', own); });
+
+  const song = (markers: object[], seconds: number, render: unknown) => {
+    const planned = () => ({ ...plan(markers, seconds), project: { projectId: 'p', scenes: { a: { name: 'Verse', levelDb: 0 }, b: { name: 'Drop', levelDb: 0 } } }, layers: [] }) as unknown as SongPlan;
+    const made = new BrowserSongPublish({ read: async () => { throw Error('not asked'); }, signedIn: async () => true, request: async () => new Response(), origin: () => '' },
+      render as never, planned as never, { index: async () => null } as never);
+    return made.makeSongBytes({ project: { projectId: 'p', scenes: {} }, bpm: 120 } as never, { scenes: [], tracks: [] } as never, () => undefined, new AbortController().signal);
+  };
+
+  it('a song that the player cannot carry is refused before it is mixed', async () => {
+    const render = jest.fn();
+    await expect(song([marker('a', 'Verse', 0)], 15 * 120 + 60, render)).rejects.toThrow('too long to publish');
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('tells how many scenes the file has, not how many sections the arrangement has', async () => {
+    const sound = (frames: number) => Float32Array.from({ length: frames }, (_, i) => 0.2 * Math.sin(i / 20));
+    const render = async ({ frames }: SongPlan) => ({ audio: { getChannelData: () => sound(frames) }, from: 0, frames });
+    // Two sections are cut into three scenes, the fewest that a player takes.
+    expect(await song([marker('a', 'Verse', 0), marker('b', 'Drop', 2)], 2, render)).toMatchObject({ scenes: 3, large: false, transitions: 0 });
+  }, 30_000);
 });
 
 describe('how loud the scenes are for the player', () => {

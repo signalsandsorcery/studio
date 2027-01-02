@@ -69,7 +69,7 @@ export type MakeSasplay = (
   plan: SongPlan,
   signal: AbortSignal,
   progress: (percent: number, message: string) => void,
-) => Promise<{ bytes: Uint8Array<ArrayBuffer>; scenes: number; frames: number; transitions: number }>;
+) => Promise<{ bytes: Uint8Array<ArrayBuffer>; scenes: number; large: boolean; frames: number; transitions: number }>;
 
 export interface SongSound {
   audio: AudioBuffer;
@@ -374,7 +374,7 @@ export async function makeExport(
       parts.push(zip.add(`${name}/${path}`, song.bytes.length, sum), new Blob([song.bytes]));
     }
     files.push({ kind: 'sasplay', label: 'Playable song', path, bitDepth: 16, sampleRate: RATE, peakDbfs: null });
-    sasplayInfo = { path, bytes: song.bytes.byteLength, scenes: song.scenes, frames: song.frames, large: false, transitions: song.transitions };
+    sasplayInfo = { path, bytes: song.bytes.byteLength, scenes: song.scenes, frames: song.frames, large: song.large, transitions: song.transitions };
     if (!needWav) frames = song.frames;
   }
 

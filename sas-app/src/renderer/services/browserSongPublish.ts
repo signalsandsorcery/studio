@@ -7,7 +7,7 @@
  */
 import { silentTracks, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
 import { makeMaster } from '../../shared/audio/master';
-import { pieceName, writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
+import { fitPieces, pieceName, writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
 import { SongPublisher } from '../../shared/sasplay/song-publisher';
 import { hasDrums, isSinging, singingOf, type TransitionScene } from '../../shared/sasplay/scene-pairs';
 import { songCuts, TransitionBook, type TransitionSong, type TransitionStore } from '../../shared/sasplay/transition-book';
@@ -61,7 +61,7 @@ const storageKey = (projectId: string): string => browserStorageKey(`sas-publish
 
 type Sound = [Int16Array, Int16Array];
 
-interface SongFile { bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; scenes: number; frames: number; transitions: number }
+interface SongFile { bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; scenes: number; large: boolean; frames: number; transitions: number }
 
 const named = ({ pluginId, role, name }: SongPlan['layers'][number]['track']): { panelId: string; role?: string | null; name: string } => ({ panelId: pluginId, role, name });
 /** These scenes without the tracks that sing. As with one panel alone, what the others duck to stays. */
@@ -263,13 +263,16 @@ export class BrowserSongPublish extends SongPublisher {
   private async write(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<SongFile> {
     const song = transitionSong(plan, catalog);
     const { bridges, inSong, changed } = await this.transitions.bridges(song);
+    // As on Desktop: what the player cannot carry is refused before minutes of mixing.
+    fitPieces(songPieces(plan, plan.frames), bridges);
     const channels = await this.sound(plan, catalog, songCuts(song.sections, inSong), progress, signal);
-    const { bytes } = await writePlayerSong({ channels, pieces: songPieces(plan, channels[0].length), frames: plan.frames, bpm: plan.bpm, bridges }, this.pace(progress, signal, 75, 95, 'Writing the song'));
+    const { bytes, scenes, large } = await writePlayerSong({ channels, pieces: songPieces(plan, channels[0].length), frames: plan.frames, bpm: plan.bpm, bridges }, this.pace(progress, signal, 75, 95, 'Writing the song'));
     signal.throwIfAborted();
     return {
       bytes,
       changed,
-      scenes: song.sections.length,
+      scenes,
+      large,
       frames: channels[0].length,
       transitions: [...bridges.values()].flat().length,
       seconds: (plan.frames + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0)) / RATE,
