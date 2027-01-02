@@ -329,6 +329,13 @@ function isLocalOnlyProject(id: string): boolean {
   return rec?.origin === 'local';
 }
 
+/** Marks a song that was open when the page started, and whose data was gone: what is stored since is a stand-in for the account's song. */
+const standInKey = (id: string): string => browserStorageKey('sas-browser-stand-in') + '::' + id;
+
+/** A song of the account whose own data this browser does not have. Only the account can open it: from here it would be an empty one. */
+const onlyInAccount = (id: string): boolean =>
+  !isLocalOnlyProject(id) && (localStorage.getItem(projectStateKey(id)) === null || localStorage.getItem(standInKey(id)) !== null);
+
 function recordRemoteGeneration(id: string, gen: unknown): void {
   if (typeof gen === 'number' && Number.isInteger(gen) && gen >= 1) {
     remoteProjectGenerations.set(id, gen);
@@ -1595,6 +1602,9 @@ function createBrowserElectronAPI() {
   audioEngine.onStoppedItself(() => sceneQueue.onStop());
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = currentId();
+  if (readLocalProjects().some(({ id }) => id === initialPid) && onlyInAccount(initialPid)) {
+    try { localStorage.setItem(standInKey(initialPid), '1'); } catch { /* full: then the empty song is not stored either */ }
+  }
   const initialSeeded = ensureDefaultBrowserScene(initialPid, DEFAULT_ENGINE_BPM, true);
   audioEngine.setTempo(initialSeeded.project.tempo);
   syncActiveSceneChords({
@@ -2562,6 +2572,39 @@ function createBrowserElectronAPI() {
   // scene only after both the project and its track data have been adopted.
   let bindingRequest = 0;
   const superseded = { success: false, error: 'Another song was opened in the meantime, so this was not done.' };
+  let accountTurn: Promise<unknown> = Promise.resolve();
+  /**
+   * Stores the open song in the account. A commit replaces the whole song there, so it always carries all of it, tracks too.
+   * One after another: two at once would name the same generation, and the second would be refused. Null: it was not stored.
+   */
+  const storeInAccount = (id: string, summary: string, bpm?: number): Promise<number | null> => {
+    const mine = accountTurn.then(async () => {
+      if (id !== currentId()) return null;
+      if (onlyInAccount(id)) {
+        warnMusician('Not saved to your account', 'The data of this song was missing in this browser, so your account keeps the song as it was. Open it again from the list of songs to get it back.');
+        return null;
+      }
+      let expected = getLastSyncedGeneration(id);
+      if (!expected) {
+        const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
+        recordRemoteGeneration(id, detail?.meta?.current_generation);
+        expected = getLastSyncedGeneration(id);
+      }
+      const authHeader = await getAuthHeader();
+      if (!expected || id !== currentId()) return null;
+      const snap = plugins.snapshot();
+      const body = buildRemoteCommitBody(id, expected, summary, bpm, snap);
+      const { uploaded } = await uploadProjectBlobsToCloud({ projectId: id, tracks: snap.tracks, authHeader });
+      if (uploaded.length > 0) (body.mixer_graph as Record<string, unknown>).audio_blobs = uploaded;
+      const { generation } = await studioFetch<{ generation?: number }>(`/v1/studio/projects/${encodeURIComponent(id)}/commit`, {
+        method: 'POST', body: JSON.stringify(body),
+      });
+      recordRemoteGeneration(id, generation);
+      return generation ?? expected + 1;
+    });
+    accountTurn = mine.catch(() => undefined);
+    return mine;
+  };
   const changedDocument = (id: string): void => {
     session.adopt(id);
     undoStack.length = redoStack.length = 0;
@@ -3066,7 +3109,7 @@ function createBrowserElectronAPI() {
         try { session.assertCurrent(); } catch (error) { return refuse(error); }
         // Picking the active song again must not replace its current working
         // copy with an older checkpoint or discard the user's edit history.
-        if (id === currentId()) {
+        if (id === currentId() && !onlyInAccount(id)) {
           const current = readLocalProjects().find(project => project.id === id);
           if (current) return { success: true, kind: 'core', projectId: id, projectName: current.name };
         }
@@ -3075,7 +3118,7 @@ function createBrowserElectronAPI() {
             const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
             const remoteGen = detail?.meta?.current_generation;
             const prevSyncedGen = getLastSyncedGeneration(id);
-            const hasLocalState = localStorage.getItem(projectStateKey(id)) !== null;
+            const hasLocalState = !onlyInAccount(id);
             const isRemoteNewer =
               typeof remoteGen === 'number' &&
               (prevSyncedGen === undefined || remoteGen > prevSyncedGen);
@@ -3119,6 +3162,7 @@ function createBrowserElectronAPI() {
                 hydrateFromRemote,
               ),
             );
+            if (adopted.success) localStorage.removeItem(standInKey(id));
             if (adopted.success && remoteGen) recordRemoteGeneration(id, remoteGen);
             return adopted;
           } catch (err) {
@@ -3133,6 +3177,9 @@ function createBrowserElectronAPI() {
         }
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
+        if (onlyInAccount(id)) {
+          return { success: false, error: 'This song is in your account, and its data is not in this browser. Your account could not be reached: check your connection and that you are signed in, then try again.' };
+        }
         return commit(() => adoptProject(normalizeProjectRecord(found), request));
       }),
       openProjectFile: async () => {
@@ -3194,33 +3241,7 @@ function createBrowserElectronAPI() {
         const hdr = await getAuthHeader();
         if (hdr.Authorization && !isLocalOnlyProject(activeId)) {
           try {
-            let expectedGen = getLastSyncedGeneration(activeId);
-            if (!expectedGen) {
-              const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(activeId)}`);
-              recordRemoteGeneration(activeId, detail?.meta?.current_generation);
-              expectedGen = getLastSyncedGeneration(activeId);
-            }
-            if (expectedGen) {
-              const snap = plugins.snapshot();
-              const blobSync = await uploadProjectBlobsToCloud({
-                projectId: activeId,
-                tracks: snap.tracks,
-                authHeader: hdr,
-              });
-              const committed = await studioFetch<{ generation?: number }>(
-                `/v1/studio/projects/${encodeURIComponent(activeId)}/commit`,
-                {
-                  method: 'POST',
-                  body: JSON.stringify(
-                    buildRemoteCommitBody(activeId, expectedGen, 'Save project', undefined, snap, blobSync.uploaded),
-                  ),
-                },
-              );
-              if (typeof committed?.generation === 'number') {
-                recordRemoteGeneration(activeId, committed.generation);
-              }
-              return { ...localResult, filePath: 'Cloud' };
-            }
+            if (await storeInAccount(activeId, 'Save project') !== null) return { ...localResult, filePath: 'Cloud' };
           } catch (err) {
             if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
               const rehomed = await rehomeCloudProjectForCurrentUser(activeId, hdr);
@@ -3464,7 +3485,8 @@ function createBrowserElectronAPI() {
           if (!projects.some(p => p.id === projectId)) return { success: false, error: 'Project not found' };
           const remaining = projects.filter(p => p.id !== projectId);
           const active = currentId() === projectId;
-          const nextId = remaining[0]?.id ?? 'browser-default';
+          const next = remaining.find(({ id }) => !onlyInAccount(id));
+          const nextId = next?.id ?? 'browser-default';
           ++bindingRequest;
           const removed = plugins.transition(
             [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
@@ -3473,10 +3495,11 @@ function createBrowserElectronAPI() {
               if (!saved.ok) return { success: false, error: saved.error };
               localStorage.removeItem(pluginSnapshotKey(projectId));
               localStorage.removeItem(leftUnreadKey(projectId));
+              localStorage.removeItem(standInKey(projectId));
               forgetRemoteGeneration(projectId);
               // The open song keeps its scenes until another one is open: a page that dies here finds it whole.
               if (active) {
-                const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
+                const pointer = writeActiveProjectId(next?.id ?? null);
                 if (!pointer.ok) return { success: false, error: pointer.error };
                 const opened = plugins.openSnapshot(nextId);
                 if (!opened.success) return opened;
@@ -3532,19 +3555,8 @@ function createBrowserElectronAPI() {
         if (!hdr.Authorization || isLocalOnlyProject(pid) || !expectedGen) {
           return { success: true, localOnly: true, bpm };
         }
-        return studioFetch<{ generation?: number; detail?: StudioProjectDetail }>(
-          `/v1/studio/projects/${encodeURIComponent(pid)}/commit`,
-          {
-            method: 'POST',
-            body: JSON.stringify(buildRemoteCommitBody(pid, expectedGen, `Set tempo to ${bpm} BPM`, bpm)),
-          },
-        )
-          .then((res) => {
-            if (typeof res?.generation === 'number') {
-              recordRemoteGeneration(pid, res.generation);
-            }
-            return { success: true, bpm, generation: res?.generation };
-          })
+        return storeInAccount(pid, `Set tempo to ${bpm} BPM`, bpm)
+          .then((generation) => (generation === null ? { success: true, localOnly: true, bpm } : { success: true, bpm, generation }))
           .catch((err) => {
             console.warn('[studio-shim] commit tempo failed, keeping local state', {
               projectId: pid,

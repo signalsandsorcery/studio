@@ -256,6 +256,8 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
     expect(body.mixer_graph).toEqual({
       master: { eq_cutoff_hz: 20000, delay_mix: 0, gain: 1 },
       tracks: [],
+      // A commit replaces the whole song: without its tracks the account would lose them.
+      plugin_snapshot: { kv: {}, tracks: [expect.objectContaining({ name: 'Audit Kick' })] },
     });
   });
 
