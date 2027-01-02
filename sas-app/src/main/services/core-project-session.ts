@@ -30,12 +30,11 @@
  */
 
 import { SAVE_AS_PROGRESS } from './save-as-copy';
-import { cutText } from '../../shared/cut-text';
 import { copyMadeOfOpenSong, lostFilesMessage, lostFilesOf, type LostFile } from './lost-files';
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
 import { isDriveGoneText, mayBeDriveGoneText } from '../../shared/drive-gone';
 import { isFolderClosedText } from '../../shared/folder-closed';
-import { withoutDeviceName } from '../../shared/path-name';
+import { fileBase } from '../../shared/path-name';
 import { SYSTEM_WORDS } from '../../shared/system-words';
 import { randomUUID } from 'crypto';
 import { newProjectScene } from './core-default-scene';
@@ -2136,11 +2135,7 @@ async function openAdmitted(d: CoreProjectSessionDeps, ref: Extract<ProjectRef, 
 }
 
 /** A file-system-safe project folder name. */
-export function sanitizeProjectName(name: string): string {
-  const visible = Array.from(name, (ch) => (ch.charCodeAt(0) < 0x20 ? ' ' : ch)).join('');
-  const cleaned = visible.replace(/[/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
-  return cleaned.length > 0 ? withoutDeviceName(cutText(cleaned, 120)) : 'Untitled';
-}
+export const sanitizeProjectName = (name: string): string => fileBase(name);
 
 /** `<folder>/<name>.sasproject`, or `<name> 2.sasproject` … when taken. */
 export function uniquePackagePath(folder: string, name: string): string {

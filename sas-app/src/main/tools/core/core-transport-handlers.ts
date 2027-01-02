@@ -18,6 +18,7 @@
  * `arrangement_start` renders its stems).
  */
 
+import { cutForFile } from '../../../shared/path-name';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -768,10 +769,16 @@ export function makeExportFileNamer(
     used.add(base.toLowerCase());
     return path.join(folder, `${base}.wav`);
   };
-  const mixPath = withMix ? take(safeName(`${name} Mix`)) : null;
+  // A long name gives way to what tells the files apart: cut off, every next number would make the same name again.
+  const named = (label: string, n: number): string => {
+    const count = n > 1 ? ` ${n}` : '';
+    const whole = `${name} ${label}${count}`;
+    return cutForFile(whole, 80) === whole ? safeName(whole) : cutForFile(safeName(name), 80, ` ${safeName(cutForFile(label, 40))}${count}`);
+  };
+  const mixPath = withMix ? take(named('Mix', 1)) : null;
   const fileOf = (label: string): string => {
-    let base = safeName(`${name} ${label}`);
-    for (let n = 2; used.has(base.toLowerCase()); n++) base = safeName(`${name} ${label} ${n}`);
+    let base = named(label, 1);
+    for (let n = 2; used.has(base.toLowerCase()); n++) base = named(label, n);
     return take(base);
   };
   return { mixPath, fileOf };

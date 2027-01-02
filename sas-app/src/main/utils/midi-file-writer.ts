@@ -6,7 +6,7 @@
  * tracks into a ZIP for handoff to other DAWs.
  */
 
-import { withoutDeviceName } from '../../shared/path-name';
+import { fileBase } from '../../shared/path-name';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
 
 export interface MidiNoteInput {
@@ -115,14 +115,7 @@ export function encodeTrackToSMF(input: TrackMidiExportInput): Uint8Array {
  * a fallback for empty/all-stripped inputs.
  */
 export function sanitizeFilename(name: string): string {
-  const cleaned = name
-    // eslint-disable-next-line no-control-regex
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
-    .replace(/\s+/g, '_')
-    .replace(/^\.+/, '')
-    .substring(0, 200)
-    .trim();
-  return withoutDeviceName(cleaned || 'track');
+  return fileBase(name, { fallback: 'track', units: 200, with: '' }).replace(/ /g, '_');
 }
 
 /**

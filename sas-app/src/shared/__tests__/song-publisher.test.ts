@@ -217,6 +217,16 @@ describe('size and duration limits', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it('a title that the music site never takes is said before the song is mixed', async () => {
+    const make = jest.fn(async () => ({ bytes: new Uint8Array(3), seconds: 60, changed: false }));
+    const { publisher, request } = publisherFor(60, make);
+    const publish = (title: string) => publisher.publish({ title }, () => undefined, new AbortController().signal);
+    expect(await publish('I <3 you')).toMatchObject({ ok: false, errorCode: 'invalid_song_metadata', error: expect.stringMatching(/“<” or “>”/) });
+    expect(make).not.toHaveBeenCalled();
+    expect(await publish('One\u0000\nTwo')).toMatchObject({ ok: true, data: { song: { title: 'One Two' } } });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('accepts a song between 16 MB and 64 MB and under 30 minutes', async () => {
     const fakeBytes = { length: 20 * 1024 ** 2 } as Uint8Array<ArrayBuffer>;
     const { publisher, request } = publisherFor(180, async () => ({ bytes: fakeBytes, seconds: 180, changed: false }));

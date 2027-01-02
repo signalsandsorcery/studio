@@ -13,7 +13,7 @@
  * Engine render jobs (renderStart) take one bit depth for all their outputs,
  * so 24-bit stems ride a second job; the Mix is always 32f (J1).
  */
-import { cutText } from '../../../shared/cut-text';
+import { fileBase } from '../../../shared/path-name';
 import * as path from 'path';
 import type { SceneCatalog } from '@signalsandsorcery/arranger-contract';
 
@@ -148,11 +148,7 @@ export interface ExportLabels {
 }
 
 /** A file-system-safe name component. */
-export function safeName(name: string): string {
-  // eslint-disable-next-line no-control-regex
-  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return cutText(cleaned || 'Arrangement', 80);
-}
+export const safeName = (name: string): string => fileBase(name, { fallback: 'Arrangement', units: 80 });
 
 /** "2026-09-29 1432" (local time) — a folder suffix that sorts. */
 export function stamp(date: Date): string {

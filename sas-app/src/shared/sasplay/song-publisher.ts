@@ -33,6 +33,7 @@ const WORDS = {
   refused: 'The music site did not accept the song, so it was not published. Please report this.',
   refusedFor: 'The music site did not accept the song, so it was not published.',
   title: 'The music site does not take this title. Choose another one.',
+  titleSigns: 'The music site takes no title with “<” or “>”. Change the title, then publish again.',
   unclear: 'The music site gave an answer that Lab does not know. Look at your songs on the site before you publish again.',
   aroundChanged: 'The music around a transition has changed since it was made. Listen to it in the published song.',
   notAsked: 'The music site could not be asked about this song just now.',
@@ -196,8 +197,9 @@ export class SongPublisher implements SongPublishing {
       // Before minutes of mixing, and once more before it is sent.
       if (!this.host.online()) return fail(WORDS.offline, 'OFFLINE');
       if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
-      const short = (title: string): string => [...title.trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
+      const short = (title: string): string => [...title.replace(/\p{Cc}+/gu, ' ').trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
       const title = request.title === undefined ? undefined : short(request.title);
+      if (/[<>]/.test(title ?? short(read.data.name))) return fail(WORDS.titleSigns, 'invalid_song_metadata');
       const { seconds: plannedSeconds } = await read.data.length();
       if (plannedSeconds > MOST_SONG_SECONDS) return fail(WORDS.tooLong(plannedSeconds), 'TOO_LONG');
       const { bytes, seconds, changed, sceneGlyphs } = await read.data.make(progress, signal);

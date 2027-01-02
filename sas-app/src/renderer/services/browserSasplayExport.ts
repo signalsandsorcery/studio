@@ -1,6 +1,7 @@
 // Pure-TS .sasplay ZIP exporter for S-1109 Phase 3 (zero external npm dependencies).
 // Emits a valid uncompressed (STORE, method 0) ZIP containing manifest.json + project.json.
 
+import { cutForFile } from '../../shared/path-name';
 import { crc32 } from '../../shared/utils/crc32';
 import { StoreZip } from '../../shared/utils/store-zip';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
@@ -51,11 +52,12 @@ const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 export function sanitizeSasplayFileName(projectName?: string): string {
   const cleaned = (projectName || '')
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-  if (!cleaned) return 'studio-project.sasplay';
-  const safe = WINDOWS_RESERVED_NAME.test(cleaned) ? `${cleaned}-project` : cleaned;
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  const fitted = cutForFile(cleaned, 48);
+  if (!fitted) return 'studio-project.sasplay';
+  const safe = WINDOWS_RESERVED_NAME.test(fitted) ? `${fitted}-project` : fitted;
   return `${safe}.sasplay`;
 }
 
