@@ -85,7 +85,7 @@ function createTrackingCtx() {
 describe('browserMasterFx & browserMasterFxAudio hardening', () => {
   it('falls back to neutral defaults on NaN/Infinity and clamps out-of-range params', () => {
     const { ctx, biquads, comps } = createTrackingCtx();
-    const groups = [
+    const effects: { id: string; enabled: boolean; params: Record<string, number> }[] = [
       {
         id: 'web-eq-3band',
         enabled: true,
@@ -118,7 +118,8 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
           releaseMs: NaN,
         },
       },
-    ].map((one) => buildFxGroup(ctx, one));
+    ];
+    const groups = effects.map((one) => buildFxGroup(ctx, one));
 
     expect(groups.map((group) => group?.nodes.length)).toEqual([3, 1, 1]);
 
