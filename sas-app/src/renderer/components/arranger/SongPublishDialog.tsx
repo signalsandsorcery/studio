@@ -184,7 +184,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             onClick={onClose}
             disabled={running}
             aria-label="Dismiss publish dialog"
-            className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1.5 rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
+            className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 p-1.5 inline-flex items-center justify-center rounded text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
@@ -199,11 +199,11 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             </label>
             <fieldset className="mb-3">
               <legend className={LABEL}>Who can listen</legend>
-              <label className="flex items-center gap-2 text-xs text-sas-text mb-1">
+              <label className="flex items-center gap-2 text-xs text-sas-text min-h-[36px] sm:min-h-0 sm:mb-1">
                 <input type="radio" name="publish-listed" data-testid="publish-link-only" checked={!listed} onChange={(): void => setListed(false)} />
                 Only people with the link (they sign in first)
               </label>
-              <label className="flex items-center gap-2 text-xs text-sas-text">
+              <label className="flex items-center gap-2 text-xs text-sas-text min-h-[36px] sm:min-h-0">
                 <input type="radio" name="publish-listed" data-testid="publish-listed" checked={listed} onChange={(): void => setListed(true)} />
                 Everybody: the song is shown on the music site
               </label>
@@ -238,7 +238,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
 
         {phase.kind === 'failed' && (
           <div data-testid="publish-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`} role="alert">{phase.error}</p>
+            <p className={`text-xs mb-3 break-words ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`} role="alert">{phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={BUTTON} onClick={(): void => setPhase({ kind: 'form' })}>Back</button>
               <button className={BUTTON} onClick={onClose}>Close</button>
@@ -250,11 +250,11 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
           <div data-testid="publish-done">
             <p className="text-xs text-sas-accent mb-2">{phase.again ? 'This song was published before. It keeps its link:' : 'Published. This is its link:'}</p>
             <div className="flex flex-wrap gap-2 mb-2">
-              <input ref={linkField} className={`${INPUT} flex-1 min-w-0`} data-testid="publish-link" aria-label="Link to the song" readOnly value={phase.song.link} onFocus={(e): void => e.target.select()} />
+              <input ref={linkField} className={`${INPUT} basis-full sm:basis-0 flex-1 min-w-0`} data-testid="publish-link" aria-label="Link to the song" readOnly value={phase.song.link} onFocus={(e): void => e.target.select()} />
               <button className={BUTTON} data-testid="publish-copy" onClick={(): void => void copy(phase.song.link)}>{copied ? 'Copied' : 'Copy'}</button>
-              <a className={PRIMARY} data-testid="publish-open-minstrel" href={phase.song.link} target="_blank" rel="noopener noreferrer">Open in Minstrel ↗</a>
+              <a className={`${PRIMARY} inline-flex items-center`} data-testid="publish-open-minstrel" href={phase.song.link} target="_blank" rel="noopener noreferrer">Open in Minstrel ↗</a>
             </div>
-            <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-state" role="status">{states[phase.song.id]?.words ?? ''}</p>
+            <p className="text-[11px] text-sas-muted mb-2 break-words" data-testid="publish-state" role="status">{states[phase.song.id]?.words ?? ''}</p>
             {states[phase.song.id]?.unasked && <button className={`${BUTTON} mb-2`} data-testid="publish-ask-again" onClick={(): void => void look(phase.song.id)}>Ask again</button>}
             {phase.note && <p className="text-[11px] text-sas-brass mb-2">{phase.note}</p>}
             <div className="flex justify-end">
@@ -268,7 +268,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             {switchedTo ? `You are signed in as ${switchedTo}.` : 'You are signed in with another account than before.'} Another account has published songs from this project too. Sign in with that one to see them or to take them down.
           </p>
         )}
-        {problem && <p className="text-[11px] text-sas-danger mt-2" role="alert" data-testid="publish-problem">{problem}</p>}
+        {problem && <p className="text-[11px] text-sas-danger mt-2 break-words" role="alert" data-testid="publish-problem">{problem}</p>}
 
         {!running && songsUnread && <p className="text-[11px] text-sas-brass mt-2" data-testid="publish-songs-unread">The list of the songs that you published from this project cannot be read just now. The songs are still on the site.</p>}
         {!running && songs.length > 0 && (
@@ -277,8 +277,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             <ul>
               {songs.map((song) => (
                 <li key={song.id} className="flex flex-wrap items-center gap-2 py-1 text-[11px] text-sas-text">
-                  <a className="truncate flex-1 basis-40 underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
-                  <span className="text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed === null ? 'see the site' : song.listed ? 'everybody' : 'link only'}</span>
+                  <a className="truncate flex-1 basis-full sm:basis-40 leading-[36px] sm:leading-normal underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
+                  <span className="basis-full sm:basis-auto text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed === null ? 'see the site' : song.listed ? 'everybody' : 'link only'}</span>
                   {asking === song.id ? (
                     <>
                       <span>The link stops working.</span>
