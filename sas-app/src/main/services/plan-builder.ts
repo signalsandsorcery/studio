@@ -15,7 +15,7 @@
  * the caller doesn't specify one.
  */
 
-import { cutText } from '../../shared/cut-text';
+import { sceneNameFrom } from '../../shared/scene-name';
 import { randomUUID } from 'crypto';
 import type {
   Plan,
@@ -378,8 +378,7 @@ function newPlanId(type: PlanType): string {
 
 function defaultSceneName(vibe?: string): string {
   if (!vibe) return 'New Scene';
-  // Two-word title-case derived from the first ~20 chars of vibe.
-  const cleaned = cutText(vibe.trim(), 24);
+  const cleaned = sceneNameFrom(vibe);
   return cleaned.length === 0 ? 'New Scene' : capitalizeWords(cleaned);
 }
 

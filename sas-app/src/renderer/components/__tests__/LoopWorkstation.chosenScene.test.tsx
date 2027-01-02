@@ -201,7 +201,7 @@ describe('a described scene takes its first name from the description', () => {
     expect(saved).toHaveBeenCalledWith(project.scenes[0].id, words, expect.any(String));
   }
 
-  it.each([['dark and slow dub', 'dark and'], ['rainy   night', 'rainy'], ['dub', 'dub']])('%s: %s', async (words, name) => {
+  it.each([['dark and slow dub for a long rainy night', 'dark and slow dub'], ['rainy   night', 'rainy night'], ['dub', 'dub']])('%s: %s', async (words, name) => {
     project.scenes[0].displayName = undefined;
     await describeScene(words);
     expect(named.mock.calls.map(call => call.slice(0, 2))).toEqual([[project.scenes[0].id, name]]);
