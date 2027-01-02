@@ -49,7 +49,7 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
-import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, type CanonicalMinstrelTimeline, type SceneGainsMap } from '../../services/arranger/canonical-full-scenes';
+import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, withBalancedGains, type CanonicalMinstrelTimeline, type SceneGainsMap } from '../../services/arranger/canonical-full-scenes';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import type { ExportAudioFacts } from '../../services/arranger/export-audio-facts';
@@ -1042,8 +1042,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label, ...(wantsEditable ? {} : { transient: true as const }) });
             }
           }
-          // A song that begins anew at a transition is put together from its scenes. Those files are the song's only.
-          if (cuts.length) {
+          // A song that begins anew at a transition, or whose scenes are made equally loud, is put together from its scenes.
+          // Those files are the song's only.
+          const fromScenes = cuts.length > 0 || minstrelPlan?.balanceScenes === true;
+          if (fromScenes) {
             for (const { sceneId, ...output } of sceneOutputs(s.data.tracks, (index) => names.fileOf(`Scene ${index + 1} alone`))) outputs.push({ ...output, sceneId, kind: 'stem', label: 'Scene' });
           }
           const isScene = new Set(outputs.flatMap((o) => (o.sceneId === undefined ? [] : [path.resolve(o.path)])));
@@ -1349,10 +1351,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                   onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
                 });
               } else {
+                const sceneFiles = outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }]));
                 song = await writeInThread('writePlayerSongFile', {
                   file: path.join(folder, `${name}.sasplay`),
                   mixWav: names.mixPath,
-                  ...(cuts.length ? { scenes: { files: outputs.flatMap((o) => (o.sceneId === undefined ? [] : [{ sceneId: o.sceneId, wav: o.path }])), cuts } satisfies SceneMixes } : {}),
+                  ...(fromScenes ? { scenes: { files: minstrelPlan?.balanceScenes ? withBalancedGains(t, songTimeline, sceneFiles) : sceneFiles, cuts } satisfies SceneMixes } : {}),
                   bridges: transitions?.bridges,
                   timeline: songTimeline,
                   sceneNames: sceneNames(t),
@@ -1598,6 +1601,8 @@ interface SongMixWish {
   tail?: boolean;
   /** When true, render each unique scene directly with all active scene layers playing (ignoring linear arrangement fades/masks). */
   fullSceneMode?: boolean;
+  /** Make the scenes of the song as it is arranged equally loud. */
+  balanceScenes?: boolean;
   /** Globally silent track IDs from the arrangement, if any. */
   silentTrackIds?: ReadonlySet<string>;
   /** Scene gain offsets from the arrangement document, if any. */
@@ -1610,7 +1615,7 @@ interface SongMixWish {
  * The song mixed for its player, and `finish` with that: its files are gone afterwards. It takes the export's place, so the two
  * never render at once, and arrangement_export_cancel stops it as well. Throws in words.
  */
-async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), around, tail = false, fullSceneMode = false, silentTrackIds, sceneGains, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
+async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung = new Set(), around, tail = false, fullSceneMode = false, balanceScenes = false, silentTrackIds, sceneGains, busy }: SongMixWish, say: SongSay, signal: AbortSignal, finish: (input: SongSoundInput) => Promise<T>): Promise<T> {
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) throw Error(busy);
   const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
   activeCoreExport = run;
@@ -1669,7 +1674,7 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
     const voices = new Map(coreSceneCatalog(t.doc.project).tracks.filter((track) => unsung.has(track.homeSceneId) && isSinging(track)).map(({ homeSceneId, id, name }) => [`${homeSceneId}|${id}`, name]));
     // A row that is muted in the Arranger is not in the mix.
     const singing = new Set(tracks.flatMap(({ trackKey, muted }) => (voices.has(trackKey) && !muted ? [trackKey] : [])));
-    const whole = !cuts.length && !unsung.size ? path.join(here, 'mix.wav') : null;
+    const whole = !cuts.length && !unsung.size && !balanceScenes ? path.join(here, 'mix.wav') : null;
     // Each scene is a file as long as the song, so those that nobody listens to are left out.
     const scenes = whole ? [] : sceneOutputs(around ? tracks.filter(({ sceneId }) => around.has(sceneId)) : tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
     if (!whole && !scenes.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
@@ -1696,8 +1701,9 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
       await cutRing(files, files, openWav(files[0]).sampleRate, end.data / Math.max(1, sampleRate), lengthSeconds);
     }
     run.phase = 'master';
+    const sceneFiles = scenes.map(({ sceneId, path: wav }) => ({ sceneId, wav }));
     return await finish({
-      file: path.join(folder, 'song'), timeline, ...(whole ? { mixWav: whole } : { scenes: { files: scenes.map(({ sceneId, path: wav }) => ({ sceneId, wav })), cuts } }),
+      file: path.join(folder, 'song'), timeline, ...(whole ? { mixWav: whole } : { scenes: { files: balanceScenes ? withBalancedGains(t, timeline, sceneFiles, around !== undefined) : sceneFiles, cuts } }),
       resample: (input, output, rate, sig) => mastering.resample(tool, input, output, rate, sig),
       master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(tool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
       signal: stop,
@@ -1718,7 +1724,7 @@ export const renderCoreSongSound = (
   signal: AbortSignal,
   unsung?: ReadonlySet<string>,
   around?: ReadonlySet<string>,
-  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
+  fullSceneOpts?: { fullSceneMode?: boolean; balanceScenes?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
 ): Promise<[Int16Array, Int16Array]> =>
   withSongMix(
     t,
@@ -1728,6 +1734,7 @@ export const renderCoreSongSound = (
       unsung,
       around,
       fullSceneMode: fullSceneOpts?.fullSceneMode,
+      balanceScenes: fullSceneOpts?.balanceScenes,
       silentTrackIds: fullSceneOpts?.silentTrackIds,
       sceneGains: fullSceneOpts?.sceneGains,
       busy: 'An export is rendering. Make the transition when it has ended.',
@@ -1745,7 +1752,7 @@ export const renderCoreSongFile = (
   bridges: SongBridges,
   say: SongSay,
   signal: AbortSignal,
-  fullSceneOpts?: { fullSceneMode?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
+  fullSceneOpts?: { fullSceneMode?: boolean; balanceScenes?: boolean; silentTrackIds?: ReadonlySet<string>; sceneGains?: SceneGainsMap },
 ): Promise<Uint8Array<ArrayBuffer>> =>
   withSongMix(
     t,
@@ -1754,6 +1761,7 @@ export const renderCoreSongFile = (
       cuts,
       tail: true,
       fullSceneMode: fullSceneOpts?.fullSceneMode,
+      balanceScenes: fullSceneOpts?.balanceScenes,
       silentTrackIds: fullSceneOpts?.silentTrackIds,
       sceneGains: fullSceneOpts?.sceneGains,
       busy: 'An export is rendering. Publish the song when it has ended.',

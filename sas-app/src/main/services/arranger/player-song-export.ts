@@ -17,9 +17,9 @@ import { buildWav } from '../../../shared/audio/loop-wav';
 /** How long the writer works before it says how far it is and hears of a stop. */
 const STRETCH_MS = 100;
 
-/** Each scene alone: files of the same length and rate that add up to the mix. */
+/** Each scene alone: files of the same length and rate that add up to the mix, each with its linear gain (1 when left out). */
 export interface SceneMixes {
-  files: { sceneId: string; wav: string }[];
+  files: { sceneId: string; wav: string; gain?: number }[];
   /** Where the song begins anew, in frames at 48 kHz: each is the start of a section. */
   cuts: number[];
 }
@@ -88,6 +88,7 @@ export async function joinScenes({ files, cuts }: SceneMixes, sections: readonly
       const sum = new Float32Array(Math.min(CHUNK_FRAMES, frames - start) * channels);
       for (const [index, reader] of readers.entries()) {
         const block = reader.read(start, CHUNK_FRAMES);
+        const gain = files[index].gain ?? 1;
         for (const [from, to] of silent[index]) block.fill(0, Math.max(0, from - start) * channels, Math.max(0, Math.min(CHUNK_FRAMES, to - start)) * channels);
         for (let i = 0; i < block.length; i += 1) {
           const v = block[i];
@@ -95,7 +96,7 @@ export async function joinScenes({ files, cuts }: SceneMixes, sections: readonly
             nonFiniteJoined += 1;
             continue;
           }
-          sum[i] += Math.max(-16, Math.min(16, v));
+          sum[i] += gain * Math.max(-16, Math.min(16, v));
         }
       }
       for (let i = 0; i < sum.length; i += 1) {
