@@ -345,6 +345,19 @@ describe('the Transitions tab', () => {
     }
   });
 
+  it('of two selected ones only the one that is made again is replaced, and the button above makes one more beside them', async () => {
+    list = { ...list, pairs: [pair('a>b'), pair('b>a', { made, chosen: ['t1', 't2'] })] };
+    await open();
+    expect(within(row('A to B')).getByTestId('transition-make').textContent).toBe('Generate');
+    expect(within(row('B to A')).getByTestId('transition-make').textContent).toBe('Generate another');
+    await click(within(row('B to A')).getAllByTestId('transition-regenerate')[1]);
+    expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown', bars: 2, instead: 't2' }]);
+    await act(async () => finish());
+    await click(within(row('B to A')).getByTestId('transition-make'));
+    expect(api.make.mock.calls.at(-1)![0][0]).not.toHaveProperty('instead');
+    await act(async () => finish());
+  });
+
   it('regenerates a specific take with its type and valid bars and hints to preview the new take', async () => {
     list = {
       ...list,
@@ -397,7 +410,8 @@ describe('the Transitions tab', () => {
     await open();
     const regenButtons = within(row('B to A')).getAllByTestId('transition-regenerate');
     await click(regenButtons[0]);
-    expect(api.make).toHaveBeenCalledWith([{ pair: 'b>a', type: 'riser', bars: 1 }]);
+    // It was selected: the new one is selected in its place.
+    expect(api.make).toHaveBeenCalledWith([{ pair: 'b>a', type: 'riser', bars: 1, instead: 't1' }]);
     expect(within(row('B to A')).getByTestId('transition-fresh-hint').textContent).toContain('Preview');
     expect(within(row('B to A')).getAllByTestId('transition-selected-badge')).toHaveLength(1);
 

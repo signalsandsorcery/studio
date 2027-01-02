@@ -225,6 +225,19 @@ describe('by command', () => {
     expect(stored()).toBeNull();
   }, 60_000);
 
+  it('one of two that are chosen is made again: the other stays, the new one takes its place, and the old one is still in the list', async () => {
+    const calls = book(disk(), service());
+    await calls.make([{ pair: 'v>d', type: 'riser', bars: 1 }]);
+    await calls.make([{ pair: 'v>d', type: 'drum-fill', bars: 1 }]);
+    const now = async () => { const list = await calls.list(); if (!list.ok) throw Error(list.error); return list.data.pairs[0]; };
+    const [one, two] = (await now()).made.map(({ id }) => id);
+    const reply = await calls.make([{ pair: 'v>d', type: 'riser', bars: 1, instead: one }]);
+    const made = reply.ok ? reply.data.made[0].option : '';
+    expect(await now()).toMatchObject({ chosen: [two, made], made: [{ id: one }, { id: two }, { id: made }] });
+    await calls.remove(two);
+    expect((await now()).chosen).toEqual([made]);
+  }, 60_000);
+
   it('a list from before there could be several is read as it was', async () => {
     const kept = disk();
     await runTransitionCall(book(kept, service()), 'generate_transition_options', { pair: 'v>d' });

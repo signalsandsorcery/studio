@@ -99,10 +99,10 @@ test.describe('Every kind of transition, in a disposable desktop profile', () =>
     await pairs.nth(1).getByTestId('transition-regenerate').click();
     await expect(pairs.nth(1).getByTestId('transition-made')).toHaveCount(2, { timeout: 60_000 });
     await expect(pairs.nth(1).getByTestId('transition-problem')).toHaveCount(0);
-    // Both are chosen now. The older one is left out by hand.
+    // The new one is chosen in the place of the older one, which stays in the list.
     const both = pairs.nth(1).getByTestId('transition-made').getByRole('checkbox');
-    for (const box of await both.all()) await expect(box).toBeChecked();
-    await both.first().uncheck();
+    await expect(both.first()).not.toBeChecked();
+    await expect(both.last()).toBeChecked();
     await expect(pairs.nth(1).getByTestId('transition-selected-badge')).toHaveCount(1);
     await pairs.nth(2).getByTestId('transition-none').click();
     await expect(page.getByTestId('transitions-count')).toContainText('3 with a transition');

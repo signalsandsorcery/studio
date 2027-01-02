@@ -764,8 +764,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   <select className={SELECT} aria-label={`Length of the transition, ${way}`} value={length} disabled={working} onChange={(e): void => wish({ bars: Number(e.target.value) })}>
                     {usable.map((one) => <option key={one} value={one}>{bars(one)}</option>)}
                   </select>
-                  <button type="button" className={working ? BUTTON_WORKING : BUTTON} data-testid="transition-make" aria-label={pair.made.length ? `Regenerate transition, ${way}` : `Make a transition, ${way}`} aria-busy={working} disabled={!list.signedIn || working || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>
-                    {working ? <><span className="inline-flex" data-testid="transition-spinner"><ArcaneSpinner size="xs" /></span>Generating…</> : pair.made.length ? 'Regenerate' : 'Generate'}
+                  <button type="button" className={working ? BUTTON_WORKING : BUTTON} data-testid="transition-make" aria-label={pair.made.length ? `Make another transition, ${way}` : `Make a transition, ${way}`} aria-busy={working} disabled={!list.signedIn || working || left === 0} onClick={(): void => void make([{ pair: pair.id, type, bars: length }])}>
+                    {working ? <><span className="inline-flex" data-testid="transition-spinner"><ArcaneSpinner size="xs" /></span>Generating…</> : pair.made.length ? 'Generate another' : 'Generate'}
                   </button>
                   {working && making.size > 1 && <button type="button" className={BUTTON} data-testid="transition-stop" aria-label={`Stop the transition, ${way}`} onClick={(): void => void transitions.stop(pair.id)}>Stop</button>}
                 </>
@@ -848,8 +848,9 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                     className={BUTTON}
                     data-testid="transition-regenerate"
                     aria-label={`Regenerate: ${name}, ${way}`}
+                    title={isSelected ? 'Makes it again. The new one takes its place in the song, and this one stays in the list.' : 'Makes another one like it, and selects it'}
                     disabled={regenDisabled}
-                    onClick={(): void => void make([{ pair: pair.id, type: made.type, ...(regenBars !== undefined ? { bars: regenBars } : {}) }])}
+                    onClick={(): void => void make([{ pair: pair.id, type: made.type, ...(regenBars !== undefined ? { bars: regenBars } : {}), ...(isSelected ? { instead: made.id } : {}) }])}
                   >
                     ↻ Regenerate
                   </button>
