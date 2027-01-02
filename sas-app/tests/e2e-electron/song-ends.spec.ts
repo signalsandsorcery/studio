@@ -85,6 +85,20 @@ test.describe('The beginning and the end of a song, in a disposable desktop prof
     expect(song.frames['exit C'], 'four bars of an outro').toBeGreaterThanOrEqual(4 * BAR);
     for (const other of ['entrance B', 'entrance C', 'exit A', 'exit B']) expect(song.frames[other], `${other} is a fade still`).toBeLessThan(BAR);
     await expect(page.getByTestId('transition-problem')).toHaveCount(0);
+
+    // A second transition for one way, shorter: both are chosen and both are in the song, one beside the other.
+    const way = page.locator('[data-testid="transition-pair"][data-way="A to B"]');
+    await way.getByLabel(/^Length of the transition/).selectOption('1');
+    await way.getByTestId('transition-make').click();
+    await expect(way.getByTestId('transition-made'), service.refused.join('; ')).toHaveCount(2, { timeout: 60_000 });
+    await expect(way.getByTestId('transition-several')).toContainText('2 selected');
+    const several = await exported(page, info.outputDir, 'Several');
+    expect(several.frames, 'the beginning and the end are as they were').toEqual(song.frames);
+    const { manifest } = readSong(readFileSync(several.path));
+    const ways = (manifest as unknown as { edits: { treatments: { from: { sceneId?: string }; to: { sceneId?: string }; overlapAsset: string; alternateOverlapAssets?: string[] }[] } }).edits.treatments
+      .filter(({ from, to, overlapAsset }) => from.sceneId && to.sceneId && manifest.assets[overlapAsset]!.frames >= BAR);
+    expect(ways.map(({ overlapAsset, alternateOverlapAssets = [] }) => [overlapAsset, ...alternateOverlapAssets].map(asset => Math.round(manifest.assets[asset]!.frames / BAR))).sort((a, b) => b.length - a.length))
+      .toEqual([[4, 1], [4]]);
     await service.close();
 
     if (!PLAYER) {

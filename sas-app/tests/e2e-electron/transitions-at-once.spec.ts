@@ -29,6 +29,8 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
     const waiting = (count: number): Promise<void> => expect.poll(() => turns.waiting.length, { message: 'are with the service', timeout: 60_000 }).toBe(count);
     const sending = ['arrangement-publish', 'arrangement-export'].map((id) => page.getByTestId(id));
     await expect(rows).toHaveCount(6, { timeout: 20_000 });
+    const sounds = (at: number): Promise<number> => rows.nth(at).locator('audio').first().evaluate((one: HTMLAudioElement) => one.paused ? -1 : one.currentTime);
+    const listen = (at: number) => rows.nth(at).getByTestId('transition-listen').first();
 
     // One is pressed: the spinner is on its row, and only there.
     await make(0).click();
@@ -49,8 +51,17 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
     await expect(made).toHaveCount(1, { timeout: 60_000 });
     await expect(spinners).toHaveCount(1);
     for (const button of sending) await expect(button, 'one is still being made').toBeDisabled();
+    // The first is listened to while the second is being made, and plays on when that one is there.
+    await listen(0).click();
+    await expect.poll(() => sounds(0), 'the finished one is heard meanwhile').toBeGreaterThan(0.3);
+    await expect(spinners, 'and the other one is still being made').toHaveCount(1);
     turns.answer();
     await expect(made).toHaveCount(2, { timeout: 60_000 });
+    const then = await sounds(0);
+    expect(then, 'it was not stopped by the answer').toBeGreaterThan(0);
+    await expect.poll(() => sounds(0)).toBeGreaterThan(then);
+    await listen(0).click();
+    await expect.poll(() => sounds(0), 'Stop').toBe(-1);
     await expect(spinners).toHaveCount(0);
     for (const button of sending) await expect(button).toBeEnabled();
 
@@ -67,11 +78,21 @@ test.describe('Several transitions at the same time, in a disposable desktop pro
     await page.getByTestId('transitions-make-yes').click();
     await expect(spinners).toHaveCount(6);
     await waiting(4);
+    // Also a row that is making another one itself.
+    await listen(1).click();
+    await expect.poll(() => sounds(1), 'heard while all six are being made').toBeGreaterThan(0.3);
+    await listen(0).click();
+    await expect.poll(() => sounds(0), 'another one instead').toBeGreaterThan(0.3);
+    expect(await sounds(1), 'one at a time').toBe(-1);
+    await expect(spinners).toHaveCount(6);
     await page.screenshot({ path: info.outputPath('all-at-once.png') });
     // The fifth goes as soon as one has its answer.
     turns.answer();
     await expect(spinners).toHaveCount(5, { timeout: 60_000 });
     await waiting(4);
+    expect(await sounds(0), 'the answer stopped nothing').toBeGreaterThan(0.3);
+    await listen(0).click();
+    await expect.poll(() => sounds(0)).toBe(-1);
     turns.letGo();
     await expect(made).toHaveCount(8, { timeout: 90_000 });
     await expect(spinners).toHaveCount(0);

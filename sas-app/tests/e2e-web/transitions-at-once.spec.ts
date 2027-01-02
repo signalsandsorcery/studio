@@ -70,6 +70,8 @@ async function severalAtOnce(page: Page, url: string, shot: (name: string) => st
   const press = (id: string, at?: number): Promise<void> => { const one = at === undefined ? page.getByTestId(id) : page.getByTestId('transition-pair').nth(at).getByTestId(id); return viewport ? one.tap() : one.click(); };
   const row = (at: number) => page.getByTestId('transition-pair').nth(at);
   const spinners = page.getByTestId('transition-spinner');
+  const sounds = (at: number): Promise<number> => row(at).locator('audio').first().evaluate((one: HTMLAudioElement) => one.paused ? -1 : one.currentTime);
+  const listen = (at: number): Promise<void> => { const one = row(at).getByTestId('transition-listen').first(); return viewport ? one.tap() : one.click(); };
 
   // One is pressed: the spinner is on its row, and only there.
   await press('transition-make', 0);
@@ -91,8 +93,17 @@ async function severalAtOnce(page: Page, url: string, shot: (name: string) => st
   await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
   await expect(spinners).toHaveCount(1);
   await expect(page.getByTestId('arrangement-publish'), 'one is still being made').toBeDisabled();
+  // The first is listened to while the second is being made, and plays on when that one is there.
+  await listen(0);
+  await expect.poll(() => sounds(0), 'the finished one is heard meanwhile').toBeGreaterThan(0.3);
+  await expect(spinners, 'and the other one is still being made').toHaveCount(1);
   service.answer();
   await expect(page.getByTestId('transition-made')).toHaveCount(2, { timeout: 60_000 });
+  const then = await sounds(0);
+  expect(then, 'it was not stopped by the answer').toBeGreaterThan(0);
+  await expect.poll(() => sounds(0)).toBeGreaterThan(then);
+  await listen(0);
+  await expect.poll(() => sounds(0), 'Stop').toBe(-1);
   await expect(spinners).toHaveCount(0);
   await expect(page.getByTestId('arrangement-publish')).toBeEnabled();
 
@@ -107,10 +118,19 @@ async function severalAtOnce(page: Page, url: string, shot: (name: string) => st
   await press('transitions-make-yes');
   await expect(spinners).toHaveCount(6);
   await expect.poll(() => service.waiting.length, { timeout: 60_000 }).toBe(4);
+  // Also a row that is making another one itself.
+  await listen(1);
+  await expect.poll(() => sounds(1), 'heard while all six are being made').toBeGreaterThan(0.3);
+  await listen(0);
+  await expect.poll(() => sounds(0), 'another one instead').toBeGreaterThan(0.3);
+  expect(await sounds(1), 'one at a time').toBe(-1);
+  await expect(spinners).toHaveCount(6);
   await page.screenshot({ path: shot('all-at-once.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'nothing stands out at the side').toBeLessThanOrEqual(0);
   const tab = page.getByTestId('transitions-tab');
   expect(await tab.evaluate((one) => one.scrollWidth - one.clientWidth), 'nor inside the tab').toBeLessThanOrEqual(0);
+  await listen(0);
+  await expect.poll(() => sounds(0)).toBe(-1);
   service.letGo();
   await expect(page.getByTestId('transition-made')).toHaveCount(8, { timeout: 90_000 });
   await expect(spinners).toHaveCount(0);

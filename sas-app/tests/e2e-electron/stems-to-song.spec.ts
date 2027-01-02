@@ -101,7 +101,7 @@ test.describe('A song from stems, in a disposable desktop profile', () => {
     }
 
     const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name: 'Night Drive', outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
-    expect(sasplay.transitions).toBe(6);
+    expect(sasplay.transitions, 'two of the six ways have two, and both are chosen').toBe(8);
     const song = readSong(readFileSync(sasplay.path));
     expect(spoiled(song)).toEqual([]);
     for (const scene of Object.values(song.manifest.song.scenes)) {
