@@ -175,6 +175,42 @@ describe('the Transitions tab', () => {
     await act(async () => finish());
   });
 
+  it('when several broke off, it keeps those that were made, names the others, and makes only them, as they were wished', async () => {
+    const take = (id: string) => ({ id, type: 'riser' as const, bars: 1 });
+    const gets = (way: string, id: string): void => { list = { ...list, pairs: list.pairs.map((one) => (one.id === way ? { ...one, made: [...one.made, take(id)] } : one)) }; };
+    // Each has an older one, so none of them is "missing".
+    list = { ...list, pairs: ['a>b', 'b>a', 'c>a'].map((id, i) => pair(id, { made: [take(`old${i}`)] })) };
+    api.make.mockImplementationOnce(async () => {
+      gets('a>b', 'new');
+      return { ok: false, error: '1 of 3 were made. The service has too much to do just now. Try again in a minute.', errorCode: 'TOO_FAST' };
+    });
+    await open();
+    fireEvent.change(within(row('C to A')).getByTestId('transition-kind'), { target: { value: 'filter-sweep' } });
+    await click(screen.getByTestId('transitions-generate-all'));
+    await click(screen.getByTestId('transitions-make-yes'));
+    const wished = api.make.mock.calls[0][0];
+    expect(wished).toHaveLength(3);
+    expect(screen.getByTestId('transition-problem').textContent).toContain('1 of 3 were made');
+    expect(screen.queryByTestId('transitions-make-missing')).toBeNull();
+    expect(screen.getByTestId('transitions-left').textContent).toBe('Those that were made are kept. Not made: B → A, C → A.Make the 2 left…');
+    expect(screen.getAllByTestId('transition-fresh-hint')).toHaveLength(1);
+    expect(within(row('A to B')).getByTestId('transition-fresh-hint')).toBeTruthy();
+
+    await click(screen.getByTestId('transitions-make-left'));
+    expect(screen.getByTestId('transitions-left').textContent).toContain('They use 2 of your account');
+    expect(api.make).toHaveBeenCalledTimes(1);
+    api.make.mockImplementationOnce(async () => {
+      gets('b>a', 'x');
+      gets('c>a', 'y');
+      return { ok: true, data: { list, made: [{ pair: 'b>a', option: 'x' }, { pair: 'c>a', option: 'y' }] } };
+    });
+    await click(screen.getByTestId('transitions-left-yes'));
+    expect(api.make.mock.calls[1][0]).toEqual(wished.slice(1));
+    expect(wished[2]).toMatchObject({ pair: 'c>a', type: 'filter-sweep' });
+    expect(screen.queryByTestId('transitions-left')).toBeNull();
+    expect(screen.queryByTestId('transition-problem')).toBeNull();
+  });
+
   it('makes one of the wished kind and length, and says at its place why it could not', async () => {
     api.make.mockResolvedValueOnce({ ok: false, error: 'Try again in a minute.' });
     await open();

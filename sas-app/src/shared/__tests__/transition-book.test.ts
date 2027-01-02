@@ -557,6 +557,22 @@ describe('singing, which the service refuses', () => {
     expect(await calls.list()).toMatchObject({ data: { left } });
   });
 
+  it('that is refused for one way does not stop the ways between other scenes; its own two scenes are not paid for again', async () => {
+    song.sections = sections(['v', 'd', 'b', 'o']);
+    const answers = service([422], { ...DECLINED, error: 'content_filter', counted: true });
+    const calls = book(disk(), answers);
+    const all = ['v>d', 'v>b', 'v>o', 'd>v', 'd>b', 'd>o', 'b>v', 'b>d', 'b>o', 'o>v', 'o>d', 'o>b'];
+    const reply = await calls.make(all.map((pair) => ({ pair })));
+    const { count } = await calls.chosen(song);
+    expect(reply).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringMatching(new RegExp(`^${count} of 12 were made\\. Verse to Drop: `)) });
+    const list = await calls.list();
+    const made = list.ok ? list.data.pairs.filter((one) => one.made.length).map(({ id }) => id) : [];
+    expect(made).toEqual(expect.arrayContaining(['b>o', 'o>b']));
+    // Besides those two only what was under way with the refused one.
+    expect(made.length).toBeLessThanOrEqual(5);
+    expect(answers.request).toHaveBeenCalledTimes(made.length + 1);
+  }, 60_000);
+
   it('a day that is used up says that none is left, whatever was known before', async () => {
     const calls = book(disk(), service([undefined, 429], { detail: { error: 'daily_transition_limit_exceeded', message: '', daily_transitions_used: 30, daily_transition_limit: 30 } }));
     await calls.make([{ pair: 'v>d' }]);

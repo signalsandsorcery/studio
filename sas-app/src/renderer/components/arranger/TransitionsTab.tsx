@@ -491,7 +491,9 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   const making = new Set([...told, ...pressed]);
   const busy = making.size > 0;
   /** What was pressed and waits for a yes, as it uses up the day. */
-  const [asking, setAsking] = useState<'all' | 'missing' | 'changed' | 'ends-all' | 'ends-missing' | null>(null);
+  const [asking, setAsking] = useState<'all' | 'missing' | 'changed' | 'ends-all' | 'ends-missing' | 'left' | null>(null);
+  /** The last press for several that did not make them all: what it asked for, and what was there before it. */
+  const [broken, setBroken] = useState<{ wishes: TransitionWish[]; before: ReadonlySet<string> } | null>(null);
   const [endsOpen, setEndsOpen] = useState(false);
   /** What went wrong, by its way; under '' what is about no single one. */
   const [problems, setProblems] = useState<Record<string, string>>({});
@@ -530,6 +532,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   useEffect(() => {
     setActivePreviewId(null);
     setFreshIds(new Set());
+    setBroken(null);
   }, [boundProjectId]);
   useEffect(() => transitions.onChanged(() => void read()), [transitions, read]);
   // A scene that changes while the tab is open may make its transitions old. Once for a whole drag, and without a word if it fails.
@@ -556,6 +559,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
 
   const make = async (all: TransitionWish[]): Promise<void> => {
     const ways = new Set(all.map(({ pair }) => pair));
+    const before = new Set([...(list?.pairs ?? []), ...(list?.ends ?? [])].flatMap(({ made }) => made.map(({ id }) => id)));
+    if (all.length > 1) setBroken(null);
     for (const pair of [null, ...ways]) setProblem(pair, null);
     setAsking(null);
     stopScenePlayback();
@@ -565,6 +570,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     setPressed((now) => new Set([...now].filter((pair) => !ways.has(pair))));
     if (!reply.ok) {
       setProblem(all.length === 1 ? all[0].pair : null, plainError(reply.error, 'The transition could not be made. Try again.'));
+      if (all.length > 1) setBroken({ wishes: all, before });
     } else if (reply.data.made.length > 0) {
       setFreshIds((prev) => {
         const next = new Set(prev);
@@ -670,9 +676,13 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   const freeEnds = ends.filter((pair) => !pair.blocked && !making.has(pair.id) && shownWish(pair, wishes[pair.id]).usable.length > 0);
   const aiSelectedEnds = freeEnds.filter((pair) => shownWish(pair, wishes[pair.id]).selectedKind !== 'fade');
   const missingAiSelectedEnds = aiSelectedEnds.filter(isMissing);
+  // Those of a broken press that still have no new one. They may have older ones, so they need not be among the missing.
+  const unmade = (broken?.wishes ?? []).filter(({ pair }) => allKnownPairs.some(({ id, blocked, made }) => id === pair && !blocked && !making.has(id) && made.every((one) => broken!.before.has(one.id))));
   const isAskingBetween = asking === 'all' || asking === 'missing' || asking === 'changed';
   const isAskingEnds = asking === 'ends-all' || asking === 'ends-missing';
-  const wishedFor = asking === 'changed'
+  const wishedFor = asking === 'left'
+    ? unmade
+    : asking === 'changed'
     ? changed
     : asking === 'missing'
       ? missing.map((pair): TransitionWish => {
@@ -690,7 +700,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   const short = list.left !== null && list.left < wishedFor.length;
   const wanted = short ? [...wishedFor.filter(({ pair }) => inSong.has(pair)), ...wishedFor.filter(({ pair }) => !inSong.has(pair))].slice(0, list.left ?? 0) : wishedFor;
   const again = asking === 'changed'
-    || ((asking === 'all' || asking === 'ends-all') && wanted.some(({ pair }) => allKnownPairs.some(({ id, made }) => id === pair && made.length > 0)));
+    || ((asking === 'left' || asking === 'all' || asking === 'ends-all') && wanted.some(({ pair }) => allKnownPairs.some(({ id, made }) => id === pair && made.length > 0)));
   const general = Object.entries(problems).filter(([id]) => !allKnownPairs.some((pair) => pair.id === id));
   const chosen = list.pairs.filter((pair) => pair.chosen.length).length;
   const endsChosen = ends.filter((pair) => pair.chosen.length).length;
@@ -856,7 +866,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   >
                     Delete
                   </button>
-                  {freshIds.has(made.id) && (
+                  {(freshIds.has(made.id) || (broken !== null && !broken.before.has(made.id))) && (
                     <p className="basis-full text-[11px] text-sas-accent/90" data-testid="transition-fresh-hint">
                       {freshHint}
                     </p>
@@ -903,6 +913,22 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       </div>
       {!list.signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="transitions-sign-in">Sign in to make transitions.</p>}
       {general.map(([id, error]) => <p key={id} className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="transition-problem">{error}</p>)}
+      {unmade.length > 0 && !busy && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text mb-2" data-testid="transitions-left">
+          {asking === 'left' && wanted.length > 0 ? (
+            <>
+              Make {wanted.length}{short ? ` of the ${wishedFor.length}` : ''}? {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
+              <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-left-yes" onClick={(): void => void make(wanted)}>Make them</button>
+              <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
+            </>
+          ) : (
+            <>
+              <span>{broken && broken.wishes.length > unmade.length ? 'Those that were made are kept. ' : ''}Not made: {unmade.slice(0, 4).map(({ pair }) => allKnownPairs.find(({ id }) => id === pair)).map((one) => `${one?.from} → ${one?.to}`).join(', ')}{unmade.length > 4 ? ` and ${unmade.length - 4} more` : ''}.</span>
+              <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-make-left" disabled={!list.signedIn || left === 0} onClick={(): void => setAsking('left')}>{unmade.length === 1 ? 'Make it…' : `Make the ${unmade.length} left…`}</button>
+            </>
+          )}
+        </div>
+      )}
       {!list.pairs.length && (
         <div
           className="my-3 sas-modal-frame rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
