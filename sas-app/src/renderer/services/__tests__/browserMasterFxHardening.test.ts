@@ -1,7 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
-import { BrowserMasterFxStore } from '../browserMasterFx';
 import {
-  BrowserMasterFxAudioChain,
+  buildFxGroup,
   type WebAudioContextLike,
 } from '../browserMasterFxAudio';
 import type { StorageLike } from '../browserProjectPersistence';
@@ -86,16 +85,9 @@ function createTrackingCtx() {
 describe('browserMasterFx & browserMasterFxAudio hardening', () => {
   it('falls back to neutral defaults on NaN/Infinity and clamps out-of-range params', () => {
     const { ctx, biquads, comps } = createTrackingCtx();
-    const chain = new BrowserMasterFxAudioChain(ctx);
-
-    const res = chain.applyChain([
+    const groups = [
       {
-        index: 0,
-        pluginId: 'web-eq-3band',
         id: 'web-eq-3band',
-        name: '3-Band EQ',
-        category: 'eq',
-        webAudioNode: 'BiquadFilterNode',
         enabled: true,
         params: {
           lowFreqHz: NaN,
@@ -108,12 +100,7 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
         },
       },
       {
-        index: 1,
-        pluginId: 'web-compressor',
         id: 'web-compressor',
-        name: 'Compressor',
-        category: 'dynamics',
-        webAudioNode: 'DynamicsCompressorNode',
         enabled: true,
         params: {
           thresholdDb: NaN,
@@ -124,21 +111,16 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
         },
       },
       {
-        index: 2,
-        pluginId: 'web-limiter',
         id: 'web-limiter',
-        name: 'Limiter',
-        category: 'dynamics',
-        webAudioNode: 'DynamicsCompressorNode',
         enabled: true,
         params: {
           ceilingDb: Infinity,
           releaseMs: NaN,
         },
       },
-    ]);
+    ].map((one) => buildFxGroup(ctx, one));
 
-    expect(res).toEqual({ applied: true, nodeCount: 5 });
+    expect(groups.map((group) => group?.nodes.length)).toEqual([3, 1, 1]);
 
     // EQ: NaN -> neutral defaults (120 Hz, 0 dB), out-of-range clamped
     expect(biquads[0].frequency.value).toBe(120);
@@ -159,27 +141,5 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
     // Limiter: Infinity/NaN -> neutral defaults (-1 dB, 0.06s release)
     expect(comps[1].threshold.value).toBe(-1);
     expect(comps[1].release.value).toBe(0.06);
-  });
-
-  it('disconnects all AudioNodes cleanly on bypass and detachAudioContext', () => {
-    const { ctx, comps, gains } = createTrackingCtx();
-    const store = new BrowserMasterFxStore(new MemoryStorage());
-    const src = { connect: jest.fn(), disconnect: jest.fn() };
-    const dest = { id: 'dest' };
-
-    store.loadFx('web-compressor');
-    store.attachAudioContext(ctx, src, dest);
-    expect(comps).toHaveLength(1);
-
-    // Bypass disconnects the compressor node and replaces with unity GainNode
-    expect(store.setFxEnabled('web-compressor', false).success).toBe(true);
-    expect(comps[0].disconnect).toHaveBeenCalledTimes(1);
-    expect(gains).toHaveLength(1);
-    expect(gains[0].gain.value).toBe(1);
-
-    // Detach disconnects source & bypass GainNode cleanly
-    store.detachAudioContext();
-    expect(gains[0].disconnect).toHaveBeenCalledTimes(1);
-    expect(src.disconnect).toHaveBeenCalled();
   });
 });

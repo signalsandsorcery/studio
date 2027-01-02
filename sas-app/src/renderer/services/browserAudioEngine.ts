@@ -6,7 +6,6 @@
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import { recordDiagnostic } from './browserDiagnostics';
-import type { WebAudioContextLike } from './browserMasterFxAudio';
 import {
   readMetronomePreference,
   scheduleMetronomeClick,
@@ -362,11 +361,7 @@ export class BrowserAudioEngine {
       this.masterOutTap.gain.value = 1;
       masterPostNode.connect(this.masterOutTap);
       if (this.masterFxStore) {
-        this.masterFxStore.attachAudioContext(
-          this.ctx as unknown as WebAudioContextLike,
-          this.masterOutTap,
-          this.ctx.destination,
-        );
+        this.masterFxStore.attachAudioContext(this.ctx, this.masterOutTap, this.ctx.destination);
       } else {
         this.masterOutTap.connect(this.ctx.destination);
       }
@@ -389,11 +384,7 @@ export class BrowserAudioEngine {
       // Ignore if not connected.
     }
     if (store) {
-      store.attachAudioContext(
-        this.ctx as unknown as WebAudioContextLike,
-        this.masterOutTap,
-        this.ctx.destination,
-      );
+      store.attachAudioContext(this.ctx, this.masterOutTap, this.ctx.destination);
     } else {
       this.masterOutTap.connect(this.ctx.destination);
     }

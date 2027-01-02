@@ -88,6 +88,7 @@ import { BrowserLostTakes } from './browserLostTakes';
 import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { dropNotesForRoom, holdLateEdit, keepLateEdits, watchPageLeaving } from './browserLateWrites';
+import { showFxEditor } from './browserFxEditor';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -1550,6 +1551,8 @@ function createBrowserElectronAPI() {
   setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
+  // Open controls of a master effect follow it, and close when it is removed.
+  masterFx.onChanged(() => { window.dispatchEvent(new Event('sas:master-fx-changed')); });
   /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
   // Every project's first scene has the same id, so the project is part of the key.
   const loopRanges = new Map<string, SceneLoopRange>();
@@ -4961,11 +4964,12 @@ function createBrowserElectronAPI() {
       rescanAvailableFx: async () => masterFx.listAvailableFx(),
       setFxEnabled: async (idOrIndex: string | number, enabled: boolean) =>
         masterFx.setFxEnabled(idOrIndex, enabled),
-      showFxEditor: async () => ({
-        success: false,
-        unsupported: true,
-        error: 'Native FX plugin editor is only available in the desktop app.',
-      }),
+      showFxEditor: async (index: number) => {
+        const target = masterFx.editorOf(index, () => audioEngine.getState().bpm);
+        if (!target) return { success: false, error: 'This effect is not there any more.' };
+        showFxEditor(target);
+        return { success: true };
+      },
       onChanged: (cb: (fx: unknown) => void) => masterFx.onChanged(cb),
     },
     mcp: {

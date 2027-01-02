@@ -40,7 +40,7 @@ describe('BrowserAudioEngine + BrowserMasterFxStore integration', () => {
       createGain: () => {
         const n = {
           kind: 'gain',
-          gain: { value: 1, setValueAtTime: jest.fn() },
+          gain: { value: 1, setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(), cancelScheduledValues: jest.fn() },
           connect: jest.fn(),
           disconnect: jest.fn(),
         };
@@ -96,23 +96,26 @@ describe('BrowserAudioEngine + BrowserMasterFxStore integration', () => {
       store.loadFx('web-eq-3band');
       engine.attachMasterFxStore(store);
 
-      // Before user gesture, AudioContext is not created yet; sync is a no-op.
-      expect(store.syncAudioChain()).toEqual({ applied: false, nodeCount: 0 });
+      // Before user gesture, AudioContext is not created yet.
+      expect(createdNodes).toHaveLength(0);
 
       // Suspended resume lazily creates AudioContext and attaches the 3-band EQ (3 biquads) without console errors.
       const state = await engine.resume();
       expect(state).toBe('suspended');
       expect(consoleErrorSpy).not.toHaveBeenCalled();
-      expect(store.syncAudioChain()).toEqual({ applied: true, nodeCount: 3 });
+      const built = (kind: string): number => createdNodes.filter((node) => node.kind === kind).length;
+      expect([built('biquad'), built('comp')]).toEqual([3, 0]);
 
-      // Live mutation: add Limiter -> 4 nodes in chain.
+      // Live mutation: the chain is built again with a limiter.
       expect(store.loadFx('web-limiter').success).toBe(true);
-      expect(store.syncAudioChain()).toEqual({ applied: true, nodeCount: 4 });
+      expect([built('biquad'), built('comp')]).toEqual([6, 1]);
 
       // Reset detaches FX graph and closes AudioContext cleanly.
       engine.reset();
       expect(closeMock).toHaveBeenCalledTimes(1);
-      expect(store.syncAudioChain()).toEqual({ applied: false, nodeCount: 0 });
+      const before = createdNodes.length;
+      expect(store.setFxEnabled('web-limiter', false).success).toBe(true);
+      expect(createdNodes).toHaveLength(before);
     } finally {
       consoleErrorSpy.mockRestore();
     }

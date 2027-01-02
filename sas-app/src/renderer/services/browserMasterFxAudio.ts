@@ -1,7 +1,5 @@
-// Connects BrowserMasterFxStore descriptors to Web Audio API nodes (EQ, Compressor, Limiter).
-// Gracefully no-ops when AudioContext is unavailable (e.g. Node unit tests / SSR).
-
-import type { LoadedMasterFx } from './browserMasterFx';
+// The nodes of the four older effects, which Web Audio's own nodes play: for songs and master chains that have them.
+// Every other effect is the rack's (browserFxRack.ts), and browserFxInsert.ts puts both into the sound.
 
 export interface WebAudioParamLike {
   value: number;
@@ -86,7 +84,7 @@ function reverbImpulse(ctx: WebAudioContextLike, seconds: number): AudioBuffer |
 
 export function buildFxGroup(
   ctx: WebAudioContextLike,
-  item: Pick<LoadedMasterFx, 'id' | 'enabled' | 'params'>,
+  item: { id: string; enabled: boolean; params: Record<string, number> },
 ): MasterFxAudioNodeGroup | null {
   if (!item.enabled) {
     const bypass = ctx.createGain();
@@ -159,100 +157,4 @@ export function buildFxGroup(
   }
 
   return null;
-}
-
-export class BrowserMasterFxAudioChain {
-  private readonly ctx: WebAudioContextLike | null;
-  private groups: MasterFxAudioNodeGroup[] = [];
-  private connectedSource: { connect(dest: unknown): unknown; disconnect?: () => void } | null = null;
-
-  constructor(ctx?: WebAudioContextLike | null) {
-    if (ctx !== undefined) {
-      this.ctx = ctx;
-    } else if (typeof globalThis !== 'undefined' && 'AudioContext' in globalThis) {
-      const Ctor = (globalThis as unknown as { AudioContext?: new () => WebAudioContextLike }).AudioContext;
-      this.ctx = Ctor ? new Ctor() : null;
-    } else {
-      this.ctx = null;
-    }
-  }
-
-  get available(): boolean {
-    return this.ctx !== null;
-  }
-
-  get activeGroups(): readonly MasterFxAudioNodeGroup[] {
-    return this.groups;
-  }
-
-  applyChain(
-    fx: readonly LoadedMasterFx[],
-    source?: { connect(dest: unknown): unknown; disconnect?: () => void },
-    destination?: unknown,
-  ): { applied: boolean; nodeCount: number } {
-    const prevSource = this.connectedSource;
-    this.dispose();
-    if (!this.ctx) {
-      return { applied: false, nodeCount: 0 };
-    }
-
-    const built: MasterFxAudioNodeGroup[] = [];
-    for (const item of fx) {
-      const group = buildFxGroup(this.ctx, item);
-      if (group) built.push(group);
-    }
-    this.groups = built;
-
-    if (source && source !== prevSource && typeof source.disconnect === 'function') {
-      try {
-        source.disconnect();
-      } catch {
-        // Ignore disconnect errors if source had no active connections.
-      }
-    }
-
-    if (built.length === 0) {
-      if (source && destination !== undefined) {
-        source.connect(destination);
-        this.connectedSource = source;
-      }
-      return { applied: true, nodeCount: 0 };
-    }
-
-    if (source) {
-      source.connect(built[0].input);
-      this.connectedSource = source;
-    }
-    for (let i = 0; i < built.length - 1; i += 1) {
-      built[i].output.connect(built[i + 1].input);
-    }
-    if (destination !== undefined) {
-      built[built.length - 1].output.connect(destination);
-    }
-
-    const nodeCount = built.reduce((acc, g) => acc + g.nodes.length, 0);
-    return { applied: true, nodeCount };
-  }
-
-  dispose(): void {
-    if (this.connectedSource && typeof this.connectedSource.disconnect === 'function') {
-      try {
-        this.connectedSource.disconnect();
-      } catch {
-        // Ignore disconnect errors on already-detached external sources.
-      }
-    }
-    this.connectedSource = null;
-
-    for (const group of this.groups) {
-      for (const node of group.nodes) {
-        try {
-          node.disconnect();
-        } catch {
-          // Ignore disconnect errors on already-detached nodes.
-        }
-      }
-    }
-    this.groups = [];
-  }
 }

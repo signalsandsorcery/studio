@@ -29,8 +29,8 @@ describe('BrowserMasterFx descriptors & MasterFxDrawer undefined-type regression
       expect(typeof item.pluginId).toBe('string');
       expect(item.pluginId).toBe(item.id);
       expect(typeof item.name).toBe('string');
-      expect(item.manufacturer).toBe('Web Audio');
-      expect(item.type).toBe('fx');
+      expect(item.manufacturer).toBe('Built in');
+      expect(item.type).toBe('internal');
     }
 
     const onAddFx = jest.fn();
@@ -49,8 +49,8 @@ describe('BrowserMasterFx descriptors & MasterFxDrawer undefined-type regression
       />,
     );
 
-    fireEvent.click(screen.getByTestId('master-fx-pick-web-eq-3band'));
-    expect(onAddFx).toHaveBeenCalledWith('web-eq-3band');
+    fireEvent.click(screen.getByTestId('master-fx-pick-web-equalizer'));
+    expect(onAddFx).toHaveBeenCalledWith('web-equalizer');
   });
 
   it('renders and filters minimal candidates with missing type/manufacturer without crashing', () => {

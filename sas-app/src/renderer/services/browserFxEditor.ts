@@ -9,6 +9,8 @@ export interface FxEditorTarget {
   set: (key: string, value: number, step?: string) => Promise<boolean>;
   /** Put the effect that took this one's place here, as one step. False when it could not be saved. */
   renew: () => Promise<boolean>;
+  /** It is on the master: no song has it, and Undo does not reach it. */
+  master?: true;
   /** The song's tempo now, for a time that keeps to it. */
   bpm: () => number;
 }

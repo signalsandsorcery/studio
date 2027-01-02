@@ -27,7 +27,7 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
       setFx(now);
       if (!now) close();
     };
-    const events = ['edit:undo-changed', 'sas:project-switched'];
+    const events = ['edit:undo-changed', 'sas:project-switched', 'sas:master-fx-changed'];
     for (const event of events) window.addEventListener(event, again);
     return () => { for (const event of events) window.removeEventListener(event, again); };
   }, [target]);
@@ -66,7 +66,7 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
       </div>
       {spec.newer && (
         <div className="mb-1 pb-1.5 border-b border-sas-border/70 text-sas-muted" data-testid="web-fx-newer">
-          <p>This song has the older one. The new one sounds different; Undo brings this one back.</p>
+          <p>{target.master ? 'This is the older one. The new one sounds different, and this one cannot be brought back.' : 'This song has the older one. The new one sounds different; Undo brings this one back.'}</p>
           <button type="button" onClick={() => void renew()} data-testid="web-fx-renew"
             className="mt-1 min-h-[36px] sm:min-h-0 px-2 py-1 rounded border border-sas-border/60 text-sas-text hover:bg-sas-panel-alt transition-colors">Use the new one</button>
         </div>
