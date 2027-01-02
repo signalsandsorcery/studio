@@ -104,8 +104,10 @@ export async function launchStudio(
   opts: StudioLaunchOptions = {},
 ): Promise<StudioErrorCollector> {
   await usedBefore(page);
-  const viewport = opts.viewport ?? { width: 1280, height: 800 };
-  await page.setViewportSize(viewport);
+  // A size that the test chose before stays. Only the fixture's own 1440x900 becomes the usual small desktop window.
+  const now = page.viewportSize();
+  const chosen = now && !(now.width === 1440 && now.height === 900) ? now : { width: 1280, height: 800 };
+  await page.setViewportSize(opts.viewport ?? chosen);
 
   const pageErrors: string[] = [];
   const consoleTypeErrors: string[] = [];

@@ -58,8 +58,7 @@ const host = (page: Page): MetronomeHost => ({
 });
 
 test('web-metronome: off by default, switched by the page API and by the button, kept across a reload, inside the window at 1440x900 and 390x844 @web @mobile', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const errors = await launchStudio(page, { e2eTestMode: true, dismissModal: false });
+  const errors = await launchStudio(page, { viewport: { width: 1440, height: 900 }, e2eTestMode: true, dismissModal: false });
   await audioReady(page);
   expect((await page.evaluate(() => (window as unknown as Required<Web>).electronAPI.binding!.newProject('Metronome Test'))).success).toBe(true);
   await expect(page.getByTestId('project-binding-modal')).toBeHidden();

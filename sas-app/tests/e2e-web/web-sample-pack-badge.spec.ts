@@ -11,8 +11,7 @@ import {
 } from './helpers/studio-harness';
 
 test('web-sample-pack-badge: Drums pack status badge fits at 1440x900, and its button at 390x844 @web @mobile', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const errors = await launchStudio(page, { e2eTestMode: true });
+  const errors = await launchStudio(page, { viewport: { width: 1440, height: 900 }, e2eTestMode: true });
 
   const drumsSection = page.getByTestId('accordion-section-drums');
   await expect(drumsSection).toBeVisible();
