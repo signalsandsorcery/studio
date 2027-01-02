@@ -235,6 +235,7 @@ describe('the Transitions tab', () => {
       expect(api.choose).toHaveBeenLastCalledWith('b>a', chosen);
       expect(boxes().map(({ checked }) => checked)).toEqual([!chosen.length, chosen.includes('t1'), chosen.includes('t2')]);
       expect(Boolean(within(row('B to A')).queryByTestId('transition-several'))).toBe(chosen.length > 1);
+      expect(Boolean(within(row('B to A')).queryByTestId('transition-several-hint'))).toBe(chosen.length === 1);
     };
     await toggled(2, ['t1', 't2']);
     await toggled(1, ['t2']);
@@ -421,7 +422,7 @@ describe('the Transitions tab', () => {
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown' }]);
   });
 
-  it('defaults between-scene transitions to Inpaint and Intros & Outros to Fade in / Fade out (0 quota)', async () => {
+  it('defaults between-scene transitions to Inpaint and Intros & Outros to Fade in / Fade out (free)', async () => {
     list = {
       ...list,
       pairs: [
@@ -464,8 +465,8 @@ describe('the Transitions tab', () => {
     const [introRow, outroRow] = within(endsSection).getAllByTestId('transition-end-pair');
     expect(within(introRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
     expect(within(outroRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
-    expect(within(introRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
-    expect(within(outroRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
+    expect(within(introRow).getByTestId('transition-fade-selected').textContent).toContain('free');
+    expect(within(outroRow).getByTestId('transition-fade-selected').textContent).toContain('free');
     expect(within(introRow).queryByTestId('transition-make')).toBeNull();
     expect(within(outroRow).queryByTestId('transition-make')).toBeNull();
 

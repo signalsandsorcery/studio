@@ -724,8 +724,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     const way = `${pair.from} to ${pair.to}`;
     const why = isFadeSelected
       ? (pair.edge === 'intro'
-          ? `Starts cleanly with a smooth fade-in into ${pair.to} (default, uses 0 quota — switch above to generate an AI intro).`
-          : `Ends cleanly with a smooth fade-out from ${pair.from} into silence (default, uses 0 quota — switch above to generate an AI outro).`)
+          ? `${pair.to} fades in. That uses none of today's transitions. For an intro made from your music, choose its kind above.`
+          : `${pair.from} fades out. That uses none of today's transitions. For an outro made from your music, choose its kind above.`)
       : pair.proposals.find((one) => one.type === type)?.why;
     const subtitle = pair.edge === 'intro'
       ? (pair.inSong ? 'opens the song' : 'when Minstrel starts here')
@@ -733,10 +733,10 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         ? (pair.inSong ? 'ends the song' : 'when Minstrel resolves here')
         : (pair.inSong ? `in the song${pair.inSong > 1 ? ` ${pair.inSong} times` : ''}` : 'when a listener jumps');
     const noneText = pair.edge === 'intro'
-      ? 'Fade in (default, 0 quota): starts cleanly without an AI intro'
+      ? 'Fade in: the scene starts without a made intro'
       : pair.edge === 'outro'
-        ? 'Fade out (default, 0 quota): ends cleanly without an AI outro'
-        : `None: ${pair.inSong ? 'the scenes follow each other as arranged' : 'the jump fades'}`;
+        ? 'Fade out: the scene ends without a made outro'
+        : `None: ${pair.inSong ? 'the scenes follow each other as arranged' : 'a jump fades from one scene to the other'}`;
     return (
       <li key={pair.id} className="py-2 border-t border-sas-border" data-testid={testId} data-way={way}>
         <div className="flex flex-wrap items-center gap-2">
@@ -757,7 +757,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide border border-sas-border/80 bg-sas-panel-alt text-sas-muted whitespace-nowrap"
                   data-testid="transition-fade-selected"
                 >
-                  Selected · 0 quota
+                  Selected · free
                 </span>
               ) : (
                 <>
@@ -784,6 +784,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
               {noneText}
             </label>
             {pair.chosen.length > 1 && <p className="text-[11px] text-sas-muted" data-testid="transition-several">{pair.chosen.length} selected: the player takes another one each time.</p>}
+            {pair.chosen.length === 1 && pair.made.length > 1 && <p className="text-[11px] text-sas-muted" data-testid="transition-several-hint">Select more than one, and the player takes another one each time.</p>}
             {pair.made.map((made, index) => {
               const labelKind = kindLabel(made.type, pair.edge);
               const name = `${index + 1}. ${labelKind}, ${bars(made.bars)}`;
@@ -797,10 +798,10 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   ? `Auditioning: 2 bars of ${pair.from} → ${labelKind} (${bars(made.bars)})`
                   : `Auditioning: 2 bars of ${pair.from} → ${labelKind} (${bars(made.bars)}) → 2 bars of ${pair.to}`;
               const freshHint = pair.edge === 'intro'
-                ? `Ready — tap Preview to hear the intro leading into 2 bars of ${pair.to}.`
+                ? `Ready — press Preview to hear the intro leading into 2 bars of ${pair.to}.`
                 : pair.edge === 'outro'
-                  ? `Ready — tap Preview to hear 2 bars of ${pair.from} resolving into silence.`
-                  : 'Ready — tap Preview to hear 2 bars before, the transition, and 2 bars after.';
+                  ? `Ready — press Preview to hear 2 bars of ${pair.from} resolving into silence.`
+                  : 'Ready — press Preview to hear 2 bars before, the transition, and 2 bars after.';
               return (
                 <div
                   key={made.id}
@@ -989,7 +990,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {isAskingEnds && wanted.length > 0 ? (
                 <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ends-ask">
-                  {aiSelectedEnds.length === 0 ? `Switch all ${wanted.length} from Fade in/out and make AI Inpaint intros & outros? ` : `Make ${wanted.length}${short ? ` of the ${wishedFor.length}` : ''} intros & outros? `}
+                  {aiSelectedEnds.length === 0 ? `Make ${wanted.length} intros & outros in place of the fades? ` : `Make ${wanted.length}${short ? ` of the ${wishedFor.length}` : ''} intros & outros? `}
                   {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
                   <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-ends-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
                   <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
@@ -1001,7 +1002,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                       type="button"
                       className={BUTTON_ACTIVE}
                       data-testid="transitions-generate-ends"
-                      title="Generate AI intros & outros for the rows switched away from Fade in / Fade out"
+                      title="For every row below that is not set to Fade in or Fade out"
                       disabled={!list.signedIn || left === 0}
                       onClick={(): void => setAsking('ends-all')}
                     >
@@ -1012,11 +1013,11 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                       type="button"
                       className={BUTTON}
                       data-testid="transitions-generate-ends"
-                      title="Optional: generate a 2-bar AI Inpaint intro and 4-bar AI Inpaint outro for every scene instead of Fade in / Fade out"
+                      title="A 2-bar intro and a 4-bar outro for every scene, in place of the fades"
                       disabled={!list.signedIn || left === 0}
                       onClick={(): void => setAsking('ends-all')}
                     >
-                      Optional: Inpaint all ({freeEnds.length})…
+                      Make all ({freeEnds.length})…
                     </button>
                   ) : null}
                   {missingAiSelectedEnds.length > 0 && missingAiSelectedEnds.length < aiSelectedEnds.length && (
@@ -1037,7 +1038,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
           {(endsOpen || endsHaveProblem) && (
             <div className="px-3 pb-2">
               <p className="text-[11px] text-sas-muted pb-1.5">
-                Fade in and Fade out are selected by default for every scene (0 quota). Switch any scene below to Inpaint intro or Inpaint outro if you want a generated Lyria 4 opening or ending.
+                Every scene fades in and out, unless you choose something else. To have an opening or an ending made from your music, choose its kind in the row.
               </p>
               <ul>
                 {ends.map((pair) => renderPairRow(pair, 'transition-end-pair'))}
