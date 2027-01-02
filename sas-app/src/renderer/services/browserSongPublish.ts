@@ -184,29 +184,6 @@ export class BrowserSongPublish extends SongPublisher {
         return { ok: true, data: { ...transitionSong(song, catalog), state: JSON.stringify([project, catalog, bpm]), sound: (cuts, progress, signal, unsung) => this.sound(song, catalog, cuts, (_, message) => progress(message), signal, unsung) } };
       },
     });
-    const basePublish = this.publish;
-    this.publish = async (request, progress, signal) => {
-      if (!(await hostRef.signedIn())) return basePublish(request, progress, signal);
-      const read = await hostRef.read();
-      if (!read.ok) return read;
-      let enough: boolean;
-      try {
-        const song = this.planned(read.data.project, read.data.catalog, read.data.bpm);
-        const { count } = await this.transitions.chosen(transitionSong(song, read.data.catalog));
-        enough = song.lowered.markers.length >= 2 && count >= 1;
-      } catch {
-        // What is wrong with the song is told by the publisher, in the words that Desktop has too.
-        return basePublish(request, progress, signal);
-      }
-      if (!enough) {
-        return {
-          ok: false,
-          errorCode: 'TRANSITIONS_REQUIRED',
-          error: 'Generate and select at least one transition between two scenes before publishing to Minstrel.',
-        };
-      }
-      return basePublish(request, progress, signal);
-    };
   }
 
   /** What plays when, in the song that the player gets. */

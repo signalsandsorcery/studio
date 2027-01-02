@@ -61,29 +61,6 @@ describe('what the musician is told', () => {
     expect(render).not.toHaveBeenCalled();
   });
 
-  it('without chosen transitions publishing is blocked before rendering or uploading', async () => {
-    const render = jest.fn<() => Promise<never>>();
-    const request = jest.fn<PublishHost['request']>();
-    const twoScenes = new BrowserSongPublish({
-      read: async () => ({
-        ok: true,
-        data: {
-          project: { projectId: 'p', scenes: { a: { name: 'Verse' }, b: { name: 'Drop' } } } as never,
-          catalog: { scenes: [], tracks: [] },
-          bpm: 120,
-          name: 'Song',
-        },
-      }),
-      signedIn: async () => true,
-      request,
-      origin: () => 'https://songs.test',
-    }, render as never, () => ({ ...plan([marker('a', 'Verse 1', 0), marker('b', 'Drop 1', 8)]), layers: [] } as unknown as SongPlan));
-    const reply = await twoScenes.publish({ title: 'x', listed: false }, () => undefined, new AbortController().signal);
-    expect(reply).toMatchObject({ ok: false, errorCode: 'TRANSITIONS_REQUIRED' });
-    expect(render).not.toHaveBeenCalled();
-    expect(request).not.toHaveBeenCalled();
-  });
-
   describe('by the site, in the words of Desktop', () => {
     const scenes = { a: { name: 'Verse' }, b: { name: 'Drop' } };
     /** Two scenes with one chosen transition, mixed to three bytes. */
@@ -110,6 +87,17 @@ describe('what the musician is told', () => {
       expect(reply).toMatchObject({ ok: false, errorCode: body.error, error: expect.stringMatching(words) });
       const { code, message } = body as { code?: string; message?: string };
       expect((reply as { error: string }).error).toBe(refusalWords(status, body.error, code, message));
+    });
+
+    it.each([
+      ['two scenes', [marker('a', 'Verse 1', 0), marker('b', 'Drop 1', 8)]],
+      ['one scene', [marker('a', 'Verse 1', 0)]],
+    ])('a song of %s without a transition is published, as on Desktop', async (_, markers) => {
+      const request = jest.fn<PublishHost['request']>().mockResolvedValue({ ok: true, status: 201, headers: new Headers(), json: async () => ({ id: 'abcdefghij012345' }) } as Response);
+      const page = ready(request, () => ({ ...plan(markers), layers: [] }));
+      jest.mocked(page.transitions.chosen).mockResolvedValue({ count: 0, frames: 0 });
+      expect(await send(page)).toMatchObject({ ok: true, data: { song: { id: 'abcdefghij012345' } } });
+      expect(request).toHaveBeenCalledTimes(1);
     });
 
     it('a song that cannot be planned is told as an answer, and nothing is sent', async () => {

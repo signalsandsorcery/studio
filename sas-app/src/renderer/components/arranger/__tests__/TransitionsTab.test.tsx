@@ -105,7 +105,7 @@ describe('the Transitions tab', () => {
     const ends: (() => void)[] = [];
     api.make.mockImplementation((wishes) => new Promise((resolve) => { ends.push(() => resolve(wishes[0].pair === 'a>b' ? { ok: false, error: 'Try again in a minute.' } : { ok: true, data: { list, made: [] } })); }));
     const [onPublish, onExport] = [jest.fn(), jest.fn()];
-    render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport publishWithout onPublish={onPublish} onExport={onExport} />);
+    render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport onPublish={onPublish} onExport={onExport} />);
     await act(async () => undefined);
     const spinning = (): (string | undefined)[] => screen.getAllByTestId('transition-pair').filter((one) => within(one).queryByTestId('transition-spinner')).map((one) => one.dataset.way);
     const button = (way: string): HTMLButtonElement => within(row(way)).getByTestId<HTMLButtonElement>('transition-make');
@@ -262,22 +262,22 @@ describe('the Transitions tab', () => {
     expect(screen.queryByTestId('transition-pair')).toBeNull();
   });
 
-  it('blocks nested Publish to Minstrel until at least one transition is selected, while keeping Export enabled', async () => {
+  it('lets a song without a selected transition be published, and says what its listeners get', async () => {
     const onPublish = jest.fn();
     const onExport = jest.fn();
     list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: [] })] };
     render(<TransitionsTab transitions={api} boundProjectId="p" arrangement={{}} canExport onPublish={onPublish} onExport={onExport} />);
     await act(async () => undefined);
 
-    expect(screen.getByTestId('publish-blocked-reason').textContent).toContain('select at least 1 transition');
-    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(true);
+    expect(screen.getByTestId('publish-without-transitions').textContent).toContain('the scenes follow each other as arranged');
+    expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(false);
     expect(screen.getByTestId<HTMLButtonElement>('arrangement-export').disabled).toBe(false);
     await click(screen.getByTestId('arrangement-export'));
     expect(onExport).toHaveBeenCalledTimes(1);
 
     list = { ...list, pairs: [pair('a>b', { made: [{ id: 't1', type: 'riser', bars: 2 }], chosen: ['t1'] })] };
     await act(async () => changed());
-    expect(screen.queryByTestId('publish-blocked-reason')).toBeNull();
+    expect(screen.queryByTestId('publish-without-transitions')).toBeNull();
     expect(screen.getByTestId<HTMLButtonElement>('arrangement-publish').disabled).toBe(false);
     await click(screen.getByTestId('arrangement-publish'));
     expect(onPublish).toHaveBeenCalledTimes(1);

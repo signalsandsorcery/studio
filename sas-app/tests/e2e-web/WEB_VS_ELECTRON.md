@@ -93,9 +93,7 @@ Both make the `.sasplay` and send it with the same code (`src/shared/sasplay/`: 
 | | Desktop | Web |
 |---|---|---|
 | Order of the scenes | The Arranger's timeline | The scenes as they stand in Compose (`auto-<projectId>`, `browserArrangement.ts`); no timeline. A project that came with an arrangement of its own keeps that order |
-| A song without a transition | Can be published | Cannot: the button is off and its title says why, and the publisher itself refuses with `TRANSITIONS_REQUIRED` (unit test: `browserSongPublish.test.ts`) |
 | A sound with broken samples | They become silence, with a warning in the log | The same up to 0.1 s in a scene; with more, it stops and names the scene |
-| Fewest scenes | One | Two, since a transition stands between two |
 
 Equal on both, and tested on both:
 
