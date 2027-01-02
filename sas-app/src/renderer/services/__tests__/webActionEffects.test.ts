@@ -154,7 +154,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'binding.openProject',
   ]],
   ['rack-tools', 'master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', [
-    'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled',
+    'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled', 'masterMonitor.showFxEditor',
   ]],
   ['recording', 'a take begins on the frame the loop began, and the microphone closes afterwards @web', [
     'audioDevice.setInput', 'pluginHost:markRecordingChunkBoundary', 'pluginHost:startTrackRecording',

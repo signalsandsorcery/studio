@@ -294,7 +294,7 @@ test('master effects: Refresh in the drawer lists the effects again, and one of 
   await search.fill('Reverb');
   await page.getByTestId('master-fx-refresh').click();
   await expect(page.getByTestId('master-fx-refresh')).toHaveText('Refresh');
-  await page.getByTestId('master-fx-pick-web-reverb').click();
+  await page.getByTestId('master-fx-pick-web-reverb-2').click();
   await expect(page.getByTestId('master-fx-chip-0')).toContainText('Reverb');
 });
 
