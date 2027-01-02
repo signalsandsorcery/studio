@@ -1,0 +1,128 @@
+/**
+ * The service behind the window, with the ffmpeg that comes with the app on a film this test makes. It skips where no
+ * ffmpeg is staged (`node scripts/stage-ffmpeg.js`).
+ */
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+import { EMPTY_STORYBOARD } from '../../../../shared/sasplay/song-visuals';
+import { getNativeBinaryArchDir } from '../../../../shared/paths';
+import { ffmpegPath } from '../../ffmpeg-compress';
+import { visualsForExport } from '../export-visuals';
+import { storyboardStoreIn } from '../storyboard-store';
+import { packFiles, visualPackTools } from '../visual-pack';
+import { visualsService, type VisualsChange } from '../visuals-service';
+
+const BINARY = ffmpegPath({
+  isPackaged: false, resourcesPath: '', projectRoot: path.resolve(__dirname, '..', '..', '..', '..', '..'), archDir: getNativeBinaryArchDir(), platform: process.platform,
+});
+const withFfmpeg = fs.existsSync(BINARY) ? describe : describe.skip;
+
+withFfmpeg('giving a song a film', () => {
+  jest.setTimeout(180_000);
+  let work = '';
+  let source = '';
+  const scenes = [{ sceneId: 'scene-1', lengthMs: 2000 }, { sceneId: 'scene-2', lengthMs: 2000 }, { sceneId: 'scene-3', lengthMs: 2000 }];
+  const service = () => visualsService({ store: storyboardStoreIn(path.join(work, 'visuals')), tools: () => visualPackTools(BINARY) });
+  const film = (name: string, seconds: number, picture = 'testsrc2') => {
+    const file = path.join(work, name);
+    execFileSync(BINARY, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `${picture}=size=640x360:rate=24:duration=${seconds}`, '-c:v', 'mpeg4', '-q:v', '5', file]);
+    return file;
+  };
+  const asChange = (kept: { storyboard: typeof EMPTY_STORYBOARD; baseAddress: string }): VisualsChange => ({ joinStyle: kept.storyboard.joinStyle, clips: kept.storyboard.clips, baseAddress: kept.baseAddress });
+
+  beforeEach(() => {
+    work = fs.mkdtempSync(path.join(os.tmpdir(), 'visuals-service-'));
+    source = film('My Film.mov', 7);
+  });
+  afterEach(() => fs.rmSync(work, { recursive: true, force: true }));
+
+  it('takes a film: every part of the song gets its stretch, a still and a loop, and the folder holds exactly those files', async () => {
+    const steps: string[] = [];
+    const made = await service().takeFilm('p1', source, scenes, { onProgress: ({ what, done, of }) => steps.push(`${what} ${done}/${of}`) });
+    expect(Object.keys(made.storyboard.clips)).toEqual(['scene-1', 'scene-2', 'scene-3']);
+    expect(made.storyboard.clips['scene-2']).toMatchObject({ film: 'film', inMs: 2000, outMs: 4000, tailHandleMs: 2000 });
+    expect(made.storyboard.clips['scene-3'].tailHandleMs).toBeLessThanOrEqual(1100);
+    expect(made.baseAddress).toBe('');
+    expect(fs.readdirSync(made.packFolder).sort()).toEqual([...packFiles(made.storyboard), 'storyboard.json'].sort());
+    expect(packFiles(made.storyboard)).toHaveLength(7);
+    expect(steps).toEqual(['film 0/1', 'film 1/1', 'pictures 1/3', 'pictures 2/3', 'pictures 3/3']);
+    // and a second window reads the same
+    expect(await service().read('p1')).toEqual(made);
+  });
+
+  it('a change keeps the pictures of clips that stayed and cuts new ones for the clip that moved; old files go', async () => {
+    const first = await service().takeFilm('p1', source, scenes);
+    const moved = asChange(first);
+    const changed = await service().change('p1', {
+      ...moved, baseAddress: 'https://media.example.org/films/', joinStyle: 'cut',
+      clips: { ...moved.clips, 'scene-2': { ...moved.clips['scene-2'], inMs: 2500, outMs: 4500, focalPoint: [0.2, 0.5] } },
+    });
+    expect(changed.baseAddress).toBe('https://media.example.org/films');
+    expect(changed.storyboard.joinStyle).toBe('cut');
+    expect(changed.storyboard.clips['scene-1'].poster).toEqual(first.storyboard.clips['scene-1'].poster);
+    expect(changed.storyboard.clips['scene-3'].loop).toEqual(first.storyboard.clips['scene-3'].loop);
+    expect(changed.storyboard.clips['scene-2'].loop).not.toEqual(first.storyboard.clips['scene-2'].loop);
+    expect(fs.readdirSync(changed.packFolder).sort()).toEqual([...packFiles(changed.storyboard), 'storyboard.json'].sort());
+    // an export now takes them
+    const taken = await visualsForExport(storyboardStoreIn(path.join(work, 'visuals')), 'p1', 3);
+    expect(Object.keys(taken.visuals!.scenes)).toEqual(['scene-1', 'scene-2', 'scene-3']);
+    expect(taken.pack!.files).toEqual(packFiles(changed.storyboard));
+  });
+
+  it('a window cannot name a file or a film\'s facts, and a faulty change leaves everything as it was', async () => {
+    const first = await service().takeFilm('p1', source, scenes);
+    const forged = asChange(first) as unknown as { clips: Record<string, Record<string, unknown>> };
+    const sent = { ...asChange(first), clips: { ...forged.clips, 'scene-1': { ...forged.clips['scene-1'], poster: { fileName: '../../outside.webp', sha256: 'ab'.repeat(32) }, loop: undefined } } };
+    const kept = await service().change('p1', sent as unknown as VisualsChange);
+    expect(kept.storyboard.clips['scene-1'].poster!.fileName).toMatch(/^scene-1-poster-[0-9a-f]{8}\./);
+    expect(kept.storyboard.films).toEqual(first.storyboard.films);
+
+    const past = { ...asChange(kept), clips: { ...kept.storyboard.clips, 'scene-3': { ...kept.storyboard.clips['scene-3'], outMs: 999_999 } } };
+    await expect(service().change('p1', past)).rejects.toThrow(/past the film's end/);
+    const elsewhere = { ...asChange(kept), clips: { ...kept.storyboard.clips, 'scene-3': { ...kept.storyboard.clips['scene-3'], film: 'another' } } };
+    await expect(service().change('p1', elsewhere)).rejects.toThrow(/not one of the song's films/);
+    await expect(service().change('p1', { ...asChange(kept), baseAddress: 'http://media.example.org' })).rejects.toThrow(/https address/);
+    expect(await service().read('p1')).toEqual(kept);
+  });
+
+  it('another film replaces the first, files and all, and keeps the address and the join', async () => {
+    const one = service();
+    const first = await one.takeFilm('p1', source, scenes);
+    await one.change('p1', { ...asChange(first), baseAddress: 'visuals', joinStyle: 'cut' });
+    const second = await one.takeFilm('p1', film('Other.mov', 7, 'smptebars'), scenes);
+    expect(second.storyboard.films.film.sha256).not.toBe(first.storyboard.films.film.sha256);
+    expect([second.baseAddress, second.storyboard.joinStyle]).toEqual(['visuals', 'cut']);
+    // the clips stand where they stood, but their pictures are the new film's
+    expect(second.storyboard.clips['scene-1']).toMatchObject({ inMs: first.storyboard.clips['scene-1'].inMs, outMs: first.storyboard.clips['scene-1'].outMs });
+    expect(second.storyboard.clips['scene-1'].poster!.sha256).not.toBe(first.storyboard.clips['scene-1'].poster!.sha256);
+    expect(fs.readdirSync(second.packFolder).sort()).toEqual([...packFiles(second.storyboard), 'storyboard.json'].sort());
+    expect(fs.existsSync(path.join(second.packFolder, first.storyboard.films.film.fileName))).toBe(false);
+  });
+
+  it('what is not a film is refused and changes nothing; two requests at once take their turns', async () => {
+    const one = service();
+    const notes = path.join(work, 'notes.txt');
+    fs.writeFileSync(notes, 'words');
+    await expect(one.takeFilm('p1', notes, scenes)).rejects.toMatchObject({ code: 'NOT_A_FILM' });
+    await expect(one.takeFilm('p1', source, [])).rejects.toThrow(/arrange the song first/);
+    expect((await one.read('p1')).storyboard).toEqual(EMPTY_STORYBOARD);
+
+    const [a, b] = await Promise.all([one.takeFilm('p1', source, scenes), one.takeFilm('p1', source, scenes.slice(0, 2))]);
+    expect(Object.keys(a.storyboard.clips)).toHaveLength(3);
+    expect(Object.keys(b.storyboard.clips)).toHaveLength(2);
+    expect(await one.read('p1')).toEqual(b);
+    expect(fs.readdirSync(b.packFolder).sort()).toEqual([...packFiles(b.storyboard), 'storyboard.json'].sort());
+  });
+
+  it('taking the pictures away leaves an empty storyboard and no file', async () => {
+    const one = service();
+    const made = await one.takeFilm('p1', source, scenes);
+    const gone = await one.forget('p1');
+    expect(gone.storyboard).toEqual(EMPTY_STORYBOARD);
+    expect(fs.readdirSync(made.packFolder)).toEqual([]);
+    expect(await visualsForExport(storyboardStoreIn(path.join(work, 'visuals')), 'p1', 3)).toEqual({ visuals: null, notes: [], pack: null });
+  });
+});
