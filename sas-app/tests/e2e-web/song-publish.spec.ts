@@ -194,6 +194,60 @@ test('song-publish: the song goes to the music site for people with the link, an
   asked(diagnostics, `/v1/songs/${ID}`, 503);
 });
 
+test('song-publish: with the keyboard alone: no connection is said at once, and a song whose sending broke goes again with one press @web', async ({ page, webLabUrl, diagnostics }) => {
+  test.setTimeout(180_000);
+  const seen = await site(page);
+  let broken = 0;
+  await page.route(/\/v1\/songs$/, async (route) => {
+    if (route.request().method() !== 'POST' || broken > 0) return route.fallback();
+    broken += 1;
+    return route.abort('connectionreset');
+  });
+  await compose(page, webLabUrl);
+  const dialog = page.getByTestId('song-publish');
+  const inside = (): Promise<boolean> => dialog.evaluate((el) => el.contains(document.activeElement));
+  /** Tab until this has the focus. The focus never leaves the dialog on the way. */
+  const tabTo = async (id: string): Promise<void> => {
+    for (let n = 0; n < 30 && !(await page.getByTestId(id).evaluate((el) => el === document.activeElement)); n += 1) {
+      await page.keyboard.press('Tab');
+      expect(await inside(), 'Tab stays in the dialog').toBe(true);
+    }
+    await expect(page.getByTestId(id)).toBeFocused();
+  };
+  await publishButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  expect(await inside(), 'the dialog has the focus').toBe(true);
+  await tabTo('publish-title');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Second Try');
+
+  await page.context().setOffline(true);
+  await tabTo('publish-start');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('publish-failed')).toBeVisible({ timeout: 3_000 });
+  expect(broken, 'nothing was sent').toBe(0);
+  await page.context().setOffline(false);
+
+  await tabTo('publish-again');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => broken, { timeout: 120_000 }).toBe(1);
+  await expect(page.getByTestId('publish-failed')).toBeVisible({ timeout: 15_000 });
+  await tabTo('publish-again');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('publish-link')).toHaveValue(new RegExp(`/s/${ID}$`), { timeout: 120_000 });
+  expect(await inside(), 'the result has the focus').toBe(true);
+  expect(seen.songs.map(({ headers }) => headers['x-song-title'])).toEqual(['Second Try']);
+  await expect(page.getByTestId('publish-state')).toHaveText('It plays now.', { timeout: 15_000 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(publishButton(page), 'the focus is back where it was').toBeFocused();
+  // The browser logs the broken sending once. Anything else it logs still fails the test.
+  const logged = diagnostics.consoleErrors.findIndex((text) => text.includes('ERR_CONNECTION_RESET'));
+  if (logged >= 0) diagnostics.consoleErrors.splice(logged, 1);
+  asked(diagnostics, `/v1/songs/${ID}`, 503);
+});
+
 test('song-publish: a title in other letters, and a song for everybody @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);
