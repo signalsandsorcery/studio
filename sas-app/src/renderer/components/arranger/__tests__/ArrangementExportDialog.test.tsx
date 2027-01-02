@@ -149,6 +149,28 @@ describe('ArrangementExportDialog', () => {
     await waitFor(() => expect(screen.getByTestId('export-progress').textContent).toBe('42% — Rendering 1/2'));
   });
 
+  it('with the keyboard alone: it has the focus from step to step, keeps Tab inside, and says what is wrong and how far it is', async () => {
+    renderDialog();
+    await waitFor(() => expect((screen.getByTestId('export-destination') as HTMLInputElement).value).not.toBe(''));
+    const at = (): string | null | undefined => document.activeElement?.getAttribute('data-testid');
+    const press = (element: HTMLElement): Promise<void> => act(async () => { element.focus(); fireEvent.click(element); });
+    expect(at()).toBe('arrangement-export');
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(at()).toBe('export-start');
+    fireEvent.click(screen.getByTestId('export-mix'));
+    fireEvent.click(screen.getByTestId('export-master'));
+    await press(screen.getByTestId('export-start'));
+    expect(screen.getByRole('alert').textContent).toMatch(/at least one/);
+    expect(at()).toBe('export-start');
+    fireEvent.click(screen.getByTestId('export-mix'));
+    await press(screen.getByTestId('export-start'));
+    expect(at()).toBe('export-running');
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: 'Exporting the arrangement' }).getAttribute('aria-valuetext')).toBe('42%, Rendering 1/2'));
+    jobStatus = { status: 'completed', progress: 100 };
+    await waitFor(() => expect(at()).toBe('export-done'), { timeout: 3000 });
+    expect(screen.getByRole('group', { name: /^Exported 2 files/ })).toBe(document.activeElement);
+  });
+
   it('the song for the player is not ticked by itself; ticked alone, only it is exported', async () => {
     render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Arrangement 1" staleStems={0} onClose={onClose} />);
     await waitFor(() => expect((screen.getByTestId('export-destination') as HTMLInputElement).value).not.toBe(''));

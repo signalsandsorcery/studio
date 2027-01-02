@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { useDialogFocus } from '../../hooks/useKeptFocus';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 import { runTool } from '../../utils/run-tool';
@@ -197,6 +198,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
   const running = phase.kind === 'running';
   useModalEscape(true, onClose, running);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, phase.kind);
   const label = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
   const input = 'px-2.5 py-1.5 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
   const check = 'flex items-center gap-2 text-xs text-sas-text cursor-pointer';
@@ -205,7 +208,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
   return (
     <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
-      <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
+      <div ref={panel} tabIndex={-1} className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 focus:outline-none" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 mb-2">
           <div className="min-w-0">
             <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Master &amp; Stems</p>
@@ -383,7 +386,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </p>
             )}
 
-            {problem && <p className="text-[11px] text-sas-danger mb-2" data-testid="export-problem">{problem}</p>}
+            {problem && <p className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="export-problem">{problem}</p>}
             <div className="flex justify-end gap-2">
               <button className={button} onClick={onClose}>
                 Close
@@ -396,8 +399,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
         )}
 
         {phase.kind === 'running' && (
-          <div data-testid="export-running">
-            <div className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
+          <div data-testid="export-running" data-focus-next tabIndex={-1} role="group" aria-label="The arrangement is being exported">
+            <div role="progressbar" aria-label="Exporting the arrangement" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.percent)} aria-valuetext={`${Math.round(phase.percent)}%, ${phase.message}`} className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
               <div
                 className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-300 ease-out"
                 style={{ transform: `scaleX(${Math.max(2, Math.min(100, phase.percent)) / 100})` }}
@@ -418,8 +421,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
         )}
 
         {phase.kind === 'failed' && (
-          <div data-testid="export-failed">
-            <p className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`}>{phase.cancelled ? (download ? 'Export cancelled — nothing was written.' : 'Export cancelled. Files that were already finished stay in the folder.') : phase.error}</p>
+          <div data-testid="export-failed" data-focus-next tabIndex={-1} role="group" aria-label={phase.cancelled ? 'Cancelled' : 'Not exported'}>
+            <p role="alert" className={`text-xs mb-3 ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`}>{phase.cancelled ? (download ? 'Export cancelled — nothing was written.' : 'Export cancelled. Files that were already finished stay in the folder.') : phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={button} onClick={(): void => setPhase({ kind: 'form' })}>
                 Back
@@ -444,8 +447,8 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
   const song = songFileWords(summary);
   const cell = 'px-2 py-0.5 text-xs tabular-nums';
   return (
-    <div data-testid="export-done">
-      <p className="text-xs text-sas-accent mb-2">
+    <div data-testid="export-done" data-focus-next tabIndex={-1} role="group" aria-labelledby="export-done-words">
+      <p id="export-done-words" className="text-xs text-sas-accent mb-2">
         Exported {summary.files.length} file{summary.files.length === 1 ? '' : 's'} · {fmt(summary.lengthSeconds, 's', 1)}
       </p>
 
