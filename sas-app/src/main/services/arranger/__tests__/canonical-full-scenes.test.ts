@@ -19,7 +19,8 @@ import {
   hasLinearArrangementShaping,
   renderCanonicalFullSceneWavs,
   resolveCanonicalMinstrelTimeline,
-  withBalancedGains,
+  songBalance,
+  withGains,
   sceneGainDbOf,
 } from '../canonical-full-scenes';
 import { _setCoreTransportEngineForTests } from '../../core-arrangement-transport';
@@ -101,7 +102,11 @@ describe('canonical-full-scenes', () => {
       writeFloatWavSync(wav, sound, 2, RATE);
       return { sceneId: name, wav };
     };
-    const files = withBalancedGains(target as never, { bpm: 120, pickupBars: 0, sections } as never, [tone('a', 0, 0.2), tone('b', SCENE, 0.1)]);
+    const made = [tone('a', 0, 0.2), tone('b', SCENE, 0.1)];
+    const balance = () => songBalance(target as never, { bpm: 120, pickupBars: 0, sections } as never, []);
+    expect(balance().known).toBeUndefined();
+    const files = withGains(made, balance().measure(made));
+    expect(balance().known).toEqual(new Map(files.map(({ sceneId, gain }) => [sceneId, gain])));
     expect(20 * Math.log10(files[0].gain! / files[1].gain!)).toBeCloseTo(-6, 0);
     const out = path.join(tmpDir, 'joined.wav');
     await joinScenes({ files, cuts: [] }, [{ enter: 'a', start: 0 }, { enter: 'b', start: SCENE }], out, async () => undefined);

@@ -204,10 +204,27 @@ describe('transitions between the scenes, by command', () => {
 
     it('the mix without singing has only the scenes that somebody listens to', async () => {
       const scene = chorus(null);
+      setSceneLevel();
       const song = await coreTransitionHost.song();
       if (!song.ok) throw Error(song.error);
       await song.data.sound([], () => undefined, new AbortController().signal, new Set([scene]), new Set([scene]));
       expect(rendered()).toEqual([[expect.objectContaining({ trackKeys: [`${scene}|${BAND}`] })]]);
+    }, 60_000);
+
+    it('a mix of some scenes, without singing, is as loud as they are in the whole song: that is measured once, of all scenes with their singing', async () => {
+      const scene = chorus(null);
+      // As after a change, which nothing was measured of yet.
+      Object.assign(activeCoreDocument()!.doc, { seq: 1000 });
+      const song = await coreTransitionHost.song();
+      if (!song.ok) throw Error(song.error);
+      const some = () => song.data.sound([], () => undefined, new AbortController().signal, new Set([scene]), new Set([scene]));
+      await some();
+      await some();
+      const [BAND_ONLY, SUNG] = [[`${scene}|${BAND}`], [`${scene}|${BAND}`, `${scene}|${VOICE}`]];
+      const [first, second] = rendered().map((all) => all.map(({ trackKeys = [] }) => trackKeys));
+      expect(first).toHaveLength(3);
+      expect(first).toEqual(expect.arrayContaining([BAND_ONLY, SUNG]));
+      expect(second).toEqual([BAND_ONLY]);
     }, 60_000);
 
     it('a voice beside others on a bus is left out by an engine that can; with an older one nothing is sent, and it is said which track stands in the way', async () => {
