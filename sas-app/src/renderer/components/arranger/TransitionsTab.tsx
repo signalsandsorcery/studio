@@ -737,7 +737,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     return (
       <li key={pair.id} className="py-2 border-t border-sas-border" data-testid={testId} data-way={way}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] text-sas-text flex-1 min-w-[8rem] truncate">
+          <span className="text-[11px] text-sas-text flex-1 basis-full sm:basis-0 min-w-[8rem] break-words sm:truncate">
             {pair.from} → {pair.to}
             <span className="text-sas-muted"> · {subtitle}</span>
           </span>
