@@ -20,3 +20,12 @@ it('turns a knob, says what the newer effect means here, and closes when the eff
   act(() => { store.removeFx(0); });
   expect(screen.queryByTestId('web-fx-editor')).toBeNull();
 });
+
+it('says of an effect of a newer version that it stays on the master, not in a song, and offers no new one', () => {
+  const store = new BrowserMasterFxStore({ getItem: () => JSON.stringify({ version: 1, fx: [{ pluginId: 'web-limiter-9', enabled: true, params: { x: 1 } }] }), setItem: () => undefined, removeItem: () => undefined });
+  render(<WebFxEditor />);
+  act(() => showFxEditor(store.editorOf(0, () => 120)));
+  expect(screen.getByTestId('web-fx-not-available').textContent).toBe('This effect is not available in this version. It is not heard here. It stays on the master with its settings.');
+  expect(screen.queryByTestId('web-fx-renew')).toBeNull();
+  act(() => showFxEditor(null));
+});

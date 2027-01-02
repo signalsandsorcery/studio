@@ -138,7 +138,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
                 if (from === null || from === entry.index) return;
                 onMoveFx(from, entry.index);
               }}
-              className={`flex items-center gap-1 px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap ${
+              className={`flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap ${
                 entry.enabled
                   ? 'border-sas-accent/60 text-sas-accent bg-sas-accent/10'
                   : 'border-sas-border text-sas-muted/75 bg-sas-panel'
@@ -163,7 +163,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
               <button
                 data-testid={`master-fx-edit-${entry.index}`}
                 onClick={() => onShowFxEditor(entry.index)}
-                className="max-w-[120px] truncate hover:underline"
+                className="min-w-0 max-w-[300px] truncate hover:underline"
                 title={`Open the ${entry.name} editor`}
               >
                 {entry.name}

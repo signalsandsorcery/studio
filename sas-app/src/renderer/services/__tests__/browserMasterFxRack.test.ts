@@ -71,3 +71,22 @@ it('an effect of a newer Lab stays in the chain, says that it is not available, 
   store.loadFx('web-reverb-2');
   expect(open().listFx().fx.map(({ name }) => name)).toEqual(['web-limiter-9 (not available in this version)', 'Reverb']);
 });
+
+it('an effect of a newer Lab keeps its values through every change beside it, a copy of the chain and a new start, and has nothing to renew', async () => {
+  const unknown = { pluginId: 'web-limiter-9', enabled: true, params: { ceilingDb: -3.25, lookMs: 7 } };
+  kept.set('sas_browser_master_fx::v1', JSON.stringify({ version: 1, fx: [unknown, { pluginId: 'web-equalizer', enabled: true, params: {} }] }));
+  store = open();
+  const now = (from = open()): unknown => from.captureState().fx.find(({ pluginId }) => pluginId === 'web-limiter-9');
+  await store.editorOf('web-equalizer', () => 120)!.set('lowDb', 3);
+  store.loadFx('web-reverb-2');
+  store.moveFx('web-limiter-9', 2);
+  store.setFxEnabled('web-limiter-9', false);
+  store.removeFx('web-equalizer');
+  expect(now()).toMatchObject({ ...unknown, enabled: false });
+  const controls = store.editorOf('web-limiter-9', () => 120)!;
+  expect([await controls.renew(), await controls.set('ceilingDb', -1)]).toEqual([false, false]);
+  const copy = JSON.parse(JSON.stringify(store.captureState())) as unknown;
+  store.removeFx('web-limiter-9');
+  expect(store.applyPersisted(copy)).toMatchObject({ success: true, missing: ['web-limiter-9'] });
+  expect(now()).toMatchObject({ ...unknown, enabled: false });
+});

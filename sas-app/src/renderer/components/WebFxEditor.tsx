@@ -68,7 +68,7 @@ const Editor: React.FC<{ target: FxEditorTarget }> = ({ target }) => {
           <button type="button" onClick={close} aria-label="Close" className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2 py-1 flex items-center justify-center rounded border border-sas-border/60 text-sas-muted hover:text-sas-text hover:bg-sas-panel-alt transition-colors">✕</button>
         </div>
         <p className="mt-1 text-sas-muted" data-testid="web-fx-not-available">
-          This effect is {FX_NOT_AVAILABLE}. It is not heard here. It stays in the song with its settings.
+          This effect is {FX_NOT_AVAILABLE}. It is not heard here. It stays {target.master ? 'on the master' : 'in the song'} with its settings.
         </p>
       </div>
     );
