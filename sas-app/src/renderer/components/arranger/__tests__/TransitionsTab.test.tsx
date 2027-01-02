@@ -211,6 +211,29 @@ describe('the Transitions tab', () => {
     expect(screen.queryByTestId('transition-problem')).toBeNull();
   });
 
+  it('while the failed one is made again, only its row works, the others can be heard, and no selection is sent', async () => {
+    const take = (id: string) => ({ id, type: 'riser' as const, bars: 1 });
+    list = { ...list, pairs: ['a>b', 'b>a', 'c>a'].map((id, i) => pair(id, { made: [take(`old${i}`)], chosen: [`old${i}`] })) };
+    api.make.mockImplementationOnce(async () => {
+      list = { ...list, pairs: list.pairs.map((one) => (one.id === 'c>a' ? one : { ...one, made: [...one.made, take(`new-${one.id}`)], chosen: [...one.chosen, `new-${one.id}`] })) };
+      return { ok: false, error: '2 of 3 were made. The connection was lost.', errorCode: 'CONNECTION' };
+    });
+    await open();
+    await click(screen.getByTestId('transitions-generate-all'));
+    await click(screen.getByTestId('transitions-make-yes'));
+    await click(screen.getByTestId('transitions-make-left'));
+    await click(screen.getByTestId('transitions-left-yes'));
+    expect(api.make.mock.calls[1][0].map((wish) => wish.pair)).toEqual(['c>a']);
+    expect(screen.getAllByTestId('transition-spinner')).toHaveLength(1);
+    expect(within(row('C to A')).getByTestId('transition-spinner')).toBeTruthy();
+    const listen = within(row('A to B')).getAllByTestId('transition-listen')[1] as HTMLButtonElement;
+    expect(listen.disabled).toBe(false);
+    await click(listen);
+    expect(api.sound).toHaveBeenCalledWith('new-a>b');
+    expect(within(row('C to A')).getAllByTestId('transition-selected-badge')).toHaveLength(1);
+    expect(api.choose).not.toHaveBeenCalled();
+  });
+
   it('makes one of the wished kind and length, and says at its place why it could not', async () => {
     api.make.mockResolvedValueOnce({ ok: false, error: 'Try again in a minute.' });
     await open();

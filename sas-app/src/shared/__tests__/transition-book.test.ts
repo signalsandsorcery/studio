@@ -297,6 +297,32 @@ describe('by command', () => {
     expect([2, 3]).toContain(count);
   });
 
+  it('one of several fails: its chosen one stays as it is, and making just that one again changes nothing at the others', async () => {
+    const answers = service([undefined, undefined, undefined, undefined, undefined, 502]);
+    const calls = book(disk(), answers);
+    const all = ['v>d', 'd>b', 'b>v'].map((pair) => ({ pair }));
+    const now = async () => {
+      const read = await calls.list();
+      if (!read.ok) throw Error(read.error);
+      return new Map(read.data.pairs.filter(({ id }) => all.some(({ pair }) => pair === id)).map(({ id, made, chosen }) => [id, { made: made.map((one) => one.id), chosen }]));
+    };
+    expect(await calls.make(all)).toMatchObject({ ok: true });
+    const before = await now();
+    expect(await calls.make(all)).toMatchObject({ ok: false, error: expect.stringMatching(/^2 of 3 were made\./) });
+    const after = await now();
+    const failed = all.filter(({ pair }) => after.get(pair)!.made.length === 1);
+    expect(failed).toHaveLength(1);
+    expect(after.get(failed[0].pair)).toEqual(before.get(failed[0].pair));
+    for (const [pair, { made, chosen }] of after) expect([made.slice(0, 1), chosen]).toEqual([before.get(pair)!.made, made]);
+
+    expect(await calls.make(failed)).toMatchObject({ ok: true });
+    const last = await now();
+    for (const [pair, one] of last) {
+      if (pair === failed[0].pair) expect([one.made.length, one.chosen]).toEqual([2, one.made]);
+      else expect(one).toEqual(after.get(pair));
+    }
+  }, 60_000);
+
   it('stopped while the service works: nothing is kept, and the next one can be made', async () => {
     const answers = service();
     const calls = book(disk(), answers);
