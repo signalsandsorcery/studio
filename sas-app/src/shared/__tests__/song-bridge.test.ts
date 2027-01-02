@@ -44,9 +44,11 @@ describe('the music around a transition', () => {
     const { gap, channels } = bridgeContext(song, { start: 0, at: Math.round(5 * bar), next: Math.round(5 * bar), end: Math.round(10 * bar), bar }, 2);
     expect([...gap, channels[0].length]).toEqual([4, 6, 10].map((bars) => Math.round(bars * bar)));
   });
-  it('a transition is not longer than the player takes', () => {
+  it('a transition is not longer than the player takes, and 4 bars works down to 60 BPM in 4/4', () => {
     expect(bridgeBars(BAR)).toEqual([1, 2, 4]);
-    expect(bridgeBars(4 * RATE)).toEqual([1, 2]);
+    expect(bridgeBars((4 * 60 * RATE) / 89)).toEqual([1, 2, 4]);
+    expect(bridgeBars(4 * RATE)).toEqual([1, 2, 4]);
+    expect(bridgeBars(6 * RATE)).toEqual([1, 2]);
   });
   it('chords are written as the service reads them', () => {
     expect(['C:maj', 'A:min', 'F#:min7', 'Bb:maj7', 'G:7', 'D:min/b3', 'Em7', 'N'].map(chordForService)).toEqual(['C', 'Am', 'F#m7', 'Bbmaj7', 'G7', 'Dm', 'Em7', null]);
