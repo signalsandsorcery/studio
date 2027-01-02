@@ -34,6 +34,7 @@ import {
   loadSavedForm,
   readExportSummary,
   saveForm,
+  songFileWords,
   summaryWarnings,
   validFormFields,
   type ExportForm,
@@ -163,7 +164,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
       } else if (state === 'failed' || state === 'cancelled' || !status.success) {
         stopped = true;
         const error = c?.error ?? status.error ?? status.message ?? 'The export failed.';
-        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : plainError(error.replace(/^CANCELLED:\s*/, ''), 'The export failed. Try again.');
+        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : plainError(error.replace(/^(CANCELLED|[A-Z]+_FAILED):\s*/, ''), 'The export failed. Try again.');
         setPhase({ kind: 'failed', error: why, cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
       } else {
         setPhase((p) =>
@@ -440,6 +441,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
   const m = summary.master;
   const bundle = summary.abletonBundle;
   const warnings = summaryWarnings(summary);
+  const song = songFileWords(summary);
   const cell = 'px-2 py-0.5 text-xs tabular-nums';
   return (
     <div data-testid="export-done">
@@ -518,6 +520,12 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; notShown: { pa
           </li>
         ))}
       </ul>
+      {song && (
+        <div className="mb-3 border border-sas-border rounded-sm px-2 py-1.5 text-[11px]" data-testid="export-song-file">
+          <p className="text-sas-text break-words">{song.name} <span className="text-sas-muted">({song.holds})</span></p>
+          <p className={song.tooMuch ? 'text-sas-brass' : 'text-sas-muted'}>{song.next}</p>
+        </div>
+      )}
       {bundle && (
         <p className="text-[11px] text-sas-muted mb-2" data-testid="export-ableton">
           Ready for Ableton Live. There, right-click a scene and choose “Import S&amp;S mix…”.{' '}

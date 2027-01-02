@@ -4,6 +4,7 @@
  * are unit-tested without a DOM.
  */
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { MOST_SONG_BYTES, MOST_SONG_SECONDS } from '../../../shared/types/song-publish.types';
 
 export type ExportPreset = 'streaming' | 'loud' | 'custom';
 
@@ -176,6 +177,24 @@ export function summaryWarnings(summary: ArrangementExportSummary): Array<{ code
     }
   }
   return out;
+}
+
+const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** The exported song for the player: its name, what is in it, and what to do with it. Null when none was made. */
+export function songFileWords(summary: ArrangementExportSummary): { name: string; holds: string; next: string; tooMuch: boolean } | null {
+  const song = summary.sasplay;
+  if (!song) return null;
+  const name = song.path.split(/[\\/]/).pop() ?? song.path;
+  const size = song.bytes / 1024 ** 2;
+  const holds = [`${size < 0.1 ? '0.1' : size.toFixed(1)} MB`, counted(song.scenes, 'scene'), song.transitions ? counted(song.transitions, 'transition') : 'no transitions'].join(' · ');
+  const [mostMb, mostMinutes] = [MOST_SONG_BYTES / 1024 ** 2, MOST_SONG_SECONDS / 60];
+  if (song.bytes > MOST_SONG_BYTES || song.frames / 48_000 > MOST_SONG_SECONDS) {
+    return { name, holds, tooMuch: true, next: `Minstrel takes at most ${mostMb} MB and ${mostMinutes} minutes, so this song cannot be published. Use fewer or shorter sections.` };
+  }
+  // On Web several files come as one ZIP.
+  const unpack = !summary.folder && summary.files.length > 1 ? 'Take it out of the ZIP, then open it' : 'Open it';
+  return { name, holds, tooMuch: false, next: `This file is on this device only. ${unpack} in Minstrel with “Play .sasplay File” to hear it. For a link to share, use Publish in the Arranger.` };
 }
 
 const FORM_STORAGE_KEY = 'sas.arrangement-export.form.v1';
