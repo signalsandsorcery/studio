@@ -67,6 +67,20 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
     return turn;
   };
 
+  /** After a run that failed or was stopped: the files it made that no storyboard names go. Never the error's cause. */
+  const tidy = async <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      try {
+        await sweepPack(await store.packFolder(projectId), (await store.read(projectId)).storyboard);
+      } catch {
+        // the next run sweeps
+      }
+      throw error;
+    }
+  };
+
   const shown = async (projectId: string): Promise<ProjectVisuals> => ({ ...(await store.read(projectId)), packFolder: await store.packFolder(projectId) });
 
   /** Writes the storyboard with a still and a loop for every clip, cutting only those that moved, then sweeps. */
@@ -97,7 +111,7 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
     read: (projectId) => inTurn(projectId, () => shown(projectId)),
 
     takeFilm: (projectId, source, scenes, options = {}) =>
-      inTurn(projectId, async () => {
+      inTurn(projectId, () => tidy(projectId, async () => {
         if (scenes.length === 0) throw new StoryboardError('song', 'it has no parts yet: arrange the song first');
         const before = await store.read(projectId);
         const folder = await store.packFolder(projectId);
@@ -106,10 +120,10 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
         options.onProgress?.({ what: 'film', done: 1, of: 1 });
         const board = storyboardFromSpans('film', film, scenes, { joinStyle: before.storyboard.joinStyle });
         return keep(projectId, board, before.baseAddress, before.storyboard, options);
-      }),
+      })),
 
     change: (projectId, change, options = {}) =>
-      inTurn(projectId, async () => {
+      inTurn(projectId, () => tidy(projectId, async () => {
         const before = await store.read(projectId);
         const clips: Record<string, StoryboardClip> = {};
         for (const [sceneId, clip] of Object.entries(change.clips)) {
@@ -123,7 +137,7 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
         const used = new Set(Object.values(clips).map((clip) => clip.film));
         const films = Object.fromEntries(Object.entries(before.storyboard.films).filter(([name]) => used.has(name)));
         return keep(projectId, { version: 1, joinStyle: change.joinStyle, films, clips }, change.baseAddress, before.storyboard, options);
-      }),
+      })),
 
     forget: (projectId) =>
       inTurn(projectId, async () => {

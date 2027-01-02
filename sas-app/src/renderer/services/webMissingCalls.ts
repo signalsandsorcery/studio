@@ -28,6 +28,10 @@ export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
     'setup.checkStemModel', 'setup.installStemModel', 'setup.cancelStemModelInstall', 'setup.checkLuaSocket',
     'setup.checkLuaScripts', 'setup.checkSasRackLoaded', 'setup.installAudioTool', 'setup.stopAudioEngine',
   ],
+  'Song films': [
+    'songVisuals.read', 'songVisuals.chooseFilm', 'songVisuals.takeFilm', 'songVisuals.change', 'songVisuals.forget', 'songVisuals.stop',
+    'songVisuals.revealFolder', 'songVisuals.onProgress',
+  ],
   'Converting an old project': ['convertCopy.dryRun', 'convertCopy.make', 'convertCopy.cancel'],
   'Downloading sample packs': [
     'pack.isCurrent', 'pack.getInstalledVersion', 'pack.getStatus', 'pack.cancelDownload', 'pack.getSampleRoot',

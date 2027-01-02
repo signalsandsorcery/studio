@@ -124,6 +124,21 @@ withFfmpeg('giving a song a film', () => {
     expect(fs.readdirSync(b.packFolder).sort()).toEqual([...packFiles(b.storyboard), 'storyboard.json'].sort());
   });
 
+  it('a run that is stopped leaves the song as it was and none of its own files', async () => {
+    const one = service();
+    // stopped once the film is ready and before the stills: the new film is in the folder at that moment
+    const first = new AbortController();
+    await expect(one.takeFilm('p1', source, scenes, { signal: first.signal, onProgress: ({ what, done }) => what === 'film' && done === 1 && first.abort() })).rejects.toMatchObject({ code: 'STOPPED' });
+    const folder = (await one.read('p1')).packFolder;
+    expect(fs.existsSync(folder) ? fs.readdirSync(folder) : []).toEqual([]);
+
+    const made = await one.takeFilm('p1', source, scenes);
+    const second = new AbortController();
+    await expect(one.takeFilm('p1', film('Other.mov', 7, 'smptebars'), scenes, { signal: second.signal, onProgress: ({ what, done }) => what === 'film' && done === 1 && second.abort() })).rejects.toMatchObject({ code: 'STOPPED' });
+    expect(await one.read('p1')).toEqual(made);
+    expect(fs.readdirSync(folder).sort()).toEqual([...packFiles(made.storyboard), 'storyboard.json'].sort());
+  });
+
   it('taking the pictures away leaves an empty storyboard and no file', async () => {
     const one = service();
     const made = await one.takeFilm('p1', source, scenes);

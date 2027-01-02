@@ -63,6 +63,11 @@ export interface ChannelExclusion {
 export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'audioDevice:clearInputClipIndicator': { tools: ['recording_clear_input_clip_indicator'], kind: 'mutating' },
   // ── ipc-handlers/arrangement.ts (S-061 local arrangement editor) ───────
+  // ── ipc-handlers/song-visuals.ts (the Video tab) ──
+  'songVisuals:read': { tools: ['song_visuals_get'], kind: 'read', status: 'planned' },
+  'songVisuals:takeFilm': { tools: ['song_visuals_set_film'], kind: 'mutating', status: 'planned' },
+  'songVisuals:change': { tools: ['song_visuals_update'], kind: 'mutating', status: 'planned' },
+  'songVisuals:forget': { tools: ['song_visuals_clear'], kind: 'mutating', status: 'planned' },
   'arrangement:transitions:list': { tools: ['list_transition_pairs'], kind: 'read' },
   'arrangement:transitions:make': { tools: ['generate_transition_options'], kind: 'mutating' },
   'arrangement:transitions:choose': { tools: ['select_transition'], kind: 'mutating' },
@@ -703,6 +708,10 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'diagnostics:get-state': { reason: 'engine-lifecycle', note: 'diagnostic log mode read' },
   'diagnostics:set-mode': { reason: 'engine-lifecycle', note: 'Off / Normal / Verbose (system.setLog)' },
   // S-550 (A5): the copy converter. Each is Steve's click on a legacy row; an agent must never make or start a copy.
+  // ── ipc-handlers/song-visuals.ts (the Video tab) ──
+  'songVisuals:chooseFilm': { reason: 'dialog-shell', note: 'file chooser; the film is taken by songVisuals:takeFilm' },
+  'songVisuals:revealFolder': { reason: 'dialog-shell', note: 'opens the folder of ready files in the file manager' },
+  'songVisuals:stop': { reason: 'dialog-shell', note: "the tab's Stop button" },
   'convertCopy:dry-run': { reason: 'user-approval', note: '"Open a copy in the new engine…": the dry run the sheet shows first' },
   'convertCopy:make': { reason: 'user-approval', note: '"Make the copy" (after the dry run)' },
   'convertCopy:cancel': { reason: 'user-approval', note: 'cancel a copy being made' },

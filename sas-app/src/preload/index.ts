@@ -24,6 +24,7 @@ import type { MasterMonitorFxEntry } from '../shared/types/master-monitor.types'
 import type { IntentTrigger } from '../shared/ui-commands/protocol';
 import type { FreezeOperationSnapshot } from '../shared/types/freeze-operation.types';
 import type { ConvertCopyUiAnswer } from '../shared/convert/copy-report';
+import { SONG_VISUALS_PROGRESS_CHANNEL, type SongVisualsChange, type SongVisualsProgress, type SongVisualsReply } from '../shared/sasplay/song-visuals-view';
 import type { KickLevelsOutcome, KickLevelsRequest } from '../shared/types/kick-levels.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../shared/types/assign-takes.types';
 import type { ArrangementClipboard, Op, SceneGain } from '@signalsandsorcery/arranger-contract';
@@ -1545,6 +1546,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     make: (projectId: string) => ipcRenderer.invoke('convertCopy:make', projectId),
     cancel: () => ipcRenderer.invoke('convertCopy:cancel'),
   },
+  /** The Video tab: the film of the open song, its clips, and where the ready files will stand. */
+  songVisuals: {
+    read: () => ipcRenderer.invoke('songVisuals:read'),
+    chooseFilm: () => ipcRenderer.invoke('songVisuals:chooseFilm'),
+    takeFilm: (source: string) => ipcRenderer.invoke('songVisuals:takeFilm', source),
+    change: (change: SongVisualsChange) => ipcRenderer.invoke('songVisuals:change', change),
+    forget: () => ipcRenderer.invoke('songVisuals:forget'),
+    stop: () => ipcRenderer.invoke('songVisuals:stop'),
+    revealFolder: () => ipcRenderer.invoke('songVisuals:revealFolder'),
+    onProgress: (callback: (progress: SongVisualsProgress) => void) => heard(SONG_VISUALS_PROGRESS_CHANNEL, callback),
+  },
   diagnostics: {
     getState: () => ipcRenderer.invoke('diagnostics:get-state'),
     setMode: (mode: 'off' | 'normal' | 'verbose') => ipcRenderer.invoke('diagnostics:set-mode', mode),
@@ -3006,6 +3018,19 @@ export interface ElectronAPI {
     dryRun: (projectId: string) => Promise<ConvertCopyUiAnswer>;
     make: (projectId: string) => Promise<ConvertCopyUiAnswer>;
     cancel: () => Promise<{ ok: boolean }>;
+  };
+  /** The Video tab: the film of the open song, its clips, and where the ready files will stand. */
+  songVisuals: {
+    read: () => Promise<SongVisualsReply>;
+    /** Opens the file chooser. Null when nothing was chosen. */
+    chooseFilm: () => Promise<SongVisualsReply<string | null>>;
+    /** Makes the film ready and gives every scene of the song its stretch of it. */
+    takeFilm: (source: string) => Promise<SongVisualsReply>;
+    change: (change: SongVisualsChange) => Promise<SongVisualsReply>;
+    forget: () => Promise<SongVisualsReply>;
+    stop: () => Promise<SongVisualsReply<boolean>>;
+    revealFolder: () => Promise<SongVisualsReply<string>>;
+    onProgress: (callback: (progress: SongVisualsProgress) => void) => () => void;
   };
   /** S-484: Settings → Diagnostics. */
   diagnostics: {

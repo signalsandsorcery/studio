@@ -27,6 +27,7 @@ import { getDiagnosticsService, setEngineDiagnostics } from './services/diagnost
 import { installAppDiagLog } from './services/diagnostics/diag-log';
 import { installDiagnosticsIpc } from './ipc-handlers/diagnostics';
 import { installConvertCopyIpc } from './ipc-handlers/convert-copy';
+import { installSongVisualsIpc } from './ipc-handlers/song-visuals';
 import { DISCOVERY_DIR_ARG, getConsistentUserDataPath, getRuntimeDir, rendererLogPathUnder } from '../shared/paths';
 import { trackInstallIfFirstRun, trackSessionStart, trackCrash, trackRendererCrash, trackSessionEnd, trackPresetInstallSuccess, trackPresetInstallFailed, trackAudioToolInstallSuccess, trackAudioToolInstallFailed } from './services/analytics';
 import { registerAllTools } from './tools/register-all-tools';
@@ -1140,6 +1141,14 @@ function setupDiagnosticsHandlers(): void {
 }
 
 /** S-550 (A5): "Open a copy in the new engine…" (the copy converter's three clicks). */
+function setupSongVisualsHandlers(): void {
+  try {
+    installSongVisualsIpc();
+  } catch (err: unknown) {
+    console.warn(`[Main] song films are unavailable: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 function setupConvertCopyHandlers(): void {
   try {
     installConvertCopyIpc();
@@ -1266,6 +1275,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
     // S-484: Settings → Diagnostics (the engine core's diagnostic log; installed before any engine start)
     setupDiagnosticsHandlers();
     setupConvertCopyHandlers();
+    setupSongVisualsHandlers();
 
     // ============================================================================
     // STARTUP LOG RETENTION
