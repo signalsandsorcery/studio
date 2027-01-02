@@ -8,6 +8,7 @@ import { StoreZip } from '../utils/store-zip';
 import { encodeFlac, FLAC_BLOCK, type Flac } from '../audio/flac';
 import { joinOver, peakOf } from './scene-join';
 import { sanitizeBridgeProvenance, sha256Hex, SILENCE_SCENE_ID, withEdges, type SongBridge } from './song-bridge';
+import { withSongVisuals, type SongVisualObjects } from './song-visuals';
 
 const RATE = 48_000;
 /** Frames in one tick at 1 beat a minute. */
@@ -66,6 +67,11 @@ export interface FinishedSong {
   bridges?: SongBridges;
   /** Optional positive integer for `edits.artistStay.maxAdditionalPasses` (defaults to 1). */
   stayPasses?: number;
+  /**
+   * The song's own pictures, by the scene ids this writer gives (`scene-1` for the first piece, and so on). Without
+   * them, or when no clip fits a scene of the song, the file is written exactly as it is without pictures.
+   */
+  visuals?: SongVisualObjects | null;
 }
 
 /** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
@@ -343,7 +349,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   const zip = new StoreZip();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   const add = (name: string, data: Uint8Array<ArrayBuffer>): void => { parts.push(zip.add(name, data.length, crc32(data)), data); };
-  add('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
+  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, song.visuals).manifest)));
   for (const id of order) add(assets[id].path, files.get(id)!);
   if (origins) add('provenance.json', origins);
   parts.push(...zip.end());
@@ -577,7 +583,7 @@ export async function writeRunepactV1PlayerSong(
   const add = (name: string, data: Uint8Array<ArrayBuffer>): void => {
     parts.push(zip.add(name, data.length, crc32(data)), data);
   };
-  add('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
+  add('manifest.json', new TextEncoder().encode(JSON.stringify(withSongVisuals(manifest, song.visuals).manifest)));
   for (const id of playOrder) {
     const entry = encoded.get(id)!;
     add(entry.uri, entry.bytes);

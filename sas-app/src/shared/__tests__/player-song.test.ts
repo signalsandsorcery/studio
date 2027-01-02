@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { describe, expect, it, jest } from '@jest/globals';
 import { checkSongFile } from '../../../tests/e2e-web/helpers/gateway-rules';
 import { encodeFlac } from '../audio/flac';
+import { songVisualObjects, storyboardAlongArrangement } from '../sasplay/song-visuals';
 import { fitPieces, writePlayerSong, writeRunepactV1PlayerSong, type CharmPolicy, type MeasureScenes, type SongBridges, type SongPiece } from '../sasplay/player-song';
 
 jest.setTimeout(60_000);
@@ -403,6 +404,58 @@ describe('the song in the player', () => {
     // Repeated scene A deduplicates bridge A->B, producing 14 audio files (< 15) so large-archive-v1 must be set.
     expect(Object.keys(manifest.assets).length).toBeLessThan(15);
     expect(manifest.requiredFeatures).toContain('large-archive-v1');
+  });
+});
+
+describe('a song with pictures of its own', () => {
+  const sha256 = 'ab'.repeat(32);
+  const film = { fileName: 'film-stage-0a1b2c3d.mp4', sha256, bytes: 1234, width: 1280, height: 720, durationMs: 60_000, gopMs: 1000, mime: 'video/mp4' as const, codecs: 'avc1.64001f' };
+  const pieces = scenes(['Intro', 'Verse', 'Outro']);
+  const frames = pieces[pieces.length - 1].end;
+  const channels = sound(frames + 5000, beats);
+  const visuals = songVisualObjects(
+    storyboardAlongArrangement('film', film, pieces.map((piece, index) => ({ sceneId: `scene-${index + 1}`, lengthMs: Math.round(((piece.end - piece.start) / RATE) * 1000) }))),
+    'https://media.example.org/films',
+  );
+  const manifestOf = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(unzip(bytes).get('manifest.json')));
+
+  it('carries them at its scenes and passes the checks a published song passes; its sound is the same', async () => {
+    const plain = await writePlayerSong({ channels, pieces, frames, bpm: 120 });
+    const made = await writePlayerSong({ channels, pieces, frames, bpm: 120, visuals });
+    const manifest = manifestOf(made.bytes);
+    expect(manifest.extensionsUsed).toEqual(['runepact.visual.v1']);
+    expect(manifest['runepact.visual.v1'].stageAssets.film.uris).toEqual(['https://media.example.org/films/film-stage-0a1b2c3d.mp4']);
+    expect(Object.keys(manifest.song.scenes)).toEqual(['scene-1', 'scene-2', 'scene-3']);
+    expect(manifest.song.scenes['scene-2']['runepact.visual.v1'].stage).toEqual({ asset: 'film', inMs: 2000, outMs: 4000, tailHandleMs: 2000, overflow: 'crossfade-loop' });
+    checkSongFile(Buffer.from(made.bytes));
+    // nothing but the manifest differs: the pictures stand outside the file
+    const [with_, without] = [unzip(made.bytes), unzip(plain.bytes)];
+    expect([...with_.keys()]).toEqual([...without.keys()]);
+    for (const [name, data] of without) if (name !== 'manifest.json') expect(Buffer.from(with_.get(name)!).equals(Buffer.from(data))).toBe(true);
+    const rest = { ...manifest };
+    delete rest.extensionsUsed;
+    delete rest['runepact.visual.v1'];
+    for (const scene of Object.values(rest.song.scenes) as Record<string, unknown>[]) delete scene['runepact.visual.v1'];
+    expect(rest).toEqual(manifestOf(plain.bytes));
+  });
+
+  it('without pictures, or with none that fits a scene, the file is byte for byte the file without them', async () => {
+    const plain = await writePlayerSong({ channels, pieces, frames, bpm: 120 });
+    const elsewhere = { song: visuals!.song, scenes: { 'scene-9': visuals!.scenes['scene-1'] } };
+    for (const none of [null, undefined, elsewhere]) {
+      const made = await writePlayerSong({ channels, pieces, frames, bpm: 120, visuals: none });
+      expect(Buffer.from(made.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
+    }
+  });
+
+  it('a Runepact 1.0 song carries them at its nodes', async () => {
+    const measure: MeasureScenes = async (all) => all.map(() => ({ expression: { energy: 0.5, density: 0.5, tension: 0.5, warmth: 0.5 }, occupancy: { subBassWindows: [] } }));
+    const made = await writeRunepactV1PlayerSong({ channels, pieces, frames, bpm: 120, visuals }, measure, { workId: 'film-song', title: 'Film Song' });
+    const manifest = manifestOf(made.bytes);
+    expect(manifest.extensionsUsed).toContain('runepact.visual.v1');
+    expect(manifest.nodes.map((node: Record<string, { stage?: { inMs: number } }>) => node['runepact.visual.v1'].stage!.inMs)).toEqual([0, 2000, 4000]);
+    expect(manifest['runepact.visual.v1'].defaultJoinStyle).toBe('dissolve');
+    checkSongFile(Buffer.from(made.bytes));
   });
 });
 
