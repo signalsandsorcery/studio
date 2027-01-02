@@ -15,7 +15,10 @@ type Phase =
   | { kind: 'form' }
   | { kind: 'running'; percent: number; message: string; cancelling: boolean }
   | { kind: 'done'; song: PublishedSong; again: boolean; note?: string }
-  | { kind: 'failed'; error: string; cancelled: boolean };
+  | { kind: 'failed'; error: string; cancelled: boolean; again: boolean };
+
+/** What the same song with the same title would be told once more. */
+const SAME_ANSWER = new Set(['SIGNED_OUT', 'TOO_LONG', 'TOO_LARGE', 'song_too_long', 'song_too_large', 'song_refused', 'invalid_song_metadata', 'publish_rate_limited', 'song_limit_reached', 'storage_limit_reached', 'publish_unavailable']);
 
 const STATE_WORDS: Record<PublishedSongState, string> = {
   live: 'It plays now.',
@@ -125,7 +128,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     }, abort.signal);
     if (!mounted.current) return;
     if (!reply.ok) {
-      setPhase({ kind: 'failed', error: plainError(reply.error, 'The song could not be published. Try again.'), cancelled: reply.errorCode === 'CANCELLED' });
+      setPhase({ kind: 'failed', error: plainError(reply.error, 'The song could not be published. Try again.'), cancelled: reply.errorCode === 'CANCELLED', again: !SAME_ANSWER.has(reply.errorCode ?? '') });
       return;
     }
     setPhase({ kind: 'done', ...reply.data, note: reply.userMessage });
@@ -245,6 +248,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             <div className="flex justify-end gap-2">
               <button className={BUTTON} onClick={(): void => setPhase({ kind: 'form' })}>Back</button>
               <button className={BUTTON} onClick={onClose}>Close</button>
+              {phase.again && <button className={PRIMARY} data-testid="publish-again" onClick={(): void => void publish()}>{phase.cancelled ? 'Publish' : 'Try again'}</button>}
             </div>
           </div>
         )}

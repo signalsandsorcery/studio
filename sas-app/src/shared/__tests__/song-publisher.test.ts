@@ -275,3 +275,20 @@ describe('size and duration limits', () => {
     expect(refusalWords(413, 'song_too_large')).toContain('64 MB');
   });
 });
+
+it('without a connection nothing is mixed: the musician hears it at once', async () => {
+  let online = false;
+  const [make, request] = [jest.fn(async () => { online = false; return { bytes: new Uint8Array(8), seconds: 60, changed: false }; }), jest.fn()];
+  const publisher = new SongPublisher({
+    song: async () => ({ ok: true, data: { projectId: 'p', name: 'Song', length: async () => ({ seconds: 60, transitions: 0 }), make, glyphs: async () => [] } }),
+    signedIn: async () => true, online: () => online, origin: () => 'https://music.test', request: request as never,
+    list: { read: async () => null, write: async () => undefined, putAside: async () => undefined },
+  });
+  const publish = () => publisher.publish({}, () => undefined, new AbortController().signal);
+  expect(await publish()).toMatchObject({ ok: false, errorCode: 'OFFLINE' });
+  expect(make).not.toHaveBeenCalled();
+  online = true; // and lost while it was mixed
+  expect(await publish()).toMatchObject({ ok: false, errorCode: 'OFFLINE' });
+  expect(make).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
+});

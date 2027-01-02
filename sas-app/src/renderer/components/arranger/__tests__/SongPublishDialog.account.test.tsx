@@ -39,6 +39,29 @@ it('a site that could not be asked after publishing can be asked again', async (
   await waitFor(() => expect(screen.getByTestId('publish-state').textContent).toBe('It plays now.'));
   expect(screen.queryByTestId('publish-ask-again')).toBeNull();
 });
+it('after a broken connection the same song goes again with one press, its title and who may hear it as they were set', async () => {
+  const publish = jest.fn().mockResolvedValue({ ok: false, error: 'The connection broke.', errorCode: 'CONNECTION' });
+  const context = async () => ({ ok: true as const, data: { title: 'Song', seconds: 60, transitions: 0, signedIn: true, songs: [] } });
+  render(<SongPublishDialog publishing={{ context, publish } as unknown as SongPublishing} arrangementName="Song" onClose={jest.fn()} />);
+  fireEvent.change(await screen.findByDisplayValue('Song'), { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByTestId('publish-listed'));
+  fireEvent.click(screen.getByTestId('publish-start'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(publish.mock.calls.map(([request]) => request)).toEqual([{ title: 'Mine', listed: true }, { title: 'Mine', listed: true }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+  expect(screen.getByTestId<HTMLInputElement>('publish-title').value).toBe('Mine');
+  expect(screen.getByTestId<HTMLInputElement>('publish-listed').checked).toBe(true);
+});
+it('offers no second try where the answer would be the same', async () => {
+  const publish = async () => ({ ok: false as const, error: 'You have published as many songs as one day allows.', errorCode: 'publish_rate_limited' });
+  const context = async () => ({ ok: true as const, data: { title: 'Song', seconds: 60, transitions: 0, signedIn: true, songs: [] } });
+  render(<SongPublishDialog publishing={{ context, publish } as unknown as SongPublishing} arrangementName="Song" onClose={jest.fn()} />);
+  await screen.findByDisplayValue('Song');
+  fireEvent.click(screen.getByTestId('publish-start'));
+  await screen.findByTestId('publish-failed');
+  expect(screen.queryByTestId('publish-again')).toBeNull();
+});
 it('in Web Lab too, a song without a transition can be published, and the dialog says how it plays', async () => {
   const before = window.electronAPI;
   Object.assign(window, { electronAPI: { __isBrowserShim: true } });

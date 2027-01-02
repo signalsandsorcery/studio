@@ -188,6 +188,8 @@ export class SongPublisher implements SongPublishing {
     try {
       const read = await this.host.song();
       if (!read.ok) return read;
+      // Before minutes of mixing, and once more before it is sent.
+      if (!this.host.online()) return fail(WORDS.offline, 'OFFLINE');
       if (!(await this.host.signedIn())) return fail(WORDS.signIn, 'SIGNED_OUT');
       const short = (title: string): string => [...title.trim()].slice(0, TITLE_LETTERS).join('') || 'Untitled song';
       const title = request.title === undefined ? undefined : short(request.title);
