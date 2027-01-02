@@ -12,10 +12,11 @@
  * 3.1.0 "stop hiding the options" change to the track drawer.
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { MasterMonitorFxEntry } from '../../shared/types/master-monitor.types';
 import type { InstrumentDescriptor } from '../../shared/types/plugin-sdk.types';
+import { MASTER_DRAWER_EVENT } from '../services/browserFxEditor';
 
 export interface MasterFxDrawerProps {
   fx: MasterMonitorFxEntry[];
@@ -46,6 +47,12 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
   const [draggingFx, setDraggingFx] = useState<number | null>(null);
   const [dragOverFx, setDragOverFx] = useState<number | null>(null);
   const dragFromRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const tell = (): void => { window.dispatchEvent(new Event(MASTER_DRAWER_EVENT)); };
+    tell();
+    return tell;
+  }, []);
 
   const canReorderFx = fx.length > 1;
 

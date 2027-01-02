@@ -2,6 +2,9 @@
 // page shows its values (components/WebFxEditor.tsx). One at a time.
 import type { PanelFx } from './browserPanelFx';
 
+/** The master's drawer has opened or closed: open controls take their place again. */
+export const MASTER_DRAWER_EVENT = 'sas:master-fx-drawer';
+
 export interface FxEditorTarget {
   /** The effect as it is saved now, or null when it is gone: removed, undone, or in another project. */
   read: () => PanelFx | null;
