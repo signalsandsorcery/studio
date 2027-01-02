@@ -154,6 +154,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   const [openPickerBar, setOpenPickerBar] = useState<number | null>(null);
   const [openPickerBeat, setOpenPickerBeat] = useState<number | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   // Chord preview state. The player instance lives for the component's lifetime;
   // playingBarIndex drives the per-bar highlight while a preview is running.
@@ -202,13 +203,19 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
     setOpenPickerBeat(samePick ? null : beatIndex);
   }, [progression.locked, isGenerating, onChordChange, openPickerBar, openPickerBeat]);
 
+  // The picker goes with the button that was pressed in it: the keyboard's place goes back to the beat.
+  const closePicker = useCallback((): void => {
+    gridRef.current?.querySelector<HTMLElement>('[data-testid^="chord-beat-"][aria-expanded="true"]')?.focus();
+    setOpenPickerBar(null);
+    setOpenPickerBeat(null);
+  }, []);
+
   const handleChordSelect = useCallback((barIndex: number, chord: string): void => {
     if (openPickerBeat !== null) {
       onChordChange?.(barIndex, chord, [openPickerBeat, openPickerBeat + 1]);
     }
-    setOpenPickerBar(null);
-    setOpenPickerBeat(null);
-  }, [onChordChange, openPickerBeat]);
+    closePicker();
+  }, [onChordChange, openPickerBeat, closePicker]);
 
   // Derive the collapsed chord segments the preview will play. The chord
   // array is stored one entry PER SLOT (denominator beat) — collapsing
@@ -534,7 +541,16 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
           chord array (e.g. a renderer state desync right after a bar-length regen),
           we still render every generated bar rather than truncating an N-bar
           progression to the stale bar count. */}
-      <div data-testid="chord-display" className="space-y-1">
+      <div
+        ref={gridRef}
+        data-testid="chord-display"
+        className="space-y-1"
+        onKeyDown={(e): void => {
+          if (e.key !== 'Escape' || openPickerBar === null) return;
+          e.stopPropagation();
+          closePicker();
+        }}
+      >
         {Array.from({ length: Math.max(bars, Math.floor((progression.chords?.length ?? 0) / cellsPerBar)) }, (_, barIndex) => {
           // Get this bar's slot chords (one stored entry per denominator beat)
           const startIdx = barIndex * cellsPerBar;
@@ -574,13 +590,19 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     const chordStr = getChordString(chord);
                     const isBeatPickTarget = isPickerOpen && openPickerBeat === beatIndex;
                     const isGroupStart = groupStartSlots.has(beatIndex);
+                    const Cell = canClick ? 'button' : 'div';
                     return (
-                      <div
+                      <Cell
                         key={startIdx + beatIndex}
                         data-testid={`chord-beat-${barIndex}-${beatIndex}`}
                         data-group-start={isGroupStart ? 'true' : undefined}
                         title={canClick ? `Change the chord on beat ${beatIndex + 1} of bar ${barIndex + 1}` : undefined}
-                        onClick={canClick ? (): void => handleBeatClick(barIndex, beatIndex) : undefined}
+                        {...(canClick && {
+                          type: 'button' as const,
+                          onClick: (): void => handleBeatClick(barIndex, beatIndex),
+                          'aria-label': `Bar ${barIndex + 1}, beat ${beatIndex + 1}: ${chordStr}`,
+                          'aria-expanded': isBeatPickTarget,
+                        })}
                         className={`flex-1 text-center border rounded-sm ${cellPadClass} py-0.5 text-xs min-w-0 transition-colors${
                           isGroupStart ? ' ml-1' : ''
                         } ${
@@ -594,7 +616,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                         }`}
                       >
                         {chordStr}
-                      </div>
+                      </Cell>
                     );
                   })}
 
@@ -621,7 +643,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                 <div
                   ref={pickerRef}
                   data-testid={`chord-picker-${barIndex}`}
-                  className="absolute left-4 right-0 z-10 mt-0.5 flex items-center gap-0.5 bg-sas-panel-alt border border-sas-border rounded-sm p-1"
+                  className="absolute left-4 right-0 z-10 mt-0.5 flex max-sm:flex-wrap items-center gap-0.5 bg-sas-panel-alt border border-sas-border rounded-sm p-1"
                 >
                   <span
                     data-testid={`chord-picker-beat-scope-${barIndex}`}
@@ -637,7 +659,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                         key={chord}
                         data-testid={`chord-option-${chord}`}
                         onClick={() => handleChordSelect(barIndex, chord)}
-                        className={`flex-1 text-center rounded-sm px-1 py-0.5 text-xs transition-colors ${
+                        className={`flex-1 max-sm:basis-auto text-center rounded-sm px-1 py-0.5 text-xs transition-colors ${
                           isSameChord(chord, pickTargetStr)
                             ? 'bg-sas-accent text-sas-bg font-semibold'
                             : 'bg-sas-panel border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent'

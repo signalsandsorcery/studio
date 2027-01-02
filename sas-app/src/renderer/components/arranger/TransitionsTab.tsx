@@ -769,7 +769,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         {pair.made.length > 0 && (
           <fieldset className="mt-1">
             <legend className="sr-only">Transition, {way}</legend>
-            <label className="flex items-center gap-2 text-[11px] text-sas-text py-1">
+            <label className="flex items-center gap-2 text-[11px] text-sas-text py-1 max-sm:min-h-[36px]">
               <input type="checkbox" data-testid="transition-none" checked={!pair.chosen.length} onChange={(): void => choose(pair, [])} />
               {noneText}
             </label>
@@ -797,7 +797,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   className={`flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 mt-1.5 ${isSelected ? 'border-sas-accent/60 bg-sas-panel-alt/60' : 'border-sas-border/70 bg-sas-panel-alt/20'}`}
                   data-testid="transition-made"
                 >
-                  <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap">
+                  <label className="flex items-center gap-2 text-[11px] text-sas-text whitespace-nowrap max-sm:min-h-[36px]">
                     <input type="checkbox" checked={isSelected} onChange={(): void => choose(pair, pair.made.flatMap(({ id }) => ((id === made.id) !== pair.chosen.includes(id) ? [id] : [])))} />
                     {name}
                     {isSelected && (

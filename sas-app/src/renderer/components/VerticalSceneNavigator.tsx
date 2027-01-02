@@ -545,7 +545,7 @@ export function VerticalSceneNavigator({
                     type="text"
                     aria-label="Scene name"
                     className={`
-                      text-sm font-medium bg-transparent border-none outline-none
+                      text-sm font-medium bg-transparent border-none outline-none max-w-full text-ellipsis max-sm:py-2 max-sm:-my-2
                       focus:ring-1 focus:ring-sas-accent/50 rounded px-0.5 -mx-0.5
                       ${isActive ? 'text-sas-accent' : 'text-sas-text max-sm:pointer-events-none'}
                       placeholder:text-sas-muted/60 placeholder:italic

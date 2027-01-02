@@ -1051,6 +1051,13 @@ button:not(:disabled):active {
     font-size: 12px;
   }
 
+  /* The line of a slider is 6 pixels high. In the card of a track a finger may miss it by 15 on either side; it looks the same. */
+  [data-mobile-card] :is([title^="Volume:"], [title^="Pan:"]) > input[type="range"] {
+    box-sizing: content-box;
+    border-block: 15px solid transparent;
+    background-clip: padding-box !important;
+  }
+
   /*
    * Legacy fallback track grid on a phone (only for rows without the dedicated mobile focus/compact card).
    */

@@ -85,7 +85,7 @@ const TitleBar: React.FC = () => {
               onClick={() => setShowUserMenu(!showUserMenu)}
               aria-label="Account menu"
               aria-expanded={showUserMenu}
-              className="flex items-center gap-1.5 min-h-[32px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded hover:bg-sas-panel-alt border border-sas-border/60 hover:border-sas-accent/50 transition-all"
+              className="flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2.5 py-1 rounded hover:bg-sas-panel-alt border border-sas-border/60 hover:border-sas-accent/50 transition-all"
               title={clerkUser.email || undefined}
             >
               {/* Glowing status pip */}

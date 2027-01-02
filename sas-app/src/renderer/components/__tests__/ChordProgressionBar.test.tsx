@@ -26,6 +26,32 @@ describe('ChordProgressionBar — chord picker', () => {
     jest.clearAllMocks();
   });
 
+  it('with the keyboard: a beat is a button that says what it holds, and has the focus again after a choice or Escape', () => {
+    const onChordChange = jest.fn();
+    render(<ChordProgressionBar {...defaultProps} onChordChange={onChordChange} />);
+    const beat = screen.getByRole('button', { name: /^Bar 2, beat 3: [A-G]/ });
+    beat.focus();
+    fireEvent.click(beat);
+    expect(beat.getAttribute('aria-expanded')).toBe('true');
+    screen.getByTestId('chord-option-F:maj').focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByTestId('chord-picker-1')).toBeNull();
+    expect(document.activeElement).toBe(beat);
+    expect(onChordChange).not.toHaveBeenCalled();
+
+    fireEvent.click(beat);
+    screen.getByTestId('chord-option-F:maj').focus();
+    fireEvent.click(screen.getByTestId('chord-option-F:maj'));
+    expect(onChordChange).toHaveBeenCalledWith(1, 'F:maj', [2, 3]);
+    expect(document.activeElement).toBe(beat);
+  });
+
+  it('a beat that cannot be changed is no button', () => {
+    render(<ChordProgressionBar {...defaultProps} progression={{ ...defaultProgression, locked: true }} />);
+    expect(screen.queryByRole('button', { name: /^Bar 1, beat 1/ })).toBeNull();
+    expect(screen.getByTestId('chord-beat-0-0').textContent).toMatch(/^[A-G]/);
+  });
+
   it('opens a picker with 7 diatonic chords when a beat cell is clicked', () => {
     render(<ChordProgressionBar {...defaultProps} />);
 

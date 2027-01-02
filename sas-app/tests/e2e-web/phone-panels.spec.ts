@@ -107,6 +107,39 @@ for (const width of [320, 360, 412]) {
   });
 }
 
+for (const width of [320, 360]) {
+  test(`the chords of a scene can be changed with a finger at ${width} px @web @mobile`, async ({ page }) => {
+    await open(page, width);
+    const grid = page.getByTestId('chord-display');
+    const beat = page.getByTestId('chord-beat-1-2');
+    expect((await controls(grid)).length, 'four beats in four bars').toBe(16);
+    expect(await faults(grid, width)).toEqual([]);
+    await beat.click();
+    const picker = page.getByTestId('chord-picker-1');
+    expect(await faults(picker, width), 'the chords to choose from').toEqual([]);
+    const other = picker.locator('button:not(.font-semibold)').first();
+    const wanted = (await other.innerText()).trim();
+    await other.click();
+    await expect(beat).toHaveText(wanted);
+    expect(await sideways(page)).toEqual([0, 0]);
+  });
+}
+
+test('a finger that misses the thin line of a slider by a little still sets it @web @mobile', async ({ page }) => {
+  await open(page, 360);
+  const { row } = await withTrack(page, 'synths');
+  await row.click();
+  for (const name of [/^Volume of/, /^Pan of/]) {
+    const slider = page.getByTestId('accordion-section-synths').getByRole('slider', { name }).first();
+    await still(slider);
+    const { x, y, width, height } = await box(slider);
+    expect(height, `${name}`).toBeGreaterThanOrEqual(FINGER);
+    const was = await slider.inputValue();
+    await page.mouse.click(x + width * 0.25, y + 4);
+    expect(await slider.inputValue(), `${name}`).not.toBe(was);
+  }
+});
+
 test('while notes are made the words of it take little room, and Stop stays free @web @mobile', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, 360);
