@@ -241,21 +241,35 @@ describe('size and duration limits', () => {
     ['ARCHIVE_MALFORMED', 'ARCHIVE_MALFORMED: silence-to-scene-1: invalid frame count', /The intro of scene 1 has a length/],
     ['ARCHIVE_MALFORMED', 'ARCHIVE_MALFORMED: scene-4-to-silence: invalid frame count', /The outro of scene 4 has a length/],
     ['MEMBER_HASH_MISMATCH', 'MEMBER_HASH_MISMATCH: clip-scene-1 arrived but does not match its sha256', /arrived damaged\. Publish it again\.$/],
-    ['SONG_VISUAL_INVALID', "SONG_VISUAL_INVALID: scene 'scene-1': stage.inMs must be a whole number, at least 0", /Its reason: “scene 'scene-1': stage\.inMs must be a whole number, at least 0” \(SONG_VISUAL_INVALID\)\. Please report this\.$/],
+    ['SONG_VISUAL_INVALID', "SONG_VISUAL_INVALID: scene 'scene-1': stage.inMs must be a whole number, at least 0", /Its reason: “scene 'scene-1': stage\.inMs must be a whole number, at least 0”\. Please report this\.$/],
     [null, 'bridge-7 has no chunks', /Its reason: “bridge-7 has no chunks”\. Please report this\.$/],
-    ['FLAC_DECODE_MISMATCH', '', /Its reason: FLAC_DECODE_MISMATCH\. Please report this\.$/],
+    ['ARCHIVE_TOO_LARGE', 'ARCHIVE_TOO_LARGE: archive exceeds the experimental local bound', /64 MB/],
+    [null, 'the song is 70000000 bytes, more than 67108864', /64 MB/],
+    [null, 'A published song needs at least three scenes.', /needs at least three scenes\. Add one .*publish again\.$/],
   ])('says why the song was refused: %s %s', (code, message, words) => {
     const text = refusalWords(422, 'song_refused', code, message);
     expect(text).toMatch(/^The music site did not accept the song, so it was not published\. /);
     expect(text).toMatch(words);
+    expect(text).not.toMatch(/[A-Z]+_[A-Z]+/);
     expect(plainError(text)).toBe(text);
   });
 
+  it('a song that was damaged on its way may be sent again; one with a fault of its own gets the same answer', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { publisher, request } = publisherFor(60, async () => ({ bytes: new Uint8Array(3), seconds: 60, changed: false }));
+    const code = async (name: string): Promise<unknown> => {
+      request.mockImplementation(async () => Response.json({ error: 'song_refused', code: name, message: `${name}: a` }, { status: 422 }));
+      return (await publisher.publish({ title: 'Song' }, () => undefined, new AbortController().signal) as { errorCode?: string }).errorCode;
+    };
+    expect(await code('MEMBER_HASH_MISMATCH')).toBe('DAMAGED');
+    expect(await code('CHUNK_TABLE_INVALID')).toBe('song_refused');
+  });
+
   it('says no reason when there is none, and keeps a long or odd one short and on one line', () => {
-    for (const [code, message] of [[undefined, undefined], [7, {}], ['a\nb', ' ']]) expect(refusalWords(422, 'song_refused', code, message)).toMatch(/not published\. Please report this\.$/);
+    for (const [code, message] of [[undefined, undefined], [7, {}], ['a\nb', ' '], ['FLAC_DECODE_MISMATCH', '']]) expect(refusalWords(422, 'song_refused', code, message)).toMatch(/not published\. Please report this\.$/);
     expect(refusalWords(422, 'something_else', 'X_CODE', 'words')).not.toContain('words');
     const long = refusalReason('ARCHIVE_MALFORMED', `a\n\u0000b ${'x'.repeat(900)}`)!;
-    expect(long).toMatch(/^Its reason: “a b x+…” \(ARCHIVE_MALFORMED\)\.$/);
+    expect(long).toMatch(/^Its reason: “a b x+…”\.$/);
     expect(long.length).toBeLessThan(260);
   });
 

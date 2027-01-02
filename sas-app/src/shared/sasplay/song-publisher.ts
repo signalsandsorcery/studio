@@ -51,21 +51,26 @@ const WORDS = {
 /** A side of a transition as the song file names it: `scene-3`, or the silence before and after the song. */
 const sceneWord = (id: string): string => id.replace(/^scene-(?=\d+$)/, 'scene ');
 
-/** Why the site's check refused the song, for the musician. Null when it says nothing that helps. `code` and `message` are the site's own. */
+/** The song was whole here and damaged on its way: sending it again helps. */
+const DAMAGED = /^(ARCHIVE_TRUNCATED|(MEMBER|CHUNK|ARCHIVE)_HASH_MISMATCH|ASSET_SHA_MISMATCH)$/;
+
+/** Why the site's check refused the song, for the musician, never with the site's code: that is in the log. Null when it says nothing that helps. `code` and `message` are the site's own. */
 export function refusalReason(code: unknown, message: unknown): string | null {
   const name = typeof code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(code) ? code : '';
   const said = typeof message === 'string' ? message.replace(/[\p{C}\s]+/gu, ' ').trim().replace(/^[A-Z][A-Z0-9_]+: /, '') : '';
   if (/^(UNKNOWN_(REQUIRED_FEATURE|EDITS_VERSION|KIND)|UNSUPPORTED_(FORMAT_VERSION|PROTOCOL_VERSION|REQUIRED_EXTENSION))$/.test(name)) return 'Lab is newer than the music site, which does not know this kind of song file yet. Your song is not at fault. Try again later.';
-  if (/^(ARCHIVE_TRUNCATED|(MEMBER|CHUNK|ARCHIVE)_HASH_MISMATCH|ASSET_SHA_MISMATCH)$/.test(name)) return 'It arrived damaged. Publish it again.';
+  if (DAMAGED.test(name)) return 'It arrived damaged. Publish it again.';
+  if (name === 'ARCHIVE_TOO_LARGE' || /^the song is \d+ bytes, more than|^archive exceeds /.test(said)) return WORDS.tooLargeThere;
+  if (said === 'A published song needs at least three scenes.') return 'It needs at least three scenes. Add one to the arrangement, then publish again.';
   const join = /^(\S+)-to-(\S+): invalid frame count$/.exec(said);
   if (join) {
     const [from, to] = [sceneWord(join[1]), sceneWord(join[2])];
     const which = from === 'silence' ? `intro of ${to}` : to === 'silence' ? `outro of ${from}` : `transition from ${from} to ${to}`;
     return `The ${which} has a length that the music site does not take. Make it again with fewer bars, or take it out of the song.`;
   }
-  if (!said) return name ? `Its reason: ${name}.` : null;
+  if (!said) return null;
   const short = [...said].length > 200 ? `${[...said].slice(0, 199).join('')}…` : said.replace(/\.$/, '');
-  return `Its reason: “${short}”${name ? ` (${name})` : ''}.`;
+  return `Its reason: “${short}”.`;
 }
 
 /** What a refusal of the site means for the musician. */
@@ -216,6 +221,7 @@ export class SongPublisher implements SongPublishing {
       const state = response.status === 503 && error === 'song_checking' ? 'checking' : states[response.status];
       const asked = Number(response.headers.get('Retry-After'));
       const why = state === 'refused' && error === 'song_refused' ? refusalReason(code, message) : null;
+      if (state === 'refused') console.warn('[publish] the site does not play', id, error, code, message);
       if (!state) return response.status === 401 || response.status === 403 ? fail(WORDS.signIn, 'SIGNED_OUT') : fail(WORDS.notAsked);
       return { ok: true, data: { state, retryAfter: asked > 0 ? Math.min(asked, 3600) : CHECK_AGAIN_SECONDS, ...(why ? { why } : {}) } };
     } catch {
@@ -329,7 +335,7 @@ export class SongPublisher implements SongPublishing {
     const body = await bodyOf(response);
     if (response.status !== 200 && response.status !== 201) {
       console.warn('[publish] refused', response.status, body.error, body.code, body.message);
-      return fail(refusalWords(response.status, body.error, body.code, body.message), typeof body.error === 'string' ? body.error : undefined);
+      return fail(refusalWords(response.status, body.error, body.code, body.message), body.error === 'song_refused' && DAMAGED.test(String(body.code)) ? 'DAMAGED' : typeof body.error === 'string' ? body.error : undefined);
     }
     const { id } = body;
     if (typeof id !== 'string' || !SONG_ID.test(id)) return fail(WORDS.unclear);
