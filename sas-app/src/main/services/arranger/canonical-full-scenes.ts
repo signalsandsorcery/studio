@@ -116,9 +116,18 @@ export function hasLinearArrangementShaping(
   return false;
 }
 
+/** Whether nobody has set a level for any of these scenes: then they are made equally loud for the song file and for transitions. */
+function hasNoSceneLevels(sceneIds: readonly string[], scenesById: ReadonlyMap<string, CoreScene>, sceneGains: SceneGainsMap | undefined): boolean {
+  return new Set(sceneIds).size > 1 && sceneIds.every((id) => {
+    const level = scenesById.get(id)?.levelDb;
+    return Math.abs((typeof level === 'number' && Number.isFinite(level) ? level : 0) + sceneGainDbOf(sceneGains?.[id])) < 0.05;
+  });
+}
+
 /**
- * Build the canonical 1-section-per-unique-scene timeline when `arrDoc` has linear arrangement shaping; otherwise
- * return `baseTimeline` untouched (`fullSceneMode: false`).
+ * Build the canonical 1-section-per-unique-scene timeline when `arrDoc` has linear arrangement shaping, or when no scene has a
+ * level of its own, so that the scenes are equally loud whether the arrangement was shaped or not; otherwise return
+ * `baseTimeline` untouched (`fullSceneMode: false`).
  */
 export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput>(
   t: CoreArrangementTarget,
@@ -126,10 +135,11 @@ export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput
   arrDoc: ArrangementDoc | null,
 ): CanonicalMinstrelTimeline<T> {
   const sceneGains = (arrDoc?.sceneGains as SceneGainsMap | undefined) ?? {};
-  if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc)) {
+  const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
+  const played = baseTimeline.sections.flatMap(({ lengthBars, sceneId }) => (lengthBars > 0 && sceneId && scenesById.has(sceneId) ? [sceneId] : []));
+  if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc) && !hasNoSceneLevels(played, scenesById, sceneGains)) {
     return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
   }
-  const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
   const catalogNames = new Map(coreSceneCatalog(t.doc.project).scenes.map((s) => [String(s.id), s.name]));
   const seen = new Set<string>();
   const uniqueScenes: CoreScene[] = [];
@@ -204,20 +214,20 @@ export async function renderCanonicalFullSceneWavs(
     ? placements.filter(({ sceneId }) => opts.around!.has(sceneId))
     : placements;
 
-  const rendered: { sceneId: string; cacheWav: string; startSec: number; musicalSec: number; bars: number; explicitGainDb: number; gain: number }[] = [];
   let sampleRate = 48_000;
+  const made = new Map<string, string>();
 
-  for (let i = 0; i < activePlacements.length; i += 1) {
+  /** The sound of a scene, or null when nothing is left to play in it. The same one is not rendered twice. */
+  const renderScene = async (scene: CoreScene, unsung: boolean, i: number, count: number): Promise<string | null> => {
     opts.signal.throwIfAborted();
-    const { sceneId, startSec, endSec } = activePlacements[i];
-    const scene = scenesById.get(sceneId);
-    if (!scene || scene.tracks.length === 0) continue;
+    const sceneId = scene.id;
+    if (scene.tracks.length === 0) return null;
 
     const exclude = new Set<string>();
     for (const tr of scene.tracks) {
       if (opts.silentTrackIds?.has(tr.id)) exclude.add(tr.id);
     }
-    if (opts.unsung?.has(sceneId)) {
+    if (unsung) {
       for (const tr of catalogTracks) {
         if (String(tr.homeSceneId) === sceneId && isSinging(tr)) exclude.add(String(tr.id));
       }
@@ -225,11 +235,14 @@ export async function renderCanonicalFullSceneWavs(
     let trackIds: string[] | undefined;
     if (exclude.size > 0) {
       const remaining = scene.tracks.filter((tr) => !exclude.has(tr.id));
-      if (!remaining.length) continue;
+      if (!remaining.length) return null;
       trackIds = await exportIncludeList(scene, exclude);
     }
+    const what = JSON.stringify([sceneId, [...exclude].sort()]);
+    const before = made.get(what);
+    if (before) return before;
 
-    opts.say(`Rendering scene ${i + 1} of ${activePlacements.length} (${scene.name})`, (45 * i) / Math.max(1, activePlacements.length));
+    opts.say(`Rendering scene ${i + 1} of ${count} (${scene.name})`, (45 * i) / Math.max(1, count));
 
     const renderOnce = async () =>
       engine.sceneRenderOnly(scene.id, {
@@ -254,7 +267,7 @@ export async function renderCanonicalFullSceneWavs(
       ? false
       : isRetryableRenderRefusal(d0 as never) || (d0.success === false && d0.errorCode === 'PLUGINS_NOT_READY' && d0.retryable === true);
     if (retryable) {
-      opts.say(`Waiting for plug-ins in ${scene.name}…`, (45 * i) / Math.max(1, activePlacements.length));
+      opts.say(`Waiting for plug-ins in ${scene.name}…`, (45 * i) / Math.max(1, count));
       await new Promise((res) => setTimeout(res, 1500));
       await waitForQuietPeriod({ maxWaitMs: 30_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) });
       opts.signal.throwIfAborted();
@@ -267,45 +280,30 @@ export async function renderCanonicalFullSceneWavs(
     const probe = new WavReader(d.outputPath);
     sampleRate = probe.info.sampleRate;
     probe.close();
-    const levelDb = typeof scene.levelDb === 'number' && Number.isFinite(scene.levelDb) ? scene.levelDb : 0;
-    const explicitGainDb = levelDb + sceneGainDbOf(opts.sceneGains?.[sceneId]);
-    const linearGain = dbToLinear(explicitGainDb);
-    rendered.push({
-      sceneId,
-      cacheWav: d.outputPath,
-      startSec,
-      musicalSec: Math.max(0.5, endSec - startSec),
-      bars: Math.max(1, scene.lengthBars),
-      explicitGainDb,
-      gain: Number.isFinite(linearGain) ? linearGain : 1,
-    });
-  }
-
-  if (!rendered.length) {
-    throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
-  }
+    made.set(what, d.outputPath);
+    return d.outputPath;
+  };
 
   // When a project has not manually adjusted scene levels (or only carried legacy isolated-kick `basis: 'kick'` sceneGains),
-  // solve pure-linear BS.1770-4 overall-loudness trims (`solveKickMatch` `matchOn: 'overall'`) across the rendered scenes
-  // so every scene exports and generates transitions at balanced perceived energy without limiter squash.
-  const allScenesInProject = placements.every((p) => {
-    const sc = scenesById.get(p.sceneId);
-    const lvl = typeof sc?.levelDb === 'number' && Number.isFinite(sc.levelDb) ? sc.levelDb : 0;
-    return Math.abs(lvl + sceneGainDbOf(opts.sceneGains?.[p.sceneId])) < 0.05;
-  });
-  if (allScenesInProject && placements.length >= 2) {
-    const cacheKey = `${t.projectId}:${(t.doc as { seq?: number }).seq ?? 0}`;
-    let solvedByScene = opts.around ? cachedAutoSolvedGains.get(cacheKey) : undefined;
-    if (!solvedByScene && rendered.length >= 2) {
+  // solve pure-linear BS.1770-4 overall-loudness trims (`solveKickMatch` `matchOn: 'overall'`) across ALL scenes of the song,
+  // with their singing, so every scene exports and generates transitions at the same balanced energy without limiter squash.
+  let solvedByScene: Readonly<Record<string, number>> | undefined;
+  if (hasNoSceneLevels(placements.map(({ sceneId }) => sceneId), scenesById, opts.sceneGains)) {
+    const cacheKey = JSON.stringify([t.projectId, (t.doc as { seq?: number }).seq ?? 0, placements.map(({ sceneId }) => sceneId), [...opts.silentTrackIds ?? []].sort()]);
+    solvedByScene = opts.around ? cachedAutoSolvedGains.get(cacheKey) : undefined;
+    if (!solvedByScene) {
       const profiles: KickProfileScene[] = [];
       const barsMap: Record<string, number> = {};
-      for (const r of rendered) {
-        const m = measureRenderedSceneWav(r.cacheWav, r.musicalSec);
-        barsMap[r.sceneId] = r.bars;
+      for (const [i, { sceneId, startSec, endSec }] of placements.entries()) {
+        const scene = scenesById.get(sceneId);
+        const wav = scene ? await renderScene(scene, false, i, placements.length) : null;
+        if (!scene || !wav) continue;
+        const m = measureRenderedSceneWav(wav, Math.max(0.5, endSec - startSec));
+        barsMap[sceneId] = Math.max(1, scene.lengthBars);
         if (m.lufs !== null && Number.isFinite(m.lufs)) {
           profiles.push({
             version: 'core-1',
-            scene_id: r.sceneId,
+            scene_id: sceneId,
             inputs_hash: '',
             no_kick: true,
             kel: null,
@@ -315,32 +313,27 @@ export async function renderCanonicalFullSceneWavs(
           });
         }
       }
-      if (profiles.length >= 2) {
-        const solved = solveKickMatch({ version: 'core-1', scenes: profiles }, { matchOn: 'overall', bars: barsMap });
-        if (solved.status === 'matched') {
-          const map: Record<string, number> = {};
-          for (const s of solved.scenes) {
-            if (typeof s.gainDb === 'number' && Number.isFinite(s.gainDb)) {
-              map[String(s.sceneId)] = s.gainDb;
-            }
-          }
-          solvedByScene = map;
-          if (!opts.around) {
-            if (cachedAutoSolvedGains.size > 16) cachedAutoSolvedGains.clear();
-            cachedAutoSolvedGains.set(cacheKey, map);
-          }
-        }
+      const solved = profiles.length >= 2 ? solveKickMatch({ version: 'core-1', scenes: profiles }, { matchOn: 'overall', bars: barsMap }) : null;
+      if (solved?.status === 'matched') {
+        solvedByScene = Object.fromEntries(solved.scenes.flatMap(({ sceneId, gainDb }) => (typeof gainDb === 'number' && Number.isFinite(gainDb) ? [[String(sceneId), gainDb] as const] : [])));
+        if (cachedAutoSolvedGains.size > 16) cachedAutoSolvedGains.clear();
+        cachedAutoSolvedGains.set(cacheKey, solvedByScene);
       }
     }
-    if (solvedByScene) {
-      for (const r of rendered) {
-        const gDb = solvedByScene[r.sceneId];
-        if (typeof gDb === 'number' && Number.isFinite(gDb)) {
-          const lin = dbToLinear(gDb);
-          if (Number.isFinite(lin)) r.gain = lin;
-        }
-      }
-    }
+  }
+
+  const rendered: { sceneId: string; cacheWav: string; startSec: number; gain: number }[] = [];
+  for (const [i, { sceneId, startSec }] of activePlacements.entries()) {
+    const scene = scenesById.get(sceneId);
+    const cacheWav = scene ? await renderScene(scene, opts.unsung?.has(sceneId) ?? false, i, activePlacements.length) : null;
+    if (!scene || !cacheWav) continue;
+    const levelDb = typeof scene.levelDb === 'number' && Number.isFinite(scene.levelDb) ? scene.levelDb : 0;
+    const linearGain = dbToLinear(solvedByScene?.[sceneId] ?? levelDb + sceneGainDbOf(opts.sceneGains?.[sceneId]));
+    rendered.push({ sceneId, cacheWav, startSec, gain: Number.isFinite(linearGain) ? linearGain : 1 });
+  }
+
+  if (!rendered.length) {
+    throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
   }
 
   const totalFrames = Math.max(1, Math.round(lengthSeconds * sampleRate));
