@@ -78,8 +78,11 @@ describe("D-452 / S-553: the core's own render cache, outside the S&S folder, ne
       const inside = path.join(userDataDirUnder(home), 'render-cache-core');
       expect(() => ensureCoreRenderCacheDir(inside, home)).toThrow(/inside the S&S folder/);
       expect(fs.existsSync(inside)).toBe(false);
-      const ok = ensureCoreRenderCacheDir(coreRenderCacheDirUnder(home), home);
-      expect(ok).toBe(fs.realpathSync(coreRenderCacheDirUnder(home)));
+      // With no environment: LOCALAPPDATA or XDG_CACHE_HOME would lead out of this home, to the computer's own folder.
+      const outside = coreRenderCacheDirUnder(home, process.platform, {});
+      expect(outside.startsWith(home)).toBe(true);
+      const ok = ensureCoreRenderCacheDir(outside, home);
+      expect(ok).toBe(fs.realpathSync(outside));
       expect(fs.statSync(ok).mode & 0o777).toBe(mode(0o700));
     } finally {
       fs.rmSync(home, { recursive: true, force: true });

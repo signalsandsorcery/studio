@@ -1149,11 +1149,12 @@ describe('S-559: sampler zones and plugin-identifier slots', () => {
     expect(d).toContain('Drums: Relative: its source is not a file path');
   });
 
-  itConverts('no sound path in the plan (only file ids), the sound folder is protected; the v1 files are untouched', () => {
+  it('no sound path in the plan (only file ids), the sound folder is protected; the v1 files are untouched', () => {
     const before = fs.readFileSync(path.join(SOUNDS_DIR, 'kick.wav'));
     const p = build(RUN, editWithDrums());
     const text = planFiles(p).map((f) => f.bytes.toString('utf8')).join('\n');
-    expect(text).not.toContain(SOUNDS_DIR);
+    // As the plan would write it: JSON doubles the backslashes of a Windows path.
+    expect(text).not.toContain(JSON.stringify(SOUNDS_DIR).slice(1, -1));
     expect(fs.readFileSync(path.join(SOUNDS_DIR, 'kick.wav')).equals(before)).toBe(true);
     // collectZoneRequests names each distinct absolute source once (the relative one is never a request)
     expect(collectZoneRequests(editWithDrums()).map((r) => path.basename(r.source)).sort()).toEqual(['hat.wav', 'kick.wav', 'missing.wav', 'snare.wav']);
