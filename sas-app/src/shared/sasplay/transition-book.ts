@@ -433,10 +433,21 @@ export class TransitionBook implements SceneTransitions {
     return { ok: true, data: await this.listOf(song) };
   });
 
-  sound = (option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>> => this.read(async (song) => {
-    const kept = [...(await this.of(filed(song))).values()].flatMap(({ all }) => all).find(({ id }) => id === option);
-    return kept ? { ok: true, data: await this.host.store.read(heardName(option), kept.places[1]) } : fail('This transition is not there any more.', 'NO_OPTION');
-  });
+  sound = async (option: string): Promise<ArrangementIpcReply<Uint8Array<ArrayBuffer>>> => {
+    try {
+      for (const pairsPromise of this.projects.values()) {
+        const pairs = await pairsPromise.catch(() => null);
+        const kept = pairs ? [...pairs.values()].flatMap(({ all }) => all).find(({ id }) => id === option) : undefined;
+        if (kept) return { ok: true, data: await this.host.store.read(heardName(option), kept.places[1]) };
+      }
+    } catch (error) {
+      return fail(toErrorMessage(error));
+    }
+    return this.read(async (song) => {
+      const kept = [...(await this.of(filed(song))).values()].flatMap(({ all }) => all).find(({ id }) => id === option);
+      return kept ? { ok: true, data: await this.host.store.read(heardName(option), kept.places[1]) } : fail('This transition is not there any more.', 'NO_OPTION');
+    });
+  };
 
   /** What goes into the song file: the chosen ones with their sound. `changed`: the music around one of them has changed since. */
   async bridges(song: Omit<TransitionSong, 'sound'>): Promise<{ bridges: Map<string, SongBridge>; inSong: { from: string; to: string; frames: number; times: number }[]; changed: boolean }> {

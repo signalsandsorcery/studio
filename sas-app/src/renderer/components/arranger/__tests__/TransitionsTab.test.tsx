@@ -419,4 +419,51 @@ describe('the Transitions tab', () => {
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'SILENCE>a', type: 'inpaint', bars: 2 }]);
     await act(async () => finish());
   });
+
+  it('allows previewing saved transitions while another transition (or Generate all) is actively generating without interrupting playback', async () => {
+    const playingSet = new WeakSet<HTMLMediaElement>();
+    const originalPaused = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'paused');
+    Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
+      configurable: true,
+      get(this: HTMLMediaElement) { return !playingSet.has(this); },
+    });
+    const playSpy = jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      playingSet.add(this);
+      return Promise.resolve();
+    });
+    const pauseSpy = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+      playingSet.delete(this);
+    });
+    try {
+      await open();
+      const [firstBtn, secondBtn] = within(row('B to A')).getAllByTestId<HTMLButtonElement>('transition-listen');
+
+      // Start previewing B to A option 1, then kick off generation on A to B — B to A preview keeps playing uninterrupted!
+      await click(firstBtn);
+      expect(firstBtn.textContent).toContain('Stop');
+      expect(pauseSpy).toHaveBeenCalledTimes(0);
+
+      await click(within(row('A to B')).getByTestId('transition-make'));
+      expect(within(row('A to B')).getByTestId('transition-spinner')).toBeTruthy();
+      expect(firstBtn.disabled).toBe(false);
+      expect(secondBtn.disabled).toBe(false);
+      expect(firstBtn.textContent).toContain('Stop');
+      expect(pauseSpy).toHaveBeenCalledTimes(0);
+
+      // Even while Generate all is generating new takes on B to A as well, existing takes on B to A remain previewable!
+      act(() => progress({ pair: 'b>a', message: 'Waiting for the transition', done: 0, of: 2, making: ['a>b', 'b>a'] }));
+      expect(within(row('B to A')).getByTestId('transition-spinner')).toBeTruthy();
+      expect(secondBtn.disabled).toBe(false);
+      await click(secondBtn);
+      expect(api.sound).toHaveBeenCalledWith('t2');
+      expect(secondBtn.textContent).toContain('Stop');
+
+      act(() => progress({ pair: 'b>a', message: '', done: 2, of: 2, making: [] }));
+      await act(async () => finish());
+    } finally {
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+      if (originalPaused) Object.defineProperty(HTMLMediaElement.prototype, 'paused', originalPaused);
+    }
+  });
 });

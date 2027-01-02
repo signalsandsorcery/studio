@@ -210,7 +210,6 @@ const Listen: React.FC<ListenProps> = ({
       onActiveChange(false);
       return;
     }
-    stopScenePlayback();
     if (url) {
       onActiveChange(true);
       const audio = audioRef.current;
@@ -559,7 +558,6 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     const ways = new Set(all.map(({ pair }) => pair));
     for (const pair of [null, ...ways]) setProblem(pair, null);
     setAsking(null);
-    setActivePreviewId(null);
     stopScenePlayback();
     setPressed((now) => new Set([...now, ...ways]));
     const reply = await transitions.make(all);
@@ -768,7 +766,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         {working && messages[pair.id] && <p className="text-[11px] text-sas-muted mt-1" role="status" data-testid="transition-progress">{messages[pair.id]}…</p>}
         {problems[pair.id] && <p className="text-[11px] text-sas-danger mt-1" role="alert" data-testid="transition-problem">{problems[pair.id]}</p>}
         {pair.made.length > 0 && (
-          <fieldset className="mt-1" disabled={working}>
+          <fieldset className="mt-1">
             <legend className="sr-only">Transition, {way}</legend>
             <label className="flex items-center gap-2 text-[11px] text-sas-text py-1">
               <input type="radio" name={`transition-${pair.id}`} data-testid="transition-none" checked={pair.chosen === null} onChange={(): void => choose(pair, null)} />
@@ -848,6 +846,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                     className={BUTTON}
                     data-testid="transition-remove"
                     aria-label={`Delete: ${name}, ${way}`}
+                    disabled={working}
                     onClick={(): void => {
                       setActivePreviewId((cur) => (cur === made.id ? null : cur));
                       void show(transitions.remove(made.id), pair.id, 'It could not be deleted. Try again.');
