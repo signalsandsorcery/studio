@@ -49,7 +49,7 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { checkPlayerSong, type PlayerSongReport, type SceneMixes, type SongSoundInput } from '../../services/arranger/player-song-export';
-import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, withBalancedGains, type CanonicalMinstrelTimeline, type SceneGainsMap } from '../../services/arranger/canonical-full-scenes';
+import { renderCanonicalFullSceneWavs, resolveCanonicalMinstrelTimeline, songBalance, withGains, type CanonicalMinstrelTimeline, type SceneGainsMap } from '../../services/arranger/canonical-full-scenes';
 import { coreSongTransitions, coreTransitionSong } from './core-song-transitions';
 import { writeInThread } from '../../services/arranger/song-files';
 import type { ExportAudioFacts } from '../../services/arranger/export-audio-facts';
@@ -1355,7 +1355,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 song = await writeInThread('writePlayerSongFile', {
                   file: path.join(folder, `${name}.sasplay`),
                   mixWav: names.mixPath,
-                  ...(fromScenes ? { scenes: { files: minstrelPlan?.balanceScenes ? withBalancedGains(t, songTimeline, sceneFiles) : sceneFiles, cuts } satisfies SceneMixes } : {}),
+                  ...(fromScenes ? { scenes: { files: minstrelPlan?.balanceScenes ? withGains(sceneFiles, songBalance(t, songTimeline, mutedRows(s.data.tracks)).measure(sceneFiles)) : sceneFiles, cuts } satisfies SceneMixes } : {}),
                   bridges: transitions?.bridges,
                   timeline: songTimeline,
                   sceneNames: sceneNames(t),
@@ -1564,6 +1564,8 @@ function sceneOutputs(tracks: CoreArrangementState['tracks'], fileOf: (index: nu
   });
 }
 
+const mutedRows = (tracks: CoreArrangementState['tracks']): string[] => tracks.flatMap(({ trackKey, muted }) => (muted ? [trackKey] : []));
+
 const singingInTheWay = (names: readonly string[]): string => {
   const [one, it, is] = names.length > 1 ? ['them', 'they', 'are'] : ['it', 'it', 'is'];
   return `The service that makes transitions does not take singing, and ${names.join(', ')} cannot be left out here, because other tracks share its panel. Mute ${one} in the Arranger for this and try again, or give ${one} another role if ${it} ${is} no singing. No transition was asked for.`;
@@ -1678,12 +1680,20 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
     // Each scene is a file as long as the song, so those that nobody listens to are left out.
     const scenes = whole ? [] : sceneOutputs(around ? tracks.filter(({ sceneId }) => around.has(sceneId)) : tracks, (index) => path.join(here, `scene-${index + 1}.wav`), singing);
     if (!whole && !scenes.length) throw Error('Without its singing this song has nothing to make a transition from. No transition was asked for.');
+    // All scenes with all their singing say how loud each is to be, also for a transition between two of them.
+    const balance = balanceScenes ? songBalance(t, timeline, mutedRows(tracks)) : null;
+    const toMeasure = balance && !balance.known ? sceneOutputs(tracks, (index) => path.join(here, `level-${index + 1}.wav`)).map((level) => {
+      const same = scenes.find((scene) => scene.sceneId === level.sceneId);
+      const isWhole = same && !tracks.some(({ trackKey, sceneId }) => sceneId === level.sceneId && singing.has(trackKey));
+      return isWhole ? same : level;
+    }) : [];
+    const extra = toMeasure.filter((level) => !scenes.includes(level));
     const inTheWay = scenes.flatMap(({ exceptTrackKeys = [] }) => exceptTrackKeys);
     // An engine that does not know the wish would leave the singing in without a word.
     if (inTheWay.length && !renderExcept) throw Error(singingInTheWay([...new Set(inTheWay.map((key) => voices.get(key)!))]));
     run.phase = 'render';
     say('Mixing the song', 20);
-    const done = await runCoreRender({ outputs: whole ? [{ path: whole }] : scenes.map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: tail ? TAIL_CAP_SECONDS : 0 }, {
+    const done = await runCoreRender({ outputs: whole ? [{ path: whole }] : [...scenes, ...extra].map(({ sceneId: _, ...output }) => output), bitDepth: 32, tailSeconds: tail ? TAIL_CAP_SECONDS : 0 }, {
       signal: stop,
       onStarted: (jobId) => { run.renderJobId = jobId; },
       onProgress: (share) => say(`Mixing the song (${Math.round(100 * share)} percent)`, 20 + 40 * share),
@@ -1701,9 +1711,11 @@ async function withSongMix<T>(t: CoreArrangementTarget, { timeline, cuts, unsung
       await cutRing(files, files, openWav(files[0]).sampleRate, end.data / Math.max(1, sampleRate), lengthSeconds);
     }
     run.phase = 'master';
-    const sceneFiles = scenes.map(({ sceneId, path: wav }) => ({ sceneId, wav }));
+    const asFiles = (made: typeof scenes): { sceneId: string; wav: string }[] => made.map(({ sceneId, path: wav }) => ({ sceneId, wav }));
+    const sceneFiles = asFiles(scenes);
+    const gains = balance && (balance.known ?? balance.measure(asFiles(toMeasure)));
     return await finish({
-      file: path.join(folder, 'song'), timeline, ...(whole ? { mixWav: whole } : { scenes: { files: balanceScenes ? withBalancedGains(t, timeline, sceneFiles, around !== undefined) : sceneFiles, cuts } }),
+      file: path.join(folder, 'song'), timeline, ...(whole ? { mixWav: whole } : { scenes: { files: gains ? withGains(sceneFiles, gains) : sceneFiles, cuts } }),
       resample: (input, output, rate, sig) => mastering.resample(tool, input, output, rate, sig),
       master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(tool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
       signal: stop,

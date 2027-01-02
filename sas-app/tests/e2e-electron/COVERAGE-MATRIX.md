@@ -144,6 +144,7 @@ The tests press the real controls of the app, with its real engine on an output 
 | Several transitions at the same time, one button for all, one of two stopped; finished ones are listened to meanwhile | `transitions-at-once.spec.ts` | each row has its own spinner | all |
 | Inpaint, which is proposed first, with the chords on both sides; the preview bar: play, seek, mute | `inpaint-by-hand.spec.ts` | Inpaint is the default | all |
 | Intros & Outros: a fade asks for nothing; an intro and an outro made by hand are in the song file and heard in the player; two transitions for one way, both in the file | `song-ends.spec.ts` | fades ask for nothing | all |
+| An arranged song gives its player and the service whole scenes, equally loud until a level is set by hand | `whole-scenes.spec.ts` | resting tracks, fades, repeats and a pickup | all |
 | Drum fill, riser, filter sweep and breakdown, after Save As, a part made anew and Freeze | `every-transition.spec.ts` | after Save As, a part made anew and Freeze | all |
 | Loops: pairs, and six kinds of fade | `transitions-by-hand.spec.ts` | Loops: rows are paired | all |
 | Synths and Bass: a bridge, a group that goes | `transitions-by-hand.spec.ts` | Synths and Bass: a bridge the model writes | all |
