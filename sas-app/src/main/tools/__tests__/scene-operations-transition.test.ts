@@ -152,7 +152,7 @@ describe('create_transition_scene', () => {
     expect(result.success).toBe(true);
     expect(result.changes?.partial).toBe(true);
     expect(result.message).toBe(
-      "Created transition 'Verse → Drop' (C minor, 4 bars) — contract LLM unavailable, deterministic in-key progression used",
+      "Created transition 'Verse → Drop' (C minor, 4 bars) — the AI did not answer, so a plain chord progression in the key was used",
     );
   });
 

@@ -264,7 +264,7 @@ describe('scene_generate_contract', () => {
     fake = installFakeCoreS6(emptyVerse());
     mockGenerate.mockResolvedValueOnce({ success: false, error: 'Not today.', refused });
     const answer = await run('scene_generate_contract', { prompt: 'funky breaks' });
-    expect(answer).toMatchObject({ success: false, error: 'generation_failed', message: 'Contract generation failed: Not today.', remediation: { fix: expect.stringMatching(fix) } });
+    expect(answer).toMatchObject({ success: false, error: 'generation_failed', message: 'The chords could not be made: Not today.', remediation: { fix: expect.stringMatching(fix) } });
     expect(mockStorePrompt).not.toHaveBeenCalled();
   });
 

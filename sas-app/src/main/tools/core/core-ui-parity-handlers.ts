@@ -164,15 +164,15 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
     });
   } catch (err: unknown) {
     options.check?.();
-    return fail(action, `Contract generation failed: ${errText(err)}`, 'generation_failed', 'Retry; check the network and sign-in.', true);
+    return fail(action, `The chords could not be made: ${errText(err)}`, 'generation_failed', 'Retry; check the network and sign-in.', true);
   }
   options.check?.();
   if (gen.refused) {
-    return fail(action, `Contract generation failed: ${gen.error ?? 'the AI service refused'}`, 'generation_failed', gen.refused === 'SIGNED_OUT'
+    return fail(action, `The chords could not be made: ${gen.error ?? 'the AI service refused'}`, 'generation_failed', gen.refused === 'SIGNED_OUT'
       ? 'Ask the user to sign in (Settings → Account), then retry.' : 'Retry when the quota starts again, or set the key and chords yourself (set_musical_context).', false);
   }
   if ((!gen.success && !gen.usedDefaults) || !gen.parameters || !gen.chords) {
-    return fail(action, `Contract generation failed: ${gen.error ?? 'no contract came back'}`, 'generation_failed', 'Retry, or set the key and chords yourself (set_musical_context).', true);
+    return fail(action, `The chords could not be made: ${gen.error ?? 'no answer came back'}`, 'generation_failed', 'Retry, or set the key and chords yourself (set_musical_context).', true);
   }
   const parameters = gen.parameters;
 
@@ -181,9 +181,9 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   const now = docOrFail(action);
   if ('fail' in now) return now.fail;
   const cur = findCoreScene(now.doc.project, scene.id)?.scene;
-  if (!cur) return { success: false, action, message: `Scene '${scene.name}' was removed while the contract was generated; nothing was written.`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') };
+  if (!cur) return { success: false, action, message: `Scene '${scene.name}' was removed while its chords were made; nothing was written.`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') };
   if (coreContractFillMode(cur) !== mode) {
-    return fail(action, `Contract Locked: the tracks, chords or genre of scene '${cur.name}' changed while the contract was generated; nothing was written`, 'contract_locked', 'Look at the scene again, then retry if it still lacks a contract.');
+    return fail(action, `The tracks, chords or genre of scene '${cur.name}' changed while new chords were made; nothing was written`, 'contract_locked', 'Look at the scene again, then retry if it still has no chords.');
   }
   const bars = gen.effectiveBars ?? cur.lengthBars;
   const meter = parseMeter(gen.effectiveTimeSignature ?? meterText(cur)) ?? cur.meter;
@@ -238,7 +238,7 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   if (parameters.extracted) set['app.extracted'] = parameters.extracted;
   if (Object.keys(set).length > 0) {
     const m = metaPatchIntent({ kind: 'scene', id: cur.id }, set);
-    if (!m.ok) return fail(action, `The contract's genre or audit cannot be stored: ${m.error} (${m.pointer})`, 'invalid_contract', 'Retry the generation.');
+    if (!m.ok) return fail(action, `The genre of the chords cannot be stored: ${m.error} (${m.pointer})`, 'invalid_contract', 'Retry the generation.');
     if (!metaPatchIsNoop(cur.meta, m.patch)) intents.push(m.intent);
   }
 
@@ -263,7 +263,7 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
       // Only what was just written: an edit by someone else in between is not undone in its place.
       const back = seq !== undefined ? await stepCore(true, openEpoch === undefined ? undefined : { seq, openEpoch, redo: false }) : undefined;
       const left = back && !back.ok
-        ? ` The rest of the contract could not be taken back (${back.error}): undo once to remove it.`
+        ? ` The rest of the chords could not be taken back (${back.error}): undo once to remove it.`
         : ' Nothing was written.';
       return fail(action, `The description could not be stored on scene '${cur.name}': ${stored.error ?? 'the store gave no reason'}.${left}`, 'contract_prompt_not_stored', 'Retry; a description is at most 1 MiB of text.', true);
     }
@@ -281,7 +281,7 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   return {
     success: true,
     action,
-    message: `Contract for '${cur.name}': ${keyText}, ${chordText}, ${bars} bars of ${meter.num}/${meter.den}, ${tempoNote}${gen.usedDefaults ? ' (the prompt could not be read: random defaults were used)' : ''}`,
+    message: `Chords for '${cur.name}': ${keyText}, ${chordText}, ${bars} bars of ${meter.num}/${meter.den}, ${tempoNote}${gen.usedDefaults ? ' (the prompt could not be read: random defaults were used)' : ''}`,
     changes: {
       sceneId: cur.id,
       sceneName: cur.name,

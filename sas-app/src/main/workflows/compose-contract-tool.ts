@@ -282,13 +282,13 @@ OUTPUTS:
           // Scene exists; contract LLM unavailable. Return partial success so
           // the agent can show the user (and the synth-generator panel
           // un-gates because contract_prompt is set).
-          reportProgress(100, 'Scene created (contract LLM unavailable)');
+          reportProgress(100, 'Scene created (the AI did not answer)');
           return {
             ok: true,
             data: {
               success: true,
               action,
-              message: `Created scene '${name}' (${barLength} bars) — contract LLM unavailable${contractResult?.refused ? ` (${contractResult.error})` : ''}; using random key/chords. Re-run with set_musical_context to fix the contract.`,
+              message: `Created scene '${name}' (${barLength} bars) — the AI did not answer${contractResult?.refused ? ` (${contractResult.error})` : ''}; using random key/chords. Re-run with set_musical_context to change them.`,
               changes: {
                 sceneId: engineSceneId,
                 dbSceneId,
@@ -377,7 +377,7 @@ OUTPUTS:
           data: {
             success: true,
             action,
-            message: `Created scene '${name}' (${barLength} bars) with contract: ${contractResult.parameters?.key?.tonic ?? '?'} ${contractResult.parameters?.key?.mode ?? ''}, genre=${contractResult.genre ?? '?'}, ${contractResult.chords?.length ?? 0} chords`,
+            message: `Created scene '${name}' (${barLength} bars) with these chords: ${contractResult.parameters?.key?.tonic ?? '?'} ${contractResult.parameters?.key?.mode ?? ''}, genre=${contractResult.genre ?? '?'}, ${contractResult.chords?.length ?? 0} chords`,
             changes: {
               sceneId: engineSceneId,
               dbSceneId,

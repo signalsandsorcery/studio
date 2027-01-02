@@ -116,7 +116,7 @@ const createTransitionScene: Handler = async (params) => {
   return {
     success: true,
     action,
-    message: `Created transition '${s.name}' (${s.key}, ${s.barLength} bars)${partial ? ' — contract LLM unavailable, deterministic in-key progression used' : ''}`,
+    message: `Created transition '${s.name}' (${s.key}, ${s.barLength} bars)${partial ? ' — the AI did not answer, so a plain chord progression in the key was used' : ''}`,
     changes: { sceneId: s.id, engineSceneId: s.engineSceneId, name: s.name, sceneType: s.sceneType, transitionFromSceneId: s.transitionFromSceneId, transitionToSceneId: s.transitionToSceneId, barLength: s.barLength, timeSignature: s.timeSignature, key: s.key, partial },
     events: [makeDomainEvent('scene:created', { sceneId: s.id, name: s.name })],
   };

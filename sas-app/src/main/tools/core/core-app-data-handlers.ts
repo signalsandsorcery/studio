@@ -176,13 +176,13 @@ function buildContextPlan(
   const contract = args.keyStr !== undefined || args.chordsStr !== undefined || args.genre !== undefined;
   const fill = contract && scene.tracks.length > 0 ? contractFillRefusal(scene, args) : null;
   if (fill === 'locked') {
-    const reason = `The active scene has ${scene.tracks.length} track(s) — its contract (key/chords/genre) is locked once tracks exist.`;
+    const reason = `The active scene has ${scene.tracks.length} track(s) — its key, chords and genre are locked once tracks exist.`;
     return {
       fail: {
         success: false,
         action,
-        message: 'Cannot change key/chords/genre — the scene contract is locked (tracks exist)',
-        error: 'Scene contract locked: the scene already has tracks',
+        message: 'Cannot change key/chords/genre — the scene has tracks already',
+        error: 'The key and chords are locked: the scene already has tracks',
         remediation: mkRemediation('validation_failed', {
           reason,
           fix: 'Delete the scene\'s tracks first (dsl_track_delete), create a new scene with the contract you want (scene_create), or keep the current contract. BPM-only updates are still allowed here.',
@@ -199,7 +199,7 @@ function buildContextPlan(
         message: 'Cannot change key/chords — this scene has tracks and its chords are already set; only its genre can be filled in',
         error: 'Scene chords locked: the scene already has tracks',
         remediation: mkRemediation('validation_failed', {
-          reason: `The scene has ${scene.tracks.length} track(s) and a chord progression they may follow, but no contract yet. Its missing genre can be set; its key and chords stay.`,
+          reason: `The scene has ${scene.tracks.length} track(s) and a chord progression they may follow, but no genre yet. Its missing genre can be set; its key and chords stay.`,
           fix: 'Call set_musical_context with genre only, or delete the scene\'s tracks first to change its key and chords.',
         }),
         suggestion: 'Set only the genre (set_musical_context genre="...").',

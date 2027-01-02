@@ -133,7 +133,7 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
 
       // Undo contract prompt
       const u1 = await api.undo.undo();
-      expect(u1).toMatchObject({ ok: true, success: true, label: 'Edit contract prompt' });
+      expect(u1).toMatchObject({ ok: true, success: true, label: 'Edit chord description' });
       expect(await api.undo.canRedo()).toBe(true);
       expect(loadProjectState('browser-default').scenes['scene-1']?.contractPrompt).not.toBe(
         'dark dubstep 140 bpm',

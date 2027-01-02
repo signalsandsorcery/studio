@@ -3614,7 +3614,7 @@ function createBrowserElectronAPI() {
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneContractPrompt(pid, sid, prompt);
         if (res.success && res.state) {
-          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybePrompt);
+          recordBrowserUndo('Edit chord description', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybePrompt);
         }
         return res;
       }),

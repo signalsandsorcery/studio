@@ -178,7 +178,7 @@ describe('set_musical_context on a core project', () => {
   it('the contract lock: a scene with tracks refuses key/chords/genre, and nothing is sent; bpm alone still goes', async () => {
     fake = installFakeCoreS6(verseWith({ genre: 'house' }));
     const r = await run('set_musical_context', { key: 'A minor', chords: 'Am - F' });
-    expect(r).toMatchObject({ success: false, error: 'Scene contract locked: the scene already has tracks' });
+    expect(r).toMatchObject({ success: false, error: 'The key and chords are locked: the scene already has tracks' });
     expect(submits()).toEqual([]);
     const t = await run('set_musical_context', { bpm: 100 });
     expect(t.success).toBe(true);

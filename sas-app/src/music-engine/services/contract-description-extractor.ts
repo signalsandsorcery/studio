@@ -1151,7 +1151,7 @@ export async function extractFromDescription(
 
     // Re-throw timeout/abort errors so the caller can show a user-facing error
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new ContractTimeout('Contract generation timed out. The AI service may be slow — please try again.');
+      throw new ContractTimeout('Making the chords took too long. The AI service may be slow — please try again.');
     }
 
     // Somebody has to sign in, or the quota is used up: said to the user, not hidden behind made-up chords.
@@ -1578,7 +1578,7 @@ export async function extractTransitionProgression(
     );
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new ContractTimeout('Transition contract generation timed out. The AI service may be slow — please try again.');
+      throw new ContractTimeout('Making the chords of the transition took too long. The AI service may be slow — please try again.');
     }
     throw error; // a refusal keeps its code
   }
