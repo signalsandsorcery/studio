@@ -64,11 +64,11 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   'audioDevice:clearInputClipIndicator': { tools: ['recording_clear_input_clip_indicator'], kind: 'mutating' },
   // ── ipc-handlers/arrangement.ts (S-061 local arrangement editor) ───────
   // ── ipc-handlers/song-visuals.ts (the Video tab) ──
-  'songVisuals:read': { tools: ['song_visuals_get'], kind: 'read', status: 'planned' },
-  'songVisuals:takeFilm': { tools: ['song_visuals_set_film'], kind: 'mutating', status: 'planned' },
-  'songVisuals:layAlong': { tools: ['song_visuals_set_film'], kind: 'mutating', status: 'planned' },
-  'songVisuals:change': { tools: ['song_visuals_update'], kind: 'mutating', status: 'planned' },
-  'songVisuals:forget': { tools: ['song_visuals_clear'], kind: 'mutating', status: 'planned' },
+  'songVisuals:read': { tools: ['song_visuals_get'], kind: 'read' },
+  'songVisuals:takeFilm': { tools: ['song_visuals_set_film'], kind: 'mutating' },
+  'songVisuals:layAlong': { tools: ['song_visuals_update'], kind: 'mutating' },
+  'songVisuals:change': { tools: ['song_visuals_update'], kind: 'mutating' },
+  'songVisuals:forget': { tools: ['song_visuals_clear'], kind: 'mutating' },
   'arrangement:transitions:list': { tools: ['list_transition_pairs'], kind: 'read' },
   'arrangement:transitions:make': { tools: ['generate_transition_options'], kind: 'mutating' },
   'arrangement:transitions:choose': { tools: ['select_transition'], kind: 'mutating' },

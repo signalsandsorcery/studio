@@ -201,6 +201,7 @@ describe('the emitsNone opt-out (S-871 ruling)', () => {
     'select_transition', // the choice is kept beside the project
     'remove_transition_option', // takes away what was kept beside the project
     'publish_song', 'take_down_song', 'update_song_glyphs', // the music site, and a list beside the project
+    'song_visuals_set_film', 'song_visuals_update', 'song_visuals_clear', // a song's film: files in a folder beside the project
     'project_export', // a copy elsewhere; `project:exported` counts as a save and would clear the unsaved mark
   ];
 

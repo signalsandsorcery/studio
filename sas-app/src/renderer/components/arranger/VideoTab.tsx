@@ -21,6 +21,7 @@ export interface SongVisualsApi {
   stop: () => Promise<SongVisualsReply<boolean>>;
   revealFolder: () => Promise<SongVisualsReply<string>>;
   onProgress: (callback: (progress: SongVisualsProgress) => void) => () => void;
+  pathOfFile: (file: File) => string;
 }
 
 const LABEL = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
@@ -43,6 +44,32 @@ export const fromClock = (text: string): number | null => {
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
 const asChange = (clip: StoryboardClip): SongVisualsClipChange => ({ film: clip.film, inMs: clip.inMs, outMs: clip.outMs, tailHandleMs: clip.tailHandleMs, overflow: clip.overflow, focalPoint: clip.focalPoint });
 
+/** A place a film file can be dropped on: it is marked while a file hangs over it. */
+function useFilmDrop(busy: boolean, onFilm: (file: File) => void): { over: boolean; handlers: Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'> } {
+  const [over, setOver] = useState(false);
+  const files = (e: React.DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  return {
+    over,
+    handlers: {
+      onDragOver: (e): void => {
+        if (busy || !files(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(true);
+      },
+      onDragLeave: (): void => setOver(false),
+      onDrop: (e): void => {
+        setOver(false);
+        if (busy || !files(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const file = e.dataTransfer.files[0];
+        if (file) onFilm(file);
+      },
+    },
+  };
+}
+
 function Still({ api, sceneId, of }: { api: SongVisualsApi; sceneId: string; of: string | undefined }): React.ReactElement {
   const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
@@ -56,10 +83,11 @@ function Still({ api, sceneId, of }: { api: SongVisualsApi; sceneId: string; of:
     : <div className="w-24 h-[54px] rounded border border-sas-border bg-sas-panel-alt flex-shrink-0" aria-hidden="true" />;
 }
 
-function Row({ api, row, filmMs, own, busy, onClip, onOwn }: {
+function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
   api: SongVisualsApi; row: SongVisualsRow; filmMs: number; own: boolean; busy: boolean;
-  onClip: (sceneId: string, clip: SongVisualsClipChange) => void; onOwn: (sceneId: string) => void;
+  onClip: (sceneId: string, clip: SongVisualsClipChange) => void; onOwn: (sceneId: string) => void; onDropped: (sceneId: string, file: File) => void;
 }): React.ReactElement {
+  const drop = useFilmDrop(busy, (file) => onDropped(row.sceneId, file));
   const { clip } = row;
   const [from, setFrom] = useState(clip ? clock(clip.inMs) : '');
   const [to, setTo] = useState(clip ? clock(clip.outMs) : '');
@@ -95,7 +123,10 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn }: {
   };
 
   return (
-    <li className="flex items-center gap-3 px-3 py-2 border-b border-sas-border/60" data-testid={`video-row-${row.sceneId}`}>
+    <li
+      className={`flex items-center gap-3 px-3 py-2 border-b border-sas-border/60 ${drop.over ? 'outline outline-1 outline-sas-accent' : ''}`}
+      data-testid={`video-row-${row.sceneId}`} data-drop-over={drop.over ? 'true' : undefined} {...drop.handlers}
+    >
       <Still api={api} sceneId={row.sceneId} of={clip?.poster?.sha256} />
       <div className="min-w-0 w-56 flex-shrink-0">
         <div className="text-xs text-sas-text truncate">{row.name}</div>
@@ -174,6 +205,13 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
     const source = picked.data;
     await run('Making the film ready…', () => api.takeFilm(source, sceneId));
   };
+  /** A file dropped on the card is the song's film; on a row, that scene's own clip. */
+  const dropped = (file: File, sceneId?: string): void => {
+    const source = api.pathOfFile(file);
+    if (!source) return setError('That is not a file of this computer. Drop a video file from a folder.');
+    void run('Making the film ready…', () => api.takeFilm(source, sceneId));
+  };
+  const card = useFilmDrop(busy !== null, (file) => dropped(file));
   const change = (patch: Partial<SongVisualsChange>, clip?: [string, SongVisualsClipChange]): void => {
     if (!view) return;
     const clips: Record<string, SongVisualsClipChange> = {};
@@ -194,7 +232,10 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto" data-testid="video-tab">
-      <section className="m-3 p-3 rounded border border-sas-border bg-sas-panel" data-testid="video-card">
+      <section
+        className={`m-3 p-3 rounded border bg-sas-panel ${card.over ? 'border-sas-accent' : 'border-sas-border'}`}
+        data-testid="video-card" data-drop-over={card.over ? 'true' : undefined} {...card.handlers}
+      >
         <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sas-brass mb-2">✦ Song film</div>
         {whole ? (
           <p className="text-xs text-sas-text mb-2 font-mono tabular-nums" data-testid="video-film">
@@ -202,7 +243,7 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
           </p>
         ) : (
           <p className="text-xs text-sas-muted mb-2 max-w-prose" data-testid="video-empty">
-            This song has no film. Choose one that was cut to the whole song: every scene gets the stretch that plays under it. A song without a film shows its glyphs, as before.
+            This song has no film. Choose one that was cut to the whole song, or drop it here: every scene gets the stretch that plays under it. A song without a film shows its glyphs, as before.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -264,6 +305,7 @@ export function VideoTab({ api, refreshKey }: { api: SongVisualsApi; refreshKey?
               own={row.clip !== null && row.clip.film !== 'film'}
               onClip={(sceneId, clip): void => change({}, [sceneId, clip])}
               onOwn={(sceneId): void => void choose(sceneId)}
+              onDropped={(sceneId, file): void => dropped(file, sceneId)}
             />
           ))}
         </ul>

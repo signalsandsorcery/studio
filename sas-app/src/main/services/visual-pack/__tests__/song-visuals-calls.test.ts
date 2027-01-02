@@ -2,11 +2,11 @@
  * The Video tab's calls with a service that keeps its storyboard in memory: what the window is answered, what it may
  * send, and that a run can be stopped.
  */
-import { EMPTY_STORYBOARD, StoryboardError, type Storyboard, type StoryboardClip } from '../../../shared/sasplay/song-visuals';
-import type { SongVisualsProgress } from '../../../shared/sasplay/song-visuals-view';
-import { VisualPackError } from '../../services/visual-pack/visual-pack';
-import type { ProjectVisuals, VisualsService } from '../../services/visual-pack/visuals-service';
-import { songVisualsCalls, songVisualsView, type SongPart } from '../song-visuals';
+import { EMPTY_STORYBOARD, StoryboardError, type Storyboard, type StoryboardClip } from '../../../../shared/sasplay/song-visuals';
+import type { SongVisualsProgress } from '../../../../shared/sasplay/song-visuals-view';
+import { VisualPackError } from '../visual-pack';
+import type { ProjectVisuals, VisualsService } from '../visuals-service';
+import { songVisualsCalls, songVisualsView, type SongPart } from '../song-visuals-calls';
 
 const film = { fileName: 'film-0a1b2c3d.mp4', sha256: '0a'.repeat(32), bytes: 1000, width: 1280, height: 720, durationMs: 9000, gopMs: 1000, mime: 'video/mp4' as const, codecs: 'avc1.64001f' };
 const clip = (inMs: number, madeFor: string): StoryboardClip => ({ film: 'film', inMs, outMs: inMs + 2000, tailHandleMs: 1000, overflow: 'crossfade-loop', focalPoint: [0.5, 0.5], madeFor });

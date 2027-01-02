@@ -30,7 +30,7 @@ export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
   ],
   'Song films': [
     'songVisuals.read', 'songVisuals.chooseFilm', 'songVisuals.takeFilm', 'songVisuals.change', 'songVisuals.forget', 'songVisuals.stop',
-    'songVisuals.revealFolder', 'songVisuals.onProgress', 'songVisuals.layAlong', 'songVisuals.still',
+    'songVisuals.revealFolder', 'songVisuals.onProgress', 'songVisuals.layAlong', 'songVisuals.still', 'songVisuals.pathOfFile',
   ],
   'Converting an old project': ['convertCopy.dryRun', 'convertCopy.make', 'convertCopy.cancel'],
   'Downloading sample packs': [

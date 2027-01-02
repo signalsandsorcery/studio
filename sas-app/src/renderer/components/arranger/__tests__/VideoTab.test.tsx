@@ -33,6 +33,7 @@ function rig(first: SongVisualsView) {
     forget: jest.fn(async () => yes(viewOf(EMPTY_STORYBOARD))),
     stop: jest.fn(async () => ({ ok: true as const, data: true })),
     revealFolder: jest.fn(async () => ({ ok: true as const, data: '/visuals/p1' })),
+    pathOfFile: jest.fn((file: File) => (file.name === 'from-a-page.mp4' ? '' : `/dropped/${file.name}`)),
     onProgress: jest.fn((callback) => {
       tell = callback;
       return () => undefined;
@@ -182,6 +183,35 @@ describe('the Video tab', () => {
     await screen.findByTestId('video-reveal');
     fireEvent.click(screen.getByTestId('video-reveal'));
     await waitFor(() => expect(api.revealFolder).toHaveBeenCalledTimes(1));
+  });
+
+  it('a film dropped on the card is the song\'s film, one dropped on a row is that scene\'s own clip; what is no file of the disk is said', async () => {
+    const { api } = rig(viewOf(withFilm));
+    render(<VideoTab api={api} />);
+    const card = await screen.findByTestId('video-card');
+    const over = (file: File) => ({ dataTransfer: { files: [file], types: ['Files'] } });
+    const film1 = new File(['x'], 'Night.mov');
+
+    fireEvent.dragOver(card, over(film1));
+    expect(card.getAttribute('data-drop-over')).toBe('true');
+    fireEvent.dragLeave(card);
+    expect(card.getAttribute('data-drop-over')).toBeNull();
+    // text dragged over the tab is not a film
+    fireEvent.dragOver(card, { dataTransfer: { files: [], types: ['text/plain'] } });
+    expect(card.getAttribute('data-drop-over')).toBeNull();
+
+    fireEvent.drop(card, over(film1));
+    await waitFor(() => expect(api.takeFilm).toHaveBeenCalledWith('/dropped/Night.mov', undefined));
+    await waitFor(() => expect(screen.queryByTestId('video-busy')).toBeNull());
+
+    fireEvent.drop(screen.getByTestId('video-row-scene-2'), over(new File(['x'], 'Bridge.mov')));
+    await waitFor(() => expect(api.takeFilm).toHaveBeenLastCalledWith('/dropped/Bridge.mov', 'scene-2'));
+    expect(api.takeFilm).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByTestId('video-busy')).toBeNull());
+
+    fireEvent.drop(card, over(new File(['x'], 'from-a-page.mp4')));
+    expect((await screen.findByTestId('video-error')).textContent).toBe('That is not a file of this computer. Drop a video file from a folder.');
+    expect(api.takeFilm).toHaveBeenCalledTimes(2);
   });
 
   it('no open song: the reason is shown, and the tab reads again when the arrangement changes', async () => {

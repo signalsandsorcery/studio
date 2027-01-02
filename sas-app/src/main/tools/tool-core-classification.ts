@@ -228,6 +228,11 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'publish_song',
   'take_down_song',
   'update_song_glyphs',
+  // The film of the song (core/core-song-visuals.ts): kept in a folder beside the project
+  'song_visuals_get',
+  'song_visuals_set_film',
+  'song_visuals_update',
+  'song_visuals_clear',
   // S-636 (D-499): the arrangement edit tools on the core's arrangement (one handler body, core-shared-route.ts), the
   // scene level (the core's scene strip) and the cloud draft feedback / remix (the gateway only)
   'arrangement_get',
@@ -500,6 +505,10 @@ export const CORE_ROUTED_DOC_FREE: ReadonlySet<string> = new Set([
   'list_published_songs',
   'take_down_song',
   'update_song_glyphs',
+  'song_visuals_get',
+  'song_visuals_set_film',
+  'song_visuals_update',
+  'song_visuals_clear',
   'audio_test_tone',
   'audio_list_devices',
   'audio_get_current_device',

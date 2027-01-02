@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 /** shared/paths DISCOVERY_DIR_ARG (the sandboxed preload imports no module of the app; a test pins the two equal). */
 export const PRELOAD_DISCOVERY_DIR_ARG = '--sas-discovery-dir=';
@@ -1561,6 +1561,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     stop: () => ipcRenderer.invoke('songVisuals:stop'),
     revealFolder: () => ipcRenderer.invoke('songVisuals:revealFolder'),
     onProgress: (callback: (progress: SongVisualsProgress) => void) => heard('songVisuals:progress', callback),
+    // A file dropped on the window: where it is on this computer ('' for one that is not a file of the disk).
+    pathOfFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    },
   },
   diagnostics: {
     getState: () => ipcRenderer.invoke('diagnostics:get-state'),
@@ -3040,6 +3048,8 @@ export interface ElectronAPI {
     stop: () => Promise<SongVisualsReply<boolean>>;
     revealFolder: () => Promise<SongVisualsReply<string>>;
     onProgress: (callback: (progress: SongVisualsProgress) => void) => () => void;
+    /** Where a dropped file is on this computer, '' when it is not a file of the disk. */
+    pathOfFile: (file: File) => string;
   };
   /** S-484: Settings → Diagnostics. */
   diagnostics: {

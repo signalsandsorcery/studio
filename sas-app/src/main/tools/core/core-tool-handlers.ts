@@ -51,6 +51,7 @@ import { CORE_LYRICS_TOOL_HANDLERS } from './core-lyrics-handlers';
 import { CORE_ARRANGEMENT_TOOL_HANDLERS } from './core-arrangement-handlers';
 import { CORE_ARRANGEMENT_EDIT_TOOL_HANDLERS } from './core-arrangement-edit-handlers';
 import { CORE_SONG_PUBLISH_TOOL_HANDLERS } from './core-song-publish';
+import { CORE_SONG_VISUALS_TOOL_HANDLERS } from './core-song-visuals';
 import { CORE_SONG_TRANSITION_TOOL_HANDLERS } from './core-song-transitions';
 import { CORE_TRANSPORT_TOOL_HANDLERS } from './core-transport-handlers';
 import { CORE_EDITOR_TOOL_HANDLERS } from './core-editor-handlers';
@@ -1249,6 +1250,7 @@ export const CORE_TOOL_HANDLERS: Readonly<Record<string, CoreToolHandler>> = {
   // The transitions between the arrangement's scenes
   ...CORE_SONG_TRANSITION_TOOL_HANDLERS,
   ...CORE_SONG_PUBLISH_TOOL_HANDLERS,
+  ...CORE_SONG_VISUALS_TOOL_HANDLERS,
   // S-536: the plugin editor windows (the core's C++-parity editor wire)
   ...CORE_EDITOR_TOOL_HANDLERS,
   // Trial 1 r3: the deck tools on the core's deck wire (core-deck-play.ts)

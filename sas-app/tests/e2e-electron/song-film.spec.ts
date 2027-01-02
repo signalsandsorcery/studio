@@ -5,7 +5,7 @@ import { arrangeSong } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
 import { readSong } from './player-file';
-import { settled } from './tones';
+import { allow, settled, tool } from './tones';
 
 /**
  * A song gets a film in the Video tab and is exported with it: the real app, its own ffmpeg, and a film this test
@@ -25,6 +25,7 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
   test('the Video tab takes a film cut to the song, shows every scene its stretch, and the exported song names the pictures', async ({ page, electronApp }, info) => {
     test.setTimeout(240_000);
     // three scenes of two bars at a second a bar: a song of six seconds, and a film a little longer
+    await allow(electronApp); // an export writes outside the project: the app asks first
     await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C']);
     const film = info.outputPath('Night Film.mov');
     execFileSync(FFMPEG, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=7', '-c:v', 'mpeg4', '-q:v', '4', film]);
@@ -90,5 +91,56 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
     const after = await settled(page, 'arrangement_export', { path: info.outputPath('after'), name: 'Afterwards', outputs: ['sasplay'] }) as { sasplay: { path: string } };
     expect(JSON.stringify(readSong(readFileSync(after.sasplay.path)).manifest)).not.toContain(VISUAL);
+  });
+
+  test('the film tools do what the tab does, on the same storyboard, and a drop that is no file of the disk is said', async ({ page, electronApp }, info) => {
+    test.setTimeout(240_000);
+    await allow(electronApp); // taking the pictures away cannot be undone: the app asks first
+    await arrangeSong(page, (name) => info.outputPath(name), ['A', 'B', 'C']);
+    const film = info.outputPath('Tool Film.mov');
+    execFileSync(FFMPEG, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=7', '-c:v', 'mpeg4', '-q:v', '4', film]);
+    type Facts = { film: { fileName: string; width: number } | null; baseAddress: string; files: number; joinStyle: string; scenes: { sceneId: string; name: string; clip: { inMs: number; outMs: number; overflow: string; ownClip: boolean } | null }[] };
+
+    const none = await tool(page, 'song_visuals_get', {}) as unknown as Facts;
+    expect([none.film, none.files, none.scenes.map(({ name, clip }) => [name, clip])]).toEqual([null, 0, [['A', null], ['B', null], ['C', null]]]);
+
+    const made = await settled(page, 'song_visuals_set_film', { path: film }) as unknown as Facts;
+    expect(made.film!.fileName).toMatch(/^tool-film-stage-[0-9a-f]{8}\.mp4$/);
+    expect([made.files, made.scenes.map(({ clip }) => [clip!.inMs, clip!.outMs])]).toEqual([7, [[0, 2000], [2000, 4000], [4000, 6000]]]);
+
+    const kept = await settled(page, 'song_visuals_update', { baseAddress: 'visuals', joinStyle: 'cut', clips: { 'scene-3': { inMs: 4500, outMs: 6500, overflow: 'fit-rate' } } }) as unknown as Facts;
+    expect([kept.baseAddress, kept.joinStyle, kept.scenes[2]!.clip]).toEqual(['visuals', 'cut', { film: 'film', inMs: 4500, outMs: 6500, overflow: 'fit-rate', ownClip: false }]);
+
+    // the tab shows what the tools did
+    await page.getByTestId('arrangement-tab-video').click();
+    await expect(page.getByTestId('video-address')).toHaveValue('visuals');
+    await expect(page.getByTestId('video-join')).toHaveValue('cut');
+    await expect(page.getByTestId('video-from-scene-3')).toHaveValue('0:04.5');
+    await expect(page.getByTestId('video-overflow-scene-3')).toHaveValue('fit-rate');
+
+    // a scene gets a clip of its own by tool; the tab reads it when it is opened again
+    const own = await settled(page, 'song_visuals_set_film', { path: film, sceneId: 'scene-2' }) as unknown as Facts;
+    expect([own.files, own.scenes[1]!.clip]).toEqual([8, { film: 'clip-scene-2', inMs: 0, outMs: 2000, overflow: 'crossfade-loop', ownClip: true }]);
+    await page.getByTestId('arrangement-tab-arrangement').click();
+    await page.getByTestId('arrangement-tab-video').click();
+    await expect(page.getByTestId('video-own-scene-2')).toHaveText('a clip of its own');
+
+    // a file made in the page has no place on the disk: the window's own bridge says so, and nothing is asked
+    await page.getByTestId('video-card').evaluate((card) => {
+      const carried = new DataTransfer();
+      carried.items.add(new File(['not a film'], 'made-in-the-page.mp4', { type: 'video/mp4' }));
+      card.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: carried }));
+      card.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: carried }));
+    });
+    await expect(page.getByTestId('video-error')).toHaveText('That is not a file of this computer. Drop a video file from a folder.');
+
+    const refused = await page.evaluate(() => (window as unknown as { electronAPI: { tools: { execute(m: string, p: object): Promise<{ result?: { success: boolean; error?: string } }> } } }).electronAPI.tools.execute('song_visuals_update', { clips: { 'scene-1': { outMs: 999_999 } } }));
+    expect(refused.result).toMatchObject({ success: false });
+
+    const gone = await tool(page, 'song_visuals_clear', {}) as unknown as Facts;
+    expect([gone.film, gone.files]).toEqual([null, 0]);
+    await page.getByTestId('arrangement-tab-arrangement').click();
+    await page.getByTestId('arrangement-tab-video').click();
+    await expect(page.getByTestId('video-empty')).toBeVisible();
   });
 });
