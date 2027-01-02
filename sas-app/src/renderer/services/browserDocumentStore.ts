@@ -4,10 +4,13 @@
  * Keeps project state, plugin track snapshots, index metadata, and asset blobs
  * in one IndexedDB database (`sas-studio-documents-v1`) so every commit and
  * `Save As` copy either lands completely or rolls back with zero partial state.
+ *
+ * Not in use yet: Studio on the Web still keeps its projects in localStorage (browserProjectPersistence.ts).
  */
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { projectStateKey } from './browserProjectPersistence';
 import { browserStorageKey } from './browserClerkLoader';
+import { STORAGE_FULL, storageErrorWords } from './browserStoredRecords';
 
 export const DOCUMENT_DB_NAME = 'sas-studio-documents-v1';
 export const DOCUMENT_DB_VERSION = 1;
@@ -56,6 +59,8 @@ export type DocumentStoreErrorCode =
   | 'STALE_OPENING'
   | 'NOT_FOUND'
   | 'ABORTED'
+  | 'NEWER_FORMAT'
+  | 'STORAGE_FULL'
   | 'STORAGE_UNAVAILABLE';
 
 export type DocumentStoreResult<T> =
@@ -109,6 +114,24 @@ export interface DocumentStoreBackend {
   runTransaction<T>(fn: (tx: DocumentTxContext) => Promise<T>): Promise<T>;
 }
 
+class DocumentAbortError extends Error {
+  constructor(
+    public readonly code: DocumentStoreErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const NEWER = 'This project was saved by a newer Lab. Reload the page to open it.';
+
+/** A page of an older Studio must not write over what a newer one stored: it would lose what it does not know. */
+function refuseNewer(record: StudioDocumentRecord | undefined): void {
+  if (record && record.schemaVersion > DOCUMENT_SCHEMA_VERSION) {
+    throw new DocumentAbortError('NEWER_FORMAT', NEWER);
+  }
+}
+
 function idbReq<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -118,7 +141,7 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
 
 function openDocumentDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
-    return Promise.reject(new Error('This browser does not let Lab store projects. A private window can be the reason.'));
+    return Promise.reject(new DocumentAbortError('STORAGE_UNAVAILABLE', 'This browser does not let Lab store projects. A private window can be the reason.'));
   }
   return new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DOCUMENT_DB_NAME, DOCUMENT_DB_VERSION);
@@ -213,15 +236,6 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-class DocumentAbortError extends Error {
-  constructor(
-    public readonly code: DocumentStoreErrorCode,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 export interface MirrorStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -280,6 +294,7 @@ export class BrowserDocumentStore {
         if (!existing) {
           throw new DocumentAbortError('NOT_FOUND', `Project not found: ${projectId}`);
         }
+        refuseNewer(existing);
         const next: StudioDocumentRecord = {
           ...existing,
           openingId,
@@ -308,6 +323,7 @@ export class BrowserDocumentStore {
         return { ok: false, code: 'NOT_FOUND', error: `No legacy state for project ${projectId}` };
       }
       const state = JSON.parse(rawState) as BrowserProjectState;
+      if ((state.formatVersion ?? 1) > DOCUMENT_SCHEMA_VERSION) throw new DocumentAbortError('NEWER_FORMAT', NEWER);
       const rawTracks = storage.getItem(`${TRACKS_KEY}::${projectId}`);
       const pluginSnapshot = rawTracks ? (JSON.parse(rawTracks) as Record<string, unknown>) : null;
       const record = await this.backend.runTransaction(async (tx) => {
@@ -341,6 +357,7 @@ export class BrowserDocumentStore {
     try {
       const { record, receipt, replayed } = await this.backend.runTransaction(async (tx) => {
         const existing = await tx.getDocument(input.projectId);
+        refuseNewer(existing);
         if (existing) {
           // Idempotent replay: matching opId returns the original receipt without bumping revision.
           if (existing.lastOpReceipt && existing.lastOpReceipt.opId === input.opId) {
@@ -426,6 +443,7 @@ export class BrowserDocumentStore {
         if (!source) {
           throw new DocumentAbortError('NOT_FOUND', `Source project not found: ${input.sourceProjectId}`);
         }
+        refuseNewer(source);
         const existingTarget = await tx.getDocument(input.targetProjectId);
         if (existingTarget) {
           if (existingTarget.lastOpReceipt?.opId === input.opId) {
@@ -498,9 +516,11 @@ function toStoreError<T>(err: unknown): DocumentStoreResult<T> {
   if (err instanceof DocumentAbortError) {
     return { ok: false, code: err.code, error: err.message };
   }
-  const msg = err instanceof Error ? err.message : String(err);
-  if (/IndexedDB is not available/i.test(msg)) {
-    return { ok: false, code: 'STORAGE_UNAVAILABLE', error: msg };
-  }
-  return { ok: false, code: 'ABORTED', error: msg };
+  const name = (err as { name?: unknown } | null)?.name;
+  const error = storageErrorWords(err);
+  if (error === STORAGE_FULL) return { ok: false, code: 'STORAGE_FULL', error };
+  if (name === 'SecurityError' || name === 'InvalidStateError') return { ok: false, code: 'STORAGE_UNAVAILABLE', error };
+  // The whole database is of a newer Studio.
+  if (name === 'VersionError') return { ok: false, code: 'NEWER_FORMAT', error: NEWER };
+  return { ok: false, code: 'ABORTED', error };
 }

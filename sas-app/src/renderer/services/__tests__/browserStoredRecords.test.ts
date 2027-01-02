@@ -54,7 +54,8 @@ beforeEach(() => {
 afterEach(() => { window.removeEventListener('sas:plugin-toast', onToast); jest.restoreAllMocks(); });
 
 describe('a project whose scenes cannot be read', () => {
-  it.each([['cut in half', half], ['not a project', () => '[]'], ['scenes of another shape', () => '{"scenes":7}']])(
+  it.each([['cut in half', half], ['not a project', () => '[]'], ['scenes of another shape', () => '{"scenes":7}'],
+    ['saved by a newer Studio', (text: string) => JSON.stringify({ ...JSON.parse(text) as object, formatVersion: 2, more: { kept: true } })]])(
     '%s: opening the page and editing leave it as it is, and every edit says why', async (_name, damage) => {
       const { projectId, saved } = await savedSong();
       const key = scenesKey(projectId);

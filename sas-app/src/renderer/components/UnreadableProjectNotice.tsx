@@ -33,7 +33,7 @@ export const UnreadableProjectNotice: React.FC = () => {
       <p className="mt-1 text-sas-muted leading-relaxed">
         {found.left
           ? 'You see it as it was at its last save. The newer data was kept.'
-          : 'Nothing was saved over it. Download its data, then open another project or start a new one.'}
+          : 'Nothing was saved over it. Reload the page: a newer Lab may have saved it. If that does not help, download its data, then open another project or start a new one.'}
       </p>
       <div className="mt-2.5 flex gap-2">
         {found.text && (

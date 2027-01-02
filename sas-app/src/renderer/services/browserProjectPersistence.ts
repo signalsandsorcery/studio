@@ -106,13 +106,17 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
 /** The last text that read well: an edit reads a record and then checks it before writing, and parses it once. */
 let lastRead = '';
 
-/** A project's record: null when nothing is stored, `unreadable` when something is and this Studio cannot read it. */
+/**
+ * A project's record: null when nothing is stored, `unreadable` when something is and this Studio cannot read it. That goes for
+ * one of a newer format too: an old page that wrote it back would lose what it does not know.
+ */
 function readRecord(projectId: string, store: StorageLike): Record<string, unknown> | 'unreadable' | null {
   try {
     const raw = store.getItem(projectStateKey(projectId));
     if (!raw) return null;
     const record: unknown = JSON.parse(raw);
-    if (!isPlainObject(record) || (record.scenes !== undefined && !isPlainObject(record.scenes))) return 'unreadable';
+    if (!isPlainObject(record) || (record.scenes !== undefined && !isPlainObject(record.scenes))
+      || (typeof record.formatVersion === 'number' && record.formatVersion > STUDIO_PROJECT_FORMAT_VERSION)) return 'unreadable';
     lastRead = raw;
     return record;
   } catch {

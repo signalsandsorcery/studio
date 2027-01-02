@@ -220,6 +220,42 @@ describe('BrowserDocumentStore transactional guarantees', () => {
     expect(conflict).toMatchObject({ ok: false, code: 'REVISION_CONFLICT' });
   });
 
+  const first = (projectId: string) => ({
+    projectId, name: 'Song', expectedRevision: 0, openingId: 'open-1', opId: 'op-1', state: twoSceneState(projectId), pluginSnapshot: null,
+  });
+
+  it('leaves what a newer Lab stored as it is, and says so', async () => {
+    const backend = new InMemoryTransactionalBackend();
+    const store = new BrowserDocumentStore(backend);
+    await store.commit(first('song'));
+    const newer = { ...backend.docs.get('song')!, schemaVersion: 2, more: 'kept' } as unknown as StudioDocumentRecord;
+    backend.docs.set('song', newer);
+    const refused = { ok: false, code: 'NEWER_FORMAT', error: expect.stringContaining('newer Lab') };
+    expect(await store.open('song', 'open-2')).toEqual(refused);
+    expect(await store.commit({ ...first('song'), expectedRevision: 1, opId: 'op-2' })).toEqual(refused);
+    expect(await store.saveAsAtomic({ sourceProjectId: 'song', targetProjectId: 'copy', targetName: 'Copy', targetOpeningId: 'open-3', opId: 'op-3' })).toEqual(refused);
+    expect([...backend.docs.entries()]).toEqual([['song', newer]]);
+
+    const old = { getItem: (key: string) => (key.endsWith('::other') ? JSON.stringify({ ...twoSceneState('other'), formatVersion: 2 }) : null), setItem: () => undefined, removeItem: () => undefined };
+    expect(await store.migrateLegacyProject('other', 'Other', 'open-4', old)).toEqual(refused);
+    expect(backend.docs.has('other')).toBe(false);
+  });
+
+  it.each([
+    ['QuotaExceededError', 'STORAGE_FULL', "Your browser's storage is full"],
+    ['SecurityError', 'STORAGE_UNAVAILABLE', 'let this page save'],
+    ['VersionError', 'NEWER_FORMAT', 'newer Lab'],
+    ['AbortError', 'ABORTED', 'the browser stopped it'],
+  ])('a browser that answers %s is told as %s, in words', async (name, code, words) => {
+    const store = new BrowserDocumentStore({ runTransaction: async () => { throw new DOMException('the browser stopped it', name); } });
+    expect(await store.commit(first('song'))).toEqual({ ok: false, code, error: expect.stringContaining(words) });
+  });
+
+  it('a browser without a database is told as one', async () => {
+    expect(typeof indexedDB).toBe('undefined');
+    expect(await new BrowserDocumentStore().commit(first('song'))).toMatchObject({ ok: false, code: 'STORAGE_UNAVAILABLE', error: expect.stringContaining('private window') });
+  });
+
   it('garbage collects only unreferenced assets', async () => {
     const store = new BrowserDocumentStore(new InMemoryTransactionalBackend());
     await store.commit({
