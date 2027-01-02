@@ -101,3 +101,19 @@ test('account: a new tempo keeps the tracks of the song for the next browser @we
     await other.close();
   }
 });
+
+test('account: Save over a newer version in the account says on the page that only this browser has it @web', async ({ webContext, webLabUrl }) => {
+  test.setTimeout(60_000);
+  const cloud = account();
+  const page = await signedIn(webContext, webLabUrl, cloud);
+  const id = await page.evaluate(async () => (await (window as unknown as Lab).electronAPI.binding.newProject({ name: 'Twice' })).projectId!);
+  await expect(page.getByTestId('master-fx-toggle')).toBeVisible();
+  cloud.songs.get(id)!.generation += 1; // saved in another browser
+  await page.keyboard.press('ControlOrMeta+s');
+  const words = page.getByText(/newer version of this song/);
+  await expect(words).toContainText('use Save As now');
+  await expect(page.getByText('Saved in this browser only')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save As…' })).toBeVisible();
+  await expect(page.getByText(/^Saved to /)).toHaveCount(0);
+  expect(cloud.songs.get(id)!.last, 'the newer version was not replaced').toEqual({});
+});

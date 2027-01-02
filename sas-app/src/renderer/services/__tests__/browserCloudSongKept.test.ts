@@ -3,15 +3,18 @@
  * whose data is missing in this browser is never shown, and never saved, as an empty one.
  */
 import { pluginSnapshotKey } from '../browserPluginState';
+import { plainError } from '../../../shared/plain-error';
 import { projectStateKey } from '../browserProjectPersistence';
 import { loadBrowserShim } from './loadBrowserShim';
 
-interface Answer { success: boolean; projectId?: string; error?: string; localOnly?: boolean; filePath?: string }
+interface Answer { success: boolean; projectId?: string; error?: string; localOnly?: boolean; filePath?: string; accountWarning?: string }
 interface Api {
   binding: {
     newProject: (p: { name: string }) => Promise<Answer>;
     openProject: (id: string) => Promise<Answer>;
     saveProject: () => Promise<Answer>;
+    saveProjectAs: () => Promise<Answer>;
+    renameProject: (id: string, name: string) => Promise<Answer>;
     removeProject: (id: string) => Promise<Answer>;
   };
   projectBinding: {
@@ -29,6 +32,7 @@ const reply = (status: number, body: unknown): Response => ({ ok: status < 300, 
 /** The gateway as far as these calls go: a commit replaces the whole song, and only on the generation it names. */
 const cloud = new Map<string, { title: string; generation: number; last: Partial<Commit> }>();
 let reachable = true;
+let sendable = true;
 let commits: Commit[] = [];
 const gateway = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   if (!reachable) throw new TypeError('Failed to fetch');
@@ -49,6 +53,7 @@ const gateway = async (input: RequestInfo | URL, init?: RequestInit): Promise<Re
   if (!id || !song) return reply(404, {});
   if (method === 'DELETE') { cloud.delete(id); return reply(200, { deleted: true }); }
   if (!commit) return reply(200, detail(id));
+  if (!sendable) throw new TypeError('Failed to fetch');
   commits.push(body);
   if (body.expected_generation !== song.generation) return reply(409, {});
   song.generation += 1;
@@ -75,7 +80,7 @@ beforeEach(async () => {
   cloud.clear();
   commits = [];
   toasts = [];
-  reachable = true;
+  reachable = sendable = true;
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   global.fetch = jest.fn(gateway) as typeof fetch;
   window.addEventListener('sas:plugin-toast', onToast);
@@ -144,13 +149,73 @@ describe('a song of the account whose data is missing here', () => {
     reload();
     await api.projectBinding.createScene('By mistake');
     reload(); // what is stored since is still not the song
-    expect((await api.binding.saveProject()).filePath).not.toBe('Cloud');
+    const kept = await api.binding.saveProject();
+    expect(kept.filePath).not.toBe('Cloud');
+    expect(kept.accountWarning).toMatch(/^The data of this song was missing/);
     expect(commits).toEqual([]);
-    expect(toasts).toContain('Not saved to your account');
     expect(sceneNames(song)).toContain('Chorus');
     expect((await api.binding.openProject(song)).success).toBe(true);
     expect((await api.projectBinding.getCurrentProject()).project.scenes.map(({ name }) => name)).toEqual(['Scene 1', 'Chorus']);
     expect((await api.binding.saveProject()).filePath).toBe('Cloud');
     expect(trackNames(song)).toContain('Kick 1');
+  });
+});
+
+describe('what did not reach the account', () => {
+  const elsewhere = (): void => { cloud.get(song)!.generation += 1; }; // saved in another browser
+
+  it('a newer song in the account is not replaced; Save says so and names the way out, which works', async () => {
+    elsewhere();
+    await api.projectBinding.createScene('Mine only');
+    const saved = await api.binding.saveProject();
+    expect(saved).toMatchObject({ success: true, filePath: 'browser storage', accountNewer: true, accountWarning: expect.stringMatching(/newer version .* use Save As now/) });
+    expect(plainError(saved.accountWarning!)).toBe(saved.accountWarning); // the page shows these very words
+    expect(sceneNames(song)).not.toContain('Mine only');
+    jest.spyOn(window, 'prompt').mockReturnValue('Mine too');
+    const copy = await api.binding.saveProjectAs();
+    expect(copy).toMatchObject({ success: true, filePath: 'Cloud' });
+    expect(copy.accountWarning).toBeUndefined();
+    expect(sceneNames(copy.projectId!)).toContain('Mine only');
+    expect(trackNames(copy.projectId!)).toEqual(['Kick 1']);
+  });
+
+  it('a new tempo says it too', async () => {
+    const one = (await api.binding.newProject({ name: 'One scene' })).projectId!;
+    await api.binding.saveProject();
+    cloud.get(one)!.generation += 1;
+    expect(await api.projectBinding.saveTempo(97)).toMatchObject({ success: true, localOnly: true });
+    expect(toasts).toEqual(['Saved in this browser only']);
+  });
+
+  it('without a connection, and without a sign-in, Save says that only this browser has it', async () => {
+    reachable = false;
+    expect((await api.binding.saveProject()).accountWarning).toMatch(/could not be reached/);
+    reachable = true;
+    expect((await api.binding.saveProject())).toMatchObject({ filePath: 'Cloud' });
+    localStorage.removeItem('sas-auth_token');
+    expect((await api.binding.saveProject()).accountWarning).toMatch(/not signed in/);
+  });
+
+  it('a copy that could not be sent is open here with everything, and the next Save sends it', async () => {
+    sendable = false;
+    jest.spyOn(window, 'prompt').mockReturnValue('Copy');
+    const copy = await api.binding.saveProjectAs();
+    expect(copy).toMatchObject({ success: true, filePath: 'browser storage', accountWarning: expect.stringMatching(/music could not be sent/) });
+    expect((await api.projectBinding.getCurrentProject()).project.id).toBe(copy.projectId);
+    sendable = true;
+    expect(await api.binding.saveProject()).toMatchObject({ filePath: 'Cloud' });
+    expect(sceneNames(copy.projectId!)).toContain('Chorus');
+    expect(trackNames(copy.projectId!)).toEqual(['Kick 1']);
+  });
+
+  it('a song of another account whose data is not here keeps its place in the list when somebody renames it', async () => {
+    await api.binding.newProject({ name: 'Other' });
+    lose(song);
+    cloud.delete(song);
+    const size = cloud.size;
+    const renamed = await api.binding.renameProject(song, 'New name');
+    expect(renamed).toMatchObject({ success: false, error: expect.stringMatching(/not in the account that you are signed in with/) });
+    expect(cloud.size).toBe(size);
+    expect(JSON.parse(localStorage.getItem('sas-browser-projects')!).map(({ id }: { id: string }) => id)).toContain(song);
   });
 });

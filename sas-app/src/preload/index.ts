@@ -3182,7 +3182,7 @@ export interface ElectronAPI {
     }>;
     // Project Document model (migration 067): Save / Save As / Open over .sasproj
     saveProject: (projectId: string, revision?: string) => Promise<{
-      success: boolean; filePath?: string; error?: string; engineSaveWarning?: string;
+      success: boolean; filePath?: string; error?: string; engineSaveWarning?: string; /** Web: why the account does not have it. */ accountWarning?: string; accountNewer?: boolean;
     }>;
     /** Desktop only: the Web saves its own song file. */
     exportProjectFile?: () => Promise<{
@@ -3191,7 +3191,7 @@ export interface ElectronAPI {
     /** Only where a Save As copies files: Desktop. */
     cancelSaveAs?: () => Promise<{ success: boolean; ended?: boolean; error?: string }>;
     saveProjectAs: (projectId: string, revision?: string) => Promise<{
-      success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string; replaced?: boolean;
+      success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string; /** Web: why the account does not have it. */ accountWarning?: string; accountNewer?: boolean; replaced?: boolean;
     }>;
     emptyCoreProjectTrash: () => Promise<{
       success: boolean; cancelled?: boolean; files?: number; bytes?: number; errorCode?: string; userMessage: string;

@@ -366,6 +366,14 @@ const WorkstationPage: React.FC = () => {
   const showsBinding = (id: string, revision?: string) =>
     displayed.current?.projectId === id && displayed.current.bindingRevision === revision;
 
+  /** Web: the song did not reach the account. It stays until it is read; over a newer version there, Save As is the way out. */
+  const savedHereOnly = (message: string, newer?: boolean): void => {
+    window.showToast?.({
+      type: 'warning', title: 'Saved in this browser only', message, duration: newer ? 0 : 10_000,
+      ...(newer ? { action: { label: 'Save As…', onClick: () => { window.dispatchEvent(new CustomEvent('project:save-as-shortcut')); } } } : {}),
+    });
+  };
+
   // Handler for Save — writes the current project to its bound .sasproj with no
   // dialog (falls back to Save As if the project has never been saved to a file).
   const handleSaveProject = async (): Promise<void> => {
@@ -383,7 +391,9 @@ const WorkstationPage: React.FC = () => {
         : await window.electronAPI.binding.saveProject(projectId, bindingRevision);
       if (!showsBinding(projectId, bindingRevision)) return;
       if (result.success) {
-        (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
+        // Not both: on a phone only the last of them is seen.
+        if (result.accountWarning) savedHereOnly(result.accountWarning, result.accountNewer);
+        else (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
         // the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
       } else if (result.error && result.error !== 'Save cancelled') {
@@ -474,7 +484,8 @@ const WorkstationPage: React.FC = () => {
         // the "Current Project" header immediately rather than waiting for a poll.
         await refreshState();
         if (!relevant()) return;
-        (window as ToastApi).toast?.success('Project Saved', result.replaced
+        if (result.accountWarning) savedHereOnly(result.accountWarning, result.accountNewer);
+        else (window as ToastApi).toast?.success('Project Saved', result.replaced
           ? `Saved to ${result.filePath}, replacing the project that was there`
           : `Saved to ${result.filePath}`);
         // the document is saved, but S&S's own working copy wasn't — say so, and what it means.

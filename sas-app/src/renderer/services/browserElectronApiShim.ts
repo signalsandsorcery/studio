@@ -332,6 +332,16 @@ function isLocalOnlyProject(id: string): boolean {
 /** Marks a song that was open when the page started, and whose data was gone: what is stored since is a stand-in for the account's song. */
 const standInKey = (id: string): string => browserStorageKey('sas-browser-stand-in') + '::' + id;
 
+/** Why Save did not reach the account, and what the musician can do. The song is saved in this browser each time. */
+const NOT_IN_ACCOUNT = {
+  newer: 'Your account has a newer version of this song than the one that is open here, so it was not replaced. To keep this one too, use Save As now: when you leave this song and open it again, the version in your account takes its place.',
+  missing: 'The data of this song was missing in this browser, so your account keeps the song as it was. Open it again from the list of songs to get it back.',
+  signedOut: 'You are not signed in, so your account keeps the song as it was. Sign in, then save again.',
+  unreached: 'Your account could not be reached, so it keeps the song as it was. Check your connection, then save again.',
+  emptyCopy: 'The new song is in the list of your account, but its music could not be sent there. Check your connection, then save again.',
+};
+const whyNotInAccount = (error: unknown): string => (error instanceof StudioApiError && error.status === 409 ? NOT_IN_ACCOUNT.newer : NOT_IN_ACCOUNT.unreached);
+
 /** A song of the account whose own data this browser does not have. Only the account can open it: from here it would be an empty one. */
 const onlyInAccount = (id: string): boolean =>
   !isLocalOnlyProject(id) && (localStorage.getItem(projectStateKey(id)) === null || localStorage.getItem(standInKey(id)) !== null);
@@ -2581,7 +2591,7 @@ function createBrowserElectronAPI() {
     const mine = accountTurn.then(async () => {
       if (id !== currentId()) return null;
       if (onlyInAccount(id)) {
-        warnMusician('Not saved to your account', 'The data of this song was missing in this browser, so your account keeps the song as it was. Open it again from the list of songs to get it back.');
+        warnMusician('Not saved to your account', NOT_IN_ACCOUNT.missing);
         return null;
       }
       let expected = getLastSyncedGeneration(id);
@@ -2655,10 +2665,14 @@ function createBrowserElectronAPI() {
     oldId: string,
     authHeader: Record<string, string>,
     desiredTitle?: string,
-  ): Promise<{ success: boolean; projectId?: string; projectName?: string; filePath?: string; error?: string }> {
+  ): Promise<{ success: boolean; projectId?: string; projectName?: string; filePath?: string; accountWarning?: string; error?: string }> {
     const existingRec = readLocalProjects().find((p) => p.id === oldId);
     if (!existingRec) {
       return { success: false, error: 'Project not found' };
+    }
+    // Its data is elsewhere: an empty song would take its place in the list.
+    if (onlyInAccount(oldId)) {
+      return { success: false, error: 'This song is not in the account that you are signed in with, and its data is not in this browser. Sign in with the account that made it.' };
     }
     const targetTitle = cutText((desiredTitle ?? existingRec.name ?? 'Untitled Lab Project').trim(), 200) || 'Untitled Lab Project';
     try {
@@ -2795,6 +2809,7 @@ function createBrowserElectronAPI() {
           newId,
           error: toErrorMessage(commitErr),
         });
+        return { success: true, projectId: newId, projectName: resolvedName, filePath: 'browser storage', accountWarning: NOT_IN_ACCOUNT.emptyCopy };
       }
       return { success: true, projectId: newId, projectName: resolvedName, filePath: 'Cloud' };
     } catch (err) {
@@ -3238,21 +3253,25 @@ function createBrowserElectronAPI() {
           });
         });
         if (!localResult.success) return localResult;
+        if (isLocalOnlyProject(activeId)) return localResult;
+        const onlyHere = (accountWarning: string) => ({ ...localResult, accountWarning });
+        if (onlyInAccount(activeId)) return onlyHere(NOT_IN_ACCOUNT.missing);
         const hdr = await getAuthHeader();
-        if (hdr.Authorization && !isLocalOnlyProject(activeId)) {
-          try {
-            if (await storeInAccount(activeId, 'Save project') !== null) return { ...localResult, filePath: 'Cloud' };
-          } catch (err) {
-            if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
-              const rehomed = await rehomeCloudProjectForCurrentUser(activeId, hdr);
-              if (rehomed.success) return rehomed;
-            }
-            console.warn('[studio-shim] remote saveProject commit failed, keeping local save', {
-              projectId: activeId,
-              error: toErrorMessage(err),
-            });
+        if (!hdr.Authorization) return onlyHere(NOT_IN_ACCOUNT.signedOut);
+        try {
+          if (await storeInAccount(activeId, 'Save project') !== null) return { ...localResult, filePath: 'Cloud' };
+        } catch (err) {
+          if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
+            const rehomed = await rehomeCloudProjectForCurrentUser(activeId, hdr);
+            if (rehomed.success) return rehomed;
           }
+          console.warn('[studio-shim] remote saveProject commit failed, keeping local save', {
+            projectId: activeId,
+            error: toErrorMessage(err),
+          });
+          return { ...onlyHere(whyNotInAccount(err)), ...(err instanceof StudioApiError && err.status === 409 ? { accountNewer: true } : {}) };
         }
+        // Another song was opened before its turn came.
         return localResult;
       },
       saveProjectAs: async (projectId?: string) => {
@@ -3317,22 +3336,29 @@ function createBrowserElectronAPI() {
               );
             });
             if (!adopted.success) return adopted;
+            recordRemoteGeneration(newId, initialGen);
             changedDocument(newId);
-            const blobSync = await uploadProjectBlobsToCloud({
-              projectId: newId,
-              tracks: snap.tracks,
-              authHeader: hdr,
-            });
-            const committed = await studioFetch<{ generation?: number }>(
-              `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
-              {
-                method: 'POST',
-                body: JSON.stringify(
-                  buildRemoteCommitBody(newId, initialGen, 'Save As', undefined, snap, blobSync.uploaded),
-                ),
-              },
-            );
-            recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+            // From here on the copy is the open song: what fails now is only its way to the account.
+            try {
+              const blobSync = await uploadProjectBlobsToCloud({
+                projectId: newId,
+                tracks: snap.tracks,
+                authHeader: hdr,
+              });
+              const committed = await studioFetch<{ generation?: number }>(
+                `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify(
+                    buildRemoteCommitBody(newId, initialGen, 'Save As', undefined, snap, blobSync.uploaded),
+                  ),
+                },
+              );
+              recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+            } catch (err) {
+              console.warn('[studio-shim] the copy could not be sent to the account', { newId, error: toErrorMessage(err) });
+              return { ...adopted, filePath: 'browser storage', accountWarning: NOT_IN_ACCOUNT.emptyCopy };
+            }
             return adopted;
           } catch (err) {
             console.warn('[studio-shim] cloud saveProjectAs failed, falling back to local copy', {
@@ -3398,6 +3424,7 @@ function createBrowserElectronAPI() {
           } catch (err) {
             if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
               const rehomed = await rehomeCloudProjectForCurrentUser(projectId, hdr, trimmed);
+              if (!rehomed.success && onlyInAccount(projectId)) return { success: false, error: rehomed.error };
               if (rehomed.success) {
                 return {
                   success: true,
@@ -3562,6 +3589,7 @@ function createBrowserElectronAPI() {
               projectId: pid,
               error: toErrorMessage(err),
             });
+            if (err instanceof StudioApiError && err.status === 409) warnMusician('Saved in this browser only', NOT_IN_ACCOUNT.newer);
             return { success: true, localOnly: true, bpm };
           });
       },
