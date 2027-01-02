@@ -17,6 +17,7 @@ const odd = ['AC/DC: "Live"? <2>|*', 'CON', 'aux', 'nul.mix', '...And Justice', 
 describe.each(makers)('%s', (_, make) => {
   it.each(odd)('%j', (name) => {
     const made = make(name);
+    // eslint-disable-next-line no-control-regex
     expect(made).not.toMatch(/[<>:"/\\|?*\u0000-\u001f\u007f]/);
     expect(made).toMatch(/^[^. ]/); // not hidden
     expect(made).not.toMatch(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i);

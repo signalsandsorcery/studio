@@ -389,7 +389,8 @@ function readSongPrints(): Record<string, SongPrint> {
   }
 }
 function writeSongPrint(id: string, print: SongPrint | null): void {
-  const { [id]: _old, ...others } = readSongPrints();
+  const others = readSongPrints();
+  delete others[id];
   try {
     localStorage.setItem(PRINTS_KEY, JSON.stringify(print ? { ...others, [id]: print } : others));
   } catch {
