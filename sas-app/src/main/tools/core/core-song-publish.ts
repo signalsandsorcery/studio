@@ -81,7 +81,7 @@ export const coreSongPublishHost: SongPublisherHost = {
     const { coreMinstrelSongTimeline, renderCoreSongFile } = await import('./core-transport-handlers');
     const read = await coreMinstrelSongTimeline(t);
     if (!read.ok) return { ok: false, error: read.error };
-    const { timeline, fullSceneMode, sceneGains } = read.data;
+    const { timeline, fullSceneMode, balanceScenes, sceneGains } = read.data;
     const arrRead = await (await import('../../services/core-arrangement-doc')).readCoreArrangement();
     const silent = new Set<string>(
       arrRead.ok ? (await import('@signalsandsorcery/arranger-contract')).silentTracks(arrRead.data.doc, arrRead.data.catalog) : [],
@@ -113,7 +113,7 @@ export const coreSongPublishHost: SongPublisherHost = {
           bridges,
           (message, percent) => progress(percent, message),
           signal,
-          { fullSceneMode, silentTrackIds: silent, sceneGains },
+          { fullSceneMode, balanceScenes, silentTrackIds: silent, sceneGains },
         );
         return { bytes, changed, sceneGlyphs, seconds: songSeconds + inSong.reduce((sum, { frames, times }) => sum + frames * times, 0) / RATE };
       },

@@ -51,6 +51,8 @@ const exported = async (): Promise<{ folder: string; warnings?: string[]; saspla
   const result = job.result as { changes?: unknown };
   return (result.changes ?? result) as Awaited<ReturnType<typeof exported>>;
 };
+/** A level that somebody set for a scene: then the song's scenes are left as loud as they are, and it is rendered in one piece. */
+const setSceneLevel = (): void => { (coreScenes(activeCoreDocument()!.doc.project)[0].scene as { levelDb: number }).levelDb = -3; };
 const pairs = async (): Promise<TransitionPair[]> => ((await H.list_transition_pairs({})).changes as { pairs: TransitionPair[] }).pairs;
 /** The sound of one of the song's scenes, as the player gets it. */
 function sceneSound(file: string, index: number): ArrayLike<number>[] {
@@ -110,6 +112,7 @@ describe('transitions between the scenes, by command', () => {
   }, 60_000);
 
   it('a scene behind a transition begins without what rang on before it; without one the mix is as it was', async () => {
+    setSceneLevel();
     const at = [0, 5000, 40_000];
     const chorus = (file: string) => { const [left] = sceneSound(file, 1); return at.map((frame) => left[frame]); };
     const level = (index: number, frame: number) => stemSignal(index, 4 * BAR + frame, 0, 0.15) * 16_384;

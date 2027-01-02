@@ -55,7 +55,9 @@ export function songRig(): SongRig {
     return start(params);
   });
   fake.onOutputWritten = (file): void => {
-    const [frames, index] = [fake.lengthFrames(), rig.outputs.findIndex((output) => output.path === file)];
+    // The mix has one sound, and each part its own, whether the mix is rendered beside them or not.
+    const parts = rig.outputs.filter(({ busKeys = [], trackKeys = [] }) => busKeys.length + trackKeys.length > 0);
+    const [frames, index] = [fake.lengthFrames(), 1 + parts.findIndex((output) => output.path === file)];
     writeFloatWavSync(file, Float32Array.from({ length: 2 * frames }, (_, i) => stemSignal(index, i >> 1, i % 2, 0.15)), 2, 48_000);
   };
   _setCoreExportMasteringForTests({

@@ -57,11 +57,11 @@ export const coreTransitionHost: TransitionHost = {
     const t = target.target;
     const plan = await coreMinstrelSongTimeline(t);
     if (!plan.ok) return { ok: false, error: plan.error };
-    const { timeline, fullSceneMode, sceneGains } = plan.data;
+    const { timeline, fullSceneMode, balanceScenes, sceneGains } = plan.data;
     const read = await readCoreArrangement();
     // Silent in the Arranger: not in the song.
     const silent = new Set<string>(read.ok ? silentTracks(read.data.doc, read.data.catalog) : []);
-    const state = JSON.stringify([t.doc.project, timeline, fullSceneMode, [...silent]]);
+    const state = JSON.stringify([t.doc.project, timeline, fullSceneMode, balanceScenes, [...silent]]);
     return {
       ok: true,
       data: {
@@ -70,6 +70,7 @@ export const coreTransitionHost: TransitionHost = {
         sound: (cuts, say, signal, unsung, around) =>
           renderCoreSongSound(t, timeline, [...cuts], say, signal, unsung, around, {
             fullSceneMode,
+            balanceScenes,
             silentTrackIds: silent,
             sceneGains,
           }),
