@@ -80,6 +80,23 @@ describe('BrowserMasterFxStore', () => {
     expect(fx.setFxEnabled('missing-id', false).success).toBe(false);
   });
 
+  it('tells an open drawer when the saved effects are read again', () => {
+    const storage = new MemoryStorage();
+    const shown = new BrowserMasterFxStore(storage);
+    const heard: string[][] = [];
+    shown.onChanged((fx) => heard.push(fx.map(({ name }) => name)));
+    new BrowserMasterFxStore(storage).loadFx('web-reverb-2'); // saved by another page of this browser
+    shown.applyPersisted();
+    expect(heard).toEqual([['Reverb']]);
+  });
+
+  it('names an effect from before apart from the one of today', () => {
+    const store = new BrowserMasterFxStore(new MemoryStorage());
+    store.applyPersisted({ fx: ['web-compressor', 'web-compressor-2', 'web-eq-3band'].map((pluginId) => ({ pluginId, enabled: true })) });
+    expect(store.listFx().fx.map(({ name }) => name)).toEqual(['Compressor (older)', 'Compressor', '3-Band EQ (older)']);
+    expect(store.listAvailableFx().fx.filter(({ name }) => name.includes('older'))).toEqual([]);
+  });
+
   it('round-trips applyPersisted(captureState()) identically and surfaces quota errors', () => {
     const fx = new BrowserMasterFxStore(store);
     fx.loadFx('web-eq-3band');

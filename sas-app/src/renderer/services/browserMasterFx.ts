@@ -125,9 +125,14 @@ export class BrowserMasterFxStore {
       return { success: false, error: words };
     }
     this.out?.insert.set(next, 0);
+    return { success: true, fx: this.tell() };
+  }
+
+  /** An open drawer, and the controls of an effect, show the chain as it is now. */
+  private tell(): LoadedMasterFx[] {
     const fx = this.snapshot();
     for (const listener of this.listeners) listener(fx);
-    return { success: true, fx };
+    return fx;
   }
 
   private at(idOrIndex: string | number): number {
@@ -208,7 +213,7 @@ export class BrowserMasterFxStore {
     if (snapshot === undefined) {
       this.loadFromStorage();
       this.out?.insert.set(this.chain, 0);
-      return { success: true, available: true, restored: this.chain.length, missing: [], fx: this.snapshot() };
+      return { success: true, available: true, restored: this.chain.length, missing: [], fx: this.tell() };
     }
     const missing = rowsOf(snapshot).map(({ pluginId }) => pluginId).filter((id): id is string => typeof id === 'string' && !webFxSpec(id));
     const done = this.take(readMasterFx(snapshot));

@@ -126,7 +126,7 @@ test('phone-journey: on 412 by 915 a scene is described, its parts are made, mix
 
     // An effect on the master.
     await page.getByTestId('master-fx-toggle').tap();
-    await page.getByTestId(/^master-fx-pick-/).filter({ hasText: '3-Band EQ' }).tap();
+    await page.getByTestId(/^master-fx-pick-/).filter({ hasText: 'Equalizer' }).tap();
     await expect(page.getByTestId('master-fx-chip-0')).toBeVisible();
     await fits(page);
     await page.getByTestId('master-fx-toggle').tap();
@@ -138,7 +138,7 @@ test('phone-journey: on 412 by 915 a scene is described, its parts are made, mix
     await expect(page.getByTestId('accordion-section-synths').getByTestId('sdk-track-row-wrapper')).toHaveCount(1);
     expect(await pitches(page)).toEqual(written);
     await page.getByTestId('master-fx-toggle').tap();
-    await expect(page.getByTestId('master-fx-chip-0')).toContainText('3-Band EQ');
+    await expect(page.getByTestId('master-fx-chip-0')).toContainText('Equalizer');
     await errors.assertClean();
   } finally {
     await context.close();

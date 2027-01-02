@@ -38,9 +38,9 @@ describe('an effect this version does not have', () => {
   it('is listed by its id with the words that it is not available, and has no knobs', () => {
     // A panel gets exactly what it got before: the words are in the name.
     expect(panelFxEntries(chain)).toEqual([
-      { index: 0, pluginId: 'web-reverb', name: 'Reverb', enabled: true },
+      { index: 0, pluginId: 'web-reverb', name: 'Reverb (older)', enabled: true },
       { index: 1, pluginId: 'web-shimmer-9', name: 'web-shimmer-9 (not available in this version)', enabled: false },
-      { index: 2, pluginId: 'web-limiter', name: 'Limiter', enabled: true },
+      { index: 2, pluginId: 'web-limiter', name: 'Limiter (older)', enabled: true },
     ]);
     expect(panelFxParams(chain[1])).toEqual([]);
     expect(setPanelFxParam(chain, 1, 'timeMs', 100)).toBeNull();
@@ -80,7 +80,7 @@ describe('an effect this version does not have', () => {
     ]);
     expect(has).toStrictEqual({ pluginId: 'web-reverb', enabled: true, params: { mix: 1, decaySec: 1.4 } });
     expect(hasNot).toStrictEqual({ pluginId: 'web-shimmer-9', enabled: true, params: { size: 3 } });
-    expect(panelFxEntries([has, hasNot]).map((entry) => entry.name)).toEqual(['Reverb', 'web-shimmer-9 (not available in this version)']);
+    expect(panelFxEntries([has, hasNot]).map((entry) => entry.name)).toEqual(['Reverb (older)', 'web-shimmer-9 (not available in this version)']);
   });
 
   it('keeps only what an effect of Web can look like', () => {

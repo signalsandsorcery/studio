@@ -277,13 +277,19 @@ export const panelFxParams = (fx: PanelFx): { index: number; name: string; value
 /** What a list says of an effect this version does not have. */
 export const FX_NOT_AVAILABLE = 'not available in this version';
 
+/** The name on a chip. One from before has the same name as the one of today, and sounds different. */
+const chipName = (pluginId: string): string => {
+  const spec = webFxSpec(pluginId);
+  return spec ? `${spec.name}${spec.newer ? ' (older)' : ''}` : `${pluginId} (${FX_NOT_AVAILABLE})`;
+};
+
 /**
  * The chain as a panel and an agent list it. An effect this version does not have is named by its id, and its name
  * says that it is not available: a panel shows the name it is given, so it needs to know nothing more.
  */
 export const panelFxEntries = (chain: readonly PanelFx[]): { index: number; pluginId: string; name: string; enabled: boolean }[] =>
   chain.map((fx, index) => ({
-    index, pluginId: fx.pluginId, name: webFxSpec(fx.pluginId)?.name ?? `${fx.pluginId} (${FX_NOT_AVAILABLE})`, enabled: fx.enabled,
+    index, pluginId: fx.pluginId, name: chipName(fx.pluginId), enabled: fx.enabled,
   }));
 
 /** The effects of a chain that sound: those this version has. */

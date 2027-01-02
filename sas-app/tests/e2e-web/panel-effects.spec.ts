@@ -142,7 +142,7 @@ test("panel effects: a track's own effects are heard, copied with the track, und
     .map((fx) => `${fx.pluginId}${fx.enabled ? '' : ' off'}`);
   const quiet = async (): Promise<number> => (await readings(page, sceneId))[8];
   const dry = await quiet();
-  expect(await call(page, 'loadTrackExternalFx', track.id, 'web-reverb')).toMatchObject({ index: 0, name: 'Reverb' });
+  expect(await call(page, 'loadTrackExternalFx', track.id, 'web-reverb')).toMatchObject({ index: 0, name: 'Reverb (older)' });
   expect(await quiet()).toBeGreaterThan(dry + 12);
   await call(page, 'setTrackExternalFxEnabled', track.id, 0, false);
   await page.waitForTimeout(1500);
