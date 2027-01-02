@@ -38,5 +38,10 @@
     "react": ">=18",
     "react-dom": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/signalsandsorcery/studio.git",
+    "directory": "sas-text2voice-plugin"
+  }
 }

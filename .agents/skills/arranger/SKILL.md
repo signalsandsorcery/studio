@@ -38,7 +38,7 @@ cloud sync was removed in S-591C, see §4). So never land a contract bump on the
 5. Keep the arranger, gateway and app pins in step. Qualify a compatible gateway before a dependent app release.
    Deployment and release follow separately maintained producer procedures.
 6. Afterwards: docs page `signals-and-sorcery-docs/src/contract/arrangement-export` is GENERATED from `SPEC.md` (never
-   hand-edit); public mirror republish via `scripts/mirror-export-contract.mjs` → github `shiehn/sas-arrangement-export-contract`
+   hand-edit); public mirror republish via `scripts/mirror-export-contract.mjs` → github `signalsandsorcery/sas-arrangement-export-contract`
    with maintainer approval. Web ruler capabilities use the web app's edit flags.
 
 A brain change bumps `BRAIN_VERSION` and needs `npm run bundle` in

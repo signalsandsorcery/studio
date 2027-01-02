@@ -95,7 +95,7 @@ Never rebuild or restage the engine while an engine is running. The [source buil
 | tests, native staging and model registry | [root guide](CLAUDE.md) |
 | app invariants: DB scoping, identity, resolver, decks, plugins, packaging | [app guide](sas-app/CLAUDE.md) and retained skills `engine-bridge`, `plugin-authoring`, `deck-playback` and `transitions` |
 | engine client, transport and feature detection | [engine-bridge skill](.claude/skills/engine-bridge/SKILL.md) and [app engine client](sas-app/src/audio-engine/) |
-| arrangement contract, brain, embeds, export contract | skill `arranger`; `sas-arranger/packages/contract/export/SPEC.md`; public mirror `shiehn/sas-arrangement-export-contract` |
+| arrangement contract, brain, embeds, export contract | skill `arranger`; `sas-arranger/packages/contract/export/SPEC.md`; public mirror `signalsandsorcery/sas-arrangement-export-contract` |
 | gateway routes and inference | [gateway source](sas-gateway/) |
 | source build and native resource checks | [source build and packaging boundaries](README.md#compile-from-source) |
 | downstream contract review | [app contribution guide](sas-app/CONTRIBUTING.md) |
