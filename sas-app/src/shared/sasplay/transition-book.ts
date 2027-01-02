@@ -544,13 +544,19 @@ export class TransitionBook implements SceneTransitions {
     /** Two can be made for one way: it is free again after the last of them. */
     const waited = new Set(orders);
     const failed: Failure[] = [];
+    /** What the service refused to hear in these scenes, it would refuse in their other ways too. Any other failure is about all of them. */
+    const refusedScenes = new Set<string>();
+    let halted: string | undefined;
     const stopped: Failure[] = [];
     await Promise.all(orders.map(async (order) => {
       const { way } = order;
       const { signal } = run.get(way.id)!;
       const say: Say = (message) => { if (!signal.aborted) this.tell(way.id, message, options.size, orders.length); };
-      // After one has failed none is paid for any more. Those that the service works on already are waited for.
-      const goOn = (): void => { signal.throwIfAborted(); if (failed.length) throw Error(failed[0].error); };
+      // After one has failed none that would fail as well is paid for. Those that the service works on already are waited for.
+      const goOn = (): void => {
+        signal.throwIfAborted();
+        if (halted !== undefined || realScenesOf(order).some(({ id }) => refusedScenes.has(id))) throw Error(halted ?? failed[0].error);
+      };
       const mixes = {
         heard: () => this.mix(song, run, undefined, undefined, say, signal),
         unsung: () => this.mix(song, run, unsung, around, say, signal),
@@ -559,7 +565,14 @@ export class TransitionBook implements SceneTransitions {
         .catch((error: unknown) => (signal.aborted ? fail('No transition was made.', 'CANCELLED') : fail(toErrorMessage(error))));
       if (reply.ok) options.set(order, reply.data);
       else if (reply.errorCode === 'CANCELLED') stopped.push(reply);
-      else failed.push(reply.errorCode === 'CONTENT_REFUSED' && orders.length > 1 ? { ...reply, error: `${way.from.name} to ${way.to.name}: ${reply.error}` } : reply);
+      else if (reply.errorCode === 'CONTENT_REFUSED') {
+        for (const { id } of realScenesOf(order)) refusedScenes.add(id);
+        failed.push(orders.length > 1 ? { ...reply, error: `${way.from.name} to ${way.to.name}: ${reply.error}` } : reply);
+      } else {
+        // One that was left out because of a refusal says nothing new.
+        if (!failed.some(({ error }) => error === reply.error)) halted ??= reply.error;
+        failed.push(reply);
+      }
       waited.delete(order);
       if (![...waited].some((other) => other.way.id === way.id)) this.ended(run, way.id, options.size, orders.length);
     }));

@@ -10,7 +10,7 @@ import React from 'react';
 
 import type { ArrangementExportSummary } from '../../../../shared/types/arrangement-editor.types';
 import { ArrangementExportDialog } from '../ArrangementExportDialog';
-import { DEFAULT_FORM, forDownload, formProblem, formToParams, readExportSummary, validFormFields, warningText } from '../arrangement-export-form';
+import { DEFAULT_FORM, forDownload, formProblem, formToParams, readExportSummary, songFileWords, validFormFields, warningText } from '../arrangement-export-form';
 
 const SUMMARY: ArrangementExportSummary = {
   folder: '/Exports/Song 2026-09-29 1432',
@@ -77,6 +77,30 @@ describe('export form helpers', () => {
     expect(readExportSummary({ changes: { folder: 1 } })).toBeNull();
     expect(warningText('MONO_CONTENT: whatever').text).toMatch(/delivered as stereo/);
     expect(warningText({ code: 'TARGET_MISSED', message: 'output −15.2 LUFS' }).text).toBe('Target missed — output −15.2 LUFS');
+  });
+});
+
+describe('the song for the player in the report', () => {
+  const file = SUMMARY.files[0];
+  const song = { path: '/Exports/Song 2026-09-29 1432/Song.sasplay', bytes: 12.34 * 1024 ** 2, scenes: 4, frames: 48_000 * 184, transitions: 7 };
+  const words = (over: Partial<typeof song>, rest: Partial<ArrangementExportSummary> = {}) => songFileWords({ ...SUMMARY, ...rest, sasplay: { ...song, ...over } });
+
+  it('says its name, what is in it, and where it plays', () => {
+    expect(songFileWords(SUMMARY)).toBeNull();
+    expect(words({})).toMatchObject({ name: 'Song.sasplay', holds: '12.3 MB · 4 scenes · 7 transitions', tooMuch: false });
+    expect(words({})?.next).toMatch(/on this device only\. Open it in Minstrel with “Play \.sasplay File”.*use Publish/);
+    expect(words({ path: 'C:\\Exports\\Song.sasplay', bytes: 900, scenes: 1, transitions: 0 })).toMatchObject({ name: 'Song.sasplay', holds: '0.1 MB · 1 scene · no transitions' });
+  });
+
+  it('on Web, a song among other files is in a ZIP first', () => {
+    expect(words({}, { folder: '', files: [file, file] })?.next).toContain('Take it out of the ZIP, then open it in Minstrel');
+    expect(words({}, { folder: '', files: [file] })?.next).not.toContain('ZIP');
+  });
+
+  it('a song that the music site does not take is told here, not first at the upload', () => {
+    expect(words({ bytes: 64 * 1024 ** 2 })?.tooMuch).toBe(false);
+    expect(words({ bytes: 64 * 1024 ** 2 + 1 })).toMatchObject({ tooMuch: true, next: expect.stringContaining('at most 64 MB and 30 minutes') });
+    expect(words({ frames: 48_000 * 1801 })?.tooMuch).toBe(true);
   });
 });
 
@@ -193,6 +217,23 @@ describe('ArrangementExportDialog', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(`Windows cannot show this folder. The files are in: ${SUMMARY.folder}`);
     fireEvent.click(screen.getByTestId('export-reveal'));
     await waitFor(() => expect(screen.queryByTestId('export-not-shown')).toBeNull());
+  });
+
+  it('shows the song file when one was made, and a failure without its code', async () => {
+    const before = execute.getMockImplementation() as (name: string, params: Record<string, unknown>) => Promise<unknown>;
+    const sasplay = { path: `${SUMMARY.folder}/Song.sasplay`, bytes: 2 * 1024 ** 2, scenes: 3, frames: 48_000 * 60, transitions: 2 };
+    execute.mockImplementation(async (name: string, params: Record<string, unknown>) => name === 'wait_for_job'
+      ? { success: true, result: { success: true, changes: { status: 'completed', result: { changes: { ...SUMMARY, sasplay } } } } } : before(name, params));
+    renderDialog();
+    await waitFor(() => expect(exportContext).toHaveBeenCalled());
+    jobStatus = { status: 'completed', progress: 100 };
+    fireEvent.click(screen.getByTestId('export-start'));
+    expect((await screen.findByTestId('export-song-file', undefined, { timeout: 3000 })).textContent).toMatch(/^Song\.sasplay \(2\.0 MB · 3 scenes · 2 transitions\)This file is on this device only/);
+
+    jobStatus = { status: 'failed', error: 'SASPLAY_FAILED: This song is too long to publish. Nothing was exported.' };
+    fireEvent.click(screen.getByText('Export again'));
+    fireEvent.click(screen.getByTestId('export-start'));
+    expect((await screen.findByTestId('export-failed', undefined, { timeout: 3000 })).querySelector('p')?.textContent).toBe('This song is too long to publish. Nothing was exported.');
   });
 
   // The CANCELLED status arrives on the dialog's next 750 ms poll (real timers: the poll is a setInterval beside async

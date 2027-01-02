@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { refusalWords, SongPublisher } from '../sasplay/song-publisher';
+import { plainError } from '../plain-error';
+import { refusalReason, refusalWords, SongPublisher } from '../sasplay/song-publisher';
 import { MOST_SONG_BYTES, MOST_SONG_SECONDS } from '../types/song-publish.types';
 
 const ID = 'abcdefghij012345';
@@ -230,6 +231,43 @@ describe('size and duration limits', () => {
     const reply = await publisher.publish({ title: 'Huge', listed: false }, () => undefined, new AbortController().signal);
     expect(reply).toMatchObject({ ok: false, errorCode: 'TOO_LARGE', error: expect.stringContaining('64 MB') });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  // The codes and sentences are what sas-platform's publish_check.py answers.
+  it.each([
+    ['UNKNOWN_REQUIRED_FEATURE', "UNKNOWN_REQUIRED_FEATURE: this song needs the feature 'future-v9', which this reader doesn't have. Update the player.", /Lab is newer than the music site.*Try again later\.$/],
+    ['UNSUPPORTED_FORMAT_VERSION', 'UNSUPPORTED_FORMAT_VERSION: this reader plays .sasplay version 3; this song is version 9. Update the player.', /Lab is newer/],
+    ['ARCHIVE_MALFORMED', 'ARCHIVE_MALFORMED: scene-1-to-scene-3: invalid frame count', /The transition from scene 1 to scene 3 has a length .* fewer bars/],
+    ['ARCHIVE_MALFORMED', 'ARCHIVE_MALFORMED: silence-to-scene-1: invalid frame count', /The intro of scene 1 has a length/],
+    ['ARCHIVE_MALFORMED', 'ARCHIVE_MALFORMED: scene-4-to-silence: invalid frame count', /The outro of scene 4 has a length/],
+    ['MEMBER_HASH_MISMATCH', 'MEMBER_HASH_MISMATCH: clip-scene-1 arrived but does not match its sha256', /arrived damaged\. Publish it again\.$/],
+    ['SONG_VISUAL_INVALID', "SONG_VISUAL_INVALID: scene 'scene-1': stage.inMs must be a whole number, at least 0", /Its reason: “scene 'scene-1': stage\.inMs must be a whole number, at least 0” \(SONG_VISUAL_INVALID\)\. Please report this\.$/],
+    [null, 'bridge-7 has no chunks', /Its reason: “bridge-7 has no chunks”\. Please report this\.$/],
+    ['FLAC_DECODE_MISMATCH', '', /Its reason: FLAC_DECODE_MISMATCH\. Please report this\.$/],
+  ])('says why the song was refused: %s %s', (code, message, words) => {
+    const text = refusalWords(422, 'song_refused', code, message);
+    expect(text).toMatch(/^The music site did not accept the song, so it was not published\. /);
+    expect(text).toMatch(words);
+    expect(plainError(text)).toBe(text);
+  });
+
+  it('says no reason when there is none, and keeps a long or odd one short and on one line', () => {
+    for (const [code, message] of [[undefined, undefined], [7, {}], ['a\nb', ' ']]) expect(refusalWords(422, 'song_refused', code, message)).toMatch(/not published\. Please report this\.$/);
+    expect(refusalWords(422, 'something_else', 'X_CODE', 'words')).not.toContain('words');
+    const long = refusalReason('ARCHIVE_MALFORMED', `a\n\u0000b ${'x'.repeat(900)}`)!;
+    expect(long).toMatch(/^Its reason: “a b x+…” \(ARCHIVE_MALFORMED\)\.$/);
+    expect(long.length).toBeLessThan(260);
+  });
+
+  it('tells it where the song is sent, and for a song that the site refused only later', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { publisher, request } = publisherFor(60, async () => ({ bytes: new Uint8Array(3), seconds: 60, changed: false }));
+    const refused = { error: 'song_refused', code: 'ARCHIVE_MALFORMED', message: 'ARCHIVE_MALFORMED: scene-1-to-scene-2: invalid frame count' };
+    request.mockImplementation(async () => Response.json(refused, { status: 422 }));
+    expect(await publisher.publish({ title: 'Song' }, () => undefined, new AbortController().signal)).toMatchObject({ ok: false, errorCode: 'song_refused', error: expect.stringContaining('from scene 1 to scene 2') });
+    expect(await publisher.state(ID)).toMatchObject({ ok: true, data: { state: 'refused', why: expect.stringContaining('from scene 1 to scene 2') } });
+    request.mockImplementation(async () => Response.json({}, { status: 422 }));
+    expect((await publisher.state(ID) as { data: object }).data).not.toHaveProperty('why');
   });
 
   it('explains server size and length refusals in plain words', () => {

@@ -20,7 +20,7 @@ type Phase =
 const STATE_WORDS: Record<PublishedSongState, string> = {
   live: 'It plays now.',
   checking: 'The music site still checks the song. The link plays in a few minutes.',
-  refused: 'The music site found a fault in the song and does not play it. Publish it again.',
+  refused: 'The music site found a fault in the song and does not play it.',
   gone: 'It is not on the music site any more.',
 };
 const LABEL = 'block text-[10px] font-mono text-sas-muted uppercase tracking-wider mb-1';
@@ -105,7 +105,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const look = useCallback(async (id: string): Promise<void> => {
     const reply = await publishing.state(id);
     if (!mounted.current) return;
-    const told = reply.ok ? { words: STATE_WORDS[reply.data.state as PublishedSongState], unasked: false } : { words: reply.error, unasked: true };
+    const told = reply.ok ? { words: `${STATE_WORDS[reply.data.state as PublishedSongState]}${reply.data.state === 'refused' ? ` ${reply.data.why ?? 'Publish it again.'}` : ''}`, unasked: false } : { words: reply.error, unasked: true };
     setStates((all) => ({ ...all, [id]: told }));
     if (!reply.ok || reply.data.state !== 'checking') return;
     const wait = setTimeout(() => {

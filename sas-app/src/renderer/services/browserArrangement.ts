@@ -780,7 +780,7 @@ class BrowserArrangement {
     undefined,
     async (plan, signal, progress) => {
       const made = await this.publishing.makeSongBytes(plan, catalogOf(plan.project), progress, signal);
-      return { bytes: made.bytes, scenes: made.scenes, frames: made.frames, transitions: made.transitions };
+      return { bytes: made.bytes, scenes: made.scenes, large: made.large, frames: made.frames, transitions: made.transitions };
     },
   );
 

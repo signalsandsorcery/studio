@@ -202,7 +202,7 @@ describe('playable .sasplay export on Web', () => {
     const fakeBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
     const render = jest.fn<typeof import('../browserSongExport').renderSong>();
     const give = jest.fn<(made: MadeExport) => void>();
-    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, frames: 96_000, transitions: 1 }));
+    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, large: true, frames: 96_000, transitions: 1 }));
     const jobs = new BrowserSongExport(render, give, () => plan, makeSasplay);
     const { success, changes } = jobs.begin(project, catalog as never, 120, { name: 'Mobile Jam', outputs: ['sasplay'] });
     expect(success).toBe(true);
@@ -214,6 +214,7 @@ describe('playable .sasplay export on Web', () => {
     expect(made.type).toBe('application/vnd.sasplay');
     const done = await jobs.run('wait_for_job', { jobId: changes?.jobId });
     expect(done.changes).toMatchObject({ status: 'completed', progress: 100 });
+    expect(done.changes).toMatchObject({ result: { changes: { sasplay: { scenes: 2, large: true, transitions: 1 } } } });
     expect(readExportSummary(done.changes?.result)?.files).toEqual([
       { kind: 'sasplay', label: 'Playable song', path: 'Mobile Jam.sasplay', bitDepth: 16, sampleRate: RATE, peakDbfs: null },
     ]);
@@ -223,7 +224,7 @@ describe('playable .sasplay export on Web', () => {
     const fakeBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 9, 8, 7, 6]);
     const render = async () => playedBy(plan);
     const give = jest.fn<(made: MadeExport) => void>();
-    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, frames: FRAMES, transitions: 0 }));
+    const makeSasplay = jest.fn(async () => ({ bytes: fakeBytes, scenes: 2, large: false, frames: FRAMES, transitions: 0 }));
     const jobs = new BrowserSongExport(render, give, () => plan, makeSasplay);
     const { changes } = jobs.begin(project, catalog as never, 120, { name: 'Bundle', outputs: ['mix', 'sasplay'] });
     for (let i = 0; i < 50 && jobs.runningId(); i += 1) await settle();

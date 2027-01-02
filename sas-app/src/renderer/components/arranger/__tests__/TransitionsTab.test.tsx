@@ -175,6 +175,42 @@ describe('the Transitions tab', () => {
     await act(async () => finish());
   });
 
+  it('when several broke off, it keeps those that were made, names the others, and makes only them, as they were wished', async () => {
+    const take = (id: string) => ({ id, type: 'riser' as const, bars: 1 });
+    const gets = (way: string, id: string): void => { list = { ...list, pairs: list.pairs.map((one) => (one.id === way ? { ...one, made: [...one.made, take(id)] } : one)) }; };
+    // Each has an older one, so none of them is "missing".
+    list = { ...list, pairs: ['a>b', 'b>a', 'c>a'].map((id, i) => pair(id, { made: [take(`old${i}`)] })) };
+    api.make.mockImplementationOnce(async () => {
+      gets('a>b', 'new');
+      return { ok: false, error: '1 of 3 were made. The service has too much to do just now. Try again in a minute.', errorCode: 'TOO_FAST' };
+    });
+    await open();
+    fireEvent.change(within(row('C to A')).getByTestId('transition-kind'), { target: { value: 'filter-sweep' } });
+    await click(screen.getByTestId('transitions-generate-all'));
+    await click(screen.getByTestId('transitions-make-yes'));
+    const wished = api.make.mock.calls[0][0];
+    expect(wished).toHaveLength(3);
+    expect(screen.getByTestId('transition-problem').textContent).toContain('1 of 3 were made');
+    expect(screen.queryByTestId('transitions-make-missing')).toBeNull();
+    expect(screen.getByTestId('transitions-left').textContent).toBe('Those that were made are kept. Not made: B → A, C → A.Make the 2 left…');
+    expect(screen.getAllByTestId('transition-fresh-hint')).toHaveLength(1);
+    expect(within(row('A to B')).getByTestId('transition-fresh-hint')).toBeTruthy();
+
+    await click(screen.getByTestId('transitions-make-left'));
+    expect(screen.getByTestId('transitions-left').textContent).toContain('They use 2 of your account');
+    expect(api.make).toHaveBeenCalledTimes(1);
+    api.make.mockImplementationOnce(async () => {
+      gets('b>a', 'x');
+      gets('c>a', 'y');
+      return { ok: true, data: { list, made: [{ pair: 'b>a', option: 'x' }, { pair: 'c>a', option: 'y' }] } };
+    });
+    await click(screen.getByTestId('transitions-left-yes'));
+    expect(api.make.mock.calls[1][0]).toEqual(wished.slice(1));
+    expect(wished[2]).toMatchObject({ pair: 'c>a', type: 'filter-sweep' });
+    expect(screen.queryByTestId('transitions-left')).toBeNull();
+    expect(screen.queryByTestId('transition-problem')).toBeNull();
+  });
+
   it('makes one of the wished kind and length, and says at its place why it could not', async () => {
     api.make.mockResolvedValueOnce({ ok: false, error: 'Try again in a minute.' });
     await open();
@@ -199,6 +235,7 @@ describe('the Transitions tab', () => {
       expect(api.choose).toHaveBeenLastCalledWith('b>a', chosen);
       expect(boxes().map(({ checked }) => checked)).toEqual([!chosen.length, chosen.includes('t1'), chosen.includes('t2')]);
       expect(Boolean(within(row('B to A')).queryByTestId('transition-several'))).toBe(chosen.length > 1);
+      expect(Boolean(within(row('B to A')).queryByTestId('transition-several-hint'))).toBe(chosen.length === 1);
     };
     await toggled(2, ['t1', 't2']);
     await toggled(1, ['t2']);
@@ -309,6 +346,19 @@ describe('the Transitions tab', () => {
     }
   });
 
+  it('of two selected ones only the one that is made again is replaced, and the button above makes one more beside them', async () => {
+    list = { ...list, pairs: [pair('a>b'), pair('b>a', { made, chosen: ['t1', 't2'] })] };
+    await open();
+    expect(within(row('A to B')).getByTestId('transition-make').textContent).toBe('Generate');
+    expect(within(row('B to A')).getByTestId('transition-make').textContent).toBe('Generate another');
+    await click(within(row('B to A')).getAllByTestId('transition-regenerate')[1]);
+    expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown', bars: 2, instead: 't2' }]);
+    await act(async () => finish());
+    await click(within(row('B to A')).getByTestId('transition-make'));
+    expect(api.make.mock.calls.at(-1)![0][0]).not.toHaveProperty('instead');
+    await act(async () => finish());
+  });
+
   it('regenerates a specific take with its type and valid bars and hints to preview the new take', async () => {
     list = {
       ...list,
@@ -361,7 +411,8 @@ describe('the Transitions tab', () => {
     await open();
     const regenButtons = within(row('B to A')).getAllByTestId('transition-regenerate');
     await click(regenButtons[0]);
-    expect(api.make).toHaveBeenCalledWith([{ pair: 'b>a', type: 'riser', bars: 1 }]);
+    // It was selected: the new one is selected in its place.
+    expect(api.make).toHaveBeenCalledWith([{ pair: 'b>a', type: 'riser', bars: 1, instead: 't1' }]);
     expect(within(row('B to A')).getByTestId('transition-fresh-hint').textContent).toContain('Preview');
     expect(within(row('B to A')).getAllByTestId('transition-selected-badge')).toHaveLength(1);
 
@@ -371,7 +422,7 @@ describe('the Transitions tab', () => {
     expect(api.make).toHaveBeenLastCalledWith([{ pair: 'b>a', type: 'breakdown' }]);
   });
 
-  it('defaults between-scene transitions to Inpaint and Intros & Outros to Fade in / Fade out (0 quota)', async () => {
+  it('defaults between-scene transitions to Inpaint and Intros & Outros to Fade in / Fade out (free)', async () => {
     list = {
       ...list,
       pairs: [
@@ -414,8 +465,8 @@ describe('the Transitions tab', () => {
     const [introRow, outroRow] = within(endsSection).getAllByTestId('transition-end-pair');
     expect(within(introRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
     expect(within(outroRow).getByTestId<HTMLSelectElement>('transition-kind').value).toBe('fade');
-    expect(within(introRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
-    expect(within(outroRow).getByTestId('transition-fade-selected').textContent).toContain('0 quota');
+    expect(within(introRow).getByTestId('transition-fade-selected').textContent).toContain('free');
+    expect(within(outroRow).getByTestId('transition-fade-selected').textContent).toContain('free');
     expect(within(introRow).queryByTestId('transition-make')).toBeNull();
     expect(within(outroRow).queryByTestId('transition-make')).toBeNull();
 

@@ -35,8 +35,8 @@ export interface SongPublishing {
   context(): Promise<ArrangementIpcReply<{ title: string; seconds: number; transitions: number; signedIn: boolean; songs: PublishedSong[]; songsUnread?: true; switchedTo?: string }>>;
   /** `progress` hears how far it is, in percent. Nothing is sent before the song is whole. */
   publish(request: SongPublishRequest, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<ArrangementIpcReply<{ song: PublishedSong; again: boolean }>>;
-  /** `retryAfter`: seconds the song site asks to wait before the next question. */
-  state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number }>>;
+  /** `retryAfter`: seconds the song site asks to wait before the next question. `why`: a sentence on what it found in a refused song. */
+  state(id: string): Promise<ArrangementIpcReply<{ state: PublishedSongState; retryAfter: number; why?: string }>>;
   takeDown(id: string): Promise<ArrangementIpcReply<true>>;
   /** Shows a published song with the Glyphs that its scenes have in the project now. Its sound, link and plays stay. `reset`: with the site's own ones. */
   updateGlyphs(id: string, reset?: boolean): Promise<ArrangementIpcReply<{ scenes: number }>>;

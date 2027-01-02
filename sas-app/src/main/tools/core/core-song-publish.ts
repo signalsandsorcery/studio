@@ -184,7 +184,7 @@ const list: Handler = async () => {
   const ask = async ([at, song]: [number, PublishedSong]): Promise<void> => {
     const state = silent < ASKED_AT_ONCE ? await coreSongPublisher.state(song.id) : { ok: false as const, error: 'The music site does not answer, so it was not asked about this song.', errorCode: 'CONNECTION' };
     silent = !state.ok && state.errorCode === 'CONNECTION' ? silent + 1 : 0;
-    states[at] = { ...song, ...(state.ok ? { state: state.data.state } : { state: null, problem: state.error }) };
+    states[at] = { ...song, ...(state.ok ? { state: state.data.state, ...(state.data.why ? { why: state.data.why } : {}) } : { state: null, problem: state.error }) };
   };
   const left = [...songs.entries()];
   // The first ones alone: when none of them is answered, no other question has begun.

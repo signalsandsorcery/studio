@@ -225,6 +225,19 @@ describe('by command', () => {
     expect(stored()).toBeNull();
   }, 60_000);
 
+  it('one of two that are chosen is made again: the other stays, the new one takes its place, and the old one is still in the list', async () => {
+    const calls = book(disk(), service());
+    await calls.make([{ pair: 'v>d', type: 'riser', bars: 1 }]);
+    await calls.make([{ pair: 'v>d', type: 'drum-fill', bars: 1 }]);
+    const now = async () => { const list = await calls.list(); if (!list.ok) throw Error(list.error); return list.data.pairs[0]; };
+    const [one, two] = (await now()).made.map(({ id }) => id);
+    const reply = await calls.make([{ pair: 'v>d', type: 'riser', bars: 1, instead: one }]);
+    const made = reply.ok ? reply.data.made[0].option : '';
+    expect(await now()).toMatchObject({ chosen: [two, made], made: [{ id: one }, { id: two }, { id: made }] });
+    await calls.remove(two);
+    expect((await now()).chosen).toEqual([made]);
+  }, 60_000);
+
   it('a list from before there could be several is read as it was', async () => {
     const kept = disk();
     await runTransitionCall(book(kept, service()), 'generate_transition_options', { pair: 'v>d' });
@@ -556,6 +569,22 @@ describe('singing, which the service refuses', () => {
     expect(await calls.make([{ pair: 'v>d' }])).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringContaining(`does not take singing, so singing in a sound file or a recording is the likely reason. Mute it in the Arranger, then try again: Old record. This try ${counts} as one of your day.`) });
     expect(await calls.list()).toMatchObject({ data: { left } });
   });
+
+  it('that is refused for one way does not stop the ways between other scenes; its own two scenes are not paid for again', async () => {
+    song.sections = sections(['v', 'd', 'b', 'o']);
+    const answers = service([422], { ...DECLINED, error: 'content_filter', counted: true });
+    const calls = book(disk(), answers);
+    const all = ['v>d', 'v>b', 'v>o', 'd>v', 'd>b', 'd>o', 'b>v', 'b>d', 'b>o', 'o>v', 'o>d', 'o>b'];
+    const reply = await calls.make(all.map((pair) => ({ pair })));
+    const { count } = await calls.chosen(song);
+    expect(reply).toMatchObject({ ok: false, errorCode: 'CONTENT_REFUSED', error: expect.stringMatching(new RegExp(`^${count} of 12 were made\\. Verse to Drop: `)) });
+    const list = await calls.list();
+    const made = list.ok ? list.data.pairs.filter((one) => one.made.length).map(({ id }) => id) : [];
+    expect(made).toEqual(expect.arrayContaining(['b>o', 'o>b']));
+    // Besides those two only what was under way with the refused one.
+    expect(made.length).toBeLessThanOrEqual(5);
+    expect(answers.request).toHaveBeenCalledTimes(made.length + 1);
+  }, 60_000);
 
   it('a day that is used up says that none is left, whatever was known before', async () => {
     const calls = book(disk(), service([undefined, 429], { detail: { error: 'daily_transition_limit_exceeded', message: '', daily_transitions_used: 30, daily_transition_limit: 30 } }));

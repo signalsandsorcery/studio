@@ -1796,7 +1796,7 @@ OUTPUTS: success → { changes: { sceneId (DB UUID), engineSceneId, name, sceneT
       const scene = result.scene;
       let message = `Created transition '${scene.name}' (${scene.key}, ${scene.barLength} bars)`;
       if (partial) {
-        message += ' — contract LLM unavailable, deterministic in-key progression used';
+        message += ' — the AI did not answer, so a plain chord progression in the key was used';
       }
 
       return {

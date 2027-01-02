@@ -264,6 +264,8 @@ export interface ArrangementExportSummary {
   /** Null: not looked at. */
   monoContent: boolean | null;
   abletonBundle: string | null;
+  /** The song for the player, when it was asked for: its size, and the scenes and transitions in it. */
+  sasplay?: { path: string; bytes: number; scenes: number; frames: number; transitions: number };
   /** export.json; null when the export has none. */
   metadataPath: string | null;
   /** Absent: not counted. */
